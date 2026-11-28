@@ -33,7 +33,9 @@ rule's limits are recorded as data (its corpus's `RESIDUALS.json`), so
 where detection ends is a statement rather than a guess:
 
 - a token name in the bootstrap's two sheets is not checked against the token manifest: the sheet's form is held, not its vocabulary, so a misspelt token is admitted and sets nothing
-- a stylesheet linked from frontend/index.html (a <link rel="stylesheet"> to a file in public/) is not read: the rule reads the module graph from src/, and the document is not part of it; the policy's style-src 'self' admits such a file, so it is the one global sheet no marker counts
+- a stylesheet linked from frontend/index.html (a <link rel="stylesheet"> to a file in public/) is not read: the rule reads the module graph from src/, and the document is not part of it; the policy's style-src 'self' admits such a file, so no marker counts it
+- a stylesheet app script builds or links at runtime (new CSSStyleSheet() adopted through document.adoptedStyleSheets, which style-src does not govern, or an appended <link> element) is not read: the rule reads imports, not what script does with the document
+- a palette selector put on the app's own element: the bootstrap sheets admit [data-theme='<palette>'] without knowing where the attribute sits, and nothing refuses data-theme on an element of the app's own, so theme.css tokens can be scoped to a subtree
 
 **These are not exemptions.** The rule governs those forms exactly as it
 governs any other — a checker is simply not required to find them, so

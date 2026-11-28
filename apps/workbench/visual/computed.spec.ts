@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-// Declarations whose COMPUTED value is the contract — the fourth thing none of the other
-// three lanes can see.
+// Declarations whose COMPUTED value is the contract — what neither a screenshot, a static tree
+// nor a keystroke can see.
 //
 // The screenshot lane runs with `animations: "disabled"`, so every duration and easing in the
 // sheet is invisible to it by construction: a transition that is 150ms, 400ms or gone

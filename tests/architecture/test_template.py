@@ -1920,9 +1920,12 @@ def test_the_template_seeds_a_design_brief_the_agent_writes_first() -> None:
         )
         for clause in (
             "While it still says \"Status: not written yet\", write it before you build or restyle a screen",
-            # Every generated app has a start page, so the branch must not count it, or no
-            # new app would ever be offered a choice.
-            "If the app has no screens of its own yet (the template's start page at `/` does not count), "
+            # A direction the person chose when a tool created the app is recorded, not offered
+            # again; and every generated app has a start page, so the branch must not count it,
+            # or no new app would ever be offered a choice.
+            "If the person already chose a direction (a tool that created the app may name it in your "
+            "first task), record that one",
+            "and the app has no screens of its own yet (the template's start page at `/` does not count), "
             "offer the person a short choice between two or three directions",
             "if it has, write down the direction its screens already have and ask the person before changing it",
             "replace the status line with the date",

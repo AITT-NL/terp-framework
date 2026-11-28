@@ -744,6 +744,9 @@ describe("terpBoundaries", () => {
         ':root { --font-family-heading: "Brand Sans", system-ui, sans-serif; --radius-control: var(--radius-full); }',
         '[data-theme="night"] { --color-brand-primary: #60a5fa; }',
         "@supports (color: oklch(0 0 0)) { :root { --color-brand-primary: oklch(55% 0.2 260); } }",
+        // A name and a parenthesis with a space between are an identifier and a block, which a
+        // browser never fetches, and which Studio's own validator admits too.
+        ":root { --note: url (not-a-fetch); }",
       ].join("\n"));
       expect(await lintMessages(code, BOOTSTRAP_FILE)).toEqual([]);
 
@@ -823,6 +826,7 @@ describe("terpBoundaries", () => {
       for (const line of houseLines) {
         expect(line).toContain(tool);
         expect(line).toContain("declare the token in theme.css");
+        expect(line).toContain("An app no tool styles restores this file to the template's comment and moves its tokens to theme.css");
         expect(line).not.toContain("Drop the !important");
         expect(line).not.toContain(marked);
       }

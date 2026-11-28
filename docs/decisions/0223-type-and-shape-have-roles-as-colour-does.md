@@ -9,9 +9,12 @@
   "nothing renders differently", the unchanged screenshot baselines. Amended by
   [ADR 0226](0226-reference-directions-hold-the-vocabulary-to-looks-that-are-not-the-default.md)
   on 2026-11-28: a multi-line field takes the control corner up to the container corner. Amended
-  by [ADR 0225](0225-the-bootstrap-sheets-declare-tokens.md) on 2026-11-28: a token sheet sets a
-  step under `:root` or a palette's selector only, so the caveat about a step declared again
-  below the root applies only to a stylesheet under the `no-style-imports` marker.
+  by [ADR 0225](0225-the-bootstrap-sheets-declare-tokens.md) on 2026-11-28: `theme.css` and
+  `house-style.css` declare tokens only, so the quiet route this ADR's "What it does not do" left
+  open is refused there, and an app's `theme.css` overrides framework tokens, not framework rules
+  (the Relates line's ADR 0094 entry reads that way since). The caveat about a step declared
+  again below the root still applies to a stylesheet under the `no-style-imports` marker and to a
+  palette selector on an element of the app's own.
 - **Date:** 2026-11-27.
 - **Relates:** [ADR 0093](0093-semantic-token-layer-and-named-themes.md) (the semantic colour
   layer this gives type and shape), [ADR 0103](0103-the-ideology-one-pattern-enforced-escapable-by-proof.md)
@@ -140,9 +143,9 @@ app ships, in a change that goes through the gate and the diff.
   written: `house-style.css` by a tool, `theme.css` by the app. The contracts in terp-spec do not
   change.
 - **No refusal of the quiet route yet.** A selector on a react-core marker in `theme.css` still
-  works. Refusing it is the natural next step now that the vocabulary can say what that route was
-  used for, and it is a decision of its own: under ADR 0103 the capability comes first and the
-  restriction after it.
+  worked when this was decided. Refusing it was the natural next step once the vocabulary could
+  say what that route was used for, and it was a decision of its own: under ADR 0103 the
+  capability comes first and the restriction after it. ADR 0225 took it.
 
 ## Consequences
 

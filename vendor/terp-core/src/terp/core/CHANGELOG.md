@@ -20,10 +20,11 @@ decision, 0001 onwards.
   takes, stated as tokens in `theme.css` and keys in `layout-contract.json`, and what it must
   not look like. Copier seeds it once, like `theme.css`, and `terp upgrade --check` names it
   among the files a re-render leaves alone. The app's AGENTS.md now opens its frontend section
-  with the brief: write it before building or restyling a screen, offer the person two or three
+  with the brief: write it before building or restyling a screen, record a direction the person
+  already chose (a tool that created the app may name it), or else offer the person two or three
   directions in an app with no screens of its own yet (the template's start page does not
   count; an app with screens of its own writes down the direction they have, and asks before
-  changing it), record the choice, and build each screen to it.
+  changing it), and build each screen to it.
   `terp guide design` is the recipe, including a review of the screens against the brief that
   is advice rather than a gate. To keep two oversized files on their size records, the
   `layouts` topic moved unchanged to its own module, and the upgrade report's file lists to
@@ -158,10 +159,12 @@ decision, 0001 onwards.
   `@import`, an `@layer` or `@keyframes` block, and a token inside one of them. Put those in a
   stylesheet of the app's own, imported in `src/main.tsx` under a justified
   `// terp-allow-no-style-imports: <reason>` marker, and raise its count in
-  `escape-hatch-budget.json` by one. Drop `!important` from a token, and name a brand image as
+  `frontend/escape-hatch-budget.json` by one. Drop `!important` from a token, and name a brand image as
   `shell.brand` in `layout-contract.json` rather than as a `url()` token. Tokens under `:root` or
   a palette's selector, `@media` and `@supports` groups of them, and an `@font-face` on the app's
-  own origin stay where they are.
+  own origin stay where they are. A `house-style.css` an older styling tool wrote may use a
+  selector this refuses (`:root:not([data-theme='light'])`): apply the house style again from a
+  current tool, which rewrites the file; never edit it by hand.
 - **The next re-render adds `frontend/DESIGN.md`, still unwritten, to an app with a frontend that has none**
   (ADR 0224). Copier never overwrites a brief the app wrote; one that is missing comes back. The
   app's agent then writes it as for a new app: from the screens the app has of its own, asking
