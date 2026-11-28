@@ -20,10 +20,11 @@ decision, 0001 onwards.
   takes, stated as tokens in `theme.css` and keys in `layout-contract.json`, and what it must
   not look like. Copier seeds it once, like `theme.css`, and `terp upgrade --check` names it
   among the files a re-render leaves alone. The app's AGENTS.md now opens its frontend section
-  with the brief: write it before building or restyling a screen, offer the person two or three
+  with the brief: write it before building or restyling a screen, record a direction the person
+  already chose (a tool that created the app may name it), or else offer the person two or three
   directions in an app with no screens of its own yet (the template's start page does not
   count; an app with screens of its own writes down the direction they have, and asks before
-  changing it), record the choice, and build each screen to it.
+  changing it), and build each screen to it.
   `terp guide design` is the recipe, including a review of the screens against the brief that
   is advice rather than a gate. To keep two oversized files on their size records, the
   `layouts` topic moved unchanged to its own module, and the upgrade report's file lists to

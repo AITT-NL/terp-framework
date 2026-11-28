@@ -43,7 +43,7 @@ fails closed with precise, fixable messages.
    authorization (the `no_manual_ownership_checks` rule enforces it). See
    `terp guide ownership`.
 
-## Frontend golden rules (the brief is an instruction; the boundary lint enforces the rest)
+## Frontend golden rules
 
 Start a frontend from its design brief, `frontend/DESIGN.md` (`uv run terp guide design`).
 While it still says "Status: not written yet", write it before you build or restyle a screen:

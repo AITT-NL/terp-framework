@@ -826,6 +826,7 @@ describe("terpBoundaries", () => {
       for (const line of houseLines) {
         expect(line).toContain(tool);
         expect(line).toContain("declare the token in theme.css");
+        expect(line).toContain("An app no tool styles restores this file to the template's comment and moves its tokens to theme.css");
         expect(line).not.toContain("Drop the !important");
         expect(line).not.toContain(marked);
       }

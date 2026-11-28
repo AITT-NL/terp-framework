@@ -68,7 +68,8 @@ const RESTYLE = `set the token or role that governs it (terp guide theming), or 
 const TOOL =
   "house-style.css is written by the organisation's styling tool and overwritten each time the " +
   "style is applied: fix the house style in that tool and apply it again, and never edit this " +
-  "file. To depart from the house style in this app, declare the token in theme.css";
+  "file. To depart from the house style in this app, declare the token in theme.css. An app no " +
+  "tool styles restores this file to the template's comment and moves its tokens to theme.css";
 
 /**
  * A CSS value with its escapes resolved, so a check reads what the browser reads: `\75 rl(` is a

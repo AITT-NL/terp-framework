@@ -58,10 +58,12 @@ after the first render it is the app's own account of its screens and its look.
 Both copies of the delivered AGENTS.md now open their frontend section with the brief, ahead
 of the component catalog and the lint's rules, because the instruction an agent meets first is
 the one it follows. While `frontend/DESIGN.md` still says it is not written, the agent writes it
-before it builds or restyles a screen. In an app with no screens of its own yet (the template's
-start page at `/` does not count, or every new app would qualify) it offers the person a short
-choice between two or three directions that suit the work; in an app that has screens of its
-own it writes down the direction they already have and asks before changing it. It records the
+before it builds or restyles a screen. A direction the person already chose (a tool that created
+the app may name it in the first task) is recorded as it is. Otherwise, in an app with no screens
+of its own yet (the template's start page at `/` does not count, or every new app would qualify)
+it offers the person a short choice between two or three directions that suit the work; in an app
+that has screens of its own it writes down the direction they already have and asks before
+changing it. It records the
 direction and the reason, replaces the status line with the date, and then builds each screen to
 the brief from the standard components that serve its task. The checks that followed (desktop
 and phone widths, every shipped palette, the keyboard, controls that fit) are unchanged.
@@ -87,7 +89,8 @@ and the contrast gate measures the framework's shipped palettes, not a brand col
 - **It does not choose for the app.** The brief names a direction in tokens the app already has;
   it adds none, and no direction is preferred.
 - **It does not touch the intake.** What an app is for, who uses it and how they sign in are
-  settled when it is created; its screens and its look start here.
+  settled when it is created. Its screens start here, and so does its look, unless a tool that
+  created the app already had the person choose one, which the brief then records.
 
 ## Consequences
 
