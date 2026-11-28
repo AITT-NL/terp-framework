@@ -24,7 +24,9 @@ Designing an app's screens (the brief, the direction, the review)
                      density, where the navigation sits, the content width)
       Not this       what the app must not look like, in a sentence or two
 
-  Offer the person a short choice between two or three directions that suit the work (a
+  If the person already chose a direction (a tool that created the app may name it in your
+  first task), record that one. Otherwise offer the person a short choice between two or
+  three directions that suit the work (a
   console people work in all day is dense, square and quiet; a portal visited once a month
   is roomy, rounded and calm) and record the one they pick, with the reason, in the brief.
   An app that already has screens of its own (the template's start page at / does not

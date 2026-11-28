@@ -74,9 +74,11 @@ For each screen the brief names, the agent looks at it at two widths and in two 
 checks a short, fixed list: the primary action is found first and reached by Tab, the headline
 is the one figure that stands out, blocks share the content's edge and nothing clips, empty and
 failed states say what to do, and the direction shows. None of that is a gate. Whether a layout
-is good has no failure a check can observe, and ADR 0103 calls a rule without one ceremony; the
-parts that can be observed already have their controls (`expectControlFitsHorizontally`, the
-contrast gate, the layout contract, one headline per page).
+is good has no failure a check can observe, and ADR 0103 calls a rule without one ceremony. Of
+the parts that can be observed, the layout contract and one headline per page are checked on
+every screen of an app; `expectControlFitsHorizontally` runs where the app's own tests call it;
+and the contrast gate measures the framework's shipped palettes, not a brand colour an app sets in
+`theme.css`, which no control measures yet.
 
 ## What it does not do
 

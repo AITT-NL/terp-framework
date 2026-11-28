@@ -432,6 +432,9 @@ def test_the_design_topic_teaches_the_brief_before_the_first_screen() -> None:
         "the topic must say what an app with screens does, and that the template's start page is not one"
     )
     assert "Replace the status line" in flat, "the topic must say how a written brief stops reading as unwritten"
+    assert "If the person already chose a direction" in flat, (
+        "the topic must say a direction chosen when the app was created is recorded, not offered again"
+    )
     for topic in ("terp guide theming", "terp guide layouts"):
         assert topic in text, f"terp guide design must point at {topic}"
     assert "advice, not a gate" in text, "the review must say it is advice, not a control"

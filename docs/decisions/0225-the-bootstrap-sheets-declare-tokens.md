@@ -93,9 +93,18 @@ Module's import waives nothing inside the module (ADR 0217): the import's form i
 and the sheet's content is not the import's to waive. So nothing is forbidden outright, and
 nothing quiet is left in the bootstrap's two sheets.
 
-One quiet route stays outside this rule, and the rule records it as a residual rather than
-claiming it closed: a `<link rel="stylesheet">` in `frontend/index.html` to a file in `public/`.
-The rule reads the module graph from `src/`, and the document is not part of it.
+Three routes stay outside this rule, and the rule records each as a residual rather than
+claiming it closed. Refusing them is a rule change of its own, not a correction to this one:
+
+- **A `<link rel="stylesheet">` in `frontend/index.html`** to a file in `public/`. The rule reads
+  the module graph from `src/`, and the document is not part of it.
+- **A stylesheet app script builds or links at runtime**: a `new CSSStyleSheet()` adopted through
+  `document.adoptedStyleSheets` (which is how react-core delivers its own sheet, and which the
+  policy's `style-src` does not govern), or a `<link>` element script appends. The rule reads
+  imports, not what script does with the document.
+- **A palette selector on the app's own element.** The sheet admits `[data-theme='<palette>']`
+  without knowing where that attribute sits, and nothing refuses `data-theme` on an element of
+  the app's own, so `theme.css` tokens can be scoped to a subtree.
 
 ## What it amends
 
@@ -107,9 +116,10 @@ The rule reads the module graph from `src/`, and the document is not part of it.
 - **ADR 0175**: the bootstrap still imports exactly the token pipeline's three sheets; the two
   that are the app's and the house's are now read.
 - **ADR 0217**: the escape it describes is the one this names; nothing about CSS Modules changes.
-- **ADR 0223**: a step declared again below the root is no longer possible from `theme.css`, so
-  the caveat about roles resolving on the root has nowhere left to bite except a stylesheet under
-  the marker.
+- **ADR 0223**: the quiet route its "What it does not do" left open is refused, for the
+  bootstrap's two sheets. Its caveat about roles resolving on the root still bites below the root:
+  in a stylesheet under the marker, and under a palette selector on an element of the app's own
+  (above).
 
 ## Runtime
 

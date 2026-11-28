@@ -57,7 +57,9 @@ const FONT_DESCRIPTORS = new Set([
 ]);
 
 /** The functions that make a stylesheet fetch something. No token holds a file. */
-const FETCHING = /(?:^|[^a-z0-9_-])(url|src|image-set|-webkit-image-set|image|cross-fade)\s*\(/i;
+// A function is its name and its parenthesis with nothing between them: `url (x)` is an
+// identifier and a block, which a browser never fetches, so it is not refused either.
+const FETCHING = /(?:^|[^a-z0-9_-])(url|src|image-set|-webkit-image-set|image|cross-fade)\(/i;
 
 const MARKED =
   "a stylesheet of the app's own, imported in src/main.tsx under a justified " +

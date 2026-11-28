@@ -89,8 +89,8 @@ Theming and branding (design tokens, palettes, the brand mark)
   everything that reads that step, the roles included for as long as you leave them unset.
   A role is resolved on the root, which is where theme.css declares everything: a step set
   under :root or a palette's selector reaches the roles. (A step declared again below the
-  root, in a stylesheet under the marker, does not reach a role's readers there: set the
-  role there as well.)
+  root, in a stylesheet under the marker or under a palette selector on an element of your
+  own, does not reach a role's readers there: set the role there as well.)
 
       :root {
         --font-family-heading: ui-serif, Georgia, "Times New Roman", serif;
