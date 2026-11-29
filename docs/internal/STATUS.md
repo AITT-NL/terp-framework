@@ -1042,6 +1042,14 @@ frontend design-system track below.
       hop to the trusted proxy count through `TERP_EDGE_HOPS`, and a release records the
       `terp-core` it runs as `inputs.framework` (ADR 0220, #288). The runner's edge proxy names
       0.45.0 as the first framework a routed release may be built with.
+- [x] Released as 0.46.0 (2026-11-29), on terp-spec 0.50.0: type and shape have roles, as
+      colour does (ADR 0223); a frontend starts from a design brief (ADR 0224); the bootstrap's
+      own sheets declare tokens, and the lint reads them (ADR 0225); reference directions hold
+      the vocabulary to looks that are not the default (ADR 0226); the production profile runs
+      a worker and a scheduler, idle until there is work (ADR 0227, #295); the template serves
+      on asyncio, so an app that installs the egress guard starts (#293); a refused start names
+      every refusal at once (ADR 0222); readiness says when the schema is behind the code
+      (ADR 0221); and the production images build on newer bases (#294).
 
 ## Active execution track
 
