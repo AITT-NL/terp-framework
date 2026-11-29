@@ -870,7 +870,7 @@ def test_an_uninmportable_control_plane_is_a_red(
 
 
 # --------------------------------------------------------------------------- #
-# production-readiness: a process for the declared work (ADR 0223)
+# production-readiness: a process for the declared work (ADR 0227)
 # --------------------------------------------------------------------------- #
 #: The baseline plus one declared schedule, on the baseline's job.
 _SCHEDULED_PLANE = _READY_PLANE.replace(

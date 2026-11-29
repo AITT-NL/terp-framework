@@ -5,7 +5,7 @@ name: prod-smoke
 # first-admin bootstrap via `terp user create` (the sanctioned production path), login
 # through the same-origin nginx /api proxy, an authenticated round-trip, and background
 # work: the scheduler fires a schedule and the worker runs both that job and one enqueued
-# by hand (ADR 0223). This is the production analogue of conformance.yml's dev-workbench
+# by hand (ADR 0227). This is the production analogue of conformance.yml's dev-workbench
 # e2e: the prod profile cannot silently rot into "works only in dev".
 
 # Path-filtered: this lane builds the production Docker images from scratch, so

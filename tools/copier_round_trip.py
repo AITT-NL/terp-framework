@@ -71,7 +71,7 @@ FRONTEND_BLOCK = re.compile(r"\{%- if frontend %\}(.*?)\s*\{%- endif %\}", re.DO
 
 #: Where the files capability's volume lands in the production profile.
 FILES_MOUNT = '"files-data:/srv/var/files"'
-#: The units the seed mounts it on: the api and both job units (ADR 0223).
+#: The units the seed mounts it on: the api and both job units (ADR 0227).
 FILES_UNITS = ("api", "worker", "scheduler")
 #: How the api unit is published when no web tier fronts it (ADR 0202).
 API_PUBLISHED = '"${TERP_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-23200}:8000"'

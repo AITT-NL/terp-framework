@@ -1,6 +1,6 @@
 # ADR 0047 — The scheduler seam: typed `ScheduleDefinition`/`ScheduleCatalog` + `Scheduler` port (core)
 
-- Status: Accepted. Amended by [ADR 0223](0223-the-production-profile-runs-a-worker-and-a-scheduler-idle-until-there-is-work.md): a declared schedule is fired by a scheduler process
+- Status: Accepted. Amended by [ADR 0227](0227-the-production-profile-runs-a-worker-and-a-scheduler-idle-until-there-is-work.md): a declared schedule is fired by a scheduler process
   (`terp jobs scheduler` or Celery beat), which the template's production profile runs; the
   external trigger of §3 no longer fires a declared schedule, but calls `terp jobs run <job>`
   for work that declares none. The `terp jobs schedule` command §3 anticipated was not built.

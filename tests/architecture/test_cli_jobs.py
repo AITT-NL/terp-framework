@@ -442,7 +442,7 @@ def test_run_worker_command_forever_without_the_outbox_idles_until_stopped(
     source: str,
     declared: str | None,
 ) -> None:
-    """ADR 0223: the production profile runs a worker in every app, so one with nothing to
+    """ADR 0227: the production profile runs a worker in every app, so one with nothing to
     drain must not exit. An exit under `restart: unless-stopped` is a restart loop, and
     `docker compose up --wait` reads it as a failed deploy. It says why once, beats every
     poll so its healthcheck stays green, and stops on the signal like the drain loop. An
@@ -598,7 +598,7 @@ def test_run_scheduler_command_registers_and_starts(tmp_path: pathlib.Path) -> N
 def test_run_scheduler_command_with_no_schedule_and_no_engine_idles_until_stopped(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """ADR 0223: nothing declared and nothing to fire with is provably nothing to do, so the
+    """ADR 0227: nothing declared and nothing to fire with is provably nothing to do, so the
     scheduler the production profile always runs idles on its own beat and bound instead
     of exiting into a restart loop."""
     from terp.cli.heartbeat import SCHEDULER_BEAT_SECONDS, SCHEDULER_STALE_AFTER
@@ -710,7 +710,7 @@ def test_run_scheduler_command_with_celery_beat_and_no_apscheduler_idles(
 def test_run_scheduler_command_with_a_schedule_and_no_engine_still_refuses(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Declared work and no engine to run it is the state that must stay loud (ADR 0223)."""
+    """Declared work and no engine to run it is the state that must stay loud (ADR 0227)."""
     (tmp_path / "jobs_sched_noext.py").write_text(_SCHEDULER_APP_MODULE, encoding="utf-8")
     sys.modules.pop("jobs_sched_noext", None)
     monkeypatch.setitem(sys.modules, "terp.capabilities.scheduler_apscheduler", None)

@@ -1,4 +1,4 @@
-"""The background probe: what the production smoke relies on, held without Docker (ADR 0223).
+"""The background probe: what the production smoke relies on, held without Docker (ADR 0227).
 
 ``prod-smoke`` proves the example's worker and scheduler run work by waiting for two
 dispatched probe rows: one the scheduler enqueued when it started, one enqueued by hand. On

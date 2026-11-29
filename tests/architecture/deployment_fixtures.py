@@ -27,7 +27,7 @@ POSTGRES = published_table().find("postgres", "17")
 assert POSTGRES is not None, "the datastore table must carry the template's PostgreSQL"
 
 _BACKEND_ENV_FILE = [{"path": ".app.env", "required": False}]
-#: The two job units the template's profile always runs (ADR 0223), with the command the
+#: The two job units the template's profile always runs (ADR 0227), with the command the
 #: generator renders for each role.
 _JOB_COMMANDS = {
     "worker": ("terp", "jobs", "worker", "--forever"),

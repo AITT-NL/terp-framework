@@ -51,7 +51,7 @@ decision, 0001 onwards.
   grouped by test, mapped model and column. It covers plain SQLModel and request sessions
   and includes writes from fixtures. See `terp guide testing` for the report’s scope.
 
-- **The template's production profile runs a `worker` and a `scheduler`** (#181, ADR 0223).
+- **The template's production profile runs a `worker` and a `scheduler`** (#181, ADR 0227).
   Before, it ran the database, the migration step, the API and the web tier, and nothing ran
   `terp jobs worker` or `terp jobs scheduler`: a declared schedule never fired and a durable job
   was never drained, behind a healthy API and a green gate. The seed `deployment.json` now
@@ -59,7 +59,7 @@ decision, 0001 onwards.
   on the backend image with the heartbeat check of ADR 0191, the runtime role and, under the
   files answer, the storage volume. `apps/example` runs the same two, and `prod-smoke` now
   proves that a scheduled job and an enqueued durable job both run in its production stack.
-- **`terp verify --only production-readiness` names a missing worker or scheduler** (ADR 0223).
+- **`terp verify --only production-readiness` names a missing worker or scheduler** (ADR 0227).
   When the project carries `docker-compose.prod.yml` and its control plane declares work, the
   profile must run the process the installed engine needs: `terp jobs worker` with
   `terp-cap-outbox`, a Celery worker with the Celery jobs capability, nothing when jobs run
@@ -130,7 +130,7 @@ decision, 0001 onwards.
   `// terp-allow-no-style-imports: <reason>` marker, which the escape-hatch budget counts.
 
 - **`terp jobs worker --forever` and `terp jobs scheduler` idle where there is nothing to do**
-  (ADR 0223). A worker in an app that does not install `terp-cap-outbox`, and a scheduler in an
+  (ADR 0227). A worker in an app that does not install `terp-cap-outbox`, and a scheduler in an
   app that declares no schedule and installs no engine, or whose schedules fire on Celery beat,
   log why once, keep their heartbeat fresh and wait for the stop signal, where they used to
   exit: under `restart: unless-stopped` that was a restart loop, and `docker compose up --wait`

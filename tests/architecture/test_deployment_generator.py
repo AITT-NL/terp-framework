@@ -241,7 +241,7 @@ def test_a_template_dockerfile_off_its_render_says_where_a_digest_moves_and_how_
 
 
 #: The units the seed mounts the files volume on under use_files: every unit that runs the
-#: app's code against stored files (ADR 0223). A job the worker or the scheduler runs that
+#: app's code against stored files (ADR 0227). A job the worker or the scheduler runs that
 #: writes a file writes it to the shared volume, never to its own container's layer.
 _FILES_UNITS = ("api", "worker", "scheduler")
 

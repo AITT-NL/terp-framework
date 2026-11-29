@@ -1,4 +1,4 @@
-# 0223 — The production profile runs a worker and a scheduler, idle until there is work
+# 0227 — The production profile runs a worker and a scheduler, idle until there is work
 
 - **Status:** Proposed on 2026-11-26. Held by `tests/architecture/test_prod_profile.py` (both
   services in the template's profile and the example's, the scheduler single, the heartbeat

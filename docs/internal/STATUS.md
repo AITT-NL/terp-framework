@@ -279,7 +279,7 @@ it flows through the active `JobQueue` and the context-binding runner; a user-le
 runs as the configured system actor, its writes audited + stamped). `ControlPlane.schedules` +
 `create_app` boot-validation refuse a schedule that enqueues an undeclared / shadowed job. The
 declared schedule is fired by a scheduler process, which the template's production profile runs
-(ADR 0223); a cron outside the app calls `terp jobs run` and declares no schedule; no module-authored schedule string exists, so the second layer is the boot check
+(ADR 0227); a cron outside the app calls `terp jobs run` and declares no schedule; no module-authored schedule string exists, so the second layer is the boot check
 + the kernel gate (`test_scheduling.py`), not an AST rule. The vendored core mirror is refreshed
 byte-exact and `terp.core` stays at 100% coverage. The scheduler **engine adapters** then shipped
 (ADR 0048): `terp-cap-scheduler-apscheduler` (an in-process `BackgroundScheduler`) and
@@ -1615,7 +1615,7 @@ complete. Suggested next sequence (object-level authz now done, ADR 0029):
   **Scheduler seam shipped (ADR 0047):** the typed `terp.core.scheduling` port
   (`ScheduleDefinition` / `ScheduleCatalog` / `Scheduler` ABC / `trigger_schedule`,
   boot-validated against the `JobCatalog`); a declared schedule is fired by a scheduler
-  process (ADR 0223). **Scheduler adapters shipped (ADR 0048):** `terp-cap-scheduler-apscheduler` (in-process)
+  process (ADR 0227). **Scheduler adapters shipped (ADR 0048):** `terp-cap-scheduler-apscheduler` (in-process)
   + `terp-cap-scheduler-celery-beat` (a `beat_schedule` of tick tasks), both firing schedules
   through `trigger_schedule`. **Scheduler CLI shipped (ADR 0049):** `terp jobs scheduler` runs the
   in-process scheduler daemon (sibling to `terp jobs run` / `worker`). Deferred to later ADRs: the

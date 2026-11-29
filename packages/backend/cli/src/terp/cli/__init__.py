@@ -1455,7 +1455,7 @@ Durable post-commit delivery (outbox capability)
       create_app(..., job_queue=OutboxJobQueue(),
                  require_durable_jobs=get_settings().is_production)
 - WATCH THAT SOMETHING IS ACTUALLY DRAINING IT, and wire an alert for it. production-readiness
-  refuses a docker-compose.prod.yml with no worker for declared jobs (ADR 0223); events alone, a
+  refuses a docker-compose.prod.yml with no worker for declared jobs (ADR 0227); events alone, a
   worker that is down, or a deploy no such file drives are silent: rows sit `pending`. The
   lease reaper cannot help -- it scans LAPSED claims, and work nobody claimed has none -- so
   a queue with zero consumers and a queue with idle consumers are the same table.

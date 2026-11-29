@@ -18,7 +18,7 @@ The jobs seam (ADR 0043) is driven from the CLI two ways:
   scheduler lets the ticks in flight finish. Where there is provably nothing to do (no
   outbox installed for the worker; for the scheduler, no APScheduler engine installed and
   no schedule declared, or the schedules firing on Celery beat) each idles instead of
-  exiting, beating until it is stopped (ADR 0223).
+  exiting, beating until it is stopped (ADR 0227).
 """
 
 from __future__ import annotations
@@ -66,7 +66,7 @@ def _on_stop(handler: Callable[[], None]) -> Iterator[None]:
 
 
 def _idle(heartbeat: Heartbeat, stopping: Event, *, every: float) -> None:
-    """Beat every *every* seconds until SIGTERM or SIGINT sets *stopping* (ADR 0223).
+    """Beat every *every* seconds until SIGTERM or SIGINT sets *stopping* (ADR 0227).
 
     The process has provably nothing to do. Exiting instead would be a restart loop under
     ``restart: unless-stopped``, which ``docker compose up --wait`` reads as a failed deploy,
@@ -244,7 +244,7 @@ def run_worker_command(
     default.
 
     Under *forever* in an app that does not install ``terp-cap-outbox``, the worker idles
-    instead of exiting (ADR 0223): the app keeps no outbox, so nothing could ever reach it.
+    instead of exiting (ADR 0227): the app keeps no outbox, so nothing could ever reach it.
     It says so in one log line, beats every *poll_seconds* and waits for the stop signal,
     because the production profile runs a worker in every app and an exit there is a restart
     loop. The single drain keeps refusing without the capability: whoever runs it by hand
@@ -277,7 +277,7 @@ def run_worker_command(
             _logger.info(
                 "terp jobs worker idles: terp-cap-outbox is not installed, so this app keeps "
                 "no outbox and there is nothing to drain%s. Install terp-cap-outbox and wire "
-                "create_app(job_queue=OutboxJobQueue()) to give it work (ADR 0223).",
+                "create_app(job_queue=OutboxJobQueue()) to give it work (ADR 0227).",
                 f"; its {declared} declared job(s) run where its job queue runs them, {where}"
                 if declared
                 else "",
@@ -410,7 +410,7 @@ def run_scheduler_command(
 
     Without the APScheduler engine, an app that declares no schedule has provably nothing to
     fire here, and one that installs the Celery beat capability fires its schedules on beat,
-    so the scheduler idles instead of exiting (ADR 0223): one log line, a heartbeat every
+    so the scheduler idles instead of exiting (ADR 0227): one log line, a heartbeat every
     ``SCHEDULER_BEAT_SECONDS`` against the same bound, and a wait for the stop signal, because
     the production profile runs a scheduler in every app and an exit there is a restart loop.
     A declared schedule with neither engine still refuses, naming the package: there is
@@ -432,7 +432,7 @@ def run_scheduler_command(
     on_beat = beat and bool(catalog.schedules)
     if beat or (no_engine and not catalog.schedules):
         _logger.info(
-            "terp jobs scheduler idles: %s (ADR 0223).",
+            "terp jobs scheduler idles: %s (ADR 0227).",
             "terp-cap-scheduler-apscheduler is not installed and "
             "terp-cap-scheduler-celery-beat is, so the schedules this app declares fire on "
             "Celery beat, not here: run `celery -A <your celery app> beat` and a Celery "

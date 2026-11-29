@@ -10,7 +10,7 @@
   `test_deployment_truth.py`, `test_deployment_app.py`, `test_deployment_schema_mirror.py`
   and `test_deployment_fixtures.py`. Decision 7's deploy-boundary check and decision 9's
   commands are not built.
-  [ADR 0223](0223-the-production-profile-runs-a-worker-and-a-scheduler-idle-until-there-is-work.md)
+  [ADR 0227](0227-the-production-profile-runs-a-worker-and-a-scheduler-idle-until-there-is-work.md)
   narrows "a schedule with no scheduler" on the never-red list: `terp verify --only
   deployment` still never fails on it, and production-readiness does when the project's own
   compose profile is the deployment.
@@ -221,7 +221,7 @@ Facts with another owner stay there. Where the declaration restates one (a unit'
   does not declare, or scopes to other services, is a name the profile does not pass.
 - **Jobs and schedules** stay in the control-plane catalogs. A schedule with
   no `scheduler` unit is never red here: an absent service is never red (ADR 0110
-  decision 3). (Amended by ADR 0223: a declared schedule is fired by `terp jobs scheduler` or
+  decision 3). (Amended by ADR 0227: a declared schedule is fired by `terp jobs scheduler` or
   Celery beat, which the template's profile runs; an external cron calls `terp jobs run` and
   declares no schedule; production-readiness asks whether `docker-compose.prod.yml` runs the
   process.) Making sure every schedule has a trigger

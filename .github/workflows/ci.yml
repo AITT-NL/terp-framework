@@ -1031,7 +1031,7 @@ jobs:
       # same image does not start as a user that cannot write it (ADR 0218). The worker and
       # the scheduler every profile runs come up healthy beside it and idle, each saying why:
       # this render declares no job and no schedule and installs neither terp-cap-outbox nor
-      # terp-cap-scheduler-apscheduler, so an app without jobs is unaffected (ADR 0223). Last
+      # terp-cap-scheduler-apscheduler, so an app without jobs is unaffected (ADR 0227). Last
       # in the job, because it locks the app against the wheels where its build context
       # holds them.
       - name: The production profile on Docker - SSO and the files volume (hub-all-capabilities)

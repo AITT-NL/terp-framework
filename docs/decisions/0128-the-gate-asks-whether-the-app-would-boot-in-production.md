@@ -4,7 +4,7 @@
   profiles, reads the declared control plane's three environment-independent boot
   refusals, and fails on any of them; `tests/architecture/test_cli_verify.py` holds the
   verdicts and the profile membership. Since
-  [ADR 0223](0223-the-production-profile-runs-a-worker-and-a-scheduler-idle-until-there-is-work.md)
+  [ADR 0227](0227-the-production-profile-runs-a-worker-and-a-scheduler-idle-until-there-is-work.md)
   it also fails when `docker-compose.prod.yml` runs no process for declared jobs or schedules,
   or when `compose.runtime-role.yml` names a service the profile lacks; no boot refuses either.
 - **Date:** 2026-09-09

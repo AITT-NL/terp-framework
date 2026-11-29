@@ -1,6 +1,6 @@
 """Does the production profile run a process for the work the control plane declares?
 
-The profile half of ``terp verify --only production-readiness`` (ADR 0223). Without a process
+The profile half of ``terp verify --only production-readiness`` (ADR 0227). Without a process
 for it, declared work does not happen while the API starts and reports healthy, and nothing
 at boot says so; it is reported apart from the boot refusals, each problem with its own
 consequence.
@@ -56,7 +56,7 @@ from terp.core import ControlPlane
 #: The production profile read for the processes, the file ``deploy-safety`` audits.
 PROD_PROFILE = "docker-compose.prod.yml"
 
-#: The overlay that gives the profile's services the runtime role (ADR 0223).
+#: The overlay that gives the profile's services the runtime role (ADR 0227).
 RUNTIME_ROLE_OVERLAY = "compose.runtime-role.yml"
 
 #: The module each engine installs, as the gate's environment is asked for it.
@@ -329,7 +329,7 @@ def declared_work_verdict(
     """
     problems, note, runs = profile_problems(project_root, plane)
     red = (
-        f"{PROD_PROFILE} would not run this app as declared (ADR 0223):\n"
+        f"{PROD_PROFILE} would not run this app as declared (ADR 0227):\n"
         + "\n".join(f"  {problem}" for problem in problems)
         if problems
         else ""

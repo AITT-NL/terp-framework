@@ -435,7 +435,7 @@ _DEPLOY_SAFETY = VerifyCheck(
 )
 
 # Beside deploy-safety, one layer in: what the boot refuses, and a process for the declared
-# work in the profile and the installed engines (ADR 0223). Cheap, so in every profile.
+# work in the profile and the installed engines (ADR 0227). Cheap, so in every profile.
 _PRODUCTION_READINESS = VerifyCheck(
     id="production-readiness",
     category="architecture",

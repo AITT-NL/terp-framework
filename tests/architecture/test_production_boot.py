@@ -389,7 +389,7 @@ def test_template_acceptance_runs_the_production_profile_with_files_and_sso_on_d
         "UV_FIND_LINKS=.terp-dist/wheels uv lock",
         "OIDC_ALLOWED_EMAIL_DOMAINS=example.test",
         # The worker and the scheduler every profile runs come up healthy beside the api in
-        # an app with no job, no schedule and neither engine, and say they idle (ADR 0223).
+        # an app with no job, no schedule and neither engine, and say they idle (ADR 0227).
         "$profile up -d --wait api worker scheduler",
         'grep -F "terp jobs worker idles"',
         'grep -F "terp jobs scheduler idles"',

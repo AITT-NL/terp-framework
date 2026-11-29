@@ -31,7 +31,7 @@ _NGINX_CONF = _REPO_ROOT / "apps" / "example" / "frontend" / "nginx.conf"
 _TEMPLATE_NGINX_CONF = _REPO_ROOT / "template" / "project" / "frontend" / "nginx.conf"
 _PROD_SMOKE_WORKFLOW = _REPO_ROOT / ".github" / "workflows" / "prod-smoke.yml"
 
-#: The two job units both production profiles always run (ADR 0223), with the command each
+#: The two job units both production profiles always run (ADR 0227), with the command each
 #: runs: present whether or not the app declares a job or a schedule, idle when it does not.
 _JOB_COMMANDS = {
     "worker": ["terp", "jobs", "worker", "--forever"],
@@ -187,7 +187,7 @@ def test_prod_api_waits_for_db_and_migrate() -> None:
 
 
 def test_both_profiles_run_a_worker_and_one_scheduler_on_the_backend_image() -> None:
-    """ADR 0223: the production profile always runs a worker and a scheduler, so an app that
+    """ADR 0227: the production profile always runs a worker and a scheduler, so an app that
     declares a job or a schedule has the unit that runs it, and an app that declares neither
     has two units that idle instead of exiting.
 
@@ -438,7 +438,7 @@ def test_with_files_the_api_keeps_them_in_a_volume_its_user_can_write() -> None:
     with_files = _template_prod_compose(use_files=True)
     assert with_files["volumes"] == {"db-data": None, "files-data": None}
     # A job the worker or the scheduler runs writes a file to the same volume as the api,
-    # never to its own container's layer (ADR 0223).
+    # never to its own container's layer (ADR 0227).
     for name in ("api", *_JOB_UNITS):
         assert with_files["services"][name]["volumes"] == ["files-data:/srv/var/files"], name
     for name in ("db", "migrate", "web"):

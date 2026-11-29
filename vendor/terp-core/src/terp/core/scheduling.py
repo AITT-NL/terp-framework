@@ -11,7 +11,7 @@ them and rejects duplicates, and a :class:`Scheduler` ABC is the one method an e
 ``terp.core`` is layer 0, so this module imports **no** scheduler engine (no ``apscheduler``
 / ``celery`` / ``croniter``): the cron string is opaque here and parsed by the adapter. A
 declared schedule is fired by a scheduler process, which the template's production profile
-runs (ADR 0223). An external cron / k8s CronJob / timer calls ``terp jobs run <job>`` instead
+runs (ADR 0227). An external cron / k8s CronJob / timer calls ``terp jobs run <job>`` instead
 and declares no schedule: declared too, each tick fires twice once a scheduler runs beside
 it. A schedule fires by *enqueuing* its job
 through the typed :func:`~terp.core.enqueue` chokepoint (:func:`trigger_schedule`), so it
@@ -218,7 +218,7 @@ class Scheduler(ABC):
     never runs a scheduler — a scheduler is a separate process (like the outbox worker), so a
     deployment builds the app to configure the live :class:`ScheduleCatalog`, then a chosen
     adapter :meth:`register_all` + starts it. A cron outside the app declares no schedule: it
-    calls ``terp jobs run <job>`` (ADR 0223). :func:`trigger_schedule` fires one schedule once.
+    calls ``terp jobs run <job>`` (ADR 0227). :func:`trigger_schedule` fires one schedule once.
     Both shipped adapters settle each tick through :func:`settle_schedule`, so a schedule's
     misfire policy holds whichever engine fires it.
     """

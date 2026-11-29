@@ -311,7 +311,7 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
   idempotency-key replay use in-memory stores by default — multi-instance deployments
   must plug the shared stores (ADR 0036); `terp-cap-redis` ships Redis-backed
   `ThrottleStore` / `IdempotencyStore` / `CacheStore` adapters (ADR 0078).
-- **Background work runs in the profile's `worker` and `scheduler`** (ADR 0223): `terp jobs
+- **Background work runs in the profile's `worker` and `scheduler`** (ADR 0227): `terp jobs
   worker --forever` drains the durable outbox and `terp jobs scheduler` fires the declared
   schedules, both on the backend image. The template's profile always runs the two. With nothing
   to do (the worker: no `terp-cap-outbox` installed; the scheduler: no schedule declared and no
