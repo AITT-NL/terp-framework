@@ -1,6 +1,6 @@
 {
   "name": "@terpjs/contract",
-  "version": "0.45.0",
+  "version": "0.46.0",
   "type": "module",
   "description": "Terp frontend contract \u2014 the OpenAPI-generated TypeScript client, design tokens, and the stack-agnostic module/route/nav + auth types.",
   "exports": {
@@ -23,7 +23,7 @@
   "devDependencies": {
     "openapi-typescript": "^7.13.0",
     "style-dictionary": "^5.8.0",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.1"
   },
   "dependencies": {
     "openapi-fetch": "^0.17.0",

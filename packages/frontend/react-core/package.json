@@ -1,6 +1,6 @@
 {
   "name": "@terpjs/react-core",
-  "version": "0.45.0",
+  "version": "0.46.0",
   "type": "module",
   "description": "Terp React stack core — typed @terpjs/contract client provider, auth session, capability gates, TanStack Router adapter, app shell, page archetypes, DataView and token-styled UI primitives. First frontend stack; see README.md for the component catalog.",
   "exports": {
@@ -15,14 +15,14 @@
   },
   "dependencies": {
     "@tanstack/react-router": "^1.170.46",
-    "@terpjs/contract": "^0.45.0"
+    "@terpjs/contract": "^0.46.0"
   },
   "peerDependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -32,7 +32,7 @@
     "react-dom": "^19.3.1",
     "typescript": "^6.0.3",
     "vite": "^8.3.8",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.1"
   },
   "license": "Apache-2.0",
   "repository": {

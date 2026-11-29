@@ -278,8 +278,8 @@ with `missing_jobs` boot-validating each schedule's job against the `JobCatalog`
 it flows through the active `JobQueue` and the context-binding runner; a user-less scheduled job
 runs as the configured system actor, its writes audited + stamped). `ControlPlane.schedules` +
 `create_app` boot-validation refuse a schedule that enqueues an undeclared / shadowed job. The
-safe default is the external trigger (any cron fires it), so a scheduled job works with zero
-scheduler infra; no module-authored schedule string exists, so the second layer is the boot check
+declared schedule is fired by a scheduler process, which the template's production profile runs
+(ADR 0227); a cron outside the app calls `terp jobs run` and declares no schedule; no module-authored schedule string exists, so the second layer is the boot check
 + the kernel gate (`test_scheduling.py`), not an AST rule. The vendored core mirror is refreshed
 byte-exact and `terp.core` stays at 100% coverage. The scheduler **engine adapters** then shipped
 (ADR 0048): `terp-cap-scheduler-apscheduler` (an in-process `BackgroundScheduler`) and
@@ -1042,6 +1042,14 @@ frontend design-system track below.
       hop to the trusted proxy count through `TERP_EDGE_HOPS`, and a release records the
       `terp-core` it runs as `inputs.framework` (ADR 0220, #288). The runner's edge proxy names
       0.45.0 as the first framework a routed release may be built with.
+- [x] Released as 0.46.0 (2026-11-29), on terp-spec 0.50.0: type and shape have roles, as
+      colour does (ADR 0223); a frontend starts from a design brief (ADR 0224); the bootstrap's
+      own sheets declare tokens, and the lint reads them (ADR 0225); reference directions hold
+      the vocabulary to looks that are not the default (ADR 0226); the production profile runs
+      a worker and a scheduler, idle until there is work (ADR 0227, #295); the template serves
+      on asyncio, so an app that installs the egress guard starts (#293); a refused start names
+      every refusal at once (ADR 0222); readiness says when the schema is behind the code
+      (ADR 0221); and the production images build on newer bases (#294).
 
 ## Active execution track
 
@@ -1614,8 +1622,8 @@ complete. Suggested next sequence (object-level authz now done, ADR 0029):
   `no_adhoc_background_runtime` rule keeping engines out of app code.
   **Scheduler seam shipped (ADR 0047):** the typed `terp.core.scheduling` port
   (`ScheduleDefinition` / `ScheduleCatalog` / `Scheduler` ABC / `trigger_schedule`,
-  boot-validated against the `JobCatalog`); the external-trigger default needs no scheduler
-  infra. **Scheduler adapters shipped (ADR 0048):** `terp-cap-scheduler-apscheduler` (in-process)
+  boot-validated against the `JobCatalog`); a declared schedule is fired by a scheduler
+  process (ADR 0227). **Scheduler adapters shipped (ADR 0048):** `terp-cap-scheduler-apscheduler` (in-process)
   + `terp-cap-scheduler-celery-beat` (a `beat_schedule` of tick tasks), both firing schedules
   through `trigger_schedule`. **Scheduler CLI shipped (ADR 0049):** `terp jobs scheduler` runs the
   in-process scheduler daemon (sibling to `terp jobs run` / `worker`). Deferred to later ADRs: the
