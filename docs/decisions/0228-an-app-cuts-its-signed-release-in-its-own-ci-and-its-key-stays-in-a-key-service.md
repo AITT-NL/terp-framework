@@ -1,15 +1,17 @@
 # 0228 — An app cuts its signed release in its own CI, and its key stays in a key service
 
-- **Status:** Proposed on 2026-11-30. Nothing of it is built yet; *What is built* names the pull
-  requests in their order.
+- **Status:** Proposed on 2026-11-30, and revised the same day after one round of adversarial
+  review (see *Debate*). Nothing of it is built yet; *What is built* names the pull requests in
+  their order.
 - **Date:** 2026-11-30.
 - **Relates:** builds on
   [ADR 0187](0187-in-the-generated-state-the-framework-renders-the-build-files.md), whose
   `terp release build`, `gate` and `sign` and whose signer image this puts to work for an app,
   and which leaves "who signs and where the key lives" outside itself. Also builds on
-  [ADR 0200](0200-a-release-is-signed-only-over-a-green-release-profile.md), whose green
-  profile `sign` still requires. Key rotation follows
-  [ADR 0189](0189-sealing-and-signing-retire-a-key-on-their-own-clocks.md).
+  [ADR 0200](0200-a-release-is-signed-only-over-a-green-release-profile.md), whose green profile
+  `sign` still requires. Rotating the release key follows
+  [ADR 0189](0189-sealing-and-signing-retire-a-key-on-their-own-clocks.md) by analogy: that ADR
+  governs other keys, and its clocks fit this one.
 
 ## Context
 
@@ -20,9 +22,9 @@ yet, for three reasons:
 - **The template has no release workflow.** Its `.github/` holds `ci.yml` and Dependabot's
   file. No job builds, gates or signs.
 - **The signer image is not published.** Its Dockerfile says nothing publishes it yet, and its
-  release table is empty. So the image would sign nothing that pins a published `terp-arch`.
-  ADR 0187 names the release pipeline's work: "publish it by digest with provenance, fill the
-  release table, and pin git".
+  release table is empty, so it would sign nothing that pins a published `terp-arch`. ADR 0187
+  names the release pipeline's work: "publish it by digest with provenance, fill the release
+  table, and pin git".
 - **`sign` holds no key.** `--signer <argv>` is the production path, and `--sign-key <file>` is
   refused without `--test-key`. Where the key lives is the deploy tool's to say, and nothing says
   it for an app.
@@ -31,67 +33,104 @@ A deploy tool that takes these releases verifies each envelope against the build
 for the app. The protocol it speaks accepts Ed25519 and ECDSA P-256. The key services an app's
 owner can keep a key in sign differently:
 
-- Azure Key Vault signs with ECDSA P-256 and has no Ed25519.
-- AWS KMS signs Ed25519 only over a raw message of at most 4096 bytes. A release manifest is
-  larger: the deploy protocol's golden one is 5252 bytes. Its pre-hashed form, Ed25519ph, is
-  another signature, which a plain Ed25519 verifier refuses.
-- Google Cloud KMS signs Ed25519 over the raw message, with a size limit its documentation does
-  not state.
-- ECDSA P-256 is signed over a SHA-256 digest by all three, so any manifest can be signed.
+- **Azure Key Vault** signs with ECDSA P-256 and has no Ed25519.
+- **AWS KMS** signs Ed25519 only over a raw message of at most 4096 bytes. A release manifest
+  records each image's digest, its packages' and SBOM's digests and the gate's assurance, so even
+  a small app's runs past that. Its pre-hashed form, Ed25519ph, is another signature, which a
+  plain Ed25519 verifier refuses.
+- **Google Cloud KMS** signs Ed25519 over the raw message. Its documentation does not say whether
+  a size limit applies.
+- **ECDSA P-256** is signed over a SHA-256 digest by all three, so any manifest can be signed.
 
 ## Decision
 
 1. **The template gains a release workflow, `.github/workflows/release.yml`.** It runs on a
-   pushed tag `v*`, and on `workflow_dispatch` with the tag as its input, so a deploy tool can
-   start a release. It has four jobs, each on a fresh GitHub-hosted runner, chained by
-   artifacts: `build`, `gate`, `sign` and `publish`. No two jobs share a host, so `sign` records
-   `--hosts separated` (ADR 0187, *Hosts*).
+   pushed tag `v*`, and on `workflow_dispatch` run on such a tag's ref, so that a deploy tool
+   starts a release by dispatching it on the tag. It has four jobs, each on a fresh GitHub-hosted
+   runner, chained by job outputs and artifacts: `build`, `gate`, `sign` and `publish`. No two
+   jobs share a host, so `sign` records `--hosts separated` (ADR 0187, *Hosts*). The trust base
+   of that word is GitHub's hosted runner: a fresh VM per job, discarded after it.
 
-2. **Each job holds only its own credential.** This is ADR 0187's split, made concrete:
-   - `build` holds the registry's push credential, scoped to the app's repositories, and
-     `contents: read`. Its build containers hold nothing.
-   - `gate` holds the registry's pull credential and `contents: read`, and runs the release
+2. **Only a release tag reaches the key.** A login federated to a GitHub environment alone is not
+   enough. GitHub issues that environment's token to any workflow, on any ref, that names it: a
+   branch's edited `ci.yml`, a dispatch on a branch, or a tag carrying its own `release.yml`. So
+   the key is reached under three conditions together:
+   - **The `release` environment admits only tags matching `v*`**, by its deployment tag policy.
+     A job on any other ref is refused that environment, and its token with it.
+   - **A tag ruleset limits who may create, move or delete a `v*` tag** to the repository's
+     release managers. Whoever may tag may release; nobody else can make a ref the environment
+     admits.
+   - **The key service trusts the `release` environment only**, through a federated credential
+     on the subject `repo:<owner>/<repo>:environment:release`. Where the key service can match
+     a claim by pattern, it also requires `job_workflow_ref` to name this repository's
+     `.github/workflows/release.yml` at a `refs/tags/v*` ref.
+
+   **The plan requirement.** A private repository needs a GitHub plan that enforces deployment tag
+   policies on environments. On a plan without them, these conditions cannot hold, and the setup
+   guide says that such a repository must not give the key service its trust. It does not soften
+   them into a check the workflow runs on itself, because an edited workflow drops that check.
+
+3. **Each job holds only its own credential.** This is ADR 0187's split, made concrete:
+   - **`build`** holds `contents: read` and the registry's push credential, and its build
+     containers hold nothing. It uses no cache, and hands the pushed digests on as job outputs.
+     Outputs are read from the job itself, not from an artifact another job could rewrite.
+   - **`gate`** holds `contents: read` and the registry's pull credential, and runs the release
      profile with the services the template's CI gate runs. It holds no push credential and no
-     way to the key.
-   - `sign` holds the pull credential and `id-token: write`, and nothing else. The `id-token`
-     lets it reach the key service through the cloud's federated trust, which trusts this job's
-     environment only. It runs `terp release sign` from the signer image, on a runner where no
-     app code ran.
-   - `publish` holds `contents: write`, and nothing else. It attaches `release.dsse.json`, the
+     way to the key. It runs app code, which may reach the job's own artifact and cache tokens,
+     so it is given nothing `sign` reads that it could alter undetected. `sign` holds the gate's
+     document to the commit's pinned `terp-cli` (ADR 0200).
+   - **`sign`** holds `contents: read`, since `sign` reads the commit's tree and history from git
+     itself, plus the pull credential and `id-token: write`. It runs in the `release` environment,
+     uses no cache, and runs `terp release sign` from the signer image on a runner where no app
+     code ran.
+   - **`publish`** holds `contents: write`, and nothing else. It attaches `release.dsse.json`, the
      manifest and the SBOMs, as `sign` wrote them, to a GitHub release for the tag. The envelope
      keeps the name `sign` gives it, so a deploy tool finds it by that name and knows a release
      by its content, never by the GitHub release's name.
 
-3. **`terp release kms-sign` is the signer.** It is a framework command the signer image
-   carries, used as `--signer` (a JSON argument list).
-   - It reads the pre-authentication encoding on standard input, as `sign` hands it.
-   - It hashes the encoding with SHA-256, and asks the key service to sign the digest with an
-     ECDSA P-256 key.
-   - It converts the service's raw `r || s` answer to the DER form `sign` and every verifier
-     check.
-   - It prints `{"keyid", "sig"}`. The `keyid` is the hex SHA-256 of the public key's DER
-     SubjectPublicKeyInfo.
+   **Registry credentials are short-lived where the registry allows.** GitHub's own registry takes
+   the job's token, with `packages: write` in `build` and `packages: read` in `gate` and `sign`. A
+   registry that offers a federated login gets that. A long-lived registry credential is a
+   secret of the `release` environment only, never a repository secret. A repository secret is
+   readable by any workflow, the reason decision 7 gives for refusing a key in one.
 
-   Azure Key Vault comes first. The vault's URL and the key's name are arguments, and the access
-   token comes from the environment the `sign` job's federated login gives it. The private key
-   never leaves the service, and the token lasts the job. Other key services join behind the
-   same command as `kms-sign <service>`. `sign` still verifies the envelope against
-   `--public-key` before it writes anything.
+4. **`terp release kms-sign` is the signer.** It is a framework command the signer image carries,
+   used as `--signer` (a JSON argument list). It:
+   1. reads the pre-authentication encoding on standard input, as `sign` hands it;
+   2. hashes the encoding with SHA-256;
+   3. obtains its own access token, by asking GitHub for the job's OIDC token from the request
+      variables the job passes into the signer's container, and exchanging it with the key
+      service's directory, so nothing outside the command holds the token;
+   4. asks the key service to sign the digest with an ECDSA P-256 key;
+   5. converts the answer to the DER-encoded signature `sign` and every verifier check, and
+      writes it in standard base64, as `sign` decodes strictly;
+   6. prints `{"keyid", "sig"}`, the `keyid` being the hex SHA-256 of the public key's DER
+      SubjectPublicKeyInfo.
 
-4. **Configured at run time, not at render.**
-   - Repository variables name the registry, the key service, its vault and key, and the
-     public key (PEM) `sign` verifies against.
-   - Repository secrets hold the two registry credentials.
+   **Azure Key Vault comes first.** It answers ES256 as a raw `r || s` in base64url, and the
+   command converts that. Other services join behind the same command as `kms-sign <service>`,
+   each with its own answer form; AWS KMS and Google Cloud KMS already answer DER. The vault's URL
+   and the key's name are arguments. The identity the login yields holds only the key's `sign`
+   permission, on that one key. The token it gets expires on the directory's clock, about an
+   hour, not at the job's end; it lives only in the command's memory. The private key never leaves
+   the service. `sign` still verifies the envelope against `--public-key` before it writes
+   anything.
+
+5. **Configured at run time, not at render.**
+   - Repository variables name the registry, the key service, its vault and key, and the public
+     key (PEM) `sign` verifies against.
    - The template asks no copier question for any of it, so a change needs no re-render.
-   - Unconfigured, the workflow stops at its first step with one sentence that names what to set.
-     A rendered app that never releases this way is never red for it.
+   - The workflow runs only on a release tag or a dispatch on one. Unconfigured, it fails at its
+     first step with one sentence that names what to set. An app that never cuts a release this
+     way is never red for it, and one that tags a release without configuring it is.
 
-5. **The framework's release pipeline publishes the signer image first.** It publishes the image
-   by digest with provenance and fills its release table, ADR 0187's open item. The app's
-   workflow pins that digest, and Dependabot proposes the next one. Until the image is published,
-   the template does not gain the workflow.
+6. **The framework's release pipeline publishes the signer image first.** It publishes the image
+   by digest with provenance and fills its release table, ADR 0187's open item.
+   - The template renders the image's digest from the framework release it is rendered from, so
+     the digest moves with the framework pin on `copier update`.
+   - Until the image is published, the template does not gain the workflow.
 
-6. **No private key in a CI secret.** `--sign-key` stays a test-only path. A long-lived key in a
+7. **No private key in a CI secret.** `--sign-key` stays a test-only path. A long-lived key in a
    repository secret can be copied out by any workflow that reads the secret. That is what its
    refusal exists to prevent, and a signer script that read such a secret would be the same key
    file in another form.
@@ -103,18 +142,24 @@ In this order, each its own pull request:
 1. The release pipeline publishes the signer image by digest with provenance, and fills its
    release table. It is held by a test that the published digest is the one built from the
    tagged commit.
-2. `terp release kms-sign azure-key-vault`. It is held, against a fake vault with no network,
-   for:
+2. `terp release kms-sign azure-key-vault`. It is held, against a fake directory and a fake vault
+   with no network, for:
    - the digest of the encoding it signs;
-   - the DER form of the signature, which `sign`'s own check accepts;
+   - the conversion of `r || s` to a DER signature in standard base64, which `sign`'s own check
+     accepts;
    - the `keyid`;
+   - the token exchange;
    - a refusal for a key that is not P-256, an answer that is not a signature, and a missing
-     token, each in one sentence.
-3. The template's workflow, its `DEPLOYMENT.md` section, and the template's `AGENTS.md` line. A
-   template test holds each job's permissions:
-   - no `id-token` outside `sign`;
-   - no write outside `publish`;
-   - no registry push outside `build`.
+     OIDC request variable, each in one sentence.
+3. The template's workflow, its `DEPLOYMENT.md` section with the setup (the environment's tag
+   policy, the tag ruleset, the federated credential, the plan requirement), and the template's
+   `AGENTS.md` line. A template test holds the workflow's shape:
+   - no `id-token` outside `sign`, and `sign` in the `release` environment;
+   - no write outside `publish`, and no registry push outside `build`;
+   - no cache in `build` or `sign`;
+   - hosted runner labels only;
+   - no `pull_request` or `pull_request_target` trigger;
+   - every action pinned by commit SHA.
 4. The release lane signs one release through `kms-sign` against the fake vault, and verifies it
    with `terp promote`.
 
@@ -122,15 +167,46 @@ In this order, each its own pull request:
 
 - **One job for all three.** It is simpler, but `build` and `sign` would then run on the host
   where the gate ran the app, which ADR 0187 rules out.
-- **An Ed25519 key in a key service.** Azure has none. AWS cannot sign a manifest this size, and
-  Google's limit is unknown.
-- **An Ed25519 key in a CI secret.** Refused in decision 6.
-- **Copier questions for the registry and the key.** A change would need a re-render, and none
-  of these values is a secret, so a repository variable serves better.
+- **A reusable `sign` workflow in a separate, protected repository, pinned by commit SHA.** The
+  key service would then trust that workflow's `job_workflow_ref`, whatever the app's repository
+  holds. It is stronger against a writer of the app's repository, and it is the pattern the SLSA
+  generators use. But it is a second repository for every owner to keep, and decision 2's tag
+  policy and ruleset already confine the key to release managers. Kept as the next step for an
+  owner whose writers and release managers differ.
+- **Keyless signing (Sigstore).** A short-lived certificate bound to the workflow's identity
+  replaces the long-lived key. But the deploy tool verifies against builder keys it enrols, which
+  keyless signing has none of. Taking it would change the deploy protocol's trust model, and that
+  is not this ADR's to change.
+- **An Ed25519 key in a key service.** Azure has none, AWS cannot sign a manifest this size, and
+  Google does not say.
+- **An Ed25519 key in a CI secret.** Refused in decision 7.
+- **Copier questions for the registry and the key.** A change would need a re-render, and none of
+  these values is a secret, so a repository variable serves better.
+
+## Debate
+
+One round of adversarial review, before anything was built:
+
+- **The environment alone guarded the key** (blocking). GitHub issues an environment's token to
+  any ref's workflow that names it, so any writer could have had the vault sign an arbitrary
+  manifest and skip ADR 0200's gate. Answered by decision 2: the tag policy, the tag ruleset, the
+  subject, and the plan requirement.
+- **`sign` lacked `contents: read`.** It reads the commit's tree and history itself. Answered in
+  decision 3.
+- **The conversion is Azure's, not every service's.** Base64url is not the standard base64 `sign`
+  decodes. The token outlives the job, and how it reaches the signer's container was unsaid.
+  Answered in decision 4, where the command does the exchange itself.
+- **Registry credentials as repository secrets** contradicted decision 7's own reason. Answered
+  in decision 3.
+- **Dependabot does not follow an image digest inside a workflow.** Answered in decision 6: the
+  digest moves with the framework pin.
+- **The risks that were missing.** The gate's app code shares a runner with the job's tokens. The
+  hosted runner is the trust base. The template test was too narrow. Keyless signing was not
+  weighed. Each is answered above.
 
 ## Open
 
 - AWS KMS and Google Cloud KMS behind `kms-sign`.
 - Provenance attestations for the app's images, beside the signed manifest.
-- A deploy tool enrols the key before the first release it signs. Rotating it follows ADR 0189:
-  enrol the new key, sign with it, then retire the old one on its own clock.
+- A deploy tool enrols the key before the first release it signs. Rotation follows ADR 0189 by
+  analogy: enrol the new key, sign with it, then retire the old one on its own clock.
