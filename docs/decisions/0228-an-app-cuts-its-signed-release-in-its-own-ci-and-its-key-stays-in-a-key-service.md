@@ -1,6 +1,6 @@
 # 0228 — An app cuts its signed release in its own CI, and its key stays in a key service
 
-- **Status:** Proposed on 2026-11-30, and revised the same day after two rounds of adversarial
+- **Status:** Proposed on 2026-11-30, and revised the same day after three rounds of adversarial
   review (see *Debate*). Nothing of it is built yet; *What is built* names the pull requests in
   their order.
 - **Date:** 2026-11-30.
@@ -70,8 +70,14 @@ owner can keep a key in sign differently:
      a release manager's review (by `CODEOWNERS`) for `.github/**` and for the files that pin
      `terp-cli` and the signer image. A tagged commit's own `release.yml`, every action it calls
      and the signer it pins all run in `release`, and `job_workflow_ref` names the same path
-     whatever that file holds. So the tag decides when the key is used, and only this review
-     decides what code uses it.
+     whatever that file holds. A required review alone is not enough, because it is not voided
+     when new commits arrive. So the same ruleset also requires a pull request before merging,
+     with no bypass for writers; dismisses stale approvals when new commits are pushed; and
+     requires approval of the most recent reviewable push. `CODEOWNERS` lives in `.github/`,
+     where `.github/**` covers it and GitHub reads it first. The tag decides when the key is
+     used, and this review decides what code uses it. That holds because release managers tag
+     only commits on the reviewed default branch, which no ruleset can enforce, so it is
+     theirs to keep.
 
    **What stays possible.** Anyone who may dispatch the workflow may run it on any existing `v*`
    tag, so an old release can be signed again with today's key. Its gate runs again, and the
@@ -171,7 +177,8 @@ In this order, each its own pull request:
    - a refusal for a key that is not P-256, an answer that is not a signature, and a missing
      OIDC request variable, each in one sentence.
 3. The template's workflow, its `DEPLOYMENT.md` section with the setup (the environment's tag
-   policy, the tag ruleset, the review ruleset and `CODEOWNERS`, the federated credential, the plan
+   policy, the tag ruleset, the review ruleset with its four settings and `CODEOWNERS`, the
+   federated credential, the plan
    requirement, the `v*` tags that predate the ruleset), and the template's
    `AGENTS.md` line. A template test holds the workflow's shape:
    - no `id-token` outside `sign`, and `sign` in the `release` environment;
@@ -240,6 +247,10 @@ The second round, on the revision:
 - **`build` writes packages.** The template test's permission line is now exact.
 - **Rulesets on private repositories need the same plan** as the environment's tag policy. The plan
   requirement now names both.
+
+The third round closed a gap in the review condition. A required review is not voided by
+commits pushed after it, so a writer could have had a harmless change approved and then pushed
+an edited `release.yml` to the same pull request. The ruleset's settings above close it.
 
 ## Open
 
