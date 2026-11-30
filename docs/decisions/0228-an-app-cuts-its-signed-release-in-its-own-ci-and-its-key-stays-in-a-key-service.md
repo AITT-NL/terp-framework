@@ -1,15 +1,16 @@
 # 0228 — An app cuts its signed release in its own CI, and its key stays in a key service
 
 - **Status:** Proposed on 2026-11-30, and revised the same day after three rounds of adversarial
-  review (see *Debate*). Its first two parts are built:
+  review (see *Debate*). Its first three parts are built:
   - the framework's release pipeline publishes the signer image, attested, with its release
     table filled. Decision 6 was amended for it, since no tagged tree can hold the digest of an
     image built from it;
   - `terp release kms-sign` signs with Azure Key Vault, and the OIDC request variables are kept
-    from every program but the signer.
+    from every program but the signer;
+  - the template carries the release workflow, and `docs/DEPLOYMENT.md` the setup. The images go
+    to GitHub's registry only, for now (see *Open*).
 
-  Both come before the template's workflow. *What is built* names the four parts and the tests
-  that hold each.
+  *What is built* names the four parts and the tests that hold each.
 - **Date:** 2026-11-30.
 - **Relates:** builds on
   [ADR 0187](0187-in-the-generated-state-the-framework-renders-the-build-files.md), whose
@@ -179,15 +180,19 @@ owner can keep a key in sign differently:
      `v*` tag there may run an edited `release.yml` under that name. So the framework repository
      holds itself to decision 2's tag ruleset: only release managers create, move or delete a
      `v*` tag.
-   - The template names the image by the framework version it is rendered from, so the version
-     moves with the framework pin on `copier update`. It cannot render the digest: the template
-     is part of the tagged commit the image is built from, and no tree can hold the digest of an
-     image built from it. (Amended on 2026-11-30, when part 1 was built. The decision first said
-     the template renders the digest.)
-   - Before it runs the image, the template's `sign` job verifies the attestation: the
-     framework's `release.yml`, at that version's tag, built the digest the tag names. It then
-     runs the image by that digest and never by the tag, so a tag moved afterwards changes
-     nothing that runs.
+   - The template's `sign` job runs the signer of the newest framework release, found when it
+     runs, and never the version the app pins: an app cannot choose its own verifier (ADR 0187
+     decision 6), and the signer's release table carries every release from its floor up. `build`
+     runs `terp release build` from the same newest release, the operator's toolchain, never
+     the app's environment.
+   - The template cannot render the digest: the template is part of the tagged commit the image
+     is built from, and no tree can hold the digest of an image built from it.
+   - Before it runs the image, `sign` verifies the attestation: the framework's `release.yml`,
+     at that release's tag, built the digest the tag names. It then runs the image by that
+     digest and never by the tag, so a tag moved afterwards changes nothing that runs.
+   - (Amended on 2026-11-30, twice. The decision first said the template renders the digest;
+     when part 1 was built, that it names the image by the version the app pins. The review of
+     part 3 showed that lets an app choose its verifier by its pin.)
    - Until the image is published, the template does not gain the workflow.
 
 7. **No private key in a CI secret.** `--sign-key` stays a test-only path. A long-lived key in a
@@ -224,6 +229,22 @@ In this order, each its own pull request:
    - hosted runner labels only;
    - no `pull_request` or `pull_request_target` trigger;
    - every action pinned by commit SHA.
+
+   **Built:** `template/project/.github/workflows/release.yml`, copied into every app as it is
+   (a GitHub expression is Jinja's syntax too), the setup in `docs/DEPLOYMENT.md` ("Releasing
+   from the app's own CI"), and golden rule 14 in the template's `AGENTS.md`. They are held by
+   `test_template_release_workflow.py`, which runs the workflow's own shell for the ref and
+   variable check and for the signer's lookup. It also holds that:
+   - `build` and `sign` run the newest framework release's tools, and no step of either runs
+     the app's environment;
+   - `sign` verifies the signer's attestation before it runs the image by the attested digest;
+   - the OIDC request variables are passed into the signer's container by name, and nowhere
+     else. GitHub gives them to every step of `sign`, none of which runs the app's code;
+   - `publish` attaches only the files `sign` wrote, by their SHA-256s.
+
+   Whether a job's own token may read the framework's public attestations from another
+   organisation's repository is known only from a first real run: the step fails closed if it
+   may not.
 4. The release lane signs one release through `kms-sign` against the fake vault, and verifies it
    with `terp promote`.
 
@@ -264,7 +285,8 @@ One round of adversarial review, before anything was built:
 - **Registry credentials as repository secrets** contradicted decision 7's own reason. Answered
   in decision 3.
 - **Dependabot does not follow an image digest inside a workflow.** Answered in decision 6: the
-  framework version moves with the framework pin, and the attestation names the digest.
+  signer is the newest framework release's, found when the workflow runs, and its attestation
+  names the digest.
 - **The risks that were missing.** The gate's app code shares a runner with the job's tokens. The
   hosted runner is the trust base. The template test was too narrow. Keyless signing was not
   weighed. Each is answered above.
@@ -291,6 +313,10 @@ an edited `release.yml` to the same pull request. The ruleset's settings above c
 
 ## Open
 
+- **A registry other than GitHub's.** The workflow pushes to `ghcr.io/<owner>/<repo>` with each
+  job's own token. Another registry needs its credential in the `release` environment, where
+  `build` and `gate` do not run, or a federated login of its own. Each is a change to the
+  workflow, and none is built yet.
 - **The signer's third-party distributions are resolved when it is built.** Each is installed by
   its hash, as `uv export` gives it. The framework commits no lock, so nobody reviews that set
   before an image carrying it is attested. A lock kept for the signer alone would let a change to
