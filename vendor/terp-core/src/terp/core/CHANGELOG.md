@@ -10,6 +10,35 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
+## 0.48.0 — unreleased
+
+### Added
+
+- **A generated app cuts its own signed release** (ADR 0228). The template now carries
+  `.github/workflows/release.yml`. On a `v*` tag it runs four jobs, each on a GitHub-hosted
+  runner of its own and holding only its own credential:
+  - `build` builds and pushes the images to `ghcr.io/<owner>/<repo>` with the job's own token;
+  - `gate` runs the release profile against them, with the workbench up where there is a
+    frontend;
+  - `sign` runs in the `release` environment and runs none of the app's code;
+  - `publish` attaches `release.dsse.json`, the manifest and the SBOMs to a GitHub release for
+    the tag.
+
+  `sign` takes the framework's signer image at the `terp-cli` version the app pins. It first
+  verifies the image's attestation: the framework's own release workflow, at that version's tag,
+  built it. It then runs the image by the attested digest, with `terp release kms-sign` signing
+  through the key service, and only that container receives the job's OIDC request variables.
+
+  It is configured by five repository variables, none a secret. Unconfigured, it refuses at its
+  first step and names them. `docs/DEPLOYMENT.md` ("Releasing from the app's own CI") sets up
+  the key, the federated credential, the variables and the repository rules it rests on.
+
+### Upgrade notes
+
+- **`copier update` adds `.github/workflows/release.yml`.** It runs only on a `v*` tag, and does
+  nothing for an app that never cuts a release this way. An app that already has a
+  `release.yml` of its own keeps it: resolve the conflict by keeping one.
+
 ## 0.47.0 — 2026-11-30
 
 ### Added

@@ -1,15 +1,16 @@
 # 0228 — An app cuts its signed release in its own CI, and its key stays in a key service
 
 - **Status:** Proposed on 2026-11-30, and revised the same day after three rounds of adversarial
-  review (see *Debate*). Its first two parts are built:
+  review (see *Debate*). Its first three parts are built:
   - the framework's release pipeline publishes the signer image, attested, with its release
     table filled. Decision 6 was amended for it, since no tagged tree can hold the digest of an
     image built from it;
   - `terp release kms-sign` signs with Azure Key Vault, and the OIDC request variables are kept
-    from every program but the signer.
+    from every program but the signer;
+  - the template carries the release workflow, and `docs/DEPLOYMENT.md` the setup. The images go
+    to GitHub's registry only, for now (see *Open*).
 
-  Both come before the template's workflow. *What is built* names the four parts and the tests
-  that hold each.
+  *What is built* names the four parts and the tests that hold each.
 - **Date:** 2026-11-30.
 - **Relates:** builds on
   [ADR 0187](0187-in-the-generated-state-the-framework-renders-the-build-files.md), whose
@@ -224,6 +225,13 @@ In this order, each its own pull request:
    - hosted runner labels only;
    - no `pull_request` or `pull_request_target` trigger;
    - every action pinned by commit SHA.
+
+   **Built:** `template/project/.github/workflows/release.yml`, copied into every app as it is
+   (a GitHub expression is Jinja's syntax too), the setup in `docs/DEPLOYMENT.md` ("Releasing
+   from the app's own CI"), and golden rule 14 in the template's `AGENTS.md`. They are held by
+   `test_template_release_workflow.py`, which also holds that `sign` verifies the signer's
+   attestation before it runs the image by the attested digest, and that the OIDC request
+   variables reach that container alone.
 4. The release lane signs one release through `kms-sign` against the fake vault, and verifies it
    with `terp promote`.
 
@@ -291,6 +299,10 @@ an edited `release.yml` to the same pull request. The ruleset's settings above c
 
 ## Open
 
+- **A registry other than GitHub's.** The workflow pushes to `ghcr.io/<owner>/<repo>` with each
+  job's own token. Another registry needs its credential in the `release` environment, where
+  `build` and `gate` do not run, or a federated login of its own. Each is a change to the
+  workflow, and none is built yet.
 - **The signer's third-party distributions are resolved when it is built.** Each is installed by
   its hash, as `uv export` gives it. The framework commits no lock, so nobody reviews that set
   before an image carrying it is attested. A lock kept for the signer alone would let a change to

@@ -117,6 +117,14 @@ database credentials and API signing key with the services that use them.
 After deployment, confirm a permitted API call succeeds from the worker's own
 network using its normal identity. A healthy web page exercises a different path.
 
+## Releases
+
+`.github/workflows/release.yml` cuts a signed release on a `v*` tag: it builds, gates and
+signs the images on separate runners, with the signing key kept in a key service, and attaches
+`release.dsse.json` to a GitHub release for the tag. It needs a key, a few repository variables
+and the repository's tag and review rules first, and until then it refuses at its first step
+and names what is missing. [Setting it up](https://github.com/AITT-NL/terp-framework/blob/main/docs/DEPLOYMENT.md#releasing-from-the-apps-own-ci)
+
 ## Upgrading Terp
 
 Terp releases in lockstep: every `terp-*` pin and every `@terpjs/*` dependency moves to the
