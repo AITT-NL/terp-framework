@@ -18,7 +18,10 @@ job-local ``registry:2`` pinned by digest, both on the loopback:
   published yet) and rolled
   back by promoting the previous release; a deploy whose migration fails on unchanged version
   tables undone without a restore; an envelope changed under its signature and an image changed
-  under a valid one refused.
+  under a valid one refused;
+* a release signed the way an app's release workflow signs it (ADR 0228): ``sign --signer`` is
+  ``terp release kms-sign``'s Azure adapter against a fake vault holding a P-256 key, handed the
+  OIDC request variables through ``sign``, and ``terp promote`` takes it by that key alone.
 
 The gate's ``terp verify --profile release`` runs the app's own suite, conformance and audits,
 which are the app's subject and not this lane's: the lane gives the gate every check of the
@@ -177,7 +180,8 @@ def lane(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Lane]:
 
     ``a`` and ``a2``: the first commit on framework ``FIRST``, built twice cold under one tag into
     two registry paths. ``b``: the same app moved up to ``SECOND``. ``c``: ``b`` with a migration
-    that fails part-way. Everything named under the lane's prefix and removed after.
+    that fails part-way. ``a`` is signed a second time through the fake vault (ADR 0228).
+    Everything named under the lane's prefix and removed after.
     """
     missing = rl.missing_tools()
     if missing:
@@ -399,7 +403,9 @@ def _provision_bundled_login(lane: Lane) -> None:
     )
 
 
-def _promote(lane: Lane, label: str, *, undo_to: str | None = None) -> list[str]:
+def _promote(lane: Lane, label: str, *, undo_to: str | None = None, envelope: pathlib.Path | None = None,
+             keys: list[pathlib.Path] | None = None) -> list[str]:
+    """Promote *label*'s envelope, or *envelope*, trusting the lane's key, or *keys*."""
     from terp.cli.release.promote import promote
 
     lane.deploy.mkdir(exist_ok=True)
@@ -412,7 +418,7 @@ def _promote(lane: Lane, label: str, *, undo_to: str | None = None) -> list[str]
     start = time.monotonic()
     try:
         return promote(
-            lane.releases[label].envelope, [lane.public], lane.deploy, require_generated=True,
+            envelope or lane.releases[label].envelope, keys or [lane.public], lane.deploy, require_generated=True,
             undo_to=lane.releases[undo_to].envelope if undo_to else None, env=lane.env,
         )
     finally:
@@ -533,25 +539,38 @@ def test_a_release_signed_through_a_key_service_is_one_promote_takes_by_that_key
     handed to it through ``sign``. The envelope verifies under that key, by that key's own id;
     ``terp promote`` refuses it with the lane's Ed25519 key and deploys it with the P-256 one."""
     from terp.cli.release import dsse
+    from terp.cli.release import promote as promote_module
     from terp.cli.release._common import ReleaseError
-    from terp.cli.release.promote import promote
 
     done = lane.kms_signed
     assert done is not None and done.returncode == 0, done and done.stdout + done.stderr
     assert lane.vault_public is not None
     envelope = lane.work / KMS_OUT / "release.dsse.json"
     vault_key = dsse.load_public_key(lane.vault_public.read_bytes())
-    payload, keyid = dsse.verify(envelope.read_bytes(), [vault_key])
-    assert keyid == dsse.keyid(vault_key), "the id is the public key's, never the service's name for it"
-    signed = json.loads(payload)
-    assert signed["outputs"]["images"] == lane.releases["a"].manifest()["outputs"]["images"], "release a, signed again"
+    signed = json.loads(dsse.verify(envelope.read_bytes(), [vault_key])[0])
+    # Release a's images, signed again; each image's advisories are read live, so not compared.
+    def images(manifest: dict[str, Any]) -> dict[str, Any]:
+        return {name: {key: value for key, value in image.items() if key != "vulnerabilities"}
+                for name, image in manifest["outputs"]["images"].items()}
 
-    with pytest.raises(ReleaseError, match="no signature of the envelope verifies"):
-        promote(envelope, [lane.public], lane.work / "deploy-kms-refused", env=lane.env)
-    assert not (lane.work / "deploy-kms-refused").exists(), "refused before anything was written"
-    start = time.monotonic()
-    log = promote(envelope, [lane.vault_public], lane.deploy, require_generated=True, env=lane.env)
-    _timed(lane, "promote a signed through the fake vault", start)
+    assert images(signed) == images(lane.releases["a"].manifest()), "release a, signed again"
+
+    ran: list[list[str]] = []
+    real = promote_module.run
+    patch = pytest.MonkeyPatch()
+    patch.setattr(promote_module, "run", lambda argv, **kwargs: ran.append(list(argv)) or real(argv, **kwargs))
+    try:
+        with pytest.raises(ReleaseError, match="no signature of the envelope verifies"):
+            promote_module.promote(envelope, [lane.public], lane.work / "deploy-kms-refused", env=lane.env)
+    finally:
+        patch.undo()
+    assert ran == [] and not (lane.work / "deploy-kms-refused").exists(), "refused before anything ran or was written"
+
+    # From b, so the promote has something to change: every unit then runs a's signed images.
+    _promote(lane, "b")
+    _runs(lane, "b")
+    log = _promote(lane, "a", envelope=envelope, keys=[lane.vault_public])
+    assert log[0] == f"verified lane-a (key {dsse.keyid(vault_key)[:16]})", log
     assert log[-1] == "promoted lane-a", log
     _runs(lane, "a")
 

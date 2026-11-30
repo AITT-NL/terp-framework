@@ -1,12 +1,14 @@
 """The release lane's key-service signer: `terp release kms-sign` with a fake Azure (ADR 0228).
 
-``sign`` runs this in the signer image as its ``--signer``, as a release workflow runs
-``terp release kms-sign azure-key-vault``. Everything of that command runs: the Azure Key Vault
-adapter, the token exchange, the ``r || s`` to DER conversion, and the check against the
-public key before anything is printed. Only the network is replaced, by a fake GitHub OIDC
-endpoint, a fake directory and a fake vault, which answer as the real ones do. The vault signs
-with the P-256 key beside this file. The OIDC request variables come from the environment
-``sign`` hands its signer, so the lane also holds that they reach it.
+``sign`` runs this in the signer image as its ``--signer``, where a release workflow runs
+``terp release kms-sign azure-key-vault``. What that command does with a key runs here as it is:
+the Azure Key Vault adapter, the token exchange, the ``r || s`` to DER conversion, and the check
+against the public key before anything is printed. Its command line, which reads the arguments
+and the public key, is held by ``test_release_kms_sign.py`` instead. Only the network is
+replaced: a fake GitHub OIDC endpoint, a fake directory and a fake vault, signing with the P-256
+key beside this file. Each refuses a request without the token, the assertion, the registration
+or the key the lane's setup gives. The request token is one only the lane hands ``sign``, so
+the lane also holds that ``sign`` passes the OIDC request variables on to its signer.
 """
 
 from __future__ import annotations

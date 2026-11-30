@@ -251,15 +251,18 @@ In this order, each its own pull request:
    with `terp promote`.
 
    **Built:** `tests/release_lane/fake_vault_signer.py` runs as `sign --signer` in the signer
-   image. All of the command runs: the Azure adapter, the token exchange, the conversion to DER,
-   and the check against the public key. Only the network is replaced, by a fake GitHub OIDC
-   endpoint, directory and vault holding a P-256 key, each refusing what the real one would.
+   image. What `kms-sign` does with a key runs as it is: the Azure adapter, the token exchange,
+   the conversion to DER, and the check against the public key. Its command line is held by
+   `test_release_kms_sign.py` instead. Only the network is replaced, by a fake GitHub OIDC
+   endpoint, directory and vault holding a P-256 key. Each refuses a request without the token,
+   the assertion, the registration or the key the lane gives.
    - The lane hands the OIDC request variables to the container, so the request token is
      checked to reach the signer through `sign`.
    - `test_a_release_signed_through_a_key_service_is_one_promote_takes_by_that_key_alone` holds
-     that the envelope verifies under the P-256 key, by its own id.
-   - It also holds that `terp promote` refuses the envelope with the lane's Ed25519 key, and
-     deploys it with the P-256 one.
+     that the envelope verifies under the P-256 key and carries release `a`'s images.
+   - It also holds that `terp promote` refuses the envelope with the lane's Ed25519 key, before
+     anything runs, and verifies it by the P-256 key's id. Promoted over release `b`, it then
+     has every unit run `a`'s signed images.
 
    The egress client cannot reach a fake vault on the loopback, by design, so the fake is put
    in place in the signer's own process.

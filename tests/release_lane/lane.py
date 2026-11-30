@@ -653,6 +653,8 @@ def sign_in_image(
     release workflow does: ``--signer`` that script, checked against *public*, with *key* beside
     it and *environment* passed into the container (the OIDC request variables). Not checked: a
     refusal is an answer the lane reads."""
+    if (signer is None) != (public is None):
+        raise ValueError("a signer is checked against its public key: give both, or neither")
     out.mkdir(parents=True, exist_ok=True)
     out.chmod(0o777)  # the image's own user writes the envelope here
     inputs = out.parent / f"{out.name}-inputs"
@@ -716,6 +718,8 @@ def remove_everything(app_name: str) -> None:
 __all__ = [
     "ACTOR_ID",
     "DEFAULT_PREFIX",
+    "FAKE_VAULT_SIGNER",
+    "p256_keys",
     "INSTALLED",
     "free_port",
     "layer_sizes",
