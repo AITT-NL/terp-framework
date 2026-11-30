@@ -47,6 +47,7 @@ from terp.cli.release._common import (
     read_document,
     require,
     run,
+    without_oidc,
 )
 from terp.cli.release._git import head
 from terp.cli.release._render import version_key
@@ -127,7 +128,7 @@ def _verify(checkout: pathlib.Path) -> list[dict[str, Any]]:
     completed = run(
         [sys.executable, "-c", "from terp.cli import main; main()", *VERIFY],
         cwd=checkout,
-        env={**os.environ, "npm_config_ignore_scripts": "true"},
+        env={**without_oidc(os.environ), "npm_config_ignore_scripts": "true"},
     )
     try:
         document = json.loads(completed.stdout.decode("utf-8"))

@@ -20,7 +20,7 @@ import urllib.parse
 from collections.abc import Callable
 from typing import Any
 
-from terp.cli.release._common import ReleaseError, egress_client
+from terp.cli.release._common import ClientFor, ReleaseError, egress_client
 
 #: OSV's public API, the default database of ``sign`` and ``terp maintenance``.
 DEFAULT_OSV = "https://api.osv.dev"
@@ -34,10 +34,6 @@ ADVISORY_LIMIT = 8 * 1024 * 1024
 
 #: How many times a package's own continuation is followed before the answer is refused.
 _PAGES = 20
-
-#: Makes the client for one URL: ``(url, response limit) -> client``. Injectable, so every
-#: path is held without a network.
-ClientFor = Callable[[str, int], Any]
 
 
 def _answer(send: Callable[[], Any]) -> dict[str, Any]:

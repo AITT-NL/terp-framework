@@ -1,8 +1,11 @@
 # 0228 — An app cuts its signed release in its own CI, and its key stays in a key service
 
 - **Status:** Proposed on 2026-11-30, and revised the same day after three rounds of adversarial
-  review (see *Debate*). Nothing of it is built yet; *What is built* names the pull requests in
-  their order.
+  review (see *Debate*). Its second part is built: `terp release kms-sign` with Azure Key Vault,
+  and the OIDC request variables kept from every program but the signer. It was built before the
+  first, since it needs nothing the first publishes, and both come before the template's
+  workflow. It is held by `tests/architecture/test_release_kms_sign.py`. *What is built* names
+  the four parts.
 - **Date:** 2026-11-30.
 - **Relates:** builds on
   [ADR 0187](0187-in-the-generated-state-the-framework-renders-the-build-files.md), whose
@@ -140,6 +143,19 @@ owner can keep a key in sign differently:
    hour, not at the job's end; it lives only in the command's memory. The private key never leaves
    the service. `sign` still verifies the envelope against `--public-key` before it writes
    anything.
+
+   **Moving the key is a change of adapter and of variables, never of format.** The command's
+   adapter for a service (`KeyService`) does one thing: it turns a SHA-256 digest into a DER
+   signature. The hashing, the check, the key's id and the output stay the command's.
+   - A key moved to another cloud's key service, or to a signing server of the owner's own,
+     comes with an adapter for it.
+   - A server of one's own takes the same job OIDC token as it is, and checks its issuer and
+     its subject, the `release` environment, itself.
+   - The workflow names the service and the key in repository variables (decision 5). Moving
+     changes those variables and enrols the new public key with the deploy tool. The old key
+     is retired on its own clock (ADR 0189, by analogy).
+   - Nothing is re-rendered, and `sign`, the envelope and the runner stay as they are, since
+     all they see is an ECDSA P-256 key.
 
 5. **Configured at run time, not at render.**
    - Repository variables name the registry, the key service, its vault and key, and the public
