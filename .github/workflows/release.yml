@@ -353,7 +353,7 @@ jobs:
   #
   # Building runs pip in a container, so this job holds no OIDC token: only the push credential.
   # It runs no development environment either: the table tool runs in terp-cli's own release
-  # environment, and the context tool on the runner's Python, both from the committed lock.
+  # environment, and the context tool on the runner's Python.
   build-signer:
     needs: publish-pypi
     if: github.event_name == 'push'
@@ -379,7 +379,7 @@ jobs:
           path: dist/
       - name: Check the wheels against the index and write the release table
         run: |
-          uv run --locked --no-dev --package terp-cli --extra release \
+          uv run --no-dev --package terp-cli --extra release \
             python tools/signer_release_table.py --dist dist --out signer-table.json
       - name: Write the build context from the published wheels
         run: python3 tools/signer_context.py --wheels dist --table signer-table.json signer-context

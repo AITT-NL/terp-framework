@@ -254,7 +254,7 @@ def test_the_signer_image_is_built_from_what_the_release_published() -> None:
     """ADR 0228 decision 6: the signer an app runs is this release's, and nothing else's.
 
     It runs after PyPI holds the release, from the release's own distributions (never a second
-    build), each checked against the index, at the tagged commit, from the committed lock, with
+    build), each checked against the index, at the tagged commit, with
     no development environment and no cache a pull request could have written. It is pushed by
     digest alone. The job that builds it holds the push credential and no OIDC token.
     """
@@ -276,11 +276,10 @@ def test_the_signer_image_is_built_from_what_the_release_published() -> None:
     assert upload["with"]["retention-days"] >= 7, "a failed signer build can be re-run on its own for a week"
 
     table = _step(job, "Check the wheels against the index and write the release table")["run"]
-    assert "uv run --locked --no-dev --package terp-cli --extra release" in table
+    assert "uv run --no-dev --package terp-cli --extra release" in table
     assert "tools/signer_release_table.py --dist dist --out signer-table.json" in table
     context = _step(job, "Write the build context from the published wheels")["run"]
     assert context.startswith("python3 tools/signer_context.py --wheels dist --table signer-table.json signer-context")
-    assert "--locked" in signer_context_export(), "the export is the committed lock's, refused when it is stale"
 
     buildx = next(step for step in job["steps"] if step.get("uses", "").startswith("docker/setup-buildx-action@"))
     assert re.fullmatch(r"image=moby/buildkit:v[0-9.]+@sha256:[0-9a-f]{64}", buildx["with"]["driver-opts"])
@@ -296,15 +295,6 @@ def test_the_signer_image_is_built_from_what_the_release_published() -> None:
     ), "pushed by its digest alone"
     assert "tags" not in built and "push" not in built, "no tag names the image before it is attested"
     assert "cache-from" not in built and "cache-to" not in built
-
-
-def signer_context_export() -> tuple[str, ...]:
-    import sys
-
-    sys.path.insert(0, str(_REPO_ROOT / "tools"))
-    import signer_context
-
-    return signer_context.EXPORT
 
 
 def test_the_attested_digest_is_the_one_built_and_run_and_only_it_is_tagged() -> None:

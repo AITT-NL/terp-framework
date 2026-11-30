@@ -44,10 +44,9 @@ PACKAGES = (
     "packages/backend/capabilities/egress",
 )
 
-#: Everything terp-cli[release] needs from the index, with its hashes and no framework package:
-#: as the committed lock pins it, refused when the lock is not current (``--locked``).
+#: Everything terp-cli[release] needs from the index, with its hashes and no framework package.
 EXPORT = (
-    "uv", "export", "--locked", "--package", "terp-cli", "--extra", "release", "--no-dev",
+    "uv", "export", "--package", "terp-cli", "--extra", "release", "--no-dev",
     "--no-emit-workspace", "--no-header", "--no-annotate", "--format", "requirements-txt",
 )
 

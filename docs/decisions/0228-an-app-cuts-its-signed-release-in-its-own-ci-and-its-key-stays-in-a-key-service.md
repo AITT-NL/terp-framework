@@ -291,6 +291,10 @@ an edited `release.yml` to the same pull request. The ruleset's settings above c
 
 ## Open
 
+- **The signer's third-party distributions are resolved when it is built.** Each is installed by
+  its hash, as `uv export` gives it. The framework commits no lock, so nobody reviews that set
+  before an image carrying it is attested. A lock kept for the signer alone would let a change to
+  it be reviewed like any other.
 - **The release table's earlier versions are the index's word.** The signer checks this
   release's wheels against the ones the release built. Earlier `terp-arch` releases are taken
   as the index lists them. Each wheel's PEP 740 provenance, which names the workflow that
