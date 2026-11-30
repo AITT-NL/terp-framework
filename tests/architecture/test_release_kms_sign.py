@@ -13,18 +13,15 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import http.client
-import io
 import json
 import pathlib
 import subprocess
 import sys
 import threading
-import urllib.error
 import urllib.parse
-import urllib.request
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from collections.abc import Mapping
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
 import pytest
@@ -34,8 +31,8 @@ from cryptography.hazmat.primitives.asymmetric.utils import Prehashed, decode_ds
 
 from terp.cli import main
 from terp.cli.release import dsse, kms_sign
-from terp.cli.release._common import ReleaseError, run
-from terp.cli.release.kms_sign import AzureKeyVault, github_oidc_token, https_transport
+from terp.cli.release._common import ReleaseError, egress_client, run
+from terp.cli.release.kms_sign import AzureKeyVault, github_oidc_token
 
 TENANT = "11111111-2222-3333-4444-555555555555"
 CLIENT = "66666666-7777-8888-9999-000000000000"
@@ -49,22 +46,56 @@ def _pem(key: ec.EllipticCurvePrivateKey | ed25519.Ed25519PrivateKey) -> bytes:
     return key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
 
 
+@dataclass
+class _Sent:
+    """One request as the egress client was asked to make it, and the host that client allowed."""
+
+    method: str
+    url: str
+    body: bytes | None
+    headers: Mapping[str, str]
+    allowed: str
+    most: int
+
+    @property
+    def host(self) -> str:
+        return urllib.parse.urlsplit(self.url).hostname or ""
+
+
+@dataclass
+class _Answer:
+    status_code: int
+    content: bytes
+
+
 class _Cloud:
-    """GitHub's OIDC endpoint, the directory and the vault, answering as the real ones do."""
+    """GitHub's OIDC endpoint, the directory and the vault, answering as the real ones do.
+
+    It stands where the egress client does: called with a URL and a bound, it gives a client for
+    that URL's host, and records each request with the host its client was made for.
+    """
 
     def __init__(self, key: ec.EllipticCurvePrivateKey, *, raw: bytes | None = None) -> None:
         self.key = key
         self.raw = raw
-        self.sent: list[urllib.request.Request] = []
+        self.sent: list[_Sent] = []
 
-    def __call__(self, request: urllib.request.Request) -> bytes:
-        self.sent.append(request)
-        host = urllib.parse.urlsplit(request.full_url).hostname
-        if host == "token.actions.example.test":
+    def __call__(self, url: str, most: int) -> Any:
+        cloud, allowed = self, urllib.parse.urlsplit(url).hostname or ""
+
+        class _Client:
+            def request(self, method: str, asked: str, *, body: bytes | None, headers: Mapping[str, str]) -> _Answer:
+                cloud.sent.append(_Sent(method, asked, body, dict(headers), allowed, most))
+                return _Answer(200, cloud.answer(cloud.sent[-1]))
+
+        return _Client()
+
+    def answer(self, sent: _Sent) -> bytes:
+        if sent.host == "token.actions.example.test":
             return json.dumps({"value": "github-oidc-token"}).encode()
-        if host == "login.microsoftonline.com":
+        if sent.host == "login.microsoftonline.com":
             return json.dumps({"access_token": "vault-token", "token_type": "Bearer"}).encode()
-        body = json.loads(request.data or b"{}")
+        body = json.loads(sent.body or b"{}")
         digest = base64.urlsafe_b64decode(body["value"] + "=" * (-len(body["value"]) % 4))
         r, s = decode_dss_signature(self.key.sign(digest, ec.ECDSA(Prehashed(hashes.SHA256()))))
         raw = self.raw if self.raw is not None else r.to_bytes(32, "big") + s.to_bytes(32, "big")
@@ -72,7 +103,7 @@ class _Cloud:
 
 
 def _vault(cloud: _Cloud, **given: Any) -> AzureKeyVault:
-    return AzureKeyVault(given.pop("key_url", KEY_URL), TENANT, CLIENT, environ=given.pop("environ", OIDC), transport=cloud)
+    return AzureKeyVault(given.pop("key_url", KEY_URL), TENANT, CLIENT, environ=given.pop("environ", OIDC), client_for=cloud)
 
 
 def test_the_vault_signs_the_digest_and_the_command_prints_what_verifies_under_the_key_s_own_id() -> None:
@@ -89,18 +120,22 @@ def test_each_request_goes_where_it_should_carrying_only_what_it_should() -> Non
     cloud = _Cloud(key)
     kms_sign.kms_sign(_vault(cloud), _pem(key), MESSAGE)
     oidc, directory, vault = cloud.sent
-    asked = urllib.parse.parse_qs(urllib.parse.urlsplit(oidc.full_url).query)
+    asked = urllib.parse.parse_qs(urllib.parse.urlsplit(oidc.url).query)
+    assert oidc.method == "GET" and oidc.url.startswith("https://token.actions.example.test/oidc?")
     assert asked == {"api-version": ["2.0"], "audience": ["api://AzureADTokenExchange"]}
-    assert oidc.get_header("Authorization") == "Bearer request-bearer"
-    assert directory.full_url == f"https://login.microsoftonline.com/{TENANT}/oauth2/v2.0/token"
-    form = urllib.parse.parse_qs((directory.data or b"").decode())
+    assert oidc.headers["Authorization"] == "Bearer request-bearer"
+    assert directory.method == "POST"
+    assert directory.url == f"https://login.microsoftonline.com/{TENANT}/oauth2/v2.0/token"
+    form = urllib.parse.parse_qs((directory.body or b"").decode())
     assert form["client_assertion"] == ["github-oidc-token"] and form["client_id"] == [CLIENT]
     assert form["scope"] == ["https://vault.azure.net/.default"] and form["grant_type"] == ["client_credentials"]
-    assert vault.full_url == f"{KEY_URL}/sign?api-version=7.4"
-    assert vault.get_header("Authorization") == "Bearer vault-token"
-    body = json.loads(vault.data or b"{}")
+    assert vault.method == "POST" and vault.url == f"{KEY_URL}/sign?api-version=7.4"
+    assert vault.headers["Authorization"] == "Bearer vault-token"
+    body = json.loads(vault.body or b"{}")
     expected = base64.urlsafe_b64encode(hashlib.sha256(MESSAGE).digest()).rstrip(b"=").decode()
     assert body == {"alg": "ES256", "value": expected}, "the digest of the PAE, never the PAE itself"
+    # Each request through a client for the host it goes to, read to the bound.
+    assert all(sent.allowed == sent.host and sent.most == kms_sign.MOST_BYTES for sent in cloud.sent)
 
 
 def test_a_signature_that_does_not_verify_is_never_printed() -> None:
@@ -126,7 +161,7 @@ def test_without_the_job_s_oidc_request_variables_it_says_what_the_job_lacks() -
     with pytest.raises(ReleaseError, match="id-token: write"):
         kms_sign.kms_sign(_vault(_Cloud(key), environ={}), _pem(key), MESSAGE)
     with pytest.raises(ReleaseError, match="https URL"):
-        github_oidc_token("x", environ={**OIDC, "ACTIONS_ID_TOKEN_REQUEST_URL": "http://token.example.test/oidc"}, transport=_Cloud(key))
+        github_oidc_token("x", environ={**OIDC, "ACTIONS_ID_TOKEN_REQUEST_URL": "http://token.example.test/oidc"}, client_for=_Cloud(key))
 
 
 @pytest.mark.parametrize("url", [
@@ -140,25 +175,25 @@ def test_without_the_job_s_oidc_request_variables_it_says_what_the_job_lacks() -
 ])
 def test_a_key_url_that_is_not_the_vault_s_own_is_refused(url: str) -> None:
     with pytest.raises(ReleaseError, match="--key-url"):
-        AzureKeyVault(url, TENANT, CLIENT, environ=OIDC, transport=_Cloud(ec.generate_private_key(ec.SECP256R1())))
+        AzureKeyVault(url, TENANT, CLIENT, environ=OIDC, client_for=_Cloud(ec.generate_private_key(ec.SECP256R1())))
 
 
 def test_the_directory_and_the_registration_are_named_by_their_guids() -> None:
     cloud = _Cloud(ec.generate_private_key(ec.SECP256R1()))
     with pytest.raises(ReleaseError, match="--tenant-id is a GUID"):
-        AzureKeyVault(KEY_URL, "not-a-guid", CLIENT, environ=OIDC, transport=cloud)
+        AzureKeyVault(KEY_URL, "not-a-guid", CLIENT, environ=OIDC, client_for=cloud)
     with pytest.raises(ReleaseError, match="--client-id is a GUID"):
-        AzureKeyVault(KEY_URL, TENANT, "not-a-guid", environ=OIDC, transport=cloud)
+        AzureKeyVault(KEY_URL, TENANT, "not-a-guid", environ=OIDC, client_for=cloud)
 
 
 def test_a_managed_hsm_key_is_asked_for_with_a_token_for_the_hsm_and_a_vault_key_for_the_vault() -> None:
     key = ec.generate_private_key(ec.SECP256R1())
     hsm = _Cloud(key)
     kms_sign.kms_sign(_vault(hsm, key_url="https://release-hsm.managedhsm.azure.net/keys/release-key"), _pem(key), MESSAGE)
-    assert urllib.parse.parse_qs((hsm.sent[1].data or b"").decode())["scope"] == ["https://managedhsm.azure.net/.default"]
+    assert urllib.parse.parse_qs((hsm.sent[1].body or b"").decode())["scope"] == ["https://managedhsm.azure.net/.default"]
     vault = _Cloud(key)
     kms_sign.kms_sign(_vault(vault), _pem(key), MESSAGE)
-    assert urllib.parse.parse_qs((vault.sent[1].data or b"").decode())["scope"] == ["https://vault.azure.net/.default"]
+    assert urllib.parse.parse_qs((vault.sent[1].body or b"").decode())["scope"] == ["https://vault.azure.net/.default"]
 
 
 class _Answers(_Cloud):
@@ -168,11 +203,8 @@ class _Answers(_Cloud):
         super().__init__(key)
         self.host, self.body = host, body
 
-    def __call__(self, request: urllib.request.Request) -> bytes:
-        if urllib.parse.urlsplit(request.full_url).hostname == self.host:
-            self.sent.append(request)
-            return self.body
-        return super().__call__(request)
+    def answer(self, sent: _Sent) -> bytes:
+        return self.body if sent.host == self.host else super().answer(sent)
 
 
 @pytest.mark.parametrize(("host", "body", "refusal"), [
@@ -192,16 +224,7 @@ def test_an_answer_that_is_not_what_each_step_gives_is_refused_in_its_own_words(
 def test_a_request_url_that_is_no_url_is_refused() -> None:
     with pytest.raises(ReleaseError, match="is not a URL"):
         github_oidc_token("x", environ={**OIDC, "ACTIONS_ID_TOKEN_REQUEST_URL": "https://token.example.test:port/oidc"},
-                          transport=_Cloud(ec.generate_private_key(ec.SECP256R1())))
-
-
-@pytest.fixture
-def no_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The loopback server is reached directly, whatever proxy this machine names."""
-    for name in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("NO_PROXY", "*")
-    monkeypatch.setenv("no_proxy", "*")
+                          client_for=_Cloud(ec.generate_private_key(ec.SECP256R1())))
 
 
 def _serve(handler: type[BaseHTTPRequestHandler]) -> HTTPServer:
@@ -210,10 +233,20 @@ def _serve(handler: type[BaseHTTPRequestHandler]) -> HTTPServer:
     return server
 
 
-def test_the_transport_answers_a_body_within_its_bound_and_refuses_one_past_it_a_refusal_and_no_host(no_proxy: None) -> None:
+def test_through_the_egress_client_a_body_past_the_bound_a_refusal_a_redirect_and_no_host_are_refused() -> None:
+    """The real egress client, against a server on the loopback, the one host it lets http reach."""
+    hits: list[str] = []
+
     class _Answering(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            body = {"/ok": b"hello", "/big": b"x" * (kms_sign.MOST_BYTES + 1), "/fail": b"refused here"}[self.path]
+            hits.append(self.path)
+            if self.path == "/moved":
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{self.server.server_address[1]}/elsewhere")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            body = {"/ok": b'{"value": "hello"}', "/big": b"x" * (kms_sign.MOST_BYTES + 1), "/fail": b"refused here"}[self.path]
             self.send_response(500 if self.path == "/fail" else 200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -223,53 +256,26 @@ def test_the_transport_answers_a_body_within_its_bound_and_refuses_one_past_it_a
             return None
 
     server = _serve(_Answering)
-    port = server.server_address[1]
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def ask(path: str) -> dict[str, Any]:
+        return kms_sign._ask(egress_client, "GET", base + path, what="the answer", headers={"Authorization": "Bearer x"})
+
     try:
-        assert https_transport(urllib.request.Request(f"http://127.0.0.1:{port}/ok")) == b"hello"
-        with pytest.raises(ReleaseError, match="answered more than"):
-            https_transport(urllib.request.Request(f"http://127.0.0.1:{port}/big"))
+        assert ask("/ok") == {"value": "hello"}
+        with pytest.raises(ReleaseError, match="could not be reached"):
+            ask("/big")
         with pytest.raises(ReleaseError, match=r"refused the request \(500\)") as refused:
-            https_transport(urllib.request.Request(f"http://127.0.0.1:{port}/fail"))
+            ask("/fail")
         assert refused.value.cause == "refused here"
+        with pytest.raises(ReleaseError, match=r"refused the request \(302\)"):
+            ask("/moved")
+        assert hits == ["/ok", "/big", "/fail", "/moved"], "a redirect is followed by nobody"
     finally:
         server.shutdown()
         server.server_close()
     with pytest.raises(ReleaseError, match="could not be reached"):
-        https_transport(urllib.request.Request(f"http://127.0.0.1:{port}/ok"))
-
-
-def test_a_refusal_whose_body_cannot_be_read_is_still_a_refusal() -> None:
-    class _Broken(io.BytesIO):
-        def read(self, size: int | None = -1) -> bytes:
-            raise OSError("the connection dropped")
-
-    refusal = urllib.error.HTTPError("https://vault.example.test/x", 500, "x", http.client.HTTPMessage(), _Broken())
-    assert kms_sign._refusal_body(refusal) == ""
-
-
-def test_the_transport_follows_no_redirect_so_a_token_goes_nowhere_else(no_proxy: None) -> None:
-    hits: list[str] = []
-
-    class _Redirecting(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            hits.append(self.path)
-            self.send_response(302)
-            self.send_header("Location", f"http://127.0.0.1:{self.server.server_address[1]}/elsewhere")
-            self.end_headers()
-
-        def log_message(self, *_args: Any) -> None:
-            return None
-
-    server = HTTPServer(("127.0.0.1", 0), _Redirecting)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        request = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}/first", headers={"Authorization": "Bearer x"})
-        with pytest.raises(ReleaseError, match=r"refused the request \(302\)"):
-            https_transport(request)
-        assert hits == ["/first"]
-    finally:
-        server.shutdown()
-        server.server_close()
+        ask("/ok")
 
 
 def test_the_oidc_request_variables_reach_the_signer_and_no_other_program(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -335,8 +341,8 @@ def test_the_command_line_reads_the_pae_and_prints_the_signature(tmp_path: pathl
     public.write_bytes(_pem(key))
     built: dict[str, Any] = {}
 
-    def vault(key_url: str, tenant_id: str, client_id: str) -> AzureKeyVault:
-        built.update(key_url=key_url, tenant_id=tenant_id, client_id=client_id)
+    def vault(key_url: str, directory_id: str, client_id: str) -> AzureKeyVault:
+        built.update(key_url=key_url, directory_id=directory_id, client_id=client_id)
         return _vault(_Cloud(key))
 
     monkeypatch.setattr(kms_sign, "AzureKeyVault", vault)
@@ -347,7 +353,7 @@ def test_the_command_line_reads_the_pae_and_prints_the_signature(tmp_path: pathl
     assert exited.value.code in (0, None)
     printed = json.loads(capsys.readouterr().out)
     assert printed["keyid"] == dsse.keyid(dsse.load_public_key(_pem(key)))
-    assert built == {"key_url": KEY_URL, "tenant_id": TENANT, "client_id": CLIENT}
+    assert built == {"key_url": KEY_URL, "directory_id": TENANT, "client_id": CLIENT}
     with pytest.raises(SystemExit) as refused:
         main(["release", "kms-sign", "azure-key-vault", "--public-key", str(tmp_path / "missing.pub"), "--key-url", KEY_URL,
               "--tenant-id", TENANT, "--client-id", CLIENT])
