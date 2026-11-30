@@ -1,6 +1,6 @@
 # 0228 — An app cuts its signed release in its own CI, and its key stays in a key service
 
-- **Status:** Proposed on 2026-11-30, and revised the same day after one round of adversarial
+- **Status:** Proposed on 2026-11-30, and revised the same day after two rounds of adversarial
   review (see *Debate*). Nothing of it is built yet; *What is built* names the pull requests in
   their order.
 - **Date:** 2026-11-30.
@@ -51,24 +51,38 @@ owner can keep a key in sign differently:
    jobs share a host, so `sign` records `--hosts separated` (ADR 0187, *Hosts*). The trust base
    of that word is GitHub's hosted runner: a fresh VM per job, discarded after it.
 
-2. **Only a release tag reaches the key.** A login federated to a GitHub environment alone is not
-   enough. GitHub issues that environment's token to any workflow, on any ref, that names it: a
-   branch's edited `ci.yml`, a dispatch on a branch, or a tag carrying its own `release.yml`. So
-   the key is reached under three conditions together:
+2. **Only a release tag reaches the key, and only reviewed code holds it.** A login federated to
+   a GitHub environment alone is not enough. GitHub issues that environment's token to any
+   workflow, on any ref, that names it: a branch's edited `ci.yml`, a dispatch on a branch, or a
+   tag carrying its own `release.yml`. So the key is reached under four conditions together:
    - **The `release` environment admits only tags matching `v*`**, by its deployment tag policy.
      A job on any other ref is refused that environment, and its token with it.
    - **A tag ruleset limits who may create, move or delete a `v*` tag** to the repository's
      release managers. Whoever may tag may release; nobody else can make a ref the environment
      admits.
    - **The key service trusts the `release` environment only**, through a federated credential
-     on the subject `repo:<owner>/<repo>:environment:release`. Where the key service can match
+     on the subject `repo:<owner>/<repo>:environment:release`, in the exact form GitHub writes it
+     for the repository, which may carry the owner's and the repository's numeric ids
+     (`repo:<owner>@<id>/<repo>@<id>:...`); the key service matches it exactly. Where it can match
      a claim by pattern, it also requires `job_workflow_ref` to name this repository's
      `.github/workflows/release.yml` at a `refs/tags/v*` ref.
+   - **Release managers review what runs with the key.** A ruleset on the default branch requires
+     a release manager's review (by `CODEOWNERS`) for `.github/**` and for the files that pin
+     `terp-cli` and the signer image. A tagged commit's own `release.yml`, every action it calls
+     and the signer it pins all run in `release`, and `job_workflow_ref` names the same path
+     whatever that file holds. So the tag decides when the key is used, and only this review
+     decides what code uses it.
 
-   **The plan requirement.** A private repository needs a GitHub plan that enforces deployment tag
-   policies on environments. On a plan without them, these conditions cannot hold, and the setup
-   guide says that such a repository must not give the key service its trust. It does not soften
-   them into a check the workflow runs on itself, because an edited workflow drops that check.
+   **What stays possible.** Anyone who may dispatch the workflow may run it on any existing `v*`
+   tag, so an old release can be signed again with today's key. Its gate runs again, and the
+   tag is one a release manager made. A `v*` tag made before the ruleset existed is such a tag
+   too, and the setup guide lists them for the owner to keep or delete.
+
+   **The plan requirement.** A private repository needs a GitHub plan that enforces deployment
+   tag policies on environments, and tag and branch rulesets. On a plan without them, these
+   conditions cannot hold, and the setup guide says that such a repository must not give the key
+   service its trust. It does not soften them into a check the workflow runs on itself, because
+   an edited workflow drops that check.
 
 3. **Each job holds only its own credential.** This is ADR 0187's split, made concrete:
    - **`build`** holds `contents: read` and the registry's push credential, and its build
@@ -76,9 +90,10 @@ owner can keep a key in sign differently:
      Outputs are read from the job itself, not from an artifact another job could rewrite.
    - **`gate`** holds `contents: read` and the registry's pull credential, and runs the release
      profile with the services the template's CI gate runs. It holds no push credential and no
-     way to the key. It runs app code, which may reach the job's own artifact and cache tokens,
-     so it is given nothing `sign` reads that it could alter undetected. `sign` holds the gate's
-     document to the commit's pinned `terp-cli` (ADR 0200).
+     way to the key. It runs app code, which may reach the job's own artifact and cache tokens.
+     So the images `sign` reads come from `build`'s outputs, which the gate cannot alter. The
+     gate's document stays the gate's word, as ADR 0187 has it: app code the gate runs could
+     alter it, and `sign` holds it to the commit's pinned `terp-cli` (ADR 0200) and no further.
    - **`sign`** holds `contents: read`, since `sign` reads the commit's tree and history from git
      itself, plus the pull credential and `id-token: write`. It runs in the `release` environment,
      uses no cache, and runs `terp release sign` from the signer image on a runner where no app
@@ -100,12 +115,16 @@ owner can keep a key in sign differently:
    2. hashes the encoding with SHA-256;
    3. obtains its own access token, by asking GitHub for the job's OIDC token from the request
       variables the job passes into the signer's container, and exchanging it with the key
-      service's directory, so nothing outside the command holds the token;
+      service's directory, so nothing outside the command holds the token. While the job runs,
+      those variables can mint such a token, so `sign` hands them to the signer's process alone:
+      its git calls, the generator and the sandbox get none of them;
    4. asks the key service to sign the digest with an ECDSA P-256 key;
    5. converts the answer to the DER-encoded signature `sign` and every verifier check, and
       writes it in standard base64, as `sign` decodes strictly;
    6. prints `{"keyid", "sig"}`, the `keyid` being the hex SHA-256 of the public key's DER
-      SubjectPublicKeyInfo.
+      SubjectPublicKeyInfo. The command takes that public key as an argument, the same PEM `sign`
+      names in `--public-key`, since a sign-only permission cannot read the key back. It checks
+      that the signature verifies under that key before it prints.
 
    **Azure Key Vault comes first.** It answers ES256 as a raw `r || s` in base64url, and the
    command converts that. Other services join behind the same command as `kms-sign <service>`,
@@ -147,15 +166,16 @@ In this order, each its own pull request:
    - the digest of the encoding it signs;
    - the conversion of `r || s` to a DER signature in standard base64, which `sign`'s own check
      accepts;
-   - the `keyid`;
-   - the token exchange;
+   - the `keyid`, from the public key it is given;
+   - the token exchange, and that only the signer's process receives the OIDC request variables;
    - a refusal for a key that is not P-256, an answer that is not a signature, and a missing
      OIDC request variable, each in one sentence.
 3. The template's workflow, its `DEPLOYMENT.md` section with the setup (the environment's tag
-   policy, the tag ruleset, the federated credential, the plan requirement), and the template's
+   policy, the tag ruleset, the review ruleset and `CODEOWNERS`, the federated credential, the plan
+   requirement, the `v*` tags that predate the ruleset), and the template's
    `AGENTS.md` line. A template test holds the workflow's shape:
    - no `id-token` outside `sign`, and `sign` in the `release` environment;
-   - no write outside `publish`, and no registry push outside `build`;
+   - no `contents: write` outside `publish`, and `packages: write` only in `build`;
    - no cache in `build` or `sign`;
    - hosted runner labels only;
    - no `pull_request` or `pull_request_target` trigger;
@@ -170,9 +190,10 @@ In this order, each its own pull request:
 - **A reusable `sign` workflow in a separate, protected repository, pinned by commit SHA.** The
   key service would then trust that workflow's `job_workflow_ref`, whatever the app's repository
   holds. It is stronger against a writer of the app's repository, and it is the pattern the SLSA
-  generators use. But it is a second repository for every owner to keep, and decision 2's tag
-  policy and ruleset already confine the key to release managers. Kept as the next step for an
-  owner whose writers and release managers differ.
+  generators use. But it is a second repository for every owner to keep. Decision 2's review
+  ruleset confines what runs with the key to code a release manager approved, which is what the
+  separate repository would add. Kept as the next step for an owner who cannot keep that review
+  apart from the app's writers.
 - **Keyless signing (Sigstore).** A short-lived certificate bound to the workflow's identity
   replaces the long-lived key. But the deploy tool verifies against builder keys it enrols, which
   keyless signing has none of. Taking it would change the deploy protocol's trust model, and that
@@ -203,6 +224,22 @@ One round of adversarial review, before anything was built:
 - **The risks that were missing.** The gate's app code shares a runner with the job's tokens. The
   hosted runner is the trust base. The template test was too narrow. Keyless signing was not
   weighed. Each is answered above.
+
+The second round, on the revision:
+
+- **The tag decides when, not what** (blocking, narrowed). A writer without tag rights could still
+  change `release.yml` on the default branch and have it run with the key at the next tag.
+  Answered by decision 2's fourth condition: release managers review `.github/**` and the pins.
+- **Old tags.** A dispatch can sign an old tag again. This is now stated, and the setup lists the
+  tags that predate the ruleset.
+- **The OIDC request variables can mint a token**, so they reach the signer alone. Answered in
+  decision 4, and held by a test.
+- **A sign-only permission cannot read the public key**, so `kms-sign` takes it as an argument.
+- **The gate's document is the gate's word** and can be altered by the app code the gate runs. The
+  text now says so instead of claiming the opposite.
+- **`build` writes packages.** The template test's permission line is now exact.
+- **Rulesets on private repositories need the same plan** as the environment's tag policy. The plan
+  requirement now names both.
 
 ## Open
 
