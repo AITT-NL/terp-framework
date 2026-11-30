@@ -187,7 +187,7 @@ def test_dispatch_never_cuts_a_platform_release() -> None:
     """A manual single-package publish must NOT publish npm, push images, or
     create a GitHub Release — those legs are tag-only."""
     jobs = _workflow()["jobs"]
-    for name in ("publish-npm", "publish-images", "github-release"):
+    for name in ("publish-npm", "publish-images", "build-signer", "attest-signer", "github-release"):
         assert jobs[name].get("if") == _PUSH_ONLY, f"{name} must stay tag-only"
 
 
@@ -198,10 +198,13 @@ def test_tag_release_dependency_graph_stays_fail_closed() -> None:
     assert jobs["build-pypi"]["needs"] == "verify"
     assert jobs["publish-pypi"]["needs"] == "build-pypi"
     assert jobs["publish-images"]["needs"] == "verify"
+    assert jobs["build-signer"]["needs"] == "publish-pypi"
+    assert jobs["attest-signer"]["needs"] == "build-signer"
     assert set(jobs["github-release"]["needs"]) == {
         "publish-pypi",
         "publish-npm",
         "publish-images",
+        "attest-signer",
     }
 
 
@@ -237,3 +240,79 @@ def test_release_actions_are_immutably_pinned() -> None:
             assert re.fullmatch(r"[0-9a-f]{40}", ref), (
                 f"{job_name}: {action} must use an immutable 40-character commit SHA"
             )
+
+
+def _step_by_id(job: dict, step_id: str) -> dict:
+    for step in job["steps"]:
+        if step.get("id") == step_id:
+            return step
+    raise AssertionError(f"step id {step_id!r} not found")
+
+
+def test_the_signer_image_is_built_from_what_the_release_published() -> None:
+    """ADR 0228 decision 6: the signer an app runs is this release's, and nothing else's.
+
+    It runs after PyPI holds the release, from the release's own distributions (never a second
+    build), at the tagged commit, with the release table filled from the index; it is pushed
+    under the release's tag only, never ``latest``, and with no cache a pull request could have
+    written. The job that builds it holds the push credential and no OIDC token.
+    """
+    job = _workflow()["jobs"]["build-signer"]
+    assert job["needs"] == "publish-pypi"
+    assert job["permissions"] == {"contents": "read", "packages": "write"}
+    assert "environment" not in job
+
+    checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"] == {"persist-credentials": False}, "the tagged commit, holding no credential"
+    uv = next(step for step in job["steps"] if step.get("uses", "").startswith("astral-sh/setup-uv@"))
+    assert uv["with"]["enable-cache"] is False
+
+    download = _step(job, "Download the distributions this release published")
+    assert download["uses"].startswith("actions/download-artifact@")
+    assert download["with"]["name"] == "pypi-distributions"
+
+    table = _step(job, "Write the release table from the index")["run"]
+    assert "tools/signer_release_table.py" in table
+    assert '--wheel "dist/terp_arch-${GITHUB_REF_NAME#v}-py3-none-any.whl"' in table
+    assert "--out signer-table.json" in table
+    context = _step(job, "Write the build context from the published wheels")["run"]
+    assert "tools/signer_context.py --wheels dist --table signer-table.json signer-context" in context
+
+    assert "/terp-signer" in _step_by_id(job, "name")["run"]
+    push = _step_by_id(job, "push")
+    assert push["uses"].startswith("docker/build-push-action@")
+    built = push["with"]
+    assert built["context"] == "signer-context"
+    assert built["push"] is True and built["provenance"] is True
+    assert built["no-cache"] is True and built["pull"] is True
+    assert built["tags"] == "${{ steps.name.outputs.image }}:${{ github.ref_name }}", "the release's tag, never latest"
+    assert "cache-from" not in built and "cache-to" not in built
+
+
+def test_the_attested_digest_is_the_one_built_and_run_and_its_signer_runs_no_repository_code() -> None:
+    """The digest the attestation names is the build step's own output, the image the smoke run
+    pulled, never one read back from a tag. The attesting job holds the OIDC token, so it runs the
+    attestation action alone: no checkout, no shell."""
+    jobs = _workflow()["jobs"]
+    build, attest = jobs["build-signer"], jobs["attest-signer"]
+    assert build["outputs"] == {
+        "image": "${{ steps.name.outputs.image }}",
+        "digest": "${{ steps.push.outputs.digest }}",
+    }
+    names = [step.get("id") or step.get("name") for step in build["steps"]]
+    smoke = _step(build, "The pushed image runs and carries this release in its table")
+    assert names.index("push") < names.index(smoke["name"])
+    assert smoke["env"]["IMAGE"] == "${{ steps.name.outputs.image }}@${{ steps.push.outputs.digest }}"
+    assert '"$IMAGE" sign --help' in smoke["run"] and "/etc/terp/terp-arch-releases.json" in smoke["run"]
+    assert "${GITHUB_REF_NAME#v}" in smoke["run"], "the table must carry this very release"
+
+    assert attest["needs"] == "build-signer"
+    assert attest["permissions"] == {"id-token": "write", "attestations": "write"}
+    (step,) = attest["steps"]
+    assert "run" not in step
+    assert step["uses"].split("@", maxsplit=1)[0] == "actions/attest-build-provenance"
+    assert step["with"] == {
+        "subject-name": "${{ needs.build-signer.outputs.image }}",
+        "subject-digest": "${{ needs.build-signer.outputs.digest }}",
+    }
+    assert "attest-signer" in jobs["github-release"]["needs"], "no release is found before its signer is attested"

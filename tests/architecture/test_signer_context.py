@@ -9,6 +9,7 @@ pins every image it copies from by digest.
 from __future__ import annotations
 
 import hashlib
+import json
 import pathlib
 import re
 import runpy
@@ -66,11 +67,72 @@ def test_nothing_unhashed_and_no_wheel_it_cannot_name_reaches_the_image(tmp_path
         signer_context.write_context(tmp_path / "w", run=_runner([]))
 
 
+def _released(tmp_path: pathlib.Path) -> pathlib.Path:
+    """A release's dist/: each framework wheel the tree declares, an sdist, and a wheel the signer does not take."""
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    for package in signer_context.PACKAGES:
+        name, version = signer_context._declared(package, "name"), signer_context._declared(package, "version")
+        (dist / f"{name.replace('-', '_')}-{version}-py3-none-any.whl").write_bytes(name.encode())
+        (dist / f"{name}-{version}.tar.gz").write_bytes(b"sdist")
+    (dist / "terp_cap_audit-0.1.0-py3-none-any.whl").write_bytes(b"not the signer's")
+    return dist
+
+
+def _table(tmp_path: pathlib.Path, releases: dict) -> pathlib.Path:
+    path = tmp_path / "table.json"
+    path.write_text(json.dumps({"releases": releases, "terpArchReleases": 1}), encoding="utf-8")
+    return path
+
+
+def test_a_release_s_context_takes_the_wheels_it_published_and_its_release_table(tmp_path: pathlib.Path) -> None:
+    calls: list = []
+    dist = _released(tmp_path)
+    table = _table(tmp_path, {"0.47.0": {"wheel": "terp_arch-0.47.0-py3-none-any.whl", "sha256": "a" * 64}})
+    signer_context.write_context(tmp_path / "ctx", run=_runner(calls), wheels_from=dist, table=table)
+    assert calls == [list(signer_context.EXPORT)], "nothing is built again: the release's own wheels are taken"
+    copied = sorted(path.name for path in (tmp_path / "ctx" / "wheels").iterdir())
+    assert copied == sorted(path.name for path in signer_context.released_wheels(dist))
+    assert len(copied) == len(signer_context.PACKAGES) and "terp_cap_audit-0.1.0-py3-none-any.whl" not in copied
+    requirements = (tmp_path / "ctx" / "requirements.txt").read_text(encoding="utf-8")
+    cli = next(path for path in dist.glob("terp_cli-*.whl"))
+    assert f"terp-cli @ file:///wheels/{cli.name} --hash=sha256:{hashlib.sha256(cli.read_bytes()).hexdigest()}" in requirements
+    assert (tmp_path / "ctx" / "terp-arch-releases.json").read_bytes() == table.read_bytes()
+
+
+def test_a_release_s_context_refuses_a_missing_wheel_and_a_table_that_signs_nothing(tmp_path: pathlib.Path) -> None:
+    dist = _released(tmp_path)
+    next(dist.glob("terp_arch-*.whl")).unlink()
+    with pytest.raises(SystemExit, match=r"holds no terp_arch-.*-py3-none-any\.whl, which the signer installs"):
+        signer_context.write_context(tmp_path / "ctx", run=_runner([]), wheels_from=dist)
+    assert not (tmp_path / "ctx").exists(), "refused before anything is written"
+    for number, body in enumerate(('{"releases": {}, "terpArchReleases": 1}', '{"releases": {"0.47.0": {}}}', "[]")):
+        table = tmp_path / f"table{number}.json"
+        table.write_text(body, encoding="utf-8")
+        with pytest.raises(SystemExit, match="is no release table with a release in it"):
+            signer_context.write_context(tmp_path / f"ctx{number}", run=_runner([]), table=table)
+        assert not (tmp_path / f"ctx{number}").exists(), "refused before anything is written"
+    with pytest.raises(SystemExit, match="is not a readable release table"):
+        signer_context.write_context(tmp_path / "ctx", run=_runner([]), table=tmp_path / "missing.json")
+
+
+def test_a_package_that_declares_no_version_is_refused(tmp_path: pathlib.Path, monkeypatch) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "pyproject.toml").write_text('[project]\nname = "terp-x"\n', encoding="utf-8")
+    monkeypatch.setattr(signer_context, "REPO_ROOT", tmp_path)
+    assert signer_context._declared("pkg", "name") == "terp-x"
+    with pytest.raises(SystemExit, match="pkg/pyproject.toml declares no version"):
+        signer_context._declared("pkg", "version")
+
+
 def test_the_command_line_writes_the_context(tmp_path: pathlib.Path, monkeypatch, capsys) -> None:
     seen: list = []
-    monkeypatch.setattr(signer_context, "write_context", lambda destination: seen.append(destination))
+    monkeypatch.setattr(signer_context, "write_context", lambda destination, **given: seen.append((destination, given)))
     assert signer_context.main([str(tmp_path / "ctx")]) == 0
-    assert seen == [tmp_path / "ctx"] and "wrote the signer's build context" in capsys.readouterr().out
+    assert seen == [(tmp_path / "ctx", {"wheels_from": None, "table": None})]
+    assert "wrote the signer's build context" in capsys.readouterr().out
+    assert signer_context.main(["--wheels", "dist", "--table", "t.json", str(tmp_path / "ctx")]) == 0
+    assert seen[-1] == (tmp_path / "ctx", {"wheels_from": pathlib.Path("dist"), "table": pathlib.Path("t.json")})
     calls: list = []
     monkeypatch.setattr(signer_context.subprocess, "run", lambda argv, **kw: calls.append(argv) or type("R", (), {"stdout": "ok"})())
     assert signer_context._run(["uv", "version"]) == "ok" and calls == [["uv", "version"]]

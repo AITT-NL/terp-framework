@@ -8,12 +8,16 @@
 # commit, and the terp-arch release table: the wheel SHA-256 of every terp-arch release from the
 # floor up, the only wheels `sign` renders with.
 #
-# The framework's CI builds it from the commit's wheels and runs it; nothing publishes it yet.
-# What the release pipeline will add, and the reason each is not here: publishing it by digest
-# with provenance, so an operator pins the image rather than a tag; the release table filled
-# from the published terp-arch wheels' hashes, which exist only once a release is on the index
-# (this table is empty until then, so this build signs nothing a published app pins); and git
-# from a pinned source, as the bases are, where apt installs Debian's current one today.
+# The framework's CI builds it from the commit's wheels and runs it, with the empty release table
+# committed beside this file, so that build signs nothing a published app pins. The release
+# pipeline publishes it (release.yml's build-signer and attest-signer, ADR 0228 decision 6):
+# - from the wheels the release published, never a second build;
+# - with the table filled from the index (tools/signer_release_table.py);
+# - under the release's tag, with a build provenance attestation. An app's workflow verifies
+#   that attestation, then runs the image by the digest it names.
+#
+# git is still the one apt installs from Debian's current archive. Debian's signatures vouch for
+# it, but it is not pinned as the bases are, so two builds may carry two versions (ADR 0228, Open).
 #
 # Built as: docker build --pull --no-cache -f Dockerfile <context>, the context holding this
 # file, requirements.txt, wheels/ and terp-arch-releases.json.
