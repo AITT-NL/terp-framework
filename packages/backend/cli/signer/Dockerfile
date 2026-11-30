@@ -11,10 +11,10 @@
 # The framework's CI builds it from the commit's wheels and runs it, with the empty release table
 # committed beside this file, so that build signs nothing a published app pins. The release
 # pipeline publishes it (release.yml's build-signer and attest-signer, ADR 0228 decision 6):
-# - from the wheels the release published, never a second build;
+# - from the wheels the release published, each checked against the index, never a second build;
 # - with the table filled from the index (tools/signer_release_table.py);
-# - under the release's tag, with a build provenance attestation. An app's workflow verifies
-#   that attestation, then runs the image by the digest it names.
+# - pushed by digest, given a build provenance attestation, and only then the release's tag. An
+#   app's workflow verifies that attestation, then runs the image by the digest it names.
 #
 # git is still the one apt installs from Debian's current archive. Debian's signatures vouch for
 # it, but it is not pinned as the bases are, so two builds may carry two versions (ADR 0228, Open).

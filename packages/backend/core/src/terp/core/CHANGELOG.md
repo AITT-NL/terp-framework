@@ -16,13 +16,13 @@ decision, 0001 onwards.
 
 - **The signer image is published with each release** (ADR 0228 decision 6), as
   `ghcr.io/aitt-nl/terp-signer:v<version>`, for an app's own release workflow to run.
-  - It is built from the wheels the release published, once PyPI serves them, never from a
-    second build.
-  - Its terp-arch release table is filled from the index: every release from 0.35.0 up, this
-    release's checked against the wheel the release built. So it signs for an app on any of
-    them.
-  - It is smoke-run by its digest, then the release workflow attests its build provenance. An
-    app's workflow verifies that attestation, then runs the image by the digest it names.
+  - It is built from the wheels the release published, each checked against what PyPI serves,
+    never from a second build, and its dependencies come from the committed lock.
+  - Its terp-arch release table is filled from the index: every release from 0.35.0 up to this
+    one. So it signs for an app on any of them.
+  - It is pushed by digest and smoke-run by that digest. The release workflow attests its build
+    provenance, and only then tags it. An app's workflow verifies that attestation, then runs the
+    image by the digest it names.
 
   `tools/signer_release_table.py` writes the table, and `tools/signer_context.py` gains
   `--wheels` and `--table`. The package is created private, so a maintainer makes it public

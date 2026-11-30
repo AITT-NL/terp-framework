@@ -171,9 +171,14 @@ owner can keep a key in sign differently:
 
 6. **The framework's release pipeline publishes the signer image first.** It publishes the image
    by digest with provenance and fills its release table, ADR 0187's open item.
-   - The image is built from the wheels the release published, once the index serves them, and
-     its release table is filled from the index. It is pushed under the release's tag, never
-     `latest`, and the framework's release workflow attests its build provenance.
+   - The image is built from the wheels the release published, each checked against what the
+     index serves, and its release table is filled from the index. It is pushed by digest, the
+     framework's release workflow attests its build provenance, and only then is it tagged with
+     the release's tag, never `latest`.
+   - The attestation is worth what the framework's own tag rules are worth: whoever may make a
+     `v*` tag there may run an edited `release.yml` under that name. So the framework repository
+     holds itself to decision 2's tag ruleset: only release managers create, move or delete a
+     `v*` tag.
    - The template names the image by the framework version it is rendered from, so the version
      moves with the framework pin on `copier update`. It cannot render the digest: the template
      is part of the tagged commit the image is built from, and no tree can hold the digest of an
@@ -286,6 +291,10 @@ an edited `release.yml` to the same pull request. The ruleset's settings above c
 
 ## Open
 
+- **The release table's earlier versions are the index's word.** The signer checks this
+  release's wheels against the ones the release built. Earlier `terp-arch` releases are taken
+  as the index lists them. Each wheel's PEP 740 provenance, which names the workflow that
+  uploaded it, would make them this repository's word too.
 - **git in the signer image is not pinned.** It is the one apt installs from Debian's current
   archive. Debian's signatures vouch for it, but two builds may carry two versions. Pinning it
   to a snapshot of the archive would make every pull request's CI depend on the snapshot

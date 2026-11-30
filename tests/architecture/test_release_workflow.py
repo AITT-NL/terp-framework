@@ -187,7 +187,7 @@ def test_dispatch_never_cuts_a_platform_release() -> None:
     """A manual single-package publish must NOT publish npm, push images, or
     create a GitHub Release — those legs are tag-only."""
     jobs = _workflow()["jobs"]
-    for name in ("publish-npm", "publish-images", "build-signer", "attest-signer", "github-release"):
+    for name in ("publish-npm", "publish-images", "build-signer", "attest-signer", "tag-signer", "github-release"):
         assert jobs[name].get("if") == _PUSH_ONLY, f"{name} must stay tag-only"
 
 
@@ -200,11 +200,12 @@ def test_tag_release_dependency_graph_stays_fail_closed() -> None:
     assert jobs["publish-images"]["needs"] == "verify"
     assert jobs["build-signer"]["needs"] == "publish-pypi"
     assert jobs["attest-signer"]["needs"] == "build-signer"
+    assert set(jobs["tag-signer"]["needs"]) == {"build-signer", "attest-signer"}
     assert set(jobs["github-release"]["needs"]) == {
         "publish-pypi",
         "publish-npm",
         "publish-images",
-        "attest-signer",
+        "tag-signer",
     }
 
 
@@ -253,11 +254,12 @@ def test_the_signer_image_is_built_from_what_the_release_published() -> None:
     """ADR 0228 decision 6: the signer an app runs is this release's, and nothing else's.
 
     It runs after PyPI holds the release, from the release's own distributions (never a second
-    build), at the tagged commit, with the release table filled from the index; it is pushed
-    under the release's tag only, never ``latest``, and with no cache a pull request could have
-    written. The job that builds it holds the push credential and no OIDC token.
+    build), each checked against the index, at the tagged commit, from the committed lock, with
+    no development environment and no cache a pull request could have written. It is pushed by
+    digest alone. The job that builds it holds the push credential and no OIDC token.
     """
-    job = _workflow()["jobs"]["build-signer"]
+    jobs = _workflow()["jobs"]
+    job = jobs["build-signer"]
     assert job["needs"] == "publish-pypi"
     assert job["permissions"] == {"contents": "read", "packages": "write"}
     assert "environment" not in job
@@ -270,31 +272,48 @@ def test_the_signer_image_is_built_from_what_the_release_published() -> None:
     download = _step(job, "Download the distributions this release published")
     assert download["uses"].startswith("actions/download-artifact@")
     assert download["with"]["name"] == "pypi-distributions"
+    upload = _step(jobs["build-pypi"], "Upload distributions for the isolated publisher")
+    assert upload["with"]["retention-days"] >= 7, "a failed signer build can be re-run on its own for a week"
 
-    table = _step(job, "Write the release table from the index")["run"]
-    assert "tools/signer_release_table.py" in table
-    assert '--wheel "dist/terp_arch-${GITHUB_REF_NAME#v}-py3-none-any.whl"' in table
-    assert "--out signer-table.json" in table
+    table = _step(job, "Check the wheels against the index and write the release table")["run"]
+    assert "uv run --locked --no-dev --package terp-cli --extra release" in table
+    assert "tools/signer_release_table.py --dist dist --out signer-table.json" in table
     context = _step(job, "Write the build context from the published wheels")["run"]
-    assert "tools/signer_context.py --wheels dist --table signer-table.json signer-context" in context
+    assert context.startswith("python3 tools/signer_context.py --wheels dist --table signer-table.json signer-context")
+    assert "--locked" in signer_context_export(), "the export is the committed lock's, refused when it is stale"
+
+    buildx = next(step for step in job["steps"] if step.get("uses", "").startswith("docker/setup-buildx-action@"))
+    assert re.fullmatch(r"image=moby/buildkit:v[0-9.]+@sha256:[0-9a-f]{64}", buildx["with"]["driver-opts"])
 
     assert "/terp-signer" in _step_by_id(job, "name")["run"]
     push = _step_by_id(job, "push")
     assert push["uses"].startswith("docker/build-push-action@")
     built = push["with"]
     assert built["context"] == "signer-context"
-    assert built["push"] is True and built["provenance"] is True
-    assert built["no-cache"] is True and built["pull"] is True
-    assert built["tags"] == "${{ steps.name.outputs.image }}:${{ github.ref_name }}", "the release's tag, never latest"
+    assert built["provenance"] is True and built["no-cache"] is True and built["pull"] is True
+    assert built["outputs"] == (
+        "type=image,name=${{ steps.name.outputs.image }},push-by-digest=true,name-canonical=true,push=true"
+    ), "pushed by its digest alone"
+    assert "tags" not in built and "push" not in built, "no tag names the image before it is attested"
     assert "cache-from" not in built and "cache-to" not in built
 
 
-def test_the_attested_digest_is_the_one_built_and_run_and_its_signer_runs_no_repository_code() -> None:
+def signer_context_export() -> tuple[str, ...]:
+    import sys
+
+    sys.path.insert(0, str(_REPO_ROOT / "tools"))
+    import signer_context
+
+    return signer_context.EXPORT
+
+
+def test_the_attested_digest_is_the_one_built_and_run_and_only_it_is_tagged() -> None:
     """The digest the attestation names is the build step's own output, the image the smoke run
     pulled, never one read back from a tag. The attesting job holds the OIDC token, so it runs the
-    attestation action alone: no checkout, no shell."""
+    attestation action alone: no checkout, no shell. Only then is the release's tag set, and
+    checked to name that digest; no step's failure is ever let through."""
     jobs = _workflow()["jobs"]
-    build, attest = jobs["build-signer"], jobs["attest-signer"]
+    build, attest, tag = jobs["build-signer"], jobs["attest-signer"], jobs["tag-signer"]
     assert build["outputs"] == {
         "image": "${{ steps.name.outputs.image }}",
         "digest": "${{ steps.push.outputs.digest }}",
@@ -315,4 +334,18 @@ def test_the_attested_digest_is_the_one_built_and_run_and_its_signer_runs_no_rep
         "subject-name": "${{ needs.build-signer.outputs.image }}",
         "subject-digest": "${{ needs.build-signer.outputs.digest }}",
     }
-    assert "attest-signer" in jobs["github-release"]["needs"], "no release is found before its signer is attested"
+
+    assert set(tag["needs"]) == {"build-signer", "attest-signer"}
+    assert tag["permissions"] == {"packages": "write"}
+    tagging = _step(tag, "Tag the attested digest with the release's tag")
+    assert tagging["env"] == {
+        "IMAGE": "${{ needs.build-signer.outputs.image }}",
+        "DIGEST": "${{ needs.build-signer.outputs.digest }}",
+    }
+    assert 'imagetools create --tag "$IMAGE:$GITHUB_REF_NAME" "$IMAGE@$DIGEST"' in tagging["run"]
+    assert '[ "$tagged" != "$DIGEST" ]' in tagging["run"] and "exit 1" in tagging["run"], "the tag is checked"
+    assert "tag-signer" in jobs["github-release"]["needs"], "no release is found before its signer is tagged"
+
+    for job in (build, attest, tag):
+        assert "continue-on-error" not in job
+        assert all("continue-on-error" not in step for step in job["steps"]), "a refusal is never let through"

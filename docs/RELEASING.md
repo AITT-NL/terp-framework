@@ -161,11 +161,18 @@ images from the published packages. Ensure organization settings allow Actions t
 create packages.
 
 `build-signer` publishes the **signer image**, `ghcr.io/aitt-nl/terp-signer:v<version>`, the
-same way (ADR 0228 decision 6), and `attest-signer` attests its build provenance. An app's
-release workflow, in the app's own repository, pulls it by the version its framework pin names.
-So the package must be **public**. GitHub creates a package private and offers no API to change
-that. After the first release that publishes it, open the package's settings once and change
-its visibility to public. Until then, an app's release workflow cannot pull it.
+same way (ADR 0228 decision 6). It is pushed by digest; `attest-signer` attests its build
+provenance, and only then does `tag-signer` give it the release's tag. An app's release
+workflow, in the app's own repository, pulls it by the version its framework pin names. So the
+package must be **public**. GitHub creates a package private and offers no API to change that.
+After the first release that publishes it, open the package's settings once and change its
+visibility to public. Until then, an app's release workflow cannot pull it.
+
+**Who may make a `v*` tag is who may make a signer.** An app trusts a signer image because its
+attestation says this repository's `release.yml` built it at a `v*` tag. Anyone who can create,
+move or delete such a tag can run an edited `release.yml` under that name. So a tag ruleset
+on this repository must limit creating, updating and deleting `refs/tags/v*` to the release
+managers. Without it, the attestation proves less than an app's workflow relies on.
 
 ## Cutting a release
 
@@ -197,8 +204,9 @@ its visibility to public. Until then, an app's release workflow cannot pull it.
    fans out to `build-pypi` and `publish-images`, and `publish-npm` runs **after**
    `publish-pypi` rather than beside it — the serialization is deliberate and the reason is
    below. `build-signer` also waits for `publish-pypi`, since it builds the signer image from
-   the wheels PyPI now serves and fills its release table from the index; `attest-signer` then
-   attests the digest it pushed. Then `github-release` publishes the tag's authored notes.
+   the wheels PyPI now serves, checked against the index, and fills its release table from the
+   index; `attest-signer` then attests the digest it pushed, and `tag-signer` tags it. Then
+   `github-release` publishes the tag's authored notes.
    Both publish jobs enter the `release` environment, and the run parks **twice** — once
    before `publish-pypi` and again before `publish-npm`. Expect to approve two deployments
    for one release. GitHub shares an approval between jobs that enter a protected
@@ -221,12 +229,15 @@ failed jobs from the same tag run: the PyPI upload (`skip-existing`), the npm lo
 (version-exists check), and the GitHub Release step are all idempotent, so a re-run
 publishes only what is still missing.
 
-`build-signer` can be re-run too. It pushes the image again under the release's tag, and
-`attest-signer` attests that new digest. A digest pushed earlier but never attested is one no
-app's workflow runs, since that workflow runs only a digest the attestation names. If the
-table step says the index does not list this release yet, re-run it once PyPI serves the
-release. If it says the index lists another wheel than the release built, stop: someone
-uploaded that file, and no signer may carry it until you know who.
+`build-signer` can be re-run on its own for a week, as long as the distributions it takes
+are kept. Re-run **only the failed jobs**, never every job. A re-run of every job builds the
+distributions again, while the index keeps the first upload, so the signer's check then finds
+the index serving other wheels than the run built, and refuses. A re-run pushes a new digest,
+which `attest-signer` attests and `tag-signer` tags. A digest pushed earlier but never
+attested is one no app's workflow runs, and no tag names it. If the table step says the index
+does not serve a wheel yet, re-run it once PyPI does. If it says the index serves another wheel
+and no job rebuilt it, stop: someone else uploaded that file, and no signer may carry it until
+you know who.
 
 The two registry legs run in sequence, PyPI first, so a failure there leaves npm
 untouched. That ordering is deliberate and load-bearing: both registries are immutable,
