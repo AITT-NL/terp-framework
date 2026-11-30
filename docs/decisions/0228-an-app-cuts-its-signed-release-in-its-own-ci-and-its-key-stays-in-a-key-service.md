@@ -180,15 +180,19 @@ owner can keep a key in sign differently:
      `v*` tag there may run an edited `release.yml` under that name. So the framework repository
      holds itself to decision 2's tag ruleset: only release managers create, move or delete a
      `v*` tag.
-   - The template names the image by the framework version it is rendered from, so the version
-     moves with the framework pin on `copier update`. It cannot render the digest: the template
-     is part of the tagged commit the image is built from, and no tree can hold the digest of an
-     image built from it. (Amended on 2026-11-30, when part 1 was built. The decision first said
-     the template renders the digest.)
-   - Before it runs the image, the template's `sign` job verifies the attestation: the
-     framework's `release.yml`, at that version's tag, built the digest the tag names. It then
-     runs the image by that digest and never by the tag, so a tag moved afterwards changes
-     nothing that runs.
+   - The template's `sign` job runs the signer of the newest framework release, found when it
+     runs, and never the version the app pins: an app cannot choose its own verifier (ADR 0187
+     decision 6), and the signer's release table carries every release from its floor up. `build`
+     runs `terp release build` from the same newest release, the operator's toolchain, never
+     the app's environment.
+   - The template cannot render the digest: the template is part of the tagged commit the image
+     is built from, and no tree can hold the digest of an image built from it.
+   - Before it runs the image, `sign` verifies the attestation: the framework's `release.yml`,
+     at that release's tag, built the digest the tag names. It then runs the image by that
+     digest and never by the tag, so a tag moved afterwards changes nothing that runs.
+   - (Amended on 2026-11-30, twice. The decision first said the template renders the digest;
+     when part 1 was built, that it names the image by the version the app pins. The review of
+     part 3 showed that lets an app choose its verifier by its pin.)
    - Until the image is published, the template does not gain the workflow.
 
 7. **No private key in a CI secret.** `--sign-key` stays a test-only path. A long-lived key in a
@@ -229,9 +233,18 @@ In this order, each its own pull request:
    **Built:** `template/project/.github/workflows/release.yml`, copied into every app as it is
    (a GitHub expression is Jinja's syntax too), the setup in `docs/DEPLOYMENT.md` ("Releasing
    from the app's own CI"), and golden rule 14 in the template's `AGENTS.md`. They are held by
-   `test_template_release_workflow.py`, which also holds that `sign` verifies the signer's
-   attestation before it runs the image by the attested digest, and that the OIDC request
-   variables reach that container alone.
+   `test_template_release_workflow.py`, which runs the workflow's own shell for the ref and
+   variable check and for the signer's lookup. It also holds that:
+   - `build` and `sign` run the newest framework release's tools, and no step of either runs
+     the app's environment;
+   - `sign` verifies the signer's attestation before it runs the image by the attested digest;
+   - the OIDC request variables are passed into the signer's container by name, and nowhere
+     else. GitHub gives them to every step of `sign`, none of which runs the app's code;
+   - `publish` attaches only the files `sign` wrote, by their SHA-256s.
+
+   Whether a job's own token may read the framework's public attestations from another
+   organisation's repository is known only from a first real run: the step fails closed if it
+   may not.
 4. The release lane signs one release through `kms-sign` against the fake vault, and verifies it
    with `terp promote`.
 
@@ -272,7 +285,8 @@ One round of adversarial review, before anything was built:
 - **Registry credentials as repository secrets** contradicted decision 7's own reason. Answered
   in decision 3.
 - **Dependabot does not follow an image digest inside a workflow.** Answered in decision 6: the
-  framework version moves with the framework pin, and the attestation names the digest.
+  signer is the newest framework release's, found when the workflow runs, and its attestation
+  names the digest.
 - **The risks that were missing.** The gate's app code shares a runner with the job's tokens. The
   hosted runner is the trust base. The template test was too narrow. Keyless signing was not
   weighed. Each is answered above.

@@ -24,14 +24,24 @@ decision, 0001 onwards.
   - `publish` attaches `release.dsse.json`, the manifest and the SBOMs to a GitHub release for
     the tag.
 
-  `sign` takes the framework's signer image at the `terp-cli` version the app pins. It first
-  verifies the image's attestation: the framework's own release workflow, at that version's tag,
-  built it. It then runs the image by the attested digest, with `terp release kms-sign` signing
-  through the key service, and only that container receives the job's OIDC request variables.
+  `build` and `sign` run the newest framework release's tools, never the version the app pins,
+  so an app cannot choose its own builder or verifier (ADR 0187 decision 6). `build` runs
+  `terp release build` with `uvx`, outside the checkout. `sign` verifies the signer image's
+  attestation: the framework's own release workflow, at that release's tag, built it. It then
+  runs the image by the attested digest, with `terp release kms-sign` signing through the key
+  service. The job's OIDC request variables are passed into that container by name and nowhere
+  else, and inside it only the signer receives them. `publish` attaches only the files `sign`
+  wrote, checked by their SHA-256s.
 
   It is configured by five repository variables, none a secret. Unconfigured, it refuses at its
   first step and names them. `docs/DEPLOYMENT.md` ("Releasing from the app's own CI") sets up
   the key, the federated credential, the variables and the repository rules it rests on.
+
+### Fixed
+
+- **`terp release build` takes a registry path whose name has `--` or `__` in it**, as the
+  distribution spec allows and GitHub allows in a repository's name. It refused
+  `ghcr.io/owner/foo--bar`, so such an app could never release.
 
 ### Upgrade notes
 

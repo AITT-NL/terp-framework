@@ -317,7 +317,7 @@ Two boundaries are never autonomous agent decisions:
    was seen.
 14. **A release is cut by `.github/workflows/release.yml`, on a `v*` tag, and nowhere
    else.** It builds, gates and signs on separate runners, and the key stays in a key
-   service; `DEPLOYMENT.md` says how to set it up. Never give its jobs a credential they
+   service; the README's "Releases" section says how to set it up. Never give its jobs a credential they
    do not hold today, never put a private key in a secret, and never add a step that runs
    the app's code to `sign`, the one job that reaches the key.
 

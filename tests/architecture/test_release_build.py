@@ -492,7 +492,12 @@ def test_a_dockerfile_is_read_beside_the_context_as_compose_reads_it(tmp_path: p
 def test_the_registry_is_a_host_and_a_path_and_http_is_loopback_only() -> None:
     assert build.registry("localhost:5000/rel") == ("localhost:5000", "localhost:5000/rel")
     assert build.registry("registry.example") == ("registry.example", "registry.example")
-    for wrong in ("https://r.example", "r.example/x:tag", "R.example", "r.example/x@sha256:1", ""):
+    # A path component as the distribution spec has it: separated by a dot, one or two
+    # underscores, or any run of dashes, which GitHub allows in a repository's name.
+    for right in ("ghcr.io/owner/foo--bar", "ghcr.io/owner/foo__bar", "ghcr.io/o-w/a.b_c---d"):
+        assert build.registry(right) == ("ghcr.io", right)
+    for wrong in ("https://r.example", "r.example/x:tag", "R.example", "r.example/x@sha256:1", "",
+                  "r.example/x___y", "r.example/x..y", "r.example/-x", "r.example/x-"):
         with pytest.raises(ReleaseError, match="is not a registry and path"):
             build.registry(wrong)
     assert build.loopback("127.0.0.1:5000") and build.loopback("localhost")
