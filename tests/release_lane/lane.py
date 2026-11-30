@@ -605,6 +605,25 @@ def keys(directory: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     return private, public
 
 
+def p256_keys(directory: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+    """A throwaway ECDSA P-256 key pair, the kind a key service signs with: ``(private, public)``,
+    named as ``fake_vault_signer.py`` reads them."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    private, public = directory / "vault-key.pem", directory / "vault-key.pub"
+    private.write_bytes(key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    public.write_bytes(key.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
+    return private, public
+
+
+#: The lane's key-service signer, run in the signer image as ``sign --signer``.
+FAKE_VAULT_SIGNER = pathlib.Path(__file__).resolve().parent / "fake_vault_signer.py"
+
+
 def release_table(path: pathlib.Path, wheels: Sequence[pathlib.Path]) -> None:
     """The signer's terp-arch release table, carrying each terp-arch wheel of *wheels*."""
     releases = {
@@ -624,24 +643,36 @@ def _socket_group(image: str) -> str:
 def sign_in_image(
     image: str, *, repo: pathlib.Path, sha: str, tag: str, registry: str, build: pathlib.Path,
     gate: pathlib.Path, key: pathlib.Path, table: pathlib.Path, wheels: pathlib.Path, out: pathlib.Path,
+    signer: pathlib.Path | None = None, public: pathlib.Path | None = None,
+    environment: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """``terp release sign`` from the signer image, the way an operator runs it: the checkout
-    read-only, the engine's socket and its group, the loopback registry over the host network,
-    a throwaway key with ``--test-key``. Not checked: a refusal is an answer the lane reads."""
+    read-only, the engine's socket and its group, the loopback registry over the host network.
+
+    It signs with a throwaway *key* and ``--test-key``, or, given a *signer* script, the way a
+    release workflow does: ``--signer`` that script, checked against *public*, with *key* beside
+    it and *environment* passed into the container (the OIDC request variables). Not checked: a
+    refusal is an answer the lane reads."""
     out.mkdir(parents=True, exist_ok=True)
     out.chmod(0o777)  # the image's own user writes the envelope here
     inputs = out.parent / f"{out.name}-inputs"
     inputs.mkdir(exist_ok=True)
-    for source in (build, gate, key, table):
+    extra = (signer, public) if signer is not None and public is not None else ()
+    for source in (build, gate, key, table, *extra):
         shutil.copyfile(source, inputs / source.name)
+    if signer is not None and public is not None:
+        signing = ["--signer", json.dumps(["python", f"/lane/{signer.name}"]), "--public-key", f"/lane/{public.name}"]
+    else:
+        signing = ["--sign-key", f"/lane/{key.name}", "--test-key"]
+    passed = [part for name, value in (environment or {}).items() for part in ("-e", f"{name}={value}")]
     return run([
         "docker", "run", "--rm", "--name", f"{prefix()}sign", "--network", "host",
         "--group-add", _socket_group(image), "-v", "/var/run/docker.sock:/var/run/docker.sock",
         "-v", f"{repo.resolve()}:/repo:ro", "-v", f"{inputs.resolve()}:/lane:ro",
-        "-v", f"{wheels.resolve()}:/lane-wheels:ro", "-v", f"{out.resolve()}:/out",
+        "-v", f"{wheels.resolve()}:/lane-wheels:ro", "-v", f"{out.resolve()}:/out", *passed,
         image, "sign", "--repo", "/repo", "--sha", sha, "--tag", tag, "--registry", registry,
         "--registry-http", "--build", f"/lane/{build.name}", "--gate", f"/lane/{gate.name}",
-        "--hosts", "shared", "--sign-key", f"/lane/{key.name}", "--test-key",
+        "--hosts", "shared", *signing,
         "--terp-arch-releases", f"/lane/{table.name}", "--terp-index", "/lane-wheels", "--out-dir", "/out",
     ], check=False)
 

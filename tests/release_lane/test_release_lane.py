@@ -43,6 +43,7 @@ from typing import Any
 
 import pytest
 
+from tests.release_lane import fake_vault_signer
 from tests.release_lane import lane as rl
 
 pytestmark = pytest.mark.release_lane
@@ -95,6 +96,9 @@ class Lane:
     wheels: pathlib.Path
     deploy: pathlib.Path
     env: dict[str, str]
+    #: The P-256 key the fake vault signs with, and what sign answered when it signed through it.
+    vault_public: pathlib.Path | None = None
+    kms_signed: subprocess.CompletedProcess[str] | None = None
     releases: dict[str, Release] = field(default_factory=dict)
     timings: dict[str, float] = field(default_factory=dict)
 
@@ -141,6 +145,29 @@ def _sign(lane_: Lane, release: Release, *, build_file: pathlib.Path | None = No
         out=out or release.out,
     )
     _timed(lane_, f"sign {release.label if out is None else out.name}", start)
+    return done
+
+
+#: Where the release signed through the fake vault is written, and the OIDC request variables
+#: the signer is handed through sign, as a release workflow's job is.
+KMS_OUT = "out-a-kms"
+OIDC_REQUEST = {"ACTIONS_ID_TOKEN_REQUEST_URL": f"https://{fake_vault_signer.OIDC_HOST}/oidc?api-version=2.0",
+                "ACTIONS_ID_TOKEN_REQUEST_TOKEN": fake_vault_signer.REQUEST_TOKEN}
+
+
+def _sign_through_the_fake_vault(lane_: Lane, release: Release) -> subprocess.CompletedProcess[str]:
+    """*release* signed again, as a release workflow signs it: ``--signer`` is
+    ``terp release kms-sign``'s Azure adapter against a fake vault with a P-256 key (ADR 0228)."""
+    private, public = rl.p256_keys(lane_.work / "keys")
+    lane_.vault_public = public
+    start = time.monotonic()
+    done = rl.sign_in_image(
+        lane_.signer, repo=lane_.app, sha=release.sha, tag=release.tag,
+        registry=f"{lane_.services.registry}/{release.path}", build=release.build_file,
+        gate=release.gate_file, key=private, table=lane_.table, wheels=lane_.wheels,
+        out=lane_.work / KMS_OUT, signer=rl.FAKE_VAULT_SIGNER, public=public, environment=OIDC_REQUEST,
+    )
+    _timed(lane_, "sign a through the fake vault", start)
     return done
 
 
@@ -208,6 +235,7 @@ def lane(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Lane]:
         _cut(lane_, "c", "lane-c", RELEASE_PATH)
         for release in lane_.releases.values():
             release.signed = _sign(lane_, release)
+        lane_.kms_signed = _sign_through_the_fake_vault(lane_, lane_.releases["a"])
         _provision_bundled_login(lane_)
         yield lane_
         print(f"\nrelease lane timings (s): {json.dumps(lane_.timings)}")
@@ -497,6 +525,35 @@ def test_a_changed_envelope_or_a_changed_image_is_refused(lane: Lane, monkeypatc
         assert f"{local} is " in said and f"not the image the release signs (manifest {signed['digest']}" in said, said
     finally:
         rl.run(["docker", "tag", f"{signed['repository']}@{signed['digest']}", local])
+
+
+def test_a_release_signed_through_a_key_service_is_one_promote_takes_by_that_key_alone(lane: Lane) -> None:
+    """ADR 0228 part 4: the signer image's ``sign`` with ``terp release kms-sign``'s Azure adapter as
+    its ``--signer``, against a fake vault holding a P-256 key, and the OIDC request variables
+    handed to it through ``sign``. The envelope verifies under that key, by that key's own id;
+    ``terp promote`` refuses it with the lane's Ed25519 key and deploys it with the P-256 one."""
+    from terp.cli.release import dsse
+    from terp.cli.release._common import ReleaseError
+    from terp.cli.release.promote import promote
+
+    done = lane.kms_signed
+    assert done is not None and done.returncode == 0, done and done.stdout + done.stderr
+    assert lane.vault_public is not None
+    envelope = lane.work / KMS_OUT / "release.dsse.json"
+    vault_key = dsse.load_public_key(lane.vault_public.read_bytes())
+    payload, keyid = dsse.verify(envelope.read_bytes(), [vault_key])
+    assert keyid == dsse.keyid(vault_key), "the id is the public key's, never the service's name for it"
+    signed = json.loads(payload)
+    assert signed["outputs"]["images"] == lane.releases["a"].manifest()["outputs"]["images"], "release a, signed again"
+
+    with pytest.raises(ReleaseError, match="no signature of the envelope verifies"):
+        promote(envelope, [lane.public], lane.work / "deploy-kms-refused", env=lane.env)
+    assert not (lane.work / "deploy-kms-refused").exists(), "refused before anything was written"
+    start = time.monotonic()
+    log = promote(envelope, [lane.vault_public], lane.deploy, require_generated=True, env=lane.env)
+    _timed(lane, "promote a signed through the fake vault", start)
+    assert log[-1] == "promoted lane-a", log
+    _runs(lane, "a")
 
 
 def test_the_lane_named_everything_it_made(lane: Lane) -> None:
