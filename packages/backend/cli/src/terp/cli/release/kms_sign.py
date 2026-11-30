@@ -26,7 +26,9 @@ as it is, and check its issuer and subject itself. The token lives only in this 
 ADR 0117), the one way the release jobs reach the network. Each is allowed exactly the host its
 step names (GitHub's request URL as given, the directory, the vault), over https only; it
 follows no redirect, reads at most :data:`MOST_BYTES`, and holds the address to the SSRF
-denylist. No refusal repeats a token.
+denylist. No refusal repeats a token, and a token is sent only in the characters a token is
+written in. So it runs where ADR 0228 runs it, on a GitHub-hosted runner: it reaches the vault's
+public endpoint directly, never a private endpoint and never through a proxy.
 """
 
 from __future__ import annotations
@@ -43,7 +45,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from terp.cli.release import dsse
-from terp.cli.release._common import OIDC_REQUEST_NAMES, ReleaseError, egress_client
+from terp.cli.release._common import OIDC_REQUEST_NAMES, ClientFor, ReleaseError, egress_client
 
 #: The audience Azure's directory takes a GitHub OIDC token for.
 AZURE_AUDIENCE = "api://AzureADTokenExchange"
@@ -63,10 +65,9 @@ QUOTED_BYTES = 2000
 
 _GUID = re.compile(r"\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z")
 _KEY_PATH = re.compile(r"\A/keys/[A-Za-z0-9-]{1,127}(?:/[0-9a-fA-F]{32})?\Z")
-
-#: ``(url, most bytes) -> client``: the egress client a request is made with, allowed only that
-#: URL's host. :func:`~terp.cli.release._common.egress_client` outside a test.
-ClientFor = Callable[[str, int], Any]
+#: What a bearer token or a JWT is written in. Anything else is refused before it is sent, so no
+#: header the transport refuses ever echoes a token into its own error.
+_TOKEN = re.compile(r"\A[A-Za-z0-9._~+/=-]+\Z")
 
 
 class KeyService(Protocol):
@@ -84,6 +85,7 @@ def _https_parts(url: str, *, what: str, host_ok: Callable[[str], bool]) -> tupl
     try:
         parts = urllib.parse.urlsplit(url)
         port = parts.port
+        (parts.hostname or "").encode("idna")  # a host no resolver takes, a label past 63 characters
     except ValueError:
         raise ReleaseError(f"{what} is not a URL") from None
     host = parts.hostname or ""
@@ -102,6 +104,13 @@ def _json(body: bytes, what: str) -> dict[str, Any]:
     return answer
 
 
+def _token(value: Any, refusal: str) -> str:
+    """*value* when it is a token as tokens are written; *refusal* otherwise."""
+    if not isinstance(value, str) or not _TOKEN.match(value):
+        raise ReleaseError(refusal)
+    return value
+
+
 def _ask(
     client_for: ClientFor, method: str, url: str, *, what: str, headers: Mapping[str, str], body: bytes | None = None
 ) -> dict[str, Any]:
@@ -118,7 +127,10 @@ def _ask(
     try:
         answer = client.request(method, url, body=body, headers=headers)
     except (EgressFailedError, EgressRefusedError) as exc:
-        raise ReleaseError(f"{host} could not be reached", cause=str(exc.log_context)) from exc
+        # The failure's kind (ReadTimeout, ConnectError, the egress refusal) and its log context,
+        # never the transport's text, which may quote a header.
+        kind = type(exc.__cause__ or exc).__name__
+        raise ReleaseError(f"{host} could not be reached", cause=f"{kind}: {exc.log_context}") from exc
     if answer.status_code != 200:
         quoted = answer.content[:QUOTED_BYTES].decode("utf-8", errors="replace")
         raise ReleaseError(f"{host} refused the request ({answer.status_code})", cause=quoted)
@@ -134,16 +146,14 @@ def github_oidc_token(audience: str, *, environ: Mapping[str, str], client_for: 
             "no OIDC token can be asked for: this is not a GitHub Actions job, or the job lacks "
             "`permissions: id-token: write`"
         )
+    _token(bearer, "ACTIONS_ID_TOKEN_REQUEST_TOKEN is not a token as GitHub writes one")
     host, path, query = _https_parts(url, what="ACTIONS_ID_TOKEN_REQUEST_URL", host_ok=lambda _host: True)
     asked = "&".join(part for part in (query, urllib.parse.urlencode({"audience": audience})) if part)
     answer = _ask(
         client_for, "GET", f"https://{host}{path}?{asked}", what="GitHub's OIDC answer",
         headers={"Authorization": f"Bearer {bearer}", "Accept": "application/json"},
     )
-    token = answer.get("value")
-    if not isinstance(token, str) or not token:
-        raise ReleaseError("GitHub's OIDC answer carries no token")
-    return token
+    return _token(answer.get("value"), "GitHub's OIDC answer carries no token")
 
 
 def _b64url(data: bytes) -> str:
@@ -195,10 +205,7 @@ class AzureKeyVault:
             what="the directory's answer", body=form,
             headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
         )
-        token = answer.get("access_token")
-        if not isinstance(token, str) or not token:
-            raise ReleaseError("the directory's answer carries no access token")
-        return token
+        return _token(answer.get("access_token"), "the directory's answer carries no access token")
 
     def sign_digest(self, digest: bytes) -> bytes:
         from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
@@ -242,7 +249,6 @@ def kms_sign(service: KeyService, public_key_pem: bytes, message: bytes) -> dict
 __all__ = [
     "AZURE_AUDIENCE",
     "AzureKeyVault",
-    "ClientFor",
     "KeyService",
     "github_oidc_token",
     "kms_sign",

@@ -172,6 +172,7 @@ def test_without_the_job_s_oidc_request_variables_it_says_what_the_job_lacks() -
     "https://release-vault.vault.azure.net:8443/keys/release-key",
     "https://release-vault.vault.azure.net/secrets/release-key",
     "https://release-vault.vault.azure.net/keys/release-key/../other",
+    "https://" + "a" * 64 + ".vault.azure.net/keys/release-key",
 ])
 def test_a_key_url_that_is_not_the_vault_s_own_is_refused(url: str) -> None:
     with pytest.raises(ReleaseError, match="--key-url"):
@@ -214,6 +215,8 @@ class _Answers(_Cloud):
     ("login.microsoftonline.com", b"{}", "carries no access token"),
     ("release-vault.vault.azure.net", b"{}", "carries no signature"),
     ("release-vault.vault.azure.net", b'{"value": "not base64url!"}', "is not base64url"),
+    ("token.actions.example.test", b'{"value": "github token"}', "carries no token"),
+    ("login.microsoftonline.com", b'{"access_token": "vault-token' + b'\\n' + b'Injected: 1"}', "carries no access token"),
 ])
 def test_an_answer_that_is_not_what_each_step_gives_is_refused_in_its_own_words(host: str, body: bytes, refusal: str) -> None:
     key = ec.generate_private_key(ec.SECP256R1())
@@ -222,9 +225,18 @@ def test_an_answer_that_is_not_what_each_step_gives_is_refused_in_its_own_words(
 
 
 def test_a_request_url_that_is_no_url_is_refused() -> None:
-    with pytest.raises(ReleaseError, match="is not a URL"):
-        github_oidc_token("x", environ={**OIDC, "ACTIONS_ID_TOKEN_REQUEST_URL": "https://token.example.test:port/oidc"},
-                          client_for=_Cloud(ec.generate_private_key(ec.SECP256R1())))
+    cloud = _Cloud(ec.generate_private_key(ec.SECP256R1()))
+    for url in ("https://token.example.test:port/oidc", "https://" + "a" * 64 + ".example.test/oidc"):
+        with pytest.raises(ReleaseError, match="is not a URL"):
+            github_oidc_token("x", environ={**OIDC, "ACTIONS_ID_TOKEN_REQUEST_URL": url}, client_for=cloud)
+    assert cloud.sent == []
+
+
+def test_a_request_bearer_that_is_no_token_is_never_sent() -> None:
+    cloud = _Cloud(ec.generate_private_key(ec.SECP256R1()))
+    with pytest.raises(ReleaseError, match="ACTIONS_ID_TOKEN_REQUEST_TOKEN is not a token"):
+        github_oidc_token("x", environ={**OIDC, "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "request-bearer" + chr(10) + "X: 1"}, client_for=cloud)
+    assert cloud.sent == []
 
 
 def _serve(handler: type[BaseHTTPRequestHandler]) -> HTTPServer:
@@ -233,8 +245,14 @@ def _serve(handler: type[BaseHTTPRequestHandler]) -> HTTPServer:
     return server
 
 
+BEARER = "kms-test-bearer-7f3a9c"  # a placeholder, searched for in every refusal
+
+
 def test_through_the_egress_client_a_body_past_the_bound_a_refusal_a_redirect_and_no_host_are_refused() -> None:
-    """The real egress client, against a server on the loopback, the one host it lets http reach."""
+    """The real egress client, against a server on the loopback, the one host it lets http reach.
+
+    Each refusal names the host and what went wrong, and none repeats the token the request carried.
+    """
     hits: list[str] = []
 
     class _Answering(BaseHTTPRequestHandler):
@@ -246,8 +264,9 @@ def test_through_the_egress_client_a_body_past_the_bound_a_refusal_a_redirect_an
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            body = {"/ok": b'{"value": "hello"}', "/big": b"x" * (kms_sign.MOST_BYTES + 1), "/fail": b"refused here"}[self.path]
-            self.send_response(500 if self.path == "/fail" else 200)
+            body = {"/ok": b'{"value": "hello"}', "/big": b"x" * (kms_sign.MOST_BYTES + 1), "/fail": b"refused here",
+                    "/created": b'{"value": "hello"}'}[self.path]
+            self.send_response({"/fail": 500, "/created": 201}.get(self.path, 200))
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -259,23 +278,31 @@ def test_through_the_egress_client_a_body_past_the_bound_a_refusal_a_redirect_an
     base = f"http://127.0.0.1:{server.server_address[1]}"
 
     def ask(path: str) -> dict[str, Any]:
-        return kms_sign._ask(egress_client, "GET", base + path, what="the answer", headers={"Authorization": "Bearer x"})
+        return kms_sign._ask(egress_client, "GET", base + path, what="the answer", headers={"Authorization": f"Bearer {BEARER}"})
 
+    refusals: list[ReleaseError] = []
     try:
         assert ask("/ok") == {"value": "hello"}
-        with pytest.raises(ReleaseError, match="could not be reached"):
+        with pytest.raises(ReleaseError, match="could not be reached") as oversize:
             ask("/big")
+        assert "limit" in oversize.value.cause, "the refusal says the answer ran past the bound"
         with pytest.raises(ReleaseError, match=r"refused the request \(500\)") as refused:
             ask("/fail")
         assert refused.value.cause == "refused here"
-        with pytest.raises(ReleaseError, match=r"refused the request \(302\)"):
+        with pytest.raises(ReleaseError, match=r"refused the request \(302\)") as moved:
             ask("/moved")
-        assert hits == ["/ok", "/big", "/fail", "/moved"], "a redirect is followed by nobody"
+        with pytest.raises(ReleaseError, match=r"refused the request \(201\)") as created:
+            ask("/created")
+        assert hits == ["/ok", "/big", "/fail", "/moved", "/created"], "a redirect is followed by nobody"
+        refusals += [oversize.value, refused.value, moved.value, created.value]
     finally:
         server.shutdown()
         server.server_close()
-    with pytest.raises(ReleaseError, match="could not be reached"):
+    with pytest.raises(ReleaseError, match="could not be reached") as gone:
         ask("/ok")
+    assert gone.value.cause.startswith("ConnectError: "), "the refusal names the failure's kind"
+    for refusal in [*refusals, gone.value]:
+        assert BEARER not in str(refusal), f"a refusal repeats the token: {refusal}"
 
 
 def test_the_oidc_request_variables_reach_the_signer_and_no_other_program(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

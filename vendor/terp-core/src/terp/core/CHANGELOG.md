@@ -25,7 +25,9 @@ decision, 0001 onwards.
   It logs in with the job's own GitHub OIDC token, which the directory exchanges for a token for
   the vault, so no credential is stored. Every request goes through the declared egress client,
   allowed only the host it names, over https: it follows no redirect, reads a bounded answer,
-  and never repeats a token. A key service is one adapter that signs a digest, so
+  and never repeats a token. So it runs on a GitHub-hosted runner, as ADR 0228 has it, and
+  reaches the vault's public endpoint directly, never a private endpoint or a proxy. A key
+  service is one adapter that signs a digest, so
   another service, or a signing server of your own, joins without a change to `sign`, the
   envelope or the deploy side.
 

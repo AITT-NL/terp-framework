@@ -16,7 +16,7 @@ import re
 import shutil
 import subprocess
 import urllib.parse
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 #: The per-release tag: Docker's own tag grammar, because it is the tag of every image a
@@ -45,6 +45,11 @@ class ReleaseError(Exception):
 
     def __str__(self) -> str:
         return f"{self.message}\n  {self.cause}" if self.cause else self.message
+
+
+#: Makes the client for one URL: ``(url, response limit) -> client``, :func:`egress_client` outside a
+#: test. Injectable, so every path is held without a network.
+ClientFor = Callable[[str, int], Any]
 
 
 def egress_client(url: str, limit: int) -> Any:
@@ -253,6 +258,7 @@ def os_environment(
 
 __all__ = [
     "COMMIT",
+    "ClientFor",
     "DOCKER_NAMES",
     "NOT_FOUND",
     "OIDC_REQUEST_NAMES",
