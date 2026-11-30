@@ -1050,6 +1050,11 @@ frontend design-system track below.
       on asyncio, so an app that installs the egress guard starts (#293); a refused start names
       every refusal at once (ADR 0222); readiness says when the schema is behind the code
       (ADR 0221); and the production images build on newer bases (#294).
+- [x] Released as 0.47.0 (2026-11-30), on terp-spec 0.50.0: an app cuts its signed release in its own
+      CI, and its key stays in a key service (ADR 0228). `terp release kms-sign` signs through
+      Azure Key Vault with the job's own OIDC token, which no other program a release runs is
+      handed (#310); and each release publishes the signer image, built from its own wheels,
+      checked against the index, attested, and only then tagged (#311).
 
 ## Active execution track
 
