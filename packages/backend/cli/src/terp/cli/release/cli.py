@@ -62,6 +62,18 @@ def add_parsers(subcommands: Any) -> None:
     sign.add_argument("--gitleaks", default="gitleaks", help="The gitleaks executable (default: gitleaks on PATH)")
     sign.add_argument("--risk-policy", default=None, help="Operator-owned dependency risk authority policy")
 
+    kms = jobs.add_parser(
+        "kms-sign",
+        help="The signer sign --signer runs for a key kept in a key service: the PAE on stdin, "
+        '{"keyid", "sig"} on stdout (ADR 0228)',
+    )
+    services = kms.add_subparsers(dest="kms_service", required=True)
+    azure = services.add_parser("azure-key-vault", help="A P-256 key in Azure Key Vault or a managed HSM")
+    azure.add_argument("--public-key", required=True, help="The key's public half (PEM): the signature is checked against it")
+    azure.add_argument("--key-url", required=True, help="https://<vault>.vault.azure.net/keys/<name>[/<version>]")
+    azure.add_argument("--tenant-id", dest="directory_id", required=True, help="The directory the job's OIDC token is exchanged with")
+    azure.add_argument("--client-id", required=True, help="The app registration that holds the key's sign permission")
+
     promote = subcommands.add_parser(
         "promote",
         help="Verify a signed release and deploy exactly its images, without rebuilding (ADR 0187)",
@@ -132,6 +144,19 @@ def run_release(args: argparse.Namespace) -> int:
             emit(f"the release-assurance claim {'holds' if document['assurance']['ok'] else 'does NOT hold'}")
             emit(f"wrote {args.out}")
             return 0 if admission is not None or (not failed and document["assurance"]["ok"]) else 1
+        if args.release_command == "kms-sign":
+            from terp.cli.release.kms_sign import AzureKeyVault, kms_sign
+
+            try:
+                with open(args.public_key, "rb") as handle:
+                    public = handle.read()
+            except OSError as exc:
+                raise ReleaseError("--public-key could not be read", cause=str(exc)) from None
+            # One entry per key service: a service that joins adds its own (ADR 0228 decision 4).
+            services = {"azure-key-vault": lambda: AzureKeyVault(args.key_url, args.directory_id, args.client_id)}
+            signed = kms_sign(services[args.kms_service](), public, sys.stdin.buffer.read())
+            sys.stdout.write(json.dumps(signed) + "\n")
+            return 0
         from terp.cli.release.sign import sign
 
         options: dict[str, Any] = {

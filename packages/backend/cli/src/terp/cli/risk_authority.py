@@ -8,6 +8,7 @@ an exported old approval envelope cannot be replayed after revocation.
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import subprocess
 from datetime import UTC, datetime, timedelta
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from terp.cli.dependency_risk import RiskRefused, evaluate, time_value
 from terp.cli.release import dsse
-from terp.cli.release._common import ReleaseError
+from terp.cli.release._common import ReleaseError, without_oidc
 
 PAYLOAD_TYPE = "application/vnd.terp.dependency-risk-authorization.v1+json"
 
@@ -41,7 +42,7 @@ def authorize(checks: list[dict], *, policy_file: str, commit: str, checkout: st
     try:
         completed = subprocess.run(  # noqa: S603 - protected operator configuration, never app argv
             provider, input=json.dumps(request).encode(), capture_output=True,
-            cwd=policy_path.parent, timeout=30, check=False,
+            cwd=policy_path.parent, timeout=30, check=False, env=without_oidc(os.environ),
         )
         if completed.returncode or len(completed.stdout) > 4_000_000:
             raise RiskRefused("the risk authority could not be queried")
