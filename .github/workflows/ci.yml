@@ -266,8 +266,8 @@ jobs:
 
   # The signer image (ADR 0187 decision 6): the operator's own toolchain `terp release sign`
   # runs from, built from this commit's wheels and the lock's hashes, and run. Nothing here
-  # publishes it; the release pipeline will, by digest, with the terp-arch release table filled
-  # from the published wheels (packages/backend/cli/signer/Dockerfile says what else).
+  # publishes it: release.yml does, from the release's own wheels, with the terp-arch release
+  # table filled from the index and a build provenance attestation (ADR 0228 decision 6).
   signer-image:
     runs-on: ubuntu-latest
     steps:

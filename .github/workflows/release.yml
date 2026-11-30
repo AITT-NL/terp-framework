@@ -208,7 +208,9 @@ jobs:
           name: pypi-distributions
           path: dist/
           if-no-files-found: error
-          retention-days: 1
+          # A week, so a failed build-signer can be re-run on its own (docs/RELEASING.md). A
+          # re-run of every job would rebuild these, while the index keeps the first upload.
+          retention-days: 7
 
   # This job handles pre-built bytes only: no checkout, package build, dependency
   # installation, or repository-controlled code may execute with an OIDC token.
@@ -340,10 +342,130 @@ jobs:
             ghcr.io/${{ steps.owner.outputs.lc }}/terp-example-frontend:${{ github.ref_name }}
             ghcr.io/${{ steps.owner.outputs.lc }}/terp-example-frontend:latest
 
+  # The signer image (ADR 0187 decision 6), published for an app's release workflow to run
+  # (ADR 0228 decision 6). It is built from what this release published, never from a second
+  # build: the framework's wheels are the release's own distributions, each checked against what
+  # the index now serves, and its release table is filled from the index. So it runs after PyPI
+  # holds the release. It is pushed by digest alone, smoke-run by that digest, attested, and only
+  # then tagged with the release's tag (tag-signer), never `latest`, so the tag only ever names
+  # an attested image. An app's workflow names it by the framework version it pins, verifies the
+  # attestation, and runs the image by the digest that attestation names.
+  #
+  # Building runs pip in a container, so this job holds no OIDC token: only the push credential.
+  # It runs no development environment either: the table tool runs in terp-cli's own release
+  # environment, and the context tool on the runner's Python.
+  build-signer:
+    needs: publish-pypi
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          # No cache, as in build-pypi: what this job builds is published.
+          enable-cache: false
+      - name: Download the distributions this release published
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pypi-distributions
+          path: dist/
+      - name: Check the wheels against the index and write the release table
+        run: |
+          uv run --no-dev --package terp-cli --extra release \
+            python tools/signer_release_table.py --dist dist --out signer-table.json
+      - name: Write the build context from the published wheels
+        run: python3 tools/signer_context.py --wheels dist --table signer-table.json signer-context
+      # provenance: true needs the docker-container driver, as in publish-images. Its BuildKit is
+      # pinned by digest, as the signer's own bases are: it is what builds the image attested.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.35.0@sha256:aa632b921ef07411d2cb77292cd34213d4f7b384001d6fceef1e1f25bf9752bb
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Name the image
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/terp-signer" >> "$GITHUB_OUTPUT"
+      - name: Build and push the signer image by digest
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: signer-context
+          pull: true
+          no-cache: true
+          provenance: true
+          outputs: type=image,name=${{ steps.name.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+      - name: The pushed image runs and carries this release in its table
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}@${{ steps.push.outputs.digest }}
+        run: |
+          set -eux
+          docker pull "$IMAGE"
+          docker run --rm "$IMAGE" sign --help
+          docker run --rm --entrypoint git "$IMAGE" --version
+          docker run --rm --entrypoint python "$IMAGE" -c \
+            'import json, sys; sys.exit(sys.argv[1] not in json.load(open("/etc/terp/terp-arch-releases.json"))["releases"])' \
+            "${GITHUB_REF_NAME#v}"
+
+  # The attestation an app's workflow verifies before it runs the signer: that this workflow, at
+  # this tag, built exactly this digest. Signing it takes the job's OIDC token, so this job runs
+  # no code of the repository's and nothing but the attestation action: no checkout, no shell.
+  # What it is worth rests on who may make a `v*` tag here (docs/RELEASING.md).
+  attest-signer:
+    needs: build-signer
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - name: Attest the signer image's build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ needs.build-signer.outputs.image }}
+          subject-digest: ${{ needs.build-signer.outputs.digest }}
+
+  # The release's tag on the signer image, set once the digest is attested, and checked to name
+  # that digest. Before this, nothing names the image but its digest.
+  tag-signer:
+    needs: [build-signer, attest-signer]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag the attested digest with the release's tag
+        env:
+          IMAGE: ${{ needs.build-signer.outputs.image }}
+          DIGEST: ${{ needs.build-signer.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create --tag "$IMAGE:$GITHUB_REF_NAME" "$IMAGE@$DIGEST"
+          tagged="$(docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" | awk '$1 == "Digest:" {print $2; exit}')"
+          if [ "$tagged" != "$DIGEST" ]; then
+            echo "::error::$IMAGE:$GITHUB_REF_NAME names $tagged, not the attested $DIGEST"
+            exit 1
+          fi
+
   # A version tag is a release someone can find: the PyPI/npm/GHCR publishes
   # above plus a GitHub Release entry carrying the authored notes for the tag.
   github-release:
-    needs: [publish-pypi, publish-npm, publish-images]
+    needs: [publish-pypi, publish-npm, publish-images, tag-signer]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:

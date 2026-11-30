@@ -1,11 +1,15 @@
 # 0228 — An app cuts its signed release in its own CI, and its key stays in a key service
 
 - **Status:** Proposed on 2026-11-30, and revised the same day after three rounds of adversarial
-  review (see *Debate*). Its second part is built: `terp release kms-sign` with Azure Key Vault,
-  and the OIDC request variables kept from every program but the signer. It was built before the
-  first, since it needs nothing the first publishes, and both come before the template's
-  workflow. It is held by `tests/architecture/test_release_kms_sign.py`. *What is built* names
-  the four parts.
+  review (see *Debate*). Its first two parts are built:
+  - the framework's release pipeline publishes the signer image, attested, with its release
+    table filled. Decision 6 was amended for it, since no tagged tree can hold the digest of an
+    image built from it;
+  - `terp release kms-sign` signs with Azure Key Vault, and the OIDC request variables are kept
+    from every program but the signer.
+
+  Both come before the template's workflow. *What is built* names the four parts and the tests
+  that hold each.
 - **Date:** 2026-11-30.
 - **Relates:** builds on
   [ADR 0187](0187-in-the-generated-state-the-framework-renders-the-build-files.md), whose
@@ -167,8 +171,23 @@ owner can keep a key in sign differently:
 
 6. **The framework's release pipeline publishes the signer image first.** It publishes the image
    by digest with provenance and fills its release table, ADR 0187's open item.
-   - The template renders the image's digest from the framework release it is rendered from, so
-     the digest moves with the framework pin on `copier update`.
+   - The image is built from the wheels the release published, each checked against what the
+     index serves, and its release table is filled from the index. It is pushed by digest, the
+     framework's release workflow attests its build provenance, and only then is it tagged with
+     the release's tag, never `latest`.
+   - The attestation is worth what the framework's own tag rules are worth: whoever may make a
+     `v*` tag there may run an edited `release.yml` under that name. So the framework repository
+     holds itself to decision 2's tag ruleset: only release managers create, move or delete a
+     `v*` tag.
+   - The template names the image by the framework version it is rendered from, so the version
+     moves with the framework pin on `copier update`. It cannot render the digest: the template
+     is part of the tagged commit the image is built from, and no tree can hold the digest of an
+     image built from it. (Amended on 2026-11-30, when part 1 was built. The decision first said
+     the template renders the digest.)
+   - Before it runs the image, the template's `sign` job verifies the attestation: the
+     framework's `release.yml`, at that version's tag, built the digest the tag names. It then
+     runs the image by that digest and never by the tag, so a tag moved afterwards changes
+     nothing that runs.
    - Until the image is published, the template does not gain the workflow.
 
 7. **No private key in a CI secret.** `--sign-key` stays a test-only path. A long-lived key in a
@@ -182,7 +201,9 @@ In this order, each its own pull request:
 
 1. The release pipeline publishes the signer image by digest with provenance, and fills its
    release table. It is held by a test that the published digest is the one built from the
-   tagged commit.
+   tagged commit. **Built:** `release.yml`'s `build-signer` and `attest-signer`, and
+   `tools/signer_release_table.py`. They are held by `test_release_workflow.py`,
+   `test_signer_release_table.py` and `test_signer_context.py`.
 2. `terp release kms-sign azure-key-vault`. It is held, against a fake directory and a fake vault
    with no network, for:
    - the digest of the encoding it signs;
@@ -243,7 +264,7 @@ One round of adversarial review, before anything was built:
 - **Registry credentials as repository secrets** contradicted decision 7's own reason. Answered
   in decision 3.
 - **Dependabot does not follow an image digest inside a workflow.** Answered in decision 6: the
-  digest moves with the framework pin.
+  framework version moves with the framework pin, and the attestation names the digest.
 - **The risks that were missing.** The gate's app code shares a runner with the job's tokens. The
   hosted runner is the trust base. The template test was too narrow. Keyless signing was not
   weighed. Each is answered above.
@@ -270,6 +291,18 @@ an edited `release.yml` to the same pull request. The ruleset's settings above c
 
 ## Open
 
+- **The signer's third-party distributions are resolved when it is built.** Each is installed by
+  its hash, as `uv export` gives it. The framework commits no lock, so nobody reviews that set
+  before an image carrying it is attested. A lock kept for the signer alone would let a change to
+  it be reviewed like any other.
+- **The release table's earlier versions are the index's word.** The signer checks this
+  release's wheels against the ones the release built. Earlier `terp-arch` releases are taken
+  as the index lists them. Each wheel's PEP 740 provenance, which names the workflow that
+  uploaded it, would make them this repository's word too.
+- **git in the signer image is not pinned.** It is the one apt installs from Debian's current
+  archive. Debian's signatures vouch for it, but two builds may carry two versions. Pinning it
+  to a snapshot of the archive would make every pull request's CI depend on the snapshot
+  service. So it waits for a measured need, as the app images' system packages do (ADR 0187).
 - AWS KMS and Google Cloud KMS behind `kms-sign`.
 - Provenance attestations for the app's images, beside the signed manifest.
 - A deploy tool enrols the key before the first release it signs. Rotation follows ADR 0189 by
