@@ -152,8 +152,9 @@ def run_release(args: argparse.Namespace) -> int:
                     public = handle.read()
             except OSError as exc:
                 raise ReleaseError("--public-key could not be read", cause=str(exc)) from None
-            service = AzureKeyVault(args.key_url, args.tenant_id, args.client_id)
-            signed = kms_sign(service, public, sys.stdin.buffer.read())
+            # One entry per key service: a service that joins adds its own (ADR 0228 decision 4).
+            services = {"azure-key-vault": lambda: AzureKeyVault(args.key_url, args.tenant_id, args.client_id)}
+            signed = kms_sign(services[args.kms_service](), public, sys.stdin.buffer.read())
             sys.stdout.write(json.dumps(signed) + "\n")
             return 0
         from terp.cli.release.sign import sign

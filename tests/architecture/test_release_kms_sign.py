@@ -13,13 +13,18 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
+import io
 import json
 import pathlib
+import subprocess
 import sys
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from collections.abc import Mapping
 from typing import Any
 
 import pytest
@@ -139,11 +144,110 @@ def test_a_key_url_that_is_not_the_vault_s_own_is_refused(url: str) -> None:
 
 
 def test_the_directory_and_the_registration_are_named_by_their_guids() -> None:
+    cloud = _Cloud(ec.generate_private_key(ec.SECP256R1()))
     with pytest.raises(ReleaseError, match="--tenant-id is a GUID"):
-        AzureKeyVault(KEY_URL, "not-a-guid", CLIENT, environ=OIDC, transport=_Cloud(ec.generate_private_key(ec.SECP256R1())))
+        AzureKeyVault(KEY_URL, "not-a-guid", CLIENT, environ=OIDC, transport=cloud)
+    with pytest.raises(ReleaseError, match="--client-id is a GUID"):
+        AzureKeyVault(KEY_URL, TENANT, "not-a-guid", environ=OIDC, transport=cloud)
 
 
-def test_the_transport_follows_no_redirect_so_a_token_goes_nowhere_else() -> None:
+def test_a_managed_hsm_key_is_asked_for_with_a_token_for_the_hsm_and_a_vault_key_for_the_vault() -> None:
+    key = ec.generate_private_key(ec.SECP256R1())
+    hsm = _Cloud(key)
+    kms_sign.kms_sign(_vault(hsm, key_url="https://release-hsm.managedhsm.azure.net/keys/release-key"), _pem(key), MESSAGE)
+    assert urllib.parse.parse_qs((hsm.sent[1].data or b"").decode())["scope"] == ["https://managedhsm.azure.net/.default"]
+    vault = _Cloud(key)
+    kms_sign.kms_sign(_vault(vault), _pem(key), MESSAGE)
+    assert urllib.parse.parse_qs((vault.sent[1].data or b"").decode())["scope"] == ["https://vault.azure.net/.default"]
+
+
+class _Answers(_Cloud):
+    """The same cloud, with one answer replaced, by host."""
+
+    def __init__(self, key: ec.EllipticCurvePrivateKey, host: str, body: bytes) -> None:
+        super().__init__(key)
+        self.host, self.body = host, body
+
+    def __call__(self, request: urllib.request.Request) -> bytes:
+        if urllib.parse.urlsplit(request.full_url).hostname == self.host:
+            self.sent.append(request)
+            return self.body
+        return super().__call__(request)
+
+
+@pytest.mark.parametrize(("host", "body", "refusal"), [
+    ("token.actions.example.test", b"not json", "GitHub's OIDC answer is not JSON"),
+    ("token.actions.example.test", b"[]", "GitHub's OIDC answer is not a JSON object"),
+    ("token.actions.example.test", b'{"value": ""}', "carries no token"),
+    ("login.microsoftonline.com", b"{}", "carries no access token"),
+    ("release-vault.vault.azure.net", b"{}", "carries no signature"),
+    ("release-vault.vault.azure.net", b'{"value": "not base64url!"}', "is not base64url"),
+])
+def test_an_answer_that_is_not_what_each_step_gives_is_refused_in_its_own_words(host: str, body: bytes, refusal: str) -> None:
+    key = ec.generate_private_key(ec.SECP256R1())
+    with pytest.raises(ReleaseError, match=refusal):
+        kms_sign.kms_sign(_vault(_Answers(key, host, body)), _pem(key), MESSAGE)
+
+
+def test_a_request_url_that_is_no_url_is_refused() -> None:
+    with pytest.raises(ReleaseError, match="is not a URL"):
+        github_oidc_token("x", environ={**OIDC, "ACTIONS_ID_TOKEN_REQUEST_URL": "https://token.example.test:port/oidc"},
+                          transport=_Cloud(ec.generate_private_key(ec.SECP256R1())))
+
+
+@pytest.fixture
+def no_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The loopback server is reached directly, whatever proxy this machine names."""
+    for name in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("NO_PROXY", "*")
+    monkeypatch.setenv("no_proxy", "*")
+
+
+def _serve(handler: type[BaseHTTPRequestHandler]) -> HTTPServer:
+    server = HTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_the_transport_answers_a_body_within_its_bound_and_refuses_one_past_it_a_refusal_and_no_host(no_proxy: None) -> None:
+    class _Answering(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            body = {"/ok": b"hello", "/big": b"x" * (kms_sign.MOST_BYTES + 1), "/fail": b"refused here"}[self.path]
+            self.send_response(500 if self.path == "/fail" else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args: Any) -> None:
+            return None
+
+    server = _serve(_Answering)
+    port = server.server_address[1]
+    try:
+        assert https_transport(urllib.request.Request(f"http://127.0.0.1:{port}/ok")) == b"hello"
+        with pytest.raises(ReleaseError, match="answered more than"):
+            https_transport(urllib.request.Request(f"http://127.0.0.1:{port}/big"))
+        with pytest.raises(ReleaseError, match=r"refused the request \(500\)") as refused:
+            https_transport(urllib.request.Request(f"http://127.0.0.1:{port}/fail"))
+        assert refused.value.cause == "refused here"
+    finally:
+        server.shutdown()
+        server.server_close()
+    with pytest.raises(ReleaseError, match="could not be reached"):
+        https_transport(urllib.request.Request(f"http://127.0.0.1:{port}/ok"))
+
+
+def test_a_refusal_whose_body_cannot_be_read_is_still_a_refusal() -> None:
+    class _Broken(io.BytesIO):
+        def read(self, size: int | None = -1) -> bytes:
+            raise OSError("the connection dropped")
+
+    refusal = urllib.error.HTTPError("https://vault.example.test/x", 500, "x", http.client.HTTPMessage(), _Broken())
+    assert kms_sign._refusal_body(refusal) == ""
+
+
+def test_the_transport_follows_no_redirect_so_a_token_goes_nowhere_else(no_proxy: None) -> None:
     hits: list[str] = []
 
     class _Redirecting(BaseHTTPRequestHandler):
@@ -191,6 +295,38 @@ def test_the_oidc_request_variables_reach_the_signer_and_no_other_program(tmp_pa
     )
     dsse.sign_with_command([sys.executable, str(script)], b"{}")
     assert seen.read_text(encoding="utf-8") == "request-bearer", "the signer alone is handed them"
+
+
+def test_the_gate_s_verify_and_the_risk_provider_see_no_oidc_request_variables(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from terp.cli import risk_authority
+    from terp.cli.dependency_risk import RiskRefused
+    from terp.cli.release import gate
+
+    for name, value in OIDC.items():
+        monkeypatch.setenv(name, value)
+    seen: dict[str, Mapping[str, str]] = {}
+
+    def verify_run(argv: list[str], **options: Any) -> Any:
+        seen["gate"] = options["env"]
+        raise ReleaseError("stopped here")
+
+    monkeypatch.setattr(gate, "run", verify_run)
+    with pytest.raises(ReleaseError, match="stopped here"):
+        gate._verify(tmp_path)
+
+    def provider_run(argv: list[str], **options: Any) -> Any:
+        seen["provider"] = options["env"]
+        return subprocess.CompletedProcess(argv, 1, b"", b"")
+
+    monkeypatch.setattr(risk_authority.subprocess, "run", provider_run)
+    checkout, policy = tmp_path / "app", tmp_path / "policy.json"
+    checkout.mkdir()
+    policy.write_text(json.dumps({"project_id": "p", "environment": "test", "provider": [sys.executable],
+                                  "public_keys": ["-----BEGIN PUBLIC KEY-----"]}), encoding="utf-8")
+    with pytest.raises(RiskRefused, match="could not be queried"):
+        risk_authority.authorize([], policy_file=str(policy), commit="a" * 40, checkout=checkout)
+    for who, env in seen.items():
+        assert not set(OIDC) & set(env), f"{who} was handed the OIDC request variables"
 
 
 def test_the_command_line_reads_the_pae_and_prints_the_signature(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

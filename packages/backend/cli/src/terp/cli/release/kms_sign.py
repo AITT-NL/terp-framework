@@ -30,7 +30,9 @@ as it is, and check its issuer and subject itself. The token lives only in this 
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -48,10 +50,11 @@ from terp.cli.release._common import OIDC_REQUEST_NAMES, ReleaseError
 AZURE_AUDIENCE = "api://AzureADTokenExchange"
 #: The directory that exchanges the job's token for one the vault takes.
 AZURE_AUTHORITY = "login.microsoftonline.com"
-#: What the exchanged token is for: the vault's data plane.
-VAULT_SCOPE = "https://vault.azure.net/.default"
+#: What the exchanged token is for: the data plane of the kind of host the key lives on, a vault or
+#: a managed HSM, each its own resource to the directory.
+SCOPES = {".vault.azure.net": "https://vault.azure.net/.default", ".managedhsm.azure.net": "https://managedhsm.azure.net/.default"}
 #: The hosts a key may live on: a vault, or a managed HSM.
-VAULT_HOST_SUFFIXES = (".vault.azure.net", ".managedhsm.azure.net")
+VAULT_HOST_SUFFIXES = tuple(SCOPES)
 #: The vault's REST API version the sign call speaks.
 VAULT_API_VERSION = "7.4"
 #: The most bytes an answer is read to; every answer here is a few hundred.
@@ -80,6 +83,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _refusal_body(refusal: urllib.error.HTTPError) -> str:
+    """What a refusing host said, its first 2000 bytes; "" where even that cannot be read."""
+    try:
+        return refusal.read(2000).decode("utf-8", errors="replace")
+    except (OSError, http.client.HTTPException, ValueError):
+        return ""
+
+
 def https_transport(request: urllib.request.Request) -> bytes:
     """Make *request* over https, following no redirect; its body, at most :data:`MOST_BYTES`."""
     opener = urllib.request.build_opener(_NoRedirect())
@@ -88,9 +99,8 @@ def https_transport(request: urllib.request.Request) -> bytes:
         with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
             body: bytes = response.read(MOST_BYTES + 1)
     except urllib.error.HTTPError as exc:
-        detail = exc.read(2000).decode("utf-8", errors="replace") if exc.fp is not None else ""
-        raise ReleaseError(f"{host} refused the request ({exc.code})", cause=detail) from None
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise ReleaseError(f"{host} refused the request ({exc.code})", cause=_refusal_body(exc)) from None
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException, ValueError) as exc:
         raise ReleaseError(f"{host} could not be reached", cause=str(getattr(exc, "reason", exc))) from None
     if len(body) > MOST_BYTES:
         raise ReleaseError(f"{host} answered more than {MOST_BYTES} bytes")
@@ -150,8 +160,8 @@ def _b64url(data: bytes) -> str:
 
 def _b64url_decode(text: str) -> bytes:
     try:
-        return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-    except (ValueError, TypeError):
+        return base64.b64decode(text + "=" * (-len(text) % 4), altchars=b"-_", validate=True)
+    except (binascii.Error, ValueError):
         raise ReleaseError("the key service's signature is not base64url") from None
 
 
@@ -172,6 +182,7 @@ class AzureKeyVault:
             self.key_url, what="--key-url", host_ok=lambda name: name.endswith(VAULT_HOST_SUFFIXES)
         )
         self.key_url = f"https://{host}{path}"
+        self.scope = next(scope for suffix, scope in SCOPES.items() if host.endswith(suffix))
         if not _KEY_PATH.match(path):
             raise ReleaseError("--key-url names a key as https://<vault>.vault.azure.net/keys/<name>[/<version>]")
         for name, value in (("--tenant-id", self.tenant_id), ("--client-id", self.client_id)):
@@ -182,7 +193,7 @@ class AzureKeyVault:
         assertion = github_oidc_token(AZURE_AUDIENCE, environ=self.environ, transport=self.transport)
         form = urllib.parse.urlencode({
             "client_id": self.client_id,
-            "scope": VAULT_SCOPE,
+            "scope": self.scope,
             "grant_type": "client_credentials",
             "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
             "client_assertion": assertion,

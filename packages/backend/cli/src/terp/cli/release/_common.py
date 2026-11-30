@@ -174,10 +174,15 @@ def write_document(path: str | os.PathLike[str], value: dict[str, Any]) -> None:
 
 
 #: The variables GitHub gives a job with ``id-token: write``, with which anything that holds them can
-#: ask for the job's OIDC token, and so reach what trusts the job. :func:`run` gives them to no
-#: program by default: a job hands them on by name to the one program that needs them, the signer
-#: (ADR 0228 decision 4).
+#: ask for the job's OIDC token, and so reach what trusts the job. No program a job runs is given
+#: them (:func:`without_oidc`) but the signer, which is handed the whole environment, these
+#: included, since it may log in to the key service with them (ADR 0228 decision 4).
 OIDC_REQUEST_NAMES = ("ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+
+
+def without_oidc(environ: Mapping[str, str]) -> dict[str, str]:
+    """*environ* but for :data:`OIDC_REQUEST_NAMES`: what a program other than the signer may see."""
+    return {name: value for name, value in environ.items() if name not in OIDC_REQUEST_NAMES}
 
 
 def run(
@@ -192,7 +197,7 @@ def run(
     *env* replaces the environment when given: a job decides what a program it runs may see. When
     it is not, the program sees this process's environment but for :data:`OIDC_REQUEST_NAMES`.
     """
-    seen = {name: value for name, value in os.environ.items() if name not in OIDC_REQUEST_NAMES}
+    seen = without_oidc(os.environ)
     executable = shutil.which(argv[0]) or argv[0]
     try:
         return subprocess.run(  # noqa: S603 - a fixed argument list, never a shell
@@ -251,6 +256,7 @@ __all__ = [
     "DOCKER_NAMES",
     "NOT_FOUND",
     "OIDC_REQUEST_NAMES",
+    "without_oidc",
     "RELEASE_TAG",
     "ReleaseError",
     "canonical",
