@@ -1055,6 +1055,12 @@ frontend design-system track below.
       Azure Key Vault with the job's own OIDC token, which no other program a release runs is
       handed (#310); and each release publishes the signer image, built from its own wheels,
       checked against the index, attested, and only then tagged (#311).
+- [x] Released as 0.48.0 (2026-12-01), on terp-spec 0.50.0: a generated app cuts its own signed release
+      (ADR 0228). The template carries `.github/workflows/release.yml`, whose build, gate, sign
+      and publish jobs each hold only their own credential; build and sign run the newest
+      framework release's tools, and sign runs the signer image by its attested digest (#316).
+      The release lane signs through `kms-sign` against a fake vault, and `terp promote` takes
+      it (#317). `terp release build` takes a registry path with `--` or `__` in a name.
 
 ## Active execution track
 
