@@ -10,6 +10,31 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
+## 0.47.0 — unreleased
+
+### Added
+
+- **`terp release kms-sign`, a signer whose key stays in a key service** (ADR 0228 decision 4).
+  It is `terp release sign --signer`'s production path for a key kept in Azure Key Vault or a
+  managed HSM:
+  - it hashes the pre-authentication encoding and has the vault sign that digest with an ECDSA
+    P-256 key;
+  - it converts the vault's `r || s` answer to the DER signature every verifier checks;
+  - it prints a signature only once it verifies against `--public-key`, under that key's own id.
+
+  It logs in with the job's own GitHub OIDC token, which the directory exchanges for a token for
+  the vault, so no credential is stored. Every request is https to the host it names, follows
+  no redirect, and never repeats a token. A key service is one adapter that signs a digest, so
+  another service, or a signing server of your own, joins without a change to `sign`, the
+  envelope or the deploy side.
+
+### Changed
+
+- **A job's OIDC request variables reach the signer and no other program.**
+  `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` let whatever holds them ask
+  for the job's OIDC token. So the programs `terp release` runs (git, gitleaks, docker) no longer
+  see them, and only the signer is handed them (ADR 0228 decision 4).
+
 ## 0.46.0 — 2026-11-29
 
 ### Added

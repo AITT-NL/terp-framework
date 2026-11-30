@@ -17,6 +17,7 @@ import base64
 import binascii
 import hashlib
 import json
+import os
 from collections.abc import Sequence
 from typing import Any
 
@@ -112,7 +113,9 @@ def sign_with_command(argv: Sequence[str], payload: bytes, *, payload_type: str 
     The production path: the key lives wherever that command reaches it (a KMS, an HSM, an
     agent), never in this process. The command answers ``{"keyid": ..., "sig": ...}``.
     """
-    out = require(run(list(argv), stdin=pae(payload_type, payload)), "the signer")
+    # The signer alone is handed the whole environment, the job's OIDC request variables included,
+    # since it may log in to the key service with them (ADR 0228 decision 4).
+    out = require(run(list(argv), env=dict(os.environ), stdin=pae(payload_type, payload)), "the signer")
     try:
         answer = json.loads(out)
         return {"keyid": str(answer["keyid"]), "sig": str(answer["sig"])}

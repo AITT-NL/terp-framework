@@ -173,6 +173,13 @@ def write_document(path: str | os.PathLike[str], value: dict[str, Any]) -> None:
         handle.write(canonical(value) + b"\n")
 
 
+#: The variables GitHub gives a job with ``id-token: write``, with which anything that holds them can
+#: ask for the job's OIDC token, and so reach what trusts the job. :func:`run` gives them to no
+#: program by default: a job hands them on by name to the one program that needs them, the signer
+#: (ADR 0228 decision 4).
+OIDC_REQUEST_NAMES = ("ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+
+
 def run(
     argv: Sequence[str],
     *,
@@ -182,14 +189,16 @@ def run(
 ) -> subprocess.CompletedProcess[bytes]:
     """Run *argv* exactly as given, no shell; a program not found exits :data:`NOT_FOUND`.
 
-    *env* replaces the environment when given: a job decides what a program it runs may see.
+    *env* replaces the environment when given: a job decides what a program it runs may see. When
+    it is not, the program sees this process's environment but for :data:`OIDC_REQUEST_NAMES`.
     """
+    seen = {name: value for name, value in os.environ.items() if name not in OIDC_REQUEST_NAMES}
     executable = shutil.which(argv[0]) or argv[0]
     try:
         return subprocess.run(  # noqa: S603 - a fixed argument list, never a shell
             [executable, *argv[1:]],
             cwd=cwd,
-            env=None if env is None else dict(env),
+            env=seen if env is None else dict(env),
             input=stdin,
             capture_output=True,
             check=False,
@@ -241,6 +250,7 @@ __all__ = [
     "COMMIT",
     "DOCKER_NAMES",
     "NOT_FOUND",
+    "OIDC_REQUEST_NAMES",
     "RELEASE_TAG",
     "ReleaseError",
     "canonical",
