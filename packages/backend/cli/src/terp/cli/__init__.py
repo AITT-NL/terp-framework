@@ -48,12 +48,14 @@ from terp.cli.profiles import DEFAULT_PROFILE, profile_names
 from terp.cli.scaffold import new_module, new_module_message
 from terp.cli.schema import (
     add_schema_parser,
-    project_package,
-    build_schema_graph,
-    import_declared_models,
-    render_schema_graph,
-    scan_declared_table_models,
+    inspect_schema,
+    build_schema_graph as build_schema_graph,
+    import_declared_models as import_declared_models,
+    project_package as project_package,
+    render_schema_graph as render_schema_graph,
+    scan_declared_table_models as scan_declared_table_models,
 )
+from terp.cli.rule_data import add_rules_parser
 from terp.cli.seed import run_seed_command
 from terp.cli.module_roles import (
     module_role_add_command,
@@ -2711,33 +2713,6 @@ def inspect_access(
     return render_access(plane, specs, fmt=fmt)
 
 
-def inspect_schema(
-    *,
-    app_root: str = ".",
-    package: str | None = None,
-    fmt: str = "text",
-    compare_rules: str | None = None,
-) -> str:
-    """Inspect migration-tree models and reconcile them with the project's source."""
-    root = str(pathlib.Path(app_root).resolve())
-    if root not in sys.path:
-        sys.path.insert(0, root)
-    reviewing = fmt == "surface" or compare_rules is not None
-    package = package or (project_package(pathlib.Path(root)) if reviewing else "app")
-    package_dir = pathlib.Path(app_root) / package
-    trees = import_declared_models(
-        package_dir if package_dir.is_dir() else None, package=package
-    )
-    graph = build_schema_graph(
-        trees, source_models=scan_declared_table_models(app_root, package=package, require_complete=reviewing)
-    )
-    if reviewing:
-        from terp.cli.rules_surface import render_review
-
-        return render_review(graph, fmt, compare_rules)
-    return render_schema_graph(graph, fmt)
-
-
 def inspect_control_plane(
     dotted: str = "control_plane:control_plane",
     *,
@@ -3087,6 +3062,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "installed capability offers that this app does not use (default: .)",
     )
     add_schema_parser(inspect_subcommands)
+    add_rules_parser(subcommands)
 
     guide_parser = subcommands.add_parser(
         "guide", help="Print the Terp authoring guide (or a recipe for a topic)"
@@ -4019,6 +3995,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         from terp.cli.maintenance import run as run_maintenance
 
         if code := run_maintenance(args):
+            raise SystemExit(code)
+        return
+    if args.command == "rules":
+        from terp.cli.rule_data import run_check_data
+
+        if code := run_check_data(args):
             raise SystemExit(code)
         return
     if args.command == "migrate":

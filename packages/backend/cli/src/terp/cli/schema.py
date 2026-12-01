@@ -36,6 +36,7 @@ import ast
 import importlib
 import json
 import pathlib
+import sys
 from collections.abc import Iterable, Sequence
 
 from sqlmodel import SQLModel
@@ -154,6 +155,10 @@ def _traits_json(model: type) -> dict[str, bool]:
     }
 
 
+class IncompleteRuleDiscovery(ValueError):
+    """The sources identify models whose declarations could not be inspected."""
+
+
 def project_package(root: pathlib.Path) -> str:
     """Locate the scaffold's top-level <package>/modules directory."""
     if (root / "app" / "modules").is_dir():
@@ -164,7 +169,7 @@ def project_package(root: pathlib.Path) -> str:
         if path.is_dir() and path.parent.name.isidentifier()
     )
     if len(packages) > 1:
-        raise ValueError(f"Cannot identify one app package among {', '.join(packages)}")
+        raise IncompleteRuleDiscovery(f"Cannot identify one app package among {', '.join(packages)}")
     return packages[0] if packages else "app"
 
 
@@ -190,7 +195,7 @@ def scan_declared_table_models(
             tree = ast.parse(path.read_text(encoding="utf-8"))
         except SyntaxError as exc:
             if require_complete:
-                raise ValueError(f"Cannot review all rules. Cannot parse {path.relative_to(root)}") from exc
+                raise IncompleteRuleDiscovery(f"Cannot review all rules. Cannot parse {path.relative_to(root)}") from exc
             continue
         relative = path.relative_to(root).as_posix()
         # app/modules/x/models.py -> app.modules.x.models (app_root sits on sys.path,
@@ -409,3 +414,42 @@ __all__ = [
     "render_schema_graph",
     "scan_declared_table_models",
 ]
+
+
+def require_loaded_models(graph):
+    if missing := graph["unimported_models"]:
+        names = ", ".join(f"{model['model']} ({model['path']})" for model in missing)
+        raise IncompleteRuleDiscovery(
+            f"Cannot review all rules. These models were not loaded: {names}"
+        )
+
+
+def project_schema(app_root, package, *, reviewing):
+    root = str(pathlib.Path(app_root).resolve())
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    package = package or (project_package(pathlib.Path(root)) if reviewing else "app")
+    package_dir = pathlib.Path(app_root) / package
+    trees = import_declared_models(
+        package_dir if package_dir.is_dir() else None, package=package
+    )
+    return build_schema_graph(
+        trees, source_models=scan_declared_table_models(app_root, package=package, require_complete=reviewing)
+    )
+
+
+def inspect_schema(
+    *,
+    app_root: str = ".",
+    package: str | None = None,
+    fmt: str = "text",
+    compare_rules: str | None = None,
+) -> str:
+    """Inspect migration-tree models and reconcile them with the project's source."""
+    reviewing = fmt == "surface" or compare_rules is not None
+    graph = project_schema(app_root, package, reviewing=reviewing)
+    if reviewing:
+        from terp.cli.rules_surface import render_review
+
+        return render_review(graph, fmt, compare_rules)
+    return render_schema_graph(graph, fmt)

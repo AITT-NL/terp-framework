@@ -22,6 +22,9 @@ decision, 0001 onwards.
 
 ### Added
 
+- `terp rules check-data` scans existing rows against the current business rules.
+  It reports counts and row IDs for failed invariants, unknown states, stale
+  derived columns and unrepresentable stored decimals. See `terp guide testing`.
 - `terp verify` reports pending business-rule owner decisions in the full profile
   and requires them for release. Record the exact rule ID and hash as accepted
   or retired in `rules-approvals.json`. See `terp guide testing`.

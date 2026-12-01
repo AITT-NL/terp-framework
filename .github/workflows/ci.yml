@@ -259,6 +259,7 @@ jobs:
           tests/architecture/test_declared_calculations.py
           tests/architecture/test_declared_rounding.py
           tests/architecture/test_rules_surface_review.py
+          tests/architecture/test_rule_data.py
           tests/architecture/test_declared_invariants.py
           tests/architecture/test_declared_transitions.py
           tests/architecture/test_transition_permissions.py

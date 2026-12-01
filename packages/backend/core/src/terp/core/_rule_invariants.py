@@ -242,9 +242,12 @@ class BoundInvariant:
         ]
         if not changed:
             return None
+        return self.check({field: value for field, (_, value) in inputs.items()}, changed[0])
+
+    def check(self, row, location: str) -> ErrorDetail | None:
         values = {}
-        for field, (_, value) in inputs.items():
-            column = self.columns[field]
+        for field, column in self.columns.items():
+            value = row[field]
             if value is not None or not column.nullable:
                 if isinstance(column, DecimalColumn):
                     number = column.decimal(value)
@@ -262,4 +265,4 @@ class BoundInvariant:
             values[field] = value
         if _matches(self.rule.condition, values):
             return None
-        return ErrorDetail(code=self.rule.id, loc=changed[0], msg=self.rule.says)
+        return ErrorDetail(code=self.rule.id, loc=location, msg=self.rule.says)
