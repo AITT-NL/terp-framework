@@ -22,6 +22,11 @@ decision, 0001 onwards.
 
 ### Added
 
+- `Transitions` declares the initial value and allowed moves for a row-owned text
+  column. `terp inspect schema` shows the flow. A service refuses an invalid starting
+  state with 400 and an undeclared move with 409. This first slice supports moves
+  that rely on the enclosing write's authorization. Naming a move-specific grant
+  raises an error when the model is defined.
 - `Derived` computes a decimal output from columns on the same row. A quote can declare
   `margin = revenue - material_cost - labour_cost`. Every service save recomputes it before
   write hooks, including when a patch changes just one cost. Input schemas that expose a

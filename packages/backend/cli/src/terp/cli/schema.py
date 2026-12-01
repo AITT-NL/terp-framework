@@ -303,7 +303,12 @@ def _render_schema_text(graph: dict[str, object]) -> str:
         )
         for rule in table.get("rules", ()):
             lines.append(f"    {rule['id']} [{', '.join(rule['reads'])}]  {rule['says']}")
-            if rule["kind"] == "derived":
+            if rule["kind"] == "transitions":
+                body = rule["body"]
+                lines.append(f"      {body['column']} starts as {body['initial']!r}")
+                for move in body["moves"]:
+                    lines.append(f"      {move['from']!r} → {move['to']!r}")
+            elif rule["kind"] == "derived":
                 body = rule["body"]
                 lines.append(f"      {body['target']} = {_formula_text(body['formula'])}")
     for key, header in (
