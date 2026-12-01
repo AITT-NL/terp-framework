@@ -317,6 +317,13 @@ def test_role_floor_follows_the_table_owner_across_modules(engine):
         assert session.exec(select(Quote)).one().status == "approved"
 
 
+def test_a_grant_requires_a_change_of_state():
+    with pytest.raises(ValueError, match="unchanged state"):
+        Transitions(
+            "quote.flow", "status", "draft", {("draft", "draft"): APPROVE}, SENTENCE
+        )
+
+
 def test_boot_binds_typed_permissions_to_one_module_and_the_app_catalog():
     with pytest.raises(BootError, match="permission_enforcer"):
         app_for(spec(), enforcer=None)

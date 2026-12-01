@@ -60,6 +60,10 @@ class Transitions:
                 raise TypeError(
                     f"{self.id} needs a declared Permission for a move-specific permission"
                 )
+            if permission is not None and edge[0] == edge[1]:
+                raise ValueError(
+                    f"{self.id} cannot require a permission for an unchanged state"
+                )
         object.__setattr__(self, "moves", MappingProxyType(moves))
 
 
