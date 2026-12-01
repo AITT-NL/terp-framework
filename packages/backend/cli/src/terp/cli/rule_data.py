@@ -14,7 +14,12 @@ from sqlalchemy.types import NullType
 from sqlmodel import SQLModel
 
 from terp.cli._output import emit
-from terp.cli.schema import IncompleteRuleDiscovery, project_schema, require_loaded_models
+from terp.cli.schema import (
+    IncompleteRuleDiscovery,
+    project_package,
+    project_schema,
+    require_loaded_models,
+)
 from terp.core.config import get_settings
 from terp.core.db import maintenance_engine
 from terp.core.rule_data import StoredRulePlan
@@ -138,10 +143,17 @@ def scan_database(raw_url, plans):
 
 
 def _plans(root, package):
-    if not root.is_dir() or (package and not (root / package).is_dir()):
+    package = package or project_package(root)
+    package_dir = root / package
+    if not package.isidentifier() or not package_dir.is_dir():
         raise ScanError(
             "Cannot find the project root or requested application package."
         )
+    loaded = sys.modules.get(package)
+    if loaded is not None and package_dir not in (
+        Path(path).resolve() for path in getattr(loaded, "__path__", ())
+    ):
+        raise ScanError("A different application package is loaded. Run the scan in a fresh process.")
     graph = project_schema(str(root), package, reviewing=True)
     require_loaded_models(graph)
     owners = {

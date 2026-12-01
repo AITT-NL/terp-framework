@@ -226,6 +226,18 @@ def test_missing_database_and_unreadable_data_are_incomplete(
 def test_source_discovery_refuses_an_incomplete_scan(tmp_path, monkeypatch):
     with pytest.raises(rule_data.ScanError, match="project root"):
         rule_data._plans(tmp_path, "absent")
+    with pytest.raises(rule_data.ScanError, match="project root"):
+        rule_data._plans(tmp_path, None)
+    (tmp_path / "sales/modules").mkdir(parents=True)
+    with monkeypatch.context() as patch:
+        patch.setitem(sys.modules, "sales", Namespace(__path__=[str(tmp_path / "other")]))
+        with pytest.raises(rule_data.ScanError, match="fresh process"):
+            rule_data._plans(tmp_path, None)
+    db = tmp_path / "empty.db"
+    db.touch()
+    result = run_cli(tmp_path, "sqlite:///" + str(db))
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"rules": []}
     (tmp_path / "stray.py").write_text("class Forgotten(BaseTable, table=True): pass")
     with pytest.raises(ValueError, match="Forgotten"):
         rule_data._plans(tmp_path, None)
