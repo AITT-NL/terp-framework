@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Context
+from decimal import Context, Decimal
 from graphlib import CycleError, TopologicalSorter
 from typing import get_args, get_origin
 from weakref import WeakKeyDictionary
 
 from sqlalchemy import event, inspect
-from sqlalchemy.orm import InstanceState, Mapper
+from sqlalchemy.orm import InstanceState, InstrumentedAttribute, Mapper
 from sqlalchemy.orm.attributes import NO_VALUE, flag_modified
 from sqlmodel import Session
 
@@ -20,9 +20,11 @@ from terp.core._rule_expressions import (
     Condition,
     DecimalColumn,
     Formula,
+    Rounded,
     Subtraction,
     evaluate,
     formula_record,
+    formula_scale,
     operands,
 )
 from terp.core._rule_invariants import BoundInvariant, leaves
@@ -34,6 +36,31 @@ from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 def col(field: str) -> ColumnRef:
     """Reference a mapped model field inside a rule declaration."""
     return ColumnRef(field)
+
+
+def round_to_column(
+    column: InstrumentedAttribute, value: Decimal | int, *, mode: str
+) -> Decimal:
+    """Round a custom write to a mapped decimal column, using an explicit mode."""
+    if not isinstance(column, InstrumentedAttribute):
+        raise TypeError(
+            "round_to_column expects a mapped decimal column such as Quote.amount"
+        )
+    bound = DecimalColumn.bind(
+        inspect(column.class_), "round_to_column", column.key, allow_nullable=True
+    )
+    result = bound.rounded(value, mode)
+    if result is None:
+        raise ValidationFailedError(
+            details=[
+                ErrorDetail(
+                    code=ValidationFailedError.code,
+                    loc=column.key,
+                    msg=f"{bound.name} requires a finite decimal that fits precision {bound.precision} and scale {bound.scale} after rounding.",
+                )
+            ]
+        )
+    return result
 
 
 @dataclass(frozen=True)
@@ -65,8 +92,10 @@ class Derived:
 
     def __post_init__(self) -> None:
         validate_metadata(self.id, self.says, self.source)
-        if not isinstance(self.formula, (ColumnRef, Subtraction)):
-            raise TypeError(f"{self.id} needs a declared column or subtraction formula")
+        if not isinstance(self.formula, (ColumnRef, Subtraction, Rounded)):
+            raise TypeError(
+                f"{self.id} needs a declared column or subtraction formula, optionally rounded"
+            )
 
 
 type Rule = Invariant | Derived | Transitions
@@ -120,7 +149,9 @@ class _BoundDerived:
             dependencies=self.dependencies.copy(),
             body={
                 "target": target,
-                "formula": formula_record(rule.formula, self.columns),
+                "formula": formula_record(
+                    rule.formula, self.columns, self.columns[rule.target].scale
+                ),
             },
         )
 
@@ -132,15 +163,17 @@ class _BoundDerived:
             column = self.columns[field]
             number = column.decimal(raw)
             if number is None:
-                return ErrorDetail(code=rule.id, loc=field, msg=column.requirement())
+                return ErrorDetail(code=rule.id, loc=field, msg=column.requirement(raw))
             values[field] = number
         # The inputs have at most 15 integer and 15 fractional places. Summing N
         # signed terms needs at most len(str(N)) more places, including intermediates.
         context = Context(prec=30 + len(str(len(self.inputs))))
-        result = evaluate(rule.formula, values, context)
         target = self.columns[rule.target]
+        result = evaluate(rule.formula, values, context, target.scale)
         if target.decimal(result) is None:
-            return ErrorDetail(code=rule.id, loc=rule.target, msg=target.requirement())
+            return ErrorDetail(
+                code=rule.id, loc=rule.target, msg=target.requirement(result)
+            )
         setattr(state.object, rule.target, result)
         if state.persistent and not state.attrs[rule.target].history.has_changes():
             # A refresh can make a driver's rounded value look equal to the result.
@@ -206,9 +239,9 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
                 field: DecimalColumn.bind(mapper, key, field) for field in fields
             }
             target = columns[rule.target]
-            if any(col.scale > target.scale for col in columns.values()):
+            if formula_scale(rule.formula, columns, target.scale) > target.scale:
                 raise ValueError(
-                    f"{key} needs a target scale that holds every input scale"
+                    f"{key} needs a target scale that holds the formula scale. Use .rounded(mode=...) to round explicitly."
                 )
             if not target.personal and any(col.personal for col in columns.values()):
                 raise ValueError(f"{key} needs a Personal target for personal inputs")

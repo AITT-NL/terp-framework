@@ -22,6 +22,11 @@ decision, 0001 onwards.
 
 ### Added
 
+- Decimal formulas can use `.rounded(mode="half_even")` to round to the output
+  column's scale. Inspection records the mode and places. Custom writes can use
+  `round_to_column(Quote.amount, value, mode="half_even")` for the same result.
+  An excess-scale refusal identifies the column, its scale, the input scale and the helper.
+
 - Row invariants can combine null tests, text comparisons and decimal bounds with
   `&`, `|` and `~`. For example, `col("deleted_at").is_null() | col("status").equals("draft")`
   allows only drafts to be archived. `terp inspect schema` renders the full condition.

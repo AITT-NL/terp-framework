@@ -247,11 +247,12 @@ class BoundInvariant:
             column = self.columns[field]
             if value is not None or not column.nullable:
                 if isinstance(column, DecimalColumn):
-                    value = column.decimal(value)
-                    if value is None:
+                    number = column.decimal(value)
+                    if number is None:
                         return ErrorDetail(
-                            code=self.rule.id, loc=field, msg=column.requirement()
+                            code=self.rule.id, loc=field, msg=column.requirement(value)
                         )
+                    value = number
                 elif not column.accepts(value):
                     return ErrorDetail(
                         code=self.rule.id,

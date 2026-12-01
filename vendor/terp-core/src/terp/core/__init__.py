@@ -1,5 +1,4 @@
 """Public API of the Terp platform kernel."""
-from __future__ import annotations
 from terp.core._commit_validation import UnvalidatedWriteError
 from terp.core.app import BootError, PermissionEnforcer, Principal, create_app, get_principal
 from terp.core.app import enforces_token_revocation, mark_token_revocation_provider
@@ -37,7 +36,7 @@ from terp.core.aggregation import (
 from terp.core.aggregation_http import StatisticsQueryDep, group_model
 from terp.core.base_service import BaseService
 from terp.core._transition_authority import bind_transition_principal
-from terp.core.rules import Derived, Invariant, Rules, Transitions, col, declared_rules
+from terp.core.rules import Derived, Invariant, Rules, Transitions, col, declared_rules, round_to_column
 from terp.core.filtering import FilterField, FilterOp, SortField
 from terp.core.cache import (
     CacheStore,
@@ -488,6 +487,7 @@ __all__ = [
     "resolve_migration_target",
     "resolve_migration_trees",
     "resolve_time_zone",
+    "round_to_column",
     "route_permission_refs",
     "route_policy",
     "sealing_domains",

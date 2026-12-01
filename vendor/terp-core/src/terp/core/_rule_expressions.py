@@ -3,7 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Context, Decimal
+from decimal import (
+    ROUND_CEILING,
+    ROUND_DOWN,
+    ROUND_FLOOR,
+    ROUND_HALF_DOWN,
+    ROUND_HALF_EVEN,
+    ROUND_HALF_UP,
+    ROUND_UP,
+    Context,
+    Decimal,
+)
 
 from sqlalchemy import (
     NVARCHAR,
@@ -83,12 +93,41 @@ class Negation(Condition):
     arg: Condition
 
 
+_ROUNDING = {
+    "half_even": ROUND_HALF_EVEN,
+    "half_up": ROUND_HALF_UP,
+    "half_down": ROUND_HALF_DOWN,
+    "up": ROUND_UP,
+    "down": ROUND_DOWN,
+    "ceiling": ROUND_CEILING,
+    "floor": ROUND_FLOOR,
+}
+
+
+def rounding_mode(mode: str) -> str:
+    if mode not in _ROUNDING:
+        raise ValueError(
+            f"Unknown rounding mode {mode!r}. Choose from {', '.join(_ROUNDING)}."
+        )
+    return _ROUNDING[mode]
+
+
+def _quantize(value: Decimal, scale: int, mode: str, context: Context) -> Decimal:
+    return value.quantize(
+        Decimal((0, (1,), -scale)), rounding=rounding_mode(mode), context=context
+    )
+
+
 class _Operand:
     def __bool__(self) -> bool:
         raise TypeError("A declared expression cannot run as a Python truth test.")
 
+    def rounded(self, *, mode: str) -> Rounded:
+        """Round this expression to its derived output column's scale."""
+        return Rounded(self, mode)
+
     def __sub__(self, other: Formula) -> Subtraction:
-        if not isinstance(other, (ColumnRef, Subtraction)):
+        if not isinstance(other, (ColumnRef, Subtraction, Rounded)):
             raise TypeError("A declared subtraction needs two column expressions")
         return Subtraction(self, other)
 
@@ -119,32 +158,75 @@ class Subtraction(_Operand):
     right: Formula
 
 
-type Formula = ColumnRef | Subtraction
+@dataclass(frozen=True)
+class Rounded(_Operand):
+    arg: Formula
+    mode: str
+
+    def __post_init__(self):
+        rounding_mode(self.mode)
+
+
+type Formula = ColumnRef | Subtraction | Rounded
 
 
 def operands(expr: Formula):
     if isinstance(expr, ColumnRef):
         yield expr.field
+    elif isinstance(expr, Rounded):
+        yield from operands(expr.arg)
     else:
         yield from operands(expr.left)
         yield from operands(expr.right)
 
 
-def formula_record(expr: Formula, columns: dict[str, DecimalColumn]) -> dict:
+def formula_scale(
+    expr: Formula, columns: dict[str, DecimalColumn], target_scale: int
+) -> int:
+    if isinstance(expr, ColumnRef):
+        return columns[expr.field].scale
+    if isinstance(expr, Rounded):
+        return target_scale
+    return max(
+        formula_scale(expr.left, columns, target_scale),
+        formula_scale(expr.right, columns, target_scale),
+    )
+
+
+def formula_record(
+    expr: Formula, columns: dict[str, DecimalColumn], target_scale: int
+) -> dict:
     if isinstance(expr, ColumnRef):
         return {"op": "col", "name": columns[expr.field].name}
+    if isinstance(expr, Rounded):
+        return {
+            "op": "round",
+            "arg": formula_record(expr.arg, columns, target_scale),
+            "places": target_scale,
+            "mode": expr.mode,
+        }
     return {
         "op": "-",
-        "left": formula_record(expr.left, columns),
-        "right": formula_record(expr.right, columns),
+        "left": formula_record(expr.left, columns, target_scale),
+        "right": formula_record(expr.right, columns, target_scale),
     }
 
 
-def evaluate(expr: Formula, values: dict[str, Decimal], context: Context) -> Decimal:
+def evaluate(
+    expr: Formula, values: dict[str, Decimal], context: Context, target_scale: int
+) -> Decimal:
     if isinstance(expr, ColumnRef):
         return values[expr.field]
+    if isinstance(expr, Rounded):
+        return _quantize(
+            evaluate(expr.arg, values, context, target_scale),
+            target_scale,
+            expr.mode,
+            context,
+        )
     return context.subtract(
-        evaluate(expr.left, values, context), evaluate(expr.right, values, context)
+        evaluate(expr.left, values, context, target_scale),
+        evaluate(expr.right, values, context, target_scale),
     )
 
 
@@ -219,5 +301,24 @@ class DecimalColumn:
             return None
         return value
 
-    def requirement(self) -> str:
-        return f"{self.name} requires an exact decimal of precision {self.precision} and scale {self.scale}."
+    def rounded(self, value: Decimal | int, mode: str) -> Decimal | None:
+        if type(value) is int:
+            value = Decimal(value)
+        if not isinstance(value, Decimal) or not value.is_finite():
+            return None
+        # quantize signals InvalidOperation for a result too wide, including a carry.
+        context = Context(prec=self.precision, traps=[])
+        result = _quantize(value, self.scale, mode, context)
+        return result if result.is_finite() else None
+
+    def requirement(self, value: object) -> str:
+        message = f"{self.name} requires an exact decimal of precision {self.precision} and scale {self.scale}."
+        if (
+            isinstance(value, Decimal)
+            and value.is_finite()
+            and value.adjusted() < self.precision - self.scale
+        ):
+            given = -value.as_tuple().exponent
+            if given > self.scale:
+                return f"{message} Received scale {given}. Use round_to_column with an explicit mode."
+        return message
