@@ -215,6 +215,7 @@ def test_nested_save_uses_last_accepted_value_and_rolled_back_savepoints_disappe
         row = service.create(session, Terms(discount_pct=12))
         with enter_write_unit():
             service.change_discount(session, row, 20)
+            service.create(session, Terms(discount_pct=24))
             point = session.begin_nested()
             row.discount_pct = 27
             session.flush()
@@ -225,7 +226,10 @@ def test_nested_save_uses_last_accepted_value_and_rolled_back_savepoints_disappe
             service._save(session, row, AuditAction.UPDATED)
         session.commit()
     with Session(engine) as session:
-        assert session.exec(select(RuleQuote)).one().discount_pct == 20
+        rates = session.exec(
+            select(RuleQuote.discount_pct).order_by(RuleQuote.discount_pct)
+        ).all()
+        assert rates == [20, 24]
 
 
 def test_object_permission_precedes_personal_rule_details(engine):
