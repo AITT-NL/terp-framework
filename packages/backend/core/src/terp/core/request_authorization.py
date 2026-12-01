@@ -35,3 +35,28 @@ def request_authorization(
         None if connection is None else connection.scope.get(_AUTHORIZATION_SCOPE_KEY)
     )
     return context if isinstance(context, RequestAuthorization) else None
+
+
+def declared_rank_only(rank: int, model: PermissionModel | None) -> int:
+    """The resolved module rank, or ``0`` when the app's ladder does not declare it.
+
+    Symmetry with the global role, which the guard already refuses when the model does not
+    register it. Without this the two disagreed in the dangerous direction: an unregistered
+    global role was denied outright, while a stored module rank at any integer cleared every
+    floor at or below it — so a row at rank 999 was full authority in that module though no
+    ladder declared such a rung.
+
+    ``validate_assignment`` refuses to *write* an undeclared rank, and that is not enough for
+    the same reason it was not enough for a refusing module: the guard must not trust the
+    table. A rank the app has since stopped declaring lands here too, and ``0`` is the answer
+    for it: the same value an absent assignment produces, so it clears whatever a missing rung
+    clears and nothing more, while the row stays visible to the views that report it stale.
+
+    Not "below every declarable rung" — nothing stops an app declaring one at rank ``0``, since
+    ``Role`` validates a name and not a number. It does not need to be: the floors a rank-``0``
+    rung could clear are the floors an absent one clears too, so collapsing the two changes no
+    decision. It does mean ``0`` carries no distinct authority anywhere in the system.
+    """
+    if model is None:
+        return rank
+    return rank if model.has_rank(rank) else 0

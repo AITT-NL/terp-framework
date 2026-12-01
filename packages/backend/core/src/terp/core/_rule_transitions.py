@@ -15,7 +15,9 @@ from sqlmodel.sql.sqltypes import AutoString
 from terp.core._commit_validation import commit_validation
 from terp.core._rule_records import rule_record, valid_text, validate_metadata
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
-from terp.core.errors import ConflictError, ErrorDetail
+from terp.core.errors import ConflictError, ErrorDetail, PermissionDeniedError
+from terp.core.permissions import Permission
+from terp.core._transition_authority import allows_transition
 from terp.core.personal import personal_fields
 
 
@@ -27,13 +29,14 @@ def _state_name(value: object) -> bool:
 class Transitions:
     """Accept an initial state and explicit (from, to) moves on one text field.
 
-    A move mapped to None needs only the authorization of the enclosing write.
+    A move mapped to a Permission requires its role floor and its subject grant.
+    None needs only the authorization of the enclosing write.
     """
 
     id: str
     column: str
     initial: str
-    moves: Mapping[tuple[str, str], None]
+    moves: Mapping[tuple[str, str], Permission | None]
     says: str
     source: str | None = None
 
@@ -53,9 +56,9 @@ class Transitions:
                 raise ValueError(
                     f"{self.id} needs a pair of text states for every move"
                 )
-            if permission is not None:
-                raise ValueError(
-                    f"{self.id} names a move permission; permissioned moves are not supported yet"
+            if permission is not None and not isinstance(permission, Permission):
+                raise TypeError(
+                    f"{self.id} needs a declared Permission for a move-specific permission"
                 )
         object.__setattr__(self, "moves", MappingProxyType(moves))
 
@@ -106,6 +109,12 @@ class BoundTransitions:
         return (self.rule.column,)
 
     def record(self) -> dict:
+        moves = []
+        for (start, end), permission in sorted(self.rule.moves.items()):
+            move = {"from": start, "to": end}
+            if permission is not None:
+                move["permission"] = permission.name
+            moves.append(move)
         return rule_record(
             self.rule,
             self.table,
@@ -123,9 +132,7 @@ class BoundTransitions:
             body={
                 "column": self.name,
                 "initial": self.rule.initial,
-                "moves": [
-                    {"from": start, "to": end} for start, end in sorted(self.rule.moves)
-                ],
+                "moves": moves,
             },
         )
 
@@ -136,6 +143,13 @@ class BoundTransitions:
         if previous is NO_VALUE and not state.has_identity:
             return None if type(current) is str and current == rule.initial else detail
         if type(previous) is str and type(current) is str:
-            if current == previous or (previous, current) in rule.moves:
+            if current == previous:
+                return None
+            if (previous, current) in rule.moves:
+                permission = rule.moves[previous, current]
+                if permission is not None and not allows_transition(
+                    session, state.class_, permission
+                ):
+                    raise PermissionDeniedError(details=[detail])
                 return None
         raise ConflictError(details=[detail])

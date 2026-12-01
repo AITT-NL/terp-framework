@@ -633,11 +633,13 @@ This phase establishes the transaction guarantees used by declared rules.
 - [x] First transition slice. A text column declares an initial state and explicit moves
       with `Transitions`. A move mapped to `None` uses the authorization of the enclosing
       write. Creation in another state returns 400. An undeclared change returns 409.
-      Inspect shows the initial state, moves and revision. Permission-bearing moves are
-      refused at declaration until their grant check is implemented.
-- [ ] Add move-specific grants. Bind the permission to the module's declarations and
-      apply the same authorization on HTTP and custom service writes. Exercise the
-      granted move and verify a refusal returns 403 and preserves the stored row.
+      Inspect shows the initial state, moves and revision.
+- [x] Move-specific grants. A move can name a typed `Permission` from the owning
+      module and the application's permission catalog. Each save checks the subject's
+      live grant and the role floor in that module. Mounted requests bind the caller
+      automatically. Trusted service and worker entry points can bind an authenticated
+      principal to their session with `bind_transition_principal`. The quote tests
+      verify HTTP 403, rollback of nested saves, and the published flow revision.
 - [ ] terp-core: finish the condition expressions, including the null test;
       evaluation at `_save` against the validated snapshot, with an invariant judged only when
       the row is new or its columns change; boot

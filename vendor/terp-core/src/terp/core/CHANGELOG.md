@@ -24,9 +24,10 @@ decision, 0001 onwards.
 
 - `Transitions` declares the initial value and allowed moves for a row-owned text
   column. `terp inspect schema` shows the flow. A service refuses an invalid starting
-  state with 400 and an undeclared move with 409. This first slice supports moves
-  that rely on the enclosing write's authorization. Naming a move-specific grant
-  raises an error when the model is defined.
+  state with 400 and an undeclared move with 409. Each move can name a typed
+  `Permission` from the owning module. Saving it requires both the role floor and
+  the subject's current grant. A missing grant returns 403. Trusted service and
+  worker entry points can bind their authenticated caller with `bind_transition_principal`.
 - `Derived` computes a decimal output from columns on the same row. A quote can declare
   `margin = revenue - material_cost - labour_cost`. Every service save recomputes it before
   write hooks, including when a patch changes just one cost. Input schemas that expose a
