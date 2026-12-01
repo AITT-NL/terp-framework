@@ -110,6 +110,7 @@ def test_custom_rounding_refuses_invalid_or_unrepresentable_amounts():
         with pytest.raises(ValidationFailedError) as caught:
             round_to_column(Amount.payable, value, mode="half_up")
         assert caught.value.details[0].loc == "payable"
+        assert caught.value.details[0].code == caught.value.code == "validation_failed"
     with pytest.raises(TypeError, match="mapped decimal column"):
         round_to_column("payable", 1, mode="down")
     with pytest.raises(ValueError, match="bounded decimal"):

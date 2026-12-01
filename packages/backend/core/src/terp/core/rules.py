@@ -54,7 +54,7 @@ def round_to_column(
         raise ValidationFailedError(
             details=[
                 ErrorDetail(
-                    code="decimal_out_of_range",
+                    code=ValidationFailedError.code,
                     loc=column.key,
                     msg=f"{bound.name} requires a finite decimal that fits precision {bound.precision} and scale {bound.scale} after rounding.",
                 )

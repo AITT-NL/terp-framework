@@ -1,5 +1,4 @@
 """Public API of the Terp platform kernel."""
-from __future__ import annotations
 from terp.core._commit_validation import UnvalidatedWriteError
 from terp.core.app import BootError, PermissionEnforcer, Principal, create_app, get_principal
 from terp.core.app import enforces_token_revocation, mark_token_revocation_provider
