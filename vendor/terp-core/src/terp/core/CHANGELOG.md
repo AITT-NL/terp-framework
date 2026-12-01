@@ -20,8 +20,6 @@ decision, 0001 onwards.
   to collect migration findings before upgrading. The observer shipped in 0.46.0.
   See ADR 0015 for scope and `terp guide testing` for pytest options.
 
-## 0.48.0 — 2026-12-01
-
 ### Added
 
 - A table can declare a decimal ceiling or floor in a `ClassVar[Rules]`. For example,
@@ -29,8 +27,12 @@ decision, 0001 onwards.
   accepts 25.00 and refuses 25.01 through generated CRUD and custom service saves. An unrelated
   edit to a historical row can proceed. `terp inspect schema --format json` reports the bound
   column, comparison, owner sentence and revision hash. Import `Rules`, `Invariant` and `col`
-  from `terp.core` and give the field explicit decimal precision and scale.
+  from `terp.core` and give the field explicit decimal precision and scale. The Python and npm
+  readers pin the published rule contracts at 0.51.0.
 
+## 0.48.0 — 2026-12-01
+
+### Added
 
 - **A generated app cuts its own signed release** (ADR 0228). The template now carries
   `.github/workflows/release.yml`. On a `v*` tag it runs four jobs, each on a GitHub-hosted

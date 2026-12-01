@@ -8,9 +8,11 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
 from sqlalchemy import Column, Integer, Numeric, Table, inspect
 from sqlalchemy.orm import registry
 from sqlmodel import Field, Session, create_engine, select
+from terp_spec import spec_dir
 
 from terp.cli import inspect_schema
 from terp.core import (
@@ -257,15 +259,17 @@ def test_schema_inspection_is_bound_and_reproduces_contract_revision(tmp_path):
     by_table = {table["name"]: table for table in tables}
     cap, floor = by_table["quote"]["rules"]
     assert (cap["id"], floor["id"]) == (CEILING, "quote.floor")
-    assert (
-        cap["contentHash"]
-        == "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148"
+    contracts = spec_dir()
+    fixtures = json.loads(
+        (contracts / "rules-declaration.fixtures.json").read_text(encoding="utf-8")
     )
-    assert cap["body"]["condition"] == {
-        "op": "<=",
-        "left": {"op": "col", "name": "discount_pct"},
-        "right": {"op": "decimal", "value": "25"},
-    }
+    (quote_case,) = (
+        case for case in fixtures if case["name"] == "three bound quote rules"
+    )
+    (expected,) = (
+        rule for rule in quote_case["document"]["rules"] if rule["id"] == CEILING
+    )
+    assert cap == expected
     assert f"{CEILING} [discount_pct]  {SENTENCE}" in inspect_schema(
         app_root=str(tmp_path)
     )
@@ -276,6 +280,12 @@ def test_schema_inspection_is_bound_and_reproduces_contract_revision(tmp_path):
         1,
     )
     assert offer["columns"]["rebate"]["personal"] is True
+    schema = json.loads(
+        (contracts / "rules-declaration.schema.json").read_text(encoding="utf-8")
+    )
+    Draft202012Validator(schema).validate(
+        {"schemaVersion": 1, "rules": [offer, cap, floor]}
+    )
     assert offer["contentHash"] != cap["contentHash"]
     assert declared_rules(RuleQuote)[0] == cap
 
