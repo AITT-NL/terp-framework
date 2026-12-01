@@ -1,12 +1,7 @@
 """terp.core — the Terp platform kernel (the public API surface).
 
-Importing from ``terp.core`` is the only sanctioned way for a module to use the
-platform. Everything under :mod:`terp.core._internal` is import-forbidden
-outside core; the public names below are the semver contract.
-
-Use the ``terp.*`` namespace. The name ``platform`` belongs to the standard library.
+Modules import the public names below from ``terp.core``.
 """
-
 from __future__ import annotations
 
 from terp.core._commit_validation import UnvalidatedWriteError
@@ -45,6 +40,7 @@ from terp.core.aggregation import (
 )
 from terp.core.aggregation_http import StatisticsQueryDep, group_model
 from terp.core.base_service import BaseService
+from terp.core.rules import Invariant, Rules, col, declared_rules
 from terp.core.filtering import FilterField, FilterOp, SortField
 from terp.core.cache import (
     CacheStore,
@@ -312,6 +308,7 @@ __all__ = [
     "InProcessJobQueue",
     "Instant",
     "InvalidTokenError",
+    "Invariant",
     "JobCatalog",
     "JobContext",
     "JobDefinition",
@@ -368,6 +365,7 @@ __all__ = [
     "RetryPolicy",
     "Role",
     "Roles",
+    "Rules",
     "ScheduleCatalog",
     "ScheduleDefinition",
     "ScheduleLedger",
@@ -411,6 +409,7 @@ __all__ = [
     "build_error_envelope",
     "check_sealed_value",
     "client_ip",
+    "col",
     "configure_cache",
     "configure_logging",
     "create_app",
@@ -418,6 +417,7 @@ __all__ = [
     "decide",
     "decide_requirement",
     "declared_operation",
+    "declared_rules",
     "decrypt_config",
     "derive_key",
     "emit",

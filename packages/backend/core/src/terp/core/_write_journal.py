@@ -113,6 +113,32 @@ class WriteJournal:
             journals[tx] = _TransactionWrites()
         return journals[tx]
 
+    def rule_input(self, session: Session, state: InstanceState, key: str) -> tuple[Any, Any]:
+        """Compare with the last accepted save or the value before the first flush."""
+        current = getattr(state.object, key)
+        if not state.has_identity:
+            return NO_VALUE, current
+        original = state.committed_state.get(key, current)
+        # A flush can clear attribute history and a refresh can hide driver rounding.
+        # Walk newest to oldest, stopping at the previous service save of this row.
+        tx = session.get_nested_transaction() or session.get_transaction()
+        journals = session.info.get(self, {})
+        read_flushed = key not in state.committed_state
+        while tx is not None:
+            if tx in journals:
+                for change in reversed(journals[tx].changes):
+                    if change.state.identity_key != state.identity_key or key not in change.values:
+                        continue
+                    if change.operation in ("save", "create"):
+                        return change.values[key], current
+                    if change.operation in ("update", "insert"):
+                        if read_flushed:
+                            current = change.values[key]
+                            read_flushed = False
+                        original = change.previous[key]
+            tx = tx.parent
+        return original, current
+
     def accept(
         self, session: Session, entity: object, operation: str, fields: tuple[str, ...] = (),
     ) -> None:

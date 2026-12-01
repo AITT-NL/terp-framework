@@ -1,0 +1,346 @@
+"""One declaration drives service refusals and the schema an application author reads."""
+
+import json
+from decimal import Decimal
+from typing import ClassVar
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import Column, Integer, Numeric, Table, inspect
+from sqlalchemy.orm import registry
+from sqlmodel import Field, Session, create_engine, select
+
+from terp.cli import inspect_schema
+from terp.core import (
+    AuditAction,
+    BaseSchema,
+    BaseService,
+    BaseTable,
+    BaseUpdateSchema,
+    Invariant,
+    OwnedMixin,
+    PermissionDeniedError,
+    Personal,
+    Rules,
+    ValidationFailedError,
+    bind_audit_actor,
+    build_crud_router,
+    col,
+    declared_rules,
+    get_session,
+)
+from terp.core.app import register_error_handlers
+from terp.core._internal.session_guard import enter_write_unit
+
+
+def ceiling(field, limit):
+    return field <= limit
+
+
+CEILING = "quote.discount-ceiling"
+SENTENCE = "A discount above 25% is refused."
+
+
+class RuleQuote(BaseTable, table=True):
+    __tablename__ = "quote"
+    discount_pct: Decimal = Field(max_digits=5, decimal_places=2)
+    note: str = ""
+
+    rules: ClassVar[Rules] = Rules(
+        Invariant(
+            "quote.floor",
+            col("discount_pct") >= 0,
+            says="Discounts must be nonnegative.",
+        ),
+        Invariant(
+            CEILING, ceiling(col("discount_pct"), Decimal("25.00")), says=SENTENCE
+        ),
+    )
+
+
+class Offer(OwnedMixin, BaseTable, table=True):
+    __tablename__ = "test_invariant_offer"
+    rebate: Decimal = Personal(max_digits=4, decimal_places=1)
+    rules: ClassVar[Rules] = Rules(
+        Invariant(
+            "offer.ceiling",
+            ceiling(col("rebate"), 8),
+            says="At most eight.",
+            source="Terms §2",
+        ),
+    )
+
+
+class Terms(BaseSchema):
+    discount_pct: Decimal
+    note: str = ""
+
+
+class Patch(BaseUpdateSchema):
+    discount_pct: Decimal | None = None
+    note: str | None = None
+
+
+class Read(Terms):
+    id: UUID
+    version: int
+
+
+class Quotes(BaseService[RuleQuote, Terms, Patch]):
+    model = RuleQuote
+
+    def change_discount(self, session, row, value):
+        row.discount_pct = value
+        return self._save(session, row, AuditAction.UPDATED)
+
+
+@pytest.fixture
+def engine(terp_db_url, terp_validate_writes):
+    db = create_engine(terp_db_url)
+    try:
+        RuleQuote.__table__.create(db)
+        yield db
+    finally:
+        db.dispose()
+
+
+def test_api_accepts_boundary_refuses_next_cent_and_preserves_row(engine):
+    service = Quotes()
+    app = FastAPI()
+    register_error_handlers(app)
+    app.include_router(
+        build_crud_router(
+            service, read_schema=Read, create_schema=Terms, update_schema=Patch
+        )
+    )
+
+    def sessions():
+        with Session(engine) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = sessions
+    with TestClient(app) as client:
+        created = client.post("/", json={"discount_pct": "25.00"})
+        assert created.status_code == 201, created.text
+        before = created.json()
+        refused = client.patch(
+            "/" + before["id"],
+            json={"discount_pct": "25.01", "version": before["version"]},
+        )
+        assert refused.status_code == 400, refused.text
+        assert refused.json()["code"] == "validation_failed"
+        assert refused.json()["details"] == [
+            {"code": CEILING, "loc": "discount_pct", "msg": SENTENCE}
+        ]
+        stale = client.patch(
+            "/" + before["id"],
+            json={"discount_pct": "29", "version": before["version"] + 1},
+        )
+        assert stale.status_code == 409 and CEILING not in stale.text
+        assert client.get("/" + before["id"]).json() == before
+        assert (
+            client.post("/", json={"discount_pct": "-0.01"}).json()["details"][0][
+                "code"
+            ]
+            == "quote.floor"
+        )
+        assert client.post("/", json={"discount_pct": "24.999"}).status_code == 400
+    with Session(engine) as session:
+        assert session.exec(select(RuleQuote)).one().version == before["version"]
+
+
+def test_historical_row_only_checks_a_changed_input_even_across_flush_and_expiry(
+    engine,
+):
+    service = Quotes()
+    with engine.begin() as connection:
+        connection.execute(
+            RuleQuote.__table__.insert().values(discount_pct=30, note="historical")
+        )
+    with Session(engine) as session:
+        row = session.exec(select(RuleQuote)).one()
+        row = service.update(session, row.id, Patch(version=row.version, note="edited"))
+        assert row.discount_pct == 30
+        session.expire(row, ["discount_pct"])
+        service.change_discount(session, row, Decimal("30.00"))
+        version = row.version
+        row.discount_pct = Decimal("29")
+        session.flush()
+        session.expire(row)
+        with pytest.raises(ValidationFailedError) as caught:
+            service._save(session, row, AuditAction.UPDATED)
+        assert caught.value.details[0].code == CEILING
+    with Session(engine) as session:
+        row = session.exec(select(RuleQuote)).one()
+        assert (row.discount_pct, row.note, row.version) == (30, "edited", version)
+        row.discount_pct = Decimal("30.000")
+        service._save(session, row, AuditAction.UPDATED)
+        assert (
+            service.change_discount(session, row, Decimal("25.000")).discount_pct == 25
+        )
+
+
+def test_custom_write_checks_precision_before_driver_rounding(engine):
+    service = Quotes()
+    with Session(engine) as session:
+        row = service.create(session, Terms(discount_pct=20))
+        for value in (
+            Decimal("20.001"),
+            Decimal("1e3"),
+            Decimal("NaN"),
+            Decimal("sNaN"),
+            True,
+            20.0,
+        ):
+            with pytest.raises(ValidationFailedError, match="invalid") as caught:
+                service.change_discount(session, row, value)
+            assert "precision 5 and scale 2" in caught.value.details[0].msg
+        row.discount_pct = Decimal("20.001")
+        session.flush()
+        session.expire(row)
+        with pytest.raises(ValidationFailedError):
+            service._save(session, row, AuditAction.UPDATED)
+    with Session(engine) as session:
+        row = session.exec(select(RuleQuote)).one()
+        assert (row.discount_pct, row.version) == (20, 1)
+
+
+def test_nested_save_uses_last_accepted_value_and_rolled_back_savepoints_disappear(
+    engine,
+):
+    service = Quotes()
+    with Session(engine) as session:
+        row = service.create(session, Terms(discount_pct=12))
+        with enter_write_unit():
+            service.change_discount(session, row, 20)
+            point = session.begin_nested()
+            row.discount_pct = 27
+            session.flush()
+            with pytest.raises(ValidationFailedError):
+                service._save(session, row, AuditAction.UPDATED)
+            point.rollback()
+            assert row.discount_pct == 20
+            service._save(session, row, AuditAction.UPDATED)
+        session.commit()
+    with Session(engine) as session:
+        assert session.exec(select(RuleQuote)).one().discount_pct == 20
+
+
+def test_object_permission_precedes_personal_rule_details(engine):
+    class Offers(BaseService):
+        model = Offer
+
+    Offer.__table__.create(engine)
+    owner = uuid4()
+    with Session(engine) as session:
+        with bind_audit_actor(owner):
+            offer = Offers()._save(
+                session, Offer(rebate=Decimal(6)), AuditAction.CREATED
+            )
+            identity = offer.id
+        with bind_audit_actor(uuid4()), pytest.raises(PermissionDeniedError) as denied:
+            offer.rebate = Decimal(9)
+            Offers()._save(session, offer, AuditAction.UPDATED)
+        assert not denied.value.details
+    with Session(engine) as reader:
+        assert reader.get(Offer, identity).rebate == 6
+
+
+def test_schema_inspection_is_bound_and_reproduces_contract_revision(tmp_path):
+    tables = json.loads(inspect_schema(app_root=str(tmp_path), fmt="json"))["tables"]
+    by_table = {table["name"]: table for table in tables}
+    cap, floor = by_table["quote"]["rules"]
+    assert (cap["id"], floor["id"]) == (CEILING, "quote.floor")
+    assert (
+        cap["contentHash"]
+        == "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148"
+    )
+    assert cap["body"]["condition"] == {
+        "op": "<=",
+        "left": {"op": "col", "name": "discount_pct"},
+        "right": {"op": "decimal", "value": "25"},
+    }
+    assert f"{CEILING} [discount_pct]  {SENTENCE}" in inspect_schema(
+        app_root=str(tmp_path)
+    )
+    (offer,) = by_table["test_invariant_offer"]["rules"]
+    assert (offer["reads"], offer["source"], offer["columns"]["rebate"]["scale"]) == (
+        ["rebate"],
+        "Terms §2",
+        1,
+    )
+    assert offer["columns"]["rebate"]["personal"] is True
+    assert offer["contentHash"] != cap["contentHash"]
+    assert declared_rules(RuleQuote)[0] == cap
+
+
+def test_bad_declarations_fail_on_definition():
+    condition = col("amount") <= 25
+    with pytest.raises(TypeError, match="truth test"):
+        bool(condition)
+    with pytest.raises(TypeError, match="truth test"):
+        bool(col("amount"))
+    with pytest.raises(ValueError, match="ID"):
+        Invariant("bad ID", condition, "Bound.")
+    with pytest.raises(ValueError, match="owner sentence"):
+        Invariant("cap", condition, " ")
+    for source in ("\ufeff", "\x00", "\udfff"):
+        with pytest.raises(ValueError, match="source"):
+            Invariant("cap", condition, "Bound.", source=source)
+    with pytest.raises(TypeError, match="column comparison"):
+        Invariant("cap", True, "Bound.")
+    invariant = Invariant("cap", condition, "Bound.")
+    with pytest.raises(ValueError, match="Duplicate"):
+        Rules(invariant, invariant)
+    with pytest.raises(TypeError, match="expects Invariant"):
+        Rules(condition)
+
+
+def _mapped(reg, name, amount, rule):
+    table = Table(name, reg.metadata, Column("id", Integer, primary_key=True), amount)
+    model = type(name, (), {"rules": Rules(rule)})
+    reg.map_imperatively(model, table)
+    return model
+
+
+@pytest.mark.parametrize(
+    ("field", "numeric", "nullable", "limit", "error"),
+    [
+        ("typo", Numeric(5, 2), False, 10, "unknown column"),
+        ("amount", Numeric(), False, 10, "bounded decimal"),
+        ("amount", Numeric(16, 2), False, 10, "bounded decimal"),
+        ("amount", Numeric(5, 2), True, 10, "non-nullable"),
+        ("amount", Numeric(5, 2), False, 2.5, "exact decimal limit"),
+    ],
+)
+def test_bad_binding_fails_as_soon_as_the_model_is_mapped(
+    field, numeric, nullable, limit, error
+):
+    reg = registry()
+    with pytest.raises(ValueError, match=error):
+        _mapped(
+            reg,
+            "bad_binding",
+            Column("amount", numeric, nullable=nullable),
+            Invariant("cap", col(field) <= limit, "Bound."),
+        )
+
+
+def test_ids_are_unique_across_tables_and_inline_matches_helper():
+    def model(reg, name, condition):
+        return _mapped(
+            reg,
+            name,
+            Column("amount", Numeric(5, 2), nullable=False),
+            Invariant("cap", condition, "Bound."),
+        )
+
+    reg = registry()
+    inline = model(reg, "terms", col("amount") <= 1)
+    assert inspect(inline).local_table.name == "terms"
+    with pytest.raises(ValueError, match="unique across tables"):
+        model(reg, "other_terms", col("amount") >= 0)
+    helper = model(registry(), "terms", ceiling(col("amount"), Decimal("1.000")))
+    assert declared_rules(inline) == declared_rules(helper)

@@ -78,6 +78,7 @@ from terp.core.pagination import (
     encode_cursor,
 )
 from terp.core.personal import held_personal_values, withhold_values
+from terp.core.rules import validate_row_rules
 from terp.core.scoping import apply_row_scope
 from terp.core._internal.session_guard import (
     enter_write_unit,
@@ -542,6 +543,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                 session.add(entity)
                 if state is not None and state.persistent:
                     _preserve_json_types(state)
+                validate_row_rules(session, entity)
                 record_write(session, entity, "save")
                 held |= _personal_in_flight(session, entity)
                 emit_audit(
@@ -554,9 +556,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                     self._after_write(session, entity, action)
                 held |= _personal_in_flight(session, entity)
                 if not outermost:
-                    # A nested write joins the outermost unit of work: flush now so
-                    # constraint errors map to the same uniform 409 path, but defer
-                    # the single commit to the outermost _save (ADR 0038).
+                    # Flush nested writes for constraint errors. The outer write commits (ADR 0038).
                     session.flush()
                     return entity
                 session.commit()

@@ -24,6 +24,14 @@ decision, 0001 onwards.
 
 ### Added
 
+- A table can declare a decimal ceiling or floor in a `ClassVar[Rules]`. For example,
+  `Invariant("quote.discount-ceiling", col("discount_pct") <= 25, says="A discount above 25% is refused.")`
+  accepts 25.00 and refuses 25.01 through generated CRUD and custom service saves. An unrelated
+  edit to a historical row can proceed. `terp inspect schema --format json` reports the bound
+  column, comparison, owner sentence and revision hash. Import `Rules`, `Invariant` and `col`
+  from `terp.core` and give the field explicit decimal precision and scale.
+
+
 - **A generated app cuts its own signed release** (ADR 0228). The template now carries
   `.github/workflows/release.yml`. On a `v*` tag it runs four jobs, each on a GitHub-hosted
   runner of its own and holding only its own credential:
