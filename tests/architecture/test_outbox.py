@@ -45,7 +45,7 @@ from terp.core import (
 from terp.core.audit import AuditAction, AuditRecord, bind_audit_actor, set_audit_sink
 from terp.core.events import configure_events
 from terp.core.jobs import active_job_queue, configure_jobs
-from terp.core._internal.session_guard import WriteGuardedSession
+from terp.core._internal.session_guard import WriteGuardedSession, record_write
 
 from terp.capabilities.outbox import (
     KIND_EVENT,
@@ -66,6 +66,8 @@ from terp.capabilities.outbox._serde import (
     payload_to_job_envelope,
 )
 from terp.capabilities.outbox.store import claim_due
+
+from .write_fixtures import seed_row
 
 # A fixed anchor for deterministic lease / backoff timing (decoupled from real time).
 _T0 = datetime(2026, 6, 1, tzinfo=UTC)
@@ -173,7 +175,7 @@ def _insert_row(
         locked_until=locked_until,
     )
     with Session(engine) as session:  # type: ignore[arg-type]
-        session.add(message)
+        seed_row(session, message)
         session.commit()
         return message.id
 
@@ -473,7 +475,7 @@ def test_worker_finalize_discards_a_stolen_lease(engine: object) -> None:
             row.locked_until = None
             row.status = STATUS_DISPATCHED
             row.dispatched_at = _T0
-            other.add(row)
+            record_write(other, row, "fields", "locked_by", "locked_until", "status", "dispatched_at")
             other.commit()
 
     job = JobDefinition(name="docs.slow", payload_schema=_OutboxDocCreate, handler=handler)
@@ -616,7 +618,9 @@ def test_worker_finalize_treats_a_vanished_row_as_lost(engine: object) -> None:
     # cycle on a None row (``session.get`` returns ``None``).
     def handler(ctx, payload):  # type: ignore[no-untyped-def]
         with Session(engine) as other:  # type: ignore[arg-type]
-            other.delete(other.exec(select(OutboxMessage)).one())
+            row = other.exec(select(OutboxMessage)).one()
+            other.delete(row)
+            record_write(other, row, "remove")
             other.commit()
 
     job = JobDefinition(name="docs.vanish", payload_schema=_OutboxDocCreate, handler=handler)
@@ -704,7 +708,7 @@ def _dead_letter_row(
         last_error=last_error,
     )
     with Session(engine) as session:  # type: ignore[arg-type]
-        session.add(message)
+        seed_row(session, message)
         session.commit()
         return message.id
 
@@ -791,7 +795,7 @@ def test_a_dead_letter_never_carries_the_payload(engine: object) -> None:
         last_error="boom",
     )
     with Session(engine) as session:  # type: ignore[arg-type]
-        session.add(message)
+        seed_row(session, message)
         session.commit()
     with Session(engine) as session:  # type: ignore[arg-type]
         (entry,) = dead_letters(session)

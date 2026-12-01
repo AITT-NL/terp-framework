@@ -109,9 +109,7 @@ def build():
     # in the same test must find the state the first one left, not a fresh stuck ticket.
     with Session(engine) as session:
         if session.exec(select(Ticket)).first() is None:
-            ticket = Ticket(status="claimed")
-            session.add(ticket)
-            session.commit()
+            ticket = TicketService().create(session, TicketCreate(status="claimed"))
             DatabaseLeaseStore(clock=lambda: STALE).acquire(
                 session,
                 LeaseResource(kind="cli_ticket", key=str(ticket.id)),

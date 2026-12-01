@@ -50,6 +50,8 @@ from terp.core._internal.registry_resets import reset_scope_predicates
 from terp.core._internal.session_guard import UnscopedReadError, WriteGuardedSession
 from terp.capabilities.tenancy import TenantScopedMixin, tenant_context
 
+from .write_fixtures import seed_rows
+
 
 class Ledger(BaseTable, table=True):
     __tablename__ = "core_reads_ledger"
@@ -137,10 +139,11 @@ def engine(terp_db_url: str) -> Iterator[object]:
     SQLModel.metadata.create_all(value, tables=_TABLES)
     ledger, tag = Ledger(label="main"), Tag(label="hidden")
     with Session(value) as session:
-        session.add_all([ledger, tag])
+        seed_rows(session, [ledger, tag])
         session.flush()
         now = datetime.datetime.now(datetime.UTC)
-        session.add_all(
+        seed_rows(
+            session,
             [
                 Entry(ledger_id=ledger.id, kind="fee", amount=10),
                 Entry(ledger_id=ledger.id, kind="fee", amount=20),

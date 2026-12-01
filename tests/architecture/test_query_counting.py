@@ -24,6 +24,8 @@ from sqlmodel import Field, Session, SQLModel, create_engine, func, select
 
 from terp.core.testing import QueryLog, assert_max_queries, count_queries
 
+from .write_fixtures import seed_row
+
 
 class _Note(SQLModel, table=True):
     __tablename__ = "query_counting_note"
@@ -38,7 +40,7 @@ def session() -> Session:
     SQLModel.metadata.create_all(engine, tables=[_Note.__table__])
     with Session(engine) as open_session:
         for index in range(5):
-            open_session.add(_Note(title=f"n{index}"))
+            seed_row(open_session, _Note(title=f"n{index}"))
         open_session.commit()
         yield open_session
 

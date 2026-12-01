@@ -17,6 +17,8 @@ from terp.capabilities.files import File, FileRef, FileService
 from .test_files import _CONTENT, _store, session as session, storage_root as storage_root
 from .test_scope_predicate_registry import isolated_registry as isolated_registry
 
+from .write_fixtures import seed_row
+
 
 class _AttachmentParent(BaseTable, OwnedMixin, table=True):
     __tablename__ = "binding_test_parent"
@@ -112,7 +114,7 @@ def test_a_target_inserted_in_the_same_flush_can_be_bound(session: Session) -> N
     # A trusted aggregate write can flush both rows together, before either enters
     # the identity map. This does not require reading a second copy of the file row.
     with bind_audit_actor(actor), enter_write_unit():
-        session.add(file)
-        session.add(parent)
+        seed_row(session, file)
+        seed_row(session, parent)
         session.commit()
     assert session.get(_AttachmentParent, parent.id).attachment_file_id == file.id

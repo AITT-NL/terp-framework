@@ -1,13 +1,20 @@
 """Validate the ORM changes in the outer SQLModel transaction before it commits."""
 
-from contextlib import ExitStack
+import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import partial
+from typing import Literal
 
 from sqlalchemy import Connection, event
 from sqlalchemy.orm import SessionTransaction, UOWTransaction
 from sqlmodel import Session
 
-from terp.core._write_journal import WriteJournal, _findings
+from terp.core._write_journal import WriteJournal, _findings, _TransactionWrites
+from terp.core.config import get_settings
+
+
+_logger = logging.getLogger("terp.core.writes")
 
 
 class UnvalidatedWriteError(RuntimeError):
@@ -24,16 +31,26 @@ def _begin_before_sqlite_savepoint(connection: Connection, name: str | None) -> 
 class CommitValidation(WriteJournal):
     def __init__(self) -> None:
         super().__init__()
-        self.committing: set[SessionTransaction] = set()
-        self.refusals: dict[SessionTransaction, str] = {}
-        self.sqlite_connections: dict[SessionTransaction, ExitStack] = {}
-        self.validation_listeners = (
-            ("before_commit", self._before_commit),
-            ("after_flush_postexec", self._final_flush),
-            ("after_begin", self._begin),
-        )
-        for name, listener in self.validation_listeners:
-            event.listen(Session, name, listener)
+        self.test_mode: Literal["refuse", "report"] | None = None
+        self.reports: list[Callable[[list[str]], None]] = []
+        event.listen(Session, "before_commit", self._before_commit)
+        event.listen(Session, "after_flush_postexec", self._final_flush)
+        event.listen(Session, "after_begin", self._begin)
+        event.listen(Session, "after_commit", self._committed)
+
+    @contextmanager
+    def pytest_mode(self, mode: Literal["refuse", "report"]) -> Iterator[None]:
+        previous = self.test_mode
+        self.test_mode = mode
+        try:
+            yield
+        finally:
+            self.test_mode = previous
+
+    def _refuse(self) -> bool:
+        if self.test_mode is not None:
+            return self.test_mode == "refuse"
+        return get_settings().ENVIRONMENT == "local"
 
     def _begin(self, session: Session, tx: SessionTransaction, connection: Connection) -> None:
         if tx.parent is None and connection.dialect.driver == "pysqlite":
@@ -41,44 +58,43 @@ class CommitValidation(WriteJournal):
             # its listener for exactly the lifetime of its own transaction.
             listener = partial(_begin_before_sqlite_savepoint)
             event.listen(connection, "savepoint", listener)
-            cleanup = self.sqlite_connections.setdefault(tx, ExitStack())
-            cleanup.callback(event.remove, connection, "savepoint", listener)
+            self._journal(session, tx).sqlite_listeners.callback(event.remove, connection, "savepoint", listener)
 
     def _before_commit(self, session: Session) -> None:
         if session.in_nested_transaction():
             return  # A released savepoint contributes to the parent's journal.
-        tx = session.get_transaction()
-        if tx in self.refusals:
-            raise UnvalidatedWriteError(self.refusals[tx])
-        session.flush()  # arch-allow-mutations-emit-audit: the commit validator materializes pending ORM changes inside their owning transaction
-        self._check(tx)
-        self.committing.add(tx)
+        journal = self._journal(session)
+        if journal.refusal:
+            raise UnvalidatedWriteError(journal.refusal)
+        if self._refuse():
+            session.flush()  # arch-allow-mutations-emit-audit: materialize pending changes in their owning transaction
+            self._check(journal)
+            journal.validating = True
 
     def _final_flush(self, session: Session, flush: UOWTransaction) -> None:
         # A later commit listener can still stage work for SQLAlchemy's final flush.
-        tx = session.get_transaction()
-        if tx in self.committing:
-            self._check(tx)
+        journal = self._journal(session)
+        if journal.validating:
+            self._check(journal)
 
-    def _check(self, tx: SessionTransaction) -> None:
-        if rows := _findings(self.journals.get(tx, [])):
-            message = "Unvalidated ORM write: " + ", ".join(rows)
-            self.refusals[tx] = message
-            raise UnvalidatedWriteError(message)
+    def _check(self, journal: _TransactionWrites) -> None:
+        if rows := _findings(journal.changes):
+            journal.refusal = "Unvalidated ORM write: " + ", ".join(rows)
+            raise UnvalidatedWriteError(journal.refusal)
 
-    def _end(self, session: Session, tx: SessionTransaction) -> None:
-        self.committing.discard(tx)
-        self.refusals.pop(tx, None)
-        if cleanup := self.sqlite_connections.pop(tx, None):
-            cleanup.close()
-        super()._end(session, tx)
+    def _committed(self, session: Session) -> None:
+        journal = self._journal(session)
+        changes = journal.changes
+        if nested := session.get_nested_transaction():
+            self._journal(session, nested.parent).changes.extend(changes)
+        elif changes and (self.reports or not journal.validating):
+            rows = _findings(changes)
+            if rows and self.test_mode is None:
+                _logger.warning("Unvalidated ORM write: %s", ", ".join(rows))
+            if rows or any(c.operation in ("insert", "update", "delete") for c in changes):
+                for report in self.reports:
+                    report(rows)
 
-    def close(self) -> None:
-        for name, listener in self.validation_listeners:
-            event.remove(Session, name, listener)
-        for cleanup in self.sqlite_connections.values():
-            cleanup.close()
-        self.sqlite_connections.clear()
-        self.committing.clear()
-        self.refusals.clear()
-        super().close()
+
+# Register once on SQLModel's session class, including for processes without an app.
+commit_validation = CommitValidation()

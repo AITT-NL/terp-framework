@@ -27,6 +27,8 @@ from terp.capabilities.outbox import OutboxWorker
 from terp.capabilities.outbox._serde import event_envelope_to_payload
 from terp.capabilities.outbox.models import OutboxMessage, KIND_EVENT, STATUS_DISPATCHED
 
+from .write_fixtures import seed_row
+
 
 class JobRow(BaseTable, table=True):
     __tablename__ = "worker_transaction_row"
@@ -85,7 +87,7 @@ def test_outbox_stale_finalize_preserves_successor_after_lease_check_read(engine
             payload=event_envelope_to_payload(envelope),
             available_at=now,
         )
-        session.add(row)
+        seed_row(session, row)
         session.commit()
         row_id = row.id
 

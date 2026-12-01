@@ -21,6 +21,8 @@ from terp.core.aggregation import Window, window_bounds
 from terp.capabilities.audit import AuditEvent, audit_activity
 from terp.capabilities.audit.service import ACTIVITY_TOP_TARGETS, resolve_time_zone
 
+from .write_fixtures import seed_row
+
 AMSTERDAM = ZoneInfo("Europe/Amsterdam")
 UTC = datetime.UTC
 
@@ -42,7 +44,8 @@ def session(terp_db_url: str) -> Iterator[Session]:
 
 
 def record(session: Session, when: datetime.datetime, action: str = "updated", target: str = "Order") -> None:
-    session.add(
+    seed_row(
+        session,
         AuditEvent(action=action, target_type=target, target_id=str(uuid.uuid4()), created_at=when)
     )
 

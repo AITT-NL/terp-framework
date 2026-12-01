@@ -34,7 +34,7 @@ from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from terp.core import BaseSchema, JobCatalog, JobDefinition, JobEnvelope, ScheduleRecord
 from terp.core.jobs import configure_jobs
-from terp.core._internal.session_guard import WriteGuardedSession
+from terp.core._internal.session_guard import WriteGuardedSession, record_write
 
 from terp.capabilities.outbox import (
     KIND_JOB,
@@ -49,6 +49,8 @@ from terp.capabilities.outbox import (
 )
 from terp.capabilities.outbox._serde import job_envelope_to_payload
 from terp.capabilities.outbox.store import claim_due, release
+
+from .write_fixtures import seed_row
 
 _T0 = datetime(2026, 10, 22, 9, tzinfo=UTC)
 _REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -82,7 +84,7 @@ def _row(engine: object, name: str, label: str) -> uuid.UUID:
         available_at=_T0,
     )
     with Session(engine) as session:  # type: ignore[arg-type]
-        session.add(message)
+        seed_row(session, message)
         session.commit()
         return message.id
 
@@ -156,7 +158,7 @@ def test_release_touches_only_what_the_claim_still_holds(engine: object) -> None
     with Session(engine) as session:  # type: ignore[arg-type]
         row = session.get(OutboxMessage, taken)
         row.locked_by, row.locked_until = "c2", later + timedelta(seconds=30)
-        session.add(row)
+        record_write(session, row, "fields", "locked_by", "locked_until")
         session.commit()
     with Session(engine) as session:  # type: ignore[arg-type]
         assert release(session, claim_id="c1", ids=[mine, taken]) == 1

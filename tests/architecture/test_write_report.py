@@ -5,12 +5,13 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import JSON, Column, event
+from sqlalchemy import JSON, Column, Integer, event, text
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Field, Session, create_engine, select
+from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from terp.core import AuditAction, BaseSchema, BaseService, BaseTable, BaseUpdateSchema, testing
-from terp.core._commit_validation import UnvalidatedWriteError
+from terp.core import UnvalidatedWriteError, get_settings
+from terp.core._commit_validation import commit_validation
 from terp.core._internal.session_guard import enter_write_unit, record_write
 from terp.core._orm_values import _snapshot
 from terp.core._write_report import WriteReport
@@ -48,6 +49,11 @@ def engine():
         engine.dispose()
 
 
+@pytest.fixture
+def report_only(monkeypatch):
+    monkeypatch.setattr(commit_validation, "test_mode", "report")
+
+
 @pytest.mark.parametrize("session_type", [Session, WriteGuardedSession])
 def test_custom_service_and_hard_delete_report_clean_commits(engine, session_type):
     with closing(WriteReport()) as report, session_type(engine) as session:
@@ -73,7 +79,7 @@ def test_empty_commits_and_service_saves_without_a_changed_column_do_not_count(e
         assert report.pending == [[], []]
 
 
-def test_report_names_columns_after_autoflush_and_drops_failed_commits(engine):
+def test_report_names_columns_after_autoflush_and_drops_failed_commits(engine, report_only):
     with closing(WriteReport()) as report, Session(engine) as session:
         row = LineService().create(session, LineCreate(amount=10))
         row.amount = 21
@@ -89,7 +95,7 @@ def test_report_names_columns_after_autoflush_and_drops_failed_commits(engine):
         assert report.pending == [[], [expected]]
 
 
-def test_assignment_to_an_expired_column_is_reported_when_its_old_value_is_unknown(engine):
+def test_assignment_to_an_expired_column_is_reported_when_its_old_value_is_unknown(engine, report_only):
     with closing(WriteReport()) as report, Session(engine) as session:
         row = LineService().create(session, LineCreate(amount=10))
         session.expire(row, ["amount"])
@@ -117,7 +123,7 @@ def test_savepoints_and_reverted_changes_match_the_outer_commit(engine):
         assert report.pending == [[], []]
 
 
-def test_report_distinguishes_direct_insert_and_delete_and_rollbacks(engine):
+def test_report_distinguishes_direct_insert_and_delete_and_rollbacks(engine, report_only):
     with closing(WriteReport()) as report, Session(engine) as session:
         row = ReportLine(amount=321)
         session.add(row)
@@ -139,14 +145,15 @@ def test_observer_cleanup_with_an_open_session_and_dependency_only_flush(engine)
     # A dependency-only entry participates in ORM ordering without writing the row.
     with Session(engine) as session:
         with closing(WriteReport()) as report:
-            report._accepted(object(), object(), "save")
-            report._accepted(session, object(), "save")
-            report._accepted(session, ReportLine(amount=10), "save")
-            session.begin()
-            report._flushed(session, SimpleNamespace(states={object(): (False, True)}))
-            assert not any(report.journals.values())
-        assert not report.journals
+            commit_validation.accept(object(), object(), "save")
+            commit_validation.accept(session, object(), "save")
+            commit_validation.accept(session, ReportLine(amount=10), "save")
+            tx = session.begin()
+            commit_validation._flushed(session, SimpleNamespace(states={object(): (False, True)}))
+            assert not session.info[commit_validation][tx].changes
+        assert report.pending.append not in commit_validation.reports
         session.rollback()
+        assert commit_validation not in session.info
 
 
 def test_snapshots_keep_the_original_json_and_binary_values():
@@ -173,6 +180,7 @@ def test_summary_receives_each_commit_once_and_only_prints_names(pytestconfig, e
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(pytestconfig.option, "terp_report_writes", True)
+        patch.setattr(pytestconfig.option, "terp_validate_writes", False)
         registered, cleanups = [], []
         patch.setattr(pytestconfig.pluginmanager, "register", registered.append)
         patch.setattr(pytestconfig, "add_cleanup", cleanups.append)
@@ -198,17 +206,18 @@ def test_summary_receives_each_commit_once_and_only_prints_names(pytestconfig, e
             ]
             assert report.pending == []
         finally:
-            cleanups[0]()
+            for cleanup in reversed(cleanups):
+                cleanup()
 
 
 def test_run_wide_validation_and_fixture_share_the_same_listener(
-    engine, monkeypatch, pytestconfig, request,
+    engine, monkeypatch, pytestconfig, terp_validate_writes,
 ):
     cleanups = []
+    monkeypatch.setattr(pytestconfig.option, "terp_report_writes", False)
     monkeypatch.setattr(pytestconfig.option, "terp_validate_writes", True)
     monkeypatch.setattr(pytestconfig, "add_cleanup", cleanups.append)
     testing.pytest_configure(pytestconfig)
-    request.getfixturevalue("terp_validate_writes")
     with Session(engine) as session:
         try:
             session.add(ReportLine(amount=10))
@@ -347,3 +356,131 @@ def test_the_saved_json_distinguishes_numbers_from_booleans(engine, terp_validat
         row = service.create(session, PayloadCreate(data={"labels": [1]}))
         row = service.update(session, row.id, PayloadEdit(version=row.version, data={"labels": [True]}))
         assert row.data["labels"][0] is True
+
+
+@pytest.fixture
+def rollout_engine(terp_db_url):
+    engine = create_engine(terp_db_url)
+    try:
+        ReportLine.__table__.create(engine)
+        yield engine
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("environment", ["local", "staging", "production"])
+def test_runtime_default_checks_the_same_edit(rollout_engine, monkeypatch, caplog, environment):
+    monkeypatch.setattr(commit_validation, "test_mode", None)
+    monkeypatch.setattr(get_settings(), "ENVIRONMENT", environment)
+    service = LineService()
+    with Session(rollout_engine) as session:
+        row = service.create(session, LineCreate(amount=10))
+        with session.begin_nested():
+            row.amount = 123456
+        assert not [r for r in caplog.records if r.name == "terp.core.writes"]
+        if environment == "local":
+            with pytest.raises(UnvalidatedWriteError, match=r"ReportLine \[amount\]"):
+                session.commit()
+            session.rollback()
+        else:
+            session.commit()
+        assert commit_validation not in session.info
+    with Session(rollout_engine) as reader:
+        assert reader.exec(select(ReportLine.amount)).one() == (10 if environment == "local" else 123456)
+    expected = f"Unvalidated ORM write: {ReportLine.__module__}.ReportLine [amount]"
+    warnings = [r.getMessage() for r in caplog.records if r.name == "terp.core.writes"]
+    assert warnings == ([] if environment == "local" else [expected])
+
+
+def test_deployed_warnings_only_follow_durable_changes(engine, monkeypatch, caplog):
+    monkeypatch.setattr(commit_validation, "test_mode", None)
+    monkeypatch.setattr(get_settings(), "ENVIRONMENT", "staging")
+    with Session(engine) as session:
+        row = LineService().create(session, LineCreate(amount=10))
+        point = session.begin_nested()
+        row.amount = 22
+        session.flush()
+        point.rollback()
+        session.commit()
+        row.amount = 22
+        session.flush()
+        session.rollback()
+        session.add(ReportLine(amount=10))
+        with pytest.raises(IntegrityError):
+            session.commit()
+        session.rollback()
+        assert not [r for r in caplog.records if r.name == "terp.core.writes"]
+
+        @event.listens_for(session, "before_commit", once=True)
+        def final_edit(session):
+            row.amount = 14
+
+        session.commit()
+        assert row.amount == 14
+    assert [r.getMessage() for r in caplog.records if r.name == "terp.core.writes"] == [
+        f"Unvalidated ORM write: {ReportLine.__module__}.ReportLine [amount]"
+    ]
+
+
+def test_pytest_default_refuses_even_with_production_settings(engine, monkeypatch, pytestconfig):
+    monkeypatch.setattr(get_settings(), "ENVIRONMENT", "production")
+    cleanups = []
+    monkeypatch.setattr(pytestconfig.option, "terp_report_writes", False)
+    monkeypatch.setattr(pytestconfig.option, "terp_validate_writes", False)
+    monkeypatch.setattr(pytestconfig, "add_cleanup", cleanups.append)
+    testing.pytest_configure(pytestconfig)
+    with Session(engine) as session:
+        session.add(ReportLine(amount=123456))
+        with pytest.raises(UnvalidatedWriteError, match="ReportLine"):
+            session.commit()
+    cleanups.pop()()
+
+
+class NumberedLine(SQLModel, table=True):
+    __tablename__ = "test_write_report_numbered"
+    id: int | None = Field(default=None, primary_key=True)
+    amount: int
+    batch: int | None = Field(default=None, sa_column=Column(Integer, server_default=text("7")))
+
+
+def test_generated_keys_preserve_explicit_input_checks(rollout_engine, terp_validate_writes):
+    NumberedLine.__table__.create(rollout_engine)
+    with Session(rollout_engine) as session:
+        row = NumberedLine(amount=10)
+        session.add(row)
+        record_write(session, row, "append")
+        row.batch = 8
+        del row.batch
+        session.flush()
+        assert (row.id, row.batch) == (1, 7)
+        row.batch = 9
+        session.flush()
+        row.batch = 7
+        session.commit()
+        assert row.batch == 7
+
+        edited = NumberedLine(amount=20)
+        session.add(edited)
+        record_write(session, edited, "append")
+        session.expunge(edited)
+        edited.batch = 8
+        session.add(edited)
+        with pytest.raises(UnvalidatedWriteError, match=r"NumberedLine \[batch\]"):
+            session.commit()
+        session.rollback()
+
+        def assign_id(mapper, connection, target):
+            target.id = 123456
+            target.batch = 8
+
+        event.listen(NumberedLine, "before_insert", assign_id)
+        try:
+            changed = NumberedLine(amount=20)
+            session.add(changed)
+            record_write(session, changed, "append")
+            with pytest.raises(UnvalidatedWriteError, match=r"NumberedLine \[batch, id\]"):
+                session.commit()
+            session.rollback()
+        finally:
+            event.remove(NumberedLine, "before_insert", assign_id)
+        assert session.exec(select(NumberedLine.amount)).all() == [10]

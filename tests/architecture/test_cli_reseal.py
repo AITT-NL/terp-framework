@@ -44,9 +44,12 @@ from terp.cli import main, reseal_command
 
 from terp.core import SealState, check_sealed_value, encrypt_config
 from terp.core.config import settings
+from terp.core._internal.session_guard import record_write
 
 from terp.capabilities.mfa import seal_secret as seal_totp
 from terp.capabilities.webhooks import seal_secret as seal_webhook
+
+from .write_fixtures import seed_row
 
 _OLD = secrets.token_urlsafe(32)
 _NEW = secrets.token_urlsafe(32)
@@ -120,9 +123,10 @@ def _seed(app: ModuleType) -> None:
     from terp.capabilities.webhooks.models import WebhookSubscription
 
     with _session() as session:
-        session.add(app.ResealConnection(password=encrypt_config("dsn-password")))
-        session.add(app.ResealVault(token=encrypt_config("vault-token")))
-        session.add(
+        seed_row(session, app.ResealConnection(password=encrypt_config("dsn-password")))
+        seed_row(session, app.ResealVault(token=encrypt_config("vault-token")))
+        seed_row(
+            session,
             WebhookSubscription(
                 target_url="https://receiver.example/hook",
                 secret=seal_webhook("hook-secret"),
@@ -130,7 +134,7 @@ def _seed(app: ModuleType) -> None:
                 owner_id=uuid.uuid4(),
             )
         )
-        session.add(MfaEnrolment(user_id=uuid.uuid4(), secret=seal_totp("JBSWY3DP")))
+        seed_row(session, MfaEnrolment(user_id=uuid.uuid4(), secret=seal_totp("JBSWY3DP")))
         session.commit()
 
 
@@ -205,7 +209,7 @@ def test_a_value_no_key_opens_is_reported_and_left_alone(
     app: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with _session() as session:
-        session.add(app.ResealVault(token="enc:v1:" + secrets.token_urlsafe(40)))
+        seed_row(session, app.ResealVault(token="enc:v1:" + secrets.token_urlsafe(40)))
         session.commit()
     _rotate(monkeypatch)
     before = _stored()
@@ -256,7 +260,7 @@ def test_a_value_rewritten_mid_run_is_never_overwritten(
             with _session() as session:
                 row = session.exec(select(app.ResealVault)).one()
                 row.token = rewritten
-                session.add(row)
+                record_write(session, row, "fields", "token")
                 session.commit()
         return real_check(stored)
 

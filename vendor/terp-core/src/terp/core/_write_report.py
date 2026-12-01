@@ -5,15 +5,18 @@ from collections.abc import Generator
 
 import pytest
 
-from terp.core._write_journal import WriteJournal
+from terp.core._commit_validation import commit_validation
 
 
-class WriteReport(WriteJournal):
+class WriteReport:
     def __init__(self) -> None:
         self.pending: list[list[str]] = []
         self.commits = 0
         self.reported: Counter[tuple[str, tuple[str, ...]]] = Counter()
-        super().__init__(on_commit=self.pending.append)
+        commit_validation.reports.append(self.pending.append)
+
+    def close(self) -> None:
+        commit_validation.reports.remove(self.pending.append)
 
     @pytest.hookimpl(wrapper=True)
     def pytest_runtest_makereport(self) -> Generator[None, pytest.TestReport, pytest.TestReport]:

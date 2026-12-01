@@ -67,6 +67,8 @@ from terp.core.timestamps import (
     refuse_timestamp_text_without_offset,
 )
 
+from .write_fixtures import seed_rows
+
 NAIVE = "2026-11-06T10:00:00"
 AWARE = "2026-11-06T10:00:00Z"
 AMSTERDAM = "2026-11-06T11:00:00+01:00"
@@ -500,7 +502,7 @@ def _matching(condition: Any) -> set[str]:
     SQLModel.metadata.create_all(engine, tables=[_Reading.__table__])  # type: ignore[list-item]
     names = {instant: name for name, instant in _AROUND_THE_DAY.items()}
     with Session(engine) as session:
-        session.add_all(_Reading(taken_at=instant) for instant in _AROUND_THE_DAY.values())
+        seed_rows(session, (_Reading(taken_at=instant) for instant in _AROUND_THE_DAY.values()))
         session.commit()
         rows = session.exec(select(_Reading).where(condition)).all()
         return {names[row.taken_at] for row in rows}

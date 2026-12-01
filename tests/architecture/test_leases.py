@@ -614,17 +614,13 @@ def test_an_unregistered_kind_has_no_reaper() -> None:
 # --------------------------------------------------------------------------- #
 def _queued_ticket(engine: object) -> uuid.UUID:
     with Session(engine) as session:  # type: ignore[arg-type]
-        ticket = _Ticket(status="queued")
-        session.add(ticket)
-        session.commit()
+        ticket = _TicketService().create(session, _TicketCreate(status="queued"))
         return ticket.id
 
 
 def _claimed_ticket(engine: object) -> uuid.UUID:
     with Session(engine) as session:  # type: ignore[arg-type]
-        ticket = _Ticket(status="claimed")
-        session.add(ticket)
-        session.commit()
+        ticket = _TicketService().create(session, _TicketCreate(status="claimed"))
         return ticket.id
 
 

@@ -1,6 +1,6 @@
 # Who owns each database write?
 
-Phase 2a validates the ORM rows a service transaction commits in opted-in tests. A quote update can legitimately
+Phase 2a compares the ORM rows in each SQLModel transaction with its accepted writes. A quote update can legitimately
 write the quote, an audit entry and an outbox event together. Each writer can account for its
 own change. The transaction owner must still check the complete unit before committing it.
 This inventory covers the Python backend shipped by Terp and describes each writer’s

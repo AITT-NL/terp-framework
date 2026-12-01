@@ -33,6 +33,8 @@ from terp.core import (
 from terp.capabilities.identity import CallerDep
 from terp.capabilities.identity.models import ServiceAccount, User
 
+from .write_fixtures import seed_row
+
 
 class Named(BaseSchema):
     id: uuid.UUID
@@ -63,14 +65,16 @@ def engine() -> Iterator[object]:
     )
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
-        session.add(User(id=_SHARED_ID, email="ops@example.test", role=int(Roles.EDITOR)))
-        session.add(_account(_SHARED_ID, "nightly-sync"))
-        session.add(
+        seed_row(session, User(id=_SHARED_ID, email="ops@example.test", role=int(Roles.EDITOR)))
+        seed_row(session, _account(_SHARED_ID, "nightly-sync"))
+        seed_row(
+            session,
             User(id=_DEACTIVATED_USER, email="gone@example.test", role=int(Roles.EDITOR), is_active=False)
         )
-        session.add(_account(_DEACTIVATED_ACCOUNT, "retired-sync", is_active=False))
+        seed_row(session, _account(_DEACTIVATED_ACCOUNT, "retired-sync", is_active=False))
         # Naive, as SQLite hands it back: the expiry rule has to normalise it to compare.
-        session.add(
+        seed_row(
+            session,
             _account(
                 _EXPIRED_ACCOUNT,
                 "lapsed-sync",

@@ -47,6 +47,7 @@ from terp.core import (
 )
 from terp.core.config import Settings, settings
 from terp.core.secrets import reset_decrypt_call_site_runtime
+from terp.core._internal.session_guard import record_write
 
 from terp.capabilities.auth import (
     FALLBACK_VERIFY_WINDOW,
@@ -65,6 +66,8 @@ from terp.capabilities.mfa import unseal_secret as unseal_totp
 from terp.capabilities.webhooks import WebhookSecretError
 from terp.capabilities.webhooks import seal_secret as seal_webhook
 from terp.capabilities.webhooks import unseal_secret as unseal_webhook
+
+from .write_fixtures import seed_row
 
 # Generated, never written down: a key-shaped literal is what the secret scan flags, and
 # these only have to differ from each other (ADR 0163).
@@ -331,7 +334,7 @@ def test_a_refresh_session_survives_a_rotation_and_moves_to_the_new_key(
 ) -> None:
     service = RefreshTokenService()
     user_row = User(email="key-rotation@example.test")
-    refresh_session.add(user_row)
+    seed_row(refresh_session, user_row)
     refresh_session.commit()
     user = user_row.id
     raw = service.issue(refresh_session, user)
@@ -362,7 +365,7 @@ def test_a_refresh_session_past_its_lifetime_under_a_fallback_is_refused(
         select(RefreshToken).where(RefreshToken.token_hash == refresh_token_digest(raw))
     ).one()
     row.expires_at = datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=1)
-    refresh_session.add(row)
+    record_write(refresh_session, row, "fields", "expires_at")
     refresh_session.commit()
     _rotate(monkeypatch, verify=[_OLD])
     assert RefreshTokenService().rotate(refresh_session, raw) is None

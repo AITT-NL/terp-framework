@@ -2,7 +2,7 @@
 
 > The declared-rules design is awaiting an ADR. This document also tracks implementation.
 >
-> Phase 2a includes the pytest observer, opt-in ORM commit validation and quote persistence checks.
+> Phase 2a includes the pytest observer, staged ORM commit validation defaults and quote persistence checks.
 >
 > The [backend adoption proposal](backend-adoption-and-custom-code.md) describes how teams can
 > mix these rules with custom Python and choose which decisions an owner reviews.
@@ -605,8 +605,10 @@ This phase establishes the transaction guarantees used by declared rules.
       Exercise it with `pytest --terp-validate-writes` or the `terp_validate_writes` fixture
       on request, job and plain SQLModel sessions. The quote cases include a late edit after
       repricing and verify the quote, revision, audit and event from a fresh connection.
-- [ ] The release that refuses under test and in local development and warns elsewhere, then the
-      release that refuses everywhere.
+- [x] Implement the staged default. Pytest and local development refuse. Staging and production
+      log a warning after a successful outer commit. ADR 0015 documents the reporting override.
+- [ ] Publish the observer before shipping the staged default. After one release with deployed
+      warnings, ship refusal everywhere.
 - [x] Amend ADR 0015 with the ORM transaction contract and publish migration guidance for
       opting into the check under pytest.
 

@@ -38,6 +38,8 @@ from terp.capabilities.auth import CurrentUser, build_me_module, build_me_router
 from terp.capabilities.identity import IdentityService
 from terp.capabilities.identity.models import User
 
+from .write_fixtures import seed_row
+
 
 @pytest.fixture(autouse=True)
 def _isolate_permission_projectors() -> Iterator[None]:
@@ -141,7 +143,7 @@ def test_current_user_reports_the_live_stored_identity(session: Session) -> None
         is_active=True,
         token_version=0,
     )
-    session.add(user)
+    seed_row(session, user)
     session.commit()
     session.refresh(user)
 
@@ -186,7 +188,7 @@ def test_current_user_projects_the_callers_named_grants(session: Session) -> Non
         is_active=True,
         token_version=0,
     )
-    session.add(user)
+    seed_row(session, user)
     session.commit()
     session.refresh(user)
 

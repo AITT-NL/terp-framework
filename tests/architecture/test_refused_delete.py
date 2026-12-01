@@ -23,9 +23,8 @@ from terp.core import ConflictError
 from terp.core._internal.session_guard import WriteGuardedSession
 
 import terp.capabilities.audit.models  # noqa: F401 - the audit table the delete writes to
-from terp.capabilities.auth import hash_password
 from terp.capabilities.identity import User
-from terp.capabilities.users import UsersService
+from terp.capabilities.users import UserProvision, UsersService
 
 
 @pytest.fixture
@@ -45,9 +44,9 @@ def engine(terp_db_url: str) -> Iterator[Any]:
 
 def _referenced_user(engine: Any, email: str) -> Any:
     with Session(engine) as session:
-        user = User(email=email, hashed_password=hash_password("a long and unremarkable passphrase"), role=10)
-        session.add(user)
-        session.commit()
+        user = UsersService().create(
+            session, UserProvision(email=email, password="a long and unremarkable passphrase", role=10)
+        )
         user_id = user.id
     with engine.begin() as connection:
         connection.execute(sa.text("INSERT INTO example_reference (id, user_email) VALUES (1, :email)"), {"email": email})

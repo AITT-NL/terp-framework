@@ -12,12 +12,13 @@ decision, 0001 onwards.
 
 ## 0.49.0 — unreleased
 
-### Added
+### Upgrade notes
 
-- The pytest plugin can refuse unaccepted ORM writes with `--terp-validate-writes` or
-  the `terp_validate_writes` fixture. It checks the accepted row values at the outer
-  commit on request, job and plain SQLModel sessions. The report names models and
-  columns. See ADR 0015 and `terp guide testing`.
+- Pytest and local development refuse an ORM commit that differs from a service or
+  framework writer's accepted state. Staging and production allow the commit and
+  log one warning naming the model and columns. Use `pytest --terp-report-writes`
+  to collect migration findings before upgrading. The observer shipped in 0.46.0.
+  See ADR 0015 for scope and `terp guide testing` for pytest options.
 
 ## 0.48.0 — 2026-12-01
 

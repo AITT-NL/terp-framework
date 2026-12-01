@@ -26,6 +26,7 @@ sys.path.insert(0, str(_CLI_SRC))
 
 from terp.core import settings
 from terp.core._internal.engine import reset_engine
+from terp.core._internal.session_guard import record_write
 
 from terp.cli import main
 from terp.cli.service_accounts import (
@@ -148,7 +149,7 @@ def test_an_expired_credential_reads_as_expired(app_module: str) -> None:
     with Session(get_engine()) as session:
         row = session.exec(select(ServiceAccount)).one()
         row.expires_at = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=2)
-        session.add(row)
+        record_write(session, row, "fields", "expires_at")
         session.commit()
     assert "EXPIRED" in render_service_accounts(app_ref=app_module)
 

@@ -35,7 +35,7 @@ from terp.core import (
     create_app,
     get_session,
 )
-from terp.core._internal.session_guard import WriteGuardedSession
+from terp.core._internal.session_guard import WriteGuardedSession, record_write
 
 import terp.capabilities.access.models  # register Grant table
 import terp.capabilities.audit.models  # register AuditEvent table
@@ -77,6 +77,8 @@ from terp.capabilities.users import (
 from terp.capabilities.users.router import module as users_module
 from terp.capabilities.access.router import module as access_module
 from terp.capabilities.audit.router import module as audit_module
+
+from .write_fixtures import seed_row
 
 # This suite's own operation catalog: exactly the operations the four mounted
 # modules (login, users, access, audit) declare on their routes (ADR 0102). The
@@ -281,7 +283,7 @@ def test_audit_log_narrows_to_the_record_a_screen_is_about(app: FastAPI, engine:
     # This app mounts no groups router, so the group's event is written as the sink would.
     group_id = str(uuid.uuid4())
     with Session(engine) as session:
-        session.add(AuditEvent(action="created", target_type="Group", target_id=group_id))
+        seed_row(session, AuditEvent(action="created", target_type="Group", target_id=group_id))
         session.commit()
     users = c.get("/api/v1/audit/", params={"target_type": "User"}).json()
     assert {event["target_type"] for event in users["items"]} == {"User"}
@@ -380,14 +382,14 @@ def test_authenticate_refusals_burn_a_dummy_verify(
         # Inactive account → dummy verify.
         row = identity.get_by_email(session, "t@x.test")
         row.is_active = False
-        session.add(row)
+        record_write(session, row, "fields", "is_active")
         session.commit()
         assert identity.authenticate(session, "t@x.test", _PASSWORD) is None
         assert len(burned) == 2
         # SSO-only user (no local credential) → dummy verify.
         row.is_active = True
         row.hashed_password = None
-        session.add(row)
+        record_write(session, row, "fields", "is_active", "hashed_password")
         session.commit()
         assert identity.authenticate(session, "t@x.test", _PASSWORD) is None
         assert len(burned) == 3
