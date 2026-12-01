@@ -10,6 +10,15 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
+## 0.49.0 — unreleased
+
+### Added
+
+- The pytest plugin can refuse unaccepted ORM writes with `--terp-validate-writes` or
+  the `terp_validate_writes` fixture. It checks the accepted row values at the outer
+  commit on request, job and plain SQLModel sessions. The report names models and
+  columns. See ADR 0015 and `terp guide testing`.
+
 ## 0.48.0 — 2026-12-01
 
 ### Added
