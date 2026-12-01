@@ -3,7 +3,6 @@
 Modules import the public names below from ``terp.core``.
 """
 from __future__ import annotations
-
 from terp.core._commit_validation import UnvalidatedWriteError
 from terp.core.app import BootError, PermissionEnforcer, Principal, create_app, get_principal
 from terp.core.app import enforces_token_revocation, mark_token_revocation_provider
@@ -40,7 +39,7 @@ from terp.core.aggregation import (
 )
 from terp.core.aggregation_http import StatisticsQueryDep, group_model
 from terp.core.base_service import BaseService
-from terp.core.rules import Invariant, Rules, col, declared_rules
+from terp.core.rules import Derived, Invariant, Rules, col, declared_rules
 from terp.core.filtering import FilterField, FilterOp, SortField
 from terp.core.cache import (
     CacheStore,
@@ -287,6 +286,7 @@ __all__ = [
     "CursorPage",
     "CursorPaginationDep",
     "CursorPaginationParams",
+    "Derived",
     "Dimension",
     "DurableAuditSink",
     "EDITOR",

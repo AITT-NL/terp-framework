@@ -22,6 +22,12 @@ decision, 0001 onwards.
 
 ### Added
 
+- `Derived` computes a decimal output from columns on the same row. A quote can declare
+  `margin = revenue - material_cost - labour_cost`. Every service save recomputes it before
+  write hooks, including when a patch changes just one cost. Input schemas that expose a
+  computed field are refused. `terp inspect schema` shows the formula, and its JSON records
+  the revision of each rule that supplies an input.
+
 - A table can declare a decimal ceiling or floor in a `ClassVar[Rules]`. For example,
   `Invariant("quote.discount-ceiling", col("discount_pct") <= 25, says="A discount above 25% is refused.")`
   accepts 25.00 and refuses 25.01 through generated CRUD and custom service saves. An unrelated

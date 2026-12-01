@@ -189,6 +189,23 @@ with the rule ID, field and owner sentence. Read the row in a fresh session to c
 the refusal. An unrelated edit to a historical 30% quote passes. Changing it to 29%
 fails. A custom service gets the same checks when it saves through _save.
 
+CHECK A DECLARED CALCULATION
+
+      from terp.core import Derived, col
+
+      def net_margin(revenue, material, labour):
+          return revenue - material - labour
+
+      margin_rule = Derived("quote.margin", "margin",
+                            net_margin(col("revenue"), col("material_cost"), col("labour_cost")),
+                            says="The margin is revenue less material and labour costs.")
+
+Include margin_rule in the table's Rules. Give each field explicit decimal precision
+and scale. Omit margin from the create and update schemas. The service computes it
+before its write hook runs. Inspect shows the bound subtraction and output field.
+Save revenue 100.00 and costs 37.40 and 22.50. A fresh read should give 40.10.
+Patch only labour_cost to 23.50. A fresh read should now give 39.10.
+
 TWO FIXTURES, ONE SEAM. A seam holds one runtime, so the last install wins - and pytest
 decides "last" from the FIXTURE GRAPH, not from the order of your test's parameters. A tap
 that installs a recording dispatcher after the catalog fixture must DEPEND on it:

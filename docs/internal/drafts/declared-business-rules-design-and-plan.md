@@ -625,6 +625,11 @@ This phase establishes the transaction guarantees used by declared rules.
       `col`. Bind it when mapping the model, enforce it in `_save`, and inspect its revision
       through `terp inspect schema`. The quote tests exercise accepted, refused and historical
       values through HTTP and custom services on SQLite and PostgreSQL.
+- [x] First calculation slice. `Derived` binds a decimal column reference or subtraction
+      formula to a decimal output. Service saves compute dependent outputs in order and check
+      invariants against the result. Inspect shows the formula and dependency revisions.
+      Quote creation, partial updates, custom writes and refusal rollback run on both databases.
+      Further arithmetic operators and explicit rounding remain part of the numeric slice below.
 - [ ] terp-core: `Rules`, `Transitions`, `Invariant`, `Derived`, `col` and the null test;
       evaluation at `_save` against the validated snapshot, with an invariant judged only when
       the row is new or its columns change; moves that name no permission; a false invariant in
