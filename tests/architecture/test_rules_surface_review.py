@@ -216,7 +216,10 @@ def test_schema_command_reports_invalid_comparisons_and_writes_the_surface(
 
 
 def test_nondefault_scaffold_package_and_incomplete_inspection(tmp_path):
+    from terp.cli.schema import project_package
+
     write_model(tmp_path, "25")
+    assert project_package(tmp_path) == "app"
     (tmp_path / "app").rename(tmp_path / "sales")
     snapshot = cli(
         tmp_path, "inspect", "schema", "--package", "sales", "--format", "surface"
@@ -225,6 +228,8 @@ def test_nondefault_scaffold_package_and_incomplete_inspection(tmp_path):
     (tmp_path / "rules-surface.json").write_text(snapshot)
     assert verify_surface(tmp_path, "note:")[2]["rules_state"] == "matches"
     (tmp_path / "second/modules").mkdir(parents=True)
+    with pytest.raises(ValueError, match="sales, second"):
+        project_package(tmp_path)
     assert "Cannot identify one app package" in verify_surface(tmp_path, "note:")[1]
     with pytest.raises(ValueError, match="Hidden"):
         render_review(
@@ -237,6 +242,7 @@ def test_nondefault_scaffold_package_and_incomplete_inspection(tmp_path):
     empty.write_text(render_review(graph([]), "surface", None))
     result = json.loads(render_review(graph([rule]), "json", str(empty)))
     assert result["rule_changes"][0]["after"] == rule["contentHash"]
+
 
 def test_rule_discovery_is_relative_to_project_and_reports_incomplete_source(tmp_path):
     from terp.cli.schema import scan_declared_table_models
