@@ -59,19 +59,19 @@ class StoredRulePlan:
         for binding in self._bindings:
             rule = binding.rule
             issues = [
-                {"code": "invalid_decimal", "column": invalid[field]}
+                {"reason": "invalid_decimal", "column": invalid[field]}
                 for field in binding.tracked_fields
                 if field in invalid
             ]
             if isinstance(binding, _BoundDerived):
                 reason = _compare_derived(binding, stored, computed, unavailable, invalid)
                 if reason:
-                    issues.append({"code": reason})
+                    issues.append({"reason": reason})
             elif isinstance(binding, BoundInvariant):
                 if not issues and binding.check(stored, next(iter(binding.columns))):
-                    issues.append({"code": "invariant_failed"})
+                    issues.append({"reason": "invariant_failed"})
             elif stored[rule.column] not in self.states[rule.id]:
-                issues.append({"code": "unknown_state"})
+                issues.append({"reason": "unknown_state"})
             if issues:
                 yield rule.id, issues
 

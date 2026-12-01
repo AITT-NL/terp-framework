@@ -172,7 +172,7 @@ def _text(report):
         )
         for finding in rule["findings"]:
             reasons = [
-                item["code"] + (" (" + item["column"] + ")" if "column" in item else "")
+                item["reason"] + (" (" + item["column"] + ")" if "column" in item else "")
                 for item in finding["issues"]
             ]
             lines.append(f"  {finding['row_id']}  {', '.join(reasons)}")
@@ -189,13 +189,12 @@ def run_check_data(args):
         )
         report = scan_database(url, plans)
     except (ScanError, IncompleteRuleDiscovery) as exc:
-        print(str(exc), file=sys.stderr)
+        sys.stderr.write(f"{exc}\n")
         return 2
     except Exception as exc:
         # Driver messages and conversion errors can contain credentials or row values.
-        print(
-            f"Rule scan incomplete ({type(exc).__name__}). Check model discovery, the database URL, the migrated schema and cross-tenant read access.",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"Rule scan incomplete ({type(exc).__name__}). Check model discovery, the database URL, the migrated schema and cross-tenant read access.\n"
         )
         return 2
     emit(json.dumps(report, indent=2) if args.format == "json" else _text(report))

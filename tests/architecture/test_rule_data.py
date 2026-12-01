@@ -129,7 +129,7 @@ def test_preflight_lists_only_ids_and_reason_codes_and_preserves_every_row(
 
     def affected(key):
         return [
-            (r["row_id"], [i["code"] for i in r["issues"]])
+            (r["row_id"], [i["reason"] for i in r["issues"]])
             for r in rules[key]["findings"]
         ]
 
@@ -172,15 +172,15 @@ def test_numeric_storage_is_checked_before_model_conversion(tmp_path):
         r["id"]: r["findings"][0]["issues"] for r in report["rules"] if r["failed_rows"]
     }
     assert findings["scan.net"] == [
-        {"code": "invalid_decimal", "column": "fee"},
-        {"code": "invalid_decimal", "column": "net"},
+        {"reason": "invalid_decimal", "column": "fee"},
+        {"reason": "invalid_decimal", "column": "net"},
     ]
     assert findings["scan.discount"] == [
-        {"code": "invalid_decimal", "column": "discount"}
+        {"reason": "invalid_decimal", "column": "discount"}
     ]
     assert findings["scan.copy"] == [
-        {"code": "invalid_decimal", "column": "net"},
-        {"code": "dependency_unavailable"},
+        {"reason": "invalid_decimal", "column": "net"},
+        {"reason": "dependency_unavailable"},
     ]
     assert "invalid_decimal (fee)" in rule_data._text(report)
     with engine.begin() as conn:
@@ -191,7 +191,7 @@ def test_numeric_storage_is_checked_before_model_conversion(tmp_path):
     records = {r["id"]: r for r in again["rules"]}
     assert records["scan.net"]["failed_rows"] == 1
     assert records["scan.copy"]["findings"][0]["issues"] == [
-        {"code": "invalid_decimal", "column": "net"}
+        {"reason": "invalid_decimal", "column": "net"}
     ]
     engine.dispose()
 
@@ -322,7 +322,7 @@ def test_postgres_reports_only_the_decimal_precision_storage_retains(terp_pg_url
         assert conn.scalar(select(table.c.fee)) == Decimal("12.35")
     first = rule_data.scan_database(terp_pg_url, [plan()])
     net = next(r for r in first["rules"] if r["id"] == "scan.net")
-    assert net["findings"][0]["issues"] == [{"code": "derived_mismatch"}]
+    assert net["findings"][0]["issues"] == [{"reason": "derived_mismatch"}]
     with engine.begin() as conn:
         # Legacy physical schema predates the tighter declaration in the model.
         conn.exec_driver_sql("ALTER TABLE scan_quote ALTER COLUMN fee TYPE NUMERIC")
@@ -330,6 +330,6 @@ def test_postgres_reports_only_the_decimal_precision_storage_retains(terp_pg_url
     second = rule_data.scan_database(terp_pg_url, [plan()])
     net = next(r for r in second["rules"] if r["id"] == "scan.net")
     assert net["findings"] == [
-        {"row_id": str(uid), "issues": [{"code": "invalid_decimal", "column": "fee"}]}
+        {"row_id": str(uid), "issues": [{"reason": "invalid_decimal", "column": "fee"}]}
     ]
     engine.dispose()
