@@ -113,6 +113,23 @@ class WriteJournal:
             journals[tx] = _TransactionWrites()
         return journals[tx]
 
+    def _column_changes(self, session: Session, state: InstanceState, key: str):
+        """Read a row's changes newest first, across the active savepoint and its parents."""
+        tx = session.get_nested_transaction() or session.get_transaction()
+        journals = session.info.get(self, {})
+        while tx is not None:
+            if tx in journals:
+                for change in reversed(journals[tx].changes):
+                    if change.state.identity_key == state.identity_key and key in change.values:
+                        yield change
+            tx = tx.parent
+
+    def last_flushed_value(self, session: Session, state: InstanceState, key: str):
+        for change in self._column_changes(session, state, key):
+            if change.operation in ("update", "insert"):
+                return change.values[key]
+        return NO_VALUE
+
     def rule_input(self, session: Session, state: InstanceState, key: str) -> tuple[Any, Any]:
         """Compare with the last accepted save or the value before the first flush."""
         current = getattr(state.object, key)
@@ -120,23 +137,15 @@ class WriteJournal:
             return NO_VALUE, current
         original = state.committed_state.get(key, current)
         # A flush can clear attribute history and a refresh can hide driver rounding.
-        # Walk newest to oldest, stopping at the previous service save of this row.
-        tx = session.get_nested_transaction() or session.get_transaction()
-        journals = session.info.get(self, {})
         read_flushed = key not in state.committed_state
-        while tx is not None:
-            if tx in journals:
-                for change in reversed(journals[tx].changes):
-                    if change.state.identity_key != state.identity_key or key not in change.values:
-                        continue
-                    if change.operation in ("save", "create"):
-                        return change.values[key], current
-                    if change.operation in ("update", "insert"):
-                        if read_flushed:
-                            current = change.values[key]
-                            read_flushed = False
-                        original = change.previous[key]
-            tx = tx.parent
+        for change in self._column_changes(session, state, key):
+            if change.operation in ("save", "create"):
+                return change.values[key], current
+            if change.operation in ("update", "insert"):
+                if read_flushed:
+                    current = change.values[key]
+                    read_flushed = False
+                original = change.previous[key]
         return original, current
 
     def accept(

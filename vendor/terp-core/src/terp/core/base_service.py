@@ -78,7 +78,7 @@ from terp.core.pagination import (
     encode_cursor,
 )
 from terp.core.personal import held_personal_values, withhold_values
-from terp.core.rules import validate_row_rules
+from terp.core.rules import validate_row_rules, validate_rule_inputs, validate_service_inputs
 from terp.core.scoping import apply_row_scope
 from terp.core._internal.session_guard import (
     enter_write_unit,
@@ -144,6 +144,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
+        validate_service_inputs(cls, BaseService)
         _CONSUMED_DECLARATIONS.update(cls.consumes_declarations)
         inert = sorted(
             name
@@ -667,9 +668,9 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         with a ``TypeError`` naming neither the field nor the fix. Fields backed by a
         JSON column are dumped in ``json`` mode instead; everything else is unchanged,
         so a plain column still receives its native Python value. A naive ``datetime``
-        in such a document is written as UTC, with its offset (ADR 0205), or it would
-        read back as text its own schema refuses.
+        in such a document is written as UTC with its offset (ADR 0205).
         """
+        validate_rule_inputs(self.model, type(data))
         payload = data.model_dump(exclude_unset=exclude_unset)
         json_fields = _json_column_fields(self.model) & payload.keys()
         if json_fields:
@@ -684,9 +685,8 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
     def update(self, session: Session, entity_id: uuid.UUID, data: UpdateT) -> ModelT:
         self._refuse_if_append_only(AuditAction.UPDATED)
         entity = self.get(session, entity_id)
-        # Authorize the per-row write *before* the concurrency check, so a caller who
-        # may not write this row is refused (403) whatever version they sent -- never a
-        # misleading 409. The audited chokepoint (_save) re-checks centrally, covering
+        # Check per-row authorization before concurrency so an unauthorized writer gets
+        # a 403 for any submitted version. The audited chokepoint (_save) re-checks centrally, covering
         # every write path (create's stamp, delete, a bespoke _save); this is the early,
         # ordered check so authorization precedes concurrency (ADR 0029).
         self._authorize_object_write(entity, AuditAction.UPDATED)

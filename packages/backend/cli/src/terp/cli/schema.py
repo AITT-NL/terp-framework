@@ -274,6 +274,19 @@ def build_schema_graph(
     }
 
 
+def _formula_text(node: dict) -> str:
+    if node["op"] == "col":
+        return node["name"]
+    if node["op"] != "-":
+        return json.dumps(node, ensure_ascii=False, sort_keys=True)
+    # Preserve the expression tree when a subtraction is the right operand.
+    left, right = node["left"], node["right"]
+    rhs = _formula_text(right)
+    if right["op"] == "-":
+        rhs = f"({rhs})"
+    return f"{_formula_text(left)} - {rhs}"
+
+
 def _render_schema_text(graph: dict[str, object]) -> str:
     lines = ["Schema graph", ""]
     for table in graph["tables"]:  # type: ignore[index, union-attr]
@@ -290,6 +303,9 @@ def _render_schema_text(graph: dict[str, object]) -> str:
         )
         for rule in table.get("rules", ()):
             lines.append(f"    {rule['id']} [{', '.join(rule['reads'])}]  {rule['says']}")
+            if rule["kind"] == "derived":
+                body = rule["body"]
+                lines.append(f"      {body['target']} = {_formula_text(body['formula'])}")
     for key, header in (
         ("unowned_tables", "! UNOWNED tables (no migration tree manages them):"),
         ("non_canonical_models", "! NON-CANONICAL models (no BaseTable lineage):"),

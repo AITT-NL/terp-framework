@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from sqlalchemy import Column, Integer, Numeric, Table, inspect
 from sqlalchemy.orm import registry
-from sqlmodel import Field, Session, create_engine, select
+from sqlmodel import Session, create_engine, select
 from terp_spec import spec_dir
 
 from terp.cli import inspect_schema
@@ -37,29 +37,7 @@ from terp.core.app import register_error_handlers
 from terp.core._internal.session_guard import enter_write_unit
 
 
-def ceiling(field, limit):
-    return field <= limit
-
-
-CEILING = "quote.discount-ceiling"
-SENTENCE = "A discount above 25% is refused."
-
-
-class RuleQuote(BaseTable, table=True):
-    __tablename__ = "quote"
-    discount_pct: Decimal = Field(max_digits=5, decimal_places=2)
-    note: str = ""
-
-    rules: ClassVar[Rules] = Rules(
-        Invariant(
-            "quote.floor",
-            col("discount_pct") >= 0,
-            says="Discounts must be nonnegative.",
-        ),
-        Invariant(
-            CEILING, ceiling(col("discount_pct"), Decimal("25.00")), says=SENTENCE
-        ),
-    )
+from .declared_quote_fixture import CEILING, SENTENCE, RuleQuote, ceiling
 
 
 class Offer(OwnedMixin, BaseTable, table=True):
@@ -257,7 +235,8 @@ def test_object_permission_precedes_personal_rule_details(engine):
 def test_schema_inspection_is_bound_and_reproduces_contract_revision(tmp_path):
     tables = json.loads(inspect_schema(app_root=str(tmp_path), fmt="json"))["tables"]
     by_table = {table["name"]: table for table in tables}
-    cap, floor = by_table["quote"]["rules"]
+    quote_rules = {rule["id"]: rule for rule in by_table["quote"]["rules"]}
+    cap, floor = quote_rules[CEILING], quote_rules["quote.floor"]
     assert (cap["id"], floor["id"]) == (CEILING, "quote.floor")
     contracts = spec_dir()
     fixtures = json.loads(
