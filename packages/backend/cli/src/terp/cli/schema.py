@@ -277,6 +277,8 @@ def build_schema_graph(
 def _formula_text(node: dict) -> str:
     if node["op"] == "col":
         return node["name"]
+    if node["op"] == "round":
+        return f"round({_formula_text(node['arg'])}, places={node['places']}, mode={node['mode']})"
     if node["op"] != "-":
         return json.dumps(node, ensure_ascii=False, sort_keys=True)
     # Preserve the expression tree when a subtraction is the right operand.

@@ -629,7 +629,7 @@ This phase establishes the transaction guarantees used by declared rules.
       formula to a decimal output. Service saves compute dependent outputs in order and check
       invariants against the result. Inspect shows the formula and dependency revisions.
       Quote creation, partial updates, custom writes and refusal rollback run on both databases.
-      Further arithmetic operators and explicit rounding remain part of the numeric slice below.
+      Additional arithmetic operators remain open. Explicit rounding is implemented below.
 - [x] First transition slice. A text column declares an initial state and explicit moves
       with `Transitions`. A move mapped to `None` uses the authorization of the enclosing
       write. Creation in another state returns 400. An undeclared change returns 409.
@@ -656,8 +656,11 @@ This phase establishes the transaction guarantees used by declared rules.
       Inspect shows the full condition and reproduces the published cancelled-reason
       fixture. Text equality and inequality currently bind non-nullable text columns.
       Nullable scalar inputs can be tested explicitly with `is_null()`.
-- [ ] terp-core: the helper that rounds a value to a column's scale, and the numeric refusal
-      that names the column, both scales and the helper.
+- [x] Round a derived expression to the output column's scale with
+      `.rounded(mode="half_even")`. Inspection includes the places and explicit mode.
+      Custom writes use `round_to_column(Quote.amount, value, mode="half_even")`.
+      Excess-scale refusals identify the column, both scales and the helper.
+      Exercise positive and negative ties, carry overflow and refusal rollback on both databases.
 - [ ] terp-cli: the `inspect schema` projection, `rules-surface.json` under `pinned`, a verify
       check that diffs it and words its refusal as §3.4 says, and `rules-approvals.json` with the
       report of unapproved current hashes and retirements. Change only the owner sentence

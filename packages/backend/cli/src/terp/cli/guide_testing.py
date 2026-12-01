@@ -206,6 +206,18 @@ Read its stored timestamp and discount in a fresh session. Archiving the approve
 quote returns 400 with quote.archive. A fresh service read still finds the approved
 quote at its previous version. The discount ceiling is checked when its input changes.
 
+CHECK A ROUNDING BOUNDARY
+
+      payable = Derived("quote.payable", "payable",
+                        (col("gross") - col("fee")).rounded(mode="half_even"),
+                        says="Round the net amount to cents, ties to even.")
+
+The mapped payable column supplies the decimal places. For a two-place output,
+1.245 rounds to 1.24 and 1.255 rounds to 1.26. Test both signs and a carry that
+overflows the output. Inspect shows the places and mode. For a custom service
+write, import round_to_column from terp.core and use
+round_to_column(Quote.payable, value, mode="half_even") before assigning it.
+
 CHECK A DECLARED CALCULATION
 
       from terp.core import Derived, col

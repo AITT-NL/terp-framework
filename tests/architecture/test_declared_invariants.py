@@ -32,6 +32,7 @@ from terp.core import (
     col,
     declared_rules,
     get_session,
+    round_to_column,
 )
 from terp.core.app import register_error_handlers
 from terp.core._internal.session_guard import enter_write_unit
@@ -180,11 +181,20 @@ def test_custom_write_checks_precision_before_driver_rounding(engine):
         row.discount_pct = Decimal("20.001")
         session.flush()
         session.expire(row)
-        with pytest.raises(ValidationFailedError):
+        with pytest.raises(ValidationFailedError) as caught:
             service._save(session, row, AuditAction.UPDATED)
+        message = caught.value.details[0].msg
+        assert "discount_pct" in message and "scale 2" in message
+        assert "Received scale 3" in message and "round_to_column" in message
+        assert "20.001" not in message
     with Session(engine) as session:
         row = session.exec(select(RuleQuote)).one()
         assert (row.discount_pct, row.version) == (20, 1)
+        corrected = round_to_column(RuleQuote.discount_pct, Decimal("20.015"), mode="half_even")
+        service.change_discount(session, row, corrected)
+    with Session(engine) as reader:
+        row = reader.exec(select(RuleQuote)).one()
+        assert (row.discount_pct, row.version) == (Decimal("20.02"), 2)
 
 
 def test_nested_save_uses_last_accepted_value_and_rolled_back_savepoints_disappear(
