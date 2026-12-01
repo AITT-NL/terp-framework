@@ -10,6 +10,16 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
+## 0.47.0 — planned after the observer release
+
+### Upgrade notes
+
+- Pytest and local development now raise `terp.core.UnvalidatedWriteError` when an
+  ORM commit differs from an accepted service or infrastructure write. Staging and
+  production allow the commit and log one warning naming the model and columns.
+  Run `pytest --terp-report-writes` on the observer release before upgrading. The
+  same command remains available for migration on this release. See ADR 0015.
+
 ## 0.46.0 — unreleased
 
 ### Added

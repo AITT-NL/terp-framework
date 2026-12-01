@@ -41,6 +41,8 @@ from terp.core.pagination import decode_cursor
 from terp.migrations._runtime import _render_item
 from terp.migrations.window import record_table
 
+from .write_fixtures import seed_row
+
 UTC = dt.UTC
 AMSTERDAM = ZoneInfo("Europe/Amsterdam")
 #: 10:00 in Amsterdam on 6 November 2026 (CET, UTC+1) is 09:00 UTC.
@@ -271,7 +273,7 @@ def test_the_plain_type_is_right_on_postgresql_and_off_by_the_offset_on_sqlite(
 def test_a_table_model_keeps_the_instant_through_the_orm(engine: sa.Engine) -> None:
     SQLModel.metadata.create_all(engine, tables=[Stamped.__table__])  # type: ignore[attr-defined]
     with Session(engine) as session:
-        session.add(Stamped(note="local", happened_at=LOCAL, created_at=LOCAL))
+        seed_row(session, Stamped(note="local", happened_at=LOCAL, created_at=LOCAL))
         session.commit()
     with Session(engine) as session:
         row = session.exec(select(Stamped).where(Stamped.happened_at == INSTANT)).one()
@@ -291,7 +293,7 @@ def test_a_statistic_puts_a_late_local_instant_in_its_own_day(engine: sa.Engine)
     SQLModel.metadata.create_all(engine, tables=[Stamped.__table__])  # type: ignore[attr-defined]
     late = dt.datetime(2026, 11, 1, 23, 30, tzinfo=AMSTERDAM)
     with Session(engine) as session:
-        session.add(Stamped(note="late", happened_at=late))
+        seed_row(session, Stamped(note="late", happened_at=late))
         session.commit()
         statistics = Statistics(
             measures=(Measure("stamps"),),

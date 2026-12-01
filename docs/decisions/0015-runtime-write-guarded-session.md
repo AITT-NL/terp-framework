@@ -121,20 +121,34 @@ The durable audit sink, outbox, schedule ledger, leases, identity, sync and webh
 stores record their own ORM operations. An append accounts for a new instance. A
 field update accounts for the named columns on the affected instance.
 
-The pytest plugin exposes this contract through `--terp-report-writes` and
-`--terp-validate-writes`. The `terp_validate_writes` fixture enables validation for a
-single test and the fixtures that depend on it. Install it before opening the session.
-The validator follows flushes on plain SQLModel sessions and request and job sessions.
-A savepoint release contributes to the outer journal. A rollback discards its journal.
-With SQLite's legacy transaction mode, starting a savepoint also starts the physical
-parent transaction when needed.
+Importing Terp installs the check once for plain SQLModel sessions, requests and
+jobs. The session holds each transaction's journal. A savepoint release contributes
+to the outer journal. A rollback discards its changes. With SQLite's legacy
+transaction mode, starting a savepoint also starts the physical parent transaction
+when needed.
 
-At outer commit the validator compares the actual ORM writes with the last accepted
-values. A mismatch raises `UnvalidatedWriteError` with model and column names.
-The service or job owner rolls back the entire unit. A caller managing its own
-session must roll it back after a refusal. The refused transaction cannot be retried.
+At outer commit the validator compares the ORM writes with the last accepted values.
+The first enforcement release applies the following defaults.
+
+| Environment | Commit with a mismatch |
+| --- | --- |
+| Pytest with the Terp plugin, including tests using deployed settings | Raises `terp.core.UnvalidatedWriteError` |
+| Local development | Raises the same error |
+| Staging and production | Allows the commit and logs one warning to `terp.core.writes` after success |
+
+An accepted insert may leave a column at its mapped default or an integer primary key
+for the database to allocate. An explicit assignment still participates in validation.
+
+The error and warning name the mapped model and changed columns. Values and row
+identifiers stay out of both. Service and job owners roll back a refused unit. A
+caller managing a plain session must roll it back before starting another transaction.
 Statement-based store operations, database referential actions and maintenance
 connections follow their existing contracts. See the [writer inventory](../internal/drafts/commit-validation-writers.md).
 
-This release makes validation available explicitly under pytest. The [rollout plan](../internal/drafts/declared-business-rules-design-and-plan.md#phase-2a--the-write-path-holds-every-row-it-commits)
-tracks compatibility and the later test, development and production defaults.
+For migration, `pytest --terp-report-writes` alone lets the suite commit and lists
+findings by test. Adding `--terp-validate-writes` restores refusal while collecting
+the report. The `terp_validate_writes` fixture also requires refusal for its test
+and dependent fixtures during a reporting run. For custom changes, save the final
+state through the owning service. The [rollout plan](../internal/drafts/declared-business-rules-design-and-plan.md#phase-2a--the-write-path-holds-every-row-it-commits)
+requires a published observer release before these defaults and a subsequent release
+before refusal in staging and production.

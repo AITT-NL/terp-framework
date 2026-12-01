@@ -40,6 +40,8 @@ from terp.core.scoping import (
     registered_scope_predicates,
 )
 
+from .write_fixtures import seed_row
+
 _REFUSAL = "This write conflicts with a unique or referential constraint."
 
 
@@ -394,7 +396,7 @@ def test_a_reference_filled_in_from_a_relationship_is_held(session: Session) -> 
     # The foreign key is None until the flush fills it from the relationship; the check
     # runs after that, on the value the row is written with.
     shelf = _Shelf(name="old")
-    session.add(shelf)
+    seed_row(session, shelf)
     session.commit()
     shelf.deleted_at = shelf.created_at
     session.commit()

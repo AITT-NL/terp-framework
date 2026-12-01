@@ -88,6 +88,8 @@ from terp.capabilities.webhooks import (
 )
 from terp.capabilities.webhooks.schemas import WebhookSubscriptionRead
 
+from .write_fixtures import seed_row
+
 _PAST = datetime(2020, 1, 1, tzinfo=UTC)  # an availability anchor safely in the past
 _SECRET = "topsecretsigningkey0123456789"
 
@@ -190,7 +192,7 @@ def _add_subscription(
         target_url=target_url, secret=secret, event=event, active=active
     )
     with Session(engine) as session:
-        session.add(subscription)
+        seed_row(session, subscription)
         session.commit()
         return subscription.id
 
@@ -217,7 +219,7 @@ def _job_row(
         available_at=_PAST,
     )
     with Session(engine) as session:
-        session.add(message)
+        seed_row(session, message)
         session.commit()
         return message.id, payload
 

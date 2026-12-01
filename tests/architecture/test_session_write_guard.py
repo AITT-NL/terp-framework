@@ -36,6 +36,7 @@ from terp.core._internal.session_guard import (
     WriteGuardedSession,
     allow_session_writes,
     read_only_request,
+    record_write,
 )
 from terp.core.db import get_session
 
@@ -253,8 +254,11 @@ def test_writes_inside_scope_are_permitted(
     """Inside ``allow_session_writes`` every verb runs through to the real session."""
     mapper = inspect(_GuardWidget)
     with allow_session_writes():
-        guarded_session.add_all([_GuardWidget(name="a")])
-        guarded_session.merge(_GuardWidget(name="b"))
+        a = _GuardWidget(name="a")
+        guarded_session.add_all([a])
+        record_write(guarded_session, a, "append")
+        b = guarded_session.merge(_GuardWidget(name="b"))
+        record_write(guarded_session, b, "append")
         assert guarded_session.connection() is not None
         guarded_session.commit()
         guarded_session.bulk_save_objects([_GuardWidget(name="c")])

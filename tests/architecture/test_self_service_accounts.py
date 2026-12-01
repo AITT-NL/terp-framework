@@ -32,7 +32,7 @@ from terp.core import (
     mark_shared_throttle_store,
     settings,
 )
-from terp.core._internal.session_guard import WriteGuardedSession
+from terp.core._internal.session_guard import WriteGuardedSession, record_write
 from terp.core.app import register_error_handlers
 from terp.core.db import get_session
 from terp.core.jobs import configure_jobs, reset_jobs_runtime
@@ -49,6 +49,8 @@ from terp.capabilities.users import (
     build_accounts_module,
 )
 from terp.capabilities.users import account_tokens
+
+from .write_fixtures import seed_row
 
 _PASSWORD = "a long and unremarkable passphrase"
 _SIGN_UP = "/api/v1/accounts/sign-up"
@@ -119,7 +121,7 @@ def _rows(engine: Any, model: type[Any]) -> list[Any]:
 def _user(engine: Any, email: str, *, password: str | None = _PASSWORD, role: Roles = Roles.VIEWER) -> uuid.UUID:
     with Session(engine) as session:
         user = User(email=email, hashed_password=hash_password(password) if password else None, role=int(role))
-        session.add(user)
+        seed_row(session, user)
         session.commit()
         return user.id
 
@@ -289,7 +291,7 @@ def test_a_row_past_its_expiry_is_refused_even_when_the_seal_still_opens(engine:
     with Session(engine) as session:
         (row,) = session.exec(select(AccountToken)).all()
         row.expires_at = datetime.now(UTC) - timedelta(minutes=1)
-        session.add(row)
+        record_write(session, row, "fields", "expires_at")
         session.commit()
     assert client.post(_VERIFY, json={"token": _token(mail), "password": _PASSWORD}).status_code == 400
 

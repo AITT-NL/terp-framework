@@ -1,11 +1,4 @@
-"""Shared ORM write observation and the columns managed by Terp services."""
-
-from collections.abc import Callable
-
-from sqlmodel import Session
-
-
-_write_observers: list[Callable[[Session, object, str, tuple[str, ...]], None]] = []
+"""Columns managed by Terp services and excluded from application writes."""
 
 # Framework-managed columns a client input must never set: BaseService assigns all
 # of these centrally (the primary key + audit timestamps + the OCC ``version`` +

@@ -54,7 +54,7 @@ from sqlalchemy.orm import ORMExecuteState, with_loader_criteria
 from sqlalchemy.sql.util import ClauseAdapter
 from sqlmodel import Session, SQLModel, select
 
-from terp.core._service_writes import _write_observers
+from terp.core._commit_validation import commit_validation
 from terp.core.scoping import (
     _core_only_reads,
     _entities_in,
@@ -69,8 +69,7 @@ def record_write(
     *fields: str,
 ) -> None:
     """Capture the row and operation accepted by the writer in this transaction."""
-    for observe in _write_observers:
-        observe(session, entity, operation, fields)
+    commit_validation.accept(session, entity, operation, fields)
 
 
 # Dynamic-scope flag: True only while BaseService._save / _remove are persisting.

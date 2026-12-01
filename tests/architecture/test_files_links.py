@@ -23,7 +23,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, update
 
 from terp.core import NotFoundError, RateLimit, SecurityConfig, encrypt_config
-from terp.core._internal.session_guard import WriteGuardedSession
+from terp.core._internal.session_guard import WriteGuardedSession, record_write
 from terp.core.app import _rate_limit_override_map, register_error_handlers
 from terp.core.db import get_session
 from terp.core.routing import declared_route_policy
@@ -266,7 +266,7 @@ def test_a_live_token_opens_the_stream_and_a_changed_verdict_closes_it(engine: A
         stored = plain.get(File, row.id)
         assert stored is not None
         stored.scan_state = SCAN_REJECTED
-        plain.add(stored)
+        record_write(plain, stored, "fields", "scan_state")
         plain.commit()
     session.expire_all()
     with pytest.raises(FileQuarantinedError):

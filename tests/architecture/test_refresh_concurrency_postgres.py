@@ -17,6 +17,8 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from terp.capabilities.auth import RefreshRotation, refresh_token_digest
 from terp.capabilities.identity import RefreshToken, RefreshTokenService, User
 
+from .write_fixtures import seed_row
+
 
 @pytest.mark.parametrize("issued_epoch", [None, 0], ids=["legacy-family", "bound-family"])
 def test_cookie_logout_refuses_a_successor_inserted_while_revocation_waits(
@@ -31,7 +33,7 @@ def test_cookie_logout_refuses_a_successor_inserted_while_revocation_waits(
     refresh = RefreshTokenService()
     with Session(engine) as session:
         user = User(email="concurrent-session@example.test")
-        session.add(user)
+        seed_row(session, user)
         session.commit()
         user_id = user.id
         ancestor = refresh.issue(session, user_id, token_version=issued_epoch)

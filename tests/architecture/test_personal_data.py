@@ -576,10 +576,9 @@ def test_a_database_error_no_service_handles_writes_no_parameter(framework_engin
 
     @router.post("/import")
     def import_customers() -> dict[str, str]:
-        for _ in range(2):
-            with Session(framework_engine) as own:
-                own.add(_Customer(email=_EMAIL, phone=_PHONE))
-                own.commit()
+        with Session(framework_engine) as own:
+            own.add_all([_Customer(email=_EMAIL, phone=_PHONE) for _ in range(2)])
+            own.commit()
         return {}
 
     client = TestClient(_compose(router), raise_server_exceptions=False)

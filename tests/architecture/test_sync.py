@@ -88,6 +88,8 @@ from terp.capabilities.sync.leasing import (
     sync_source_resource,
 )
 
+from .write_fixtures import seed_row
+
 _SYSTEM = uuid.uuid4()  # a stand-in "sync" system actor for the background writes
 _ADMIN = Principal(id=uuid.uuid4(), role=Roles.ADMIN)
 _ENTITY = "customers"
@@ -686,7 +688,7 @@ def test_a_dead_workers_run_is_closed_by_the_reaper_not_by_hand(
     lease = _source_lease(env, holder="doomed-worker", ttl_seconds=30)
     assert lease is not None
     with Session(env) as session:  # type: ignore[arg-type]
-        session.add(SyncRun(tenant_scope="global", source=_ENTITY, status=STATUS_RUNNING))
+        seed_row(session, SyncRun(tenant_scope="global", source=_ENTITY, status=STATUS_RUNNING))
         session.commit()
 
     lease_clock.advance(31)  # the worker died; its lease lapses
@@ -714,7 +716,7 @@ def test_reaping_the_same_lapsed_source_twice_changes_nothing(
     lease = _source_lease(env, holder="doomed-worker", ttl_seconds=30)
     assert lease is not None
     with Session(env) as session:  # type: ignore[arg-type]
-        session.add(SyncRun(tenant_scope="global", source=_ENTITY, status=STATUS_RUNNING))
+        seed_row(session, SyncRun(tenant_scope="global", source=_ENTITY, status=STATUS_RUNNING))
         session.commit()
     lease_clock.advance(31)
     with Session(env) as session:  # type: ignore[arg-type]

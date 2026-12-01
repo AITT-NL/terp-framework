@@ -63,6 +63,8 @@ from terp.capabilities.mail.settings import MAX_ADDRESS_LENGTH, parse_sender
 from terp.capabilities.outbox import STATUS_DEAD_LETTERED, STATUS_PENDING, OutboxJobQueue, OutboxWorker
 from terp.capabilities.users import SelfService, UsersService, build_accounts_module
 
+from .write_fixtures import seed_row
+
 _OLD = secrets.token_urlsafe(32)
 _NEW = secrets.token_urlsafe(32)
 _SENDER = "Orders <noreply@example.test>"
@@ -204,7 +206,7 @@ def test_a_self_service_link_never_rests_in_the_outbox_and_still_works(
     engine: Any, relay: CapturingMailTransport
 ) -> None:
     with Session(engine) as session:
-        session.add(User(email="member@example.test", hashed_password=hash_password("an old long passphrase")))
+        seed_row(session, User(email="member@example.test", hashed_password=hash_password("an old long passphrase")))
         session.commit()
     client = _accounts_client(engine)
     assert client.post("/api/v1/accounts/sign-up", json={"email": "new@example.test"}).status_code == 202

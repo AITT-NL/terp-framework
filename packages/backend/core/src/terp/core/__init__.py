@@ -4,12 +4,12 @@ Importing from ``terp.core`` is the only sanctioned way for a module to use the
 platform. Everything under :mod:`terp.core._internal` is import-forbidden
 outside core; the public names below are the semver contract.
 
-The authoritative import namespace is ``terp.*`` — never ``platform.*`` (it
-shadows a stdlib module).
+Use the ``terp.*`` namespace. The name ``platform`` belongs to the standard library.
 """
 
 from __future__ import annotations
 
+from terp.core._commit_validation import UnvalidatedWriteError
 from terp.core.app import BootError, PermissionEnforcer, Principal, create_app, get_principal
 from terp.core.app import enforces_token_revocation, mark_token_revocation_provider
 from terp.core.audit import (
@@ -394,6 +394,7 @@ __all__ = [
     "TimestampMixin",
     "UUIDPrimaryKeyMixin",
     "UndeclaredReferenceError",
+    "UnvalidatedWriteError",
     "UtcDateTime",
     "VIEWER",
     "ValidationFailedError",

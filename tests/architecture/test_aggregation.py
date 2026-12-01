@@ -52,6 +52,8 @@ from terp.core.aggregation import declaration_refusal, window_bounds, window_ste
 from terp.core.db import get_session
 from terp.core._internal.session_guard import WriteGuardedSession
 
+from .write_fixtures import seed_row, seed_rows
+
 AMSTERDAM = "Europe/Amsterdam"
 
 
@@ -119,7 +121,8 @@ def engine(terp_db_url: str) -> Iterator[object]:
     SQLModel.metadata.create_all(value, tables=[Sale.__table__])  # type: ignore[attr-defined]
     with Session(value) as session:
         for region, channel, amount, units, sold_at, buyer in ROWS:
-            session.add(
+            seed_row(
+                session,
                 Sale(
                     region=region,
                     channel=channel,
@@ -130,7 +133,7 @@ def engine(terp_db_url: str) -> Iterator[object]:
                 )
             )
         # Soft-deleted: every figure must leave it out.
-        session.add(Sale(region="north", amount=Decimal("5000"), units=99, sold_at=at(2026, 10, 2, 9), deleted_at=at(2026, 10, 3)))
+        seed_row(session, Sale(region="north", amount=Decimal("5000"), units=99, sold_at=at(2026, 10, 2, 9), deleted_at=at(2026, 10, 3)))
         session.commit()
     try:
         yield value
@@ -172,7 +175,7 @@ def test_a_count_alone_counts_the_rows_of_a_model_with_no_row_scope() -> None:
     engine = create_engine("sqlite://")
     SQLModel.metadata.create_all(engine, tables=[Tally.__table__])  # type: ignore[attr-defined]
     with Session(engine) as session:
-        session.add_all([Tally(), Tally(), Tally()])
+        seed_rows(session, [Tally(), Tally(), Tally()])
         session.commit()
         statistics = Statistics(measures=(Measure("rows"),))
         groups, total = aggregate(session, select(Tally), statistics, measures=["rows"])

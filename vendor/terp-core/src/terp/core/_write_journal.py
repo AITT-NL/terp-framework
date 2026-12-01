@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -11,8 +11,9 @@ from sqlalchemy.orm import InstanceState, SessionTransaction, UOWTransaction
 from sqlalchemy.orm.attributes import NO_VALUE
 from sqlmodel import Session
 
+from terp.core._insert_defaults import accept_insert_defaults, flushed_insert_defaults
 from terp.core._orm_values import _json_column_fields, _json_snapshot, _snapshot
-from terp.core._service_writes import _MANAGED_INPUT_COLUMNS, _write_observers
+from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 from terp.core.base_models import BaseTable
 
 
@@ -82,36 +83,37 @@ def _findings(changes: list[_Change]) -> list[str]:
     return sorted(findings)
 
 
+@dataclass
+class _TransactionWrites:
+    changes: list[_Change] = field(default_factory=list)
+    validating: bool = False
+    refusal: str = ""
+    sqlite_listeners: ExitStack = field(default_factory=ExitStack)
+
+
 class WriteJournal:
-    """Keep flushes until their transaction commits. Discard a rolled-back savepoint."""
+    """Track changes on the owning session, including rolled-back savepoints."""
 
-    def __init__(self, on_commit: Callable[[list[str]], None] | None = None) -> None:
-        self.on_commit = on_commit
-        self.journals: dict[SessionTransaction, list[_Change]] = {}
-        self.listeners = (
-            ("after_flush", self._flushed),
-            ("after_commit", self._committed),
-            ("after_transaction_end", self._end),
-        )
-        for name, listener in self.listeners:
-            event.listen(Session, name, listener)
-        _write_observers.append(self._accepted)
-
-    def close(self) -> None:
-        _write_observers.remove(self._accepted)
-        for name, listener in self.listeners:
-            event.remove(Session, name, listener)
-        self.journals.clear()
+    def __init__(self) -> None:
+        event.listen(Session, "after_flush", self._flushed)
+        event.listen(Session, "after_transaction_end", self._end)
 
     def _end(self, session: Session, tx: SessionTransaction) -> None:
-        self.journals.pop(tx, None)
+        journals = session.info.get(self)
+        if journals and (journal := journals.pop(tx, None)):
+            journal.sqlite_listeners.close()
+            if not journals:
+                del session.info[self]
 
-    def _journal(self, session: Session) -> list[_Change]:
-        tx = session.get_nested_transaction() or session.get_transaction()
+    def _journal(self, session: Session, tx: SessionTransaction | None = None) -> _TransactionWrites:
+        tx = tx or session.get_nested_transaction() or session.get_transaction()
         assert tx is not None
-        return self.journals.setdefault(tx, [])
+        journals = session.info.setdefault(self, {})
+        if tx not in journals:
+            journals[tx] = _TransactionWrites()
+        return journals[tx]
 
-    def _accepted(
+    def accept(
         self, session: Session, entity: object, operation: str, fields: tuple[str, ...] = (),
     ) -> None:
         if not isinstance(session, Session):
@@ -126,6 +128,8 @@ class WriteJournal:
             operation = "create"
         columns = fields if operation == "fields" else (prop.key for prop in state.mapper.column_attrs)
         managed = _managed(state)
+        if operation in ("append", "create"):
+            accept_insert_defaults(state, managed)
         json_keys = _json_column_fields(state.class_)
         values = {
             key: _json_snapshot(state.dict[key]) if key in json_keys else _snapshot(state.dict[key]) for key in columns
@@ -143,10 +147,10 @@ class WriteJournal:
                     previous[key] = _json_snapshot(state.committed_state[key])
                 elif history.has_changes():
                     previous[key] = _snapshot(history.deleted[0]) if history.deleted else NO_VALUE
-        self._journal(session).append(_Change(state, operation, values, previous))
+        self._journal(session).changes.append(_Change(state, operation, values, previous))
 
     def _flushed(self, session: Session, flush: UOWTransaction) -> None:
-        journal = self._journal(session)
+        journal = self._journal(session).changes
         # The flush plan also includes FK synchronisation, cascades and partial flushes.
         # Histories are still available here and are reset immediately after this event.
         for state, (deleted, list_only) in flush.states.items():
@@ -169,15 +173,7 @@ class WriteJournal:
                     snapshot = _json_snapshot if key in json_keys else _snapshot
                     values[key] = snapshot(state.dict.get(key, NO_VALUE))
                     previous[key] = snapshot(history.deleted[0]) if history.deleted else NO_VALUE
+            if operation == "insert" and (defaults := flushed_insert_defaults(state, values)):
+                journal.append(_Change(state, "fields", defaults))
             if wrote_column or operation != "update":
                 journal.append(_Change(state, operation, values, previous))
-
-    def _committed(self, session: Session) -> None:
-        changes = self._journal(session)
-        nested = session.get_nested_transaction()
-        if nested is not None:
-            self.journals.setdefault(nested.parent, []).extend(changes)
-        elif self.on_commit and changes:
-            rows = _findings(changes)
-            if rows or any(c.operation in ("insert", "update", "delete") for c in changes):
-                self.on_commit(rows)
