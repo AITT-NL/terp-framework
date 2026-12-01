@@ -16,6 +16,13 @@ from terp_spec import spec_dir
 
 from terp.capabilities.access import AccessService, enforce_permission
 from terp.capabilities.access.models import Grant
+from terp.capabilities.groups import (
+    Group,
+    GroupCreate,
+    GroupMember,
+    GroupsService,
+    register_group_expansion,
+)
 from terp.cli.schema import build_schema_graph, render_schema_graph
 from terp.core import (
     ADMIN,
@@ -128,6 +135,9 @@ def engine(terp_db_url, terp_validate_writes):
     try:
         Quote.__table__.create(db)
         Grant.__table__.create(db)
+        Group.__table__.create(db)
+        GroupMember.__table__.create(db)
+        register_group_expansion()
         yield db
     finally:
         db.dispose()
@@ -175,7 +185,10 @@ def test_http_requires_the_actual_grant_for_each_move(engine):
         assert client.get(url).json() == approved.json()
         with Session(engine) as session:
             AccessService().revoke(session, actor.id, APPROVE.name)
-            AccessService().grant(session, actor.id, PLACE.name)
+            groups = GroupsService()
+            group = groups.create(session, GroupCreate(name="Fulfilment"))
+            groups.add_member(session, group.id, actor.id)
+            AccessService().grant(session, group.id, PLACE.name)
         assert move("draft", approved.json()).status_code == 403
         edited = client.patch(
             url, json={"note": "reviewed", "version": approved.json()["version"]}
