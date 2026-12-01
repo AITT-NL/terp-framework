@@ -278,8 +278,8 @@ with `missing_jobs` boot-validating each schedule's job against the `JobCatalog`
 it flows through the active `JobQueue` and the context-binding runner; a user-less scheduled job
 runs as the configured system actor, its writes audited + stamped). `ControlPlane.schedules` +
 `create_app` boot-validation refuse a schedule that enqueues an undeclared / shadowed job. The
-safe default is the external trigger (any cron fires it), so a scheduled job works with zero
-scheduler infra; no module-authored schedule string exists, so the second layer is the boot check
+declared schedule is fired by a scheduler process, which the template's production profile runs
+(ADR 0227); a cron outside the app calls `terp jobs run` and declares no schedule; no module-authored schedule string exists, so the second layer is the boot check
 + the kernel gate (`test_scheduling.py`), not an AST rule. The vendored core mirror is refreshed
 byte-exact and `terp.core` stays at 100% coverage. The scheduler **engine adapters** then shipped
 (ADR 0048): `terp-cap-scheduler-apscheduler` (an in-process `BackgroundScheduler`) and
@@ -1042,6 +1042,25 @@ frontend design-system track below.
       hop to the trusted proxy count through `TERP_EDGE_HOPS`, and a release records the
       `terp-core` it runs as `inputs.framework` (ADR 0220, #288). The runner's edge proxy names
       0.45.0 as the first framework a routed release may be built with.
+- [x] Released as 0.46.0 (2026-11-29), on terp-spec 0.50.0: type and shape have roles, as
+      colour does (ADR 0223); a frontend starts from a design brief (ADR 0224); the bootstrap's
+      own sheets declare tokens, and the lint reads them (ADR 0225); reference directions hold
+      the vocabulary to looks that are not the default (ADR 0226); the production profile runs
+      a worker and a scheduler, idle until there is work (ADR 0227, #295); the template serves
+      on asyncio, so an app that installs the egress guard starts (#293); a refused start names
+      every refusal at once (ADR 0222); readiness says when the schema is behind the code
+      (ADR 0221); and the production images build on newer bases (#294).
+- [x] Released as 0.47.0 (2026-11-30), on terp-spec 0.50.0: an app cuts its signed release in its own
+      CI, and its key stays in a key service (ADR 0228). `terp release kms-sign` signs through
+      Azure Key Vault with the job's own OIDC token, which no other program a release runs is
+      handed (#310); and each release publishes the signer image, built from its own wheels,
+      checked against the index, attested, and only then tagged (#311).
+- [x] Released as 0.48.0 (2026-12-01), on terp-spec 0.50.0: a generated app cuts its own signed release
+      (ADR 0228). The template carries `.github/workflows/release.yml`, whose build, gate, sign
+      and publish jobs each hold only their own credential; build and sign run the newest
+      framework release's tools, and sign runs the signer image by its attested digest (#316).
+      The release lane signs through `kms-sign` against a fake vault, and `terp promote` takes
+      it (#317). `terp release build` takes a registry path with `--` or `__` in a name.
 
 ## Active execution track
 
@@ -1614,8 +1633,8 @@ complete. Suggested next sequence (object-level authz now done, ADR 0029):
   `no_adhoc_background_runtime` rule keeping engines out of app code.
   **Scheduler seam shipped (ADR 0047):** the typed `terp.core.scheduling` port
   (`ScheduleDefinition` / `ScheduleCatalog` / `Scheduler` ABC / `trigger_schedule`,
-  boot-validated against the `JobCatalog`); the external-trigger default needs no scheduler
-  infra. **Scheduler adapters shipped (ADR 0048):** `terp-cap-scheduler-apscheduler` (in-process)
+  boot-validated against the `JobCatalog`); a declared schedule is fired by a scheduler
+  process (ADR 0227). **Scheduler adapters shipped (ADR 0048):** `terp-cap-scheduler-apscheduler` (in-process)
   + `terp-cap-scheduler-celery-beat` (a `beat_schedule` of tick tasks), both firing schedules
   through `trigger_schedule`. **Scheduler CLI shipped (ADR 0049):** `terp jobs scheduler` runs the
   in-process scheduler daemon (sibling to `terp jobs run` / `worker`). Deferred to later ADRs: the
@@ -1808,7 +1827,7 @@ every pixel in every consuming app with nothing watching.
 | 0 | Make scaffolding drift visible | ✅ | `terp upgrade --check` reports the template ref beside the platform version (`cli/version.py`, `render_upgrade_check`). Not a gate — scaffolding legitimately lags a release. One item open: run the upgrade on a lagging consumer and confirm the now-unnecessary layout workarounds come out. |
 | 1 | Build the safety net | ✅ | `apps/workbench` + four browser lanes; contrast, theme-completeness and marker-inventory gates. 0.7.0. |
 | 2 | The semantic token layer | ✅ | Semantic namespaces, the published `tokens.manifest.json`, five registered themes, and both contrast ratchets emptied. ADR 0093, 0.7.0. |
-| 3 | Attribute-keyed styling and variants | ✅ | Every base style moved into `TERP_STYLES_CSS` behind `data-terp` / `data-variant`, ordered `@layer terp.reset, terp.base, terp.state, terp.motion`. `!important` went 35 → **0**, pinned as exact equality in `styles.test.ts`, which is what makes an app's unlayered `theme.css` able to beat any rule in the sheet. ADR 0094, 0.8.0 + 0.9.0. |
+| 3 | Attribute-keyed styling and variants | ✅ | Every base style moved into `TERP_STYLES_CSS` behind `data-terp` / `data-variant`, ordered `@layer terp.reset, terp.base, terp.state, terp.motion`. `!important` went 35 → **0**, pinned as exact equality in `styles.test.ts`, which is what makes an app's own unlayered stylesheet able to beat any rule in the sheet (since ADR 0225 that is one under the `no-style-imports` marker; `theme.css` holds tokens). ADR 0094, 0.8.0 + 0.9.0. |
 | 4 | Layout, archetypes and the shell | ✅ | The layout vocabulary (`Grid`, responsive `Stack`, `Divider`, prose primitives), three page archetypes, published shell geometry and the content measure, the density island, skip-to-content, the brand seam, and the ordered navigation model. ADR 0097 + 0098, 0.10.0. |
 | 5 | The component gap | ✅ | Field-level 422s, app-locale formatting, declared column widths as steps, `Avatar`, the password reveal — and thirteen candidate components refused with the evidence that decided each. ADR 0099, 0.10.0. |
 | 6 | The Studio's styling editor, built from the token manifest | 🚧 | Lands in **terp-studio**, not here. What this repo owes it is already published: the manifest carries every token's category, per-theme values and themeable flag, plus the pairings the contrast gate enforces (ADR 0093 §4). |

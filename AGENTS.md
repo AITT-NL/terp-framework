@@ -167,7 +167,11 @@ in [packages/frontend/react-core/README.md](packages/frontend/react-core/README.
 - **Design tokens, not inline colours**; user-facing text props are `UiText`. The accent is
   two tokens: `--color-brand-primary` is a filled surface carrying only
   `--color-brand-primary-contrast`, and `--color-fg-accent` is accent ink or a boundary on the
-  app's own surfaces. One token cannot serve both and reach AA in a dark theme.
+  app's own surfaces. One token cannot serve both and reach AA in a dark theme. Type and shape
+  have roles as well (ADR 0223): the titles, controls and containers it names read
+  `--font-family-heading` and `--font-weight-heading`, `--radius-control` and
+  `--radius-container` rather than the scale step behind them, and `roles.test.ts` in
+  react-core holds every reader, and everything still on a step, to exact lists.
 - **Localization is a checked contract** — app-authored `src/**` copy uses `{ id, message }`
   descriptors or `Trans`, every target entry lives in `frontend/i18n.json`, and adding a
   non-English locale includes a complete framework `TerpStrings` catalog. The lint and runtime
@@ -204,12 +208,16 @@ in [packages/frontend/react-core/README.md](packages/frontend/react-core/README.
   plain `Page`. Every boundary rule covers all of `src/`, not only `src/modules/` (ADR 0175): a
   component beside the modules is held exactly like one inside. The bootstrap (`src/main.tsx`)
   is the one file that imports global stylesheets, and only the token pipeline's three:
-  `@terpjs/contract/tokens.css`, `./house-style.css` and `./theme.css`. A stylesheet loaded
-  through `import()` or `import.meta.glob` is refused like an imported one, and code outside the
+  `@terpjs/contract/tokens.css`, `./house-style.css` and `./theme.css`, and the lint reads the
+  last two as token sheets (ADR 0225): custom properties under `:root` or a palette's selector,
+  `@font-face` on the app's own origin, `@media` and `@supports` groups of those, and nothing else. A rule no
+  token can express goes in a stylesheet of the app's own under the `no-style-imports` marker.
+  A stylesheet loaded through `import()` or `import.meta.glob` is refused like an imported one, and code outside the
   modules never imports from one (shared code is what modules depend on).
-- **A layout of your own is checked where it breaks** — start from the user's main task and the
-  standard component that serves it, and give an app-owned layout a specific job. Check the
-  rendered screen at desktop and mobile widths and in every shipped theme, with the main action
+- **A layout of your own is checked where it breaks** — in a generated app, start from its
+  design brief (`frontend/DESIGN.md`, which the template seeds; ADR 0224) and the standard
+  component that serves each screen's task, and give an app-owned layout a specific job. Check
+  the rendered screen at desktop and mobile widths and in every shipped theme, with the main action
   reachable by keyboard, and hold the task's inputs and buttons to
   `expectControlFitsHorizontally` from `@terpjs/conformance` at narrow widths: a page can fit
   while a container clips a control.

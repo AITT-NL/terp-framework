@@ -310,11 +310,23 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
 - **Scaling caveats (single-instance defaults):** the rate limiter / login lockout /
   idempotency-key replay use in-memory stores by default — multi-instance deployments
   must plug the shared stores (ADR 0036); `terp-cap-redis` ships Redis-backed
-  `ThrottleStore` / `IdempotencyStore` / `CacheStore` adapters (ADR 0078). Background
-  delivery (outbox / webhooks / scheduler) runs via
-  `terp jobs worker` / `terp jobs scheduler` — add those as extra services when you
-  enable the corresponding capabilities. The reference app (`apps/reference`) runs both,
-  and a companion service, on the backend image in both of its compose profiles.
+  `ThrottleStore` / `IdempotencyStore` / `CacheStore` adapters (ADR 0078).
+- **Background work runs in the profile's `worker` and `scheduler`** (ADR 0227): `terp jobs
+  worker --forever` drains the durable outbox and `terp jobs scheduler` fires the declared
+  schedules, both on the backend image. The template's profile always runs the two. With nothing
+  to do (the worker: no `terp-cap-outbox` installed; the scheduler: no schedule declared and no
+  engine installed, or schedules that fire on Celery beat) each logs why once, keeps its
+  heartbeat fresh and waits, so an app without jobs notices nothing but two quiet containers.
+  Wire `OutboxJobQueue` and the worker drains it; declare a schedule and install
+  `terp-cap-scheduler-apscheduler` (and keep the schedule ledger in the database) and the
+  scheduler fires it. The worker scales (`docker compose up --scale worker=3`); the scheduler
+  stays one. An external cron calls `terp jobs run <job>` and declares no schedule, or each tick
+  fires twice. `terp verify --only production-readiness` fails when the control plane declares
+  work and the profile runs no process for the engine installed (`terp jobs worker`, a Celery
+  worker, `terp jobs scheduler`, or beat with a Celery worker to run its ticks), and when
+  `compose.runtime-role.yml` names a service the profile does not define, which Compose refuses:
+  an app on `"build": "generated"` declares the two units and renders. The reference app
+  (`apps/reference`) runs both, and a companion service, in both of its compose profiles.
 - **Observability:** every line the API writes is one JSON record in the versioned
   `terp-log/1` schema (ADR 0005, ADR 0188; the schema ships in terp-core,
   `terp.core.log_record_schema()`): uvicorn's own startup and shutdown lines, one access
@@ -464,6 +476,153 @@ nothing of it starts. CI's release lane (`tests/release_lane`) does exactly this
 engine: the reference app one framework minor up and back.
 
 Both commands need `terp-cli[release]` and refuse without it.
+
+### Releasing from the app's own CI
+
+An app rendered from the template carries `.github/workflows/release.yml` (ADR 0228). On a `v*`
+tag it runs the three jobs above on GitHub-hosted runners, each on a runner of its own
+(`--hosts separated`), and then a fourth, `publish`, which attaches `release.dsse.json`, the
+manifest and the SBOMs to a GitHub release for the tag. A deploy tool takes the release from
+there.
+
+- **Who holds what.**
+  - `build` holds the registry push credential, and runs `terp release build` from the newest
+    framework release with `uvx`, outside the checkout, so none of the app's dependencies runs
+    beside that credential.
+  - `gate` holds a pull credential, and runs the release profile in the app's own environment.
+  - `sign` holds the way to the key, and runs none of the app's code.
+  - `publish` holds write access to the repository's releases. It attaches only the files `sign`
+    wrote, checked by the SHA-256s `sign` hands it.
+- **Where it pushes.** The images go to GitHub's registry, `ghcr.io/<owner>/<repo>`, with each
+  job's own short-lived token. No registry credential is stored.
+- **Which signer it runs.** `sign` runs the framework's signer image from the newest framework
+  release, never the version the app pins, so an app cannot choose its own verifier (ADR 0187
+  decision 6). Its release table carries every framework release from its floor up.
+  - Before running it, `sign` verifies the image's build attestation with `gh attestation
+    verify`: the framework's own `release.yml`, at that release's tag, built it.
+  - It then runs the image by the digest the attestation names, never by the tag.
+- **Where the key lives.** The signer is `terp release kms-sign`, with the key in Azure Key
+  Vault or a managed HSM. It logs in with the `sign` job's own OIDC token, which the directory
+  exchanges for a token for the vault. No credential is stored, and the private key never
+  leaves the vault.
+  - GitHub gives every step of the `sign` job the variables that ask for that token. Each of
+    those steps is the workflow's own, and runs none of the app's code.
+  - The variables are passed into the signer's container by name, and inside it `sign` hands
+    them to the signer alone.
+
+Until it is set up, the workflow refuses at its first step and names what is missing. An app
+that never tags a release never runs it.
+
+#### Setting it up
+
+Do it in this order: the rules that keep the key to reviewed code on a release tag come first,
+and the trust that reaches the key comes last, once they hold.
+
+1. **The `release` environment** (Settings → Environments → New environment, `release`). Under
+   *Deployment branches and tags*, choose *Selected* and add the tag rule `v*`, with no branch.
+   Name reviewers there if a person is to approve each signing.
+
+2. **A tag ruleset** (Settings → Rules → Rulesets → New tag ruleset) limits who may make a
+   release tag:
+   - target the pattern `v*` (the field already adds `refs/tags/`);
+   - restrict creations, updates and deletions;
+   - let only the release managers bypass it.
+
+3. **A ruleset on the default branch** holds what runs with the key to review. It:
+   - requires a pull request before merging, with no bypass for writers;
+   - requires review from Code Owners;
+   - dismisses stale approvals when new commits are pushed;
+   - requires approval of the most recent reviewable push.
+
+   And `.github/CODEOWNERS` names the release managers as owners of `.github/` and of the files
+   that pin the app's dependencies:
+
+   ```
+   /.github/        @<release-managers>
+   /pyproject.toml  @<release-managers>
+   /uv.lock         @<release-managers>
+   ```
+
+   A private repository needs a GitHub plan that enforces environment tag policies and
+   rulesets. On a plan without them these rules cannot hold, and such a repository must not
+   give the key service its trust.
+
+4. **Tags made before the ruleset.** Anyone who may run the workflow may run it on any `v*`
+   tag that exists, so list them (`git ls-remote --tags origin 'v*'`), and keep or delete
+   each.
+
+5. **The key.** Create an ECDSA P-256 key, and download its public half:
+
+   ```bash
+   az keyvault key create --vault-name <vault> --name release --kty EC --curve P-256 --ops sign verify
+   az keyvault key download --vault-name <vault> --name release --encoding PEM --file release.pub
+   ```
+
+   A managed HSM works the same way with `--hsm-name`.
+
+6. **The identity that may sign.** Create an app registration, and give its service principal
+   the one data action `sign` needs, on that one key, and nothing else:
+   - **A vault with Azure RBAC:** a custom role whose only data action is
+     `Microsoft.KeyVault/vaults/keys/sign/action`, assigned at the key's scope. The built-in
+     *Key Vault Crypto User* role is wider than this: it may also update the key, back it up,
+     encrypt and decrypt with it.
+   - **A vault with access policies:** an access policy that grants the key permission `sign`
+     alone.
+   - **A managed HSM:** a role of its local RBAC whose only data action is
+     `Microsoft.KeyVault/managedHsm/keys/sign/action`, assigned at the key's scope.
+
+7. **The trust: the `release` environment of this repository, and nothing else.** Only once
+   steps 1 to 3 hold, add a federated credential to the registration:
+   - issuer `https://token.actions.githubusercontent.com`;
+   - audience `api://AzureADTokenExchange`;
+   - the subject GitHub writes for the `release` environment: `repo:<owner>/<repo>:environment:release`,
+     or, for a repository whose subject carries ids, `repo:<owner>@<owner id>/<repo>@<repo id>:environment:release`.
+     The ids come from `gh api repos/<owner>/<repo> --jq '.owner.id, .id'`.
+
+   Added earlier, any workflow on any branch that names `environment: release` would make
+   that environment unprotected and receive a token the vault trusts. The directory matches the
+   subject exactly. A first release refused with `AADSTS70021` names the subject it was sent:
+   that is the one to enter. Where the directory can match a claim by pattern, also require
+   `job_workflow_ref` to name this repository's `.github/workflows/release.yml` at a
+   `refs/tags/v*` ref.
+
+8. **The repository variables** (Settings → Secrets and variables → Actions → Variables). None
+   of them is a secret:
+
+   | Variable | Value |
+   |---|---|
+   | `TERP_SIGNER_SERVICE` | `azure-key-vault` |
+   | `TERP_SIGNER_KEY_URL` | `https://<vault>.vault.azure.net/keys/release/<version>`, or `https://<hsm>.managedhsm.azure.net/keys/release/<version>` |
+   | `TERP_SIGNER_TENANT_ID` | the directory (tenant) id |
+   | `TERP_SIGNER_CLIENT_ID` | the app registration's client id |
+   | `TERP_SIGNER_PUBLIC_KEY` | the contents of `release.pub` (`gh variable set TERP_SIGNER_PUBLIC_KEY < release.pub`) |
+
+9. **Enrol the public key** with the deploy tool before the first release it is to take.
+
+#### Cutting a release
+
+```bash
+git tag v1.4.0 && git push origin v1.4.0
+```
+
+The run builds, gates, signs and publishes. If the `release` environment names reviewers, `sign`
+waits for one to approve.
+
+Running the workflow again on a release tag (Actions → release → Run workflow → the tag) cuts
+that tag again: it builds the images anew, gates them, signs them, say with a new key, and
+replaces the GitHub release's files. A repository with immutable releases refuses that last
+step, and such a change is released under a new tag.
+
+#### Moving the key
+
+The workflow names the key service and the key in the variables above, and nothing else
+changes when it moves.
+- **Another vault:** change the variables, and enrol the new public key.
+- **Another key service, or a signing server of your own:** this comes with a `kms-sign` adapter
+  for it (ADR 0228 decision 4). A server of your own can take the job's OIDC token as it is.
+  It checks the token's issuer and its subject, the `release` environment, itself.
+
+Retire the old key on its own clock, once no release you may still promote needs it.
 
 ## Rotating `SECRET_KEY`
 

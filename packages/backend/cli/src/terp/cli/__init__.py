@@ -61,11 +61,14 @@ from terp.cli.module_roles import (
 from terp.cli import (
     guide_capability,
     guide_deployment,
+    guide_design,
     guide_files,
+    guide_layouts,
     guide_maintenance,
     guide_migrations,
     guide_passwords,
     guide_testing,
+    guide_theming,
     guide_security,
 )
 from terp.cli.grants import (
@@ -1383,7 +1386,7 @@ Background jobs (terp.core.enqueue + JobCatalog)
   an override. Cross-owner maintenance requires a reviewed maintenance-authority
   capability. If none is installed, stop and report the missing capability — never
   remove OwnedMixin or author a destructive owner-column migration.
-- Trigger a scheduled job from any cron / k8s CronJob / systemd or cloud timer:
+- Trigger a job from a cron outside the app, declaring no schedule (it would fire twice):
       terp jobs run sync.customers.pull --payload '{"source": "crm"}'
   Inspect the declared jobs:  terp jobs list   /   terp inspect jobs.
 - Declare a schedule (ScheduleDefinition: a cron + a catalog JobDefinition + a misfire
@@ -1412,10 +1415,10 @@ Background jobs (terp.core.enqueue + JobCatalog)
   (another worker takes it at once), and `terp jobs scheduler` lets its ticks in flight
   finish. A worker killed before that (the stop grace ran out) loses nothing: its job is
   redelivered once its lease lapses, so a handler must tolerate running twice. Each
-  process writes a heartbeat from its own loop, <tmp>/terp-worker.heartbeat or
-  terp-scheduler.heartbeat in its container, with the bound it may not outgrow
-  (worker: max(--lease-seconds, --poll-seconds) + 30s; scheduler: 60s). The generated
-  production profile checks it with a probe that reads the file; `terp guide deployment`.
+  process writes a heartbeat from its own loop, <tmp>/terp-<worker|scheduler>.heartbeat, with
+  the bound it may not outgrow (worker: max(--lease-seconds, --poll-seconds) + 30s; scheduler:
+  60s); the production profile probes it (`terp guide deployment`). With nothing to do (no
+  terp-cap-outbox; no schedule and no engine, or beat fires them) each logs why and idles.
 - On Celery, the Terp task acknowledges a message only after the job ran (acks_late,
   reject_on_worker_lost), so a killed worker's job is redelivered. Set
   worker_prefetch_multiplier=1, and on Redis a visibility_timeout above your longest job.
@@ -1451,11 +1454,11 @@ Durable post-commit delivery (outbox capability)
 - In production, refuse to boot on the in-process default:
       create_app(..., job_queue=OutboxJobQueue(),
                  require_durable_jobs=get_settings().is_production)
-- WATCH THAT SOMETHING IS ACTUALLY DRAINING IT. This is the failure mode worth wiring
-  an alert for, because every other surface is silent about it: if nobody runs the
-  worker, rows sit `pending` forever and the app looks healthy. The lease reaper cannot
-  help either -- it scans LAPSED claims, and work nobody claimed has no claim to lapse
-  -- so a queue with zero consumers and a queue with idle consumers are the same table.
+- WATCH THAT SOMETHING IS ACTUALLY DRAINING IT, and wire an alert for it. production-readiness
+  refuses a docker-compose.prod.yml with no worker for declared jobs (ADR 0227); events alone, a
+  worker that is down, or a deploy no such file drives are silent: rows sit `pending`. The
+  lease reaper cannot help -- it scans LAPSED claims, and work nobody claimed has none -- so
+  a queue with zero consumers and a queue with idle consumers are the same table.
       terp outbox backlog             # or --format json
   ...and, if you opt in, an endpoint a monitor can poll:
       create_app(..., expose_health_detail=True)
@@ -1597,7 +1600,7 @@ Realtime push (realtime capability)
   away and not otherwise, and uvicorn waits for in-flight tasks FOREVER unless told not
   to - so one subscribed browser tab means a reloader that never restarts and a container
   that stops only when the orchestrator kills it. Every invocation carries a bound:
-      uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 8
+      uvicorn app.main:app --host 0.0.0.0 --port 8000 --loop asyncio --timeout-graceful-shutdown 8
   The template and the example ship it (3s where --reload is on, since the reload loop
   pays it per edit; 8s in the images, under Compose's 10s default stop grace). terp dev
   carries 3s and takes --shutdown-timeout. Yours must be under whatever stops your
@@ -1883,233 +1886,9 @@ Forms (react-core primitives)
   left unset, and its error belongs on the group, next to the question, not in a
   form-level ErrorState that never names which question was unanswered.
 """,
-    "theming": """\
-Theming and branding (design tokens, palettes, the brand mark)
-
-- Use the shared tokens for palette, typography and spacing. For a custom screen, use a
-  plain Page and import styles from "./Board.module.css". Apply className={styles.board}
-  and define .board in that file. Global stylesheets belong to the bootstrap token pipeline.
-- THE SHIPPED PALETTES, plus "system":
-      midday  twilight  evening  night  contrast
-  Named for the time of day they suit: midday is the light set, twilight a dimmed dark,
-  evening the slate dark, night the near-black dark. `contrast` is a high-contrast light
-  set. The active one is `data-theme` on <html>; the shell header's theme toggle offers all
-  five plus "system" (follow the viewer's own platform preference) and persists the choice.
-  `system` resolves to `night` when the platform asks for dark.
-  `light`, `dark` and `midnight` are the EARLIER names of midday, evening and night. They
-  are still accepted wherever a theme is named (defaultTheme, a stored choice, data-theme)
-  and resolve to the new name -- but the theme toggle now writes the new names, so a
-  selector in your own theme.css must use them: `[data-theme="dark"]` no longer matches.
-- TO CHANGE HOW YOUR APP LOOKS, redefine tokens in `frontend/src/theme.css`. It is
-  imported last and therefore wins the cascade. Declare only what you are changing;
-  everything else falls back to the framework's value.
-
-  The order is tokens.css, then house-style.css, then theme.css. The middle one belongs
-  to your organisation's styling tool, which rewrites it wholesale — never edit it. To
-  depart from a house style, declare the token in theme.css; nothing takes that back.
-
-      :root { --color-brand-primary: #2563eb; }
-      [data-theme="evening"] { --color-brand-primary: #60a5fa; }
-
-  Per palette, use that palette's selector. A token with no palette selector is
-  declared in `:root` and governs every palette at once — which is what you want for
-  spacing, corners and typography, and usually not what you want for a colour.
-- THE PAGE'S BACKGROUNDS MOVE AS A SET (ADR 0169). `--color-bg-canvas` is the page,
-  `--color-bg-subtle` the containers and chrome on it — boxed cards, hub tiles, the page
-  band — and `--color-bg-surface` where data is read: tables, and charts and figures as
-  they land. Every shipped palette declares all three, with subtle the midpoint of the
-  other two. A token in theme.css does not recompute another, so a theme that moves canvas
-  or surface redeclares subtle as well, usually as their midpoint; otherwise its containers
-  keep the shipped tone, between two rungs the app no longer has.
-
-      :root {
-        --color-bg-canvas: #e8eef8;
-        --color-bg-subtle: #f4f7fc;
-        --color-bg-surface: #ffffff;
-      }
-
-  The page's summary band — the figures under its title — sits on its own token,
-  `--color-bg-summary`, which every palette ships at its brand soft tint (night's a step
-  darker, so subtle text clears AA on it). It is a value of its own, not a reference: a theme
-  that moves `--color-brand-primary-soft` for a new brand moves `--color-bg-summary` with it,
-  or the band keeps the shipped blue; a theme that wants a calmer band moves this one token
-  and the tint the hub tiles share stays where it is.
-
-- TO SHIP ON A PALETTE OTHER THAN midday, name it in the layout declaration — never by
-  restyling one palette to imitate another:
-
-      frontend/layout-contract.json -> { "defaultTheme": "night" }
-
-  Legal values are the palettes named above, plus "system". Passing `defaultTheme` as a bootstrap
-  option as well is refused (terp guide layouts). Your organisation's styling tool may
-  seed this key; changing it here makes it yours and later rollouts leave it alone.
-
-  ONE more line for a palette that is dark. A person's own choice is read from
-  localStorage before the first paint by `frontend/public/theme-bootstrap.js`, which the
-  template wires into index.html — so a viewer who picks dark does not get a white flash
-  on reload. A DECLARED default is not a person's choice and that script leaves it alone,
-  so declare it on the document as well and the app opens in its own palette with no
-  flash either:
-
-      frontend/index.html -> <html lang="en" data-theme="night">
-
-  Both halves are the same fact, in the two places that can each answer at a different
-  moment: the attribute is there before anything runs, and the script overrides it only
-  for someone who has chosen otherwise.
-- THE BRAND MARK is a path, not JSX. Put the file in `frontend/public/` (Vite serves
-  that directory at the site root) and declare it:
-
-      "shell": { "brand": { "logo": "/logo.svg", "logoDark": "/logo-dark.svg" } }
-
-  `logoDark` is picked automatically under a dark palette — most company logos have
-  fixed colours and cannot survive one, and several of the shipped palettes are dark.
-  The shell sizes the mark itself, in a box of `--shell-brand-size`; move that token in
-  theme.css rather than scaling the image. An app that wants an inline SVG or a
-  component can still pass the `logo` bootstrap option instead — declaring both is
-  refused. The browser TAB mark is separate and cannot be declared: a browser reads it
-  from `index.html` before any app code runs, so edit the <link rel="icon"> there.
-- WHICH TOKENS EXIST is published, not guessed: @terpjs/contract ships
-  tokens.manifest.json (every token, its category, its per-palette values, and whether
-  a palette may vary it). Spacing, corners, typography, motion and z-index are
-  theme-INVARIANT by design — declare them once in `:root`. An app whose spacing
-  changed when someone switched palette is not what anyone means by a theme.
-- CONTRAST is measurable, so measure it. @terpjs/contract holds every pairing the shipped
-  palettes paint to two models (ADR 0170): the WCAG ratio, and APCA lightness contrast at
-  the level the text's reading asks for -- Lc 90 for body text, 75 for secondary text a
-  reader still has to take in (a label, a hint, a link, a badge), 60 for a count or a
-  position. The manifest publishes both: each of `textPairs` names its `reading`, and
-  `apca.minimumLc` the floors. If you override a foreground or a background, check its
-  pairings against both rather than trusting the eye: WCAG's ratio alone passes light text
-  on a dark ground that reads poorly. In module code the same split is `Text`'s tone:
-  `muted` for anything read, `subtle` only for what orients.
-- A CONTROL'S OUTLINE is `--color-border-strong`, held at 3:1 against the surfaces controls
-  sit on. Move that token to retune the edge of every input, select and secondary button;
-  `--color-neutral-300` is the scrollbar and disabled ink, not a border.
-""",
-    "layouts": """\
-Layout contracts (slot-typed layouts, ADR 0079)
-
-- A layout contract is an OPT-IN ratchet above the page archetypes: not just "every
-  routed view is framed", but "this archetype's body holds only these components".
-  It is enforced two-layer and fail-closed, and every failure message tells you the
-  contract, the slot, what was found, what is allowed, and the concrete fix — let it
-  guide you.
-- Opt in ONCE, in the file. `frontend/layout-contract.json` is the app's layout
-  DECLARATION: the `terp/layout-contract` lint rule finds it on disk and `main.tsx`
-  imports it, so one line governs both halves.
-
-      frontend/layout-contract.json          -> { "contract": "standard" }
-
-  Declaring the same fact in code as well — `renderTerpApp({ layoutContract: "..." })`
-  — is REFUSED when the router composes, by name:
-
-      frontend/layout-contract.json and the bootstrap options both declare "contract"
-      (file: "standard", code: "standard"). Declare each in one place: the file is what
-      a tool can read and rewrite, so prefer it and drop the option.
-
-  (This recipe used to say "keep them in sync". It was the last copy of an instruction
-  to maintain a duplicate, and the duplicate is now a startup error.)
-  No config = no checks (fully backwards compatible; an existing app can switch later
-  and fix screens by following the enforcement messages).
-- The same file carries the rest of the app's declared shape, each key optional and each
-  refused as a duplicate if it is also passed as a bootstrap option:
-      defaultTheme            the palette the app opens on (terp guide theming)
-      shell.density           "comfortable" | "compact"
-      shell.navPlacement      "sidebar" | "header"
-      shell.contentWidth      "full" | "measured"
-      shell.brand             { "logo": "/logo.svg", "logoDark": "/logo-dark.svg" }
-                              -- paths under frontend/public/, served from the site root
-      shell.navGroups         [ { "id": "work", "label": "Workspace", "order": 1 } ]
-                              -- label "" renders the group with no heading; a module's
-                                 manifest names the group it belongs to
-  A value off its enum, an unknown key, and a fact declared twice are three separate
-  refusals, each naming the file, the key and the legal alternatives. The vocabulary is
-  published as JSON at @terpjs/react-core/layout.manifest.json, so a tool (or an agent)
-  can read what is legal instead of guessing.
-- The "standard" contract governs the body slot of each archetype:
-      HubPage      -> HubCard only (a card grid landing)
-      OverviewPage -> DataView / ResourceList / ModuleNav / Stack / Card / Divider /
-                      Text + the framework states (EmptyState / ErrorState /
-                      LoadingState / Alert) and ConfirmDialog
-      DetailPage   -> DetailList / DetailListGroup / Stack / Grid / Tabs / ModuleNav /
-                      DataView / Card / Divider / Text + the same framework states and
-                      ConfirmDialog
-      FormPage     -> Stack / Grid / Card / Divider / Text + the same states and
-                      ConfirmDialog: a form body is a container (Stack as="form"), never
-                      a loose run of Fields
-      SettingsPage -> Card / Stack / Divider / Text + the same states and ConfirmDialog:
-                      Card sections, no collection
-      SplitPage    -> SplitPane only: a list beside the record it selects
-      DashboardPage -> Grid / Stack / Card / DataView / Stat / StatGroup / TrendChart /
-                      BarChart / ProportionBar / StatusHistory / Timeline / Divider / Text +
-                      the same states and ConfirmDialog: "how is the whole doing", its
-                      figures in the summary band
-      WorkspacePage -> ONE CanvasHost + the same states and ConfirmDialog: one canvas that
-                      fills the screen. The host takes ONE canvas child (an svg, or a
-                      canvas library's root) and sizes it to the whole box; what is
-                      drawn ON it is yours. The trail is `parents`, as on DashboardPage
-  Grid is not an overview-body component, deliberately: an overview body is a data
-  collection, a grid of cards into each area is a hub, and sections of figures and charts
-  are a dashboard — each has its own archetype. Heading is admitted nowhere: a heading in a governed body must OWN its
-  section, and Card (boxed, or variant="plain" for no chrome) is how a section is
-  owned; a bare heading with siblings after it is a grouping the check cannot see.
-  The plain Page's BODY stays unconstrained — it is the sanctioned home for a bespoke
-  screen. Only the slot's DIRECT children are governed: an allowed container's own subtree
-  (a Card's body, a Stack's rows) is yours to compose — nesting content inside an
-  allowed component is sanctioned composition, not an escape.
-- Two rules belong to the page FRAME rather than to a body, so they hold on every page,
-  the plain Page included (ADR 0169 §4):
-      summary   -> Stat / StatGroup / StatusHistory / Badge / Text only: the band under
-                   the title holds the page's own figures, nothing else
-      headline  -> at most ONE figure per page is the headline (the brand-filled one);
-                   the lint counts a page element's static JSX, the runtime the rendered
-                   page, and both say the fix
-- Compose a page from the shape of its data (ADR 0169). Decide what each block IS and use
-  the component made for it — there are no style variants to pick, and the framework owns
-  how each one looks:
-      the figures the page is about   -> a StatGroup in the page's `summary`
-      one figure, with its context    -> Stat: `delta` (the sentiment is yours to declare —
-                                         more rejections is up and bad), `trend` (a
-                                         sparkline), `target` (a range, drawn as a Meter)
-      the figure that matters most    -> Stat `headline`, once per page
-      facts about one record          -> DetailList
-      values over time                -> TrendChart: mark "line", "area" or "columns",
-                                         `comparison` for the period before
-      categories compared             -> BarChart, ranked before it is passed
-      a whole and its parts           -> ProportionBar, each part a word with its share
-      how recent runs ended           -> StatusHistory, or `history` on a DataView column
-      events in order                 -> Timeline: a record's history, newest first
-      a collection                    -> DataView (the brightest object on the page)
-      a section beside another        -> Grid template="2:1" ("1:2", "3:1", or the equal
-                                         "1:1" / "1:1:1" / "1:1:1:1"), which collapses on a
-                                         phone where columns={4} would clip
-  Contrast is that ranking — the figures in their band, containers stepped back onto
-  --color-bg-subtle, the data forward on the surface — so a block that should stand out
-  is a different shape of data, not a custom colour.
-- Pick the archetype by the question the page answers: a landing that only leads into the
-  app's areas is a HubPage; one area's collection (how each one is doing) an OverviewPage;
-  how the whole is doing a DashboardPage -- a landing that also carries the app's figures is
-  one, as the hub preset scaffolds it; one record a DetailPage; entering a record a
-  FormPage; settings a SettingsPage; a list beside the record it selects a SplitPage; work
-  done on a surface (a diagram of nodes and connections, a plan) a WorkspacePage, whose one
-  CanvasHost takes every pixel the shell leaves - a canvas never needs a style to be sized.
-- Alternate framed and unframed blocks. The frame belongs to the data a reader works with:
-  a collection, a chart and a lone figure sit on the surface, the collection brightest. A
-  boxed Card steps back onto --color-bg-subtle, for a group of controls or one section of
-  a record. Much of a page needs no frame at all: a StatGroup's figures, a DetailList, a
-  Timeline, a line of Text, a titled section as Card variant="plain". A page that boxes
-  every block in a Card reads as one object repeated, however good each block is.
-- Enforcement (never lint-only):
-      build time  -> the terp/layout-contract ESLint rule checks the static JSX
-                     children of each governed archetype (npm --prefix frontend run lint)
-      runtime     -> the archetypes verify the rendered DOM children (each sanctioned
-                     component stamps a data-terp marker) and refuse the view, fail
-                     closed — so dynamic children a linter cannot see are still governed.
-- The one opt-out is the governed escape hatch: a justified
-  `// terp-allow-layout-contract: <reason>` marker on the violating line, counted
-  against the app's checked-in escape-hatch-budget.json (a ratchet). A recurring
-  legitimate need should become a contract allowance, not an opt-out.
-""",
+    "theming": guide_theming.TOPIC,
+    "layouts": guide_layouts.TOPIC,
+    "design": guide_design.TOPIC,
     "environment": """\
 Runtime environment variables: the two seams, and which one wins
 
