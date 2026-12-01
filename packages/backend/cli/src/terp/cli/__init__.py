@@ -47,6 +47,8 @@ from terp.cli.routes import run_routes_command
 from terp.cli.profiles import DEFAULT_PROFILE, profile_names
 from terp.cli.scaffold import new_module, new_module_message
 from terp.cli.schema import (
+    add_schema_parser,
+    project_package,
     build_schema_graph,
     import_declared_models,
     render_schema_graph,
@@ -2712,29 +2714,27 @@ def inspect_access(
 def inspect_schema(
     *,
     app_root: str = ".",
-    package: str = "app",
+    package: str | None = None,
     fmt: str = "text",
+    compare_rules: str | None = None,
 ) -> str:
-    """Return the schema graph for the app at *app_root* (text or json).
-
-    Loads every declared migration tree's models module (exactly how ``terp
-    migrate`` discovers models), projects the shared metadata as attributed
-    tables + kernel traits, and reconciles it against an AST source scan so a
-    model can never be silently skipped: unowned / non-canonical / unmapped /
-    unimported entries are alarmed, never dropped (JSON-first for Studio).
-    """
+    """Inspect migration-tree models and reconcile them with the project's source."""
     root = str(pathlib.Path(app_root).resolve())
     if root not in sys.path:
         sys.path.insert(0, root)
-    # Migration-tree discovery expects the app PACKAGE directory (it scans
-    # <package>/modules/<name>), mirroring how `terp migrate` is invoked.
+    reviewing = fmt == "surface" or compare_rules is not None
+    package = package or (project_package(pathlib.Path(root)) if reviewing else "app")
     package_dir = pathlib.Path(app_root) / package
     trees = import_declared_models(
         package_dir if package_dir.is_dir() else None, package=package
     )
     graph = build_schema_graph(
-        trees, source_models=scan_declared_table_models(app_root, package=package)
+        trees, source_models=scan_declared_table_models(app_root, package=package, require_complete=reviewing)
     )
+    if reviewing:
+        from terp.cli.rules_surface import render_review
+
+        return render_review(graph, fmt, compare_rules)
     return render_schema_graph(graph, fmt)
 
 
@@ -3086,29 +3086,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Project root whose sources are read to see which wiring points an "
         "installed capability offers that this app does not use (default: .)",
     )
-    schema_parser = inspect_subcommands.add_parser(
-        "schema",
-        help="The schema graph: every table with ownership, traits, and fail-visible "
-        "alarms for models the framework cannot account for",
-    )
-    schema_parser.add_argument(
-        "--app-root",
-        default=".",
-        help="Project root put first on sys.path; its modules' migration trees load "
-        "(default: .)",
-    )
-    schema_parser.add_argument(
-        "--package",
-        default="app",
-        help="The app package owning app/modules/<name> trees (default: app)",
-    )
-    schema_parser.add_argument(
-        "--format",
-        choices=("text", "json"),
-        default="text",
-        help="Output format: text (human) or json (structured, for any tool or agent "
-        "reading this; default: text)",
-    )
+    add_schema_parser(inspect_subcommands)
 
     guide_parser = subcommands.add_parser(
         "guide", help="Print the Terp authoring guide (or a recipe for a topic)"
@@ -3998,7 +3976,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
         return
     if args.command == "inspect" and args.inspect_command == "schema":
-        emit(inspect_schema(app_root=args.app_root, package=args.package, fmt=args.format))
+        try:
+            emit(inspect_schema(app_root=args.app_root, package=args.package, fmt=args.format, compare_rules=args.compare_rules))
+        except (ValueError, OSError) as exc:
+            parser.exit(1, f"{exc}\n")
         return
     if args.command == "inspect" and args.inspect_command == "capabilities":
         emit(render_capabilities(fmt=args.format, root=args.app_root))
