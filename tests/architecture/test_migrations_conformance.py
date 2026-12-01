@@ -63,7 +63,7 @@ from terp.migrations.cli import migrate_main
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 APP_ROOT = _REPO_ROOT / "apps" / "example" / "app"
 
-_EXPECTED_LABELS = ["access", "audit", "files", "groups", "identity", "leases", "mfa", "outbox", "sync", "webhooks", "journals", "notes", "projects", "tasks"]
+_EXPECTED_LABELS = ["access", "audit", "files", "groups", "identity", "leases", "mfa", "outbox", "sync", "webhooks", "journals", "notes", "projects", "quotes", "tasks"]
 _DOMAIN_TABLES = {
     "access_grant",
     "audit_event",
@@ -75,6 +75,7 @@ _DOMAIN_TABLES = {
     "outbox_message",
     "resource_lease",
     "project",
+    "sales_quote",
     "sync_mapping",
     "sync_run",
     "sync_record_log",
@@ -353,7 +354,7 @@ def test_guard_with_app_root_flags_app_modules_behind(db_url: str) -> None:
         with pytest.raises(PendingMigrationsError) as excinfo:
             assert_migrations_current(engine, APP_ROOT, package="app")
         # the app modules (not just caps) are reported behind
-        assert set(excinfo.value.behind) == {"notes", "tasks", "projects", "journals"}
+        assert set(excinfo.value.behind) == {"notes", "tasks", "projects", "journals", "quotes"}
     finally:
         engine.dispose()
 

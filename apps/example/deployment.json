@@ -1,5 +1,5 @@
 {
-  "$comment": "The example app's deploy declaration (ADR 0184): the template's seed, with the api unit claiming the four migration histories the example's modules ship, so the label rule has an app-module label to check. `terp verify --only deployment` holds it to docker-compose.prod.yml and to the app; `terp guide deployment` has the rules.",
+  "$comment": "The example app's deploy declaration (ADR 0184): the template's seed, with the api unit claiming the migration histories the example's modules ship, so the label rule has an app-module label to check. `terp verify --only deployment` holds it to docker-compose.prod.yml and to the app; `terp guide deployment` has the rules.",
   "schemaVersion": 1,
   "build": "own",
   "compose": {
@@ -37,6 +37,7 @@
         "journals",
         "notes",
         "projects",
+        "quotes",
         "tasks"
       ]
     },

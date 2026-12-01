@@ -264,6 +264,7 @@ jobs:
           tests/architecture/test_declared_transitions.py
           tests/architecture/test_transition_permissions.py
           tests/architecture/test_quote_persistence.py
+          apps/example/tests/test_quotes_rules.py
           tests/architecture/test_write_report.py
           tests/architecture/test_utc_datetime.py
           tests/architecture/test_readiness_postgres.py

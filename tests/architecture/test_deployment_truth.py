@@ -517,7 +517,7 @@ def test_the_example_app_declares_a_deployment_that_is_true(monkeypatch) -> None
     assert code == 0, output
     assert "4 declared unit(s) match docker-compose.prod.yml" in output
     declared, _ = readable(example)
-    assert declared.units[2].migrations == ("journals", "notes", "projects", "tasks")
+    assert declared.units[2].migrations == ("journals", "notes", "projects", "quotes", "tasks")
 
 
 def test_the_reference_app_declaration_holds_against_its_profile(tmp_path) -> None:

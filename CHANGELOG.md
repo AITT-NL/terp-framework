@@ -22,6 +22,8 @@ decision, 0001 onwards.
 
 ### Added
 
+- The [worked quote example](apps/example/README.md#worked-example--sales-quotes) shows a
+  permission-gated status flow, a discount ceiling, draft-only archive and derived margin.
 - `terp rules check-data` scans existing rows against the current business rules.
   It reports counts and row IDs for failed invariants, unknown states, stale
   derived columns and unrepresentable stored decimals. See `terp guide testing`.
