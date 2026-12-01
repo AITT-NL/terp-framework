@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 from terp.cli.rules_approvals import _baselines, verify_approvals
-from terp.cli.verify import run_verify_command
+from terp.cli.verify import run_verify_command, verify_manifest
 
 from .test_rules_surface_review import cli, write_model
 
@@ -224,3 +224,23 @@ def test_unreadable_checkout_and_unprotected_approval_files(tmp_path, monkeypatc
     assert "HEAD commit" in verify_approvals(tmp_path, "full", "")[1]
     monkeypatch.setenv("PATH", "")
     assert "Install Git" in verify_approvals(tmp_path, "release", "")[1]
+
+
+def test_manifest_command_preserves_the_profiles_approval_policy(tmp_path):
+    init(tmp_path)
+    write_model(tmp_path, "25")
+    refresh(tmp_path)
+    for profile, expected in (("full", 0), ("release", 1)):
+        check = next(
+            c
+            for c in verify_manifest(profile)["checks"]
+            if c["id"] == "rules-approvals"
+        )
+        command = check["command"].split()
+        assert command[0] == "terp"
+        try:
+            cli(tmp_path, *command[1:])
+        except subprocess.CalledProcessError as exc:
+            assert exc.returncode == expected and "Owner decisions needed" in exc.stderr
+        else:
+            assert expected == 0

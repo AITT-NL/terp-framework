@@ -1,6 +1,6 @@
 """Named verification checks and their input scopes."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -54,3 +54,10 @@ RULES_APPROVALS = VerifyCheck(
 )
 
 RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS)
+
+RELEASE_RULE_CHECKS = (
+    RULES_SURFACE,
+    replace(
+        RULES_APPROVALS, command="terp verify --profile release --only rules-approvals"
+    ),
+)

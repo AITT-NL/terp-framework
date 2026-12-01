@@ -51,7 +51,7 @@ import textwrap
 import tomllib
 from dataclasses import dataclass
 
-from terp.cli.verify_checks import AUTHZ_SURFACE, RULE_CHECKS, VerifyCheck
+from terp.cli.verify_checks import AUTHZ_SURFACE, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck
 from terp.cli.authz_surface import pinned_problem, verdict as _authz_verdict
 from terp.cli.dependency_audit import NPM_SCOPE
 from terp.cli.dependency_scan import dependency_checks
@@ -678,7 +678,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _BACKEND_TESTS,
         _APPSEC_BASELINE,
         AUTHZ_SURFACE,
-        *RULE_CHECKS,
+        *RELEASE_RULE_CHECKS,
         _DEPENDENCY_AUDIT_PYTHON,
         _DEPENDENCY_AUDIT_NPM,
         _SECRET_SCAN,
