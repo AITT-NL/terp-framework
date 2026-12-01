@@ -8,12 +8,16 @@
 # commit, and the terp-arch release table: the wheel SHA-256 of every terp-arch release from the
 # floor up, the only wheels `sign` renders with.
 #
-# The framework's CI builds it from the commit's wheels and runs it; nothing publishes it yet.
-# What the release pipeline will add, and the reason each is not here: publishing it by digest
-# with provenance, so an operator pins the image rather than a tag; the release table filled
-# from the published terp-arch wheels' hashes, which exist only once a release is on the index
-# (this table is empty until then, so this build signs nothing a published app pins); and git
-# from a pinned source, as the bases are, where apt installs Debian's current one today.
+# The framework's CI builds it from the commit's wheels and runs it, with the empty release table
+# committed beside this file, so that build signs nothing a published app pins. The release
+# pipeline publishes it (release.yml's build-signer and attest-signer, ADR 0228 decision 6):
+# - from the wheels the release published, each checked against the index, never a second build;
+# - with the table filled from the index (tools/signer_release_table.py);
+# - pushed by digest, given a build provenance attestation, and only then the release's tag. An
+#   app's workflow verifies that attestation, then runs the image by the digest it names.
+#
+# git is still the one apt installs from Debian's current archive. Debian's signatures vouch for
+# it, but it is not pinned as the bases are, so two builds may carry two versions (ADR 0228, Open).
 #
 # Built as: docker build --pull --no-cache -f Dockerfile <context>, the context holding this
 # file, requirements.txt, wheels/ and terp-arch-releases.json.
@@ -26,7 +30,7 @@
 # (tests/release_lane/).
 
 # python:3.15-slim, the base-image table's interpreter (terp-arch's base-images.json).
-FROM python@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928 AS install
+FROM python@sha256:63bb298d2b7b88f176f51b5189f54ce6535c997682ea70885d2132f5d473a8a5 AS install
 COPY wheels/ /wheels/
 COPY requirements.txt /requirements.txt
 # Every distribution by its hash: the third-party ones as uv.lock pins them, the framework's as
@@ -41,7 +45,7 @@ FROM zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9a
 # The docker client 29.9.2, by digest (docker:29.9.2-cli, read 2026-10-22).
 FROM docker@sha256:5e6baf67325a79f64ed3bed6863954d5e05d0f3d4e57cbdb14809346814bbfdb AS docker
 
-FROM python@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928
+FROM python@sha256:63bb298d2b7b88f176f51b5189f54ce6535c997682ea70885d2132f5d473a8a5
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/* \

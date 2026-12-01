@@ -1,0 +1,323 @@
+name: release
+
+# A signed release of this app, cut on a release tag (ADR 0228; the README's "Releases" section
+# says how to set it up). Four jobs, each on a GitHub-hosted runner of its own and holding only
+# its own credential, so the host that ran the app's code never builds the images or signs:
+#
+#   build    builds and pushes the images from the tagged commit (`terp release build`);
+#   gate     runs the release profile against them (`terp release gate`), in the app's environment;
+#   sign     checks the pushed images against the commit and signs the manifest, from the
+#            framework's signer image, with a key that never leaves the key service;
+#   publish  attaches the signed release to a GitHub release for the tag.
+#
+# `build` and `sign` run the newest framework release's tools, never the version this app pins,
+# so an app cannot choose its own builder or verifier (ADR 0187 decision 6). The signer's
+# release table carries every framework release from its floor up, so it signs for this app.
+#
+# It is configured by repository variables, never at render: an app that never tags a release
+# never runs it, and one that tags a release unconfigured is told at the first step what to set.
+#
+# Every `uses:` is pinned by digest, as in ci.yml, and Dependabot keeps them moving.
+
+on:
+  push:
+    tags: ["v*"]
+  # A release tag again: built, gated and signed anew. The first step refuses any other ref.
+  workflow_dispatch:
+
+# Nothing by default: each job names the one credential it holds.
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      build: ${{ steps.build.outputs.document }}
+    steps:
+      - name: A release tag, and the release configured
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TERP_SIGNER_SERVICE: ${{ vars.TERP_SIGNER_SERVICE }}
+          TERP_SIGNER_KEY_URL: ${{ vars.TERP_SIGNER_KEY_URL }}
+          TERP_SIGNER_TENANT_ID: ${{ vars.TERP_SIGNER_TENANT_ID }}
+          TERP_SIGNER_CLIENT_ID: ${{ vars.TERP_SIGNER_CLIENT_ID }}
+          TERP_SIGNER_PUBLIC_KEY: ${{ vars.TERP_SIGNER_PUBLIC_KEY }}
+        run: |
+          case "$REF_TYPE:$GITHUB_REF_NAME" in
+            tag:v*) ;;
+            *) echo "::error::a release runs on a v* tag, and $GITHUB_REF_NAME is none: run it on one"; exit 1 ;;
+          esac
+          missing=""
+          for name in TERP_SIGNER_SERVICE TERP_SIGNER_KEY_URL TERP_SIGNER_TENANT_ID TERP_SIGNER_CLIENT_ID TERP_SIGNER_PUBLIC_KEY; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::set the repository variables$missing before cutting a release (the README's Releases section)"
+            exit 1
+          fi
+      - name: The newest framework release
+        id: framework
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          framework="$(gh release list --repo AITT-NL/terp-framework --exclude-drafts --exclude-pre-releases \
+            --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)" || framework=""
+          if [ -z "$framework" ]; then
+            echo "::error::no framework release could be read from AITT-NL/terp-framework"; exit 1
+          fi
+          echo "version=${framework#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          # What this job builds is released, so nothing a pull request wrote reaches it.
+          enable-cache: false
+      - name: Log in to the registry with the job's own token
+        env:
+          TOKEN: ${{ github.token }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      # The operator's toolchain, never the app's environment (ADR 0187): `terp release build`
+      # from the newest framework release, run outside the checkout, so none of the app's
+      # dependencies ever runs on the host that holds the push credential.
+      - name: Build and push the images
+        id: build
+        env:
+          FRAMEWORK: ${{ steps.framework.outputs.version }}
+        run: |
+          cd "$RUNNER_TEMP"
+          uvx --no-config --python 3.15 --from "terp-cli[release]==$FRAMEWORK" terp release build \
+            --repo "$GITHUB_WORKSPACE" --sha "$GITHUB_SHA" --tag "$GITHUB_REF_NAME" \
+            --registry "ghcr.io/${GITHUB_REPOSITORY,,}" --out "$RUNNER_TEMP/terp-release-build.json"
+          echo "document=$(base64 -w0 "$RUNNER_TEMP/terp-release-build.json")" >> "$GITHUB_OUTPUT"
+      - name: Log out of the registry
+        if: always()
+        run: docker logout ghcr.io
+
+  gate:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    # The release profile in the app's own environment, as `terp release gate` requires, with
+    # the preconditions ci.yml gives it: PostgreSQL for the second dialect, the committed locks
+    # and gitleaks, and, in an app with a frontend, the workbench the conformance suite drives.
+    # It holds the pull credential and nothing else.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+    env:
+      TERP_TEST_POSTGRES_URL: postgresql+psycopg://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          # The secret scan reads the history, as in ci.yml.
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: false
+      # An app with a frontend: its toolchain, its locks, the conformance suite's browser, and
+      # the workbench the suite drives. The same file serves an API-only app, which skips them.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: hashFiles('frontend/package.json') != ''
+        with:
+          node-version: "22"
+          # No cache: what the gate judges is released, so nothing a pull request wrote reaches it.
+          package-manager-cache: false
+      - run: uv sync --locked
+      - name: Install the frontend and the conformance suite
+        if: hashFiles('frontend/package.json') != ''
+        run: |
+          npm --prefix frontend ci
+          if [ -f conformance/package-lock.json ]; then npm --prefix conformance ci
+          else npm --prefix conformance install --no-package-lock; fi
+          (cd conformance && npx playwright install --with-deps chromium)
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: "8.30.1"
+          GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          sudo install "$RUNNER_TEMP/gitleaks" /usr/local/bin/gitleaks
+      - name: Start the workbench
+        if: hashFiles('frontend/package.json') != ''
+        run: |
+          uv run terp ports assign
+          docker compose up -d --wait api web
+          docker compose run --rm seed
+      # A docker configuration holding the pull credential and nothing else (ADR 0187), written
+      # in a step of its own, so the token is in no environment the app's code runs in.
+      - name: The pull credential
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/pull"
+          printf '{"auths":{"ghcr.io":{"auth":"%s"}}}' "$(printf '%s:%s' "$GITHUB_ACTOR" "$TOKEN" | base64 -w0)" \
+            > "$RUNNER_TEMP/pull/config.json"
+      - name: Run the release profile against the pushed images
+        env:
+          BUILD: ${{ needs.build.outputs.build }}
+        run: |
+          printf '%s' "$BUILD" | base64 -d > "$RUNNER_TEMP/terp-release-build.json"
+          uv run terp release gate --sha "$GITHUB_SHA" --build "$RUNNER_TEMP/terp-release-build.json" \
+            --pull-credentials "$RUNNER_TEMP/pull/config.json" --out "$RUNNER_TEMP/terp-release-gate.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: terp-release-gate
+          path: ${{ runner.temp }}/terp-release-gate.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Why the workbench or the profile failed
+        if: failure() && hashFiles('frontend/package.json') != ''
+        run: docker compose logs --no-color --tail=120
+      - name: Stop the workbench
+        if: always() && hashFiles('frontend/package.json') != ''
+        run: docker compose down -v
+
+  # The only job that reaches the key, and the only one in the `release` environment, which
+  # admits a `v*` tag alone. It runs none of the app's code: no install, no build. GitHub hands
+  # every step of a job with `id-token: write` the OIDC request variables; the framework's
+  # signer image, run by the digest its attestation names, does the work, and inside it only
+  # the signer receives them.
+  sign:
+    needs: [build, gate]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    outputs:
+      files: ${{ steps.sign.outputs.files }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          # sign reads the commit's tree and history from git itself, and scans the history.
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: terp-release-gate
+          path: ${{ runner.temp }}/release-inputs
+      - name: The newest framework release's signer, its attestation verified
+        id: signer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          framework="$(gh release list --repo AITT-NL/terp-framework --exclude-drafts --exclude-pre-releases \
+            --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)" || framework=""
+          if [ -z "$framework" ]; then
+            echo "::error::no framework release could be read from AITT-NL/terp-framework"; exit 1
+          fi
+          image="ghcr.io/aitt-nl/terp-signer"
+          digest="$(gh attestation verify "oci://$image:$framework" --repo AITT-NL/terp-framework \
+            --signer-workflow AITT-NL/terp-framework/.github/workflows/release.yml \
+            --source-ref "refs/tags/$framework" --deny-self-hosted-runners \
+            --format json --jq '.[0].verificationResult.statement.subject[0].digest.sha256')" || digest=""
+          if ! printf '%s' "$digest" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "::error::the signer $image:$framework has no attestation from the framework's release workflow"; exit 1
+          fi
+          echo "image=$image@sha256:$digest" >> "$GITHUB_OUTPUT"
+      - name: Sign the release with the signer image
+        id: sign
+        env:
+          SIGNER: ${{ steps.signer.outputs.image }}
+          BUILD: ${{ needs.build.outputs.build }}
+          TOKEN: ${{ github.token }}
+          TERP_SIGNER_SERVICE: ${{ vars.TERP_SIGNER_SERVICE }}
+          TERP_SIGNER_KEY_URL: ${{ vars.TERP_SIGNER_KEY_URL }}
+          TERP_SIGNER_TENANT_ID: ${{ vars.TERP_SIGNER_TENANT_ID }}
+          TERP_SIGNER_CLIENT_ID: ${{ vars.TERP_SIGNER_CLIENT_ID }}
+          TERP_SIGNER_PUBLIC_KEY: ${{ vars.TERP_SIGNER_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          inputs="$RUNNER_TEMP/release-inputs"
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out" && chmod 0777 "$out"
+          printf '%s' "$BUILD" | base64 -d > "$inputs/terp-release-build.json"
+          printf '%s\n' "$TERP_SIGNER_PUBLIC_KEY" > "$inputs/release.pub"
+          jq -n --arg username "$GITHUB_ACTOR" --arg password "$TOKEN" '{username: $username, password: $password}' \
+            > "$inputs/registry.json"
+          # The key service is an adapter of `terp release kms-sign`; moving the key changes these
+          # variables and nothing else (ADR 0228 decision 4).
+          case "$TERP_SIGNER_SERVICE" in
+            azure-key-vault)
+              signer="$(jq -nc --arg key "$TERP_SIGNER_KEY_URL" --arg tenant "$TERP_SIGNER_TENANT_ID" \
+                --arg client "$TERP_SIGNER_CLIENT_ID" \
+                '["terp", "release", "kms-sign", "azure-key-vault", "--public-key", "/in/release.pub",
+                  "--key-url", $key, "--tenant-id", $tenant, "--client-id", $client]')" ;;
+            *) echo "::error::TERP_SIGNER_SERVICE names no key service kms-sign has: azure-key-vault is the one"; exit 1 ;;
+          esac
+          # The OIDC request variables are passed into this container by name; inside it, sign
+          # hands them to the signer and to no other program (ADR 0228 decision 4).
+          docker run --rm \
+            --group-add "$(stat -c %g /var/run/docker.sock)" -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -v "$inputs:/in:ro" -v "$out:/out" \
+            -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            "$SIGNER" sign --repo /repo --sha "$GITHUB_SHA" --tag "$GITHUB_REF_NAME" \
+            --registry "ghcr.io/${GITHUB_REPOSITORY,,}" --build /in/terp-release-build.json \
+            --gate /in/terp-release-gate.json --hosts separated --registry-credentials /in/registry.json \
+            --public-key /in/release.pub --signer "$signer" --out-dir /out
+          rm "$inputs/registry.json"
+          # What sign wrote, by SHA-256, handed to publish as this job's output: an artifact can be
+          # written by more than this job, an output cannot.
+          echo "files=$(cd "$out" && sha256sum -- * | base64 -w0)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: terp-release-signed
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  # The signed release, attached as sign wrote it to a GitHub release for the tag. A deploy tool
+  # finds the envelope by its name, release.dsse.json, and knows a release by its content.
+  publish:
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: terp-release-signed
+          path: release
+      - name: The files are the ones sign wrote, and no others
+        env:
+          FILES: ${{ needs.sign.outputs.files }}
+        run: |
+          printf '%s' "$FILES" | base64 -d > "$RUNNER_TEMP/signed.sha256"
+          (cd release && sha256sum --check --strict "$RUNNER_TEMP/signed.sha256")
+          test "$(ls release | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/signed.sha256")"
+      - name: Attach the signed release to the tag's GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A tag released again replaces what it carried. A repository with immutable releases
+            # refuses this: release such a change under a new tag.
+            gh release upload "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            # Created with its files in one call, so an immutable release is born complete.
+            gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "$GITHUB_REF_NAME" --notes "Signed release of $GITHUB_REF_NAME (release.dsse.json)."
+          fi

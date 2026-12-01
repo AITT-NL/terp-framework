@@ -54,9 +54,12 @@ BUILDKIT_IMAGE = (
 DEFAULT_PLATFORM = "linux/amd64"
 
 #: A registry and the path under it the release's repositories live at, never a scheme, a tag
-#: or a digest: ``registry.example/team`` or ``localhost:5000/rel``.
+#: or a digest: ``registry.example/team`` or ``localhost:5000/rel``. Each path component is the
+#: distribution spec's: lowercase letters and digits, separated by a dot, one or two underscores,
+#: or any run of dashes, as a GitHub repository's name may be (``ghcr.io/owner/foo--bar``).
 _REGISTRY = re.compile(
-    r"(?P<host>[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?)(?P<path>(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*)"
+    r"(?P<host>[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?)"
+    r"(?P<path>(?:/[a-z0-9]+(?:(?:[.]|__?|-+)[a-z0-9]+)*)*)"
 )
 _LOOPBACK = frozenset({"localhost", "127.0.0.1"})
 
