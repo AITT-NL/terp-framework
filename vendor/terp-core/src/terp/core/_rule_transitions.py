@@ -6,13 +6,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from sqlalchemy import NVARCHAR, TEXT, VARCHAR, String, Text, Unicode, UnicodeText
 from sqlalchemy.orm import InstanceState, Mapper
 from sqlalchemy.orm.attributes import NO_VALUE
 from sqlmodel import Session
-from sqlmodel.sql.sqltypes import AutoString
 
 from terp.core._commit_validation import commit_validation
+from terp.core._rule_expressions import plain_text_type
 from terp.core._rule_records import rule_record, valid_text, validate_metadata
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 from terp.core.errors import ConflictError, ErrorDetail, PermissionDeniedError
@@ -81,10 +80,9 @@ class BoundTransitions:
             raise ValueError(
                 f"{rule.id} names unknown column {rule.column!r} on {mapper.local_table.name}"
             )
-        sql_type = column.type.impl if type(column.type) is AutoString else column.type
+        sql_type = plain_text_type(column.type)
         if (
-            type(sql_type)
-            not in (String, Text, Unicode, UnicodeText, VARCHAR, NVARCHAR, TEXT)
+            sql_type is None
             or column.nullable
             or column.primary_key
             or column.foreign_keys

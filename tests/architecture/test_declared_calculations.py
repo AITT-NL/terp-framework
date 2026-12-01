@@ -333,6 +333,8 @@ def test_binding_refuses_ambiguous_writes_cycles_managed_fields_and_loss_of_scal
         _map([derived("one", "a", "b"), derived("two", "b", "a")])
     with pytest.raises(ValueError, match="framework-managed"):
         _map([derived("one", "version", "a")], a=Numeric(5, 2), version=Numeric(5, 2))
+    with pytest.raises(ValueError, match="unknown column 'renamed'"):
+        _map([derived("one", "output", "renamed")], output=Numeric(5, 2))
     with pytest.raises(ValueError, match="target scale"):
         _map([derived("one", "b", "a")], a=Numeric(5, 3), b=Numeric(5, 2))
     with pytest.raises(TypeError, match="column or subtraction"):

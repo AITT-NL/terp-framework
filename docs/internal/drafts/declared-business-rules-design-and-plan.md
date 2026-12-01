@@ -648,12 +648,14 @@ This phase establishes the transaction guarantees used by declared rules.
       startup. Compare the bound expression, dependencies and approval hash for the same
       declaration written inline and through a helper. Bind the helper to a second table
       with different input column names and verify its own bindings in inspect.
-- [ ] Exercise soft-delete through the service with a 25% discount ceiling and the draft-only
-      archive invariant from §3.3. Start with two historical quotes at 30%. Archiving the draft
-      succeeds. In a fresh session, verify its deletion timestamp is set and its discount is
-      still 30%. Archiving the approved quote raises `ValidationFailedError` for the archive
-      invariant. In a fresh session, verify the quote is still visible with a null deletion
-      timestamp and its original version.
+- [x] Draft-only archive and compound row conditions. Declare
+      `col("deleted_at").is_null() | col("status").equals("draft")`. Soft-deleting a
+      historical draft at 30% stamps the row and preserves the discount. An approved
+      quote at 30% receives the archive refusal and retains its visibility and version.
+      SQLite and PostgreSQL cover HTTP, custom saves, an early flush and a late hook.
+      Inspect shows the full condition and reproduces the published cancelled-reason
+      fixture. Text equality and inequality currently bind non-nullable text columns.
+      Nullable scalar inputs can be tested explicitly with `is_null()`.
 - [ ] terp-core: the helper that rounds a value to a column's scale, and the numeric refusal
       that names the column, both scales and the helper.
 - [ ] terp-cli: the `inspect schema` projection, `rules-surface.json` under `pinned`, a verify

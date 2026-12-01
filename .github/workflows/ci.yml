@@ -255,6 +255,7 @@ jobs:
           tests/architecture/test_core_table_reads.py
           tests/architecture/test_personal_data.py
           tests/architecture/test_refused_delete.py
+          tests/architecture/test_declared_archive.py
           tests/architecture/test_declared_calculations.py
           tests/architecture/test_declared_invariants.py
           tests/architecture/test_declared_transitions.py
