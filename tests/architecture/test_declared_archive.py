@@ -309,6 +309,16 @@ def test_bad_leaf_fails_when_the_table_is_mapped(column, condition, error):
         bind([column], condition)
 
 
+@pytest.mark.parametrize("comparison", [col("status").equals, col("status").not_equals])
+def test_text_literals_fit_their_column_at_mapping_time(comparison):
+    def model(literal):
+        return bind([Column("status", String(4), nullable=False)], comparison(literal))
+
+    assert declared_rules(model("sent"))[0]["body"]["condition"]["right"]["value"] == "sent"
+    with pytest.raises(ValueError, match="text literal too long for status"):
+        model("draft")
+
+
 def test_python_truth_values_cannot_replace_conditions():
     with pytest.raises(TypeError, match="operands"):
         col("status").is_null() | True

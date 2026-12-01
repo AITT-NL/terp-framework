@@ -108,6 +108,8 @@ def _bind_column(mapper: Mapper, rule_id: str, leaf: Comparison | NullTest):
             raise ValueError(
                 f"{rule_id} needs a non-nullable text column and a text literal for {field}"
             )
+        if text_type.length is not None and len(leaf.limit) > text_type.length:
+            raise ValueError(f"{rule_id} declares a text literal too long for {field}")
     if text_type is not None:
         kind = "text"
     elif isinstance(column.type, Numeric):
