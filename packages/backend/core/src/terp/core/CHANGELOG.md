@@ -20,6 +20,16 @@ decision, 0001 onwards.
   to collect migration findings before upgrading. The observer shipped in 0.46.0.
   See ADR 0015 for scope and `terp guide testing` for pytest options.
 
+### Added
+
+- A table can declare a decimal ceiling or floor in a `ClassVar[Rules]`. For example,
+  `Invariant("quote.discount-ceiling", col("discount_pct") <= 25, says="A discount above 25% is refused.")`
+  accepts 25.00 and refuses 25.01 through generated CRUD and custom service saves. An unrelated
+  edit to a historical row can proceed. `terp inspect schema --format json` reports the bound
+  column, comparison, owner sentence and revision hash. Import `Rules`, `Invariant` and `col`
+  from `terp.core` and give the field explicit decimal precision and scale. The Python and npm
+  readers pin the published rule contracts at 0.51.0.
+
 ## 0.48.0 — 2026-12-01
 
 ### Added

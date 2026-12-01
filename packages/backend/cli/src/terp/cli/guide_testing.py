@@ -168,6 +168,27 @@ ordinary fixture writes through the service. Seed historical imports as migratio
 A refusal names the model and columns. Service and job owners roll the transaction
 back. A caller that owns a plain session must roll it back before starting another unit.
 
+CHECK A DECLARED DECIMAL INVARIANT
+
+      from decimal import Decimal
+      from typing import ClassVar
+      from sqlmodel import Field
+      from terp.core import BaseTable, Invariant, Rules, col
+
+      class Quote(BaseTable, table=True):
+          discount_pct: Decimal = Field(max_digits=5, decimal_places=2)
+          rules: ClassVar[Rules] = Rules(
+              Invariant("quote.discount-ceiling", col("discount_pct") <= 25,
+                        says="A discount above 25% is refused."),
+          )
+
+Run `terp inspect schema --format json` from the application root. Find the table's
+rule by ID and read its comparison, bound column type and contentHash. Exercise the
+service with 25.00 and 25.01. The first saves. The second raises ValidationFailedError
+with the rule ID, field and owner sentence. Read the row in a fresh session to check
+the refusal. An unrelated edit to a historical 30% quote passes. Changing it to 29%
+fails. A custom service gets the same checks when it saves through _save.
+
 TWO FIXTURES, ONE SEAM. A seam holds one runtime, so the last install wins - and pytest
 decides "last" from the FIXTURE GRAPH, not from the order of your test's parameters. A tap
 that installs a recording dispatcher after the catalog fixture must DEPEND on it:

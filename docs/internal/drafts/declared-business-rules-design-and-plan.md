@@ -619,8 +619,12 @@ This phase establishes the transaction guarantees used by declared rules.
 
 ### Phase 2b — declared rules, core
 
-- [ ] terp-spec: `rules-declaration.schema.json`, with the shapes of the approval record and the
-      example file, released first (the coupled-CI order).
+- [x] terp-spec 0.51.0 publishes the declaration, example and approval contracts on PyPI and npm.
+      The framework pins both packages and checks its inspected quote against the published fixture.
+- [x] First invariant slice: declare a decimal ceiling or floor with `Rules`, `Invariant` and
+      `col`. Bind it when mapping the model, enforce it in `_save`, and inspect its revision
+      through `terp inspect schema`. The quote tests exercise accepted, refused and historical
+      values through HTTP and custom services on SQLite and PostgreSQL.
 - [ ] terp-core: `Rules`, `Transitions`, `Invariant`, `Derived`, `col` and the null test;
       evaluation at `_save` against the validated snapshot, with an invariant judged only when
       the row is new or its columns change; moves that name no permission; a false invariant in
