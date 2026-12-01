@@ -221,6 +221,7 @@ def test_nondefault_scaffold_package_and_incomplete_inspection(tmp_path):
     snapshot = cli(
         tmp_path, "inspect", "schema", "--package", "sales", "--format", "surface"
     )
+    assert snapshot == cli(tmp_path, "inspect", "schema", "--format", "surface")
     (tmp_path / "rules-surface.json").write_text(snapshot)
     assert verify_surface(tmp_path, "note:")[2]["rules_state"] == "matches"
     (tmp_path / "second/modules").mkdir(parents=True)
@@ -236,3 +237,15 @@ def test_nondefault_scaffold_package_and_incomplete_inspection(tmp_path):
     empty.write_text(render_review(graph([]), "surface", None))
     result = json.loads(render_review(graph([rule]), "json", str(empty)))
     assert result["rule_changes"][0]["after"] == rule["contentHash"]
+
+def test_rule_discovery_is_relative_to_project_and_reports_incomplete_source(tmp_path):
+    from terp.cli.schema import scan_declared_table_models
+
+    project = tmp_path / "tests" / "project"
+    project.mkdir(parents=True)
+    (project / "stray.py").write_text("class Hidden(BaseTable, table=True): pass")
+    assert ("Hidden", "stray") in scan_declared_table_models(project)
+    (project / "broken.py").write_text("class Unfinished(")
+    assert ("Hidden", "stray") in scan_declared_table_models(project)
+    with pytest.raises(ValueError, match="Cannot parse broken.py"):
+        scan_declared_table_models(project, require_complete=True)

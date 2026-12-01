@@ -48,6 +48,7 @@ from terp.cli.profiles import DEFAULT_PROFILE, profile_names
 from terp.cli.scaffold import new_module, new_module_message
 from terp.cli.schema import (
     add_schema_parser,
+    project_package,
     build_schema_graph,
     import_declared_models,
     render_schema_graph,
@@ -2713,31 +2714,24 @@ def inspect_access(
 def inspect_schema(
     *,
     app_root: str = ".",
-    package: str = "app",
+    package: str | None = None,
     fmt: str = "text",
     compare_rules: str | None = None,
 ) -> str:
-    """Return the schema graph for the app at *app_root* (text or json).
-
-    Loads every declared migration tree's models module (exactly how ``terp
-    migrate`` discovers models), projects the shared metadata as attributed
-    tables + kernel traits, and reconciles it against an AST source scan so a
-    model can never be silently skipped: unowned / non-canonical / unmapped /
-    unimported entries are alarmed, never dropped (JSON-first for Studio).
-    """
+    """Inspect migration-tree models and reconcile them with the project's source."""
     root = str(pathlib.Path(app_root).resolve())
     if root not in sys.path:
         sys.path.insert(0, root)
-    # Migration-tree discovery expects the app PACKAGE directory (it scans
-    # <package>/modules/<name>), mirroring how `terp migrate` is invoked.
+    reviewing = fmt == "surface" or compare_rules is not None
+    package = package or (project_package(pathlib.Path(root)) if reviewing else "app")
     package_dir = pathlib.Path(app_root) / package
     trees = import_declared_models(
         package_dir if package_dir.is_dir() else None, package=package
     )
     graph = build_schema_graph(
-        trees, source_models=scan_declared_table_models(app_root, package=package)
+        trees, source_models=scan_declared_table_models(app_root, package=package, require_complete=reviewing)
     )
-    if fmt == "surface" or compare_rules is not None:
+    if reviewing:
         from terp.cli.rules_surface import render_review
 
         return render_review(graph, fmt, compare_rules)

@@ -58,8 +58,8 @@ def add_schema_parser(inspect_subcommands):
     )
     schema_parser.add_argument(
         "--package",
-        default="app",
-        help="The app package owning app/modules/<name> trees (default: app)",
+        default=None,
+        help="App package owning the modules (rule review detects the scaffold package)",
     )
     schema_parser.add_argument(
         "--format",
@@ -154,8 +154,22 @@ def _traits_json(model: type) -> dict[str, bool]:
     }
 
 
+def project_package(root: pathlib.Path) -> str:
+    """Locate the scaffold's top-level <package>/modules directory."""
+    if (root / "app" / "modules").is_dir():
+        return "app"
+    packages = sorted(
+        path.parent.name
+        for path in root.glob("*/modules")
+        if path.is_dir() and path.parent.name.isidentifier()
+    )
+    if len(packages) > 1:
+        raise ValueError(f"Cannot identify one app package among {', '.join(packages)}")
+    return packages[0] if packages else "app"
+
+
 def scan_declared_table_models(
-    app_root: str | pathlib.Path, *, package: str = "app"
+    app_root: str | pathlib.Path, *, package: str = "app", require_complete: bool = False
 ) -> dict[tuple[str, str], tuple[str, int]]:
     """Source-scan ground truth: every ``table=True`` class in the app tree.
 
@@ -170,11 +184,13 @@ def scan_declared_table_models(
     found: dict[tuple[str, str], tuple[str, int]] = {}
     skip = {"__pycache__", "tests", ".venv", "node_modules", "migrations"}
     for path in sorted(root.rglob("*.py")):
-        if any(part in skip for part in path.parts):
+        if any(part in skip for part in path.relative_to(root).parts):
             continue
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError:  # pragma: no cover - unparseable files are the gate's job
+        except SyntaxError as exc:
+            if require_complete:
+                raise ValueError(f"Cannot review all rules. Cannot parse {path.relative_to(root)}") from exc
             continue
         relative = path.relative_to(root).as_posix()
         # app/modules/x/models.py -> app.modules.x.models (app_root sits on sys.path,

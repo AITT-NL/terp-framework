@@ -165,20 +165,6 @@ def render_review(graph, fmt: str, previous_path: str | None) -> str:
     return _review_text(changes)
 
 
-def _project_package(root: Path) -> str:
-    """Locate the scaffold's top-level <package>/modules directory."""
-    if (root / "app" / "modules").is_dir():
-        return "app"
-    packages = sorted(
-        path.parent.name
-        for path in root.glob("*/modules")
-        if path.is_dir() and path.parent.name.isidentifier()
-    )
-    if len(packages) > 1:
-        raise ValueError(f"Cannot identify one app package among {', '.join(packages)}")
-    return packages[0] if packages else "app"
-
-
 def verify_surface(root: Path, note_prefix: str):
     path = root / ARTIFACT
     try:
@@ -200,7 +186,7 @@ def verify_surface(root: Path, note_prefix: str):
             )
         # The ORM registry and imported app modules are process-global. Review this
         # project's models in a fresh interpreter, including on repeated verify calls.
-        inspected = subprocess.run(  # noqa: S603 - fixed interpreter and command, package is one identifier
+        inspected = subprocess.run(
             [
                 sys.executable,
                 "-P",
@@ -208,8 +194,6 @@ def verify_surface(root: Path, note_prefix: str):
                 "from terp.cli import main; main()",
                 "inspect",
                 "schema",
-                "--package",
-                _project_package(root),
                 "--format",
                 "surface",
             ],
