@@ -42,7 +42,7 @@ RULES_SURFACE = VerifyCheck(
     category="architecture",
     command="terp verify --profile full --only rules-surface",
     scope=("**",),
-    runner="rules-surface",
+    runner="rules",
 )
 
 RULES_APPROVALS = VerifyCheck(
@@ -50,7 +50,7 @@ RULES_APPROVALS = VerifyCheck(
     category="architecture",
     command="terp verify --profile full --only rules-approvals",
     scope=("**",),
-    runner="rules-approvals",
+    runner="rules",
 )
 
 RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS)

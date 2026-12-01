@@ -2183,7 +2183,7 @@ def run_verify_command(
             exit_code, output = _run_production_readiness(project_root)
         elif check.runner == "authz-surface":
             exit_code, output, extra = _authz_verdict(project_root, _DEFAULT_APP_REF, NOTE_PREFIX)
-        elif check in RULE_CHECKS:
+        elif check.runner == "rules":
             from terp.cli.rules_approvals import run_rule_check
 
             exit_code, output, extra = run_rule_check(check.id, project_root, profile, NOTE_PREFIX)
