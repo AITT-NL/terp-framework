@@ -45,13 +45,16 @@ def rule_record(
     }
     if rule.source is not None:
         record["source"] = rule.source
+    return {**record, "contentHash": rule_content_hash(record)}
+
+
+def rule_content_hash(record: dict) -> str:
+    """Identify a bound rule from its content, excluding its own revision field."""
+    record = {key: value for key, value in record.items() if key != "contentHash"}
     canonical = json.dumps(
         {"schemaVersion": 1, "subject": "rule", "record": record},
         sort_keys=True,
         ensure_ascii=False,
         separators=(",", ":"),
     ).encode()
-    return {
-        **record,
-        "contentHash": "sha256:" + hashlib.sha256(canonical).hexdigest(),
-    }
+    return "sha256:" + hashlib.sha256(canonical).hexdigest()

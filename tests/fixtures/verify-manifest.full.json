@@ -172,6 +172,14 @@
       ]
     },
     {
+      "id": "rules-surface",
+      "category": "architecture",
+      "command": "terp verify --profile full --only rules-surface",
+      "scope": [
+        "**"
+      ]
+    },
+    {
       "id": "dependency-audit-python",
       "category": "architecture",
       "command": "terp verify --profile release --only dependency-audit-python",

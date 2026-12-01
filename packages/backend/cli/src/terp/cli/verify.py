@@ -51,6 +51,7 @@ import textwrap
 import tomllib
 from dataclasses import dataclass
 
+from terp.cli.verify_checks import AUTHZ_SURFACE, RULES_SURFACE, VerifyCheck
 from terp.cli.authz_surface import pinned_problem, verdict as _authz_verdict
 from terp.cli.dependency_audit import NPM_SCOPE
 from terp.cli.dependency_scan import dependency_checks
@@ -180,32 +181,6 @@ def _shell_separators_in(command: str) -> list[str]:
         else:
             index += 1
     return sorted(found)
-
-
-@dataclass(frozen=True)
-class VerifyCheck:
-    """One named check of a profile: a command tagged with an issue category.
-
-    ``scope`` lists the ``/``-separated path globs that can affect the check's
-    verdict (``dir/**`` = the whole subtree) — the input claim a change-aware
-    driving tool uses to prove a rerun unnecessary. ``requires`` is a
-    human-readable precondition (e.g. a running workbench) surfaced in the
-    manifest, never checked here: the check itself fails visibly when unmet.
-    """
-
-    id: str
-    category: str
-    command: str
-    scope: tuple[str, ...] = ()
-    requires: str = ""
-    #: In-process checks (the architecture gate) run as a callable instead of a
-    #: subprocess — same verdict surface, no interpreter round-trip.
-    # "subprocess" | "architecture" | "api-docs-drift" | "routes-drift"
-    # | "platform-install" | "env-seams" | "api-client" | "package-boundaries"
-    # | "dependency-hygiene" | "workbench" | "deployment" | "locks" | "generated"
-    # | "deploy-safety" | "api-contract" | "dependency-audit-npm"
-    # | "production-readiness" | "conformance"
-    runner: str = "subprocess"
 
 
 @dataclass(frozen=True)
@@ -624,14 +599,6 @@ _SECRET_SCAN = VerifyCheck(
     requires="gitleaks on PATH, and a full-depth checkout (history is the point)",
 )
 
-_AUTHZ_SURFACE = VerifyCheck(
-    id="authz-surface",
-    category="architecture",
-    command="terp verify --profile full --only authz-surface",
-    scope=("app/**", "control_plane/**", "authz-surface.json"),
-    runner="authz-surface",
-)
-
 # The suite drives a stack that is already running, so the one thing it cannot work out for
 # itself is WHERE. That address is this checkout's assigned web port (`terp ports assign`),
 # and nothing handed it over: the template's suite fell back to a literal the workbench had
@@ -684,7 +651,8 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _DEPENDENCY_HYGIENE,
         _BACKEND_TESTS,
         _APPSEC_BASELINE,
-        _AUTHZ_SURFACE,
+        AUTHZ_SURFACE,
+        RULES_SURFACE,
         _DEPENDENCY_AUDIT_PYTHON,
         _DEPENDENCY_AUDIT_NPM,
         _FRONTEND_BOUNDARIES,
@@ -709,7 +677,8 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _DEPENDENCY_HYGIENE,
         _BACKEND_TESTS,
         _APPSEC_BASELINE,
-        _AUTHZ_SURFACE,
+        AUTHZ_SURFACE,
+        RULES_SURFACE,
         _DEPENDENCY_AUDIT_PYTHON,
         _DEPENDENCY_AUDIT_NPM,
         _SECRET_SCAN,
@@ -2214,6 +2183,10 @@ def run_verify_command(
             exit_code, output = _run_production_readiness(project_root)
         elif check.runner == "authz-surface":
             exit_code, output, extra = _authz_verdict(project_root, _DEFAULT_APP_REF, NOTE_PREFIX)
+        elif check.runner == "rules-surface":
+            from terp.cli.rules_surface import verify_surface
+
+            exit_code, output, extra = verify_surface(project_root, NOTE_PREFIX)
         elif check.runner == "api-contract":
             from terp.cli.api_contract_check import run_api_contract_check
 

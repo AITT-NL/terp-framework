@@ -44,6 +44,35 @@ from terp.core import ActorStampedMixin, BaseTable, OwnedMixin, SoftDeleteMixin,
 from terp.core.migrations import MigrationTree, resolve_all_migration_trees
 
 
+def add_schema_parser(inspect_subcommands):
+    schema_parser = inspect_subcommands.add_parser(
+        "schema",
+        help="The schema graph: every table with ownership, traits, and fail-visible "
+        "alarms for models the framework cannot account for",
+    )
+    schema_parser.add_argument(
+        "--app-root",
+        default=".",
+        help="Project root put first on sys.path; its modules' migration trees load "
+        "(default: .)",
+    )
+    schema_parser.add_argument(
+        "--package",
+        default="app",
+        help="The app package owning app/modules/<name> trees (default: app)",
+    )
+    schema_parser.add_argument(
+        "--format",
+        choices=("text", "json", "surface"),
+        default="text",
+        help="Text, JSON, or the rules-surface.json record for review.",
+    )
+    schema_parser.add_argument(
+        "--compare-rules", metavar="PREVIOUS_SURFACE",
+        help="Review the live rules against the named pin in text or JSON.",
+    )
+
+
 def import_declared_models(
     app_root: str | pathlib.Path | None = None, *, package: str = "app"
 ) -> list[MigrationTree]:

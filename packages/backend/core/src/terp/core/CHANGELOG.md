@@ -22,6 +22,12 @@ decision, 0001 onwards.
 
 ### Added
 
+- `terp inspect schema --format surface` emits a versioned business-rule record.
+  `terp inspect schema --compare-rules PREVIOUS_SURFACE` explains changes against
+  a saved revision, including the values affected by a changed decimal ceiling.
+  Tracking `rules-surface.json` enables the drift check in full and release.
+  Listing `rules-surface` under `[tool.terp.verify] pinned` also requires the file.
+
 - Decimal formulas can use `.rounded(mode="half_even")` to round to the output
   column's scale. Inspection records the mode and places. Custom writes can use
   `round_to_column(Quote.amount, value, mode="half_even")` for the same result.

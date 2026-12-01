@@ -28,7 +28,7 @@ from terp.core._rule_expressions import (
     operands,
 )
 from terp.core._rule_invariants import BoundInvariant, leaves
-from terp.core._rule_records import rule_record, validate_metadata
+from terp.core._rule_records import rule_content_hash as rule_content_hash, rule_record, validate_metadata
 from terp.core._rule_transitions import BoundTransitions, Transitions
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 

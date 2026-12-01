@@ -661,9 +661,13 @@ This phase establishes the transaction guarantees used by declared rules.
       Custom writes use `round_to_column(Quote.amount, value, mode="half_even")`.
       Excess-scale refusals identify the column, both scales and the helper.
       Exercise positive and negative ties, carry overflow and refusal rollback on both databases.
-- [ ] terp-cli: the `inspect schema` projection, `rules-surface.json` under `pinned`, a verify
-      check that diffs it and words its refusal as §3.4 says, and `rules-approvals.json` with the
-      report of unapproved current hashes and retirements. Change only the owner sentence
+- [x] First owner review. `terp inspect schema --format surface` emits the bound
+      rule record. `terp verify --only rules-surface --profile full` compares the
+      live declarations with the project's pin. The release profile runs the same
+      check. `terp inspect schema --compare-rules PREVIOUS_SURFACE` shows the
+      changed interval even after the working pin is refreshed. The discount
+      example covers 25.00, 25.01, 27.00, 30.00 and 30.01 through service saves.
+- [ ] terp-cli: `rules-approvals.json` and the report of unapproved current hashes and retirements. Change only the owner sentence
       and verify that the new revision needs approval even when its computed result is identical.
       Test removing the sole released rule
       and its pin. Release must fail until an approval names its prior hash and retirement.

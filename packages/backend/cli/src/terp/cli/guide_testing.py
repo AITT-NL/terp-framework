@@ -206,6 +206,24 @@ Read its stored timestamp and discount in a fresh session. Archiving the approve
 quote returns 400 with quote.archive. A fresh service read still finds the approved
 quote at its previous version. The discount ceiling is checked when its input changes.
 
+REVIEW A BUSINESS RULE CHANGE
+
+      terp inspect schema --format surface > rules-surface.json
+      terp verify --profile full --only rules-surface
+
+Commit the first record after the owner reviews it. Add "rules-surface" to
+[tool.terp.verify] pinned to require the file. Full and release both compare
+the live rules against it. To review a change after the working file has
+already been updated, keep the previous revision in a separate file:
+
+      git show origin/main:rules-surface.json > previous-rules.json
+      terp inspect schema --compare-rules previous-rules.json
+
+For a discount ceiling raised from 25 to 30, the review shows that values
+above 25 through 30 inclusive now pass this rule. Other rules still apply.
+Review the owner's sentence and the executable condition together. Updating
+the pin records the declaration. Separate owner approval records are planned.
+
 CHECK A ROUNDING BOUNDARY
 
       payable = Derived("quote.payable", "payable",

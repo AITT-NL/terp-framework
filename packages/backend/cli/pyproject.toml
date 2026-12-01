@@ -23,6 +23,9 @@ dependencies = [
     # revisit, not a dependency this CLI may inherit by luck. Imported lazily, so it
     # stays off the `terp inspect` / `terp guide` path.
     "pyyaml>=6.0",
+    # Validate rule review records against the published declaration contract.
+    "terp-spec==0.51.0",
+    "jsonschema>=4.26.0",
 ]
 
 # Job-process adapters stay optional: the base CLI must not install the table-owning outbox
