@@ -173,7 +173,10 @@ def test_unreadable_missing_incomplete_and_duplicate_records(tmp_path):
     (tmp_path / "pyproject.toml").write_text(
         '[tool.terp.verify]\npinned=["rules-surface"]'
     )
-    assert verify_surface(tmp_path, "note:")[2]["rules_state"] == "missing"
+    code, message, result = verify_surface(tmp_path, "note:")
+    assert code == 1 and result["rules_state"] == "missing"
+    assert "terp guide business-rules" in message
+    assert "> rules-surface.json" not in message
     pin.symlink_to(tmp_path / "absent.json")
     assert verify_surface(tmp_path, "note:")[2]["rules_state"] == "unreadable"
     pin.unlink()

@@ -48,6 +48,7 @@ inspect the declarations, compare them with the [committed record](rules-surface
 and run the [request and persistence examples](tests/test_quotes_rules.py).
 
 ```bash
+uv run terp guide business-rules
 uv run terp inspect schema --app-root apps/example
 uv run terp verify --root apps/example --profile full --only rules-surface --only rules-approvals
 uv run pytest apps/example/tests/test_quotes_rules.py

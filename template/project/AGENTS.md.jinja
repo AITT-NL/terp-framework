@@ -75,7 +75,8 @@ project's Python live in the local `.venv`, not on the global PATH — a bare `t
 or `python` will not resolve.
 
 - **`uv run terp guide`** / **`uv run terp guide <topic>`** — the authoring guide.
-  Topics: access, aggregates, append-only, capability, changelog, dataview, dependencies,
+  Run `uv run terp guide --list --format json` for the installed topic index.
+  Topics: access, aggregates, append-only, business-rules, capability, changelog, dataview, dependencies,
     dependency-hygiene, deployment, design, environment, events, files, forms, frontend, idempotency,
     jobs, layouts, leases, logging, mail, maintenance, migrations, module, operations, outbox,
     ownership, package-boundaries, passwords, permissions, personal-data, policy, realtime,
@@ -133,7 +134,11 @@ or `python` will not resolve.
   module's own router. The deployed app compares the routes it serves with this file when
   it starts, and does not start on a difference (ADR 0212), so the file moves in the same
   change as the code it describes.
-- Review changes to `rules-surface.json` with the business owner. Only that owner
+- Before adding a service branch for a row invariant, calculated column or status move,
+  run `uv run terp guide business-rules`. Bind supported decisions on the table and use a
+  custom service for other logic. Inspect the live rules with `uv run terp inspect schema --format surface`.
+- Compare changes with the business owner before updating `rules-surface.json`. Never
+  regenerate the pin or write an approval to clear a check. Only the business owner
   records acceptance or retirement of the exact revision in `rules-approvals.json`.
   Require owner review of that file in repository settings.
 

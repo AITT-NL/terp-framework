@@ -680,8 +680,8 @@ This phase establishes the transaction guarantees used by declared rules.
 - [x] The [worked quote example](../../../apps/example/README.md#worked-example--sales-quotes)
       declares one status flow, a discount ceiling, draft-only archive and derived margin.
       The example includes its migration, tenant-scoped HTTP routes and pinned rule revisions.
-- [ ] A `terp guide` topic and two template `AGENTS.md` lines: reach for a declaration before a
-      service branch, and never write the record or an approval to turn the gate green.
+- [x] `terp guide business-rules` and the generated `AGENTS.md` lead authors from a row decision
+      through declaration, inspection, testing and owner review.
 - [x] Run the [confirmed quote cases](../../../apps/example/tests/test_quotes_rules.py)
       through the declared implementation on SQLite and PostgreSQL. Create and partial edit
       each commit once. Refused requests preserve the stored quote and version.

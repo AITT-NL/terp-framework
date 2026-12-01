@@ -12,7 +12,12 @@ fails closed with precise, fixable messages.
 
 - **`terp guide`** — the authoring guide. **`terp guide <topic>`** for a focused
   recipe (`module`, `service`, `policy`, `ownership`, `tenancy`, `events`,
-  `capability`, `migrations`, `rules`).
+  `business-rules`, `capability`, `migrations`, `rules`).
+  Run `uv run terp guide --list --format json` for the installed topic index.
+- For a stored row decision, start with `uv run terp guide business-rules`. Bind the
+  rule on the model and compare its revision with the pin before owner review.
+  Never replace the pin or record a decision to clear a failing check.
+  Only the business owner records acceptance or retirement in `rules-approvals.json`.
 - **`uv run pytest`** — the architecture gate is the source of truth. **Green means
   your code is compliant; red names the fix.** Run it before and after each change.
 - **`terp inspect control-plane`** — your roles, permissions, and per-module

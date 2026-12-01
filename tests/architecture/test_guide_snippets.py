@@ -14,12 +14,15 @@ The fix is a fixture the workspace typecheck compiles
 
 from __future__ import annotations
 
+import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from terp.cli import _GUIDE_TOPICS
+from terp.cli import _GUIDE_TOPICS, guide
 
 _SNIPPETS = (
     Path(__file__).resolve().parents[2]
@@ -58,3 +61,61 @@ def test_guide_snippets_are_compiled_code(topic: str, body: str) -> None:
                 "that nothing compiles is how the DataView topic came to teach an API "
                 "that never existed."
             )
+
+
+def test_business_rule_recipe_binds_the_printed_model_and_grant(tmp_path: Path) -> None:
+    for topic in (None, "module", "service", "rules", "testing"):
+        assert "terp guide business-rules" in guide(topic)
+
+    blocks = dict(
+        re.findall(
+            r"^(\S+\.py)\n\n```python\n(.*?)^```$",
+            guide("business-rules"),
+            re.MULTILINE | re.DOTALL,
+        )
+    )
+    assert set(blocks) == {
+        "control_plane/quote_permissions.py",
+        "app/modules/quotes/models.py",
+    }
+    for name, source in blocks.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True)
+        for folder in path.relative_to(tmp_path).parents:
+            if folder != Path("."):
+                (tmp_path / folder / "__init__.py").touch()
+        path.write_text(source, encoding="utf-8")
+
+    # Inspection in a consumer process binds the actual recipe against the public API.
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "from terp.cli import main; main()",
+            "inspect",
+            "schema",
+            "--format",
+            "surface",
+        ],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    rules = {row["id"]: row for row in json.loads(result.stdout)["rules"]}
+    assert set(rules) == {
+        "quotes.discount-ceiling",
+        "quotes.draft-archive",
+        "quotes.margin",
+        "quotes.status-flow",
+    }
+    assert rules["quotes.status-flow"]["body"]["moves"] == [
+        {"from": "draft", "to": "approved", "permission": "quotes.approve"}
+    ]
+    assert set(rules["quotes.margin"]["reads"]) == {
+        "revenue",
+        "material_cost",
+        "labour_cost",
+    }
+    assert rules["quotes.margin"]["writes"] == ["margin"]

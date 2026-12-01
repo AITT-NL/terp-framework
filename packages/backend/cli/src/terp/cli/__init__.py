@@ -63,6 +63,7 @@ from terp.cli.module_roles import (
     module_role_revoke_command,
 )
 from terp.cli import (
+    guide_business_rules,
     guide_capability,
     guide_deployment,
     guide_design,
@@ -96,6 +97,7 @@ from terp.cli.verify import (
 )
 
 _GUIDE_TOPICS: dict[str, str] = {
+    "business-rules": guide_business_rules.TOPIC,
     "module": """\
 Add a module (the "10-minute module")
 
@@ -107,6 +109,7 @@ Add a module (the "10-minute module")
          number: str = Field(max_length=50, index=True, unique=True)
          amount_cents: int
          issued_at: datetime = Field(sa_type=UtcDateTime())   # an instant, stored as UTC
+   For decisions on a stored row, bind Rules on the model (terp guide business-rules).
    Every timestamp column is UtcDateTime from terp.core: DateTime(timezone=True) stores the
    wall time on SQLite and is refused, and swapping it in needs no migration.
 
@@ -408,6 +411,8 @@ the wrong seam.
 """,
     "service": """\
 Services (BaseService)
+
+For a row invariant, a calculated column or a status change, start with terp guide business-rules.
 
 - Subclass BaseService[Model, Create, Update] and set `model`. You get
   create/update/delete/get/list — all audited, OCC-checked and scope-honored.
@@ -2197,7 +2202,7 @@ pagination, input caps and row scoping for you. A green gate (`terp check` /
 precise, fixable messages, so let them guide you.
 
 Canonical module shape (modules/<name>/):
-  models.py    table models (inherit BaseTable)
+  models.py    table models and their declared business rules (terp guide business-rules)
   schemas.py   request/response DTOs (BaseSchema / BaseUpdateSchema)
   service.py   business logic (subclass BaseService)
   router.py    thin HTTP layer (APIRouter over the service + SessionDep)
@@ -2248,10 +2253,7 @@ def _rule_headline(rule: Callable[..., object]) -> str:
 def _render_rules_topic() -> str:
     """Generate the enforced-rules list from the live ``terp.arch`` registry.
 
-    Introspected from ``terp.arch.rules._ALL_RULES`` (each rule's name + its docstring
-    headline), so a newly added rule surfaces here automatically — there is no second,
-    hand-maintained rule list to drift (ADR 0030). The harness is imported lazily, so
-    plain ``terp guide`` / ``terp inspect`` need not load it.
+    Read the registry lazily so other CLI commands need not import the harness (ADR 0030).
     """
     from terp.arch.rules import _ALL_RULES
 
@@ -2259,8 +2261,8 @@ def _render_rules_topic() -> str:
         "Architecture rules the gate enforces",
         "",
         "Generated from the live terp-arch registry, so this list is always complete and",
-        "current. Each rule is checked by `terp check` / `uv run pytest` and fails closed",
-        "with a precise, fixable message naming the file, line, and fix.",
+        "current. Each finding names the file, line and fix. For application decisions",
+        "such as a discount ceiling or a status transition, run `terp guide business-rules`.",
         "",
     ]
     for rule in sorted(_ALL_RULES, key=lambda item: item.__name__):
@@ -2446,11 +2448,8 @@ def _render_rule_guide(rule_name: str) -> str:
 def guide(topic: str | None = None, *, since: str | None = None) -> str:
     """Return the Terp authoring guide, or a focused recipe for *topic*.
 
-    The deterministic, in-terminal instruction surface for agents (and humans): an
-    agent can run ``terp guide`` without reading the installed package, learn the
-    canonical module shape + the golden rules the architecture gate enforces, then
-    ``terp guide <topic>`` for a copy-pasteable recipe. The ``rules`` topic is generated
-    from the live ``terp.arch`` registry (ADR 0030), so it never drifts.
+    Agents can discover topics in the installed CLI. The rules topic reads the
+    live architecture registry (ADR 0030).
     """
     if topic is None:
         return _GUIDE_OVERVIEW

@@ -31,7 +31,9 @@ class ScanError(ValueError):
 
 def add_rules_parser(commands):
     rules = commands.add_parser(
-        "rules", help="Inspect stored data against declared business rules"
+        "rules",
+        help="Check stored business-rule data (see terp guide business-rules)",
+        epilog="To declare or review a rule, run terp guide business-rules.",
     )
     check = rules.add_subparsers(dest="rules_command", required=True).add_parser(
         "check-data",
