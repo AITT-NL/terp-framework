@@ -222,7 +222,24 @@ already been updated, keep the previous revision in a separate file:
 For a discount ceiling raised from 25 to 30, the review shows that values
 above 25 through 30 inclusive now pass this rule. Other rules still apply.
 Review the owner's sentence and the executable condition together. Updating
-the pin records the declaration. Separate owner approval records are planned.
+the pin records the declaration. The business owner separately records a decision
+in rules-approvals.json. Protect that file with required owner review. An entry
+in its approvals array has subject "rule", id, contentHash, outcome ("accepted"
+or "retired"), approvedBy and approvedAt (a UTC timestamp ending in Z).
+The document has schemaVersion 1. Copy the exact hash from the verification report.
+
+      terp verify --profile full --only rules-approvals --format json
+      terp verify --profile release --only rules-approvals
+
+Full lists outstanding decisions. Release requires them. A wording change needs
+fresh acceptance. Removing an ID needs retirement against each removed revision
+at the change base and previous release, even if the last pin was deleted.
+Generated CI supplies TERP_RULES_BASE_REF from the event. The generated release
+workflow resolves the previous published release to a commit. Other release
+systems should supply TERP_RULES_RELEASE_REF (or "none" for the first release).
+Offline verification compares the working tree with HEAD and the change base,
+and uses the nearest reachable version tag before HEAD for the release baseline.
+Supply explicit commit IDs for another branch or release convention.
 
 CHECK A ROUNDING BOUNDARY
 

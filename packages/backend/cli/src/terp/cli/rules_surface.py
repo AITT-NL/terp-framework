@@ -21,8 +21,8 @@ WRITE = "terp inspect schema --format surface > rules-surface.json"
 
 
 @cache
-def _validator():
-    schema = (spec_dir() / "rules-declaration.schema.json").read_text(encoding="utf-8")
+def _validator(name="rules-declaration"):
+    schema = (spec_dir() / f"{name}.schema.json").read_text(encoding="utf-8")
     return Draft202012Validator(json.loads(schema))
 
 
@@ -165,6 +165,30 @@ def render_review(graph, fmt: str, previous_path: str | None) -> str:
     return _review_text(changes)
 
 
+def live_rules(root):
+    # The ORM registry and imported app modules are process-global. Review this
+    # project's models in a fresh interpreter, including on repeated verify calls.
+    inspected = subprocess.run(
+        [
+            sys.executable,
+            "-P",
+            "-c",
+            "from terp.cli import main; main()",
+            "inspect",
+            "schema",
+            "--format",
+            "surface",
+        ],
+        cwd=root,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if inspected.returncode:
+        raise ValueError(f"Rule inspection failed. {inspected.stderr.strip()}")
+    return _index(json.loads(inspected.stdout, object_pairs_hook=_unique_keys))
+
+
 def verify_surface(root: Path, note_prefix: str):
     path = root / ARTIFACT
     try:
@@ -184,27 +208,7 @@ def verify_surface(root: Path, note_prefix: str):
                 f"{note_prefix}no {ARTIFACT}; rule drift check skipped.",
                 {"rules_state": "not_pinned"},
             )
-        # The ORM registry and imported app modules are process-global. Review this
-        # project's models in a fresh interpreter, including on repeated verify calls.
-        inspected = subprocess.run(
-            [
-                sys.executable,
-                "-P",
-                "-c",
-                "from terp.cli import main; main()",
-                "inspect",
-                "schema",
-                "--format",
-                "surface",
-            ],
-            cwd=root,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        if inspected.returncode:
-            raise ValueError(f"Rule inspection failed. {inspected.stderr.strip()}")
-        current = _index(json.loads(inspected.stdout, object_pairs_hook=_unique_keys))
+        current = live_rules(root)
         changes = _changes(previous, current)
     except (OSError, ValueError) as exc:
         return 1, f"Could not compare {ARTIFACT}. {exc}", {"rules_state": "unreadable"}
