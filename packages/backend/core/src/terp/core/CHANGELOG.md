@@ -10,26 +10,158 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
-## 0.47.0 — planned after the observer release
+## 0.49.0 — unreleased
 
 ### Upgrade notes
 
-- Pytest and local development now raise `terp.core.UnvalidatedWriteError` when an
-  ORM commit differs from an accepted service or infrastructure write. Staging and
-  production allow the commit and log one warning naming the model and columns.
-  Run `pytest --terp-report-writes` on the observer release before upgrading. The
-  same command remains available for migration on this release. See ADR 0015.
+- Pytest and local development refuse an ORM commit that differs from a service or
+  framework writer's accepted state. Staging and production allow the commit and
+  log one warning naming the model and columns. Use `pytest --terp-report-writes`
+  to collect migration findings before upgrading. The observer shipped in 0.46.0.
+  See ADR 0015 for scope and `terp guide testing` for pytest options.
 
-## 0.46.0 — unreleased
+## 0.48.0 — 2026-12-01
 
 ### Added
 
-- `pytest --terp-report-writes` lists committed ORM changes outside an accepted service
-  or infrastructure write. `pytest --terp-validate-writes` refuses these commits. Request
-  the `terp_validate_writes` fixture to adopt the check one test at a time. Move ordinary
-  fixture writes through their service and save custom changes before commit. Reports name
-  models and columns. A saved JSON edit also preserves the distinction between a number
-  and a boolean. See `terp guide testing` and ADR 0015 for scope and migration.
+- **A generated app cuts its own signed release** (ADR 0228). The template now carries
+  `.github/workflows/release.yml`. On a `v*` tag it runs four jobs, each on a GitHub-hosted
+  runner of its own and holding only its own credential:
+  - `build` builds and pushes the images to `ghcr.io/<owner>/<repo>` with the job's own token;
+  - `gate` runs the release profile against them, with the workbench up where there is a
+    frontend;
+  - `sign` runs in the `release` environment and runs none of the app's code;
+  - `publish` attaches `release.dsse.json`, the manifest and the SBOMs to a GitHub release for
+    the tag.
+
+  `build` and `sign` run the newest framework release's tools, never the version the app pins,
+  so an app cannot choose its own builder or verifier (ADR 0187 decision 6). `build` runs
+  `terp release build` with `uvx`, outside the checkout. `sign` verifies the signer image's
+  attestation: the framework's own release workflow, at that release's tag, built it. It then
+  runs the image by the attested digest, with `terp release kms-sign` signing through the key
+  service. The job's OIDC request variables are passed into that container by name and nowhere
+  else, and inside it only the signer receives them. `publish` attaches only the files `sign`
+  wrote, checked by their SHA-256s.
+
+  It is configured by five repository variables, none a secret. Unconfigured, it refuses at its
+  first step and names them. `docs/DEPLOYMENT.md` ("Releasing from the app's own CI") sets up
+  the key, the federated credential, the variables and the repository rules it rests on.
+
+### Fixed
+
+- **`terp release build` takes a registry path whose name has `--` or `__` in it**, as the
+  distribution spec allows and GitHub allows in a repository's name. It refused
+  `ghcr.io/owner/foo--bar`, so such an app could never release.
+
+### Upgrade notes
+
+- **`copier update` adds `.github/workflows/release.yml`.** It runs only on a `v*` tag, and does
+  nothing for an app that never cuts a release this way. An app that already has a
+  `release.yml` of its own keeps it: resolve the conflict by keeping one.
+
+## 0.47.0 — 2026-11-30
+
+### Added
+
+- **The signer image is published with each release** (ADR 0228 decision 6), as
+  `ghcr.io/aitt-nl/terp-signer:v<version>`, for an app's own release workflow to run.
+  - It is built from the wheels the release published, each checked against what PyPI serves,
+    never from a second build.
+  - Its terp-arch release table is filled from the index: every release from 0.35.0 up to this
+    one. So it signs for an app on any of them.
+  - It is pushed by digest and smoke-run by that digest. The release workflow attests its build
+    provenance, and only then tags it. An app's workflow verifies that attestation, then runs the
+    image by the digest it names.
+
+  `tools/signer_release_table.py` writes the table, and `tools/signer_context.py` gains
+  `--wheels` and `--table`. The package is created private, so a maintainer makes it public
+  once after the first such release (docs/RELEASING.md).
+
+- **`terp release kms-sign`, a signer whose key stays in a key service** (ADR 0228 decision 4).
+  It is `terp release sign --signer`'s production path for a key kept in Azure Key Vault or a
+  managed HSM:
+  - it hashes the pre-authentication encoding and has the vault sign that digest with an ECDSA
+    P-256 key;
+  - it converts the vault's `r || s` answer to the DER signature every verifier checks;
+  - it prints a signature only once it verifies against `--public-key`, under that key's own id.
+
+  It logs in with the job's own GitHub OIDC token, which the directory exchanges for a token for
+  the vault, so no credential is stored. Every request goes through the declared egress client,
+  allowed only the host it names, over https: it follows no redirect, reads a bounded answer,
+  and never repeats a token. So it runs on a GitHub-hosted runner, as ADR 0228 has it, and
+  reaches the vault's public endpoint directly, never a private endpoint or a proxy. A key
+  service is one adapter that signs a digest, so
+  another service, or a signing server of your own, joins without a change to `sign`, the
+  envelope or the deploy side.
+
+### Changed
+
+- **A job's OIDC request variables reach the signer and no other program.**
+  `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` let whatever holds them ask
+  for the job's OIDC token. So the programs `terp release` runs (git, gitleaks, docker) no longer
+  see them, and only the signer is handed them (ADR 0228 decision 4).
+
+## 0.46.0 — 2026-11-29
+
+### Added
+
+- **A frontend starts from a design brief** (ADR 0224). The template ships `frontend/DESIGN.md`
+  with the line `Status: not written yet` and four sections: who uses the app, its screens
+  (each with its archetype, its one primary action and its headline figure), the direction it
+  takes, stated as tokens in `theme.css` and keys in `layout-contract.json`, and what it must
+  not look like. Copier seeds it once, like `theme.css`, and `terp upgrade --check` names it
+  among the files a re-render leaves alone. The app's AGENTS.md now opens its frontend section
+  with the brief: write it before building or restyling a screen, record a direction the person
+  already chose (a tool that created the app may name it), or else offer the person two or three
+  directions in an app with no screens of its own yet (the template's start page does not
+  count; an app with screens of its own writes down the direction they have, and asks before
+  changing it), and build each screen to it.
+  `terp guide design` is the recipe, including a review of the screens against the brief that
+  is advice rather than a gate. To keep two oversized files on their size records, the
+  `layouts` topic moved unchanged to its own module, and the upgrade report's file lists to
+  `scaffold_files.py`.
+
+- **Type and shape have roles, as colour does** (ADR 0223). `@terpjs/contract` publishes
+  `--font-family-heading`, `--font-weight-heading`, `--radius-control` and `--radius-container`,
+  and react-core reads them: every title takes the heading face, and all but two (the sign-in
+  title and an access screen's section titles, which keep their bold) its weight; buttons,
+  fields (a multi-line one, a textarea, a list-box select or a multiple combobox, up to the
+  container corner, so a pill never clips its text, ADR 0226), the menu trigger and the navigation's items take the control corner; cards, the
+  table's frame, charts, figures, dialogs and popovers take the container corner. Messages,
+  badges and the small parts keep their step. Each role defaults to a reference to the step it
+  replaced (`var(--radius-md)` and so on), so nothing renders differently, a house style that
+  moved a step keeps moving everything it moved, and setting a role in `house-style.css` or
+  `theme.css` separates its readers from the scale: a serif heading face, pill-shaped buttons
+  beside square cards. The
+  token manifest now publishes a reference as the sheet declares it (`var(--radius-md)`), never
+  in the token source's own syntax. `terp guide theming` names the roles and the one way to ship
+  an app's own typeface under its `font-src 'self'` policy: a `.woff2` in
+  `frontend/public/fonts/` and an `@font-face` in `theme.css`.
+
+- `pytest --terp-report-writes` lists committed ORM changes made outside a service save,
+  grouped by test, mapped model and column. It covers plain SQLModel and request sessions
+  and includes writes from fixtures. See `terp guide testing` for the report’s scope.
+
+- **The template's production profile runs a `worker` and a `scheduler`** (#181, ADR 0227).
+  Before, it ran the database, the migration step, the API and the web tier, and nothing ran
+  `terp jobs worker` or `terp jobs scheduler`: a declared schedule never fired and a durable job
+  was never drained, behind a healthy API and a green gate. The seed `deployment.json` now
+  declares both units (the worker may scale, the scheduler is one), and the profile renders them
+  on the backend image with the heartbeat check of ADR 0191, the runtime role and, under the
+  files answer, the storage volume. `apps/example` runs the same two, and `prod-smoke` now
+  proves that a scheduled job and an enqueued durable job both run in its production stack.
+- **`terp verify --only production-readiness` names a missing worker or scheduler** (ADR 0227).
+  When the project carries `docker-compose.prod.yml` and its control plane declares work, the
+  profile must run the process the installed engine needs: `terp jobs worker` with
+  `terp-cap-outbox`, a Celery worker with the Celery jobs capability, nothing when jobs run
+  inline; for a schedule, `terp jobs scheduler` with the APScheduler engine installed, or beat
+  with the Celery beat capability installed and a Celery worker to run its ticks. A service
+  behind `profiles`, scaled to zero, or a single drain nothing restarts does not count. The
+  failure names the work and leads with the remedy that turns it green. It also fails when
+  `compose.runtime-role.yml` names a service the profile does not define, which Compose refuses.
+  A project that declares work and has no compose profile is told that half was not judged. An
+  app that uses the outbox only for events and declares no job is not asked for a worker.
+
 - **A refused start names every refusal at once** (ADR 0222). `create_app` asks its checks of
   an app's declarations together and raises what they found as one `BootError`: a public
   route's own policy, guarded module routes, declared operations, permissions, the shared
@@ -74,6 +206,38 @@ decision, 0001 onwards.
 
 ### Changed
 
+- **An app's `theme.css` and the house style's sheet declare tokens, and the lint reads them**
+  (ADR 0225). `frontend/no-style-imports` read every CSS Module and neither of the bootstrap's
+  own sheets, so a rule there restyled a framework component with nothing checking its paint and
+  nothing to say when the marker it keyed on moved. It now reads `./house-style.css` and
+  `./theme.css` from `src/main.tsx` and admits what they are for: custom properties under
+  `:root` or a palette's `[data-theme]` selector (and `:root:not([data-theme])` inside a
+  `prefers-color-scheme` group), none of them fetching a file, `@font-face` with every source on
+  the app's own origin, and `@media` and `@supports` groups of those, read with their escapes
+  resolved. Anything else is refused with its line and the remedy for its cause (for the house
+  style's sheet, fixing the style in the tool that writes it); a marker on the import waives
+  nothing inside, as for a CSS Module. A rule no token can express goes in a
+  stylesheet of the app's own, imported in `src/main.tsx` under a justified
+  `// terp-allow-no-style-imports: <reason>` marker, which the escape-hatch budget counts.
+
+- **`terp jobs worker --forever` and `terp jobs scheduler` idle where there is nothing to do**
+  (ADR 0227). A worker in an app that does not install `terp-cap-outbox`, and a scheduler in an
+  app that declares no schedule and installs no engine, or whose schedules fire on Celery beat,
+  log why once, keep their heartbeat fresh and wait for the stop signal, where they used to
+  exit: under `restart: unless-stopped` that was a restart loop, and `docker compose up --wait`
+  read it as a failed deploy. Where there is work they stay loud: a declared schedule with no
+  engine, and a single drain with no outbox, still stop with the message that names the
+  package. An app on Celery that installs neither the outbox nor APScheduler keeps the
+  template's worker and scheduler idle; production-readiness is what asks for its Celery worker
+  and beat.
+
+- **Every app served the template's way runs on asyncio's event loop, not uvloop** (#182).
+  On Linux the images used to run on the uvloop `uvicorn[standard]` installs, whether or not
+  the app installs the egress guard; they now pass `--loop asyncio` for every app, because the
+  guard cannot hold uvloop's sockets. An app whose build files are its own and that never
+  installs the guard may drop the flag again; under `"build": "generated"` the generator
+  owns the command.
+
 - **The access-record check says whose decision a widening is before it says how to record
   it.** `terp verify`'s `authz-surface` failure, and the refusal of an app that does not serve
   what `authz-surface.json` records (ADR 0212), now say that who can reach what is a person's to
@@ -85,8 +249,30 @@ decision, 0001 onwards.
   seed needs no exception on the framework's behalf, and the template's
   `escape-hatch-budget.json` is `{}` again. The password itself is unchanged and private to
   `terp-cap-auth`, which counts it in its own budget (3 to 4).
+- **A generated app's production images build on newer bases.** terp-arch's base-image table
+  moves uv from 0.13.7 to 0.13.10, which refuses a wheel whose ZIP members state two
+  different compressed sizes (GHSA-vjvj-3m3f-fgmm), and moves `python:3.15-slim` and
+  `node:26-slim` to their 24 November rebuilds of Python 3.15.2 and Node.js 26.13.1, each by
+  digest. The digest the nginx base's tag names has not moved. The template's two production
+  Dockerfiles are written from the table again, and the signer image moves with the Python
+  base. An app on `"build": "generated"` takes the new digests with `terp deployment render`.
 
 ### Fixed
+
+- **A list-box Select draws no dropdown chevron** (ADR 0226). A `Select` with `multiple`, or a
+  `size` above one, renders a list box, which opens no dropdown, but it took the one-line
+  select's chevron and the room reserved for it. It now draws neither: its padding is
+  `var(--space-1)` on every side, and its corner is capped like a textarea's.
+
+- **An app that installs the egress guard starts on the template's own commands** (#182, ADR
+  0177). uvicorn's default loop tries `import uvloop`, and the guard refuses that import, before
+  Python even looks for the module. Every uvicorn command the template ships (both images, the
+  workbench compose) and `terp dev` now pass `--loop asyncio`, so on Linux and macOS adding
+  `install_egress_guard(...)` to `app/main.py` needs no other edit. Before, such an app was
+  refused at start on every OS. On Windows the guard still needs loopback declared as
+  infrastructure before asyncio can make a loop, as `terp guide capability` says.
+  `test_serving_event_loop.py` runs the template's production command with the guard installed,
+  and the same command without the flag, which the guard refuses.
 
 - **`terp smoke` translates a mount against the checkout it runs in.** A tool that runs
   Compose from inside a container writes the Docker daemon's host path into `.env` under the
@@ -106,6 +292,35 @@ decision, 0001 onwards.
 
 ### Upgrade notes
 
+- **`copier update` adds a `worker` and a `scheduler` to `docker-compose.prod.yml`** (and to
+  `compose.runtime-role.yml`). Nothing else is needed for an app without jobs, or one on Celery
+  that installs neither the outbox nor APScheduler: the two idle. An app that already runs
+  services of its own for `terp jobs worker` or `terp jobs scheduler` keeps one of each: it
+  drops its own (the template's run the same commands), or keeps its own, removes the template's
+  from the profile **and** renames or removes their entries in `compose.runtime-role.yml`
+  (Compose refuses an overlay service the profile does not define). Two schedulers fire every
+  tick twice, unless jobs go through the outbox and the schedule ledger is in the database. **An
+  app with both APScheduler and the Celery beat capability installed** runs one scheduler: it
+  drops the template's `scheduler` or its own beat, or uninstalls one engine. `deployment.json`
+  is the app's and is not rewritten: under `"build": "own"` that is fine. **Under `"build":
+  "generated"` declare the two units in the same change** (`{"id": "worker", "role": "worker",
+  "instances": "many", "dependsOn": ["db", "migrate"]}`, and the same for `scheduler` with
+  `"instances": "one"`; under the files answer add both to the volume's `mount.units` too, or a
+  job writes its files into the container) and run `uv run terp deployment render`: the updated
+  overlay names both services, and Compose refuses it (`service "worker" has neither an image
+  nor a build context specified`) until the profile has them; production-readiness says so
+  first. An app that declares a schedule installs `terp-cap-scheduler-apscheduler`, unless it
+  fires on Celery beat. **An app that fires its schedules from an external cron** calls `terp
+  jobs run <job>` from it and declares no schedule, or drops the cron: with both, each tick
+  fires twice. `terp deployment adopt` reads the worker back as `"instances": "one"`, the
+  default; write `"many"` by hand.
+- **The template's uvicorn commands name their event loop.** The next re-render (`copier
+  update`) adds `--loop asyncio` to the `CMD` of `Dockerfile` and `Dockerfile.prod` and to the
+  `api` command of `docker-compose.yml`. An app on `"build": "generated"` takes the new
+  `Dockerfile.prod` from `uv run terp deployment render`, and `terp verify --only generated` is
+  red until it does. An app that does not re-render and installs the egress guard adds the flag
+  to each uvicorn command by hand. A command an app wrote itself needs it too. `terp dev`
+  carries it from this release on.
 - **Lower the seed's exception count to 0.** An app whose `escape-hatch-budget.json` records
   `"arch-allow-no-hardcoded-credentials": 1` for the template's seed gets a seed without the
   marker on its next re-render, and its budget check then asks for the count to be lowered.
@@ -115,6 +330,22 @@ decision, 0001 onwards.
   The template's `app/main.py` brings `migration_readiness` with the next re-render. The API's
   log names the packages behind and `terp migrate upgrade`; bringing the stack up again runs its
   `migrate` step too. No healthcheck waits on readiness, so nothing else waits with it.
+- **`theme.css` holds tokens only** (ADR 0225). Before the next lint, move out of it anything
+  else: a rule on a component's marker, on `html` (the scrollbar gutter) or on `body`, an
+  `@import`, an `@layer` or `@keyframes` block, and a token inside one of them. Put those in a
+  stylesheet of the app's own, imported in `src/main.tsx` under a justified
+  `// terp-allow-no-style-imports: <reason>` marker, and raise its count in
+  `frontend/escape-hatch-budget.json` by one. Drop `!important` from a token, and name a brand image as
+  `shell.brand` in `layout-contract.json` rather than as a `url()` token. Tokens under `:root` or
+  a palette's selector, `@media` and `@supports` groups of them, and an `@font-face` on the app's
+  own origin stay where they are. A `house-style.css` an older styling tool wrote may use a
+  selector this refuses (`:root:not([data-theme='light'])`): apply the house style again from a
+  current tool, which rewrites the file; never edit it by hand.
+- **The next re-render adds `frontend/DESIGN.md`, still unwritten, to an app with a frontend that has none**
+  (ADR 0224). Copier never overwrites a brief the app wrote; one that is missing comes back. The
+  app's agent then writes it as for a new app: from the screens the app has of its own, asking
+  before changing their direction, or, where the template's start page is the only one, by
+  offering directions.
 
 ## 0.45.0 — 2026-11-24
 

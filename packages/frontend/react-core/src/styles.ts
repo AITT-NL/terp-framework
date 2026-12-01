@@ -11,8 +11,9 @@
  *
  * THIS SHEET CARRIES NO `!important`. It carried 35 at 0.7.0, and the count going
  * to zero is what the migration was for: every rule here is now beatable by an
- * app's unlayered `theme.css` without `!important` and without out-specifying
- * anything. A new escalation is therefore a claim that some element still styles
+ * app's own unlayered stylesheet without `!important` and without out-specifying
+ * anything (since ADR 0225 that is a sheet under the no-style-imports marker;
+ * `theme.css` sets tokens). A new escalation is therefore a claim that some element still styles
  * itself inline on the same property — state it, with the file, or do not add it.
  *
  * THE LEDGER IS EMPTY. No module declares a module-scope base style object any more,
@@ -44,8 +45,8 @@
  * like an enabled one.
  *
  * It runs the other way too, and that direction is quieter: an escalation kept
- * after its last inline consumer migrated still outranks the app `theme.css`
- * this phase exists to empower, and nothing renders differently to say so.
+ * after its last inline consumer migrated still outranks an app's own unlayered
+ * stylesheet, which this phase exists to empower, and nothing renders differently to say so.
  * `tab` was in that state until its rules were relaxed.
  *
  * ## Layers
@@ -72,9 +73,20 @@
  * both: unlayered author declarations beat layered ones regardless of
  * specificity. The density re-scoping must therefore stay unlayered, or the
  * contract's own unlayered `:root` token values would beat it and the compact
- * attribute would do nothing. And an app's `theme.css` is unlayered too, which
- * is what lets an app override any framework rule without `!important` — the
- * restyling this phase exists to enable.
+ * attribute would do nothing. And an app's own sheets are unlayered too: its
+ * `theme.css` overrides any token, and a stylesheet it imports under the
+ * no-style-imports marker (ADR 0225) any framework rule, without `!important` —
+ * the restyling this phase exists to enable.
+ *
+ * ## Roles
+ *
+ * A heading reads `--font-family-heading` and `--font-weight-heading`, a control
+ * `--radius-control` and a container `--radius-container`, never the scale step behind
+ * them (ADR 0223). Each role defaults to a reference to that step, so a theme that moves
+ * the scale still moves every reader, and a theme that sets a role separates its readers
+ * from the scale. Which rules read which role, and which still read `--radius-md` or
+ * `--radius-lg` directly, are exact lists in `roles.test.ts`: a new corner or a new title
+ * is a choice between a role and a step, recorded there.
  *
  * ## Motion
  *
@@ -243,7 +255,8 @@ body {
    cost is that a page which never scrolls is off true viewport centre by the gutter,
    most visibly on the sign-in screen, and that is the trade every app that reserves the
    gutter takes. It is layered, so an app that would rather have the jump can turn it off
-   from its own unlayered theme.css.
+   from an unlayered stylesheet of its own: a rule on html is not a token, so that sheet is
+   one imported under the no-style-imports marker (ADR 0225), not theme.css.
 
    This one moves pixels, which is why it is a deliberate line here rather than something
    to slip in beside a refactor: it narrows the content box of every scroll-free page. */
@@ -285,7 +298,7 @@ html {
   min-height: var(--density-control-min-height);
   padding: 0 var(--space-4);
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   box-sizing: border-box;
   cursor: pointer;
   white-space: normal;
@@ -507,7 +520,7 @@ html {
    makes. */
 [data-terp="input"] {
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   color: var(--color-neutral-900);
   background: var(--color-neutral-0);
   box-sizing: border-box;
@@ -538,9 +551,24 @@ select[data-terp="input"] {
   -webkit-appearance: none;
   -moz-appearance: none;
 }
+/* A multi-line field wears the control corner up to the container's, and no rounder: a
+   pill (--radius-control: var(--radius-full)) suits a one-line field and a button, but on a
+   box of several lines it draws a stadium whose curved ends cut into the text. By default
+   the control corner is the smaller of the two, so the cap changes nothing until a style
+   rounds its controls past its containers. */
 textarea[data-terp="input"] {
   padding: var(--space-2) var(--space-3);
   line-height: 1.4;
+  border-radius: min(var(--radius-control), var(--radius-container));
+}
+/* A select that is a list box (multiple, or a size above one) is a box of several rows like the
+   textarea, so it is capped the same way; it opens no dropdown, so it draws no chevron and
+   reserves no room for one. */
+select[data-terp="input"][multiple],
+select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
+  padding: var(--space-1);
+  background-image: none;
+  border-radius: min(var(--radius-control), var(--radius-container));
 }
 
 /* Stack -------------------------------------------------------------------- */
@@ -1301,7 +1329,7 @@ textarea[data-terp="input"] {
   gap: var(--space-3);
   background: var(--color-bg-subtle);
   border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
   padding: var(--space-4);
   min-width: 0;
 }
@@ -1372,11 +1400,17 @@ textarea[data-terp="input"] {
    Headings carry no colour: they inherit the page's ink, so a heading inside a tinted
    surface stays legible without a rule per surface. margin: 0 because the browser
    default fights the parent's gap, which is the same reason page-title and card-title
-   both declare it. */
+   both declare it.
+
+   They do carry a face and a weight of their own: --font-family-heading and
+   --font-weight-heading (ADR 0223), read here and by every other element that names a page,
+   a section, a dialog or the app. Both default to the body's face and the semibold step, so
+   a heading looks as it did until a house style or theme.css sets them; roles.test.ts holds
+   the exact list of readers. */
 [data-terp="heading"] {
   margin: 0;
-  font-family: var(--font-family-sans);
-  font-weight: var(--font-weight-semibold);
+  font-family: var(--font-family-heading);
+  font-weight: var(--font-weight-heading);
   line-height: var(--font-line-height-tight);
   letter-spacing: var(--font-letter-spacing-tight);
 }
@@ -1517,8 +1551,9 @@ textarea[data-terp="input"] {
    heading was typographically indistinguishable from the prose underneath it. */
 [data-terp="card-title"] {
   margin: 0;
+  font-family: var(--font-family-heading);
   font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-heading);
   line-height: 1.3;
 }
 [data-terp="card-description"] {
@@ -1890,8 +1925,9 @@ textarea[data-terp="input"] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-family: var(--font-family-heading);
   font-size: var(--font-size-base);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-heading);
   color: var(--color-sidebar-fg);
   letter-spacing: 0;
 }
@@ -1963,7 +1999,7 @@ textarea[data-terp="input"] {
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   color: var(--color-sidebar-muted);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
@@ -2131,7 +2167,7 @@ textarea[data-terp="input"] {
   color: var(--color-neutral-700);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   cursor: pointer;
   font-family: var(--font-family-sans);
   font-size: var(--font-size-sm);
@@ -2312,8 +2348,8 @@ textarea[data-terp="input"] {
    and the row would then be set by the title rather than by the floor, which is the defect
    the padding above was cut to end.
    --font-size-xl keeps two readers (heading[data-size="xl"], login-title), so the top of the
-   scale is still wired; an app that wants the masthead back redefines the marker from its own
-   unlayered theme.css, exactly as the retired comment here said.
+   scale is still wired; an app that wants the masthead back restyles the marker from an
+   unlayered stylesheet of its own, imported under the no-style-imports marker (ADR 0225).
 
    align-items: center rather than baseline, because the row mixes a heading, pill badges and
    a button cluster: baseline alignment lines up the text and leaves the pills sitting low.
@@ -2458,8 +2494,9 @@ textarea[data-terp="input"] {
    above the crumb they hang off, in the same font at the same size. */
 [data-terp="page-title"] {
   margin: 0;
+  font-family: var(--font-family-heading);
   font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-heading);
   letter-spacing: 0;
   color: var(--color-neutral-900);
 }
@@ -2598,7 +2635,7 @@ textarea[data-terp="input"] {
   min-width: 0;
   padding: var(--space-5) var(--space-4);
   box-sizing: border-box;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
   background: var(--color-bg-summary);
   color: var(--color-fg-default);
 }
@@ -2763,7 +2800,7 @@ textarea[data-terp="input"] {
   max-width: 100%;
   min-height: var(--density-control-min-height);
   padding: 0 var(--space-2);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   box-sizing: border-box;
   color: var(--color-neutral-700);
   font-weight: var(--font-weight-medium);
@@ -2890,7 +2927,7 @@ html:has([data-terp="page-sequence"]) {
   overflow: clip;
   background: var(--color-bg-surface);
   border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
 }
 /* The layer the canvas is drawn in, laid over the whole host, and the framework's own element.
    The host's height comes from flex growth inside a column that is only min-height tall, so a
@@ -2964,7 +3001,7 @@ html:has([data-terp="page-sequence"]) {
   padding: var(--space-6);
   background: var(--color-neutral-0);
   border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
 }
 [data-terp="login-brand"] {
   display: flex;
@@ -2974,6 +3011,7 @@ html:has([data-terp="page-sequence"]) {
 }
 [data-terp="login-title"] {
   margin: 0;
+  font-family: var(--font-family-heading);
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);
   letter-spacing: 0;
@@ -3029,7 +3067,7 @@ html:has([data-terp="page-sequence"]) {
   max-width: 32rem;
   background: var(--color-bg-subtle);
   border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
 }
 /* The initials tile, once. This was two rules — profile-avatar and user-menu-avatar —
    of eleven declarations each, identical but for a width, a height and a font size,
@@ -3092,6 +3130,7 @@ html:has([data-terp="page-sequence"]) {
    the view it sits in. */
 [data-terp="admin-section-title"] {
   margin: 0;
+  font-family: var(--font-family-heading);
   font-size: var(--font-size-base);
 }
 
@@ -3173,7 +3212,7 @@ html:has([data-terp="page-sequence"]) {
   padding: var(--space-4);
   background: var(--color-bg-subtle);
   border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
   color: var(--color-neutral-900);
   box-sizing: border-box;
   transition: border-color var(--motion-duration-fast) var(--motion-easing-standard);
@@ -3204,8 +3243,9 @@ html:has([data-terp="page-sequence"]) {
 }
 [data-terp="hubcard-title"] {
   color: var(--color-neutral-900);
+  font-family: var(--font-family-heading);
   font-size: var(--font-size-base);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-heading);
 }
 /* neutral-600 rather than fg-muted, and it is not the tinted-surface case: this text
    sits on the card's own neutral-0 and measures 7.58 / 7.94 / 7.50 / 7.60 / 18.42. */
@@ -3315,7 +3355,7 @@ html:has([data-terp="page-sequence"]) {
 [data-terp="dataview"][data-variant="full"] > [data-terp="dataview-skeleton"] {
   background: var(--color-bg-surface);
   border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
 }
 /* The horizontal scroll container the reset's scrollbar comment already names. A
    marker rather than [data-terp="dataview"] > div, which also matches the toolbar.
@@ -3572,7 +3612,7 @@ input[data-terp="input"][type="password"]::-ms-reveal {
   padding: var(--space-1) var(--space-2);
   background: transparent;
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--color-fg-subtle);
 }
@@ -3625,10 +3665,10 @@ input[data-terp="input"][type="password"]::-ms-reveal {
    scroller alone. Keyed on the FULL variant: the embedded one has no frame, and a rounded
    header cell there would be a curve against nothing. */
 [data-terp="dataview"][data-variant="full"] [data-terp="dataview-table"] > thead > tr > th:first-child {
-  border-start-start-radius: var(--radius-lg);
+  border-start-start-radius: var(--radius-container);
 }
 [data-terp="dataview"][data-variant="full"] [data-terp="dataview-table"] > thead > tr > th:last-child {
-  border-start-end-radius: var(--radius-lg);
+  border-start-end-radius: var(--radius-container);
 }
 /* A column's declared track. A MINIMUM rather than a width, because a specified width is only a
    preference under table-layout: auto and the algorithm shrinks it to fit — which is why the pixel
@@ -3817,7 +3857,7 @@ th[data-terp="dataview-actions-cell"] > span {
   padding: var(--density-cell-pad-y) var(--density-cell-pad-x);
   background: var(--color-bg-surface);
   border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
 }
 [data-terp="dataview-card"][data-clickable="true"] {
   cursor: pointer;
@@ -3998,7 +4038,7 @@ th[data-terp="dataview-actions-cell"] > span {
   padding: var(--space-1) var(--space-2);
   background: var(--color-neutral-0);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--color-neutral-700);
 }
@@ -4031,7 +4071,7 @@ th[data-terp="dataview-actions-cell"] > span {
   padding: var(--space-1) var(--space-2);
   background: transparent;
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--color-neutral-700);
 }
@@ -4163,7 +4203,7 @@ th[data-terp="dataview-actions-cell"] > span {
   color: var(--color-fg-muted);
   background: var(--color-bg-surface);
   border: 1px dashed var(--color-neutral-300);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
 }
 /* Compact: a section's emptiness rather than the page's. Same frame and same words,
    laid out as a row — the glyph beside the text instead of above it — so two of
@@ -4190,8 +4230,9 @@ th[data-terp="dataview-actions-cell"] > span {
 [data-terp="empty-state-title"] {
   margin: 0;
   color: var(--color-neutral-900);
+  font-family: var(--font-family-heading);
   font-size: var(--font-size-base);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-heading);
 }
 [data-terp="empty-state-description"] {
   color: var(--color-fg-muted);
@@ -4208,7 +4249,7 @@ th[data-terp="dataview-actions-cell"] > span {
   color: var(--color-neutral-700);
   background: var(--color-status-danger-soft);
   border: 1px solid var(--color-status-danger);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
 }
 [data-terp="error-state-icon"] {
   color: var(--color-status-danger);
@@ -4217,8 +4258,9 @@ th[data-terp="dataview-actions-cell"] > span {
 [data-terp="error-state-title"] {
   margin: 0;
   color: var(--color-status-danger);
+  font-family: var(--font-family-heading);
   font-size: var(--font-size-base);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-heading);
 }
 [data-terp="error-state-description"] {
   color: var(--color-neutral-700);
@@ -4313,7 +4355,8 @@ input[data-terp="input"][role="combobox"] {
   gap: var(--space-1);
   padding: var(--space-1);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
+  /* It wraps onto rows, so it is capped like a textarea's corner (see the text controls). */
+  border-radius: min(var(--radius-control), var(--radius-container));
   background: var(--color-neutral-0);
 }
 [data-terp="combobox-field"][data-multiple="true"] > [data-terp="input"] {
@@ -4397,7 +4440,7 @@ input[data-terp="input"][role="combobox"] {
   padding: var(--space-1);
   background: var(--color-neutral-0);
   border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
   box-shadow: var(--shadow-lg);
 }
 [data-terp="combobox-option"] {
@@ -4454,7 +4497,7 @@ button[data-terp="input"][data-placeholder="true"] {
   width: 2rem;
   height: 2rem;
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-neutral-700);
   cursor: pointer;
@@ -4502,7 +4545,7 @@ button[data-terp="input"][data-placeholder="true"] {
   line-height: 1.25;
   min-height: 2rem;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-neutral-900);
   cursor: pointer;
@@ -4785,7 +4828,7 @@ button[data-terp="input"][data-placeholder="true"] {
   padding: var(--space-4);
   box-sizing: border-box;
   border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
   background: var(--color-bg-surface);
   color: var(--color-fg-default);
 }
@@ -5126,8 +5169,9 @@ button[data-terp="input"][data-placeholder="true"] {
   gap: var(--space-2);
   margin: 0;
   color: var(--color-fg-default);
+  font-family: var(--font-family-heading);
   font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-heading);
   line-height: var(--font-line-height-snug);
 }
 [data-terp="dataview-count"] {
@@ -5187,7 +5231,7 @@ button[data-terp="input"][data-placeholder="true"] {
   padding: var(--space-4);
   box-sizing: border-box;
   border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
   background: var(--color-bg-surface);
   color: var(--color-fg-default);
 }
@@ -5361,7 +5405,7 @@ button[data-terp="input"][data-placeholder="true"] {
 [data-terp="stat-group"] > [data-terp="stat"][data-headline] {
   margin-inline: var(--space-3);
   padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
   background: var(--color-brand-primary);
   box-shadow: none;
 }
@@ -5468,7 +5512,7 @@ button[data-terp="input"][data-placeholder="true"] {
   background: transparent;
   color: var(--color-neutral-700);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   cursor: pointer;
   font-family: var(--font-family-sans);
   font-size: var(--font-size-sm);
@@ -5760,7 +5804,7 @@ button[data-terp="input"][data-placeholder="true"] {
   max-width: 26rem;
   padding: 0;
   border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
   box-shadow: var(--shadow-lg);
   background: var(--color-neutral-0);
   color: var(--color-neutral-900);
@@ -5772,8 +5816,9 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 [data-terp="dialog-title"] {
   margin: 0;
+  font-family: var(--font-family-heading);
   font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-heading);
   letter-spacing: 0;
   color: var(--color-neutral-900);
 }
@@ -5860,7 +5905,7 @@ button[data-terp="input"][data-placeholder="true"] {
   color: var(--color-neutral-900);
   background: var(--color-neutral-0);
   border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-container);
   box-shadow: var(--shadow-lg);
 }
 }
@@ -5996,7 +6041,7 @@ button[data-terp="input"][data-placeholder="true"] {
    byte-identical to these two values, so unguarded an !important hover paints an
    inactive toggle exactly like the active one — and because the declaration is
    both layered and important, nothing could restore it: not a higher-specificity
-   author rule, not a later one, not an app's unlayered theme.css, which for
+   author rule, not a later one, not an app's own unlayered stylesheet, which for
    important declarations sorts BELOW every layer. The guard makes the two rules
    mutually exclusive rather than merely equal-valued; without it they weigh
    (0,3,0) against (0,4,0) in one layer with the !important on the wrong one, and
@@ -6115,8 +6160,8 @@ button[data-terp="input"][data-placeholder="true"] {
    matches, so nothing but !important could reach them. The resting look is a base rule
    now and the exported constants no longer exist.
 
-   The hover skips the active route (aria-current="page") so the brand-soft active
-   highlight is not washed out on hover, and that same attribute is what carries the
+   The hover skips the active route (aria-current="page") so the active route's fill and
+   rail (below) are not washed out on hover, and that same attribute is what carries the
    active look at all now that NAV_LINK_ACTIVE_STYLE is gone. It is not a shell attribute:
    every router sets it on the link it considers current, which is exactly the kind of
    reuse the breadcrumb case sanctions — the caller owns the element and the attribute, and
@@ -6229,7 +6274,7 @@ button[data-terp="input"][data-placeholder="true"] {
   background: var(--color-neutral-0);
   color: var(--color-fg-accent);
   border: var(--border-width-thin) solid var(--color-fg-accent);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
@@ -6546,8 +6591,8 @@ button[data-terp="input"][data-placeholder="true"] {
    six elements wear — so once it stopped carrying inline base styles there was
    nothing left for the rules to out-shout, and layer order is enough. Keeping
    !important past that point is the quiet failure: nothing renders differently,
-   the rule just silently outranks the app theme.css this phase exists to
-   empower. Both directions are pinned in styles.test.ts.
+   the rule just silently outranks an app's own unlayered stylesheet, which this
+   phase exists to empower. Both directions are pinned in styles.test.ts.
 
    The base declarations that used to sit up here — the item's transition and
    radius — have moved down to terp.base where they belong. They were here only
