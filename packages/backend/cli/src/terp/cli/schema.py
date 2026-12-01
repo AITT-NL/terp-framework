@@ -287,6 +287,25 @@ def _formula_text(node: dict) -> str:
     return f"{_formula_text(left)} - {rhs}"
 
 
+def _condition_text(node: dict) -> str:
+    op = node["op"]
+    if op in ("and", "or"):
+        return f"({_condition_text(node['left'])} {op} {_condition_text(node['right'])})"
+    if op == "not":
+        return f"not ({_condition_text(node['arg'])})"
+    if op == "is_null":
+        return f"{_condition_text(node['arg'])} is null"
+    if op in ("==", "!=", "<=", ">="):
+        return f"{_condition_text(node['left'])} {op} {_condition_text(node['right'])}"
+    if op == "col":
+        return node["name"]
+    if op == "text":
+        return repr(node["value"])
+    if op == "decimal":
+        return node["value"]
+    return json.dumps(node, ensure_ascii=False, sort_keys=True)
+
+
 def _render_schema_text(graph: dict[str, object]) -> str:
     lines = ["Schema graph", ""]
     for table in graph["tables"]:  # type: ignore[index, union-attr]
@@ -309,6 +328,8 @@ def _render_schema_text(graph: dict[str, object]) -> str:
                 for move in body["moves"]:
                     grant = f" requires {move['permission']}" if "permission" in move else ""
                     lines.append(f"      {move['from']!r} → {move['to']!r}{grant}")
+            elif rule["kind"] == "invariant":
+                lines.append(f"      {_condition_text(rule['body']['condition'])}")
             elif rule["kind"] == "derived":
                 body = rule["body"]
                 lines.append(f"      {body['target']} = {_formula_text(body['formula'])}")

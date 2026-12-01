@@ -189,6 +189,23 @@ with the rule ID, field and owner sentence. Read the row in a fresh session to c
 the refusal. An unrelated edit to a historical 30% quote passes. Changing it to 29%
 fails. A custom service gets the same checks when it saves through _save.
 
+CHECK A DRAFT-ONLY ARCHIVE
+
+      archive = Invariant(
+          "quote.archive",
+          col("deleted_at").is_null() | col("status").equals("draft"),
+          says="Only draft quotes can be archived.",
+      )
+
+Attach archive to the Rules of a SoftDeleteMixin table. Compose declared conditions
+with &, | and ~. Use equals or not_equals on non-nullable text, and is_null for a
+nullable value. Inspect displays the full expression and both input columns.
+
+With two historical quotes at a 30% discount, archive the draft through the service.
+Read its stored timestamp and discount in a fresh session. Archiving the approved
+quote returns 400 with quote.archive. A fresh service read still finds the approved
+quote at its previous version. The discount ceiling is checked when its input changes.
+
 CHECK A DECLARED CALCULATION
 
       from terp.core import Derived, col

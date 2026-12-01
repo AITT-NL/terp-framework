@@ -5,20 +5,82 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Context, Decimal
 
-from sqlalchemy import Float, Numeric
+from sqlalchemy import (
+    NVARCHAR,
+    TEXT,
+    VARCHAR,
+    Float,
+    Numeric,
+    String,
+    Text,
+    Unicode,
+    UnicodeText,
+)
 from sqlalchemy.orm import Mapper
+from sqlmodel.sql.sqltypes import AutoString
 
 from terp.core.personal import personal_fields
 
 
+def plain_text_type(sql_type) -> String | None:
+    if type(sql_type) is AutoString:
+        sql_type = sql_type.impl
+    return (
+        sql_type
+        if type(sql_type)
+        in (String, Text, Unicode, UnicodeText, VARCHAR, NVARCHAR, TEXT)
+        else None
+    )
+
+
+class Condition:
+    def __bool__(self) -> bool:
+        raise TypeError(
+            "A declared condition cannot run as a Python truth test. Use &, | or ~."
+        )
+
+    def __and__(self, other: Condition) -> Junction:
+        return Junction("and", self, other)
+
+    def __or__(self, other: Condition) -> Junction:
+        return Junction("or", self, other)
+
+    def __invert__(self) -> Negation:
+        return Negation(self)
+
+
 @dataclass(frozen=True)
-class Comparison:
+class Comparison(Condition):
     field: str
     operator: str
-    limit: Decimal | int
+    limit: Decimal | int | str
 
-    def __bool__(self) -> bool:
-        raise TypeError("A declared comparison cannot run as a Python truth test.")
+    def __post_init__(self):
+        if self.operator not in ("<=", ">=", "==", "!="):
+            raise ValueError(f"Unsupported declared comparison {self.operator!r}")
+
+
+@dataclass(frozen=True)
+class NullTest(Condition):
+    field: str
+
+
+@dataclass(frozen=True)
+class Junction(Condition):
+    operator: str
+    left: Condition
+    right: Condition
+
+    def __post_init__(self):
+        if self.operator not in ("and", "or"):
+            raise ValueError(f"Unsupported declared connective {self.operator!r}")
+        if not all(isinstance(arg, Condition) for arg in (self.left, self.right)):
+            raise TypeError("Both operands must be declared conditions")
+
+
+@dataclass(frozen=True)
+class Negation(Condition):
+    arg: Condition
 
 
 class _Operand:
@@ -40,6 +102,15 @@ class ColumnRef(_Operand):
 
     def __ge__(self, value: Decimal | int) -> Comparison:
         return Comparison(self.field, ">=", value)
+
+    def equals(self, value: str) -> Comparison:
+        return Comparison(self.field, "==", value)
+
+    def not_equals(self, value: str) -> Comparison:
+        return Comparison(self.field, "!=", value)
+
+    def is_null(self) -> NullTest:
+        return NullTest(self.field)
 
 
 @dataclass(frozen=True)
@@ -83,9 +154,12 @@ class DecimalColumn:
     precision: int
     scale: int
     personal: bool
+    nullable: bool = False
 
     @classmethod
-    def bind(cls, mapper: Mapper, rule_id: str, field: str) -> DecimalColumn:
+    def bind(
+        cls, mapper: Mapper, rule_id: str, field: str, *, allow_nullable: bool = False
+    ) -> DecimalColumn:
         column = mapper.columns.get(field)
         if column is None:
             raise ValueError(
@@ -105,7 +179,7 @@ class DecimalColumn:
                 f"{rule_id} needs a bounded decimal column {field} with precision 1–15 and scale 0–precision"
             )
         if (
-            column.nullable
+            (column.nullable and not allow_nullable)
             or column.foreign_keys
             or column.onupdate is not None
             or column.server_onupdate is not None
@@ -118,6 +192,7 @@ class DecimalColumn:
             numeric.precision,
             numeric.scale,
             field in personal_fields(mapper.class_),
+            column.nullable,
         )
 
     def record(self) -> dict:
@@ -125,7 +200,7 @@ class DecimalColumn:
             "type": "decimal",
             "precision": self.precision,
             "scale": self.scale,
-            "nullable": False,
+            "nullable": self.nullable,
             "personal": self.personal,
         }
 

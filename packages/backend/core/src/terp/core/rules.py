@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Context, Decimal
+from decimal import Context
 from graphlib import CycleError, TopologicalSorter
 from typing import get_args, get_origin
 from weakref import WeakKeyDictionary
@@ -17,7 +17,7 @@ from terp.core._commit_validation import commit_validation
 from terp.core.errors import ErrorDetail, ValidationFailedError
 from terp.core._rule_expressions import (
     ColumnRef,
-    Comparison,
+    Condition,
     DecimalColumn,
     Formula,
     Subtraction,
@@ -25,6 +25,7 @@ from terp.core._rule_expressions import (
     formula_record,
     operands,
 )
+from terp.core._rule_invariants import BoundInvariant, leaves
 from terp.core._rule_records import rule_record, validate_metadata
 from terp.core._rule_transitions import BoundTransitions, Transitions
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
@@ -40,15 +41,15 @@ class Invariant:
     """Check a condition when a row is created or one of its inputs changes."""
 
     id: str
-    condition: Comparison
+    condition: Condition
     says: str
     source: str | None = None
 
     def __post_init__(self) -> None:
         validate_metadata(self.id, self.says, self.source)
-        if not isinstance(self.condition, Comparison):
+        if not isinstance(self.condition, Condition):
             raise TypeError(
-                f"{self.id} needs a declared column comparison using <= or >="
+                f"{self.id} needs a declared column comparison or condition"
             )
 
 
@@ -94,16 +95,9 @@ class Rules:
         return tuple(rule for rule in self.entries if isinstance(rule, Invariant))
 
 
-def _literal(value: Decimal | int) -> str:
-    literal = (
-        format(value, "f") if isinstance(value, Decimal) and value else str(int(value))
-    )
-    return literal.rstrip("0").rstrip(".") if "." in literal else literal
-
-
 @dataclass(frozen=True)
-class _BoundNumericRule:
-    rule: Invariant | Derived
+class _BoundDerived:
+    rule: Derived
     table: str
     inputs: tuple[str, ...]
     columns: dict[str, DecimalColumn]
@@ -115,58 +109,23 @@ class _BoundNumericRule:
 
     def record(self) -> dict:
         rule = self.rule
-        if isinstance(rule, Derived):
-            target = self.columns[rule.target].name
-            kind, writes = "derived", [target]
-            body = {
-                "target": target,
-                "formula": formula_record(rule.formula, self.columns),
-            }
-        else:
-            condition = rule.condition
-            kind, writes = "invariant", []
-            body = {
-                "condition": {
-                    "op": condition.operator,
-                    "left": {"op": "col", "name": self.columns[condition.field].name},
-                    "right": {"op": "decimal", "value": _literal(condition.limit)},
-                }
-            }
+        target = self.columns[rule.target].name
         return rule_record(
             rule,
             self.table,
-            kind,
+            "derived",
             columns={column.name: column.record() for column in self.columns.values()},
             reads=sorted({self.columns[key].name for key in self.inputs}),
-            writes=writes,
+            writes=[target],
             dependencies=self.dependencies.copy(),
-            body=body,
+            body={
+                "target": target,
+                "formula": formula_record(rule.formula, self.columns),
+            },
         )
 
     def apply(self, session: Session, state: InstanceState) -> ErrorDetail | None:
         rule = self.rule
-        if isinstance(rule, Invariant):
-            field = rule.condition.field
-            previous, value = commit_validation.rule_input(session, state, field)
-            if previous is value or (
-                (isinstance(value, Decimal) or type(value) is int)
-                and Decimal(value).is_finite()
-                and value == previous
-            ):
-                return None  # An unchanged historical value can stand.
-            column = self.columns[field]
-            number = column.decimal(value)
-            if number is None:
-                return ErrorDetail(code=rule.id, loc=field, msg=column.requirement())
-            valid = (
-                number <= rule.condition.limit
-                if rule.condition.operator == "<="
-                else number >= rule.condition.limit
-            )
-            return (
-                None if valid else ErrorDetail(code=rule.id, loc=field, msg=rule.says)
-            )
-
         values = {}
         for field in dict.fromkeys(self.inputs):
             _, raw = commit_validation.rule_input(session, state, field)
@@ -192,7 +151,7 @@ class _BoundNumericRule:
         return None
 
 
-type _BoundRule = _BoundNumericRule | BoundTransitions
+type _BoundRule = _BoundDerived | BoundInvariant | BoundTransitions
 
 
 _bound: WeakKeyDictionary[type, tuple[_BoundRule, ...]] = WeakKeyDictionary()
@@ -218,7 +177,7 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
             writers[rule.target] = rule.id
             inputs[rule.id] = tuple(operands(rule.formula))
         elif isinstance(rule, Invariant):
-            inputs[rule.id] = (rule.condition.field,)
+            inputs[rule.id] = tuple(leaf.field for leaf in leaves(rule.condition))
         else:
             inputs[rule.id] = (rule.column,)
     dependencies = {
@@ -238,11 +197,14 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
         if isinstance(rule, Transitions):
             bound.append(BoundTransitions.bind(mapper, rule))
             continue
-        fields = dict.fromkeys(inputs[key])
-        if isinstance(rule, Derived):
-            fields[rule.target] = None
-        columns = {field: DecimalColumn.bind(mapper, key, field) for field in fields}
-        if isinstance(rule, Derived):
+        deps = {dep: revisions[dep] for dep in sorted(dependencies[key])}
+        if isinstance(rule, Invariant):
+            binding = BoundInvariant.bind(rule, mapper, deps)
+        else:
+            fields = dict.fromkeys((*inputs[key], rule.target))
+            columns = {
+                field: DecimalColumn.bind(mapper, key, field) for field in fields
+            }
             target = columns[rule.target]
             if any(col.scale > target.scale for col in columns.values()):
                 raise ValueError(
@@ -250,17 +212,9 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
                 )
             if not target.personal and any(col.personal for col in columns.values()):
                 raise ValueError(f"{key} needs a Personal target for personal inputs")
-        elif columns[rule.condition.field].decimal(rule.condition.limit) is None:
-            raise ValueError(
-                f"{key} needs an exact decimal limit that fits {rule.condition.field}"
+            binding = _BoundDerived(
+                rule, mapper.local_table.fullname, inputs[key], columns, deps
             )
-        binding = _BoundNumericRule(
-            rule,
-            mapper.local_table.fullname,
-            inputs[key],
-            columns,
-            {dep: revisions[dep] for dep in sorted(dependencies[key])},
-        )
         revisions[key] = binding.record()["contentHash"]
         bound.append(binding)
     # Compute every output before checking the proposed row.
@@ -284,6 +238,9 @@ def _register_rules(mapper: Mapper, model: type) -> None:
         for binding in bound:
             for field in binding.tracked_fields:
                 mapper.get_property(field).active_history = True
+        commit_validation.track_rule_inputs(
+            model, {field for b in bound for field in b.tracked_fields}
+        )
         _bound[model] = bound
 
 

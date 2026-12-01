@@ -22,6 +22,10 @@ decision, 0001 onwards.
 
 ### Added
 
+- Row invariants can combine null tests, text comparisons and decimal bounds with
+  `&`, `|` and `~`. For example, `col("deleted_at").is_null() | col("status").equals("draft")`
+  allows only drafts to be archived. `terp inspect schema` renders the full condition.
+  Service saves check it when any input changes, including the soft-delete timestamp.
 - `Transitions` declares the initial value and allowed moves for a row-owned text
   column. `terp inspect schema` shows the flow. A service refuses an invalid starting
   state with 400 and an undeclared move with 409. Each move can name a typed
