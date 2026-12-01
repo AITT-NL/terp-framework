@@ -133,6 +133,9 @@ or `python` will not resolve.
   module's own router. The deployed app compares the routes it serves with this file when
   it starts, and does not start on a difference (ADR 0212), so the file moves in the same
   change as the code it describes.
+- Review changes to `rules-surface.json` with the business owner. Only that owner
+  records acceptance or retirement of the exact revision in `rules-approvals.json`.
+  Require owner review of that file in repository settings.
 
 ## Runtime environment variables
 

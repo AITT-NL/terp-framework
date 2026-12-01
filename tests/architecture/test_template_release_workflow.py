@@ -306,3 +306,31 @@ def test_an_app_without_a_frontend_skips_every_frontend_step(workflow: dict) -> 
     assert all(_FRONTEND in step["if"] for step in frontend), "each skipped without a frontend"
     assert _step(gate, "Why the workbench or the profile failed")["if"] == f"failure() && {_FRONTEND}"
     assert _step(gate, "Stop the workbench")["if"] == f"always() && {_FRONTEND}"
+
+
+def test_release_rule_comparison_resolves_a_published_tag_or_refuses_incomplete_history(
+    workflow: dict, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    step = _step(workflow["jobs"]["gate"], "Resolve the previous published release for rule retirements")
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init"], check=True)
+    subprocess.run(["git", "-c", "user.name=Example", "-c", "user.email=example@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Released"], check=True)
+    subprocess.run(["git", "tag", "v1"], check=True)
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    output = tmp_path / "env"
+    env = {"GITHUB_ENV": output.as_posix(), "GITHUB_REPOSITORY": "example/app", "GITHUB_REF_NAME": "v2"}
+    gh = """test "$1 $2 $3" = "api --paginate --slurp" || exit 1
+echo '[[{"tag_name":"v2","published_at":"2026-03-01","draft":false},{"tag_name":"v3","published_at":"2026-04-01","draft":true},
+        {"tag_name":"tooling","published_at":"2026-03-15","draft":false}],
+       [{"tag_name":"v1","published_at":"2026-02-01","draft":false}]]'"""
+    ran = _run_step(step, tmp_path, env, gh=gh)
+    assert ran.returncode == 0, ran.stderr
+    assert output.read_text().strip() == f"TERP_RULES_RELEASE_REF={sha}"
+    output.unlink()
+    assert _run_step(step, tmp_path, env, gh="echo '[[]]'").returncode == 0
+    assert output.read_text().strip() == "TERP_RULES_RELEASE_REF=none"
+    output.unlink()
+    for failed in ("exit 1", gh.replace('"v1"', '"v-missing-tag"')):
+        assert _run_step(step, tmp_path, env, gh=failed).returncode != 0
+        assert not output.exists()

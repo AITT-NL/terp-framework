@@ -51,7 +51,7 @@ import textwrap
 import tomllib
 from dataclasses import dataclass
 
-from terp.cli.verify_checks import AUTHZ_SURFACE, RULES_SURFACE, VerifyCheck
+from terp.cli.verify_checks import AUTHZ_SURFACE, RULE_CHECKS, VerifyCheck
 from terp.cli.authz_surface import pinned_problem, verdict as _authz_verdict
 from terp.cli.dependency_audit import NPM_SCOPE
 from terp.cli.dependency_scan import dependency_checks
@@ -652,7 +652,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _BACKEND_TESTS,
         _APPSEC_BASELINE,
         AUTHZ_SURFACE,
-        RULES_SURFACE,
+        *RULE_CHECKS,
         _DEPENDENCY_AUDIT_PYTHON,
         _DEPENDENCY_AUDIT_NPM,
         _FRONTEND_BOUNDARIES,
@@ -678,7 +678,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _BACKEND_TESTS,
         _APPSEC_BASELINE,
         AUTHZ_SURFACE,
-        RULES_SURFACE,
+        *RULE_CHECKS,
         _DEPENDENCY_AUDIT_PYTHON,
         _DEPENDENCY_AUDIT_NPM,
         _SECRET_SCAN,
@@ -2183,10 +2183,10 @@ def run_verify_command(
             exit_code, output = _run_production_readiness(project_root)
         elif check.runner == "authz-surface":
             exit_code, output, extra = _authz_verdict(project_root, _DEFAULT_APP_REF, NOTE_PREFIX)
-        elif check.runner == "rules-surface":
-            from terp.cli.rules_surface import verify_surface
+        elif check in RULE_CHECKS:
+            from terp.cli.rules_approvals import run_rule_check
 
-            exit_code, output, extra = verify_surface(project_root, NOTE_PREFIX)
+            exit_code, output, extra = run_rule_check(check.id, project_root, profile, NOTE_PREFIX)
         elif check.runner == "api-contract":
             from terp.cli.api_contract_check import run_api_contract_check
 

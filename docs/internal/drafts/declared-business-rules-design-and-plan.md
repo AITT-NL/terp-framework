@@ -667,10 +667,12 @@ This phase establishes the transaction guarantees used by declared rules.
       check. `terp inspect schema --compare-rules PREVIOUS_SURFACE` shows the
       changed interval even after the working pin is refreshed. The discount
       example covers 25.00, 25.01, 27.00, 30.00 and 30.01 through service saves.
-- [ ] terp-cli: `rules-approvals.json` and the report of unapproved current hashes and retirements. Change only the owner sentence
-      and verify that the new revision needs approval even when its computed result is identical.
-      Test removing the sole released rule
-      and its pin. Release must fail until an approval names its prior hash and retirement.
+- [x] Owner decisions. `terp verify --only rules-approvals` reports pending
+      revisions in the full profile and requires acceptance or retirement in release.
+      A wording-only edit needs fresh acceptance. Removing the final module and
+      both records still requires retirement of the exact revisions at the change
+      base and the previous release. The generated release workflow resolves its
+      last published version tag. See `terp guide testing` for other CI providers.
 - [ ] terp-cli: `terp rules check-data` (§3.8), including legacy numeric values outside the
       declared precision or scale.
 - [ ] `apps/example`: one table declaring a flow, two invariants and a derived column, with

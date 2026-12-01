@@ -22,6 +22,9 @@ decision, 0001 onwards.
 
 ### Added
 
+- `terp verify` reports pending business-rule owner decisions in the full profile
+  and requires them for release. Record the exact rule ID and hash as accepted
+  or retired in `rules-approvals.json`. See `terp guide testing`.
 - `terp inspect schema --format surface` emits a versioned business-rule record.
   `terp inspect schema --compare-rules PREVIOUS_SURFACE` explains changes against
   a saved revision, including the values affected by a changed decimal ceiling.

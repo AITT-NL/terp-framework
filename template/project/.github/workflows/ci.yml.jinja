@@ -116,6 +116,8 @@ jobs:
       # The merge bar. platform-install runs first and refuses a mixed install before the
       # rest of the run spends time proving things about a combination never released.
       - run: uv run terp verify --profile full
+        env:
+          TERP_RULES_BASE_REF: {% raw %}${{ github.event.pull_request.base.sha || github.event.before }}{% endraw %}
       # Release-profile checks cheap and deterministic enough to gate merges too. What is
       # left of that profile needs the workbench, which is the job below.
       - run: uv run terp verify --profile release --only api-docs-drift
