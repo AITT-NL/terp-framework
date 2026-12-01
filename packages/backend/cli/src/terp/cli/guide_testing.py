@@ -241,6 +241,27 @@ Offline verification compares the working tree with HEAD and the change base,
 and uses the nearest reachable version tag before HEAD for the release baseline.
 Supply explicit commit IDs for another branch or release convention.
 
+CHECK STORED BUSINESS RULES
+
+      terp rules check-data
+      terp rules check-data --format json
+
+Run this against a migrated copy of the database to preview a rule change, or
+after a data migration. The command uses TERP_MIGRATION_DATABASE_URL, then
+DATABASE_URL. An explicit --database-url takes precedence. Give the PostgreSQL
+role read access across tenants. The scan refuses a row policy that hides rows.
+
+Each rule reports its checked and failing row counts. Findings name row IDs,
+reason codes and affected numeric columns. JSON includes the exact rule hash.
+The scanner checks stored invariants and membership in the declared states.
+It computes derived columns in dependency order, then compares each expected
+value with storage. A failed calculation marks downstream results unavailable.
+The scan includes archived rows. It reads stored numerics before ORM rounding
+and can report only the precision the database retained.
+
+Exit 0 means the scan completed with no findings, 1 means it found affected
+rows, and 2 means the scan was incomplete. A repair is a separate migration.
+
 CHECK A ROUNDING BOUNDARY
 
       payable = Derived("quote.payable", "payable",

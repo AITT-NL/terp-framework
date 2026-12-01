@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Context, Decimal
 from graphlib import CycleError, TopologicalSorter
@@ -155,11 +156,11 @@ class _BoundDerived:
             },
         )
 
-    def apply(self, session: Session, state: InstanceState) -> ErrorDetail | None:
+    def calculate(self, read: Callable[[str], object]) -> Decimal | ErrorDetail:
         rule = self.rule
         values = {}
         for field in dict.fromkeys(self.inputs):
-            _, raw = commit_validation.rule_input(session, state, field)
+            raw = read(field)
             column = self.columns[field]
             number = column.decimal(raw)
             if number is None:
@@ -174,6 +175,14 @@ class _BoundDerived:
             return ErrorDetail(
                 code=rule.id, loc=rule.target, msg=target.requirement(result)
             )
+        return result
+
+    def apply(self, session: Session, state: InstanceState) -> ErrorDetail | None:
+        rule = self.rule
+        result = self.calculate(lambda field: commit_validation.rule_input(session, state, field)[1])
+        if isinstance(result, ErrorDetail):
+            return result
+        target = self.columns[rule.target]
         setattr(state.object, rule.target, result)
         if state.persistent and not state.attrs[rule.target].history.has_changes():
             # A refresh can make a driver's rounded value look equal to the result.

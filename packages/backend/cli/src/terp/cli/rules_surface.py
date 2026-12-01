@@ -13,7 +13,7 @@ from jsonschema import Draft202012Validator
 from terp_spec import spec_dir
 
 from terp.cli.authz_surface import is_pinned
-from terp.cli.schema import _condition_text, _formula_text
+from terp.cli.schema import _condition_text, _formula_text, require_loaded_models
 from terp.core.rules import rule_content_hash
 
 ARTIFACT = "rules-surface.json"
@@ -58,11 +58,7 @@ def _read(path):
 
 
 def _current(graph):
-    if missing := graph["unimported_models"]:
-        names = ", ".join(f"{model['model']} ({model['path']})" for model in missing)
-        raise ValueError(
-            f"Cannot review all rules. These models were not loaded: {names}"
-        )
+    require_loaded_models(graph)
     rules = [rule for table in graph["tables"] for rule in table.get("rules", ())]
     return {"schemaVersion": 1, "rules": sorted(rules, key=lambda rule: rule["id"])}
 

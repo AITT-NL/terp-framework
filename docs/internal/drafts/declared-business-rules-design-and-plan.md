@@ -396,7 +396,7 @@ The fields arrive with their reader (ADR 0122 §3). A workbench such as Terp Stu
 ### 3.8 Stored rows are checked against the rules, on demand
 
 Rules hold a write. They say nothing about rows written before a rule existed, by a migration, or
-under an earlier formula. A read-only command, working name `terp rules check-data`, evaluates
+under an earlier formula. The read-only command `terp rules check-data` evaluates
 every declared rule against the stored rows and reports per rule how many rows fail an
 invariant, hold a status the declared moves do not name, or carry a derived value the current
 formula would not produce. It also reports stored numeric inputs and outputs outside their
@@ -673,8 +673,10 @@ This phase establishes the transaction guarantees used by declared rules.
       both records still requires retirement of the exact revisions at the change
       base and the previous release. The generated release workflow resolves its
       last published version tag. See `terp guide testing` for other CI providers.
-- [ ] terp-cli: `terp rules check-data` (§3.8), including legacy numeric values outside the
-      declared precision or scale.
+- [x] `terp rules check-data` (§3.8) reports stored invariant, state, formula and
+      decimal findings per rule revision. SQLite and PostgreSQL cover historical
+      rows, chained formulas, rounding and read-only scans. PostgreSQL refuses
+      a scan when row-level security would filter the result.
 - [ ] `apps/example`: one table declaring a flow, two invariants and a derived column, with
       examples.
 - [ ] A `terp guide` topic and two template `AGENTS.md` lines: reach for a declaration before a

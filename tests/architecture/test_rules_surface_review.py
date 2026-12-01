@@ -203,7 +203,7 @@ def test_schema_command_reports_invalid_comparisons_and_writes_the_surface(
     import terp.cli as cli_module
 
     monkeypatch.setattr(
-        cli_module, "build_schema_graph", lambda *args, **kwargs: graph(fixture_rules())
+        "terp.cli.schema.build_schema_graph", lambda *args, **kwargs: graph(fixture_rules())
     )
     args = ["inspect", "schema", "--app-root", str(tmp_path), "--format", "surface"]
     cli_module.main(args)

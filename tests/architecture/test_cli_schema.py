@@ -84,7 +84,7 @@ def test_schema_graph_covers_every_example_model_with_zero_alarms() -> None:
 def test_cli_inspect_schema_prints_the_graph(tmp_path: pathlib.Path, monkeypatch, capsys) -> None:
     # In-process dispatch coverage WITHOUT touching the global registry: trees
     # resolve to nothing, and the source scan still alarms a planted stray model.
-    import terp.cli as cli_mod
+    import terp.cli.schema as cli_mod
 
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "stash.py").write_text(
