@@ -287,6 +287,14 @@ def _register_rules(mapper: Mapper, model: type) -> None:
         _bound[model] = bound
 
 
+def transition_permissions(model: type):
+    for binding in _bound.get(model, ()):
+        if isinstance(binding, BoundTransitions):
+            for permission in binding.rule.moves.values():
+                if permission is not None:
+                    yield binding.rule.id, permission
+
+
 def declared_rules(model: type) -> list[dict]:
     """Return fresh, ID-ordered, bound rule records for schema inspection."""
     return [b.record() for b in sorted(_bound.get(model, ()), key=lambda b: b.rule.id)]

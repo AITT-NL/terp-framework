@@ -214,10 +214,27 @@ CHECK A DECLARED STATUS TRANSITION
                          moves={("draft", "closed"): None}, says="Drafts can be closed.")
 
 Include flow in the table's Rules and give status a model default of "draft".
-None means the move uses the authorization of the enclosing write. A named grant
-currently raises an error at declaration. Inspect shows the initial state and
-each allowed move. Create a draft, close it, then try reopening it. The last
-write returns 409 with the rule ID. A fresh read still shows the closed quote.
+None means the move uses the authorization of the enclosing write. Inspect shows
+the initial state and each allowed move. Create a draft, close it, then try
+reopening it. The last write returns 409 and a fresh read still shows "closed".
+
+To require a grant, map the move to a typed Permission from the control plane,
+for example moves={("draft", "approved"): APPROVE}. Include APPROVE in the owning
+ModuleSpec.permissions and configure create_app(permission_enforcer=enforce_permission).
+List the custom service in the owning ModuleSpec.services. Its owner also applies
+when another module exposes the table. A single generated CRUD module can supply
+the owner when no service is listed. Inspect prints the permission beside the
+move. Try it without the grant, read the unchanged row after 403, then grant
+APPROVE to the same subject and retry. The subject also needs its role floor.
+
+A mounted request supplies its principal and session. A trusted worker that has
+authenticated its principal can use the same check around a custom service call:
+
+      with bind_transition_principal(app, session, principal):
+          quotes.approve(session, quote_id)
+
+An actor ID on a queued job alone cannot establish its role. Grant checks read
+the live store on each move, including a second save in the same transaction.
 
 TWO FIXTURES, ONE SEAM. A seam holds one runtime, so the last install wins - and pytest
 decides "last" from the FIXTURE GRAPH, not from the order of your test's parameters. A tap

@@ -177,6 +177,11 @@ def build_crud_router[
     if delete_operation is not None:
         operation(delete_operation)(delete_item)
 
+    # The endpoint survives inclusion in another router. Boot can identify the
+    # table even when the module exposes its service only through generated CRUD.
+    for endpoint in (list_items, create_item, get_item, update_item, delete_item):
+        endpoint.__terp_crud_model__ = getattr(service, "model", None)
+
     router.add_api_route(
         "/",
         list_items,

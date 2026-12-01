@@ -258,6 +258,7 @@ jobs:
           tests/architecture/test_declared_calculations.py
           tests/architecture/test_declared_invariants.py
           tests/architecture/test_declared_transitions.py
+          tests/architecture/test_transition_permissions.py
           tests/architecture/test_quote_persistence.py
           tests/architecture/test_write_report.py
           tests/architecture/test_utc_datetime.py

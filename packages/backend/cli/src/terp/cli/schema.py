@@ -307,7 +307,8 @@ def _render_schema_text(graph: dict[str, object]) -> str:
                 body = rule["body"]
                 lines.append(f"      {body['column']} starts as {body['initial']!r}")
                 for move in body["moves"]:
-                    lines.append(f"      {move['from']!r} → {move['to']!r}")
+                    grant = f" requires {move['permission']}" if "permission" in move else ""
+                    lines.append(f"      {move['from']!r} → {move['to']!r}{grant}")
             elif rule["kind"] == "derived":
                 body = rule["body"]
                 lines.append(f"      {body['target']} = {_formula_text(body['formula'])}")
