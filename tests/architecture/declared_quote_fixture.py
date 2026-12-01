@@ -3,7 +3,7 @@
 from decimal import Decimal
 from typing import ClassVar
 from sqlmodel import Field
-from terp.core import BaseTable, Derived, Invariant, Rules, col
+from terp.core import BaseTable, Derived, Invariant, Rules, Transitions, col
 
 
 def ceiling(field, limit):
@@ -22,6 +22,7 @@ class RuleQuote(BaseTable, table=True):
     __tablename__ = "quote"
     discount_pct: Decimal = Field(max_digits=5, decimal_places=2)
     note: str = ""
+    status: str = Field(default="draft", max_length=16)
     revenue: Decimal = Field(default=Decimal(0), max_digits=12, decimal_places=2)
     material_cost: Decimal = Field(default=Decimal(0), max_digits=12, decimal_places=2)
     labour_cost: Decimal = Field(default=Decimal(0), max_digits=12, decimal_places=2)
@@ -32,6 +33,13 @@ class RuleQuote(BaseTable, table=True):
             "quote.nonnegative-margin",
             col("margin") >= 0,
             says="The margin covers the costs.",
+        ),
+        Transitions(
+            "quote.simple-flow",
+            "status",
+            initial="draft",
+            moves={("draft", "closed"): None},
+            says="Drafts can be closed.",
         ),
         Derived(
             "quote.margin",

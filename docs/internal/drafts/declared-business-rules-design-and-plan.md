@@ -630,10 +630,17 @@ This phase establishes the transaction guarantees used by declared rules.
       invariants against the result. Inspect shows the formula and dependency revisions.
       Quote creation, partial updates, custom writes and refusal rollback run on both databases.
       Further arithmetic operators and explicit rounding remain part of the numeric slice below.
-- [ ] terp-core: `Rules`, `Transitions`, `Invariant`, `Derived`, `col` and the null test;
+- [x] First transition slice. A text column declares an initial state and explicit moves
+      with `Transitions`. A move mapped to `None` uses the authorization of the enclosing
+      write. Creation in another state returns 400. An undeclared change returns 409.
+      Inspect shows the initial state, moves and revision. Permission-bearing moves are
+      refused at declaration until their grant check is implemented.
+- [ ] Add move-specific grants. Bind the permission to the module's declarations and
+      apply the same authorization on HTTP and custom service writes. Exercise the
+      granted move and verify a refusal returns 403 and preserves the stored row.
+- [ ] terp-core: finish the condition expressions, including the null test;
       evaluation at `_save` against the validated snapshot, with an invariant judged only when
-      the row is new or its columns change; moves that name no permission; a false invariant in
-      the `ValidationFailedError` envelope and an undeclared move as a `ConflictError`; boot
+      the row is new or its columns change; boot
       validation of numeric declarations and derived columns in input schemas. Exercise the
       value bounds on API and custom service writes, and compare with `rules-surface.json` at
       startup. Compare the bound expression, dependencies and approval hash for the same

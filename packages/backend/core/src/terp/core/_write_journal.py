@@ -120,7 +120,10 @@ class WriteJournal:
         while tx is not None:
             if tx in journals:
                 for change in reversed(journals[tx].changes):
-                    if change.state.identity_key == state.identity_key and key in change.values:
+                    same_row = change.state is state or (
+                        state.has_identity and change.state.identity_key == state.identity_key
+                    )
+                    if same_row and key in change.values:
                         yield change
             tx = tx.parent
 
@@ -134,6 +137,10 @@ class WriteJournal:
         """Compare with the last accepted save or the value before the first flush."""
         current = getattr(state.object, key)
         if not state.has_identity:
+            # A create hook can save the same pending row before its first flush.
+            for change in self._column_changes(session, state, key):
+                if change.operation == "create":
+                    return change.values[key], current
             return NO_VALUE, current
         original = state.committed_state.get(key, current)
         # A flush can clear attribute history and a refresh can hide driver rounding.

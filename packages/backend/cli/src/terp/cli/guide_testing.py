@@ -206,6 +206,19 @@ before its write hook runs. Inspect shows the bound subtraction and output field
 Save revenue 100.00 and costs 37.40 and 22.50. A fresh read should give 40.10.
 Patch only labour_cost to 23.50. A fresh read should now give 39.10.
 
+CHECK A DECLARED STATUS TRANSITION
+
+      from terp.core import Transitions
+
+      flow = Transitions("quote.simple-flow", "status", initial="draft",
+                         moves={("draft", "closed"): None}, says="Drafts can be closed.")
+
+Include flow in the table's Rules and give status a model default of "draft".
+None means the move uses the authorization of the enclosing write. A named grant
+currently raises an error at declaration. Inspect shows the initial state and
+each allowed move. Create a draft, close it, then try reopening it. The last
+write returns 409 with the rule ID. A fresh read still shows the closed quote.
+
 TWO FIXTURES, ONE SEAM. A seam holds one runtime, so the last install wins - and pytest
 decides "last" from the FIXTURE GRAPH, not from the order of your test's parameters. A tap
 that installs a recording dispatcher after the catalog fixture must DEPEND on it:

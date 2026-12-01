@@ -1,10 +1,7 @@
-"""Declare inspectable row invariants and computed decimal columns on a model."""
+"""Declare inspectable row invariants, computed decimal columns and status transitions on a model."""
 
 from __future__ import annotations
 
-import hashlib
-import json
-import re
 from dataclasses import dataclass
 from decimal import Context, Decimal
 from graphlib import CycleError, TopologicalSorter
@@ -28,35 +25,14 @@ from terp.core._rule_expressions import (
     formula_record,
     operands,
 )
+from terp.core._rule_records import rule_record, validate_metadata
+from terp.core._rule_transitions import BoundTransitions, Transitions
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 
 
 def col(field: str) -> ColumnRef:
     """Reference a mapped model field inside a rule declaration."""
     return ColumnRef(field)
-
-
-# The contract requires at least one visible character and Unicode scalar text.
-_VISIBLE = re.compile(
-    r"[^\x00-\x20\x7f-\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]"
-)
-
-
-def _valid_text(text: str) -> bool:
-    return (
-        isinstance(text, str)
-        and bool(_VISIBLE.search(text))
-        and not re.search(r"[\ud800-\udfff]", text)
-    )
-
-
-def _validate_metadata(rule_id: str, says: str, source: str | None) -> None:
-    if not re.fullmatch(r"[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*", rule_id):
-        raise ValueError(f"Invalid business rule ID {rule_id!r}")
-    if not _valid_text(says) or (source is not None and not _valid_text(source)):
-        raise ValueError(
-            f"{rule_id} needs a nonempty owner sentence and source if provided"
-        )
 
 
 @dataclass(frozen=True)
@@ -69,7 +45,7 @@ class Invariant:
     source: str | None = None
 
     def __post_init__(self) -> None:
-        _validate_metadata(self.id, self.says, self.source)
+        validate_metadata(self.id, self.says, self.source)
         if not isinstance(self.condition, Comparison):
             raise TypeError(
                 f"{self.id} needs a declared column comparison using <= or >="
@@ -87,12 +63,12 @@ class Derived:
     source: str | None = None
 
     def __post_init__(self) -> None:
-        _validate_metadata(self.id, self.says, self.source)
+        validate_metadata(self.id, self.says, self.source)
         if not isinstance(self.formula, (ColumnRef, Subtraction)):
             raise TypeError(f"{self.id} needs a declared column or subtraction formula")
 
 
-type Rule = Invariant | Derived
+type Rule = Invariant | Derived | Transitions
 
 
 @dataclass(frozen=True, init=False)
@@ -102,8 +78,12 @@ class Rules:
     entries: tuple[Rule, ...]
 
     def __init__(self, *rules: Rule) -> None:
-        if not all(isinstance(rule, (Invariant, Derived)) for rule in rules):
-            raise TypeError("Rules expects Invariant or Derived declarations")
+        if not all(
+            isinstance(rule, (Invariant, Derived, Transitions)) for rule in rules
+        ):
+            raise TypeError(
+                "Rules expects Invariant, Derived or Transitions declarations"
+            )
         ordered = tuple(sorted(rules, key=lambda rule: rule.id))
         if len({rule.id for rule in ordered}) != len(ordered):
             raise ValueError("Duplicate business rule ID on the same table")
@@ -122,12 +102,16 @@ def _literal(value: Decimal | int) -> str:
 
 
 @dataclass(frozen=True)
-class _BoundRule:
-    rule: Rule
+class _BoundNumericRule:
+    rule: Invariant | Derived
     table: str
     inputs: tuple[str, ...]
     columns: dict[str, DecimalColumn]
     dependencies: dict[str, str]
+
+    @property
+    def tracked_fields(self):
+        return self.columns.keys()
 
     def record(self) -> dict:
         rule = self.rule
@@ -148,32 +132,16 @@ class _BoundRule:
                     "right": {"op": "decimal", "value": _literal(condition.limit)},
                 }
             }
-        record = {
-            "id": rule.id,
-            "table": self.table,
-            "kind": kind,
-            "says": rule.says,
-            "semanticsVersion": 1,
-            "columns": {
-                column.name: column.record() for column in self.columns.values()
-            },
-            "reads": sorted({self.columns[key].name for key in self.inputs}),
-            "writes": writes,
-            "dependencies": self.dependencies.copy(),
-            "body": body,
-        }
-        if rule.source is not None:
-            record["source"] = rule.source
-        canonical = json.dumps(
-            {"schemaVersion": 1, "subject": "rule", "record": record},
-            sort_keys=True,
-            ensure_ascii=False,
-            separators=(",", ":"),
-        ).encode()
-        return {
-            **record,
-            "contentHash": "sha256:" + hashlib.sha256(canonical).hexdigest(),
-        }
+        return rule_record(
+            rule,
+            self.table,
+            kind,
+            columns={column.name: column.record() for column in self.columns.values()},
+            reads=sorted({self.columns[key].name for key in self.inputs}),
+            writes=writes,
+            dependencies=self.dependencies.copy(),
+            body=body,
+        )
 
     def apply(self, session: Session, state: InstanceState) -> ErrorDetail | None:
         rule = self.rule
@@ -224,6 +192,9 @@ class _BoundRule:
         return None
 
 
+type _BoundRule = _BoundNumericRule | BoundTransitions
+
+
 _bound: WeakKeyDictionary[type, tuple[_BoundRule, ...]] = WeakKeyDictionary()
 
 
@@ -246,8 +217,10 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
                 )
             writers[rule.target] = rule.id
             inputs[rule.id] = tuple(operands(rule.formula))
-        else:
+        elif isinstance(rule, Invariant):
             inputs[rule.id] = (rule.condition.field,)
+        else:
+            inputs[rule.id] = (rule.column,)
     dependencies = {
         key: {writers[field] for field in fields if field in writers}
         for key, fields in inputs.items()
@@ -262,6 +235,9 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
     bound = []
     for key in ordered:
         rule = by_id[key]
+        if isinstance(rule, Transitions):
+            bound.append(BoundTransitions.bind(mapper, rule))
+            continue
         fields = dict.fromkeys(inputs[key])
         if isinstance(rule, Derived):
             fields[rule.target] = None
@@ -278,7 +254,7 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
             raise ValueError(
                 f"{key} needs an exact decimal limit that fits {rule.condition.field}"
             )
-        binding = _BoundRule(
+        binding = _BoundNumericRule(
             rule,
             mapper.local_table.fullname,
             inputs[key],
@@ -287,8 +263,8 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
         )
         revisions[key] = binding.record()["contentHash"]
         bound.append(binding)
-    # All derived assignments precede the invariant checks that can refuse a row.
-    return tuple(sorted(bound, key=lambda b: isinstance(b.rule, Invariant)))
+    # Compute every output before checking the proposed row.
+    return tuple(sorted(bound, key=lambda b: not isinstance(b.rule, Derived)))
 
 
 @event.listens_for(Mapper, "after_mapper_constructed")
@@ -306,7 +282,7 @@ def _register_rules(mapper: Mapper, model: type) -> None:
                     f"Business rule IDs must be unique across tables: {sorted(duplicates)}"
                 )
         for binding in bound:
-            for field in binding.columns:
+            for field in binding.tracked_fields:
                 mapper.get_property(field).active_history = True
         _bound[model] = bound
 
