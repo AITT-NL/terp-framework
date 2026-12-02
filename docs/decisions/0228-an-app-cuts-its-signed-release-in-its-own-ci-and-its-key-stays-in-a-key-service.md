@@ -255,9 +255,9 @@ In this order, each its own pull request:
      else. GitHub gives them to every step of `sign`, none of which runs the app's code;
    - `publish` attaches only the files `sign` wrote, by their SHA-256s.
 
-   Whether a job's own token may read the framework's public attestations from another
-   organisation's repository is known only from a first real run: the step fails closed if it
-   may not.
+   A job's own token may read the framework's public attestations from another organisation's
+   repository: a first real run, in a repository outside the framework's organisation, verified
+   the signer's attestation with it (2026-12-02). The step still fails closed where it cannot.
 4. The release lane signs one release through `kms-sign` against the fake vault, and verifies it
    with `terp promote`.
 
