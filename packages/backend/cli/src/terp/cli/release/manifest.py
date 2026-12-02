@@ -9,7 +9,8 @@ signed as a DSSE envelope (:mod:`terp.cli.release.dsse`). Three sections:
   app's runtime does, ADR 0220), the Terp Standard
   release the declaration was written against and its schema's SHA-256, the build state, the
   generator's files, the project root's place in the checkout, the development profile a deploy
-  tool keeps apart, the declaration and every profile file with its content, the base images, the datastore table
+  tool keeps apart, the declaration and every profile file with its content, the app's environment
+  schema where the commit holds one (ADR 0229), the base images, the datastore table
   entries the kind units resolve to, the locks, the build arguments, the platform and what the
   build fetches from, derived statically;
 * ``outputs``, checked by ``sign``: each image by repository and digest, with its installed
@@ -39,6 +40,8 @@ from typing import Any
 
 from terp.arch.deployment import DEPLOYMENT_FILE
 from terp.cli.api_contract import CONTRACT_ARTIFACT
+from terp.cli.envfindings import schema_findings
+from terp.cli.envschema import APP_ENV_SCHEMA_FILE
 from terp.arch.deployment.datastores import parse_image
 from terp.arch.deployment.reader import DEV_COMPOSE_FILE
 
@@ -83,6 +86,41 @@ def carried_contract(tree: Tree) -> dict[str, dict[str, str]]:
             f"itself - remove the link, then uv run terp openapi, then commit {CONTRACT_ARTIFACT}"
         )
     return {"contract": _file(tree, CONTRACT_ARTIFACT)}
+
+
+def carried_environment_schema(tree: Tree) -> dict[str, dict[str, str]]:
+    """``{"environmentSchema": <carried file>}`` when the commit holds the app's environment
+    schema, else nothing.
+
+    ADR 0229: a deploy tool gives the app's services the variables the app declares and no
+    others, and reads which they are from the signed release, so the names cannot drift from
+    the release as a workspace can. An app that has not adopted the seam declares nothing, and
+    its manifest is unchanged. A schema the readers refuse is not signed: Studio's reader drops
+    the whole file on one defect, so carried it would give the app none of its variables.
+    ``env-seams`` refuses it in the gate, by the rules of the app's pinned ``terp-cli``. ``sign``
+    reads the tagged tree itself, takes the gate's document as the gate's word alone (ADR 0228
+    decision 3), and runs the newest framework release's rules (decision 6), which a reader of
+    today applies, so it holds the file to them.
+    """
+    if not tree.has(APP_ENV_SCHEMA_FILE):
+        return {}
+    if tree.entries[APP_ENV_SCHEMA_FILE].link:
+        raise ReleaseError(
+            f"{APP_ENV_SCHEMA_FILE} is committed as a symbolic link, so the release would carry "
+            f"the link's own text in place of the app's declared variables (ADR 0229): commit "
+            f"{APP_ENV_SCHEMA_FILE} itself, in place of the link"
+        )
+    findings = schema_findings(tree.bytes(APP_ENV_SCHEMA_FILE))
+    if findings:
+        lines = "\n".join(f"- {f'{found.subject} ' if found.subject else ''}{found.detail}" for found in findings)
+        raise ReleaseError(
+            f"{APP_ENV_SCHEMA_FILE} is refused by the readers of the release, which would then give "
+            f"the app none of its declared variables (ADR 0229):\n{lines}\n"
+            f"fix it, check it with terp verify --only env-seams, and commit it. sign applies the "
+            f"newest framework release's rules: where the app's own gate passes, its pinned "
+            f"terp-cli predates a rule above, and updating the pin shows it"
+        )
+    return {"environmentSchema": _file(tree, APP_ENV_SCHEMA_FILE)}
 
 
 def _base_images(tree: Tree, plan: Plan) -> list[dict[str, str]]:
@@ -190,6 +228,7 @@ def inputs(
         },
     }
     section.update(carried_contract(tree))
+    section.update(carried_environment_schema(tree))
     if generator is not None:
         section["generator"] = generator
     return section
@@ -265,6 +304,8 @@ def parse(payload: bytes) -> dict[str, Any]:
     carried = [_need(given.get("declaration"), dict, "inputs.declaration"), *_need(given.get("profiles"), list, "inputs.profiles")]
     if "contract" in given:
         carried.append(_need(given["contract"], dict, "inputs.contract"))
+    if "environmentSchema" in given:
+        carried.append(_need(given["environmentSchema"], dict, "inputs.environmentSchema"))
     for item in carried:
         _need(item, dict, "inputs.profiles[]")
         for key in ("path", "sha256", "content"):
@@ -317,4 +358,4 @@ def _suite(out: dict[str, Any]) -> None:
         )
 
 
-__all__ = ["DEPLOYMENT_VERSION", "HOSTS", "PROJECT_ROOT", "SCHEMA_VERSION", "assemble", "carried_contract", "development_profile", "inputs", "parse", "purls", "sbom"]
+__all__ = ["DEPLOYMENT_VERSION", "HOSTS", "PROJECT_ROOT", "SCHEMA_VERSION", "assemble", "carried_contract", "carried_environment_schema", "development_profile", "inputs", "parse", "purls", "sbom"]

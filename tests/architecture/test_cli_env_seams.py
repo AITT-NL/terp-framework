@@ -23,12 +23,12 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _CLI_SRC = _REPO_ROOT / "packages" / "backend" / "cli" / "src"
 sys.path.insert(0, str(_CLI_SRC))
 
+from terp.cli.envfindings import manifest_findings, schema_findings
 from terp.cli.envschema import (
     MAX_SERVICES,
     app_env_file_name,
     declared_services,
     declared_variables,
-    manifest_findings,
 )
 from terp.cli.envrequired import REQUIRED_IN_VALUES, required_in
 from terp.cli import envseams
@@ -823,6 +823,42 @@ def test_a_file_level_defect_reads_as_a_sentence_about_the_file(
 def test_an_absent_manifest_has_no_shape_to_refuse(tmp_path: pathlib.Path) -> None:
     """The same no-op an app that has not adopted the seam gets everywhere else."""
     assert manifest_findings(tmp_path) == []
+
+
+def test_a_manifests_bytes_get_the_verdict_its_file_gets(tmp_path: pathlib.Path) -> None:
+    """``terp release sign`` reads the manifest a commit holds from git, never from a directory
+    (ADR 0229), so the verdict is taken over the bytes, and a file's is that same verdict."""
+    content = json.dumps(
+        {
+            "type": "object",
+            "properties": {"lower": {"type": "string"}, "SOME_API_BASE_URL": {"type": "string", "description": "d" * 501}},
+        }
+    ).encode()
+    (tmp_path / "environment.schema.json").write_bytes(content)
+    found = schema_findings(content)
+    assert [finding.subject for finding in found] == ["'lower'", "SOME_API_BASE_URL.description"]
+    assert manifest_findings(tmp_path) == found
+    assert schema_findings(b'{"type": "object", "properties": {}}') == []
+    assert schema_findings(b"\xff")[0].detail.startswith("is not valid JSON")
+
+
+def test_a_manifest_nested_past_the_json_reader_is_a_finding_not_a_traceback() -> None:
+    """``terp release sign`` reads whatever a commit holds, so a file no reader can walk is
+    named as one rather than raised past the caller."""
+    (found,) = schema_findings(b"[" * 100_000)
+    assert found.subject == ""
+    assert found.detail.startswith("is not valid JSON")
+
+
+def test_a_manifest_that_cannot_be_read_is_a_finding(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "environment.schema.json").write_bytes(b'{"type": "object", "properties": {}}')
+
+    def unreadable(self: pathlib.Path) -> bytes:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(pathlib.Path, "read_bytes", unreadable)
+    (found,) = manifest_findings(tmp_path)
+    assert found.detail == "is not valid JSON ([Errno 13] Permission denied)"
 
 
 def test_the_shape_verdict_comes_before_the_seam_verdict(
