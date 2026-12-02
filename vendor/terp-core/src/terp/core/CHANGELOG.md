@@ -71,6 +71,13 @@ decision, 0001 onwards.
   from `terp.core` and give the field explicit decimal precision and scale. The Python and npm
   readers pin the published rule contracts at 0.51.0.
 
+### Fixed
+
+- **The release setup guide names a key Key Vault accepts.** `docs/DEPLOYMENT.md`, *Releasing
+  from the app's own CI*, step 5, created the signing key as `release`, which Azure Key Vault
+  refuses as a key operation's name. The guide now names it `terp-release`, in its commands and
+  in `TERP_SIGNER_KEY_URL`.
+
 ## 0.48.0 — 2026-12-01
 
 ### Added

@@ -561,9 +561,12 @@ and the trust that reaches the key comes last, once they hold.
 5. **The key.** Create an ECDSA P-256 key, and download its public half:
 
    ```bash
-   az keyvault key create --vault-name <vault> --name release --kty EC --curve P-256 --ops sign verify
-   az keyvault key download --vault-name <vault> --name release --encoding PEM --file release.pub
+   az keyvault key create --vault-name <vault> --name terp-release --kty EC --curve P-256 --ops sign verify
+   az keyvault key download --vault-name <vault> --name terp-release --encoding PEM --file release.pub
    ```
+
+   Key Vault refuses a key operation's name as a key's name ("The key operation name cannot be
+   used as a key name"), `release` among them, so the key is not named `release`.
 
    A managed HSM works the same way with `--hsm-name`.
 
@@ -599,7 +602,7 @@ and the trust that reaches the key comes last, once they hold.
    | Variable | Value |
    |---|---|
    | `TERP_SIGNER_SERVICE` | `azure-key-vault` |
-   | `TERP_SIGNER_KEY_URL` | `https://<vault>.vault.azure.net/keys/release/<version>`, or `https://<hsm>.managedhsm.azure.net/keys/release/<version>` |
+   | `TERP_SIGNER_KEY_URL` | `https://<vault>.vault.azure.net/keys/terp-release/<version>`, or `https://<hsm>.managedhsm.azure.net/keys/terp-release/<version>` |
    | `TERP_SIGNER_TENANT_ID` | the directory (tenant) id |
    | `TERP_SIGNER_CLIENT_ID` | the app registration's client id |
    | `TERP_SIGNER_PUBLIC_KEY` | the contents of `release.pub` (`gh variable set TERP_SIGNER_PUBLIC_KEY < release.pub`) |
