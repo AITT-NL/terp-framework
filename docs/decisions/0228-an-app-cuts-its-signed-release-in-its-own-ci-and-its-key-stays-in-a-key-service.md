@@ -12,7 +12,9 @@
   - the release lane signs a release through `kms-sign` against a fake vault, and `terp promote`
     takes it.
 
-  *What is built* names the four parts and the tests that hold each.
+  *What is built* names the four parts and the tests that hold each. Decision 1 was amended on
+  2026-12-02: a deploy tool starts a release by making the tag, and dispatches the workflow only
+  to run a tag again.
 - **Date:** 2026-11-30.
 - **Relates:** builds on
   [ADR 0187](0187-in-the-generated-state-the-framework-renders-the-build-files.md), whose
@@ -55,11 +57,20 @@ owner can keep a key in sign differently:
 ## Decision
 
 1. **The template gains a release workflow, `.github/workflows/release.yml`.** It runs on a
-   pushed tag `v*`, and on `workflow_dispatch` run on such a tag's ref, so that a deploy tool
-   starts a release by dispatching it on the tag. It has four jobs, each on a fresh GitHub-hosted
-   runner, chained by job outputs and artifacts: `build`, `gate`, `sign` and `publish`. No two
-   jobs share a host, so `sign` records `--hosts separated` (ADR 0187, *Hosts*). The trust base
-   of that word is GitHub's hosted runner: a fresh VM per job, discarded after it.
+   pushed tag `v*`, and on `workflow_dispatch` run on such a tag's ref, so that a release tag
+   can be cut again.
+   - A deploy tool starts a release by making the tag. A tag made through GitHub's REST API with
+     a person's token starts `on: push: tags` as a pushed one does.
+   - It dispatches the workflow only to run a tag again: a dispatch on a tag just made would
+     build and sign that tag a second time.
+   - (Amended on 2026-12-02. The decision first had a deploy tool start a release by
+     dispatching the workflow on the tag, before a tag made through the API was known to start
+     the run.)
+
+   It has four jobs, each on a fresh GitHub-hosted runner, chained by job outputs and artifacts:
+   `build`, `gate`, `sign` and `publish`. No two jobs share a host, so `sign` records `--hosts
+   separated` (ADR 0187, *Hosts*). The trust base of that word is GitHub's hosted runner: a fresh
+   VM per job, discarded after it.
 
 2. **Only a release tag reaches the key, and only reviewed code holds it.** A login federated to
    a GitHub environment alone is not enough. GitHub issues that environment's token to any
