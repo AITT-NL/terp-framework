@@ -22,6 +22,14 @@ decision, 0001 onwards.
 
 ### Added
 
+- **The signed release carries the app's environment schema** (ADR 0229). `terp release sign`
+  carries `environment.schema.json` at the signed commit into the manifest's
+  `inputs.environmentSchema`, with its content and SHA-256, as it carries the API contract. A
+  deploy tool then reads which variables the app declares from the release itself. `sign` refuses
+  a schema that Terp Studio's reader would refuse, by the newest framework release's rules, and
+  names each finding as `terp verify --only env-seams` does; `terp promote` holds a carried
+  schema to its SHA-256.
+  An app without the file signs as before.
 - `terp rules check-data` scans existing rows against the current business rules.
   It reports counts and row IDs for failed invariants, unknown states, stale
   derived columns and unrepresentable stored decimals. See `terp guide testing`.

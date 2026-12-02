@@ -434,6 +434,13 @@ gate` in its checkout) and never from another toolchain. Where one machine runs 
 so: `--hosts shared` is recorded in the manifest, and the guarantee becomes "the host is
 trusted".
 
+`sign` also carries the commit's `environment.schema.json` into the manifest, so a deploy tool
+reads which variables the app declares from the release itself (ADR 0229). It refuses a schema
+whose shape Terp Studio's reader would refuse, naming each finding: check the schema with
+`terp verify --only env-seams` before you tag. `sign` applies the newest framework release's
+rules, so where the app's own gate passes and `sign` refuses, the app's pinned `terp-cli`
+predates the rule, and updating the pin shows the finding.
+
 Run the signer image with the checkout mounted read-only and an engine to start the base
 image's interpreter on (the bytecode check): mount the engine's socket and add its group, since
 the image runs as its own user. A checkout that user does not own is read all the same.
