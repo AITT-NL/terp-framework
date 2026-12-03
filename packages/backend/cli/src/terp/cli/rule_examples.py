@@ -14,6 +14,7 @@ from pydantic import ConfigDict, TypeAdapter
 from sqlmodel import SQLModel
 from sqlmodel.sql.sqltypes import AutoString
 
+from terp.cli.rule_transition_examples import transition_coverage
 from terp.cli.rules_approvals import APPROVALS, _decisions
 from terp.cli.rules_surface import (
     _decimal_bound,
@@ -26,7 +27,6 @@ from terp.cli.rules_surface import (
 from terp.cli.schema import project_schema
 from terp.core import BaseSchema, Instant, UtcDateTime
 from terp.core._rule_invariants import _portable_text
-from terp.core._rule_transitions import _state_name
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 from terp.core.rules import DecimalColumn, example_content_hash
 
@@ -324,78 +324,6 @@ def _checked_examples(examples, editable, columns):
     ]
 
 
-def _transition_rows(rule, checked):
-    field = rule["body"]["column"]
-    moves = {
-        (move["from"], move["to"]): move.get("permission")
-        for move in rule["body"]["moves"]
-        if move["from"] != move["to"]
-    }
-    matches = defaultdict(list)
-    for example, (before, changes, values) in checked:
-        start, end = before.get(field), changes.get(field)
-        if (
-            example["operation"] != "update"
-            or start is None
-            or not _state_name(end)
-            or start == end
-        ):
-            continue
-        edge = (start, end)
-        permission = moves.get(edge)
-        if edge not in moves:
-            target, outcome = None, "conflict"
-        elif permission is not None and permission not in example["grants"]:
-            target, outcome = end, "permission_denied"
-        elif values.get(field, end) == end:
-            target, outcome = end, "accepted"
-        else:
-            continue
-        expected = example["expected"]
-        if expected.get("reason", expected["outcome"]) == outcome:
-            matches[start, target, outcome].append(example)
-
-    def case(start, end, outcome, description, permission=None):
-        row = {
-            "ruleId": rule["id"],
-            "field": field,
-            "from": start,
-            "expected": "accepted" if outcome == "accepted" else "refused",
-            "description": description,
-            **_matches_by_status(matches[start, end, outcome]),
-        }
-        if end is not None:
-            row["to"] = end
-        if permission is not None:
-            row["permission"] = permission
-        if outcome != "accepted":
-            row["reason"] = outcome
-        return row
-
-    rows = []
-    for (start, end), permission in sorted(moves.items()):
-        move = f"moving {field} from {start!r} to {end!r}"
-        granted = f"{move} with {permission}" if permission is not None else move
-        rows.append(case(start, end, "accepted", granted, permission))
-        if permission is not None:
-            rows.append(
-                case(
-                    start,
-                    end,
-                    "permission_denied",
-                    f"{move} without {permission}",
-                    permission,
-                )
-            )
-    for start in sorted({start for start, _ in moves}):
-        rows.append(
-            case(
-                start, None, "conflict", f"an undeclared move of {field} from {start!r}"
-            )
-        )
-    return rows
-
-
 def _table_coverage(tables, examples):
     by_rule = _by_rule(examples)
     boundaries = []
@@ -460,7 +388,7 @@ def _table_coverage(tables, examples):
         for rule in flows:
             if rule["body"]["column"] in editable:
                 checked = _checked_examples(by_rule[rule["id"]], editable, columns)
-                transitions.extend(_transition_rows(rule, checked))
+                transitions.extend(transition_coverage(rule, checked))
     return {
         "boundaries": sorted(boundaries, key=lambda item: item["ruleId"]),
         "historical_edits": sorted(historical, key=lambda item: item["ruleId"]),
