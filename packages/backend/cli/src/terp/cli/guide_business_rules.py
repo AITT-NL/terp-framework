@@ -146,6 +146,22 @@ An unchanged status is an ordinary edit. The JSON transitions array lists each
 criterion and its proposed and confirmed example IDs. Run the request with the
 intended role and tenant to check the response and the committed row.
 
+For is_null(), show the rule inputs with the field null and with a present value.
+On create, write a nullable input explicitly in changes. On update, an omitted
+field keeps the value in before. Supply enough of before to show that at least
+one input of the rule actually changes. An empty string, zero and false are
+present values when the column accepts them. In a compound condition choose
+inputs that let this particular null test decide the outcome.
+
+For the worked quote, approve a draft with deleted_at null in before. The patch
+changes status, and the active quote stays unarchived. Then try operation
+"archive" on an approved quote with empty changes. The service supplies the
+timestamp and the owner example expects "validation_failed". Archiving a draft
+succeeds through the status clause, so it cannot cover either null-test case.
+Read null_tests in the JSON report for each condition path and its matching
+example IDs. These criteria cover direct row inputs and the soft-delete stamp.
+Exercise conditions that read calculated outputs through their formula inputs.
+
 Review the change
 
 For first adoption, preview the surface on stdout or capture it in a separate

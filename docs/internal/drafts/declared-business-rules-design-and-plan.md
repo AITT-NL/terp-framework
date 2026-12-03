@@ -706,7 +706,12 @@ This phase establishes the transaction guarantees used by declared rules.
       without its named grant, and one conflict for an undeclared destination from each
       starting state. The worked quote runs its eight proposed move examples through
       the HTTP API on SQLite and PostgreSQL and checks the committed row.
-- [ ] Extend the advisory §4.4 criteria to other comparisons, null tests and formulas.
+- [x] For null tests on direct row inputs, report each representable side where the null
+      test decides the outcome, including negation and compound conditions. Partial
+      updates carry forward explicitly recorded prior values. The worked quote covers
+      the service-supplied archive timestamp and checks both outcomes through HTTP.
+- [ ] Extend the advisory §4.4 criteria to other comparisons, formulas and conditions
+      that read calculated outputs.
 - [ ] The contradiction checks of §3.3 in verify.
 - [ ] A mutant generator per kind, normalising known equivalents.
 - [ ] Run pure examples in memory and select affected operation tests for stateful rules.

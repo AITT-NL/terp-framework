@@ -85,7 +85,7 @@ def test_rule_example(case, token_client, db_session, db_engine):
     for permission in case["grants"]:
         AccessService().grant(db_session, subject, permission)
     db_session.commit()
-    if case["operation"] == "update":
+    if case["operation"] in ("update", "archive"):
         created = client.post(QUOTES, json={})
         assert created.status_code == 201
         quote = created.json()
@@ -99,21 +99,31 @@ def test_rule_example(case, token_client, db_session, db_engine):
     with commits(db_engine, int(accepted)):
         if case["operation"] == "create":
             response = client.post(QUOTES, json=changes)
+        elif case["operation"] == "archive":
+            assert changes == {}
+            response = client.delete(QUOTES + quote["id"])
         else:
             assert case["operation"] == "update"
             response = client.patch(QUOTES + quote["id"], json={**changes, "version": quote["version"]})
         if accepted:
-            expected_status = 201 if case["operation"] == "create" else 200
+            expected_status = {"create": 201, "update": 200, "archive": 204}[case["operation"]]
         else:
             expected_status = {"validation_failed": 400, "permission_denied": 403, "conflict": 409}[expected["reason"]]
         assert response.status_code == expected_status, response.text
     if accepted:
-        actual = response.json()
         (row,) = stored(db_engine)
-        fields = case.get("before", {}) | changes | expected.get("values", {})
-        assert_values(fields, actual)
+        prior = dict(case.get("before", {}))
+        if case["operation"] == "archive":
+            prior.pop("deleted_at", None)  # The service stamps the archive time.
+        fields = prior | changes | expected.get("values", {})
+        if case["operation"] == "archive":
+            assert row["deleted_at"] is not None
+            assert client.get(QUOTES + quote["id"]).status_code == 404
+        else:
+            actual = response.json()
+            assert_values({k: v for k, v in fields.items() if k != "deleted_at"}, actual)
+            assert row["version"] == actual["version"]
         assert_values(fields, row)
-        assert row["version"] == actual["version"]
         if before:
             assert row["version"] == before[0]["version"] + 1
     else:

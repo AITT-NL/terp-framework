@@ -28,8 +28,10 @@ decision, 0001 onwards.
   the limit. `terp inspect schema --compare-rules` explains which values a moved
   floor now accepts or refuses. For state transitions, the check lists each allowed
   move, denial without its required grant, and one undeclared move per starting state.
-  An app can confirm examples before it adopts a rule pin. The worked quote API tests
-  read their discount and status cases from `rules-examples.json`.
+  For a null test, it lists the null and present cases where that test determines
+  the outcome, including the archive timestamp on a soft-deletable row. An app can
+  confirm examples before it adopts a rule pin. The worked quote API tests read
+  their discount, status and archive cases from `rules-examples.json`.
 
 - **The signed release carries the app's environment schema** (ADR 0229). `terp release sign`
   carries `environment.schema.json` at the signed commit into the manifest's

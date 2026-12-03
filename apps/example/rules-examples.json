@@ -231,6 +231,60 @@
         "reason": "conflict"
       },
       "contentHash": "sha256:bd9255677099e1ed84776c399ca668b0ba3372ab8777bbb9554a83c76058b18f"
+    },
+    {
+      "id": "quotes.approve-active",
+      "ruleId": "quotes.draft-archive",
+      "operation": "update",
+      "before": {
+        "deleted_at": null,
+        "status": "draft"
+      },
+      "changes": {
+        "status": "approved"
+      },
+      "grants": [
+        "quotes.approve"
+      ],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "deleted_at": null,
+          "status": "approved"
+        }
+      },
+      "contentHash": "sha256:cd939ac055706abf8c4b5a599bf52cd2d859fddb560fbd18f428ffa3f4c832c6"
+    },
+    {
+      "id": "quotes.archive-approved",
+      "ruleId": "quotes.draft-archive",
+      "operation": "archive",
+      "before": {
+        "deleted_at": null,
+        "status": "approved"
+      },
+      "changes": {},
+      "grants": [],
+      "expected": {
+        "outcome": "refused",
+        "reason": "validation_failed"
+      },
+      "contentHash": "sha256:874f3fb5d837525462fab8e9e8c3cf5f4e917996ff934205c79d094a6a90797b"
+    },
+    {
+      "id": "quotes.archive-draft",
+      "ruleId": "quotes.draft-archive",
+      "operation": "archive",
+      "before": {
+        "deleted_at": null,
+        "status": "draft"
+      },
+      "changes": {},
+      "grants": [],
+      "expected": {
+        "outcome": "accepted"
+      },
+      "contentHash": "sha256:e97766fc342e89adceb621120bd4b268ee3f614d38689092d1834d9edfdd6345"
     }
   ]
 }
