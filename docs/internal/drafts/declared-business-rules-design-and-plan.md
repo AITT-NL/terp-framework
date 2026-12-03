@@ -699,6 +699,9 @@ This phase establishes the transaction guarantees used by declared rules.
       historical row above the limit. The example supplies the old and new value of the
       edited column, expects acceptance and preserves the over-limit value. The worked
       quote exercises the note edit on SQLite and PostgreSQL.
+- [x] For a literal decimal floor, check the inclusive limit, the first representable
+      value below it and an unrelated edit on a historical row below the floor.
+      Inspection names the interval affected when the floor is raised or lowered.
 - [ ] Extend the advisory §4.4 criteria to other comparisons, null tests, formulas and
       state transitions.
 - [ ] The contradiction checks of §3.3 in verify.

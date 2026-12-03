@@ -5,10 +5,22 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from sqlalchemy import JSON, Column, Computed, Integer, MetaData, Numeric, String, Table
+from sqlalchemy import (
+    JSON,
+    Column,
+    Computed,
+    Integer,
+    MetaData,
+    Numeric,
+    String,
+    Table,
+    inspect,
+)
 from sqlalchemy.types import UserDefinedType
 
 from terp.cli import rule_examples
+from terp.cli.rules_surface import _DecimalBound
+from terp.cli.schema import build_schema_graph
 from terp.core.rules import example_content_hash
 
 from .test_rule_examples import approvals, fixtures, write
@@ -72,9 +84,9 @@ def test_project_coverage_only_counts_a_real_unrelated_edit(tmp_path, monkeypatc
     from app.modules.quotes.models import Quote
 
     app = Path(__file__).resolve().parents[2] / "apps/example"
-    rules = json.loads((app / "rules-surface.json").read_text())["rules"]
-    table = dict(name=Quote.__table__.name, schema=None, rules=rules)
-    graph = {"tables": [table], "unimported_models": []}
+    graph = build_schema_graph(
+        [], mappers=[inspect(Quote)], metadata_tables=[Quote.__table__]
+    )
     monkeypatch.setattr(rule_examples, "project_schema", lambda *args, **kwargs: graph)
     historical = json.loads((app / "rules-examples.json").read_text())["examples"][2]
 
@@ -163,6 +175,35 @@ def test_project_coverage_only_counts_a_real_unrelated_edit(tmp_path, monkeypatc
         rule_examples._project_coverage(tmp_path)
 
 
+def test_only_rules_in_the_inspected_graph_contribute_examples(tmp_path, monkeypatch):
+    from app.modules.quotes.models import Quote
+    from .declared_quote_fixture import RuleQuote
+
+    for model, expected in (
+        (Quote, {"quotes.discount-ceiling"}),
+        (
+            RuleQuote,
+            {"quote.discount-ceiling", "quote.floor", "quote.nonnegative-margin"},
+        ),
+    ):
+        graph = build_schema_graph(
+            [], mappers=[inspect(model)], metadata_tables=[model.__table__]
+        )
+        monkeypatch.setattr(
+            rule_examples, "project_schema", lambda *args, **kwargs: graph
+        )
+        report = rule_examples._project_coverage(tmp_path)
+        assert {row["ruleId"] for row in report["historical_edits"]} == expected
+
+    entry = graph["tables"][0]
+    entry["rules"] = [rule for rule in entry["rules"] if rule["kind"] == "derived"]
+    assert entry["rules"]
+    assert rule_examples._project_coverage(tmp_path) == {
+        "boundaries": [],
+        "historical_edits": [],
+    }
+
+
 def test_historical_edit_requires_another_comparable_column():
     class CustomType(UserDefinedType):
         @property
@@ -191,12 +232,12 @@ def test_opaque_fields_can_accompany_a_provable_edit_and_formula_inputs_are_rela
     )
 
     def counts(patch):
+        example = dict(historical, changes=patch)
         return rule_examples._historical_edit(
-            dict(historical, changes=patch),
-            "amount",
-            Decimal("25.01"),
+            example,
+            _DecimalBound("amount", "<=", Decimal("25")),
             unrelated,
-            fields,
+            rule_examples._checked_rows(example, fields.keys(), fields),
         )
 
     assert counts(historical["changes"])
@@ -243,8 +284,6 @@ def test_impossible_historical_edits_do_not_create_gaps():
     )
     for limit, count in (("25", 2), ("999.99", 1)):
         rule["body"]["condition"]["right"]["value"] = limit
-        boundaries = rule_examples.boundary_coverage({rule["id"]: rule}, [])
-        assert len(boundaries) == count
-        assert (
-            rule_examples._historical_coverage([(table, [rule])], boundaries, []) == []
-        )
+        report = rule_examples._table_coverage([(table, [rule])], [])
+        assert len(report["boundaries"]) == count
+        assert report["historical_edits"] == []

@@ -8,6 +8,7 @@ import sys
 from decimal import Decimal
 from functools import cache
 from pathlib import Path
+from typing import NamedTuple
 
 from jsonschema import Draft202012Validator
 from terp_spec import spec_dir
@@ -71,16 +72,25 @@ def _body(rule):
     return json.dumps(body, ensure_ascii=False, sort_keys=True)
 
 
-def _ceiling(rule):
+class _DecimalBound(NamedTuple):
+    field: str
+    operator: str
+    limit: Decimal
+
+    def accepts(self, value):
+        return value <= self.limit if self.operator == "<=" else value >= self.limit
+
+
+def _decimal_bound(rule):
     if rule["kind"] == "invariant":
         match rule["body"]["condition"]:
             case {
-                "op": "<=",
+                "op": ("<=" | ">=") as operator,
                 "left": {"op": "col", "name": field},
                 "right": {"op": "decimal", "value": limit},
             }:
                 if rule["columns"].get(field, {}).get("type") == "decimal":
-                    return field, Decimal(limit)
+                    return _DecimalBound(field, operator, Decimal(limit))
     return None
 
 
@@ -104,15 +114,23 @@ def _explain(old, new):
         notes.append(f"Changed rule binding: {', '.join(changed)}.")
     if old["body"] != new["body"]:
         notes.append(f"{_body(old)} → {_body(new)}")
-        before, after = _ceiling(old), _ceiling(new)
-        if not changed and before and after and before[0] == after[0]:
-            field, previous = before
-            limit = after[1]
-            lower, upper = sorted((previous, limit))
-            outcome = "passes" if previous < limit else "fails"
-            notes.append(
-                f"{field} above {lower} and up to and including {upper} now {outcome} this rule."
+        before, after = _decimal_bound(old), _decimal_bound(new)
+        if (
+            not changed
+            and before
+            and after
+            and before.field == after.field
+            and before.operator == after.operator
+            and before.limit != after.limit
+        ):
+            lower, upper = sorted((before.limit, after.limit))
+            interval = (
+                f"above {lower:f} and up to and including {upper:f}"
+                if after.operator == "<="
+                else f"at or above {lower:f} and below {upper:f}"
             )
+            outcome = "passes" if after.accepts(before.limit) else "fails"
+            notes.append(f"{after.field} {interval} now {outcome} this rule.")
     for key, label in (("says", "Owner sentence"), ("source", "Source")):
         if old.get(key) != new.get(key):
             notes.append(

@@ -117,11 +117,16 @@ case creates a proposed revision. Inspection shows the new hash if the file stil
 holds the old one. Correct the example record before requesting confirmation.
 An app can confirm examples before it adopts a rule pin.
 
-The quick check looks for confirmed examples at a literal decimal ceiling and one
-column unit above it. An update counts when the prior value fits the column
-and differs from the requested value.
+The quick check looks for confirmed examples at a literal decimal limit and at
+the first value on its refused side. A ceiling of 25.00 accepts 25.00 and
+refuses 25.01. A floor of 5.00 accepts 5.00 and refuses 4.99 on a column with
+two decimal places. At the column's storage extreme, only the representable
+cases apply. An update at a boundary needs a distinct, representable prior value.
+Direct boundary cases apply to writable columns. For a calculated column,
+exercise its declared inputs through the operation that computes it.
 
-The check also looks for an accepted edit to a row already above the ceiling.
+The check also looks for an accepted unrelated edit to a row already above a
+ceiling or below a floor.
 For example, put the historical discount and old note in before, and the new
 note in changes. Omit the discount from changes. If expected.values includes
 the discount, it must match the stored value. The JSON result lists these cases
