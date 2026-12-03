@@ -192,6 +192,21 @@ def test_only_an_actual_changed_state_and_the_matching_reason_earn_credit():
     ]
     report = _table_coverage([(table, [rule])], cases, {})
     assert report["boundaries"] == report["historical_edits"] == []
+    assert {
+        i["exampleId"]: i["moveDecision"] for i in report["transition_disagreements"]
+    } == {
+        "grant-absent": "permission_denied",
+        "unguarded-denied": "accepted",
+        "declared-conflict": "permission_denied",
+    }
+    from terp.cli.rule_example_report import render_examples
+
+    code, message, result = render_examples(report, "")
+    assert (
+        code == 0
+        and result["examples_state"] == "disagreements"
+        and "unguarded-denied" in message
+    )
     assert [row["confirmed"] for row in report["transitions"]] == [
         ["allowed"],
         ["denied"],

@@ -171,14 +171,22 @@ def run_mutation(args):
         for rule in report["rules"]:
             emit(rule["ruleId"])
             for edit in rule["mutations"]:
-                extra = (
-                    edit.get("review")
-                    or edit.get("confirmed")
-                    or edit.get("proposed")
-                    or ""
-                )
-                emit(f"  {edit['edit']}  {edit['state']}  {extra}")
+                emit(f"  {edit['edit']}  {edit['state']}")
+                if reason := edit.get("reason") or edit.get("duplicateOf"):
+                    emit(f"    {reason}")
+                for status in ("confirmed", "proposed"):
+                    if edit[status]:
+                        emit(f"    {status}: {', '.join(edit[status])}")
+                if review := edit.get("review"):
+                    emit("    " + json.dumps(review, ensure_ascii=False))
+                if evidence := edit.get("operationEvidence"):
+                    emit(
+                        "    operation tests: "
+                        + json.dumps(evidence, ensure_ascii=False)
+                    )
             for key in rule["baselineDisagreements"]:
                 emit(f"  Original declaration disagrees with {key}")
+        for retired in report["retired"]:
+            emit(f"Removed rule {retired}")
         emit(f"Advisory mutation counts {report['counts']}")
     return 0

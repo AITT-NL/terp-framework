@@ -32,7 +32,7 @@ class ScanError(ValueError):
 def add_rules_parser(commands):
     rules = commands.add_parser(
         "rules",
-        help="Check stored business-rule data (see terp guide business-rules)",
+        help="Check stored business-rule data and measure example coverage with targeted edits",
         epilog="To declare or review a rule, run terp guide business-rules.",
     )
     from terp.cli.rule_mutation import add_mutation_parser

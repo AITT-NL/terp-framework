@@ -13,6 +13,7 @@ def transition_coverage(rule, checked):
         if move["from"] != move["to"]
     }
     matches = defaultdict(lambda: {"confirmed": [], "proposed": []})
+    issues = []
     for example, (before, changes, values) in checked:
         start, end = before.get(field), changes.get(field)
         if (
@@ -33,8 +34,24 @@ def transition_coverage(rule, checked):
         else:
             continue
         expected = example["expected"]
-        if expected.get("reason", expected["outcome"]) == outcome:
+        observation = expected.get("reason", expected["outcome"])
+        if observation == outcome:
             matches[start, target, outcome][example["status"]].append(example["id"])
+        elif observation in ("accepted", "permission_denied", "conflict"):
+            # A listed grant can still be refused by its role floor. The
+            # recorded flow alone cannot decide that case.
+            if observation != "permission_denied" or permission is None:
+                issues.append(
+                    dict(
+                        ruleId=rule["id"],
+                        exampleId=example["id"],
+                        status=example["status"],
+                        field=field,
+                        **{"from": start, "to": end},
+                        expected=observation,
+                        moveDecision=outcome,
+                    )
+                )
 
     def case(start, end, outcome, description, permission=None):
         row = {
@@ -74,4 +91,4 @@ def transition_coverage(rule, checked):
                 start, None, "conflict", f"an undeclared move of {field} from {start!r}"
             )
         )
-    return rows
+    return rows, issues

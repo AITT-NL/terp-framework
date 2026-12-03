@@ -143,7 +143,11 @@ def condition_witness(rule, edited, peers, editable):
         if _matches(original, row) == _matches(variant, row):
             continue
         if all(_matches(p, row) for p in guards):
-            return "survived", {"inputs": _json_values(row), "scope": "condition"}
+            return "survived", {
+                "inputs": _json_values(row),
+                "scope": "condition",
+                "question": "Should this row satisfy the condition?",
+            }
         masked = True
     if masked:
         return "unresolved", {
@@ -181,7 +185,11 @@ def formula_witness(rule, edited, plan, columns, editable):
             error is None
             and result(rule, edited, actual) != actual[rule["body"]["target"]]
         ):
-            return "survived", {"inputs": _json_values(row), "scope": "formula"}
+            return "survived", {
+                "inputs": _json_values(row),
+                "scope": "formula",
+                "question": f"What value should the calculation store for {rule['body']['target']}?",
+            }
     return "unresolved", None
 
 
@@ -202,4 +210,5 @@ def move_question(rule, edited):
         "changes": {field: edge[1]},
         "grants": [required] if required else [],
         "scope": "transition",
+        "question": "What should this move rule decide for a writer with the listed move grants?",
     }
