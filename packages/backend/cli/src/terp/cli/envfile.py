@@ -85,7 +85,8 @@ def _required_names(root: pathlib.Path) -> set[str]:
         return set()
     try:
         document = envjson.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
+        # RecursionError: nested past Python's reader, which requires nothing either.
         return set()
     return set(required_in(document, "local"))
 

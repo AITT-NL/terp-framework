@@ -480,15 +480,24 @@ def test_declare_writes_every_number_back_as_it_was_written(tmp_path: pathlib.Pa
     from terp.cli.envfindings import manifest_findings
 
     numbers = ["1E400", "-0", "1e3", "1.0", "0.5", "7" * 4301]
-    body = json.dumps(_MANIFEST)[:-1] + ', "$comment": [' + ", ".join(numbers) + "]}"
+    # A title and a key beyond ASCII (made with chr, so this file holds no such character), and
+    # an empty object and an empty list, each written as json.dumps(indent=2) writes them.
+    titled = {"type": "string", "title": "Wh" + chr(0xE9) + "re the vendor API lives " + chr(0x1F600)}
+    manifest = {
+        **_MANIFEST,
+        "properties": {**_MANIFEST["properties"], "VENDOR_API_URL": {**_MANIFEST["properties"]["VENDOR_API_URL"], **titled}},
+        "$r" + chr(0xE9) + "f": {},
+        "$none": [],
+    }
+    body = json.dumps(manifest, ensure_ascii=False)[:-1] + ', "$comment": [' + ", ".join(numbers) + "]}"
     root = _project(tmp_path, body)
     run_env_command(action="set", root=str(root), names=["SNEAKY=1"], declare=True)
 
     # What json.dumps(indent=2) writes for the declared document, with each number's own text
     # where a placeholder stands.
     declared = {
-        **_MANIFEST,
-        "properties": {**_MANIFEST["properties"], "SNEAKY": {"type": "string"}},
+        **manifest,
+        "properties": {**manifest["properties"], "SNEAKY": {"type": "string"}},
         "$comment": [f"number-{index}" for index in range(len(numbers))],
     }
     expected = json.dumps(declared, indent=2) + "\n"
@@ -508,6 +517,8 @@ def test_the_required_names_are_read_past_a_number_python_cannot_convert(tmp_pat
         encoding="utf-8",
     )
     assert _required_names(tmp_path) == {"MY_VAR"}
+    (tmp_path / "environment.schema.json").write_text("[" * 100_000, encoding="utf-8")
+    assert _required_names(tmp_path) == set(), "nested past Python's reader: nothing, not a traceback"
 
 
 def test_declare_refuses_to_exceed_the_dialect_limit(tmp_path: pathlib.Path) -> None:

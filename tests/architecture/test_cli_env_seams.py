@@ -991,8 +991,23 @@ def test_the_constant_s_finding_says_what_to_write_instead() -> None:
         ('{"type": "object", "properties": {"MY_VAR": {"type": NaN}}}', "MY_VAR.type"),
         ('{"type": "object", "properties": {"MY_VAR": {"type": "string", "enum": ["a", Infinity]}}}', "MY_VAR.enum"),
         ('{"type": "object", "properties": {"MY_VAR": {"type": "string", "services": [NaN]}}}', "MY_VAR.services"),
+        # A credential-shaped name whose declaration is itself NaN: not also told its format is absent.
+        ('{"type": "object", "properties": {"SOME_TOKEN": NaN}}', "SOME_TOKEN"),
+        # Held inside an object inside a field's list: the field is judged by the text's finding alone.
+        ('{"type": "object", "properties": {"MY_VAR": {"type": "string", "requiredIn": [{"a": NaN}]}}}', "MY_VAR.requiredIn"),
     ],
-    ids=["type", "properties", "a-required-name", "a-declaration", "a-format", "a-field", "in-an-enum", "in-services"],
+    ids=[
+        "type",
+        "properties",
+        "a-required-name",
+        "a-declaration",
+        "a-format",
+        "a-field",
+        "in-an-enum",
+        "in-services",
+        "a-credential-shaped-declaration",
+        "in-an-object-in-a-field",
+    ],
 )
 def test_a_constant_is_one_finding_not_one_from_the_text_and_one_from_the_dialect(raw: str, subject: str) -> None:
     """One mistake, one finding: the dialect judges the value as though it were one it accepts
@@ -1078,6 +1093,15 @@ def test_a_number_python_cannot_convert_leaves_the_declarations_readable(tmp_pat
         assert manifest_findings(root) == []
         exit_code, output = run_env_seams_check(root)
         assert exit_code == 0 and output.startswith("1 declared variable(s) reach the app"), number
+
+
+def test_the_tolerant_reader_reads_a_file_nested_past_python_s_reader_as_declaring_nothing(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`terp verify` asks it before any verdict (the production-readiness check), so a file no
+    reader can walk is an answer, never a traceback."""
+    (tmp_path / "environment.schema.json").write_text("[" * 100_000, encoding="utf-8")
+    assert declared_variables(tmp_path) == {}
 
 
 def test_the_text_and_the_dialect_are_judged_in_one_run() -> None:
