@@ -93,7 +93,7 @@ def test_inspect_and_quick_verify_follow_exact_example_revisions(
     check = verify()
     assert check["examples_state"] == "gaps" and check["applicable"]
     assert (
-        "No confirmed example for the first discount_pct above 25.00 (25.01)"
+        "No confirmed example for discount_pct at 25.01 (the first value above 25.00)"
         in check["output_tail"]
     )
     assert (

@@ -91,10 +91,21 @@ draft and an approved quote. After a refusal read the row and its version in a
 fresh session. See `uv run terp guide testing` for the expected outcomes.
 
 Keep the cases in rules-examples.json so the request tests and inspection use the
-same inputs and expected outcomes. Each example has an id, ruleId, operation,
-changes, grants and expected outcome. An update also describes the prior row in
-before. Use decimal strings such as "25.01". Compute the example's contentHash
-with example_content_hash(example) from terp.core.rules.
+same inputs and expected outcomes. To prepare a case with an owner-supplied
+expectation, build its record and compute its revision:
+
+    from terp.core.rules import example_content_hash
+
+    example = {
+        "id": "quotes.discount-over-limit", "ruleId": "quotes.discount-ceiling",
+        "operation": "create", "changes": {"discount_pct": "25.01"}, "grants": [],
+        "expected": {"outcome": "refused", "reason": "validation_failed"},
+    }
+    example["contentHash"] = example_content_hash(example)
+
+Store the records together in {"schemaVersion": 1, "examples": [...]}.
+Use decimal strings. For an update include the prior row's relevant fields in
+before and only the requested patch in changes.
 
     uv run terp inspect schema --format json
     uv run terp verify --only rule-examples

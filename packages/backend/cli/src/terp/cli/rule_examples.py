@@ -143,7 +143,7 @@ def boundary_coverage(rules, examples):
             description = (
                 f"{field} at {limit}"
                 if target == limit
-                else f"the first {field} above {limit} ({target})"
+                else f"{field} at {target} (the first value above {limit})"
             )
             coverage.append(
                 dict(
