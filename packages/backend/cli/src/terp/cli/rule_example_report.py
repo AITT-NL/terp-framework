@@ -12,7 +12,7 @@ def render_examples(report, note_prefix):
         )
     gaps = []
     for item in chain.from_iterable(
-        rows for name, rows in report.items() if name != "formula_disagreements"
+        rows for name, rows in report.items() if not name.endswith("_disagreements")
     ):
         if not item["confirmed"]:
             proposed = (
@@ -26,20 +26,27 @@ def render_examples(report, note_prefix):
             gaps.append(
                 f"{item['ruleId']}: No confirmed example for {item['description']}. Expected outcome: {expected}.{proposed}"
             )
-    if issues := report["formula_disagreements"]:
-        details = []
-        for issue in issues:
-            fields = ", ".join(issue["fields"])
-            problem = (
-                f"the calculation exceeds the column range for {fields}"
-                if issue["reason"] == "formula_out_of_range"
-                else f"the recorded values disagree with the declaration for {fields}"
-            )
-            details.append(
-                f"{issue['ruleId']}: {issue['exampleId']} ({issue['status']}): {problem}."
-            )
+    details = []
+    for issue in report["formula_disagreements"]:
+        fields = ", ".join(issue["fields"])
+        problem = (
+            f"the calculation exceeds the column range for {fields}"
+            if issue["reason"] == "formula_out_of_range"
+            else f"the recorded values disagree with the declaration for {fields}"
+        )
+        details.append(
+            f"{issue['ruleId']}: {issue['exampleId']} ({issue['status']}): {problem}."
+        )
+    for issue in report.get("transition_disagreements", ()):
+        details.append(
+            f"{issue['ruleId']}: {issue['exampleId']} ({issue['status']}) expects "
+            f"{issue['expected']} on {issue['from']!r} to {issue['to']!r}. "
+            f"The move declaration indicates {issue['moveDecision']}."
+        )
+    if details:
+        label = "Rule" if report.get("transition_disagreements") else "Formula"
         message = (
-            f"{note_prefix}Formula examples disagree with the declaration.\n"
+            f"{note_prefix}{label} examples disagree with the declaration.\n"
             + "\n".join(details + gaps)
         )
         return 0, message, {"examples_state": "disagreements", **report}

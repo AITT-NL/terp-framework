@@ -65,15 +65,23 @@ def read_examples(root, rule_ids):
         return []
     if not S_ISREG(mode):
         raise ValueError(f"{EXAMPLES} must be a regular file under review")
+    raw = path.read_text(encoding="utf-8")
+    return _example_rows(_parse_examples(raw), rule_ids, _decisions(root / APPROVALS))
+
+
+def _parse_examples(raw):
     doc = json.loads(
-        path.read_text(encoding="utf-8"),
+        raw,
         object_pairs_hook=_unique_keys,
         parse_float=_integer,
         parse_constant=_integer,
     )
     if error := next(_validator("rules-examples").iter_errors(doc), None):
         raise ValueError(f"Invalid {EXAMPLES} at {error.json_path}: {error.message}")
-    decisions = _decisions(root / APPROVALS)
+    return doc
+
+
+def _example_rows(doc, rule_ids, decisions):
     indexed = {}
     for example in doc["examples"]:
         key, rule = example["id"], example["ruleId"]
@@ -320,6 +328,7 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
     boundaries = []
     historical = []
     transitions = []
+    move_disagreements = []
     null_tests = []
     text_comparisons = []
     formulas = []
@@ -345,7 +354,9 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
                 continue
             if rule["kind"] == "transitions":
                 if rule["body"]["column"] in editable:
-                    transitions.extend(transition_coverage(rule, checked))
+                    criteria, issues = transition_coverage(rule, checked)
+                    transitions.extend(criteria)
+                    move_disagreements.extend(issues)
                 continue
             calculations = {
                 name: producers[name] for name in rule["reads"] if name in producers
@@ -393,6 +404,15 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
                 )
             )
     return {
+        **(
+            {
+                "transition_disagreements": sorted(
+                    move_disagreements, key=lambda x: (x["ruleId"], x["exampleId"])
+                )
+            }
+            if move_disagreements
+            else {}
+        ),
         "formulas": sorted(formulas, key=lambda item: item["ruleId"]),
         "formula_disagreements": sorted(
             disagreements, key=lambda item: (item["ruleId"], item["exampleId"])

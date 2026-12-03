@@ -77,6 +77,11 @@ def calculated_condition_rows(checked, calculations):
             yield example, (prior, proposed, expected)
 
 
+def distinct_nonzero(row, fields):
+    values = {row[name] for name in fields}
+    return 0 not in values and len(values) == len(fields)
+
+
 def formula_coverage(rule, plan, checked, editable):
     inputs = plan.inputs
     if not inputs <= editable:
@@ -154,14 +159,7 @@ def formula_coverage(rule, plan, checked, editable):
             if item is not None and check.alternate.calculate(read) != actual[target]:
                 item[example["status"]].append(example["id"])
         if supplied == inputs:
-            values = {row[name] for name in inputs}
-            operands = {actual[name] for name in rule["reads"]}
-            if (
-                0 not in values
-                and len(values) == len(inputs)
-                and 0 not in operands
-                and len(operands) == len(rule["reads"])
-            ):
+            if distinct_nonzero(row, inputs) and distinct_nonzero(actual, rule["reads"]):
                 full[example["status"]].append(example["id"])
         elif (
             len(example["changes"]) == 1

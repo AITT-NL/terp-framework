@@ -762,12 +762,17 @@ This phase establishes the transaction guarantees used by declared rules.
 - [x] Run independent expression observations in memory. For stateful rules, pass
       `--operation-test` to replay the app's parametrized examples on the original
       and edited validator. Report the exact pytest nodes and their outcomes.
-- [ ] Grade the two multiplication cases in §4.4 separately for static example coverage and
-      detection of the dropped operand.
+- [x] Grade the two multiplication controls in §4.4 separately. Both satisfy the static
+      shape criterion. Only the second detects dropping quantity. Multiplication stays in
+      the synthetic pilot fixture.
 - [x] Report distinguishing synthetic inputs, proven equivalents, duplicates and unresolved
       edits separately. Distinguish confirmed examples from proposals in every detection.
-- [ ] Compare marginal defects caught, elapsed time and review effort before proposing a gate,
-      for the coverage check and for mutation separately.
+- [x] Compare marginal detections, wall time and review items for the coverage check
+      and mutation. Five paired quote edits exposed two missing transition diagnostics.
+      Keep mutation advisory. Owner review time remains a separate measurement.
+      [Pilot results and reproduction](../reviews/declared-rule-phase-3-pilot.md)
+- [x] During rule approval review, name previously confirmed examples that also changed
+      or disappeared relative to an earlier pinned rule revision.
 
 ### Phase 4 — the workbench (lands in terp-studio)
 

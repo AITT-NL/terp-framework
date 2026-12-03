@@ -111,21 +111,28 @@ def _baselines(root, release):
     return refs
 
 
+def _blob(root, commit, name):
+    entry = _git(root, "ls-tree", commit, "--", name)
+    if not entry:
+        return None
+    mode, kind, oid = entry.split("\t")[0].split()
+    if mode not in {"100644", "100755"} or kind != "blob":
+        raise ValueError(f"{name} at {commit} must be a regular file")
+    return _git(root, "cat-file", "blob", oid)
+
+
 def _previous(root, refs):
     pins = {}
     for commit in set(refs.values()):
-        entry = _git(root, "ls-tree", commit, "--", ARTIFACT)
-        rules = {}
-        if entry:
-            mode, kind, oid = entry.split("\t")[0].split()
-            if mode not in {"100644", "100755"} or kind != "blob":
-                raise ValueError(f"{ARTIFACT} at {commit} must be a regular file")
-            try:
-                raw = _git(root, "cat-file", "blob", oid)
-                rules = _index(json.loads(raw, object_pairs_hook=_unique_keys))
-            except ValueError as exc:
-                raise ValueError(f"Cannot read {ARTIFACT} at {commit}: {exc}") from exc
-        pins[commit] = rules
+        try:
+            raw = _blob(root, commit, ARTIFACT)
+            pins[commit] = (
+                _index(json.loads(raw, object_pairs_hook=_unique_keys))
+                if raw is not None
+                else {}
+            )
+        except ValueError as exc:
+            raise ValueError(f"Cannot read {ARTIFACT} at {commit}: {exc}") from exc
     return pins
 
 
@@ -134,7 +141,11 @@ def _decisions(path):
         return {}
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"{APPROVALS} must be a regular file under owner review")
-    doc = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
+    return _parse_decisions(path.read_text(encoding="utf-8"))
+
+
+def _parse_decisions(raw):
+    doc = json.loads(raw, object_pairs_hook=_unique_keys)
     if error := next(_validator("rules-approvals").iter_errors(doc), None):
         raise ValueError(f"Invalid {APPROVALS} at {error.json_path}: {error.message}")
     decisions = defaultdict(list)
@@ -204,16 +215,20 @@ def verify_approvals(root, profile, note_prefix):
         "rule_reviews": reviews,
         "compared_commits": refs or {},
     }
+    from terp.cli.rule_evidence_changes import evidence_changes
+
+    note, evidence = evidence_changes(root, pins, current)
+    result.update(evidence)
     if missing:
         detail = "\n".join(
             f"  {row['id']}  {row['outcome']}  {row['contentHash']}" for row in missing
         )
         return (
             int(release),
-            f"{note_prefix}Owner decisions needed in {APPROVALS}:\n{detail}",
+            f"{note_prefix}Owner decisions needed in {APPROVALS}:\n{detail}{note}",
             result,
         )
-    return 0, "All required rule owner decisions are recorded.", result
+    return 0, "All required rule owner decisions are recorded." + note, result
 
 
 def run_rule_check(name, root, profile, note_prefix):

@@ -269,6 +269,11 @@ The comparison describes differences. To fail on drift, use verify.
     uv run terp inspect schema --compare-rules rules-surface.json --format json
     uv run terp verify --profile full --only rules-surface --only rules-approvals --format json
 
+When a pinned rule and one of its previously confirmed examples change together,
+read rule_and_evidence_changes in the rules-approvals result. It names both
+revisions, including a removed example. Read transition_disagreements in the
+rule-examples check when a stored move expectation conflicts with the declaration.
+
 Read rules_state and approval_state in the JSON checks. On an app that has
 never adopted a pin they can be "not_pinned" and "not_adopted" even with live
 declarations. In an adopted app, "matches" describes the pin and "pending"

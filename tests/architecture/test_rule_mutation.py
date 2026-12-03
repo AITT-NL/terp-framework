@@ -82,8 +82,23 @@ def test_cli_runs_live_and_selects_changes_and_retirements(
     assert report["retired"] == ["quote.retired"]
     replays = []
     monkeypatch.setattr(pilot, "replay", lambda *args: replays.append(args[2]["id"]))
-    pilot.measure(tmp_path, ["quote.simple-flow"], operation_tests=["tests/test_app.py"])
+    pilot.measure(
+        tmp_path, ["quote.simple-flow"], operation_tests=["tests/test_app.py"]
+    )
     assert replays == ["quote.simple-flow"]
+    args.format = "text"
+    args.rule = ["quote.simple-flow"]
+    args.operation_test = ["tests/test_app.py"]
+    monkeypatch.setattr(
+        pilot,
+        "replay",
+        lambda *a: a[-1][0].update(operationEvidence={"error": "test unavailable"}),
+    )
+    assert run_rules(args) == 0
+    output = capsys.readouterr().out
+    assert (
+        "test unavailable" in output and "What should this move rule decide" in output
+    )
     monkeypatch.setattr(
         pilot, "read_examples", lambda *a: [dict(recordedContentHash="changed")]
     )
