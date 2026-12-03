@@ -259,7 +259,7 @@ jobs:
           tests/architecture/test_declared_calculations.py
           tests/architecture/test_declared_rounding.py
           tests/architecture/test_rounding_rule_examples.py::test_signed_examples_match_the_values_persisted_by_the_service
-          tests/architecture/test_compound_decimal_examples.py::test_expense_examples_through_the_service
+          tests/fixtures/expense/tests/test_expense_operation.py
           tests/architecture/test_rules_surface_review.py
           tests/architecture/test_rule_data.py
           tests/architecture/test_declared_invariants.py

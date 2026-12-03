@@ -290,7 +290,17 @@ Read baselineDisagreements first. A detection names the proposed and confirmed
 examples separately. Surviving edits with a witness give synthetic inputs for
 the owner to decide. Equivalent and duplicate edits do not count as detections.
 Unresolved means the analysis could not establish a difference. Moves and
-stateful effects need an operation test. The pilot does not alter application data.
+stateful effects need an operation test. Run the app's normal pytest setup on a
+disposable test database. Pass an app-relative file or test function that takes the
+unchanged example record as a pytest parameter. From the worked quote app run
+
+    uv run terp rules mutate --rule quotes.status-flow --operation-test tests/test_quotes_rules.py::test_rule_example --format json
+
+The worker selects cases for that rule and checks the original first. It installs
+one edited validator for the duration of a test call in a fresh pytest process.
+Read operationEvidence for the exact tests that detected the edit, passed, were
+skipped or could not establish a result. Only a failing assertion after a changed
+service decision can detect an edit. Collection and fixture failures stay visible.
 
 Check existing data
 

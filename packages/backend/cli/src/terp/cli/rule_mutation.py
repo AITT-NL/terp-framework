@@ -19,6 +19,7 @@ from terp.cli.rule_mutation_evidence import (
     pure_cases,
     result,
 )
+from terp.cli.rule_operation_tests import replay
 from terp.cli.rules_surface import _current, _index, _read
 from terp.cli.schema import project_schema
 
@@ -38,6 +39,13 @@ def add_mutation_parser(commands):
         help="Select new and changed rules against a previous surface",
     )
     selection.add_argument("--all", action="store_true", help="Measure all live rules")
+    p.add_argument(
+        "--operation-test",
+        action="append",
+        default=[],
+        metavar="TEST",
+        help="Replay matching, parametrized operation examples in this app test file or pytest node (repeatable)",
+    )
     p.add_argument("--format", choices=("text", "json"), default="text")
 
 
@@ -74,7 +82,7 @@ def _grade(rule, cases, plan, peers, columns, editable):
     return rows
 
 
-def measure(root, selected=None, previous=None):
+def measure(root, selected=None, previous=None, operation_tests=()):
     started = perf_counter()
     graph = project_schema(root, None, reviewing=True)
     rules = _index(_current(graph))
@@ -125,6 +133,8 @@ def measure(root, selected=None, previous=None):
                 rule, checked, plan, editable, entry["traits"]["soft_delete"]
             )
             rows = _grade(rule, cases, plan, peers, columns, editable)
+            if operation_tests:
+                replay(root, operation_tests, rule, subset, rows)
             reports.append(
                 dict(
                     ruleId=key,
@@ -146,7 +156,12 @@ def measure(root, selected=None, previous=None):
 
 def run_mutation(args):
     try:
-        report = measure(Path(args.app_root).resolve(), args.rule, args.compare_rules)
+        report = measure(
+            Path(args.app_root).resolve(),
+            args.rule,
+            args.compare_rules,
+            args.operation_test,
+        )
     except (OSError, ValueError) as exc:
         sys.stderr.write(f"Rule mutation pilot incomplete. {exc}\n")
         return 2
