@@ -145,7 +145,9 @@ def test_project_coverage_only_counts_a_real_unrelated_edit(tmp_path, monkeypatc
 
 def test_historical_edit_requires_another_comparable_column():
     class CustomType(UserDefinedType):
-        pass
+        @property
+        def python_type(self):
+            raise NotImplementedError
 
     assert rule_examples._scalar_kind(Column(CustomType())) is None
     assert rule_examples._scalar_kind(Column(JSON())) is None
