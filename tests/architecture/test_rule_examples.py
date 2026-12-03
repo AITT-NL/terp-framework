@@ -245,6 +245,14 @@ def test_ceiling_evidence_exercises_a_changed_and_representable_input():
         "quote.old-discount-corrected",
     }
     assert boundary[1]["confirmed"] == ["quote.discount-over-limit"]
+    for expected, matches in (
+        ({"outcome": "accepted", "values": {"discount_pct": "25.000"}}, True),
+        ({"outcome": "accepted", "values": {"discount_pct": "24.99"}}, False),
+        ({"outcome": "accepted", "values": {"discount_pct": None}}, False),
+        ({"outcome": "refused", "reason": "validation_failed"}, False),
+    ):
+        at_limit = dict(rows[0], expected=expected)
+        assert bool(boundary_coverage(rules, [at_limit])[0]["confirmed"]) is matches
     over = rows[1]
     same = dict(over, operation="update", before={"discount_pct": "25.010"})
     other = dict(over, expected=dict(outcome="refused", reason="conflict"))

@@ -130,8 +130,11 @@ ceiling or below a floor.
 For example, put the historical discount and old note in before, and the new
 note in changes. Omit the discount from changes. If expected.values includes
 the discount, it must match the stored value. The JSON result lists these cases
-under historical_edits. Missing confirmations are advisory. Run the request
-tests to verify the edited row and its stored discount. Invalid evidence fails the check.
+under historical_edits. The checker reads the patch using standard request
+conventions, including trimming text and requiring offsets on timestamp text.
+A confirmed example at the accepted limit can omit its stored value or name the
+limit explicitly. Run the request tests to exercise application-specific input
+handling and verify the stored row. Missing confirmations are advisory.
 
 Review the change
 

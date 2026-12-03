@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from decimal import Context, Decimal, InvalidOperation
 from functools import cache
 from stat import S_ISREG
@@ -24,6 +24,8 @@ from terp.cli.rules_surface import (
     _validator,
 )
 from terp.cli.schema import project_schema
+from terp.core import BaseSchema, Instant, UtcDateTime
+from terp.core._rule_invariants import _portable_text
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 from terp.core.rules import DecimalColumn, example_content_hash
 
@@ -129,9 +131,12 @@ def _exercises(example, column, target, outcome):
         if old is None or old == target:
             return False
     expected = example["expected"]
-    return expected["outcome"] == outcome and (
-        outcome == "accepted" or expected["reason"] == "validation_failed"
-    )
+    if expected["outcome"] != outcome:
+        return False
+    if outcome == "refused":
+        return expected["reason"] == "validation_failed"
+    values = expected.get("values", {})
+    return column.name not in values or _number(values[column.name], column) == target
 
 
 def _decimal_column(rule, field):
@@ -220,24 +225,31 @@ def _scalar_kind(column):
 
 
 @cache
-def _adapter(kind, nullable):
+def _adapter(kind, nullable, request):
+    if request and kind is datetime:
+        kind = Instant
     return TypeAdapter(
-        kind | None if nullable else kind, config=ConfigDict(allow_inf_nan=False)
+        kind | None if nullable else kind,
+        config=ConfigDict(
+            allow_inf_nan=False,
+            str_strip_whitespace=request
+            and BaseSchema.model_config["str_strip_whitespace"],
+        ),
     )
 
 
-def _scalar_value(column, kind, value):
+def _scalar_value(column, kind, value, request):
     if kind is Decimal and value is not None and not isinstance(value, str):
         raise ValueError("Decimal example fields use strings")
-    value = _adapter(kind, column.nullable).validate_python(value)
+    value = _adapter(kind, column.nullable, request).validate_python(value)
     if value is None:
         return None
-    if (
-        kind is str
-        and (length := getattr(column.type, "length", None)) is not None
-        and len(value) > length
-    ):
-        raise ValueError("Example text exceeds the column length")
+    if isinstance(column.type, UtcDateTime) and value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    if kind is str:
+        length = getattr(column.type, "length", None)
+        if not _portable_text(value) or (length is not None and len(value) > length):
+            raise ValueError("Example text does not fit the column")
     if (
         kind is Decimal
         and getattr(column.type, "precision", None) is not None
@@ -251,12 +263,12 @@ def _scalar_value(column, kind, value):
     return value
 
 
-def _comparable_values(row, columns):
+def _comparable_values(row, columns, *, request=False):
     values = {}
     for name, value in row.items():
         column = columns[name]
         if (kind := _scalar_kind(column)) is not None:
-            values[name] = _scalar_value(column, kind, value)
+            values[name] = _scalar_value(column, kind, value, request)
     return values
 
 
@@ -267,7 +279,7 @@ def _checked_rows(example, editable, columns):
     try:
         return (
             _comparable_values(example.get("before", {}), columns),
-            _comparable_values(patch, columns),
+            _comparable_values(patch, columns, request=True),
             _comparable_values(example["expected"].get("values", {}), columns),
         )
     except (KeyError, ValueError):
@@ -318,7 +330,7 @@ def _table_coverage(tables, examples):
             for r in declarations
             if r["kind"] == "derived"
         }
-        columns = dict(table.columns.items())
+        columns = {column.name: column for column in table.columns}
         editable = {
             c.name
             for c in columns.values()
