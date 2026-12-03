@@ -436,10 +436,11 @@ trusted".
 
 `sign` also carries the commit's `environment.schema.json` into the manifest, so a deploy tool
 reads which variables the app declares from the release itself (ADR 0229). It refuses a schema
-whose shape Terp Studio's reader would refuse, naming each finding: check the schema with
-`terp verify --only env-seams` before you tag. `sign` applies the newest framework release's
-rules, so where the app's own gate passes and `sign` refuses, the app's pinned `terp-cli`
-predates the rule, and updating the pin shows the finding.
+that is not strict JSON (a key written twice in one object, `NaN` or an infinity, a lone
+surrogate, nesting deeper than 64), or whose shape Terp Studio's reader would refuse, naming
+each finding: check the schema with `terp verify --only env-seams` before you tag. `sign`
+applies the newest framework release's rules, so where the app's own gate passes and `sign`
+refuses, the app's pinned `terp-cli` predates the rule, and updating the pin shows the finding.
 
 Run the signer image with the checkout mounted read-only and an engine to start the base
 image's interpreter on (the bytecode check): mount the engine's socket and add its group, since

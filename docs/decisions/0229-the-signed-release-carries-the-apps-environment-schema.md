@@ -1,7 +1,8 @@
 # 0229 — The signed release carries the app's environment schema
 
 - **Status:** Proposed on 2026-12-02, and built with it: `terp release sign` carries the file,
-  and `terp promote` holds it. *What is built* names the tests that hold each part.
+  and `terp promote` holds it. *What is built* names the tests that hold each part. Noted on
+  2026-12-03: the verdict decision 2 takes covers the strict reading of JSON too.
 - **Date:** 2026-12-02.
 - **Relates:** extends the release manifest of
   [ADR 0187](0187-in-the-generated-state-the-framework-renders-the-build-files.md) decision 6
@@ -29,6 +30,15 @@
      refusal says that updating the pin shows the finding.
    - `sign` does not take `env-seams`' seam findings, which concern the app's compose files,
      not what the manifest carries.
+   - (Noted on 2026-12-03. The verdict now covers the strict reading of JSON that Terp Studio
+     holds a carried schema to before its dialect, as the runner will: nesting deeper than 64,
+     counted on the text first, is the whole verdict, and below it a key written twice in one
+     object, `NaN` or an infinity, and a lone surrogate are each a finding. Every number is
+     read as its text, as Studio reads it. Python's own reader takes all four, so a schema that
+     declared a variable secret and then plain could be signed, and then be refused by the
+     deploy tool. The decision is unchanged: these are readers' refusals it already named.
+     Holding the verdict and Studio's reader to one shared fixture in terp-spec, rather than to
+     cases written on each side, is a follow-up.)
 3. **`terp promote` holds a carried schema to its SHA-256**, as it holds every carried file.
 4. **The manifest's version does not change.** Every reader of a manifest reads the keys it
    names and passes others by: `terp promote`, and the deploy tools that read one. So a manifest
@@ -73,11 +83,20 @@ variables, secrets included.
     `test_a_manifests_bytes_get_the_verdict_its_file_gets`,
     `test_a_manifest_nested_past_the_json_reader_is_a_finding_not_a_traceback` and
     `test_a_manifest_that_cannot_be_read_is_a_finding`.
+  - The strict reading of the text (2026-12-03), held in the same file by the tests of its
+    section *the manifest's text*, from
+    `test_a_variable_declared_twice_is_refused_rather_than_read_as_its_last_declaration` to
+    `test_a_file_written_for_findings_is_refused_quickly_with_a_bounded_list`, by
+    `test_a_manifest_nested_past_the_json_reader_is_a_finding_not_a_traceback`, and by its rows
+    in `test_every_refusal_the_deploy_side_makes_is_named_by_the_gate`. Numbers read as their
+    text by every reader of the schema (`terp.cli.envjson`), and written back so by
+    `terp env set --declare`, are held in `tests/architecture/test_cli_env_file.py` too.
 - **The carried file.** `terp.cli.release.manifest.carried_environment_schema`, written into
   `inputs` by `sign`. Held by `tests/architecture/test_release_environment_schema.py`:
   - the file carried, and nothing without one;
   - a link refused;
-  - a schema with findings refused, one that is not UTF-8 among them;
+  - a schema with findings refused, one that is not UTF-8 among them, and (2026-12-03) one that
+    declares a variable twice and one that holds `NaN`;
   - the carried file held to its SHA-256 by `parse`.
 
   And by `tests/architecture/test_release_sign.py`: a signed release carries the commit's
