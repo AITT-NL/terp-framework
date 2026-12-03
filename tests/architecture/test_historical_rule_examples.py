@@ -198,11 +198,14 @@ def test_only_rules_in_the_inspected_graph_contribute_examples(tmp_path, monkeyp
     entry = graph["tables"][0]
     entry["rules"] = [rule for rule in entry["rules"] if rule["kind"] == "derived"]
     assert entry["rules"]
-    assert rule_examples._project_coverage(tmp_path) == {
+    report = rule_examples._project_coverage(tmp_path)
+    assert {row["ruleId"] for row in report.pop("formulas")} == {"quote.margin"}
+    assert report == {
         "boundaries": [],
         "historical_edits": [],
         "transitions": [],
         "null_tests": [],
+        "formula_disagreements": [],
     }
 
 
@@ -286,6 +289,6 @@ def test_impossible_historical_edits_do_not_create_gaps():
     )
     for limit, count in (("25", 2), ("999.99", 1)):
         rule["body"]["condition"]["right"]["value"] = limit
-        report = rule_examples._table_coverage([(table, [rule])], [])
+        report = rule_examples._table_coverage([(table, [rule])], [], {})
         assert len(report["boundaries"]) == count
         assert report["historical_edits"] == []

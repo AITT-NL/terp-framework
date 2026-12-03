@@ -28,7 +28,7 @@ def coverage(condition, cases, *, soft_delete=False):
         columns={k: {"nullable": table.c[k].nullable} for k in reads},
     )
     return _table_coverage(
-        [(table, [rule])], cases, soft_delete_tables=[table] if soft_delete else []
+        [(table, [rule])], cases, {}, soft_delete_tables=[table] if soft_delete else []
     )["null_tests"]
 
 

@@ -31,7 +31,10 @@ decision, 0001 onwards.
   For a null test, it lists the null and present cases where that test determines
   the outcome, including the archive timestamp on a soft-deletable row. An app can
   confirm examples before it adopts a rule pin. The worked quote API tests read
-  their discount, status and archive cases from `rules-examples.json`.
+  their discount, status, archive and margin cases from `rules-examples.json`.
+  For derived decimals, the advisory checks the recorded result with all inputs
+  supplied and after a one-input edit. It reports an example that disagrees with
+  the calculation even when other examples cover both criteria.
 
 - **The signed release carries the app's environment schema** (ADR 0229). `terp release sign`
   carries `environment.schema.json` at the signed commit into the manifest's

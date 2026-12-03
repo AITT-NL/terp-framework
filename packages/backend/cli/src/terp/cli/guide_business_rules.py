@@ -136,6 +136,22 @@ A confirmed example at the accepted limit can omit its stored value or name the
 limit explicitly. Run the request tests to exercise application-specific input
 handling and verify the stored row. Missing confirmations are advisory.
 
+For a Derived formula, put every writable input in changes and the independently
+expected result in expected.values. Use distinct, nonzero inputs. For example,
+revenue "100.00", material_cost "37.40" and labour_cost "22.50" give margin
+"40.10". Chained formulas take their original writable inputs. The checker
+recomputes intermediate values in the same order and precision as a service save.
+
+For a formula with several inputs, also show a one-input edit. Put all original
+inputs and the original calculated result in before. Changing material_cost alone
+to "40.10" should leave the other inputs intact and produce margin "37.40".
+The old and new results must differ to demonstrate recalculation. Use inspect
+to review these records. In verify JSON, formulas lists the matching examples.
+An accepted case with complete inputs and a recorded result that disagrees with
+the calculation appears in formula_disagreements, even when other examples cover
+the criteria. Review the declaration and expectation with the owner. This finding
+is advisory in quick, full and release.
+
 For a state change, use operation "update". Put the stored status in before, the
 requested destination in changes and the actor's effective grant names in grants.
 For example, "approved" to "ordered" with "quotes.place" should be accepted.

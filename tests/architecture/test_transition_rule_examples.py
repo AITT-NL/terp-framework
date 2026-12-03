@@ -49,6 +49,11 @@ def test_worked_quote_moves_are_advisory_until_the_exact_examples_are_confirmed(
         ("null", ["quotes.approve-active"], []),
         ("present", ["quotes.archive-approved"], []),
     ]
+    assert [(r["criterion"], r["proposed"], r["confirmed"]) for r in result["formulas"]] == [
+        ("all_inputs", ["quotes.margin-on-create"], []),
+        ("partial_update", ["quotes.margin-after-cost-edit"], []),
+    ]
+    assert result["formula_disagreements"] == []
     approvals(tmp_path, examples)
     _, result = verify()
     assert result["examples_state"] == "covered"
@@ -163,7 +168,7 @@ def test_only_an_actual_changed_state_and_the_matching_reason_earn_credit():
         dict(case("missing-before", "held"), before={}),
         dict(case("no-status-change", "held"), changes={"note": "new"}),
     ]
-    report = _table_coverage([(table, [rule])], cases)
+    report = _table_coverage([(table, [rule])], cases, {})
     assert report["boundaries"] == report["historical_edits"] == []
     assert [row["confirmed"] for row in report["transitions"]] == [
         ["allowed"],
@@ -173,7 +178,7 @@ def test_only_an_actual_changed_state_and_the_matching_reason_earn_credit():
     ]
     for moves in ([], [{"from": "draft", "to": "draft"}]):
         rule["body"]["moves"] = moves
-        assert _table_coverage([(table, [rule])], cases)["transitions"] == []
+        assert _table_coverage([(table, [rule])], cases, {})["transitions"] == []
 
 
 def test_transition_only_project_reports_applicability_through_the_cli(tmp_path):

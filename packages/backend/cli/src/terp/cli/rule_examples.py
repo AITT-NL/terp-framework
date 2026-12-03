@@ -7,7 +7,6 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, time
 from decimal import Context, Decimal, InvalidOperation
 from functools import cache
-from itertools import chain
 from stat import S_ISREG
 from uuid import UUID
 
@@ -15,6 +14,8 @@ from pydantic import ConfigDict, TypeAdapter
 from sqlmodel import SQLModel
 from sqlmodel.sql.sqltypes import AutoString
 
+from terp.cli.rule_example_report import render_examples
+from terp.cli.rule_formula_examples import formula_coverage, formula_plans
 from terp.cli.rule_null_examples import null_coverage
 from terp.cli.rule_transition_examples import transition_coverage
 from terp.cli.rules_approvals import APPROVALS, _decisions
@@ -326,12 +327,14 @@ def _checked_examples(examples, editable, columns):
     ]
 
 
-def _table_coverage(tables, examples, *, soft_delete_tables=()):
+def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
     by_rule = _by_rule(examples)
     boundaries = []
     historical = []
     transitions = []
     null_tests = []
+    formulas = []
+    disagreements = []
     for table, declarations in tables:
         derived = {
             r["body"]["target"]: r["reads"]
@@ -355,9 +358,14 @@ def _table_coverage(tables, examples, *, soft_delete_tables=()):
         }
         for rule in declarations:
             key = rule["id"]
-            if rule["kind"] == "derived":
-                continue
             checked = _checked_examples(by_rule[key], editable, columns)
+            if rule["kind"] == "derived":
+                criteria, issues = formula_coverage(
+                    rule, plans[key], checked, editable, table in soft_delete_tables
+                )
+                formulas.extend(criteria)
+                disagreements.extend(issues)
+                continue
             if rule["kind"] == "transitions":
                 if rule["body"]["column"] in editable:
                     transitions.extend(transition_coverage(rule, checked))
@@ -395,6 +403,10 @@ def _table_coverage(tables, examples, *, soft_delete_tables=()):
                 )
             )
     return {
+        "formulas": sorted(formulas, key=lambda item: item["ruleId"]),
+        "formula_disagreements": sorted(
+            disagreements, key=lambda item: (item["ruleId"], item["exampleId"])
+        ),
         "boundaries": sorted(boundaries, key=lambda item: item["ruleId"]),
         "historical_edits": sorted(historical, key=lambda item: item["ruleId"]),
         "null_tests": sorted(null_tests, key=lambda item: item["ruleId"]),
@@ -409,20 +421,25 @@ def _project_coverage(root):
     stale = [row for row in examples if "recordedContentHash" in row]
     if stale:
         raise ValueError("\n".join(describe_example(row) for row in stale))
-    mapped_tables = {
-        (table.schema, table.name, mapper.class_.__name__): table
+    mappers = {
+        (table.schema, table.name, mapper.class_.__name__): mapper
         for mapper in SQLModel._sa_registry.mappers
         if (table := mapper.local_table) is not None
     }
     tables = []
+    plans = {}
     soft_delete_tables = set()
     for entry in graph["tables"]:
         if entry.get("rules"):
-            table = mapped_tables[entry["schema"], entry["name"], entry["model"]]
+            mapper = mappers[entry["schema"], entry["name"], entry["model"]]
+            table = mapper.local_table
+            plans.update(formula_plans(mapper.class_))
             tables.append((table, entry["rules"]))
             if entry["traits"]["soft_delete"]:
                 soft_delete_tables.add(table)
-    return _table_coverage(tables, examples, soft_delete_tables=soft_delete_tables)
+    return _table_coverage(
+        tables, examples, plans, soft_delete_tables=soft_delete_tables
+    )
 
 
 def verify_examples(root, note_prefix):
@@ -447,36 +464,9 @@ def verify_examples(root, note_prefix):
                 "historical_edits": [],
                 "transitions": [],
                 "null_tests": [],
+                "formulas": [],
+                "formula_disagreements": [],
             }
     except (OSError, ValueError) as exc:
         return 1, f"Could not check {EXAMPLES}. {exc}", {"examples_state": "unreadable"}
-    if not any(report.values()):
-        return (
-            0,
-            f"{note_prefix}rule example checks not applicable.",
-            {"examples_state": "not_applicable", **report},
-        )
-    gaps = []
-    for item in chain.from_iterable(report.values()):
-        if not item["confirmed"]:
-            proposed = (
-                " Proposed: " + ", ".join(item["proposed"]) + "."
-                if item["proposed"]
-                else ""
-            )
-            expected = item["expected"]
-            if "reason" in item:
-                expected += f" ({item['reason']})"
-            gaps.append(
-                f"{item['ruleId']}: No confirmed example for {item['description']}. Expected outcome: {expected}.{proposed}"
-            )
-    message = (
-        f"{note_prefix}Missing confirmed rule examples.\n" + "\n".join(gaps)
-        if gaps
-        else "Confirmed examples cover all applicable rule example criteria."
-    )
-    return (
-        0,
-        message,
-        {"examples_state": "gaps" if gaps else "covered", **report},
-    )
+    return render_examples(report, note_prefix)

@@ -17,14 +17,12 @@ from terp.core import db
 from terp.migrations import upgrade
 
 QUOTES = "/api/v1/quotes/"
-RULE_CASES = json.loads(
-    (Path(__file__).resolve().parents[1] / "rules-examples.json").read_text(encoding="utf-8")
-)["examples"]
-INPUTS = {
-    "revenue": "100.00",
-    "material_cost": "37.40",
-    "labour_cost": "22.50",
+RULE_CASES = {
+    case["id"]: case for case in json.loads(
+        (Path(__file__).resolve().parents[1] / "rules-examples.json").read_text(encoding="utf-8")
+    )["examples"]
 }
+INPUTS = RULE_CASES["quotes.margin-on-create"]["changes"]
 
 
 @pytest.fixture
@@ -73,9 +71,7 @@ def assert_values(expected, actual):
             assert actual[field] == value, field
 
 
-@pytest.mark.parametrize(
-    "case", RULE_CASES, ids=[case["id"] for case in RULE_CASES]
-)
+@pytest.mark.parametrize("case", RULE_CASES.values(), ids=RULE_CASES)
 def test_rule_example(case, token_client, db_session, db_engine):
     subject = uuid4()
     client = token_client(subject=subject, tenant=uuid4())
@@ -145,31 +141,25 @@ def test_margin_and_atomic_partial_edits(token_client, db_engine):
     assert created.status_code == 201, created.text
     quote = created.json()
     url = QUOTES + quote["id"]
-    assert (quote["status"], quote["margin"]) == ("draft", "40.10")
+    edit = RULE_CASES["quotes.margin-after-cost-edit"]
+    assert quote["status"] == "draft"
+    assert {k: quote[k] for k in edit["before"]} == edit["before"]
     (row,) = stored(db_engine)
-    assert (row["id"], row["version"], row["margin"]) == (
-        UUID(quote["id"]),
-        quote["version"],
-        Decimal("40.10"),
-    )
+    assert (row["id"], row["version"]) == (UUID(quote["id"]), quote["version"])
+    assert_values(edit["before"], row)
 
     def patch(**fields):
         return client.patch(url, json={"version": quote["version"], **fields})
 
     with commits(db_engine, 1):
-        adjusted = patch(material_cost="40.10")
+        adjusted = patch(**edit["changes"])
     assert adjusted.status_code == 200, adjusted.text
     quote = adjusted.json()
-    assert (quote["revenue"], quote["labour_cost"], quote["margin"]) == (
-        "100.00",
-        "22.50",
-        "37.40",
-    )
+    saved = edit["before"] | edit["changes"] | edit["expected"]["values"]
+    assert {k: quote[k] for k in saved} == saved
     before = stored(db_engine)
-    assert (before[0]["version"], before[0]["margin"]) == (
-        row["version"] + 1,
-        Decimal("37.40"),
-    )
+    assert before[0]["version"] == row["version"] + 1
+    assert_values(saved, before[0])
     with commits(db_engine, 0):
         refused = patch(revenue="90.00", discount_pct="50.00")
     assert refused.status_code == 400

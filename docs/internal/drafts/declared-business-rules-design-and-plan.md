@@ -710,8 +710,13 @@ This phase establishes the transaction guarantees used by declared rules.
       test decides the outcome, including negation and compound conditions. Partial
       updates carry forward explicitly recorded prior values. The worked quote covers
       the service-supplied archive timestamp and checks both outcomes through HTTP.
-- [ ] Extend the advisory §4.4 criteria to other comparisons, formulas and conditions
-      that read calculated outputs.
+- [x] For derived decimals, verify a recorded result with all writable inputs supplied,
+      distinct and nonzero. For multi-input formulas, also ask for a one-input edit
+      whose result observably changes. Evaluate chained formulas and explicit rounding
+      through the service calculator. Report disagreements with independent expectations
+      separately from missing examples. The quote declares both margin cases.
+- [ ] Extend the advisory §4.4 criteria to explicit rounding boundaries, other
+      comparisons and invariant conditions that read calculated outputs.
 - [ ] The contradiction checks of §3.3 in verify.
 - [ ] A mutant generator per kind, normalising known equivalents.
 - [ ] Run pure examples in memory and select affected operation tests for stateful rules.
