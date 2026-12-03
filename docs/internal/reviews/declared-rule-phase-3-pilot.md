@@ -12,6 +12,8 @@ Each run kept the synthetic, application-owned expectations fixed. The expressio
 | Signed rounding | 8 / 8 | 4 | 0 | 4 |
 | Expense requiring a receipt | 4 / 4 | 3 | 1 | 4 |
 
+A separate repeat used both SQLite and a disposable PostgreSQL 17 instance. Each database detected all ten stateful edits. Both runs completed every selected case.
+
 The ten additional detections were two archive changes, seven changes to moves or grants, and one relaxed expense limit. The expense create cases both pass at the higher limit. Its update to 25.01 without a receipt supplies the distinguishing refusal. These are deliberately injected faults. All detections in this table have proposed example evidence.
 
 ## Five changes measured by both methods

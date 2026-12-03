@@ -80,6 +80,12 @@ def test_cli_runs_live_and_selects_changes_and_retirements(
     report = pilot.measure(tmp_path, previous=previous)
     assert [r["ruleId"] for r in report["rules"]] == [rules[0]["id"]]
     assert report["retired"] == ["quote.retired"]
+    args.compare_rules = previous
+    args.format = "text"
+    assert (
+        run_rules(args) == 0 and "Removed rule quote.retired" in capsys.readouterr().out
+    )
+    args.compare_rules = None
     replays = []
     monkeypatch.setattr(pilot, "replay", lambda *args: replays.append(args[2]["id"]))
     pilot.measure(
@@ -92,7 +98,9 @@ def test_cli_runs_live_and_selects_changes_and_retirements(
     monkeypatch.setattr(
         pilot,
         "replay",
-        lambda *a: a[-1][0].update(operationEvidence={"error": "test unavailable"}),
+        lambda *a: a[-1][0].update(
+            operationEvidence={"error": "test unavailable"}, reason="diagnostic"
+        ),
     )
     assert run_rules(args) == 0
     output = capsys.readouterr().out

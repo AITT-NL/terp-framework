@@ -42,6 +42,8 @@ def test_a_refreshed_pin_and_ledger_still_show_changed_confirmed_evidence(
             commit=base,
             ruleId=old["id"],
             exampleId=cases[0]["id"],
+            previousRule=old["contentHash"],
+            currentRule=live["contentHash"],
             previousExample=cases[0]["contentHash"],
             currentExample=revised["contentHash"],
         )
@@ -59,7 +61,10 @@ def test_a_refreshed_pin_and_ledger_still_show_changed_confirmed_evidence(
     assert evidence_changes(root, {empty: {old["id"]: old}}, changed) == ("", {})
     (root / APPROVALS).write_text(json.dumps({"invalid": "ledger"}))
     broken = commit(tmp_path, "Invalid historical ledger")
-    note, details = evidence_changes(root, {broken: {old["id"]: old}}, changed)
+    note, details = evidence_changes(
+        root, {broken: {old["id"]: old}, base: {old["id"]: old}}, changed
+    )
+    assert details["rule_and_evidence_changes"][0]["currentExample"] is None
     assert (
         "Could not compare" in note
         and "Invalid rules-approvals.json" in details["evidence_comparison_error"]

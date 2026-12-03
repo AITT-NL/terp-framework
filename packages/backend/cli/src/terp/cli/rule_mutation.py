@@ -172,6 +172,8 @@ def run_mutation(args):
             emit(rule["ruleId"])
             for edit in rule["mutations"]:
                 emit(f"  {edit['edit']}  {edit['state']}")
+                if reason := edit.get("reason") or edit.get("duplicateOf"):
+                    emit(f"    {reason}")
                 for status in ("confirmed", "proposed"):
                     if edit[status]:
                         emit(f"    {status}: {', '.join(edit[status])}")
@@ -184,5 +186,7 @@ def run_mutation(args):
                     )
             for key in rule["baselineDisagreements"]:
                 emit(f"  Original declaration disagrees with {key}")
+        for retired in report["retired"]:
+            emit(f"Removed rule {retired}")
         emit(f"Advisory mutation counts {report['counts']}")
     return 0
