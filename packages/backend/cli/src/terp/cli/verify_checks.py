@@ -53,10 +53,19 @@ RULES_APPROVALS = VerifyCheck(
     runner="rules",
 )
 
-RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS)
+RULE_EXAMPLES = VerifyCheck(
+    id="rule-examples",
+    category="backend-tests",
+    command="terp verify --only rule-examples",
+    scope=("**",),
+    runner="rules",
+)
+
+RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS, RULE_EXAMPLES)
 
 RELEASE_RULE_CHECKS = (
     RULES_SURFACE,
+    RULE_EXAMPLES,
     replace(
         RULES_APPROVALS, command="terp verify --profile release --only rules-approvals"
     ),

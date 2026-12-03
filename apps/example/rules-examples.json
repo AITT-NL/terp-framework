@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "examples": [
+    {
+      "id": "quotes.discount-at-limit",
+      "ruleId": "quotes.discount-ceiling",
+      "operation": "create",
+      "changes": {
+        "discount_pct": "25.00"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted"
+      },
+      "contentHash": "sha256:a5f9a3a3a778298a08f6a2a68e1a40fdcba6eeae43d38a9d0cbfb3f71090895e"
+    },
+    {
+      "id": "quotes.discount-over-limit",
+      "ruleId": "quotes.discount-ceiling",
+      "operation": "create",
+      "changes": {
+        "discount_pct": "25.01"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "refused",
+        "reason": "validation_failed"
+      },
+      "contentHash": "sha256:2c486879f224956bd47e3aa3da8611a1e3367b6e02dc96f202c928c78aa53241"
+    },
+    {
+      "id": "quotes.old-discount-unrelated",
+      "ruleId": "quotes.discount-ceiling",
+      "operation": "update",
+      "changes": {
+        "note": "Revised terms"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted"
+      },
+      "before": {
+        "discount_pct": "30.00",
+        "note": "Original terms"
+      },
+      "contentHash": "sha256:6807f889794cfa99d5c4d1edd96b34a574262444d8dc9a4574984d658a72ac75"
+    },
+    {
+      "id": "quotes.old-discount-corrected",
+      "ruleId": "quotes.discount-ceiling",
+      "operation": "update",
+      "changes": {
+        "discount_pct": "25.00"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted"
+      },
+      "before": {
+        "discount_pct": "30.00"
+      },
+      "contentHash": "sha256:3c3091e97463df3272345e685b2e6afb5fffce491cac64051d7ef397d605f9ee"
+    },
+    {
+      "id": "quotes.old-discount-still-high",
+      "ruleId": "quotes.discount-ceiling",
+      "operation": "update",
+      "changes": {
+        "discount_pct": "29.00"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "refused",
+        "reason": "validation_failed"
+      },
+      "before": {
+        "discount_pct": "30.00"
+      },
+      "contentHash": "sha256:3b79857dc1b5b583f7672f08da38b75d842e186fe6fa37af845e4fcac0190494"
+    }
+  ]
+}

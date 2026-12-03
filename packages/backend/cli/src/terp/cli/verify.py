@@ -51,7 +51,7 @@ import textwrap
 import tomllib
 from dataclasses import dataclass
 
-from terp.cli.verify_checks import AUTHZ_SURFACE, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck
+from terp.cli.verify_checks import AUTHZ_SURFACE, RELEASE_RULE_CHECKS, RULE_CHECKS, RULE_EXAMPLES, VerifyCheck
 from terp.cli.authz_surface import pinned_problem, verdict as _authz_verdict
 from terp.cli.dependency_audit import NPM_SCOPE
 from terp.cli.dependency_scan import dependency_checks
@@ -622,6 +622,7 @@ _CONFORMANCE = VerifyCheck(
 PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
     "quick": (
         _PLATFORM_INSTALL,
+        RULE_EXAMPLES,
         _ENV_SEAMS,
         _WORKBENCH,
         _DEPLOYMENT,
@@ -2185,7 +2186,6 @@ def run_verify_command(
             exit_code, output, extra = _authz_verdict(project_root, _DEFAULT_APP_REF, NOTE_PREFIX)
         elif check.runner == "rules":
             from terp.cli.rules_approvals import run_rule_check
-
             exit_code, output, extra = run_rule_check(check.id, project_root, profile, NOTE_PREFIX)
         elif check.runner == "api-contract":
             from terp.cli.api_contract_check import run_api_contract_check

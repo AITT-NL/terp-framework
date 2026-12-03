@@ -90,6 +90,38 @@ then patch one cost. Try approval with and without its grant and archive a
 draft and an approved quote. After a refusal read the row and its version in a
 fresh session. See `uv run terp guide testing` for the expected outcomes.
 
+Keep the cases in rules-examples.json so the request tests and inspection use the
+same inputs and expected outcomes. To prepare a case with an owner-supplied
+expectation, build its record and compute its revision:
+
+    from terp.core.rules import example_content_hash
+
+    example = {
+        "id": "quotes.discount-over-limit", "ruleId": "quotes.discount-ceiling",
+        "operation": "create", "changes": {"discount_pct": "25.01"}, "grants": [],
+        "expected": {"outcome": "refused", "reason": "validation_failed"},
+    }
+    example["contentHash"] = example_content_hash(example)
+
+Store the records together in {"schemaVersion": 1, "examples": [...]}.
+Use decimal strings. For an update include the prior row's relevant fields in
+before and only the requested patch in changes.
+
+    uv run terp inspect schema --format json
+    uv run terp verify --only rule-examples
+
+Inspection lists each example, its expected outcome, status and confirmations.
+Only the owner confirms the exact example ID and contentHash in rules-approvals.json
+(subject "example", outcome "confirmed", approvedBy and approvedAt). Editing the
+case creates a proposed revision. Inspection shows the new hash if the file still
+holds the old one. Correct the example record before requesting confirmation.
+An app can confirm examples before it adopts a rule pin.
+
+The quick check looks for confirmed examples at a literal decimal ceiling and one
+column unit above it. An update counts when the prior value fits the column
+and differs from the requested value. Missing cases are advisory. Invalid
+evidence fails the check. Run the request tests separately to prove the stored behavior.
+
 Review the change
 
 For first adoption, preview the surface on stdout or capture it in a separate

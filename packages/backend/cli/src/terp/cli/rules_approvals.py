@@ -140,9 +140,8 @@ def _decisions(path):
     decisions = defaultdict(list)
     for entry in doc["approvals"]:
         datetime.fromisoformat(entry["approvedAt"])  # Reject impossible calendar dates.
-        if entry["subject"] == "rule":
-            key = (entry["id"], entry["contentHash"], entry["outcome"])
-            decisions[key].append({k: entry[k] for k in ("approvedBy", "approvedAt")})
+        key = (entry["subject"], entry["id"], entry["contentHash"], entry["outcome"])
+        decisions[key].append({k: entry[k] for k in ("approvedBy", "approvedAt")})
     return decisions
 
 
@@ -153,10 +152,16 @@ def verify_approvals(root, profile, note_prefix):
         pins = _previous(root, refs or {})
         pin = root / ARTIFACT
         approvals = root / APPROVALS
+        decisions = _decisions(approvals)
+        # An empty approvals file still opts in. A ledger solely for confirming
+        # examples is independent of adoption of the rules pin.
+        rule_ledger = approvals.is_file() and (
+            not decisions or any(subject == "rule" for subject, *_ in decisions)
+        )
         if not (
             pin.exists()
-            or approvals.exists()
-            or approvals.is_symlink()
+            or pin.is_symlink()
+            or rule_ledger
             or any(pins.values())
             or is_pinned(root, "rules-surface")
         ):
@@ -170,7 +175,6 @@ def verify_approvals(root, profile, note_prefix):
         current = live_rules(root)
         if current and not pin.is_file():
             raise ValueError(f"Restore {ARTIFACT} for the current declared rules")
-        decisions = _decisions(approvals)
         required = {
             (key, rule["contentHash"], "accepted") for key, rule in current.items()
         }
@@ -184,7 +188,7 @@ def verify_approvals(root, profile, note_prefix):
                 "id": key,
                 "contentHash": digest,
                 "outcome": outcome,
-                "approvals": decisions.get((key, digest, outcome), []),
+                "approvals": decisions.get(("rule", key, digest, outcome), []),
             }
             for key, digest, outcome in sorted(required)
         ]
@@ -213,6 +217,10 @@ def verify_approvals(root, profile, note_prefix):
 
 
 def run_rule_check(name, root, profile, note_prefix):
+    if name == "rule-examples":
+        from terp.cli.rule_examples import verify_examples
+
+        return verify_examples(root, note_prefix)
     if name == "rules-surface":
         return verify_surface(root, note_prefix)
     return verify_approvals(root, profile, note_prefix)

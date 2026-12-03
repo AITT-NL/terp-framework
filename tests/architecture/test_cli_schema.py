@@ -57,6 +57,7 @@ def test_schema_graph_covers_every_example_model_with_zero_alarms() -> None:
     # tables are attributed, and no alarm channel fires on the canonical app.
     graph = _example_graph()
     assert set(graph) == {
+        "rule_examples",
         "tables",
         "unowned_tables",
         "non_canonical_models",

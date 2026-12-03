@@ -66,7 +66,7 @@ def add_schema_parser(inspect_subcommands):
         "--format",
         choices=("text", "json", "surface"),
         default="text",
-        help="Text, JSON, or the live business-rule record for review (terp guide business-rules).",
+        help="Text or JSON includes example outcomes and confirmations. Surface exports the live rule record (terp guide business-rules).",
     )
     schema_parser.add_argument(
         "--compare-rules", metavar="PREVIOUS_SURFACE",
@@ -385,6 +385,12 @@ def _render_schema_text(graph: dict[str, object]) -> str:
             elif rule["kind"] == "derived":
                 body = rule["body"]
                 lines.append(f"      {body['target']} = {_formula_text(body['formula'])}")
+    if graph.get("rule_examples"):
+        from terp.cli.rule_examples import describe_example
+
+        lines.append("\nRule examples")
+        for example in graph["rule_examples"]:
+            lines.append(f"  {example['ruleId']}: {describe_example(example)}")
     for key, header in (
         ("unowned_tables", "! UNOWNED tables (no migration tree manages them):"),
         ("non_canonical_models", "! NON-CANONICAL models (no BaseTable lineage):"),
@@ -447,9 +453,18 @@ def inspect_schema(
 ) -> str:
     """Inspect migration-tree models and reconcile them with the project's source."""
     reviewing = fmt == "surface" or compare_rules is not None
+    from terp.cli.rule_examples import EXAMPLES, read_examples
+
+    root = pathlib.Path(app_root)
+    has_examples = (root / EXAMPLES).exists() or (root / EXAMPLES).is_symlink()
+    if has_examples and not package and not reviewing:
+        package = project_package(root)
     graph = project_schema(app_root, package, reviewing=reviewing)
     if reviewing:
         from terp.cli.rules_surface import render_review
 
         return render_review(graph, fmt, compare_rules)
+    if has_examples:
+        ids = {rule["id"] for table in graph["tables"] for rule in table.get("rules", ())}
+        graph["rule_examples"] = read_examples(root, ids)
     return render_schema_graph(graph, fmt)

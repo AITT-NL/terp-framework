@@ -50,9 +50,38 @@ def rule_record(
 
 def rule_content_hash(record: dict) -> str:
     """Identify a bound rule from its content, excluding its own revision field."""
+    return _revision_hash("rule", record)
+
+
+def example_content_hash(record: dict) -> str:
+    """Identify an example independently of its rule revision or grant ordering."""
+    record = {**record, "grants": sorted(set(record["grants"]))}
+    for key in ("before", "changes"):
+        if key in record:
+            record[key] = _example_row(record[key])
+    expected = record["expected"]
+    if "values" in expected:
+        record["expected"] = {**expected, "values": _example_row(expected["values"])}
+    return _revision_hash("example", record)
+
+
+def _example_row(row):
+    # JSON Schema integers include 1.0; the canonical encoding uses 1.
+    result = dict(row)
+    for field, value in row.items():
+        if type(value) in (int, float):
+            if abs(value) > 2**53 - 1 or (
+                isinstance(value, float) and not value.is_integer()
+            ):
+                raise ValueError(f"Example field {field} needs an interoperable integer")
+            result[field] = int(value)
+    return result
+
+
+def _revision_hash(subject: str, record: dict) -> str:
     record = {key: value for key, value in record.items() if key != "contentHash"}
     canonical = json.dumps(
-        {"schemaVersion": 1, "subject": "rule", "record": record},
+        {"schemaVersion": 1, "subject": subject, "record": record},
         sort_keys=True,
         ensure_ascii=False,
         separators=(",", ":"),

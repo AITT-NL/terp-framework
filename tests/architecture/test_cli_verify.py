@@ -188,6 +188,7 @@ def test_the_full_profile_is_the_template_ci_surface() -> None:
         "authz-surface",
         "rules-surface",
         "rules-approvals",
+        "rule-examples",
         # Is anything the app depends on known to be vulnerable? Release-only until
         # the audit that found it noticed what that meant in practice: a consumer's CI
         # runs THIS profile, so the answer reached nobody until a release someone
