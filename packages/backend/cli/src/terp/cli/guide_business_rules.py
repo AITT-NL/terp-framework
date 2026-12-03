@@ -164,6 +164,17 @@ final outcome. For half_up or half_down, the comparison is with half_even.
 A calculated input is recomputed from its writable inputs. Each rounding step
 belongs to the rule that declares it.
 
+For ceiling, floor, up (away from zero) and down (toward zero), show both
+sides of a whole output unit with positive and negative inputs. With thousandths
+rounded to cents using ceiling, record 1.239 → 1.24, 1.241 → 1.25,
+-1.241 → -1.24 and -1.239 → -1.23. Above and below follow the number line.
+In verify JSON, directed_rounding_boundary names the sign, side and stepsPerUnit
+for the rounding operand. A step is the smallest fractional spacing at the
+declared scale, taking repeated and calculated inputs into account. If only
+half units are reachable between whole units, supply one midpoint per sign.
+An operand that always falls on whole units needs no boundary example. The
+report compares ceiling with floor and up with down, then checks the final result.
+
 For a state change, use operation "update". Put the stored status in before, the
 requested destination in changes and the actor's effective grant names in grants.
 For example, "approved" to "ordered" with "quotes.place" should be accepted.

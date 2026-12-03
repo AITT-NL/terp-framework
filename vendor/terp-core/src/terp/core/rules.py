@@ -161,7 +161,10 @@ class _BoundDerived:
             },
         )
 
-    def calculate(self, read: Callable[[str], object]) -> Decimal | ErrorDetail:
+    def evaluate(
+        self, formula: Formula, read: Callable[[str], object]
+    ) -> Decimal | ErrorDetail:
+        """Evaluate a formula or one of its operands at this rule's decimal precision."""
         rule = self.rule
         values = {}
         for field in dict.fromkeys(self.inputs):
@@ -174,8 +177,14 @@ class _BoundDerived:
         # The inputs have at most 15 integer and 15 fractional places. Summing N
         # signed terms needs at most len(str(N)) more places, including intermediates.
         context = Context(prec=30 + len(str(len(self.inputs))))
+        return evaluate(formula, values, context, self.columns[rule.target].scale)
+
+    def calculate(self, read: Callable[[str], object]) -> Decimal | ErrorDetail:
+        rule = self.rule
+        result = self.evaluate(rule.formula, read)
+        if isinstance(result, ErrorDetail):
+            return result
         target = self.columns[rule.target]
-        result = evaluate(rule.formula, values, context, target.scale)
         if target.decimal(result) is None:
             return ErrorDetail(
                 code=rule.id, loc=rule.target, msg=target.requirement(result)

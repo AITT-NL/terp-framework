@@ -64,6 +64,70 @@
         }
       },
       "contentHash": "sha256:719c403f91bc09968bd57d5d6c73a83fc009481e57d96465ef9d72ce42116a45"
+    },
+    {
+      "id": "amounts.positive-below",
+      "ruleId": "amounts.upper-cent",
+      "operation": "create",
+      "changes": {
+        "raw": "1.239"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "upper_cent": "1.24"
+        }
+      },
+      "contentHash": "sha256:8d0c632396118327a38e7092be0811095081da10022bd1ce982542ac72fc217c"
+    },
+    {
+      "id": "amounts.positive-above",
+      "ruleId": "amounts.upper-cent",
+      "operation": "create",
+      "changes": {
+        "raw": "1.241"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "upper_cent": "1.25"
+        }
+      },
+      "contentHash": "sha256:bbae0a8fd64927d8312c4f185109ab917cb0ea9c43347c02f83c35a83e28bc65"
+    },
+    {
+      "id": "amounts.negative-below",
+      "ruleId": "amounts.upper-cent",
+      "operation": "create",
+      "changes": {
+        "raw": "-1.241"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "upper_cent": "-1.24"
+        }
+      },
+      "contentHash": "sha256:0989d7865d0418d55813e0bf7bf880eacce5869b3c57447c738ef5dfc0111cea"
+    },
+    {
+      "id": "amounts.negative-above",
+      "ruleId": "amounts.upper-cent",
+      "operation": "create",
+      "changes": {
+        "raw": "-1.239"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "upper_cent": "-1.23"
+        }
+      },
+      "contentHash": "sha256:7cb1278541c95ff9b699d857ec9214ea3cb9d01a1c82fc2f7553d755145c355d"
     }
   ]
 }

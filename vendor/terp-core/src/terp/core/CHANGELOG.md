@@ -37,6 +37,8 @@ decision, 0001 onwards.
   the calculation even when other examples cover both criteria. For nearest rounding
   it asks for exact ties where changing one rounding mode changes the recorded
   outcome. The report names the expression path, decimal places and modes.
+  For ceiling, floor, up and down it asks for positive and negative examples at
+  the closest fractional step above and below an exact output unit.
 
 - **The signed release carries the app's environment schema** (ADR 0229). `terp release sign`
   carries `environment.schema.json` at the signed commit into the manifest's
