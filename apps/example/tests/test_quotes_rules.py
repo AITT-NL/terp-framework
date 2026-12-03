@@ -1,0 +1,193 @@
+"""Owner examples through the shipped HTTP routes on a freshly migrated database."""
+
+from contextlib import contextmanager
+from decimal import Decimal
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import create_engine, event, select
+from sqlalchemy.pool import NullPool
+
+from app.main import build
+from app.modules.quotes.models import Quote
+from terp.capabilities.access import AccessService
+from terp.core import db
+from terp.migrations import upgrade
+
+QUOTES = "/api/v1/quotes/"
+INPUTS = {
+    "revenue": "100.00",
+    "material_cost": "37.40",
+    "labour_cost": "22.50",
+    "discount_pct": "25.00",
+}
+
+
+@pytest.fixture
+def db_engine(terp_db_url):
+    upgrade(terp_db_url, Path(__file__).resolve().parents[1] / "app", package="app")
+    engine = create_engine(terp_db_url, poolclass=NullPool)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture
+def app_db(db_engine, monkeypatch):
+    # Keep the actual request dependency, including its commit and rollback.
+    monkeypatch.setattr(db, "get_engine", lambda: db_engine)
+    return build()
+
+
+@contextmanager
+def commits(engine, expected):
+    observed = []
+
+    def record(connection):
+        observed.append(connection)
+
+    event.listen(engine, "commit", record)
+    try:
+        yield
+        assert len(observed) == expected
+    finally:
+        event.remove(engine, "commit", record)
+
+
+def stored(engine):
+    # A fresh checkout sees committed rows, including archived ones.
+    with engine.connect() as connection:
+        return connection.execute(select(Quote.__table__)).mappings().all()
+
+
+def test_discount_margin_and_historical_edits(token_client, db_engine):
+    client = token_client(tenant=uuid4())
+    with commits(db_engine, 0):
+        refused = client.post(QUOTES, json={**INPUTS, "discount_pct": "25.01"})
+    assert refused.status_code == 400
+    assert refused.json()["details"][0]["code"] == "quotes.discount-ceiling"
+    assert stored(db_engine) == []
+
+    with commits(db_engine, 0):
+        wrong_start = client.post(QUOTES, json={**INPUTS, "status": "approved"})
+    assert wrong_start.status_code == 400
+    assert wrong_start.json()["details"][0]["code"] == "quotes.status-flow"
+    assert stored(db_engine) == []
+
+    with commits(db_engine, 1):
+        created = client.post(QUOTES, json=INPUTS)
+    assert created.status_code == 201, created.text
+    quote = created.json()
+    url = QUOTES + quote["id"]
+    assert (quote["status"], quote["margin"]) == ("draft", "40.10")
+    (row,) = stored(db_engine)
+    assert (row["id"], row["version"], row["margin"]) == (
+        UUID(quote["id"]),
+        quote["version"],
+        Decimal("40.10"),
+    )
+
+    def patch(**fields):
+        return client.patch(url, json={"version": quote["version"], **fields})
+
+    with commits(db_engine, 1):
+        adjusted = patch(material_cost="40.10")
+    assert adjusted.status_code == 200, adjusted.text
+    quote = adjusted.json()
+    assert (quote["revenue"], quote["labour_cost"], quote["margin"]) == (
+        "100.00",
+        "22.50",
+        "37.40",
+    )
+    before = stored(db_engine)
+    assert (before[0]["version"], before[0]["margin"]) == (
+        row["version"] + 1,
+        Decimal("37.40"),
+    )
+    with commits(db_engine, 0):
+        refused = patch(revenue="90.00", discount_pct="25.01")
+    assert refused.status_code == 400
+    assert stored(db_engine) == before
+
+    # Simulate storage that predates the ceiling, outside the app's write path.
+    table = Quote.__table__
+    with db_engine.begin() as conn:
+        conn.execute(
+            table.update()
+            .where(table.c.id == UUID(quote["id"]))
+            .values(discount_pct=30)
+        )
+    edited = patch(note="Revised delivery date")
+    assert edited.status_code == 200, edited.text
+    quote = edited.json()
+    before = stored(db_engine)
+    assert (before[0]["discount_pct"], before[0]["note"]) == (
+        30,
+        "Revised delivery date",
+    )
+    assert patch(discount_pct="29.00").status_code == 400
+    assert stored(db_engine) == before
+    assert patch(margin="99.00").status_code == 422
+    assert stored(db_engine) == before
+    assert patch(discount_pct="25.00").status_code == 200
+    assert stored(db_engine)[0]["discount_pct"] == 25
+
+
+def test_transitions_grants_and_archive(token_client, db_session, db_engine):
+    subject, tenant = uuid4(), uuid4()
+    client = token_client(subject=subject, tenant=tenant)
+    created = client.post(QUOTES, json=INPUTS)
+    assert created.status_code == 201, created.text
+    quote = created.json()
+    url = QUOTES + quote["id"]
+
+    def move(to, actor=client):
+        return actor.patch(url, json={"status": to, "version": quote["version"]})
+
+    def grant(user, name):
+        AccessService().grant(db_session, user, name)
+        db_session.commit()
+
+    before = stored(db_engine)
+    assert token_client(tenant=uuid4()).get(url).status_code == 404
+    assert move("ordered").status_code == 409
+    assert stored(db_engine) == before
+    assert move("approved").status_code == 403
+    assert stored(db_engine) == before
+    grant(subject, "quotes.approve")
+    approved = move("approved")
+    assert approved.status_code == 200, approved.text
+    quote = approved.json()
+    before = stored(db_engine)
+    assert before[0]["status"] == "approved"
+    placer_id = uuid4()
+    placer = token_client(subject=placer_id, tenant=tenant)
+    grant(placer_id, "quotes.place")
+    assert move("draft", placer).status_code == 403
+    assert stored(db_engine) == before
+    assert move("ordered").status_code == 403
+    assert stored(db_engine) == before
+    archived = client.delete(url)
+    assert archived.status_code == 400
+    assert archived.json()["details"][0]["code"] == "quotes.draft-archive"
+    assert stored(db_engine) == before
+    reopened = move("draft")
+    assert reopened.status_code == 200, reopened.text
+    quote = reopened.json()
+    assert client.delete(url).status_code == 204
+    assert stored(db_engine)[0]["deleted_at"] is not None
+    assert client.get(url).status_code == 404
+
+    created = client.post(QUOTES, json=INPUTS)
+    assert created.status_code == 201
+    quote = created.json()
+    url = QUOTES + quote["id"]
+    approved = move("approved")
+    assert approved.status_code == 200
+    quote = approved.json()
+    ordered = move("ordered", placer)
+    assert ordered.status_code == 200, ordered.text
+    assert client.get(url).json() == ordered.json()
+    assert ordered.json()["status"] == "ordered"

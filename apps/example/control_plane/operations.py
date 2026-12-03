@@ -1,7 +1,7 @@
 """Example-app operation catalog: what every route does — declared once (ADR 0102).
 
 Mirrors the event and job catalogs: this app's own domain modules (notes, tasks,
-journals, projects) declare their operations here, in one place, the same way
+journals, projects, quotes) declare their operations here, in one place, the same way
 their authority lives in ``control_plane/permissions.py`` rather than scattered
 per module. A capability's own operations are declared *inside* the capability
 package (it cannot reach into this app's control plane) and published as one set
@@ -70,6 +70,12 @@ PROJECTS_GET = OperationDefinition(id="projects.get_project", label="View a proj
 PROJECTS_UPDATE = OperationDefinition(id="projects.update_project", label="Edit a project")
 PROJECTS_DELETE = OperationDefinition(id="projects.delete_project", label="Delete a project")
 
+QUOTES_LIST = OperationDefinition(id="quotes.list_quotes", label="List quotes")
+QUOTES_CREATE = OperationDefinition(id="quotes.create_quote", label="Create a quote")
+QUOTES_GET = OperationDefinition(id="quotes.get_quote", label="View a quote")
+QUOTES_UPDATE = OperationDefinition(id="quotes.update_quote", label="Edit a quote")
+QUOTES_DELETE = OperationDefinition(id="quotes.delete_quote", label="Archive a draft quote")
+
 operation_catalog = OperationCatalog(
     operations=(
         NOTES_LIST,
@@ -92,6 +98,11 @@ operation_catalog = OperationCatalog(
         PROJECTS_GET,
         PROJECTS_UPDATE,
         PROJECTS_DELETE,
+        QUOTES_LIST,
+        QUOTES_CREATE,
+        QUOTES_GET,
+        QUOTES_UPDATE,
+        QUOTES_DELETE,
         *ACCESS_OPERATIONS,
         *AUDIT_OPERATIONS,
         *AUTH_OPERATIONS,
@@ -125,6 +136,11 @@ __all__ = [
     "PROJECTS_GET",
     "PROJECTS_LIST",
     "PROJECTS_UPDATE",
+    "QUOTES_CREATE",
+    "QUOTES_DELETE",
+    "QUOTES_GET",
+    "QUOTES_LIST",
+    "QUOTES_UPDATE",
     "TASKS_CREATE",
     "TASKS_DELETE",
     "TASKS_GET",

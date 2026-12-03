@@ -31,6 +31,7 @@ from app import realtime as _realtime_channels  # noqa: F401 (registers typed ch
 from app.modules.journals.module import module as journals_module
 from app.modules.notes.module import module as notes_module
 from app.modules.projects.module import module as projects_module
+from app.modules.quotes.module import module as quotes_module
 from app.modules.tasks.module import module as tasks_module
 from control_plane import base_control_plane, control_plane
 
@@ -126,6 +127,7 @@ def build() -> FastAPI:
         notes_module,
         tasks_module,
         projects_module,
+        quotes_module,
         journals_module,
         title="Terp example app",
         capability_names=(*_REALTIME_CAPABILITIES, "files", "webhooks"),

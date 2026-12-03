@@ -1,0 +1,198 @@
+{
+  "rules": [
+    {
+      "body": {
+        "condition": {
+          "left": {
+            "name": "discount_pct",
+            "op": "col"
+          },
+          "op": "<=",
+          "right": {
+            "op": "decimal",
+            "value": "25"
+          }
+        }
+      },
+      "columns": {
+        "discount_pct": {
+          "nullable": false,
+          "personal": false,
+          "precision": 5,
+          "scale": 2,
+          "type": "decimal"
+        }
+      },
+      "contentHash": "sha256:0a95599efee24e373d6d1b6aa420c01f5f5a95f76976a2c3ec3ac7138cf4015d",
+      "dependencies": {},
+      "id": "quotes.discount-ceiling",
+      "kind": "invariant",
+      "reads": [
+        "discount_pct"
+      ],
+      "says": "A discount above 25% is refused.",
+      "semanticsVersion": 1,
+      "table": "sales_quote",
+      "writes": []
+    },
+    {
+      "body": {
+        "condition": {
+          "left": {
+            "arg": {
+              "name": "deleted_at",
+              "op": "col"
+            },
+            "op": "is_null"
+          },
+          "op": "or",
+          "right": {
+            "left": {
+              "name": "status",
+              "op": "col"
+            },
+            "op": "==",
+            "right": {
+              "op": "text",
+              "value": "draft"
+            }
+          }
+        }
+      },
+      "columns": {
+        "deleted_at": {
+          "nullable": true,
+          "personal": false,
+          "type": "datetime"
+        },
+        "status": {
+          "nullable": false,
+          "personal": false,
+          "type": "text"
+        }
+      },
+      "contentHash": "sha256:85c361c67db87903033471a0b3b1e7d8af4d7b530bb7c6729bd440f08612d6f2",
+      "dependencies": {},
+      "id": "quotes.draft-archive",
+      "kind": "invariant",
+      "reads": [
+        "deleted_at",
+        "status"
+      ],
+      "says": "Only a draft quote can be archived.",
+      "semanticsVersion": 1,
+      "table": "sales_quote",
+      "writes": []
+    },
+    {
+      "body": {
+        "formula": {
+          "left": {
+            "left": {
+              "name": "revenue",
+              "op": "col"
+            },
+            "op": "-",
+            "right": {
+              "name": "material_cost",
+              "op": "col"
+            }
+          },
+          "op": "-",
+          "right": {
+            "name": "labour_cost",
+            "op": "col"
+          }
+        },
+        "target": "margin"
+      },
+      "columns": {
+        "labour_cost": {
+          "nullable": false,
+          "personal": false,
+          "precision": 12,
+          "scale": 2,
+          "type": "decimal"
+        },
+        "margin": {
+          "nullable": false,
+          "personal": false,
+          "precision": 12,
+          "scale": 2,
+          "type": "decimal"
+        },
+        "material_cost": {
+          "nullable": false,
+          "personal": false,
+          "precision": 12,
+          "scale": 2,
+          "type": "decimal"
+        },
+        "revenue": {
+          "nullable": false,
+          "personal": false,
+          "precision": 12,
+          "scale": 2,
+          "type": "decimal"
+        }
+      },
+      "contentHash": "sha256:98827faef0bd8e71d3af05941a9cc025812eca4abaddfdaf247f41c8810dbf63",
+      "dependencies": {},
+      "id": "quotes.margin",
+      "kind": "derived",
+      "reads": [
+        "labour_cost",
+        "material_cost",
+        "revenue"
+      ],
+      "says": "Margin is revenue less material and labour costs.",
+      "semanticsVersion": 1,
+      "table": "sales_quote",
+      "writes": [
+        "margin"
+      ]
+    },
+    {
+      "body": {
+        "column": "status",
+        "initial": "draft",
+        "moves": [
+          {
+            "from": "approved",
+            "permission": "quotes.approve",
+            "to": "draft"
+          },
+          {
+            "from": "approved",
+            "permission": "quotes.place",
+            "to": "ordered"
+          },
+          {
+            "from": "draft",
+            "permission": "quotes.approve",
+            "to": "approved"
+          }
+        ]
+      },
+      "columns": {
+        "status": {
+          "nullable": false,
+          "personal": false,
+          "type": "text"
+        }
+      },
+      "contentHash": "sha256:ad50161fd1a3344601244e5fa8662dd9aeda25bc74bafc7b26e6a14ada6cb944",
+      "dependencies": {},
+      "id": "quotes.status-flow",
+      "kind": "transitions",
+      "reads": [
+        "status"
+      ],
+      "says": "A quote starts in draft and needs approval before it can be ordered.",
+      "semanticsVersion": 1,
+      "table": "sales_quote",
+      "writes": []
+    }
+  ],
+  "schemaVersion": 1
+}

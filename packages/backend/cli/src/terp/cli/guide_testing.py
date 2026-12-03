@@ -170,6 +170,8 @@ back. A caller that owns a plain session must roll it back before starting anoth
 
 CHECK A DECLARED DECIMAL INVARIANT
 
+Start with `uv run terp guide business-rules` to bind multiple rules on a model.
+
       from decimal import Decimal
       from typing import ClassVar
       from sqlmodel import Field
@@ -208,10 +210,12 @@ quote at its previous version. The discount ceiling is checked when its input ch
 
 REVIEW A BUSINESS RULE CHANGE
 
-      terp inspect schema --format surface > rules-surface.json
+      terp inspect schema --format surface
+      terp inspect schema --compare-rules rules-surface.json   # when the pin exists
       terp verify --profile full --only rules-surface
 
-Commit the first record after the owner reviews it. Add "rules-surface" to
+On first adoption, show the live surface to the owner and save the reviewed output
+as rules-surface.json. Add "rules-surface" to
 [tool.terp.verify] pinned to require the file. Full and release both compare
 the live rules against it. To review a change after the working file has
 already been updated, keep the previous revision in a separate file:
@@ -304,7 +308,8 @@ the initial state and each allowed move. Create a draft, close it, then try
 reopening it. The last write returns 409 and a fresh read still shows "closed".
 
 To require a grant, map the move to a typed Permission from the control plane,
-for example moves={("draft", "approved"): APPROVE}. Include APPROVE in the owning
+for example moves={("draft", "approved"): APPROVE}. Register APPROVE in the
+control plane's PermissionModel.permissions. Include APPROVE in the owning
 ModuleSpec.permissions and configure create_app(permission_enforcer=enforce_permission).
 List the custom service in the owning ModuleSpec.services. Its owner also applies
 when another module exposes the table. A single generated CRUD module can supply
