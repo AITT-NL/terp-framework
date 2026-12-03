@@ -1,4 +1,4 @@
-"""Inspect revision-bound examples for decimal limits, historical edits and state moves."""
+"""Inspect revision-bound examples for declared business rules."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, time
 from decimal import Context, Decimal, InvalidOperation
 from functools import cache
+from itertools import chain
 from stat import S_ISREG
 from uuid import UUID
 
@@ -14,6 +15,7 @@ from pydantic import ConfigDict, TypeAdapter
 from sqlmodel import SQLModel
 from sqlmodel.sql.sqltypes import AutoString
 
+from terp.cli.rule_null_examples import null_coverage
 from terp.cli.rule_transition_examples import transition_coverage
 from terp.cli.rules_approvals import APPROVALS, _decisions
 from terp.cli.rules_surface import (
@@ -324,18 +326,13 @@ def _checked_examples(examples, editable, columns):
     ]
 
 
-def _table_coverage(tables, examples):
+def _table_coverage(tables, examples, *, soft_delete_tables=()):
     by_rule = _by_rule(examples)
     boundaries = []
     historical = []
     transitions = []
+    null_tests = []
     for table, declarations in tables:
-        bounded = [
-            (r, bound) for r in declarations if (bound := _decimal_bound(r)) is not None
-        ]
-        flows = [r for r in declarations if r["kind"] == "transitions"]
-        if not (bounded or flows):
-            continue
         derived = {
             r["body"]["target"]: r["reads"]
             for r in declarations
@@ -356,10 +353,22 @@ def _table_coverage(tables, examples):
         comparable = {
             name for name in editable if _scalar_kind(columns[name]) is not None
         }
-        for rule, bound in bounded:
+        for rule in declarations:
             key = rule["id"]
-            field = bound.field
+            if rule["kind"] == "derived":
+                continue
             checked = _checked_examples(by_rule[key], editable, columns)
+            if rule["kind"] == "transitions":
+                if rule["body"]["column"] in editable:
+                    transitions.extend(transition_coverage(rule, checked))
+                continue
+            bound = _decimal_bound(rule)
+            if bound is None:
+                null_tests.extend(
+                    null_coverage(rule, checked, editable, table in soft_delete_tables)
+                )
+                continue
+            field = bound.field
             column = _decimal_column(rule, field)
             targets = _boundary_rows(key, bound, column, [e for e, _ in checked])
             if field in editable:
@@ -385,13 +394,10 @@ def _table_coverage(tables, examples):
                     description=f"an unrelated edit that preserves a stored {field} {side} {limit}",
                 )
             )
-        for rule in flows:
-            if rule["body"]["column"] in editable:
-                checked = _checked_examples(by_rule[rule["id"]], editable, columns)
-                transitions.extend(transition_coverage(rule, checked))
     return {
         "boundaries": sorted(boundaries, key=lambda item: item["ruleId"]),
         "historical_edits": sorted(historical, key=lambda item: item["ruleId"]),
+        "null_tests": sorted(null_tests, key=lambda item: item["ruleId"]),
         "transitions": sorted(transitions, key=lambda item: item["ruleId"]),
     }
 
@@ -408,12 +414,15 @@ def _project_coverage(root):
         for mapper in SQLModel._sa_registry.mappers
         if (table := mapper.local_table) is not None
     }
-    tables = (
-        (mapped_tables[entry["schema"], entry["name"], entry["model"]], entry["rules"])
-        for entry in graph["tables"]
-        if entry.get("rules")
-    )
-    return _table_coverage(tables, examples)
+    tables = []
+    soft_delete_tables = set()
+    for entry in graph["tables"]:
+        if entry.get("rules"):
+            table = mapped_tables[entry["schema"], entry["name"], entry["model"]]
+            tables.append((table, entry["rules"]))
+            if entry["traits"]["soft_delete"]:
+                soft_delete_tables.add(table)
+    return _table_coverage(tables, examples, soft_delete_tables=soft_delete_tables)
 
 
 def verify_examples(root, note_prefix):
@@ -433,21 +442,22 @@ def verify_examples(root, note_prefix):
                 "except (OSError, ValueError) as exc: sys.exit(str(exc))",
             )
         else:
-            report = {"boundaries": [], "historical_edits": [], "transitions": []}
+            report = {
+                "boundaries": [],
+                "historical_edits": [],
+                "transitions": [],
+                "null_tests": [],
+            }
     except (OSError, ValueError) as exc:
         return 1, f"Could not check {EXAMPLES}. {exc}", {"examples_state": "unreadable"}
     if not any(report.values()):
         return (
             0,
-            f"{note_prefix}decimal and state-transition example checks not applicable.",
+            f"{note_prefix}rule example checks not applicable.",
             {"examples_state": "not_applicable", **report},
         )
     gaps = []
-    for item in (
-        *report["boundaries"],
-        *report["historical_edits"],
-        *report["transitions"],
-    ):
+    for item in chain.from_iterable(report.values()):
         if not item["confirmed"]:
             proposed = (
                 " Proposed: " + ", ".join(item["proposed"]) + "."

@@ -202,6 +202,7 @@ def test_only_rules_in_the_inspected_graph_contribute_examples(tmp_path, monkeyp
         "boundaries": [],
         "historical_edits": [],
         "transitions": [],
+        "null_tests": [],
     }
 
 

@@ -44,6 +44,11 @@ def test_worked_quote_moves_are_advisory_until_the_exact_examples_are_confirmed(
     rows = result["transitions"]
     assert len(rows) == 8
     assert all(not row["confirmed"] and len(row["proposed"]) == 1 for row in rows)
+    null_rows = result["null_tests"]
+    assert [(r["state"], r["proposed"], r["confirmed"]) for r in null_rows] == [
+        ("null", ["quotes.approve-active"], []),
+        ("present", ["quotes.archive-approved"], []),
+    ]
     approvals(tmp_path, examples)
     _, result = verify()
     assert result["examples_state"] == "covered"
