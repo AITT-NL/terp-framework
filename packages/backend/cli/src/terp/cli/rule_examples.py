@@ -16,7 +16,7 @@ from sqlmodel.sql.sqltypes import AutoString
 
 from terp.cli.rules_approvals import APPROVALS, _decisions
 from terp.cli.rules_surface import (
-    _ceiling,
+    _decimal_bound,
     _current,
     _index,
     _inspect_json,
@@ -159,41 +159,49 @@ def _by_rule(examples):
     return by_rule
 
 
+def _boundary_rows(key, bound, column, examples):
+    coverage = []
+    field, operator, limit = bound
+    context = Context(prec=column.precision + 1)
+    unit = Decimal((0, (1,), -column.scale))
+    limit = context.quantize(limit, unit)
+    targets = [(limit, "accepted")]
+    outside = (
+        context.add(limit, unit) if operator == "<=" else context.subtract(limit, unit)
+    )
+    if column.decimal(outside) is not None:
+        targets.append((outside, "refused"))
+    side = "above" if operator == "<=" else "below"
+    for target, outcome in targets:
+        matches = [e for e in examples if _exercises(e, column, target, outcome)]
+        description = (
+            f"{field} at {limit:f}"
+            if target == limit
+            else f"{field} at {target:f} (the first value {side} {limit:f})"
+        )
+        coverage.append(
+            dict(
+                ruleId=key,
+                field=field,
+                operator=operator,
+                value=format(target, "f"),
+                expected=outcome,
+                **_matches_by_status(matches),
+                description=description,
+            )
+        )
+    return coverage
+
+
 def boundary_coverage(rules, examples):
     by_rule = _by_rule(examples)
     coverage = []
     for key, rule in sorted(rules.items()):
-        ceiling = _ceiling(rule)
-        if ceiling is None:
+        bound = _decimal_bound(rule)
+        if bound is None:
             continue
-        field, limit = ceiling
-        column = _decimal_column(rule, field)
-        context = Context(prec=column.precision + 1)
-        unit = Decimal((0, (1,), -column.scale))
-        limit = context.quantize(limit, unit)
-        targets = [(limit, "accepted")]
-        above = context.add(limit, unit)
-        if column.decimal(above) is not None:
-            targets.append((above, "refused"))
-        for target, outcome in targets:
-            matches = [
-                e for e in by_rule[key] if _exercises(e, column, target, outcome)
-            ]
-            description = (
-                f"{field} at {limit}"
-                if target == limit
-                else f"{field} at {target} (the first value above {limit})"
-            )
-            coverage.append(
-                dict(
-                    ruleId=key,
-                    field=field,
-                    value=str(target),
-                    expected=outcome,
-                    **_matches_by_status(matches),
-                    description=description,
-                )
-            )
+        column = _decimal_column(rule, bound.field)
+        coverage.extend(_boundary_rows(key, bound, column, by_rule[key]))
     return coverage
 
 
@@ -252,20 +260,30 @@ def _comparable_values(row, columns):
     return values
 
 
-def _historical_edit(example, field, above, unrelated, columns):
-    if example["operation"] != "update" or example["expected"]["outcome"] != "accepted":
-        return False
+def _checked_rows(example, editable, columns):
     patch = example["changes"]
-    if not patch.keys() <= unrelated:
-        return False
+    if not patch.keys() <= editable:
+        return None
     try:
-        before = _comparable_values(example["before"], columns)
-        changes = _comparable_values(patch, columns)
-        expected = _comparable_values(example["expected"].get("values", {}), columns)
+        return (
+            _comparable_values(example.get("before", {}), columns),
+            _comparable_values(patch, columns),
+            _comparable_values(example["expected"].get("values", {}), columns),
+        )
     except (KeyError, ValueError):
+        return None
+
+
+def _historical_edit(example, bound, unrelated, rows):
+    if (
+        example["operation"] != "update"
+        or example["expected"]["outcome"] != "accepted"
+        or not example["changes"].keys() <= unrelated
+    ):
         return False
-    old = before.get(field)
-    if old is None or old < above or expected.get(field, old) != old:
+    before, changes, expected = rows
+    old = before.get(bound.field)
+    if old is None or bound.accepts(old) or expected.get(bound.field, old) != old:
         return False
     return any(
         name in before
@@ -285,14 +303,15 @@ def _related_fields(field, derived):
     return related
 
 
-def _historical_coverage(tables, boundaries, examples):
-    # A ceiling at the column maximum has no possible historical violation.
-    above = {b["ruleId"]: b for b in boundaries if b["expected"] == "refused"}
+def _table_coverage(tables, examples):
     by_rule = _by_rule(examples)
+    boundaries = []
     historical = []
     for table, declarations in tables:
-        ceilings = [r for r in declarations if r["id"] in above]
-        if not ceilings:
+        bounded = [
+            (r, bound) for r in declarations if (bound := _decimal_bound(r)) is not None
+        ]
+        if not bounded:
             continue
         derived = {
             r["body"]["target"]: r["reads"]
@@ -314,31 +333,43 @@ def _historical_coverage(tables, boundaries, examples):
         comparable = {
             name for name in editable if _scalar_kind(columns[name]) is not None
         }
-        for rule in ceilings:
+        for rule, bound in bounded:
             key = rule["id"]
-            field = above[key]["field"]
-            unrelated = editable - _related_fields(field, derived)
-            if not comparable & unrelated:
-                continue
-            column = _decimal_column(rule, field)
-            minimum = Decimal(above[key]["value"])
-            limit = format(_ceiling(rule)[1], f".{column.scale}f")
-            matches = [
-                e
+            field = bound.field
+            checked = [
+                (e, rows)
                 for e in by_rule[key]
-                if _historical_edit(e, field, minimum, unrelated, columns)
+                if (rows := _checked_rows(e, editable, columns)) is not None
+            ]
+            column = _decimal_column(rule, field)
+            targets = _boundary_rows(key, bound, column, [e for e, _ in checked])
+            if field in editable:
+                boundaries.extend(targets)
+            unrelated = editable - _related_fields(field, derived)
+            if len(targets) < 2 or not comparable & unrelated:
+                continue
+            limit = format(bound.limit, f".{column.scale}f")
+            kind, side = (
+                ("ceiling", "above") if bound.operator == "<=" else ("floor", "below")
+            )
+            matches = [
+                e for e, rows in checked if _historical_edit(e, bound, unrelated, rows)
             ]
             historical.append(
                 dict(
                     ruleId=key,
                     field=field,
-                    ceiling=limit,
+                    operator=bound.operator,
                     expected="accepted",
                     **_matches_by_status(matches),
-                    description=f"an unrelated edit that preserves a stored {field} above {limit}",
+                    **{kind: limit},
+                    description=f"an unrelated edit that preserves a stored {field} {side} {limit}",
                 )
             )
-    return sorted(historical, key=lambda item: item["ruleId"])
+    return {
+        "boundaries": sorted(boundaries, key=lambda item: item["ruleId"]),
+        "historical_edits": sorted(historical, key=lambda item: item["ruleId"]),
+    }
 
 
 def _project_coverage(root):
@@ -348,15 +379,11 @@ def _project_coverage(root):
     stale = [row for row in examples if "recordedContentHash" in row]
     if stale:
         raise ValueError("\n".join(describe_example(row) for row in stale))
-    boundaries = boundary_coverage(rules, examples)
     tables = (
         (mapper.local_table, declared_rules(mapper.class_))
         for mapper in SQLModel._sa_registry.mappers
     )
-    return {
-        "boundaries": boundaries,
-        "historical_edits": _historical_coverage(tables, boundaries, examples),
-    }
+    return _table_coverage(tables, examples)
 
 
 def verify_examples(root, note_prefix):
@@ -379,10 +406,10 @@ def verify_examples(root, note_prefix):
             report = {"boundaries": [], "historical_edits": []}
     except (OSError, ValueError) as exc:
         return 1, f"Could not check {EXAMPLES}. {exc}", {"examples_state": "unreadable"}
-    if not report["boundaries"]:
+    if not (report["boundaries"] or report["historical_edits"]):
         return (
             0,
-            f"{note_prefix}decimal ceiling examples not applicable.",
+            f"{note_prefix}decimal boundary examples not applicable.",
             {"examples_state": "not_applicable", **report},
         )
     gaps = []
@@ -399,7 +426,7 @@ def verify_examples(root, note_prefix):
     message = (
         note_prefix + "\n".join(gaps)
         if gaps
-        else "Confirmed examples cover all applicable decimal ceiling cases."
+        else "Confirmed examples cover all applicable decimal boundary cases."
     )
     return (
         0,

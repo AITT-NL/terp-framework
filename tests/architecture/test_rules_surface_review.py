@@ -24,7 +24,8 @@ def cli(root, *args):
     ).stdout
 
 
-def write_model(root, limit):
+def write_model(root, limit, *, bound="ceiling"):
+    operator = {"ceiling": "<=", "floor": ">="}[bound]
     pkg = root / "app/modules/quotes"
     pkg.mkdir(parents=True, exist_ok=True)
     for folder in (pkg, pkg.parent, pkg.parent.parent):
@@ -37,7 +38,7 @@ from sqlmodel import Field
 from terp.core import BaseTable, Rules, Invariant, col
 class Quote(BaseTable, table=True):
     discount_pct: Decimal = Field(max_digits=5, decimal_places=2)
-    rules: ClassVar[Rules] = Rules(Invariant("quote.discount-ceiling", col("discount_pct") <= Decimal("{limit}"), says="Apply the agreed discount ceiling."))
+    rules: ClassVar[Rules] = Rules(Invariant("quote.discount-{bound}", col("discount_pct") {operator} Decimal("{limit}"), says="Apply the agreed discount {bound}."))
 ''',
         encoding="utf-8",
     )
@@ -85,16 +86,17 @@ def test_owner_can_review_the_range_even_after_refreshing_the_pin(tmp_path, caps
 
 
 @pytest.mark.parametrize(
-    "limit,expected",
+    "bound,limit,expected",
     [
-        ("25", [True, False, False, False, False]),
-        ("30", [True, True, True, True, False]),
+        ("ceiling", "25", [True, False, False, False, False]),
+        ("ceiling", "30", [True, True, True, True, False]),
+        ("floor", "25.01", [False, True, True, True, True]),
     ],
 )
 def test_review_range_agrees_with_independent_service_outcomes(
-    terp_db_url, tmp_path, limit, expected
+    terp_db_url, tmp_path, bound, limit, expected
 ):
-    write_model(tmp_path, limit)
+    write_model(tmp_path, limit, bound=bound)
     script = """
 import json, os, sys
 from decimal import Decimal
@@ -113,7 +115,7 @@ for number in ("25.00","25.01","27.00","30.00","30.01"):
             Quotes()._save(session, Quote(discount_pct=Decimal(number)), AuditAction.CREATED)
             outcomes.append(True)
         except ValidationFailedError as exc:
-            assert exc.details[0].code == "quote.discount-ceiling"
+            assert exc.details[0].code == os.environ["REVIEW_RULE"]
             outcomes.append(False)
 with Session(engine) as reader:
     assert len(reader.exec(select(Quote)).all()) == sum(outcomes)
@@ -124,7 +126,7 @@ print(json.dumps(outcomes))
         cwd=tmp_path,
         text=True,
         capture_output=True,
-        env=dict(os.environ, REVIEW_DB=terp_db_url),
+        env=dict(os.environ, REVIEW_DB=terp_db_url, REVIEW_RULE=f"quote.discount-{bound}"),
     )
     assert p.returncode == 0, p.stderr
     assert json.loads(p.stdout) == expected

@@ -9,6 +9,7 @@ from sqlalchemy import JSON, Column, Computed, Integer, MetaData, Numeric, Strin
 from sqlalchemy.types import UserDefinedType
 
 from terp.cli import rule_examples
+from terp.cli.rules_surface import _DecimalBound
 from terp.core.rules import example_content_hash
 
 from .test_rule_examples import approvals, fixtures, write
@@ -183,12 +184,12 @@ def test_opaque_fields_can_accompany_a_provable_edit_and_formula_inputs_are_rela
     )
 
     def counts(patch):
+        example = dict(historical, changes=patch)
         return rule_examples._historical_edit(
-            dict(historical, changes=patch),
-            "amount",
-            Decimal("25.01"),
+            example,
+            _DecimalBound("amount", "<=", Decimal("25")),
             unrelated,
-            fields,
+            rule_examples._checked_rows(example, fields.keys(), fields),
         )
 
     assert counts(historical["changes"])
@@ -214,8 +215,6 @@ def test_impossible_historical_edits_do_not_create_gaps():
     )
     for limit, count in (("25", 2), ("999.99", 1)):
         rule["body"]["condition"]["right"]["value"] = limit
-        boundaries = rule_examples.boundary_coverage({rule["id"]: rule}, [])
-        assert len(boundaries) == count
-        assert (
-            rule_examples._historical_coverage([(table, [rule])], boundaries, []) == []
-        )
+        report = rule_examples._table_coverage([(table, [rule])], [])
+        assert len(report["boundaries"]) == count
+        assert report["historical_edits"] == []

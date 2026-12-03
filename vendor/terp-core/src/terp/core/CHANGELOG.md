@@ -23,9 +23,10 @@ decision, 0001 onwards.
 ### Added
 
 - `terp inspect schema` lists the app's business-rule examples and their revision-specific
-  confirmations. `terp verify --only rule-examples` reports gaps at decimal ceiling
-  boundaries and for an unrelated edit that preserves a historical value above the
-  ceiling. An app can confirm examples before it adopts a rule pin. The worked
+  confirmations. `terp verify --only rule-examples` reports gaps at decimal ceilings
+  and floors, and for an unrelated edit that preserves a historical value outside
+  the limit. `terp inspect schema --compare-rules` explains which values a moved
+  floor now accepts or refuses. An app can confirm examples before it adopts a rule pin. The worked
   quote API tests read their discount cases from `rules-examples.json`.
 
 - **The signed release carries the app's environment schema** (ADR 0229). `terp release sign`
