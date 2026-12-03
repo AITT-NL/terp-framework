@@ -67,6 +67,22 @@ Give each rule a stable ID and an owner-readable sentence. Declare precision
 and scale on decimal fields. If the result needs rounding, use an explicit
 mode such as .rounded(mode="half_even") on the expression.
 
+Check that declared limits can hold together
+
+    uv run terp verify --only rule-bounds --format json
+
+Quick, full and release compare standalone decimal floors and ceilings on each
+column of the same table. A discount floor of 25.01 and ceiling of 25.00 leave
+no permitted value. The check fails and names both rules and limits. A floor
+and ceiling of 25.00 share that one value. With several bounds on a column,
+bound_conflicts reports the highest floor and lowest ceiling. A tie uses the
+first rule ID in alphabetical order.
+
+The check reads live declarations and works before examples or a pin exist.
+Other invariant conditions appear in undecided_invariants for review. A
+compatible interval on a calculated column still needs an example showing
+that its formula can produce an allowed value.
+
 Wire the grant and the API
 
 - In control_plane/__init__.py include APPROVE in PermissionModel(permissions=...).

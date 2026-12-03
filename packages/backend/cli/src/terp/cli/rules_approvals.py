@@ -217,6 +217,10 @@ def verify_approvals(root, profile, note_prefix):
 
 
 def run_rule_check(name, root, profile, note_prefix):
+    if name == "rule-bounds":
+        from terp.cli.rule_bounds import verify_bounds
+
+        return verify_bounds(root, note_prefix)
     if name == "rule-examples":
         from terp.cli.rule_examples import verify_examples
 

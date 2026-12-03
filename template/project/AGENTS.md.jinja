@@ -137,6 +137,8 @@ or `python` will not resolve.
 - Before adding a service branch for a row invariant, calculated column or status move,
   run `uv run terp guide business-rules`. Bind supported decisions on the table and use a
   custom service for other logic. Inspect the live rules with `uv run terp inspect schema --format surface`.
+  Run `uv run terp verify --only rule-bounds` after changing decimal limits. Review the
+  named rules with their owner if the highest floor exceeds the lowest ceiling.
 - Compare changes with the business owner before updating `rules-surface.json`. Never
   regenerate the pin or write an approval to clear a check. Only the business owner
   records acceptance or retirement of the exact revision in `rules-approvals.json`.
