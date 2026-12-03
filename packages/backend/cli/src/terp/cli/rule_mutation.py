@@ -8,6 +8,7 @@ from time import perf_counter
 
 from sqlmodel import SQLModel
 
+from terp.cli._output import emit
 from terp.cli.rule_examples import _checked_examples, _example_columns, read_examples
 from terp.cli.rule_formula_examples import formula_plans
 from terp.cli.rule_mutants import edits, normal_form
@@ -147,13 +148,13 @@ def run_mutation(args):
     try:
         report = measure(Path(args.app_root).resolve(), args.rule, args.compare_rules)
     except (OSError, ValueError) as exc:
-        print(f"Rule mutation pilot incomplete. {exc}", file=sys.stderr)
+        sys.stderr.write(f"Rule mutation pilot incomplete. {exc}\n")
         return 2
     if args.format == "json":
-        print(json.dumps(report, indent=2))
+        emit(json.dumps(report, indent=2))
     else:
         for rule in report["rules"]:
-            print(rule["ruleId"])
+            emit(rule["ruleId"])
             for edit in rule["mutations"]:
                 extra = (
                     edit.get("review")
@@ -161,8 +162,8 @@ def run_mutation(args):
                     or edit.get("proposed")
                     or ""
                 )
-                print(f"  {edit['edit']}  {edit['state']}  {extra}")
+                emit(f"  {edit['edit']}  {edit['state']}  {extra}")
             for key in rule["baselineDisagreements"]:
-                print(f"  Original declaration disagrees with {key}")
-        print(f"Advisory mutation counts {report['counts']}")
+                emit(f"  Original declaration disagrees with {key}")
+        emit(f"Advisory mutation counts {report['counts']}")
     return 0
