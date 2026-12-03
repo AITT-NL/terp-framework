@@ -86,7 +86,6 @@ def _required_names(root: pathlib.Path) -> set[str]:
     try:
         document = envjson.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
-        # RecursionError: nested past Python's reader, which requires nothing either.
         return set()
     return set(required_in(document, "local"))
 
@@ -279,8 +278,6 @@ def _declare(root: pathlib.Path, names: list[str]) -> None:
         )
     path = root / APP_ENV_SCHEMA_FILE
     if path.is_file():
-        # Each number as its text, written back as it came: converted, 1E400 would be written
-        # as Infinity, which the verdict refuses, and a long integer would stop the command.
         document = envjson.loads(path.read_text(encoding="utf-8"))
     else:
         document = {"type": "object", "properties": {}, "required": []}
