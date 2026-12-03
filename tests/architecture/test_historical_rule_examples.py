@@ -177,7 +177,7 @@ def test_project_coverage_only_counts_a_real_unrelated_edit(tmp_path, monkeypatc
 
 def test_only_rules_in_the_inspected_graph_contribute_examples(tmp_path, monkeypatch):
     from app.modules.quotes.models import Quote
-    from .declared_quote_fixture import RuleQuote
+    from .quote_rules.quote_app.modules.quotes.models import RuleQuote
 
     for model, expected in (
         (Quote, {"quotes.discount-ceiling"}),
@@ -220,16 +220,14 @@ def test_historical_edit_requires_another_comparable_column():
     assert rule_examples._scalar_kind(Column(JSON())) is None
 
 
-def test_opaque_fields_can_accompany_a_provable_edit_and_formula_inputs_are_related():
+def test_opaque_fields_can_accompany_a_provable_unrelated_edit():
     fields = {
         "amount": Column("amount", Numeric(5, 2), nullable=False),
         "note": Column("note", String(20), nullable=True),
         "payload": Column("payload", JSON),
         "base": Column("base", Numeric(5, 2)),
     }
-    unrelated = fields.keys() - rule_examples._related_fields(
-        "amount", {"amount": ["net"], "net": ["base"]}
-    )
+    unrelated = {"note", "payload"}
     historical = dict(
         operation="update",
         before={"amount": "30.00", "note": None, "payload": "old"},

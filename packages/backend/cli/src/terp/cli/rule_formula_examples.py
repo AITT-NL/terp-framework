@@ -44,6 +44,39 @@ def formula_plans(model):
     return plans
 
 
+def _replay(plan, row, assertions):
+    actual, error = plan.calculate(row)
+    if error is not None or any(
+        actual[k] != assertions[k] for k in actual.keys() & assertions.keys()
+    ):
+        return None
+    return actual
+
+
+def calculated_condition_rows(checked, calculations):
+    """Supply verified condition inputs from the service's formula plans."""
+    for example, (before, changes, expected) in checked:
+        row = changes if example["operation"] == "create" else before | changes
+        prior = before.copy()
+        proposed = changes.copy()
+        for target, plan in calculations.items():
+            if not plan.inputs <= row.keys():
+                break
+            actual = _replay(plan, row, expected)
+            if actual is None:
+                break
+            proposed[target] = actual[target]
+            # An asserted prior output alone cannot establish that the comparison ran.
+            prior.pop(target, None)
+            if plan.inputs <= before.keys() and example["operation"] != "create":
+                old = _replay(plan, before, before)
+                if old is None:
+                    break
+                prior[target] = old[target]
+        else:
+            yield example, (prior, proposed, expected)
+
+
 def formula_coverage(rule, plan, checked, editable, soft_delete):
     inputs = plan.inputs
     if not inputs <= editable:

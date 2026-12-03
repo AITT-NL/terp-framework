@@ -13,7 +13,7 @@ from terp.cli.rule_formula_examples import formula_coverage, formula_plans
 from terp.core import BaseTable, Derived, Rules, col
 from terp.core.rules import declared_rules
 
-from .declared_quote_fixture import RuleQuote
+from .quote_rules.quote_app.modules.quotes.models import RuleQuote
 
 
 def case(name, changes, values, *, before=None, operation=None, accepted=True):

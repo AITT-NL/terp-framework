@@ -157,7 +157,7 @@ def test_owner_diff_prints_small_monetary_limits_in_plain_decimal(tmp_path):
     assert "at or above 0.00000001 and below 0.00000002 now fails" in report
 
 
-def test_floor_on_calculated_column_asks_only_for_a_possible_unrelated_edit(tmp_path):
+def test_floor_on_calculated_column_reports_boundaries_separately_from_an_unrelated_edit(tmp_path):
     models = tmp_path / "app/modules/quotes"
     models.mkdir(parents=True)
     for package in (models, models.parent, models.parent.parent):
@@ -180,21 +180,28 @@ class Quote(BaseTable, table=True):
     )
 """)
     examples = []
-    for label, patch in (
-        ("note", {"note": "new"}),
-        ("reprice", {"note": "new", "basis": "4.00"}),
+    before = dict(discount_pct="3.00", note="old", basis="3.00", net="3.00")
+    for label, prior, patch in (
+        ("note", before, {"note": "new"}),
+        ("reprice", before, {"note": "new", "basis": "4.00"}),
+        ("stale", dict(before, discount_pct="2.00"), {"note": "new"}),
+        (
+            "missing-operand",
+            {k: v for k, v in before.items() if k != "basis"},
+            {"note": "new"},
+        ),
+        (
+            "missing-stored",
+            {k: v for k, v in before.items() if k != "discount_pct"},
+            {"note": "new"},
+        ),
     ):
         e = dict(
             id=f"quote.{label}",
             ruleId="quote.floor",
             operation="update",
             grants=[],
-            before={
-                "discount_pct": "3.00",
-                "note": "old",
-                "basis": "3.00",
-                "net": "3.00",
-            },
+            before=prior,
             changes=patch,
             expected={"outcome": "accepted"},
         )
@@ -207,8 +214,15 @@ class Quote(BaseTable, table=True):
     (report,) = doc["checks"]
     assert doc["ok"] and report["examples_state"] == "gaps"
     assert {(r["ruleId"], r["criterion"]) for r in report["formulas"]} == {
-        ("quote.net", "all_inputs"), ("quote.calculated", "all_inputs"),
+        ("quote.net", "all_inputs"),
+        ("quote.calculated", "all_inputs"),
     }
-    assert report["boundaries"] == []
+    assert [
+        (r["value"], r["calculatedInputs"], r["confirmed"])
+        for r in report["boundaries"]
+    ] == [
+        ("5.00", {"discount_pct": ["basis"]}, []),
+        ("4.99", {"discount_pct": ["basis"]}, []),
+    ]
     (history,) = report["historical_edits"]
     assert (history["ruleId"], history["confirmed"]) == ("quote.floor", ["quote.note"])

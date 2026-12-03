@@ -122,8 +122,19 @@ the first value on its refused side. A ceiling of 25.00 accepts 25.00 and
 refuses 25.01. A floor of 5.00 accepts 5.00 and refuses 4.99 on a column with
 two decimal places. At the column's storage extreme, only the representable
 cases apply. An update at a boundary needs a distinct, representable prior value.
-Direct boundary cases apply to writable columns. For a calculated column,
-exercise its declared inputs through the operation that computes it.
+For an invariant on a calculated column, write its source inputs in changes.
+On a partial update, put the existing operands in before. Verify runs the
+declared formulas in dependency order, including rounding. A source edit that
+leaves every input of the invariant unchanged earns no boundary credit.
+The JSON field calculatedInputs maps each calculated column to its writable
+source columns. Put a calculated value in expected.values to assert the result.
+
+For the nonnegative-margin rule, revenue "100.00" less costs "37.40" and
+"62.60" gives margin "0.00" and the create is accepted. Keep those amounts
+in before and change the second cost to "62.61". The resulting margin is
+"-0.01", so the edit must be refused with "validation_failed". Verify checks
+the two boundaries from the costs. The HTTP test checks the refusal and the
+stored quote version.
 
 The check also looks for an accepted unrelated edit to a row already above a
 ceiling or below a floor.
@@ -198,8 +209,8 @@ changes status, and the active quote stays unarchived. Then try operation
 timestamp and the owner example expects "validation_failed". Archiving a draft
 succeeds through the status clause, so it cannot cover either null-test case.
 Read null_tests in the JSON report for each condition path and its matching
-example IDs. These criteria cover direct row inputs and the soft-delete stamp.
-Exercise conditions that read calculated outputs through their formula inputs.
+example IDs. These criteria use the declared row inputs, including the soft-delete stamp
+and any calculated operands.
 
 For equals("draft") and not_equals("draft"), supply one case with the literal
 and one with a different value. Text comparison is case-sensitive. On archive

@@ -113,11 +113,19 @@ def _sides(test, path, columns, repeated):
             )
 
 
-def condition_coverage(rule, checked, editable, soft_delete):
+def condition_coverage(rule, checked, editable, soft_delete, calculations):
     reads = set(rule["reads"])
-    # Calculated inputs need evidence from the formula that produces them.
-    if reads - editable - ({"deleted_at"} if soft_delete else set()):
+    if (
+        reads
+        - editable
+        - calculations.keys()
+        - ({"deleted_at"} if soft_delete else set())
+    ):
         return [], [], []
+    sources = {name: sorted(plan.inputs) for name, plan in calculations.items()}
+    source_note = " and ".join(
+        f"{name} from {', '.join(fields)}" for name, fields in sources.items()
+    )
     tests = list(_tests(_condition(rule["body"]["condition"])))
     occurrences = Counter(
         test.field for _, test, _, _ in tests if isinstance(test, NullTest)
@@ -145,6 +153,9 @@ def condition_coverage(rule, checked, editable, soft_delete):
                 confirmed=[],
                 proposed=[],
             )
+            if sources:
+                item["calculatedInputs"] = sources
+                item["description"] += f", calculating {source_note}"
             if decimal:
                 boundaries.append(item)
                 criteria[Decimal(item["value"])] = item

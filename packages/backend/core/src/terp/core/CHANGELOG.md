@@ -45,6 +45,10 @@ decision, 0001 onwards.
   For decimal limits inside compound invariants, the advisory lists the exact
   limit and nearest outside value where that comparison decides the outcome.
   Each entry identifies the condition path and accounts for negation.
+  For invariants on calculated amounts, it recomputes the outputs from writable
+  source columns, including chained calculations and rounding. Each criterion
+  lists its source columns. The worked margin examples exercise acceptance at
+  zero and a refused one-cent loss through the quote API.
 
 - **The signed release carries the app's environment schema** (ADR 0229). `terp release sign`
   carries `environment.schema.json` at the signed commit into the manifest's
