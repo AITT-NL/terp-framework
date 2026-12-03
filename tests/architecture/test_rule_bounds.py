@@ -98,7 +98,8 @@ def test_live_bounds_fail_all_profiles_and_allow_the_shared_endpoint(tmp_path, c
         assert result["ok"] == (code == 0)
         return result
 
-    assert check("quick")["bounds_state"] == "compatible"
+    assert check("quick")["undecided_invariants"] == ["quote.nonnegative-margin"]
+    assert check("quick")["bound_conflicts"] == []
     # A same-size edit within the timestamp resolution of Python's bytecode cache.
     py_compile.compile(
         str(model),
@@ -114,14 +115,15 @@ def test_live_bounds_fail_all_profiles_and_allow_the_shared_endpoint(tmp_path, c
     for profile in ("quick", "full", "release"):
         result = check(profile)
         assert not result["ok"] and result["bounds_state"] == "conflict"
-        assert result["undecided_invariants"] == []
+        assert result["undecided_invariants"] == ["quote.nonnegative-margin"]
         assert "quote.floor (>= 25.01)" in result["output_tail"]
         assert "quote.discount-ceiling (<= 25.00)" in result["output_tail"]
     assert pin.read_bytes() == original_pin
     pin.unlink()
     assert check("quick")["bounds_state"] == "conflict"
     model.write_text(source)
-    assert check("quick")["bounds_state"] == "compatible"
+    assert check("quick")["undecided_invariants"] == ["quote.nonnegative-margin"]
+    assert check("quick")["bound_conflicts"] == []
 
 
 def test_undecided_and_unreadable_are_distinct_from_compatible(tmp_path):
@@ -134,9 +136,11 @@ def test_undecided_and_unreadable_are_distinct_from_compatible(tmp_path):
         ignore=shutil.ignore_patterns("__pycache__"),
     )
     code, message, result = verify_bounds(tmp_path, "note: ")
-    assert code == 0 and result["bounds_state"] == "undecided"
-    assert result["undecided_invariants"] == ["expenses.receipt"]
-    assert "expenses.receipt" in message
+    assert code == 0 and result["bounds_state"] == "compatible"
+    assert result["undecided_invariants"] == []
+    assert result["invariant_relationships"][0]["verdicts"] == {
+        "expenses.receipt": "variable"
+    }
     assert not result["checked_bounds"] and not result["bound_conflicts"]
     # A receipt makes the 25.00 ceiling conditional. It can coexist with a
     # standalone floor of 30.00, even though their literal values cross.
@@ -148,12 +152,12 @@ def test_undecided_and_unreadable_are_distinct_from_compatible(tmp_path):
         )
     )
     code, message, result = verify_bounds(tmp_path, "note: ")
-    assert code == 0 and result["bounds_state"] == "undecided"
+    assert code == 0 and result["bounds_state"] == "compatible"
     assert (
         result["checked_bounds"] == ["expenses.minimum"]
         and not result["bound_conflicts"]
     )
-    assert result["undecided_invariants"] == ["expenses.receipt"]
+    assert result["undecided_invariants"] == []
     (tmp_path / "stray.py").write_text("class Forgotten(BaseTable, table=True): pass")
     code, message, result = verify_bounds(tmp_path, "note: ")
     assert code == 1 and result["bounds_state"] == "unreadable"

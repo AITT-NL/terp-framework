@@ -3,6 +3,7 @@
 from collections import defaultdict
 from operator import itemgetter
 
+from terp.cli.rule_consistency import invariant_relationships, transition_reachability
 from terp.cli.rules_surface import ARTIFACT, _decimal_bound, live_rules
 
 
@@ -51,7 +52,9 @@ def verify_bounds(root, note_prefix):
             if has_app or has_surface or any(root.glob("*/modules"))
             else {}
         )
-        checked, undecided, conflicts = _compare_bounds(rules)
+        checked, _, conflicts = _compare_bounds(rules)
+        groups = invariant_relationships(rules)
+        flows = transition_reachability(rules)
     except (ValueError, OSError) as exc:
         return (
             1,
@@ -59,33 +62,54 @@ def verify_bounds(root, note_prefix):
             {"bounds_state": "unreadable"},
         )
 
-    if conflicts:
+    lines = [
+        f"No value of {c['table']}.{c['field']} can satisfy both "
+        f"{c['floor']['ruleId']} (>= {c['floor']['value']}) and "
+        f"{c['ceiling']['ruleId']} (<= {c['ceiling']['value']})."
+        for c in conflicts
+    ]
+    failed = bool(conflicts)
+    undecided = []
+    for group in groups:
+        names = ", ".join(group["ruleIds"])
+        if group["conflict"]:
+            failed = True
+            lines.append(f"No row satisfies all of {names} on {group['table']}.")
+        if "undecided" in group:
+            undecided.extend(group["ruleIds"])
+            lines.append(f"Undecided for {names} ({group['undecided']}).")
+        for key, verdict in group["verdicts"].items():
+            if verdict in ("always_true", "always_false"):
+                lines.append(
+                    f"{key} is {verdict.replace('_', ' ')} when its peer conditions hold."
+                )
+    for flow in flows:
+        if flow["unreachable"]:
+            lines.append(
+                f"{flow['ruleId']} cannot reach {', '.join(flow['unreachable'])} "
+                f"from {flow['initial']}. Historical rows may still use these moves."
+            )
+    if failed:
         state = "conflict"
-        lines = [
-            f"No value of {c['table']}.{c['field']} can satisfy both "
-            f"{c['floor']['ruleId']} (>= {c['floor']['value']}) and "
-            f"{c['ceiling']['ruleId']} (<= {c['ceiling']['value']})."
-            for c in conflicts
-        ]
-    elif checked:
+    elif groups or flows:
         state = "undecided" if undecided else "compatible"
-        lines = [
-            f"{note_prefix if undecided else ''}The standalone decimal bounds admit a common value on each column."
-        ]
     else:
-        state = "undecided" if undecided else "not_applicable"
-        lines = [f"{note_prefix}Standalone decimal bounds not applicable."]
-    if undecided:
-        lines.append(
-            "Undecided for other invariant conditions: " + ", ".join(undecided)
-        )
+        state = "not_applicable"
+        lines.append("Row and transition rule checks not applicable.")
+    output = (
+        "\n".join(lines) or "No contradiction found among the checked declarations."
+    )
+    if lines and not failed:
+        output = note_prefix + output
     return (
-        int(bool(conflicts)),
-        "\n".join(lines),
+        int(failed),
+        output,
         {
             "bounds_state": state,
             "checked_bounds": checked,
-            "undecided_invariants": undecided,
+            "undecided_invariants": sorted(undecided),
             "bound_conflicts": conflicts,
+            "invariant_relationships": groups,
+            "transition_reachability": flows,
         },
     )

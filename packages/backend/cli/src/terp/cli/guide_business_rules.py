@@ -79,9 +79,13 @@ bound_conflicts reports the highest floor and lowest ceiling. A tie uses the
 first rule ID in alphabetical order.
 
 The check reads live declarations and works before examples or a pin exist.
-Other invariant conditions appear in undecided_invariants for review. A
-compatible interval on a calculated column still needs an example showing
-that its formula can produce an allowed value.
+For connected row conditions, invariant_relationships reports whether a rule
+can succeed and fail while the others hold. An empty intersection fails.
+Redundancy is advisory because historical rows may violate peer rules.
+Calculated fields and groups beyond the comparison budget are undecided.
+transition_reachability lists paths' reachable and unreachable states from
+the declared initial state, assuming each required grant is available.
+A disconnected move may still serve a historical row.
 
 Wire the grant and the API
 
