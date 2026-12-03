@@ -50,9 +50,15 @@ and run the [request and persistence examples](tests/test_quotes_rules.py).
 ```bash
 uv run terp guide business-rules
 uv run terp inspect schema --app-root apps/example
+uv run terp verify --root apps/example --only rule-examples
 uv run terp verify --root apps/example --profile full --only rules-surface --only rules-approvals
 uv run pytest apps/example/tests/test_quotes_rules.py
 ```
+
+The [five discount cases](rules-examples.json) supply the requests and expectations for
+the API tests. Inspection shows them as proposed until an owner confirms their exact
+revisions. The quick check reports missing confirmed cases at 25.00% and 25.01%.
+Rule acceptance and example confirmation have separate records in the approvals file.
 
 The tests use SQLite and also run on PostgreSQL when `TERP_TEST_POSTGRES_URL` points at
 a disposable server. To check existing quotes, point `TERP_MIGRATION_DATABASE_URL` at

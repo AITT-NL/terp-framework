@@ -188,6 +188,14 @@
       ]
     },
     {
+      "id": "rule-examples",
+      "category": "backend-tests",
+      "command": "terp verify --only rule-examples",
+      "scope": [
+        "**"
+      ]
+    },
+    {
       "id": "dependency-audit-python",
       "category": "architecture",
       "command": "terp verify --profile release --only dependency-audit-python",

@@ -691,7 +691,12 @@ This phase establishes the transaction guarantees used by declared rules.
 
 ### Phase 3 — examples and rule mutation
 
-- [ ] The `rule-examples` coverage check (§4.4), advisory, and example status in `inspect`.
+- [x] First `rule-examples` slice. Inspect shows each example and its revision-specific
+      confirmation. The quick profile reports missing confirmed cases at a decimal ceiling
+      and at the first representable value above it. The worked quote runs its five
+      discount examples through the HTTP API on SQLite and PostgreSQL.
+- [ ] Extend the advisory §4.4 coverage criteria to historical unrelated edits, other
+      comparisons, null tests, formulas and state transitions.
 - [ ] The contradiction checks of §3.3 in verify.
 - [ ] A mutant generator per kind, normalising known equivalents.
 - [ ] Run pure examples in memory and select affected operation tests for stateful rules.

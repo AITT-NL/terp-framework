@@ -1,5 +1,6 @@
 """Owner examples through the shipped HTTP routes on a freshly migrated database."""
 
+import json
 from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
@@ -16,11 +17,18 @@ from terp.core import db
 from terp.migrations import upgrade
 
 QUOTES = "/api/v1/quotes/"
+DISCOUNT_CASES = {
+    case["id"]: case
+    for case in json.loads(
+        (Path(__file__).resolve().parents[1] / "rules-examples.json").read_text(encoding="utf-8")
+    )["examples"]
+    if case["ruleId"] == "quotes.discount-ceiling"
+}
 INPUTS = {
+    **DISCOUNT_CASES["quotes.discount-at-limit"]["changes"],
     "revenue": "100.00",
     "material_cost": "37.40",
     "labour_cost": "22.50",
-    "discount_pct": "25.00",
 }
 
 
@@ -62,14 +70,47 @@ def stored(engine):
         return connection.execute(select(Quote.__table__)).mappings().all()
 
 
-def test_discount_margin_and_historical_edits(token_client, db_engine):
+@pytest.mark.parametrize("case", DISCOUNT_CASES.values(), ids=DISCOUNT_CASES)
+def test_discount_example(case, token_client, db_engine):
     client = token_client(tenant=uuid4())
-    with commits(db_engine, 0):
-        refused = client.post(QUOTES, json={**INPUTS, "discount_pct": "25.01"})
-    assert refused.status_code == 400
-    assert refused.json()["details"][0]["code"] == "quotes.discount-ceiling"
-    assert stored(db_engine) == []
+    changes = case["changes"]
+    expected = case["expected"]
+    accepted = expected["outcome"] == "accepted"
+    assert case["grants"] == []
+    if case["operation"] == "update":
+        created = client.post(QUOTES, json={})
+        assert created.status_code == 201
+        quote = created.json()
+        # Seed the declared historical values directly at the persistence boundary.
+        table = Quote.__table__
+        with db_engine.begin() as conn:
+            conn.execute(table.update().where(table.c.id == UUID(quote["id"])).values(**case["before"]))
+    before = stored(db_engine)
+    with commits(db_engine, int(accepted)):
+        if case["operation"] == "create":
+            response = client.post(QUOTES, json=changes)
+        else:
+            assert case["operation"] == "update"
+            response = client.patch(QUOTES + quote["id"], json={**changes, "version": quote["version"]})
+        success_code = 201 if case["operation"] == "create" else 200
+        assert response.status_code == (success_code if accepted else 400), response.text
+    if accepted:
+        actual = response.json()
+        (row,) = stored(db_engine)
+        for key, value in (case.get("before", {}) | changes | expected.get("values", {})).items():
+            assert actual[key] == value
+            assert row[key] == (Decimal(value) if key == "discount_pct" else value)
+        assert row["version"] == actual["version"]
+        if before:
+            assert row["version"] == before[0]["version"] + 1
+    else:
+        assert response.json()["code"] == expected["reason"]
+        assert response.json()["details"][0]["code"] == case["ruleId"]
+        assert stored(db_engine) == before
 
+
+def test_margin_and_atomic_partial_edits(token_client, db_engine):
+    client = token_client(tenant=uuid4())
     with commits(db_engine, 0):
         wrong_start = client.post(QUOTES, json={**INPUTS, "status": "approved"})
     assert wrong_start.status_code == 400
@@ -107,32 +148,12 @@ def test_discount_margin_and_historical_edits(token_client, db_engine):
         Decimal("37.40"),
     )
     with commits(db_engine, 0):
-        refused = patch(revenue="90.00", discount_pct="25.01")
+        refused = patch(revenue="90.00", **DISCOUNT_CASES["quotes.discount-over-limit"]["changes"])
     assert refused.status_code == 400
     assert stored(db_engine) == before
 
-    # Simulate storage that predates the ceiling, outside the app's write path.
-    table = Quote.__table__
-    with db_engine.begin() as conn:
-        conn.execute(
-            table.update()
-            .where(table.c.id == UUID(quote["id"]))
-            .values(discount_pct=30)
-        )
-    edited = patch(note="Revised delivery date")
-    assert edited.status_code == 200, edited.text
-    quote = edited.json()
-    before = stored(db_engine)
-    assert (before[0]["discount_pct"], before[0]["note"]) == (
-        30,
-        "Revised delivery date",
-    )
-    assert patch(discount_pct="29.00").status_code == 400
-    assert stored(db_engine) == before
     assert patch(margin="99.00").status_code == 422
     assert stored(db_engine) == before
-    assert patch(discount_pct="25.00").status_code == 200
-    assert stored(db_engine)[0]["discount_pct"] == 25
 
 
 def test_transitions_grants_and_archive(token_client, db_session, db_engine):

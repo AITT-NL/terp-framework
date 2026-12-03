@@ -129,7 +129,7 @@ def _previous(root, refs):
     return pins
 
 
-def _decisions(path):
+def _decisions(path, subject="rule"):
     if not path.exists() and not path.is_symlink():
         return {}
     if path.is_symlink() or not path.is_file():
@@ -140,7 +140,7 @@ def _decisions(path):
     decisions = defaultdict(list)
     for entry in doc["approvals"]:
         datetime.fromisoformat(entry["approvedAt"])  # Reject impossible calendar dates.
-        if entry["subject"] == "rule":
+        if entry["subject"] == subject:
             key = (entry["id"], entry["contentHash"], entry["outcome"])
             decisions[key].append({k: entry[k] for k in ("approvedBy", "approvedAt")})
     return decisions
@@ -213,6 +213,10 @@ def verify_approvals(root, profile, note_prefix):
 
 
 def run_rule_check(name, root, profile, note_prefix):
+    if name == "rule-examples":
+        from terp.cli.rule_examples import verify_examples
+
+        return verify_examples(root, note_prefix)
     if name == "rules-surface":
         return verify_surface(root, note_prefix)
     return verify_approvals(root, profile, note_prefix)

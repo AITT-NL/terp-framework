@@ -90,6 +90,25 @@ then patch one cost. Try approval with and without its grant and archive a
 draft and an approved quote. After a refusal read the row and its version in a
 fresh session. See `uv run terp guide testing` for the expected outcomes.
 
+Keep the cases in rules-examples.json so the request tests and inspection use the
+same inputs and expected outcomes. Each example has an id, ruleId, operation,
+changes, grants and expected outcome. An update also describes the prior row in
+before. Use decimal strings such as "25.01". Compute the example's contentHash
+with example_content_hash(example) from terp.core.rules.
+
+    uv run terp inspect schema --format json
+    uv run terp verify --only rule-examples
+
+Inspection lists each example, its expected outcome, status and confirmations.
+Only the owner confirms the exact example ID and contentHash in rules-approvals.json
+(subject "example", outcome "confirmed", approvedBy and approvedAt). Editing the
+case creates a proposed revision. Inspection shows the new hash if the file still
+holds the old one. Correct the example record before requesting confirmation.
+
+The quick check looks for confirmed examples at a literal decimal ceiling and one
+column unit above it. Missing cases are advisory. Invalid evidence fails the
+check. Run the request tests separately to prove the stored behavior.
+
 Review the change
 
 For first adoption, preview the surface on stdout or capture it in a separate
