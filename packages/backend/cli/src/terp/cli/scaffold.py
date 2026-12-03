@@ -348,6 +348,7 @@ def new_module_message(
     steps = [
         f"  {package}/main.py   # mount it: from {package}.modules.{name}.module "
         f"import module as {name}_module; add {name}_module to the modules list",
+        "  uv run terp guide business-rules   # for row constraints, calculated columns and status moves",
         f"  uv run terp migrate make {name}{migrate_args}   # generate the first migration",
         f"  uv run terp openapi{app_arg}   # regenerate the contract for /api/v1/{name}/",
     ]

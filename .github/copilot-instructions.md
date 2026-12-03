@@ -44,6 +44,8 @@ a guard to make a change pass:
   `terp.core._internal`, never a sibling module.
 - **Base classes** — `BaseTable`, `BaseSchema` / `BaseUpdateSchema`,
   `BaseService`. Don't redeclare `id` / `created_at` / `updated_at` / `version`.
+- For a stored row decision, follow `uv run terp guide business-rules` and the owner-review
+  instructions in `AGENTS.md`.
 - **Secure by default** — declare a `ModuleSpec` with a `Policy`; routers mount
   behind a deny‑by‑default guard. Raise typed `AppError`s; paginate lists
   (`Page[T]`); cap every `str` field's length.

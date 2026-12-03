@@ -17,7 +17,6 @@ from terp.cli.schema import _condition_text, _formula_text, require_loaded_model
 from terp.core.rules import rule_content_hash
 
 ARTIFACT = "rules-surface.json"
-WRITE = "terp inspect schema --format surface > rules-surface.json"
 
 
 @cache
@@ -196,7 +195,7 @@ def verify_surface(root: Path, note_prefix: str):
             if is_pinned(root, "rules-surface"):
                 return (
                     1,
-                    f"This app pins {ARTIFACT}. Restore or create its reviewed record.\n  {WRITE}",
+                    f"This app pins {ARTIFACT}. Restore its reviewed record. For first adoption, run terp guide business-rules.",
                     {"rules_state": "missing"},
                 )
             return (

@@ -286,6 +286,7 @@ def test_new_module_rejects_bad_name(tmp_path: pathlib.Path) -> None:
 def test_new_module_message_lists_next_steps() -> None:
     msg = new_module_message("invoices", [pathlib.Path("a"), pathlib.Path("b")])
     assert "terp migrate make invoices" in msg
+    assert "terp guide business-rules" in msg
     assert "2 files" in msg
 
 

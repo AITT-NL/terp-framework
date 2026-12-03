@@ -1,0 +1,127 @@
+"""The installed authoring recipe for declared business rules."""
+
+TOPIC = """\
+Declared business rules
+
+Start in the app root. Run `uv run terp inspect schema --format surface` to see
+the existing rule IDs, sentences, columns, formulas, moves and revision hashes.
+Prefer a declaration for a decision about one stored row. Custom service methods
+remain available for cross-row queries, external calls and other orchestration.
+Save their changes through BaseService so the table's declarations still run.
+
+Author a rule
+
+From a fresh app, run `uv run terp new module quotes`. The two files below bind
+four rules on one table. When extending an existing model, retain its table
+name, fields, tenant or ownership traits, and existing rules.
+
+control_plane/quote_permissions.py
+
+```python
+from terp.core import EDITOR, Permission
+
+APPROVE = Permission("quotes.approve", min_role=EDITOR, label="Approve a quote")
+```
+
+app/modules/quotes/models.py
+
+```python
+from decimal import Decimal
+from typing import ClassVar
+
+from sqlmodel import Field
+from terp.core import BaseTable, Derived, Invariant, Rules, SoftDeleteMixin, Transitions, col
+
+from control_plane.quote_permissions import APPROVE
+
+
+def net_margin(revenue, material, labour):
+    return revenue - material - labour
+
+
+class Quote(BaseTable, SoftDeleteMixin, table=True):
+    name: str = Field(max_length=200, index=True)
+    status: str = Field(default="draft", max_length=16)
+    discount_pct: Decimal = Field(default=Decimal(0), max_digits=5, decimal_places=2)
+    revenue: Decimal = Field(default=Decimal(0), max_digits=12, decimal_places=2)
+    material_cost: Decimal = Field(default=Decimal(0), max_digits=12, decimal_places=2)
+    labour_cost: Decimal = Field(default=Decimal(0), max_digits=12, decimal_places=2)
+    margin: Decimal = Field(default=Decimal(0), max_digits=12, decimal_places=2)
+
+    rules: ClassVar[Rules] = Rules(
+        Invariant("quotes.discount-ceiling", col("discount_pct") <= 25,
+                  says="A discount above 25% is refused."),
+        Invariant("quotes.draft-archive", col("deleted_at").is_null() | col("status").equals("draft"),
+                  says="Only a draft quote can be archived."),
+        Transitions("quotes.status-flow", "status", initial="draft",
+                    moves={("draft", "approved"): APPROVE},
+                    says="Approving a draft quote requires the approval grant."),
+        Derived("quotes.margin", "margin",
+                net_margin(col("revenue"), col("material_cost"), col("labour_cost")),
+                says="Margin is revenue less material and labour costs."),
+    )
+```
+
+The helper builds an expression from symbolic columns when the model is loaded.
+Give each rule a stable ID and an owner-readable sentence. Declare precision
+and scale on decimal fields. If the result needs rounding, use an explicit
+mode such as .rounded(mode="half_even") on the expression.
+
+Wire the grant and the API
+
+- In control_plane/__init__.py include APPROVE in PermissionModel(permissions=...).
+  In the quote's module.py claim the same object in ModuleSpec.permissions,
+  list QuoteService in services and include "access" in requires. Preserve
+  existing grants, services, dependencies and the module's Policy.
+- In app/main.py mount the module and pass permission_enforcer=enforce_permission
+  to create_app. Import enforce_permission from terp.capabilities.access.
+  A declared move needs its named grant and role floor. A move mapped to None
+  uses the enclosing write's authorization. See `uv run terp guide permissions`.
+- Expose the editable inputs in the create and update DTOs. Put margin only in
+  the read DTO. Use the existing service and versioned updates. For new or
+  changed columns follow `uv run terp guide migrations`.
+
+Exercise the decision
+
+Run the module's pytest cases through the normal write API. Try 25.00% and
+25.01%, and a historical 30% quote receiving a name edit, a change to 29%,
+and a correction to 25%. Check that 100.00 less 37.40 and 22.50 gives 40.10,
+then patch one cost. Try approval with and without its grant and archive a
+draft and an approved quote. After a refusal read the row and its version in a
+fresh session. See `uv run terp guide testing` for the expected outcomes.
+
+Review the change
+
+For first adoption, preview the surface on stdout or capture it in a separate
+proposal file for the owner. After review, save the reviewed output as
+rules-surface.json and add "rules-surface" to the pinned list under
+[tool.terp.verify] alongside existing pins.
+
+    uv run terp inspect schema --format surface
+
+For edits, compare the live rules against the existing pin before changing it.
+The comparison describes differences. To fail on drift, use verify.
+
+    uv run terp inspect schema --compare-rules rules-surface.json --format json
+    uv run terp verify --profile full --only rules-surface --only rules-approvals --format json
+
+Read rules_state and approval_state in the JSON checks. On an app that has
+never adopted a pin they can be "not_pinned" and "not_adopted" even with live
+declarations. In an adopted app, "matches" describes the pin and "pending"
+identifies decisions the owner still needs to make.
+For an adopted app, the release check requires owner acceptance of the exact
+active revisions and retirement of removed revisions. Only the owner records
+those decisions in rules-approvals.json.
+Never rewrite either file just to clear a failing check.
+
+    uv run terp verify --profile release --only rules-approvals --format json
+
+Check existing data
+
+    uv run terp rules check-data --format json
+
+For a change affecting existing rows, scan a migrated database with approved
+cross-tenant read access. Exit 0 means the scan completed cleanly, 1 means row
+findings, and 2 means an incomplete scan. This reads stored values including
+archived rows. Exercise transition history and grants through write requests.
+"""

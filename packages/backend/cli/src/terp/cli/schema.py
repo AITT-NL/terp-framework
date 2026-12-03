@@ -66,7 +66,7 @@ def add_schema_parser(inspect_subcommands):
         "--format",
         choices=("text", "json", "surface"),
         default="text",
-        help="Text, JSON, or the rules-surface.json record for review.",
+        help="Text, JSON, or the live business-rule record for review (terp guide business-rules).",
     )
     schema_parser.add_argument(
         "--compare-rules", metavar="PREVIOUS_SURFACE",

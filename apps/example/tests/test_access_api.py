@@ -259,7 +259,9 @@ def test_the_access_model_is_served_to_an_admin_and_refused_to_everyone_else(
             "name": "notes.delete",
             "min_role": "editor",
             "label": "Delete a note someone else wrote",
-        }
+        },
+        {"name": "quotes.approve", "min_role": "editor", "label": "Approve or reopen a quote"},
+        {"name": "quotes.place", "min_role": "editor", "label": "Place an approved quote"},
     ]
 
     notes = next(module for module in body["modules"] if module["name"] == "notes")

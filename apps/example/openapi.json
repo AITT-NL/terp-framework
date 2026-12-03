@@ -1726,6 +1726,37 @@
         "title": "Page[ProjectRead]",
         "type": "object"
       },
+      "Page_QuoteRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "skip": {
+            "title": "Skip",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "skip",
+          "limit"
+        ],
+        "title": "Page[QuoteRead]",
+        "type": "object"
+      },
       "Page_TaskRead_": {
         "properties": {
           "items": {
@@ -1933,6 +1964,221 @@
         "title": "ProjectUpdate",
         "type": "object"
       },
+      "QuoteCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "discount_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0",
+            "title": "Discount Pct"
+          },
+          "labour_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0",
+            "title": "Labour Cost"
+          },
+          "material_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0",
+            "title": "Material Cost"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "revenue": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0",
+            "title": "Revenue"
+          },
+          "status": {
+            "default": "draft",
+            "maxLength": 16,
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "QuoteCreate",
+        "type": "object"
+      },
+      "QuoteRead": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "discount_pct": {
+            "title": "Discount Pct",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "labour_cost": {
+            "title": "Labour Cost",
+            "type": "string"
+          },
+          "margin": {
+            "title": "Margin",
+            "type": "string"
+          },
+          "material_cost": {
+            "title": "Material Cost",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "revenue": {
+            "title": "Revenue",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "tenant_id",
+          "created_at",
+          "updated_at",
+          "version",
+          "note",
+          "status",
+          "discount_pct",
+          "revenue",
+          "material_cost",
+          "labour_cost",
+          "margin"
+        ],
+        "title": "QuoteRead",
+        "type": "object"
+      },
+      "QuoteUpdate": {
+        "additionalProperties": false,
+        "description": "Only supplied inputs are applied. Margin is always computed on save.",
+        "properties": {
+          "discount_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0",
+            "title": "Discount Pct"
+          },
+          "labour_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0",
+            "title": "Labour Cost"
+          },
+          "material_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0",
+            "title": "Material Cost"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "revenue": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0",
+            "title": "Revenue"
+          },
+          "status": {
+            "default": "draft",
+            "maxLength": 16,
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "description": "Version from the most recent read response, used for optimistic concurrency control. A stale value is rejected with HTTP 409.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "QuoteUpdate",
+        "type": "object"
+      },
       "SubjectAccessRead": {
         "description": "One subject's effective access, with the provenance of every right.\n\nThe answer to \"why can this person do that?\", which is the only defence an administrator\nhas against an over-broad grant. It reports what is *held*; what that lets someone do on a\ngiven route is the declared model's question (``GET /model``), and a pane joins the two.\n\nIt deliberately does **not** carry the subject's global rank. That lives in the users\ntable, which this capability cannot import \u2014 its whole premise is being a leaf the\nidentity modules depend on rather than the reverse \u2014 and a field nothing here could ever\nfill would be structurally null. A pane already fetches the account to show its detail\nscreen, so it has the rank; adding a seam to duplicate it here would be a second source\nof truth for one integer.",
         "properties": {
@@ -2133,7 +2379,9 @@
       "TerpPermission": {
         "description": "Every permission name this app declares. Gate a client control on one of these rather than on a string literal, so a rename stops type-checking instead of silently over- or under-gating.",
         "enum": [
-          "notes.delete"
+          "notes.delete",
+          "quotes.approve",
+          "quotes.place"
         ],
         "title": "TerpPermission",
         "type": "string"
@@ -4824,6 +5072,233 @@
         "summary": "Edit a project",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/api/v1/quotes/": {
+      "get": {
+        "operationId": "quotes.list_quotes",
+        "parameters": [
+          {
+            "description": "Rows to skip.",
+            "in": "query",
+            "name": "skip",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Rows to skip.",
+              "minimum": 0,
+              "title": "Skip",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum rows to return.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Maximum rows to return.",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_QuoteRead_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List quotes",
+        "tags": [
+          "quotes"
+        ]
+      },
+      "post": {
+        "operationId": "quotes.create_quote",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create a quote",
+        "tags": [
+          "quotes"
+        ]
+      }
+    },
+    "/api/v1/quotes/{item_id}": {
+      "delete": {
+        "operationId": "quotes.delete_quote",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive a draft quote",
+        "tags": [
+          "quotes"
+        ]
+      },
+      "get": {
+        "operationId": "quotes.get_quote",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "View a quote",
+        "tags": [
+          "quotes"
+        ]
+      },
+      "patch": {
+        "operationId": "quotes.update_quote",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit a quote",
+        "tags": [
+          "quotes"
         ]
       }
     },

@@ -1,9 +1,4 @@
-"""Example-app permission model: the role ladder + the named permissions — declared once.
-
-The ladder is the packaged one (``viewer < editor < admin``); what this app adds is a
-single **named permission**, and the reason it exists at all is worth stating, because
-until now this repository declared none and the fine-grained half of the authorization
-model had no consumer anywhere in it.
+"""Example-app grants for deleting notes and changing quote status.
 
 ``notes`` is an ordinary CRUD module: ``Policy.default()`` lets a VIEWER read and an
 EDITOR write. That tier answers "may this person change notes?" — and for deletion it
@@ -18,6 +13,9 @@ The ``min_role`` floor is EDITOR to match the module's write tier. A route-level
 route — it is what makes ``terp grant`` warn when the permission is granted to a subject
 who could not write a note anyway, which is a grant that would sit in the table and
 never fire.
+
+Approving or reopening a quote requires ``quotes.approve``. Ordering an approved
+quote requires ``quotes.place``. The quote model binds each grant to its move.
 """
 
 from __future__ import annotations
@@ -31,14 +29,12 @@ NOTES_DELETE_PERMISSION = Permission(
     label="Delete a note someone else wrote",
 )
 
+QUOTES_APPROVE = Permission("quotes.approve", min_role=EDITOR, label="Approve or reopen a quote")
+QUOTES_PLACE = Permission("quotes.place", min_role=EDITOR, label="Place an approved quote")
+
 permission_model = PermissionModel(
-    permissions=(NOTES_DELETE_PERMISSION,),
-    # STRICT from the start, which this app can afford because it declares one permission
-    # and that permission is labelled. The framework default is OFF for the reason ADR 0102
-    # gives about its own coverage flip — turning it on before declarations carry labels
-    # refuses the boot of every app that has any — but the app that has to demonstrate the
-    # control is the wrong place to leave it off.
+    permissions=(NOTES_DELETE_PERMISSION, QUOTES_APPROVE, QUOTES_PLACE),
     label_coverage=LabelCoverage.STRICT,
 )
 
-__all__ = ["NOTES_DELETE_PERMISSION", "permission_model"]
+__all__ = ["NOTES_DELETE_PERMISSION", "QUOTES_APPROVE", "QUOTES_PLACE", "permission_model"]

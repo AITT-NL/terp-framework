@@ -677,12 +677,14 @@ This phase establishes the transaction guarantees used by declared rules.
       decimal findings per rule revision. SQLite and PostgreSQL cover historical
       rows, chained formulas, rounding and read-only scans. PostgreSQL refuses
       a scan when row-level security would filter the result.
-- [ ] `apps/example`: one table declaring a flow, two invariants and a derived column, with
-      examples.
-- [ ] A `terp guide` topic and two template `AGENTS.md` lines: reach for a declaration before a
-      service branch, and never write the record or an approval to turn the gate green.
-- [ ] Run the same confirmed quote outcomes and request-persistence checks locally against
-      the declared implementation.
+- [x] The [worked quote example](../../../apps/example/README.md#worked-example--sales-quotes)
+      declares one status flow, a discount ceiling, draft-only archive and derived margin.
+      The example includes its migration, tenant-scoped HTTP routes and pinned rule revisions.
+- [x] `terp guide business-rules` and the generated `AGENTS.md` lead authors from a row decision
+      through declaration, inspection, testing and owner review.
+- [x] Run the [confirmed quote cases](../../../apps/example/tests/test_quotes_rules.py)
+      through the declared implementation on SQLite and PostgreSQL. Create and partial edit
+      each commit once. Refused requests preserve the stored quote and version.
 - [ ] Verify that an owner can review a rule change. Plant a moved threshold, a flipped operator, a
       removed move and a rule approved by its own author, without saying which. Record how many
       an owner finds, and how fast, from the plain-language change list and from the code diff.

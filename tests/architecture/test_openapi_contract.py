@@ -70,7 +70,7 @@ def test_openapi_contract_is_base_profile_only(tmp_path: pathlib.Path) -> None:
     committed = json.loads(_CONTRACT.read_text(encoding="utf-8"))
     regenerated = _regenerate("app.main:build_base_profile", tmp_path / "openapi.json")
     # The example's own domain modules must NOT leak into the bundled contract.
-    domain = ("/api/v1/notes", "/api/v1/tasks", "/api/v1/projects", "/api/v1/journals")
+    domain = ("/api/v1/notes", "/api/v1/tasks", "/api/v1/projects", "/api/v1/journals", "/api/v1/quotes")
     assert not [route for route in regenerated.get("paths", {}) if route.startswith(domain)]
     _assert_no_drift(
         committed,
