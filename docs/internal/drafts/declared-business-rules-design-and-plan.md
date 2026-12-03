@@ -759,7 +759,9 @@ This phase establishes the transaction guarantees used by declared rules.
       redundant checks are advisory. A proven empty intersection fails.
 - [x] Generate deterministic single edits for each rule kind with `terp rules mutate`.
       Normalize arithmetic terms, decimal limits on the column grid and self-moves.
-- [ ] Run pure examples in memory and select affected operation tests for stateful rules.
+- [x] Run independent expression observations in memory. For stateful rules, pass
+      `--operation-test` to replay the app's parametrized examples on the original
+      and edited validator. Report the exact pytest nodes and their outcomes.
 - [ ] Grade the two multiplication cases in §4.4 separately for static example coverage and
       detection of the dropped operand.
 - [x] Report distinguishing synthetic inputs, proven equivalents, duplicates and unresolved

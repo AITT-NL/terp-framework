@@ -25,6 +25,8 @@ decision, 0001 onwards.
 - `terp rules mutate` measures examples against targeted edits to a selected rule
   or the rules changed since a previous surface. The advisory report distinguishes
   detections by proposed and confirmed examples, equivalent edits, and open questions.
+  Pass `--operation-test` to exercise grants, historical edits and archive behavior
+  through a selected application test on its disposable database.
 
 - `terp verify --only rule-bounds` checks live decimal limits in quick, full and
   release. If a standalone floor exceeds the ceiling on the same column, it names

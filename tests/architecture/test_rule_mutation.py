@@ -61,6 +61,7 @@ def test_cli_runs_live_and_selects_changes_and_retirements(
         compare_rules=None,
         rule=["quote.margin"],
         rules_command="mutate",
+        operation_test=[],
     )
     assert run_rules(args) == 0
     assert "Original declaration disagrees with bad" in capsys.readouterr().out
@@ -79,6 +80,10 @@ def test_cli_runs_live_and_selects_changes_and_retirements(
     report = pilot.measure(tmp_path, previous=previous)
     assert [r["ruleId"] for r in report["rules"]] == [rules[0]["id"]]
     assert report["retired"] == ["quote.retired"]
+    replays = []
+    monkeypatch.setattr(pilot, "replay", lambda *args: replays.append(args[2]["id"]))
+    pilot.measure(tmp_path, ["quote.simple-flow"], operation_tests=["tests/test_app.py"])
+    assert replays == ["quote.simple-flow"]
     monkeypatch.setattr(
         pilot, "read_examples", lambda *a: [dict(recordedContentHash="changed")]
     )
