@@ -730,8 +730,14 @@ This phase establishes the transaction guarantees used by declared rules.
       and a different value where the comparison decides the outcome. Report each
       occurrence with its path and expected outcome under negation. The quote archive
       examples exercise a draft, an approved quote and an ordered quote through HTTP.
-- [ ] Extend example coverage to invariant conditions that read calculated outputs
-      and to decimal comparisons inside compound conditions.
+- [x] For decimal comparisons inside compound conditions on direct row inputs, check
+      the inclusive limit and the first representable value outside it. Each occurrence
+      counts only where it decides the outcome, including under negation. The expense
+      fixture records acceptance at 25.00, a refused update to 25.01 without a receipt
+      date, and acceptance at 25.01 with a receipt date. Inspect the proposals with
+      `uv run terp inspect schema --app-root tests/fixtures/expense`, then run
+      `uv run terp verify --root tests/fixtures/expense --only rule-examples`.
+- [ ] Extend example coverage to invariant conditions that read calculated outputs.
 - [ ] The contradiction checks of §3.3 in verify.
 - [ ] A mutant generator per kind, normalising known equivalents.
 - [ ] Run pure examples in memory and select affected operation tests for stateful rules.

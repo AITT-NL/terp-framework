@@ -211,6 +211,17 @@ for the field, operator, literal, condition path and matching example IDs.
 The states "equal" and "different" describe the value compared to the literal.
 The expected outcome also takes negation and the surrounding condition into account.
 
+For a decimal floor or ceiling inside a compound condition, inspect boundaries
+in verify JSON. Each row gives the condition path, operator, declared limit,
+exact example value and expected outcome. Use the limit and the first value
+outside it at the column's decimal scale. Negation reverses the outcomes.
+Record the other condition inputs so this comparison decides the write.
+
+For example, an expense above 25.00 requires a receipt date. With receipt_date null,
+25.00 passes and an edit to 25.01 gets "validation_failed". With a receipt date,
+25.01 passes through the receipt clause. That case covers the receipt date check.
+The two examples without a receipt date cover the decimal boundary.
+
 Review the change
 
 For first adoption, preview the surface on stdout or capture it in a separate

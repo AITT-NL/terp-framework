@@ -2,33 +2,33 @@
 
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Column, DateTime, MetaData, Numeric, String, Table
+from sqlalchemy import Boolean, Column, DateTime, Numeric, String
 
 from terp.cli.rule_examples import _table_coverage
-from terp.core import col
-from terp.core._rule_invariants import _record, leaves
+from terp.core import col, declared_rules
+
+from .test_declared_archive import bind
 
 
-def coverage(condition, cases, *, soft_delete=False, section="null_tests"):
-    table = Table(
-        "ticket",
-        MetaData(),
-        Column("why", String(20)),
-        Column("flag", Boolean),
-        Column("stage", String(20), nullable=False),
-        Column("amount", Numeric(5, 2), nullable=False),
-        Column("deleted_at", DateTime(timezone=True)),
+def coverage(
+    condition, cases, *, soft_delete=False, section="null_tests", precision=5, scale=2
+):
+    model = bind(
+        [
+            Column("why", String(20)),
+            Column("flag", Boolean),
+            Column("stage", String(20), nullable=False),
+            Column("amount", Numeric(precision, scale), nullable=False),
+            Column("deleted_at", DateTime(timezone=True)),
+        ],
+        condition,
     )
-    reads = sorted({leaf.field for leaf in leaves(condition)})
-    rule = dict(
-        id="tickets.check",
-        kind="invariant",
-        reads=reads,
-        body={"condition": _record(condition, table.c)},
-        columns={k: {"nullable": table.c[k].nullable} for k in reads},
-    )
+    table = model.__table__
     return _table_coverage(
-        [(table, [rule])], cases, {}, soft_delete_tables=[table] if soft_delete else []
+        [(table, declared_rules(model))],
+        cases,
+        {},
+        soft_delete_tables=[table] if soft_delete else [],
     )[section]
 
 
@@ -43,7 +43,7 @@ def case(name, changes, *, before=None, archive=False, refuse=None, values=None)
         expected["values"] = values
     return dict(
         id=name,
-        ruleId="tickets.check",
+        ruleId="sample.check",
         operation=operation,
         status="confirmed",
         **({} if before is None else {"before": before}),

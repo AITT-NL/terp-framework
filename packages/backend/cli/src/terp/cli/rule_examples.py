@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from datetime import UTC, date, datetime, time
-from decimal import Context, Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation
 from functools import cache
 from stat import S_ISREG
 from uuid import UUID
@@ -14,9 +14,10 @@ from pydantic import ConfigDict, TypeAdapter
 from sqlmodel import SQLModel
 from sqlmodel.sql.sqltypes import AutoString
 
+from terp.cli.rule_condition_examples import condition_coverage
+from terp.cli.rule_decimal_examples import decimal_column, decimal_targets
 from terp.cli.rule_example_report import render_examples
 from terp.cli.rule_formula_examples import formula_coverage, formula_plans
-from terp.cli.rule_condition_examples import condition_coverage
 from terp.cli.rule_transition_examples import transition_coverage
 from terp.cli.rules_approvals import APPROVALS, _decisions
 from terp.cli.rules_surface import (
@@ -143,17 +144,6 @@ def _exercises(example, column, target, outcome):
     return column.name not in values or _number(values[column.name], column) == target
 
 
-def _decimal_column(rule, field):
-    metadata = rule["columns"][field]
-    return DecimalColumn(
-        name=field,
-        precision=metadata["precision"],
-        scale=metadata["scale"],
-        personal=metadata["personal"],
-        nullable=metadata["nullable"],
-    )
-
-
 def _matches_by_status(matches):
     return {
         status: [e["id"] for e in matches if e["status"] == status]
@@ -171,23 +161,9 @@ def _by_rule(examples):
 def _boundary_rows(key, bound, column, examples):
     coverage = []
     field, operator, limit = bound
-    context = Context(prec=column.precision + 1)
-    unit = Decimal((0, (1,), -column.scale))
-    limit = context.quantize(limit, unit)
-    targets = [(limit, "accepted")]
-    outside = (
-        context.add(limit, unit) if operator == "<=" else context.subtract(limit, unit)
-    )
-    if column.decimal(outside) is not None:
-        targets.append((outside, "refused"))
-    side = "above" if operator == "<=" else "below"
-    for target, outcome in targets:
+    for target, at_limit, description in decimal_targets(column, operator, limit):
+        outcome = "accepted" if at_limit else "refused"
         matches = [e for e in examples if _exercises(e, column, target, outcome)]
-        description = (
-            f"{field} at {limit:f}"
-            if target == limit
-            else f"{field} at {target:f} (the first value {side} {limit:f})"
-        )
         coverage.append(
             dict(
                 ruleId=key,
@@ -209,7 +185,7 @@ def boundary_coverage(rules, examples):
         bound = _decimal_bound(rule)
         if bound is None:
             continue
-        column = _decimal_column(rule, bound.field)
+        column = decimal_column(bound.field, rule["columns"][bound.field])
         coverage.extend(_boundary_rows(key, bound, column, by_rule[key]))
     return coverage
 
@@ -373,14 +349,15 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
                 continue
             bound = _decimal_bound(rule)
             if bound is None:
-                nulls, comparisons = condition_coverage(
+                nulls, comparisons, limits = condition_coverage(
                     rule, checked, editable, table in soft_delete_tables
                 )
+                boundaries.extend(limits)
                 null_tests.extend(nulls)
                 text_comparisons.extend(comparisons)
                 continue
             field = bound.field
-            column = _decimal_column(rule, field)
+            column = decimal_column(field, rule["columns"][field])
             targets = _boundary_rows(key, bound, column, [e for e, _ in checked])
             if field in editable:
                 boundaries.extend(targets)
