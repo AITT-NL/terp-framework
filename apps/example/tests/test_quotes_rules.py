@@ -17,15 +17,14 @@ from terp.core import db
 from terp.migrations import upgrade
 
 QUOTES = "/api/v1/quotes/"
-DISCOUNT_CASES = {
-    case["id"]: case
+DISCOUNT_CASES = [
+    case
     for case in json.loads(
         (Path(__file__).resolve().parents[1] / "rules-examples.json").read_text(encoding="utf-8")
     )["examples"]
     if case["ruleId"] == "quotes.discount-ceiling"
-}
+]
 INPUTS = {
-    **DISCOUNT_CASES["quotes.discount-at-limit"]["changes"],
     "revenue": "100.00",
     "material_cost": "37.40",
     "labour_cost": "22.50",
@@ -70,7 +69,17 @@ def stored(engine):
         return connection.execute(select(Quote.__table__)).mappings().all()
 
 
-@pytest.mark.parametrize("case", DISCOUNT_CASES.values(), ids=DISCOUNT_CASES)
+def assert_values(expected, actual):
+    for field, value in expected.items():
+        if Quote.__table__.c[field].type.python_type is Decimal:
+            assert Decimal(actual[field]) == Decimal(value), field
+        else:
+            assert actual[field] == value, field
+
+
+@pytest.mark.parametrize(
+    "case", DISCOUNT_CASES, ids=[case["id"] for case in DISCOUNT_CASES]
+)
 def test_discount_example(case, token_client, db_engine):
     client = token_client(tenant=uuid4())
     changes = case["changes"]
@@ -86,6 +95,8 @@ def test_discount_example(case, token_client, db_engine):
         with db_engine.begin() as conn:
             conn.execute(table.update().where(table.c.id == UUID(quote["id"])).values(**case["before"]))
     before = stored(db_engine)
+    if "before" in case:
+        assert_values(case["before"], before[0])
     with commits(db_engine, int(accepted)):
         if case["operation"] == "create":
             response = client.post(QUOTES, json=changes)
@@ -97,9 +108,9 @@ def test_discount_example(case, token_client, db_engine):
     if accepted:
         actual = response.json()
         (row,) = stored(db_engine)
-        for key, value in (case.get("before", {}) | changes | expected.get("values", {})).items():
-            assert actual[key] == value
-            assert row[key] == (Decimal(value) if key == "discount_pct" else value)
+        fields = case.get("before", {}) | changes | expected.get("values", {})
+        assert_values(fields, actual)
+        assert_values(fields, row)
         assert row["version"] == actual["version"]
         if before:
             assert row["version"] == before[0]["version"] + 1
@@ -148,7 +159,7 @@ def test_margin_and_atomic_partial_edits(token_client, db_engine):
         Decimal("37.40"),
     )
     with commits(db_engine, 0):
-        refused = patch(revenue="90.00", **DISCOUNT_CASES["quotes.discount-over-limit"]["changes"])
+        refused = patch(revenue="90.00", discount_pct="50.00")
     assert refused.status_code == 400
     assert stored(db_engine) == before
 

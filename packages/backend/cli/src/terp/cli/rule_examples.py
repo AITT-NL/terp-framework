@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from decimal import Decimal, InvalidOperation
+from decimal import Context, Decimal, InvalidOperation
+from stat import S_ISREG
 
 from terp.cli.rules_approvals import APPROVALS, _decisions
 from terp.cli.rules_surface import _ceiling, _unique_keys, _validator, live_rules
-from terp.core.rules import example_content_hash
+from terp.core.rules import DecimalColumn, example_content_hash
 
 EXAMPLES = "rules-examples.json"
 
@@ -31,20 +32,21 @@ def _integer(token):
 
 def read_examples(root, rule_ids):
     path = root / EXAMPLES
-    if path.is_symlink():
-        raise ValueError(f"{EXAMPLES} must be a regular file under review")
     try:
-        doc = json.loads(
-            path.read_text(encoding="utf-8"),
-            object_pairs_hook=_unique_keys,
-            parse_float=_integer,
-            parse_constant=_integer,
-        )
+        mode = path.lstat().st_mode
     except FileNotFoundError:
         return []
+    if not S_ISREG(mode):
+        raise ValueError(f"{EXAMPLES} must be a regular file under review")
+    doc = json.loads(
+        path.read_text(encoding="utf-8"),
+        object_pairs_hook=_unique_keys,
+        parse_float=_integer,
+        parse_constant=_integer,
+    )
     if error := next(_validator("rules-examples").iter_errors(doc), None):
         raise ValueError(f"Invalid {EXAMPLES} at {error.json_path}: {error.message}")
-    decisions = _decisions(root / APPROVALS, subject="example")
+    decisions = _decisions(root / APPROVALS)
     indexed = {}
     for example in doc["examples"]:
         key, rule = example["id"], example["ruleId"]
@@ -56,7 +58,7 @@ def read_examples(root, rule_ids):
         row = dict(example, contentHash=digest)
         confirmations = []
         if digest == example["contentHash"]:
-            confirmations = decisions.get((key, digest, "confirmed"), [])
+            confirmations = decisions.get(("example", key, digest, "confirmed"), [])
         else:
             row["recordedContentHash"] = example["contentHash"]
         indexed[key] = dict(
@@ -90,24 +92,24 @@ def describe_example(row):
     return line
 
 
-def _number(value):
+def _number(value, column):
     if not isinstance(value, str):
         return None
     try:
         number = Decimal(value)
     except InvalidOperation:
         return None
-    return number if number.is_finite() else None
+    return column.decimal(number)
 
 
-def _exercises(example, field, target, outcome):
+def _exercises(example, column, target, outcome):
     if (
         example["operation"] == "archive"
-        or _number(example["changes"].get(field)) != target
+        or _number(example["changes"].get(column.name), column) != target
     ):
         return False
     if example["operation"] == "update":
-        old = _number(example["before"].get(field))
+        old = _number(example["before"].get(column.name), column)
         if old is None or old == target:
             return False
     expected = example["expected"]
@@ -126,17 +128,23 @@ def boundary_coverage(rules, examples):
         if ceiling is None:
             continue
         field, limit = ceiling
-        column = rule["columns"][field]
-        unit = Decimal(1).scaleb(-column["scale"])
-        limit = limit.quantize(unit)
+        metadata = rule["columns"][field]
+        column = DecimalColumn(
+            name=field, precision=metadata["precision"], scale=metadata["scale"],
+            personal=metadata["personal"], nullable=metadata["nullable"],
+        )
+        context = Context(prec=column.precision + 1)
+        unit = Decimal((0, (1,), -column.scale))
+        limit = context.quantize(limit, unit)
         targets = [(limit, "accepted")]
-        if limit + unit < Decimal(10) ** (column["precision"] - column["scale"]):
-            targets.append((limit + unit, "refused"))
+        above = context.add(limit, unit)
+        if column.decimal(above) is not None:
+            targets.append((above, "refused"))
         for target, outcome in targets:
             matches = [
                 e
                 for e in by_rule[key]
-                if _exercises(e, field, target, outcome)
+                if _exercises(e, column, target, outcome)
             ]
             confirmed = [e["id"] for e in matches if e["status"] == "confirmed"]
             proposed = [e["id"] for e in matches if e["status"] == "proposed"]

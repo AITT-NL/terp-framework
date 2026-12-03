@@ -115,10 +115,12 @@ Only the owner confirms the exact example ID and contentHash in rules-approvals.
 (subject "example", outcome "confirmed", approvedBy and approvedAt). Editing the
 case creates a proposed revision. Inspection shows the new hash if the file still
 holds the old one. Correct the example record before requesting confirmation.
+An app can confirm examples before it adopts a rule pin.
 
 The quick check looks for confirmed examples at a literal decimal ceiling and one
-column unit above it. Missing cases are advisory. Invalid evidence fails the
-check. Run the request tests separately to prove the stored behavior.
+column unit above it. An update counts when the prior value fits the column
+and differs from the requested value. Missing cases are advisory. Invalid
+evidence fails the check. Run the request tests separately to prove the stored behavior.
 
 Review the change
 

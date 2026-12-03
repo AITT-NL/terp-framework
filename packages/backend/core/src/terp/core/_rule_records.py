@@ -69,8 +69,10 @@ def _example_row(row):
     # JSON Schema integers include 1.0; the canonical encoding uses 1.
     result = dict(row)
     for field, value in row.items():
-        if isinstance(value, float):
-            if not value.is_integer() or abs(value) > 2**53 - 1:
+        if type(value) in (int, float):
+            if abs(value) > 2**53 - 1 or (
+                isinstance(value, float) and not value.is_integer()
+            ):
                 raise ValueError(f"Example field {field} needs an interoperable integer")
             result[field] = int(value)
     return result
