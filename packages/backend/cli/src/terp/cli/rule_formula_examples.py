@@ -2,14 +2,13 @@
 
 from dataclasses import dataclass
 
-from terp.cli.rule_rounding_examples import rounding_alternatives
+from terp.cli.rule_rounding_examples import rounding_checks
 from terp.core.errors import ErrorDetail
 from terp.core.rules import _bound, _BoundDerived
 
 
-def _calculate(binding, values):
-    operands = {field: values[binding.columns[field].name] for field in binding.inputs}
-    return binding.calculate(operands.__getitem__)
+def _reader(binding, values):
+    return lambda field: values[binding.columns[field].name]
 
 
 @dataclass
@@ -20,7 +19,7 @@ class FormulaPlan:
     def calculate(self, row):
         values = {name: row[name] for name in self.inputs}
         for target, binding in self.steps.items():
-            result = _calculate(binding, values)
+            result = binding.calculate(_reader(binding, values))
             if isinstance(result, ErrorDetail):
                 return values, target
             values[target] = result
@@ -73,15 +72,9 @@ def formula_coverage(rule, plan, checked, editable, soft_delete):
         f"recalculating {target} after editing one input and keeping the others",
     )
     criteria = [full, partial] if len(inputs) > 1 else [full]
-    rounding = []
-    for site, alternate in rounding_alternatives(plan.steps, target):
-        description = (
-            f"{target} at a tie where {site['mode']} and {site['comparedMode']} "
-            f"give different outcomes at {site['places']} decimal places ({site['path']})"
-        )
-        item = criterion("rounding_boundary", description, **site)
-        criteria.append(item)
-        rounding.append((item, alternate))
+    rounding = list(rounding_checks(plan.steps, target, criterion))
+    for check in rounding:
+        criteria.extend(check.rows.values())
     disagreements = []
     for example, (before, changes, expected) in checked:
         operation = example["operation"]
@@ -123,8 +116,10 @@ def formula_coverage(rule, plan, checked, editable, soft_delete):
         }
         if operation == "update" and not changed:
             continue
-        for item, alternate in rounding:
-            if _calculate(alternate, actual) != actual[target]:
+        read = _reader(plan.steps[target], actual)
+        for check in rounding:
+            item = check.matching_row(read)
+            if item is not None and check.alternate.calculate(read) != actual[target]:
                 item[example["status"]].append(example["id"])
         if supplied == inputs:
             values = {row[name] for name in inputs}

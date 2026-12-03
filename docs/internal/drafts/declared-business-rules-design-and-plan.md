@@ -721,8 +721,13 @@ This phase establishes the transaction guarantees used by declared rules.
       SQLite and PostgreSQL. From the repository root, run
       `uv run terp verify --root tests/fixtures/rounding --only rule-examples` and
       `uv run terp inspect schema --app-root tests/fixtures/rounding`.
-- [ ] Extend the advisory §4.4 criteria to directed rounding, other comparisons and
-      invariant conditions that read calculated outputs.
+- [x] For ceiling, floor, up and down, check the closest fractional step above and
+      below an exact output unit for each sign. A half-unit grid needs one midpoint
+      per sign. Whole-unit grids need none. The signed cents fixture above also
+      exercises ceiling on both sides of ±1.24 through the service. Only an example
+      whose independent final result distinguishes the opposite direction counts.
+- [ ] Extend the advisory §4.4 criteria to other comparisons and invariant conditions
+      that read calculated outputs.
 - [ ] The contradiction checks of §3.3 in verify.
 - [ ] A mutant generator per kind, normalising known equivalents.
 - [ ] Run pure examples in memory and select affected operation tests for stateful rules.

@@ -1,4 +1,4 @@
-"""Credit a midpoint only when changing that rounding site affects the saved result."""
+"""Credit a rounding example when changing that site affects the saved result."""
 
 import json
 import os
@@ -54,7 +54,24 @@ def test_the_guide_fixture_can_be_inspected_confirmed_and_compared(tmp_path):
 
     check = verify()
     assert check["examples_state"] == "gaps"
-    _, up, down = check["formulas"]
+
+    def nearest(check):
+        return [r for r in check["formulas"] if r["criterion"] == "rounding_boundary"]
+
+    def directed(check):
+        return [
+            r
+            for r in check["formulas"]
+            if r["criterion"] == "directed_rounding_boundary"
+        ]
+
+    up, down = nearest(check)
+    assert len(directed(check)) == 4
+    for row in directed(check):
+        assert (row["confirmed"], row["proposed"]) == (
+            [],
+            [f"amounts.{row['sign']}-{row['side']}"],
+        )
     assert up["places"] == down["places"] == 2
     assert (up["mode"], up["comparedMode"], up["confirmed"], up["proposed"]) == (
         "half_even",
@@ -69,13 +86,24 @@ def test_the_guide_fixture_can_be_inspected_confirmed_and_compared(tmp_path):
     approvals(tmp_path, examples)
     check = verify()
     assert check["examples_state"] == "covered"
-    assert check["formulas"][1]["confirmed"] == up["proposed"]
+    assert nearest(check)[0]["confirmed"] == up["proposed"]
+    assert all(
+        r["confirmed"] == [f"amounts.{r['sign']}-{r['side']}"] for r in directed(check)
+    )
     model = tmp_path / "rounding_app/modules/amounts/models.py"
     model.write_text(model.read_text().replace('mode="half_even"', 'mode="half_up"'))
     check = verify()
     assert check["examples_state"] == "disagreements"
     assert [i["exampleId"] for i in check["formula_disagreements"]] == up["proposed"]
-    assert check["formulas"][1]["confirmed"] == []
+    assert nearest(check)[0]["confirmed"] == []
+    model.write_text(model.read_text().replace('mode="ceiling"', 'mode="down"'))
+    check = verify()
+    assert {i["exampleId"] for i in check["formula_disagreements"]} == {
+        *up["proposed"],
+        "amounts.positive-above",
+        "amounts.positive-below",
+    }
+    assert {r["sign"] for r in directed(check) if r["confirmed"]} == {"negative"}
 
 
 def test_signed_examples_match_the_values_persisted_by_the_service(terp_db_url):
@@ -97,13 +125,15 @@ class Amounts(BaseService):
 db = create_engine(os.environ["ROUNDING_TEST_DB"])
 Amount.__table__.create(db)
 for example in json.loads(Path("rules-examples.json").read_text())["examples"]:
-    expected = Decimal(example["expected"]["values"]["payable"])
+    expected = {field: Decimal(value) for field, value in example["expected"]["values"].items()}
+    assert expected, example["id"]
     with Session(db) as writer:
         row = Amounts().create(writer, CreateAmount(**example["changes"]))
-        assert row.payable == expected, example["id"]
+        assert {field: getattr(row, field) for field in expected} == expected, example["id"]
         key = row.id
     with Session(db) as reader:
-        assert reader.get(Amount, key).payable == expected, example["id"]
+        stored = reader.get(Amount, key)
+        assert {field: getattr(stored, field) for field in expected} == expected, example["id"]
 db.dispose()
 """
     subprocess.run(
