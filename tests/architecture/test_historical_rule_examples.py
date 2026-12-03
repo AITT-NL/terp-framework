@@ -18,8 +18,11 @@ from .test_rules_surface_review import cli, write_model
 def test_quick_verify_historical_edit_from_missing_to_confirmed(tmp_path):
     write_model(tmp_path, "25")
     model = tmp_path / "app/modules/quotes/models.py"
+    # The surface publishes the column name even when SQLAlchemy indexes it by a separate key.
     with model.open("a") as out:
-        out.write("    description: str = Field(max_length=50)\n")
+        out.write(
+            '    description: str = Field(max_length=50, sa_column_kwargs={"key": "note_key"})\n'
+        )
     boundaries = fixtures()[:2]
     historical = fixtures()[2]
 
@@ -120,6 +123,9 @@ def test_project_coverage_only_counts_a_real_unrelated_edit(tmp_path, monkeypatc
             expected={"outcome": "accepted", "values": {"revenue": "not-a-price"}},
         ),
         case("noop", changes={"note": "Original terms"}),
+        case("trimmed-noop", changes={"note": " Original terms "}),
+        case("nul-text", changes={"note": "Revised\x00terms"}),
+        edit("stored-padding", "note", " Original terms ", "Original terms"),
         case("empty", changes={}),
         case("missing-prior", before={"discount_pct": "30.00"}),
         case(
@@ -147,7 +153,9 @@ def test_project_coverage_only_counts_a_real_unrelated_edit(tmp_path, monkeypatc
     approvals(tmp_path, rows)
     report = rule_examples._project_coverage(tmp_path)
     (row,) = report["historical_edits"]
-    assert row["confirmed"] == sorted([historical["id"], "case.explicit", "case.price"])
+    assert row["confirmed"] == sorted(
+        [historical["id"], "case.explicit", "case.price", "case.stored-padding"]
+    )
 
     rows[0]["changes"] = {"note": "Another edit"}
     write(tmp_path, rows)
@@ -194,6 +202,27 @@ def test_opaque_fields_can_accompany_a_provable_edit_and_formula_inputs_are_rela
     assert counts(historical["changes"])
     assert not counts({"payload": "new"})
     assert not counts({"note": "updated", "base": "35.00"})
+
+
+def test_timestamp_edit_uses_request_offsets_and_the_stored_utc_instant():
+    from datetime import UTC, datetime
+
+    from terp.core import BaseSchema, UtcDateTime
+
+    class Change(BaseSchema):
+        moment: datetime
+
+    columns = {"moment": Column("moment", UtcDateTime(), nullable=True)}
+    naive = {"moment": "2026-03-01T10:00:00"}
+    offset = {"moment": "2026-03-01T11:00:00+01:00"}
+    stored = rule_examples._comparable_values(naive, columns)
+    assert stored["moment"] == datetime(2026, 3, 1, 10, tzinfo=UTC)
+    assert rule_examples._comparable_values(offset, columns, request=True) == stored
+    assert Change.model_validate(offset).moment == stored["moment"]
+    with pytest.raises(ValueError, match="offset"):
+        Change.model_validate(naive)
+    with pytest.raises(ValueError, match="offset"):
+        rule_examples._comparable_values(naive, columns, request=True)
 
 
 def test_impossible_historical_edits_do_not_create_gaps():
