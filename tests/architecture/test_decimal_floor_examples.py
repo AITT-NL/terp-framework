@@ -85,9 +85,15 @@ def test_quick_verify_shows_exact_floor_and_historical_confirmations(tmp_path):
         history["proposed"],
     ) == ("5.00", ">=", [], [historical["id"]])
     assert "preserves a stored discount_pct below 5.00" in report["output_tail"]
+    wrong_output = example("rewritten-floor", {"discount_pct": "5.00"})
+    wrong_output["expected"]["values"] = {"discount_pct": "5.01"}
+    wrong_output["contentHash"] = example_content_hash(wrong_output)
+    rows.append(wrong_output)
+    write(tmp_path, rows)
     approvals(tmp_path, rows)
     report = check()
     assert report["examples_state"] == "covered"
+    assert report["boundaries"][0]["confirmed"] == [at["id"]]
     assert report["historical_edits"][0]["confirmed"] == [historical["id"]]
     historical["changes"]["note"] = "revised"
     historical["contentHash"] = example_content_hash(historical)
@@ -134,6 +140,21 @@ def test_owner_diff_identifies_both_ends_of_a_moved_floor(tmp_path):
     new["contentHash"] = rule_content_hash(new)
     report = render_review(graph([new]), "text", str(pin))
     assert "→" in report and "now passes" not in report and "now fails" not in report
+
+
+def test_owner_diff_prints_small_monetary_limits_in_plain_decimal(tmp_path):
+    old = fixture_rules()[0]
+    old["columns"]["discount_pct"].update(precision=12, scale=8)
+    condition = old["body"]["condition"]
+    condition.update(op=">=", right={"op": "decimal", "value": "0.00000001"})
+    old["contentHash"] = rule_content_hash(old)
+    pin = tmp_path / "previous.json"
+    pin.write_text(render_review(graph([old]), "surface", None))
+    new = deepcopy(old)
+    new["body"]["condition"]["right"]["value"] = "0.00000002"
+    new["contentHash"] = rule_content_hash(new)
+    report = render_review(graph([new]), "text", str(pin))
+    assert "at or above 0.00000001 and below 0.00000002 now fails" in report
 
 
 def test_floor_on_calculated_column_asks_only_for_a_possible_unrelated_edit(tmp_path):

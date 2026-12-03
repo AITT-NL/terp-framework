@@ -125,9 +125,9 @@ def _explain(old, new):
         ):
             lower, upper = sorted((before.limit, after.limit))
             interval = (
-                f"above {lower} and up to and including {upper}"
+                f"above {lower:f} and up to and including {upper:f}"
                 if after.operator == "<="
-                else f"at or above {lower} and below {upper}"
+                else f"at or above {lower:f} and below {upper:f}"
             )
             outcome = "passes" if after.accepts(before.limit) else "fails"
             notes.append(f"{after.field} {interval} now {outcome} this rule.")
