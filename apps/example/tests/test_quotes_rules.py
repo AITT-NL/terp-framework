@@ -126,6 +126,10 @@ def test_rule_example(case, token_client, db_session, db_engine):
         assert response.json()["code"] == expected["reason"]
         assert response.json()["details"][0]["code"] == case["ruleId"]
         assert stored(db_engine) == before
+        if case["operation"] == "archive":
+            visible = client.get(QUOTES + quote["id"])
+            assert visible.status_code == 200
+            assert visible.json()["version"] == before[0]["version"]
 
 
 def test_margin_and_atomic_partial_edits(token_client, db_engine):

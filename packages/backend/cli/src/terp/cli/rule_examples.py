@@ -16,7 +16,7 @@ from sqlmodel.sql.sqltypes import AutoString
 
 from terp.cli.rule_example_report import render_examples
 from terp.cli.rule_formula_examples import formula_coverage, formula_plans
-from terp.cli.rule_null_examples import null_coverage
+from terp.cli.rule_condition_examples import condition_coverage
 from terp.cli.rule_transition_examples import transition_coverage
 from terp.cli.rules_approvals import APPROVALS, _decisions
 from terp.cli.rules_surface import (
@@ -333,6 +333,7 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
     historical = []
     transitions = []
     null_tests = []
+    text_comparisons = []
     formulas = []
     disagreements = []
     for table, declarations in tables:
@@ -372,9 +373,11 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
                 continue
             bound = _decimal_bound(rule)
             if bound is None:
-                null_tests.extend(
-                    null_coverage(rule, checked, editable, table in soft_delete_tables)
+                nulls, comparisons = condition_coverage(
+                    rule, checked, editable, table in soft_delete_tables
                 )
+                null_tests.extend(nulls)
+                text_comparisons.extend(comparisons)
                 continue
             field = bound.field
             column = _decimal_column(rule, field)
@@ -410,6 +413,7 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
         "boundaries": sorted(boundaries, key=lambda item: item["ruleId"]),
         "historical_edits": sorted(historical, key=lambda item: item["ruleId"]),
         "null_tests": sorted(null_tests, key=lambda item: item["ruleId"]),
+        "text_comparisons": sorted(text_comparisons, key=lambda item: item["ruleId"]),
         "transitions": sorted(transitions, key=lambda item: item["ruleId"]),
     }
 
@@ -464,6 +468,7 @@ def verify_examples(root, note_prefix):
                 "historical_edits": [],
                 "transitions": [],
                 "null_tests": [],
+                "text_comparisons": [],
                 "formulas": [],
                 "formula_disagreements": [],
             }

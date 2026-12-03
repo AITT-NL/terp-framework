@@ -9,7 +9,7 @@ from terp.core import col
 from terp.core._rule_invariants import _record, leaves
 
 
-def coverage(condition, cases, *, soft_delete=False):
+def coverage(condition, cases, *, soft_delete=False, section="null_tests"):
     table = Table(
         "ticket",
         MetaData(),
@@ -29,7 +29,7 @@ def coverage(condition, cases, *, soft_delete=False):
     )
     return _table_coverage(
         [(table, [rule])], cases, {}, soft_delete_tables=[table] if soft_delete else []
-    )["null_tests"]
+    )[section]
 
 
 def case(name, changes, *, before=None, archive=False, refuse=None, values=None):

@@ -272,6 +272,22 @@
       "contentHash": "sha256:874f3fb5d837525462fab8e9e8c3cf5f4e917996ff934205c79d094a6a90797b"
     },
     {
+      "id": "quotes.archive-ordered",
+      "ruleId": "quotes.draft-archive",
+      "operation": "archive",
+      "before": {
+        "deleted_at": null,
+        "status": "ordered"
+      },
+      "changes": {},
+      "grants": [],
+      "expected": {
+        "outcome": "refused",
+        "reason": "validation_failed"
+      },
+      "contentHash": "sha256:c057a476e4293430cfd12926d3138609ce4d4a31a86a714c89ef6bd7a06da383"
+    },
+    {
       "id": "quotes.archive-draft",
       "ruleId": "quotes.draft-archive",
       "operation": "archive",
