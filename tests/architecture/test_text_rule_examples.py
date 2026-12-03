@@ -123,3 +123,9 @@ def test_repeated_text_comparisons_report_each_occurrence():
         ("condition.right", "equal"): ["open"],
         ("condition.right", "different"): ["other"],
     }
+
+
+def test_an_invariant_with_only_decimal_comparisons_has_no_text_criteria():
+    amount = col("amount")
+    condition = (amount >= Decimal("2.50")) & (amount <= Decimal("3.00"))
+    assert text_coverage(condition, [case("inside", {"amount": "2.75"})]) == []
