@@ -702,8 +702,11 @@ This phase establishes the transaction guarantees used by declared rules.
 - [x] For a literal decimal floor, check the inclusive limit, the first representable
       value below it and an unrelated edit on a historical row below the floor.
       Inspection names the interval affected when the floor is raised or lowered.
-- [ ] Extend the advisory §4.4 criteria to other comparisons, null tests, formulas and
-      state transitions.
+- [x] For state transitions, check acceptance of each declared state change, refusal
+      without its named grant, and one conflict for an undeclared destination from each
+      starting state. The worked quote runs its eight proposed move examples through
+      the HTTP API on SQLite and PostgreSQL and checks the committed row.
+- [ ] Extend the advisory §4.4 criteria to other comparisons, null tests and formulas.
 - [ ] The contradiction checks of §3.3 in verify.
 - [ ] A mutant generator per kind, normalising known equivalents.
 - [ ] Run pure examples in memory and select affected operation tests for stateful rules.

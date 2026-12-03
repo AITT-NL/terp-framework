@@ -55,10 +55,12 @@ uv run terp verify --root apps/example --profile full --only rules-surface --onl
 uv run pytest apps/example/tests/test_quotes_rules.py
 ```
 
-The [five discount cases](rules-examples.json) supply the requests and expectations for
-the API tests. Inspection shows them as proposed until an owner confirms their exact
-revisions. The quick check reports missing confirmed cases at 25.00% and 25.01%,
-and for changing a note on a historical 30% quote while preserving its discount.
+The [five discount and eight status cases](rules-examples.json) supply the requests,
+grants and expected outcomes for the API tests. Inspection shows each as proposed
+until an owner confirms its exact revision. The quick check asks for the discount
+boundary and historical edit cases. For status it asks for acceptance of all three
+declared moves, denial without each required grant, and a conflict from both
+draft and approved. The API tests check the stored row and version after each refusal.
 Rule acceptance and example confirmation have separate records in the approvals file.
 
 The tests use SQLite and also run on PostgreSQL when `TERP_TEST_POSTGRES_URL` points at

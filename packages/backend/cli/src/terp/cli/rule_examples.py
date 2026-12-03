@@ -1,4 +1,4 @@
-"""Inspect revision-bound examples for decimal boundaries and historical edits."""
+"""Inspect revision-bound examples for decimal limits, historical edits and state moves."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from pydantic import ConfigDict, TypeAdapter
 from sqlmodel import SQLModel
 from sqlmodel.sql.sqltypes import AutoString
 
+from terp.cli.rule_transition_examples import transition_coverage
 from terp.cli.rules_approvals import APPROVALS, _decisions
 from terp.cli.rules_surface import (
     _decimal_bound,
@@ -315,15 +316,25 @@ def _related_fields(field, derived):
     return related
 
 
+def _checked_examples(examples, editable, columns):
+    return [
+        (example, rows)
+        for example in examples
+        if (rows := _checked_rows(example, editable, columns)) is not None
+    ]
+
+
 def _table_coverage(tables, examples):
     by_rule = _by_rule(examples)
     boundaries = []
     historical = []
+    transitions = []
     for table, declarations in tables:
         bounded = [
             (r, bound) for r in declarations if (bound := _decimal_bound(r)) is not None
         ]
-        if not bounded:
+        flows = [r for r in declarations if r["kind"] == "transitions"]
+        if not (bounded or flows):
             continue
         derived = {
             r["body"]["target"]: r["reads"]
@@ -348,11 +359,7 @@ def _table_coverage(tables, examples):
         for rule, bound in bounded:
             key = rule["id"]
             field = bound.field
-            checked = [
-                (e, rows)
-                for e in by_rule[key]
-                if (rows := _checked_rows(e, editable, columns)) is not None
-            ]
+            checked = _checked_examples(by_rule[key], editable, columns)
             column = _decimal_column(rule, field)
             targets = _boundary_rows(key, bound, column, [e for e, _ in checked])
             if field in editable:
@@ -378,9 +385,14 @@ def _table_coverage(tables, examples):
                     description=f"an unrelated edit that preserves a stored {field} {side} {limit}",
                 )
             )
+        for rule in flows:
+            if rule["body"]["column"] in editable:
+                checked = _checked_examples(by_rule[rule["id"]], editable, columns)
+                transitions.extend(transition_coverage(rule, checked))
     return {
         "boundaries": sorted(boundaries, key=lambda item: item["ruleId"]),
         "historical_edits": sorted(historical, key=lambda item: item["ruleId"]),
+        "transitions": sorted(transitions, key=lambda item: item["ruleId"]),
     }
 
 
@@ -421,30 +433,37 @@ def verify_examples(root, note_prefix):
                 "except (OSError, ValueError) as exc: sys.exit(str(exc))",
             )
         else:
-            report = {"boundaries": [], "historical_edits": []}
+            report = {"boundaries": [], "historical_edits": [], "transitions": []}
     except (OSError, ValueError) as exc:
         return 1, f"Could not check {EXAMPLES}. {exc}", {"examples_state": "unreadable"}
-    if not (report["boundaries"] or report["historical_edits"]):
+    if not any(report.values()):
         return (
             0,
-            f"{note_prefix}decimal boundary examples not applicable.",
+            f"{note_prefix}decimal and state-transition example checks not applicable.",
             {"examples_state": "not_applicable", **report},
         )
     gaps = []
-    for item in (*report["boundaries"], *report["historical_edits"]):
+    for item in (
+        *report["boundaries"],
+        *report["historical_edits"],
+        *report["transitions"],
+    ):
         if not item["confirmed"]:
             proposed = (
                 " Proposed: " + ", ".join(item["proposed"]) + "."
                 if item["proposed"]
                 else ""
             )
+            expected = item["expected"]
+            if "reason" in item:
+                expected += f" ({item['reason']})"
             gaps.append(
-                f"{item['ruleId']}: No confirmed example for {item['description']}. Expected outcome: {item['expected']}.{proposed}"
+                f"{item['ruleId']}: No confirmed example for {item['description']}. Expected outcome: {expected}.{proposed}"
             )
     message = (
-        note_prefix + "\n".join(gaps)
+        f"{note_prefix}Missing confirmed rule examples.\n" + "\n".join(gaps)
         if gaps
-        else "Confirmed examples cover all applicable decimal boundary cases."
+        else "Confirmed examples cover all applicable rule example criteria."
     )
     return (
         0,

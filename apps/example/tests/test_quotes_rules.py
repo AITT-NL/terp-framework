@@ -17,13 +17,9 @@ from terp.core import db
 from terp.migrations import upgrade
 
 QUOTES = "/api/v1/quotes/"
-DISCOUNT_CASES = [
-    case
-    for case in json.loads(
-        (Path(__file__).resolve().parents[1] / "rules-examples.json").read_text(encoding="utf-8")
-    )["examples"]
-    if case["ruleId"] == "quotes.discount-ceiling"
-]
+RULE_CASES = json.loads(
+    (Path(__file__).resolve().parents[1] / "rules-examples.json").read_text(encoding="utf-8")
+)["examples"]
 INPUTS = {
     "revenue": "100.00",
     "material_cost": "37.40",
@@ -78,14 +74,17 @@ def assert_values(expected, actual):
 
 
 @pytest.mark.parametrize(
-    "case", DISCOUNT_CASES, ids=[case["id"] for case in DISCOUNT_CASES]
+    "case", RULE_CASES, ids=[case["id"] for case in RULE_CASES]
 )
-def test_discount_example(case, token_client, db_engine):
-    client = token_client(tenant=uuid4())
+def test_rule_example(case, token_client, db_session, db_engine):
+    subject = uuid4()
+    client = token_client(subject=subject, tenant=uuid4())
     changes = case["changes"]
     expected = case["expected"]
     accepted = expected["outcome"] == "accepted"
-    assert case["grants"] == []
+    for permission in case["grants"]:
+        AccessService().grant(db_session, subject, permission)
+    db_session.commit()
     if case["operation"] == "update":
         created = client.post(QUOTES, json={})
         assert created.status_code == 201
@@ -103,8 +102,11 @@ def test_discount_example(case, token_client, db_engine):
         else:
             assert case["operation"] == "update"
             response = client.patch(QUOTES + quote["id"], json={**changes, "version": quote["version"]})
-        success_code = 201 if case["operation"] == "create" else 200
-        assert response.status_code == (success_code if accepted else 400), response.text
+        if accepted:
+            expected_status = 201 if case["operation"] == "create" else 200
+        else:
+            expected_status = {"validation_failed": 400, "permission_denied": 403, "conflict": 409}[expected["reason"]]
+        assert response.status_code == expected_status, response.text
     if accepted:
         actual = response.json()
         (row,) = stored(db_engine)

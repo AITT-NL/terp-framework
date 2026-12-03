@@ -201,6 +201,7 @@ def test_only_rules_in_the_inspected_graph_contribute_examples(tmp_path, monkeyp
     assert rule_examples._project_coverage(tmp_path) == {
         "boundaries": [],
         "historical_edits": [],
+        "transitions": [],
     }
 
 

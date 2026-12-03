@@ -136,6 +136,16 @@ A confirmed example at the accepted limit can omit its stored value or name the
 limit explicitly. Run the request tests to exercise application-specific input
 handling and verify the stored row. Missing confirmations are advisory.
 
+For a state change, use operation "update". Put the stored status in before, the
+requested destination in changes and the actor's effective grant names in grants.
+For example, "approved" to "ordered" with "quotes.place" should be accepted.
+The same move without that grant should be refused with reason "permission_denied".
+For each starting state of a declared move, give one undeclared destination and
+expect "conflict". Several moves from that state can share the conflict example.
+An unchanged status is an ordinary edit. The JSON transitions array lists each
+criterion and its proposed and confirmed example IDs. Run the request with the
+intended role and tenant to check the response and the committed row.
+
 Review the change
 
 For first adoption, preview the surface on stdout or capture it in a separate
