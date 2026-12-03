@@ -280,6 +280,18 @@ Never rewrite either file just to clear a failing check.
 
     uv run terp verify --profile release --only rules-approvals --format json
 
+Measure the examples for a changed rule
+
+    uv run terp rules mutate --rule quotes.margin --format json
+    uv run terp rules mutate --compare-rules previous-surface.json
+
+The advisory pilot runs typed examples against one edited expression at a time.
+Read baselineDisagreements first. A detection names the proposed and confirmed
+examples separately. Surviving edits with a witness give synthetic inputs for
+the owner to decide. Equivalent and duplicate edits do not count as detections.
+Unresolved means the analysis could not establish a difference. Moves and
+stateful effects need an operation test. The pilot does not alter application data.
+
 Check existing data
 
     uv run terp rules check-data --format json

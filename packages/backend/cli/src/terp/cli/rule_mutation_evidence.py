@@ -1,0 +1,205 @@
+"""Run independent, typed expression examples and look for distinguishing inputs."""
+
+from decimal import Context, Decimal
+from itertools import islice, product
+from math import prod
+
+from terp.cli.rule_condition_examples import _candidate, _condition
+from terp.cli.rule_consistency import _domain
+from terp.cli.rule_decimal_examples import decimal_column
+from terp.cli.rule_mutants import formula_value
+from terp.core._rule_expressions import Comparison
+from terp.core._rule_invariants import _matches, leaves
+
+
+def pure_cases(rule, checked, plan, editable, soft_delete):
+    """Yield only cases whose original agrees with the independent observation."""
+    cases, disagreements = [], []
+    reads = set(rule["reads"])
+    for example, rows in checked:
+        before, changes, expected = rows
+        outcome = example["expected"]
+        if rule["kind"] == "derived":
+            target = rule["body"]["target"]
+            row = before | changes
+            if (
+                not plan.inputs <= editable
+                or not plan.inputs <= row.keys()
+                or example["operation"] == "archive"
+                or target not in expected
+                or outcome["outcome"] != "accepted"
+            ):
+                continue
+            if example["operation"] == "update" and not any(
+                before[k] != changes[k]
+                for k in plan.inputs & before.keys() & changes.keys()
+            ):
+                continue
+            if example["operation"] == "update" and plan.inputs <= before.keys():
+                prior, error = plan.calculate(before)
+                if error or any(
+                    prior[k] != before[k] for k in prior.keys() & before.keys()
+                ):
+                    disagreements.append(example["id"])
+                    continue
+            actual, error = plan.calculate(row)
+            agrees = error is None and all(
+                actual[k] == expected[k] for k in actual.keys() & expected.keys()
+            )
+            observation = expected[target]
+            row = actual
+        elif (
+            rule["kind"] == "invariant"
+            and example["operation"] == "create"
+            and reads <= editable
+        ):
+            row = _candidate(example, rows, reads, soft_delete)
+            if row is None or outcome.get("reason") not in (None, "validation_failed"):
+                continue
+            observation = outcome["outcome"] == "accepted"
+            agrees = _matches(_condition(rule["body"]["condition"]), row) == observation
+        else:
+            continue
+        if agrees:
+            cases.append((example, row, observation))
+        else:
+            disagreements.append(example["id"])
+    return cases, disagreements
+
+
+def result(rule, body, row):
+    if "condition" in body:
+        return _matches(_condition(body["condition"]), row)
+    field = body["target"]
+    # One substituted operation on bounded inputs, including a product in the
+    # measurement fixture. Keep exact intermediates until an explicit round.
+    value = formula_value(body["formula"], row, Context(prec=64))
+    return decimal_column(field, rule["columns"][field]).decimal(value)
+
+
+def _json_values(row):
+    return {k: format(v, "f") if isinstance(v, Decimal) else v for k, v in row.items()}
+
+
+def _partition(column, literals):
+    values = _domain(column, literals)
+    if column["type"] == "decimal":
+        return sorted(values, key=lambda x: (x is not None, abs(x or 0), x or 0))
+    others = values - literals - {None}
+    values -= others
+    if others:
+        # A concrete present value from the same truth partition as the sentinel.
+        present = {
+            "date": "2000-01-01",
+            "datetime": "2000-01-01T00:00:00Z",
+            "integer": 0,
+            "boolean": False,
+        }.get(column["type"], "")
+        if present in literals:
+            present = next(
+                chr(n)
+                for n in range(33, 0x110000)
+                if chr(n).isprintable() and chr(n) not in literals
+            )
+        values.add(present)
+    return sorted(values, key=lambda x: (x is not None, str(x)))
+
+
+def condition_witness(rule, edited, peers, editable):
+    # A peer can mask this change on both creates and updates only if it always
+    # runs when the target runs. Restrict equivalence to those peers.
+    reads = set(rule["reads"])
+    if not reads <= editable:
+        return "unresolved", None
+    original = _condition(rule["body"]["condition"])
+    variant = _condition(edited["condition"])
+    fields = rule["columns"].copy()
+    guards = []
+    for peer in peers:
+        if (
+            peer["id"] != rule["id"]
+            and peer["kind"] == "invariant"
+            and reads <= set(peer["reads"]) <= editable
+        ):
+            guards.append(_condition(peer["body"]["condition"]))
+            fields.update(peer["columns"])
+    literals = {name: set() for name in fields}
+    size = 0
+    for cond in (original, variant, *guards):
+        for leaf in leaves(cond):
+            size += 1
+            if isinstance(leaf, Comparison):
+                literals[leaf.field].add(leaf.limit)
+    if any(
+        fields[k]["type"] == "text" and vals == {""} for k, vals in literals.items()
+    ):
+        return "unresolved", None
+    domains = [_partition(col, literals[k]) for k, col in fields.items()]
+    if prod(map(len, domains)) * size > 100_000:
+        return "unresolved", None
+    masked = False
+    for values in product(*domains):
+        row = dict(zip(fields, values, strict=True))
+        if _matches(original, row) == _matches(variant, row):
+            continue
+        if all(_matches(p, row) for p in guards):
+            return "survived", {"inputs": _json_values(row), "scope": "condition"}
+        masked = True
+    if masked:
+        return "unresolved", {
+            "scope": "peer-masked admission",
+            "reason": "The refusal detail may still change.",
+        }
+    return "equivalent", None
+
+
+def formula_witness(rule, edited, plan, columns, editable):
+    if not plan.inputs <= editable:
+        return "unresolved", None
+    fields = sorted(plan.inputs)
+    domains = []
+    for k in fields:
+        c = columns[k]
+        column = decimal_column(
+            k,
+            dict(
+                precision=c.type.precision,
+                scale=c.type.scale,
+                nullable=c.nullable,
+                personal=False,
+            ),
+        )
+        unit = Decimal((0, (1,), -column.scale))
+        trials = (Decimal(0), unit, -unit, Decimal(1), Decimal(2), unit * 5, unit * 15)
+        domains.append(
+            list(dict.fromkeys(v for v in trials if column.decimal(v) is not None))
+        )
+    for values in islice(product(*domains), 512):
+        row = dict(zip(fields, values, strict=True))
+        actual, error = plan.calculate(row)
+        if (
+            error is None
+            and result(rule, edited, actual) != actual[rule["body"]["target"]]
+        ):
+            return "survived", {"inputs": _json_values(row), "scope": "formula"}
+    return "unresolved", None
+
+
+def move_question(rule, edited):
+    def grants(body):
+        return {(m["from"], m["to"]): m.get("permission") for m in body["moves"]}
+
+    original, changed = grants(rule["body"]), grants(edited)
+    edge = next(
+        k
+        for k in sorted(original.keys() | changed.keys())
+        if original.get(k, False) != changed.get(k, False)
+    )
+    required = original.get(edge) if edge not in changed else changed[edge]
+    field = rule["body"]["column"]
+    return {
+        "before": {field: edge[0]},
+        "changes": {field: edge[1]},
+        "grants": [required] if required else [],
+        "scope": "transition",
+    }

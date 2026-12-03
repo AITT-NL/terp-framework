@@ -35,7 +35,11 @@ def add_rules_parser(commands):
         help="Check stored business-rule data (see terp guide business-rules)",
         epilog="To declare or review a rule, run terp guide business-rules.",
     )
-    check = rules.add_subparsers(dest="rules_command", required=True).add_parser(
+    from terp.cli.rule_mutation import add_mutation_parser
+
+    children = rules.add_subparsers(dest="rules_command", required=True)
+    add_mutation_parser(children)
+    check = children.add_parser(
         "check-data",
         help="Report stored rule violations across tenants, without changing rows",
     )
@@ -213,3 +217,10 @@ def run_check_data(args):
         return 2
     emit(json.dumps(report, indent=2) if args.format == "json" else _text(report))
     return int(any(rule["failed_rows"] for rule in report["rules"]))
+
+def run_rules(args):
+    if args.rules_command == "mutate":
+        from terp.cli.rule_mutation import run_mutation
+
+        return run_mutation(args)
+    return run_check_data(args)

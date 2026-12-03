@@ -22,6 +22,10 @@ decision, 0001 onwards.
 
 ### Added
 
+- `terp rules mutate` measures examples against targeted edits to a selected rule
+  or the rules changed since a previous surface. The advisory report distinguishes
+  detections by proposed and confirmed examples, equivalent edits, and open questions.
+
 - `terp verify --only rule-bounds` checks live decimal limits in quick, full and
   release. If a standalone floor exceeds the ceiling on the same column, it names
   both rules and the conflicting values. It also checks compound row conditions

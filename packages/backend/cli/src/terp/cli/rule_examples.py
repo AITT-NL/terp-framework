@@ -299,6 +299,22 @@ def _checked_examples(examples, editable, columns, soft_delete):
     ]
 
 
+def _example_columns(table, producers):
+    columns = {column.name: column for column in table.columns}
+    editable = {
+        c.name
+        for c in columns.values()
+        if not (
+            c.primary_key
+            or c.computed is not None
+            or c.identity is not None
+            or c.name in _MANAGED_INPUT_COLUMNS
+            or c.name in producers
+        )
+    }
+    return columns, editable
+
+
 def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
     by_rule = _by_rule(examples)
     boundaries = []
@@ -315,18 +331,7 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
             for r in declarations
             if r["kind"] == "derived"
         }
-        columns = {column.name: column for column in table.columns}
-        editable = {
-            c.name
-            for c in columns.values()
-            if not (
-                c.primary_key
-                or c.computed is not None
-                or c.identity is not None
-                or c.name in _MANAGED_INPUT_COLUMNS
-                or c.name in producers
-            )
-        }
+        columns, editable = _example_columns(table, producers)
         comparable = {
             name for name in editable if _scalar_kind(columns[name]) is not None
         }
