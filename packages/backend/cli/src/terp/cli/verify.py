@@ -51,7 +51,7 @@ import textwrap
 import tomllib
 from dataclasses import dataclass
 
-from terp.cli.verify_checks import AUTHZ_SURFACE, RELEASE_RULE_CHECKS, RULE_CHECKS, RULE_EXAMPLES, VerifyCheck
+from terp.cli.verify_checks import AUTHZ_SURFACE, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck
 from terp.cli.authz_surface import pinned_problem, verdict as _authz_verdict
 from terp.cli.dependency_audit import NPM_SCOPE
 from terp.cli.dependency_scan import dependency_checks
@@ -622,7 +622,7 @@ _CONFORMANCE = VerifyCheck(
 PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
     "quick": (
         _PLATFORM_INSTALL,
-        RULE_EXAMPLES,
+        *QUICK_RULE_CHECKS,
         _ENV_SEAMS,
         _WORKBENCH,
         _DEPLOYMENT,

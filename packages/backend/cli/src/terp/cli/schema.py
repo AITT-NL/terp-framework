@@ -37,12 +37,17 @@ import importlib
 import json
 import pathlib
 import sys
+import tempfile
+from threading import RLock
 from collections.abc import Iterable, Sequence
 
 from sqlmodel import SQLModel
 
 from terp.core import ActorStampedMixin, BaseTable, OwnedMixin, SoftDeleteMixin, declared_rules
 from terp.core.migrations import MigrationTree, resolve_all_migration_trees
+
+
+_schema_import_lock = RLock()
 
 
 def add_schema_parser(inspect_subcommands):
@@ -436,9 +441,17 @@ def project_schema(app_root, package, *, reviewing):
         sys.path.insert(0, root)
     package = package or (project_package(pathlib.Path(root)) if reviewing else "app")
     package_dir = pathlib.Path(app_root) / package
-    trees = import_declared_models(
-        package_dir if package_dir.is_dir() else None, package=package
-    )
+    # A same-size edit within one second can leave a timestamp-based .pyc valid.
+    # Inspect the current sources, including helpers imported by a table's model.
+    with _schema_import_lock, tempfile.TemporaryDirectory() as cache:
+        previous = sys.pycache_prefix
+        try:
+            sys.pycache_prefix = cache
+            trees = import_declared_models(
+                package_dir if package_dir.is_dir() else None, package=package
+            )
+        finally:
+            sys.pycache_prefix = previous
     return build_schema_graph(
         trees, source_models=scan_declared_table_models(app_root, package=package, require_complete=reviewing)
     )

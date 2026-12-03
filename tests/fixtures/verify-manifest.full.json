@@ -188,6 +188,14 @@
       ]
     },
     {
+      "id": "rule-bounds",
+      "category": "architecture",
+      "command": "terp verify --only rule-bounds",
+      "scope": [
+        "**"
+      ]
+    },
+    {
       "id": "rule-examples",
       "category": "backend-tests",
       "command": "terp verify --only rule-examples",

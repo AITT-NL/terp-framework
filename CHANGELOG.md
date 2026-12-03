@@ -22,6 +22,11 @@ decision, 0001 onwards.
 
 ### Added
 
+- `terp verify --only rule-bounds` checks live decimal limits in quick, full and
+  release. If a standalone floor exceeds the ceiling on the same column, it names
+  both rules and the conflicting values. Other invariant conditions are reported
+  as undecided. The check works before an app has pinned its rules.
+
 - `terp inspect schema` lists the app's business-rule examples and their revision-specific
   confirmations. `terp verify --only rule-examples` reports gaps at decimal ceilings
   and floors, and for an unrelated edit that preserves a historical value outside

@@ -78,7 +78,8 @@ a guard to make a change pass:
 2. **Use the base classes** — `BaseTable`, `BaseSchema` / `BaseUpdateSchema`,
    `BaseService`. Don't redeclare `id` / `created_at` / `updated_at` / `version`.
    For row invariants, calculated columns and status moves, read `uv run terp guide business-rules`
-   before writing a service branch. Compare the live declaration with the pin for owner review.
+   before writing a service branch. Run `uv run terp verify --only rule-bounds` after
+   changing decimal limits. Compare the live declaration with the pin for owner review.
    Only the business owner records acceptance or retirement of a rule revision.
 3. **Secure by default** — declare a `ModuleSpec` with a `Policy`; the framework
    mounts routers behind a deny‑by‑default guard. Raise typed `AppError`s (uniform

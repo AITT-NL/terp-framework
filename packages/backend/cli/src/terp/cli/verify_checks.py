@@ -61,11 +61,20 @@ RULE_EXAMPLES = VerifyCheck(
     runner="rules",
 )
 
-RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS, RULE_EXAMPLES)
+RULE_BOUNDS = VerifyCheck(
+    id="rule-bounds",
+    category="architecture",
+    command="terp verify --only rule-bounds",
+    scope=("**",),
+    runner="rules",
+)
+
+QUICK_RULE_CHECKS = (RULE_BOUNDS, RULE_EXAMPLES)
+RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS, *QUICK_RULE_CHECKS)
 
 RELEASE_RULE_CHECKS = (
     RULES_SURFACE,
-    RULE_EXAMPLES,
+    *QUICK_RULE_CHECKS,
     replace(
         RULES_APPROVALS, command="terp verify --profile release --only rules-approvals"
     ),

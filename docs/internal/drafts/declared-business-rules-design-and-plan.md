@@ -747,7 +747,13 @@ This phase establishes the transaction guarantees used by declared rules.
       `uv run terp verify --root tests/architecture/quote_rules --only rule-examples`.
       The boundary targets use the column's declared scale. A formula can have a
       narrower range of attainable values.
-- [ ] The contradiction checks of §3.3 in verify.
+- [x] First contradiction check from §3.3. `terp verify --only rule-bounds` in
+      quick, full and release reports the conflicting rule IDs when standalone
+      decimal bounds on the same table and column have an empty intersection.
+      Equal inclusive limits admit their common value. Other invariant conditions
+      are listed as undecided. The check uses live declarations before pin adoption.
+- [ ] Extend the contradiction checks of §3.3 to unreachable states and invariants
+      that other invariants make always true or always false.
 - [ ] A mutant generator per kind, normalising known equivalents.
 - [ ] Run pure examples in memory and select affected operation tests for stateful rules.
 - [ ] Grade the two multiplication cases in §4.4 separately for static example coverage and
