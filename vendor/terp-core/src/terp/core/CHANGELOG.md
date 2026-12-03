@@ -24,7 +24,8 @@ decision, 0001 onwards.
 
 - `terp inspect schema` lists the app's business-rule examples and their revision-specific
   confirmations. `terp verify --only rule-examples` reports gaps at decimal ceiling
-  boundaries. An app can confirm examples before it adopts a rule pin. The worked
+  boundaries and for an unrelated edit that preserves a historical value above the
+  ceiling. An app can confirm examples before it adopts a rule pin. The worked
   quote API tests read their discount cases from `rules-examples.json`.
 
 - **The signed release carries the app's environment schema** (ADR 0229). `terp release sign`

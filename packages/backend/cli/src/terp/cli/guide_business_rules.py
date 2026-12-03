@@ -119,8 +119,17 @@ An app can confirm examples before it adopts a rule pin.
 
 The quick check looks for confirmed examples at a literal decimal ceiling and one
 column unit above it. An update counts when the prior value fits the column
-and differs from the requested value. Missing cases are advisory. Invalid
-evidence fails the check. Run the request tests separately to prove the stored behavior.
+and differs from the requested value.
+
+The check also looks for an accepted edit to a row already above the ceiling.
+For example, put the historical discount and old note in before, and the new
+note in changes. Omit the discount from changes. If expected.values includes
+the discount, it must match the stored value. The JSON result lists these cases
+under historical_edits. The checker reads the patch using standard request
+conventions, including trimming text and requiring offsets on timestamp text.
+A confirmed example at the accepted limit can omit its stored value or name the
+limit explicitly. Run the request tests to exercise application-specific input
+handling and verify the stored row. Missing confirmations are advisory.
 
 Review the change
 

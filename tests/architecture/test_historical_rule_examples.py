@@ -1,0 +1,250 @@
+"""Historical edits need their own revision-specific evidence at a decimal ceiling."""
+
+import json
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from sqlalchemy import JSON, Column, Computed, Integer, MetaData, Numeric, String, Table
+from sqlalchemy.types import UserDefinedType
+
+from terp.cli import rule_examples
+from terp.core.rules import example_content_hash
+
+from .test_rule_examples import approvals, fixtures, write
+from .test_rules_surface_review import cli, write_model
+
+
+def test_quick_verify_historical_edit_from_missing_to_confirmed(tmp_path):
+    write_model(tmp_path, "25")
+    model = tmp_path / "app/modules/quotes/models.py"
+    # The surface publishes the column name even when SQLAlchemy indexes it by a separate key.
+    with model.open("a") as out:
+        out.write(
+            '    description: str = Field(max_length=50, sa_column_kwargs={"key": "note_key"})\n'
+        )
+    boundaries = fixtures()[:2]
+    historical = fixtures()[2]
+
+    def check():
+        doc = json.loads(
+            cli(tmp_path, "verify", "--only", "rule-examples", "--format", "json")
+        )
+        assert doc["ok"]
+        (result,) = doc["checks"]
+        assert [b["confirmed"] for b in result["boundaries"]] == [
+            [e["id"]] for e in boundaries
+        ]
+        (history,) = result["historical_edits"]
+        assert history["ceiling"] == "25.00"
+        return result, history
+
+    approvals(tmp_path, boundaries)
+    write(tmp_path, boundaries)
+    result, row = check()
+    assert result["examples_state"] == "gaps"
+    assert result["output_tail"].count("No confirmed example") == 1
+    assert (
+        "an unrelated edit that preserves a stored discount_pct above 25.00"
+        in result["output_tail"]
+    )
+    assert row["confirmed"] == row["proposed"] == []
+
+    cases = [*boundaries, historical]
+    write(tmp_path, cases)
+    result, row = check()
+    assert result["examples_state"] == "gaps" and row["proposed"] == [historical["id"]]
+    approvals(tmp_path, cases)
+    result, row = check()
+    assert result["examples_state"] == "covered" and row["confirmed"] == [
+        historical["id"]
+    ]
+
+    historical["changes"]["description"] = "Updated terms"
+    historical["contentHash"] = example_content_hash(historical)
+    write(tmp_path, cases)
+    result, row = check()
+    assert result["examples_state"] == "gaps" and row["confirmed"] == []
+    assert row["proposed"] == [historical["id"]]
+
+
+def test_project_coverage_only_counts_a_real_unrelated_edit(tmp_path, monkeypatch):
+    from app.modules.quotes.models import Quote
+
+    app = Path(__file__).resolve().parents[2] / "apps/example"
+    rules = json.loads((app / "rules-surface.json").read_text())["rules"]
+    table = dict(name=Quote.__table__.name, schema=None, rules=rules)
+    graph = {"tables": [table], "unimported_models": []}
+    monkeypatch.setattr(rule_examples, "project_schema", lambda *args, **kwargs: graph)
+    historical = json.loads((app / "rules-examples.json").read_text())["examples"][2]
+
+    def case(name, *, before=None, changes=None, expected=None, **extra):
+        row = dict(historical, id="case." + name, **extra)
+        row.update(
+            before=historical["before"] if before is None else before,
+            changes=historical["changes"] if changes is None else changes,
+            expected=historical["expected"] if expected is None else expected,
+        )
+        row["contentHash"] = example_content_hash(row)
+        return row
+
+    def edit(name, field, old, new):
+        return case(
+            name, before={"discount_pct": "30.00", field: old}, changes={field: new}
+        )
+
+    rows = [
+        historical,
+        case(
+            "explicit",
+            expected={
+                "outcome": "accepted",
+                "values": {"discount_pct": "30", "note": "Revised terms"},
+            },
+        ),
+        edit("price", "revenue", "100.00", "99.99"),
+        edit("price-noop", "revenue", "100.00", "100.000"),
+        edit("price-rounded", "revenue", "100.00", "100.001"),
+        edit("price-number", "revenue", "100", 99),
+        edit("unknown", "spelling_error", "a", "b"),
+        edit("version", "version", 1, 2),
+        edit("computed", "margin", "20.00", "25.00"),
+        edit("too-long", "note", "a", "b" * 501),
+        edit("wrong-type", "note", "a", 1),
+        case(
+            "invalid-second-input",
+            changes={"note": "Revised terms", "revenue": "not-a-price"},
+        ),
+        case(
+            "invalid-prior-input", before={**historical["before"], "revenue": "100.001"}
+        ),
+        case(
+            "invalid-output",
+            expected={"outcome": "accepted", "values": {"revenue": "not-a-price"}},
+        ),
+        case("noop", changes={"note": "Original terms"}),
+        case("trimmed-noop", changes={"note": " Original terms "}),
+        case("nul-text", changes={"note": "Revised\x00terms"}),
+        edit("stored-padding", "note", " Original terms ", "Original terms"),
+        case("empty", changes={}),
+        case("missing-prior", before={"discount_pct": "30.00"}),
+        case(
+            "touches-discount", changes={"discount_pct": "30", "note": "Revised terms"}
+        ),
+        case("at-ceiling", before={"discount_pct": "25.00", "note": "Original terms"}),
+        case(
+            "rounded-prior", before={"discount_pct": "30.001", "note": "Original terms"}
+        ),
+        case(
+            "out-of-range", before={"discount_pct": "1000.00", "note": "Original terms"}
+        ),
+        case(
+            "rewritten",
+            expected={"outcome": "accepted", "values": {"discount_pct": "25.00"}},
+        ),
+        case(
+            "ignored-note",
+            expected={"outcome": "accepted", "values": {"note": "Original terms"}},
+        ),
+        case("refused", expected={"outcome": "refused", "reason": "validation_failed"}),
+        case("archive", operation="archive"),
+    ]
+    write(tmp_path, rows)
+    approvals(tmp_path, rows)
+    report = rule_examples._project_coverage(tmp_path)
+    (row,) = report["historical_edits"]
+    assert row["confirmed"] == sorted(
+        [historical["id"], "case.explicit", "case.price", "case.stored-padding"]
+    )
+
+    rows[0]["changes"] = {"note": "Another edit"}
+    write(tmp_path, rows)
+    with pytest.raises(ValueError, match="content changed"):
+        rule_examples._project_coverage(tmp_path)
+
+
+def test_historical_edit_requires_another_comparable_column():
+    class CustomType(UserDefinedType):
+        @property
+        def python_type(self):
+            raise NotImplementedError
+
+    assert rule_examples._scalar_kind(Column(CustomType())) is None
+    assert rule_examples._scalar_kind(Column(JSON())) is None
+
+
+def test_opaque_fields_can_accompany_a_provable_edit_and_formula_inputs_are_related():
+    fields = {
+        "amount": Column("amount", Numeric(5, 2), nullable=False),
+        "note": Column("note", String(20), nullable=True),
+        "payload": Column("payload", JSON),
+        "base": Column("base", Numeric(5, 2)),
+    }
+    unrelated = fields.keys() - rule_examples._related_fields(
+        "amount", {"amount": ["net"], "net": ["base"]}
+    )
+    historical = dict(
+        operation="update",
+        before={"amount": "30.00", "note": None, "payload": "old"},
+        changes={"note": "updated", "payload": "new"},
+        expected={"outcome": "accepted"},
+    )
+
+    def counts(patch):
+        return rule_examples._historical_edit(
+            dict(historical, changes=patch),
+            "amount",
+            Decimal("25.01"),
+            unrelated,
+            fields,
+        )
+
+    assert counts(historical["changes"])
+    assert not counts({"payload": "new"})
+    assert not counts({"note": "updated", "base": "35.00"})
+
+
+def test_timestamp_edit_uses_request_offsets_and_the_stored_utc_instant():
+    from datetime import UTC, datetime
+
+    from terp.core import BaseSchema, UtcDateTime
+
+    class Change(BaseSchema):
+        moment: datetime
+
+    columns = {"moment": Column("moment", UtcDateTime(), nullable=True)}
+    naive = {"moment": "2026-03-01T10:00:00"}
+    offset = {"moment": "2026-03-01T11:00:00+01:00"}
+    stored = rule_examples._comparable_values(naive, columns)
+    assert stored["moment"] == datetime(2026, 3, 1, 10, tzinfo=UTC)
+    assert rule_examples._comparable_values(offset, columns, request=True) == stored
+    assert Change.model_validate(offset).moment == stored["moment"]
+    with pytest.raises(ValueError, match="offset"):
+        Change.model_validate(naive)
+    with pytest.raises(ValueError, match="offset"):
+        rule_examples._comparable_values(naive, columns, request=True)
+
+
+def test_impossible_historical_edits_do_not_create_gaps():
+    app = Path(__file__).resolve().parents[2] / "apps/example"
+    rule = next(
+        r
+        for r in json.loads((app / "rules-surface.json").read_text())["rules"]
+        if r["id"] == "quotes.discount-ceiling"
+    )
+    metadata = MetaData()
+    table = Table(
+        rule["table"],
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("discount_pct", Numeric(5, 2)),
+        Column("calculated", Integer, Computed("1")),
+        schema="sales",
+    )
+    for limit, count in (("25", 2), ("999.99", 1)):
+        rule["body"]["condition"]["right"]["value"] = limit
+        boundaries = rule_examples.boundary_coverage({rule["id"]: rule}, [])
+        assert len(boundaries) == count
+        assert (
+            rule_examples._historical_coverage([(table, [rule])], boundaries, []) == []
+        )
