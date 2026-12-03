@@ -1,8 +1,9 @@
-"""Find examples where a null test or text comparison determines the row condition."""
+"""Find examples where a particular comparison determines the row condition."""
 
 from collections import Counter
 from decimal import Decimal
 
+from terp.cli.rule_decimal_examples import decimal_column, decimal_targets
 from terp.core._rule_expressions import Comparison, Junction, Negation, NullTest
 from terp.core._rule_invariants import _matches
 
@@ -27,9 +28,7 @@ def _condition(node):
 
 
 def _tests(node, path="condition", positive=True, guards=()):
-    if isinstance(node, NullTest) or (
-        isinstance(node, Comparison) and node.operator in ("==", "!=")
-    ):
+    if isinstance(node, (NullTest, Comparison)):
         yield path, node, positive, guards
     elif isinstance(node, Negation):
         yield from _tests(node.arg, path + ".arg", not positive, guards)
@@ -81,7 +80,7 @@ def _sides(test, path, columns, repeated):
                         description=f"{field} {state} where {subject} determines the outcome",
                     ),
                 )
-    else:
+    elif test.operator in ("==", "!="):
         for truth, state, relation in (
             (test.operator == "==", "equal", "equal to"),
             (test.operator == "!=", "different", "different from"),
@@ -98,16 +97,28 @@ def _sides(test, path, columns, repeated):
                     ),
                 ),
             )
+    else:
+        column = decimal_column(field, columns[field])
+        for value, truth, description in decimal_targets(
+            column, test.operator, test.limit
+        ):
+            yield (
+                truth,
+                dict(
+                    operator=test.operator,
+                    value=format(value, "f"),
+                    limit=format(test.limit, f".{column.scale}f"),
+                    description=f"{description} where the comparison at {path} determines the outcome",
+                ),
+            )
 
 
 def condition_coverage(rule, checked, editable, soft_delete):
     reads = set(rule["reads"])
     # Calculated inputs need evidence from the formula that produces them.
     if reads - editable - ({"deleted_at"} if soft_delete else set()):
-        return [], []
+        return [], [], []
     tests = list(_tests(_condition(rule["body"]["condition"])))
-    if not tests:
-        return [], []
     occurrences = Counter(
         test.field for _, test, _, _ in tests if isinstance(test, NullTest)
     )
@@ -116,10 +127,10 @@ def condition_coverage(rule, checked, editable, soft_delete):
         for example, rows in checked
         if (row := _candidate(example, rows, reads, soft_delete)) is not None
     ]
-    null_tests, text_comparisons = [], []
+    null_tests, text_comparisons, boundaries = [], [], []
     for path, test, positive, guards in tests:
-        output = null_tests if isinstance(test, NullTest) else text_comparisons
-        by_truth = {}
+        decimal = isinstance(test, Comparison) and test.operator in ("<=", ">=")
+        criteria = {}
         for truth, details in _sides(
             test, path, rule["columns"], occurrences[test.field] > 1
         ):
@@ -134,17 +145,26 @@ def condition_coverage(rule, checked, editable, soft_delete):
                 confirmed=[],
                 proposed=[],
             )
-            output.append(item)
-            by_truth[truth] = item
+            if decimal:
+                boundaries.append(item)
+                criteria[Decimal(item["value"])] = item
+            else:
+                output = null_tests if isinstance(test, NullTest) else text_comparisons
+                output.append(item)
+                criteria[truth] = item
         for example, row in candidates:
-            item = by_truth[_matches(test, row)]
+            # A decimal example must hit the exact target. Text and null tests
+            # ask for either truth value of the comparison.
+            key = row[test.field] if decimal else _matches(test, row)
+            item = criteria.get(key)
             outcome = example["expected"]
             if (
-                outcome["outcome"] == item["expected"]
+                item is not None
+                and outcome["outcome"] == item["expected"]
                 and outcome.get("reason") == item.get("reason")
                 and all(
                     _matches(sibling, row) == required for sibling, required in guards
                 )
             ):
                 item[example["status"]].append(example["id"])
-    return null_tests, text_comparisons
+    return null_tests, text_comparisons, boundaries

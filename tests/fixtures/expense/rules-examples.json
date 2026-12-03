@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "examples": [
+    {
+      "id": "expenses.at-limit",
+      "ruleId": "expenses.receipt",
+      "operation": "create",
+      "changes": {
+        "amount": "25.00",
+        "receipt_date": null
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "amount": "25.00",
+          "receipt_date": null
+        }
+      },
+      "contentHash": "sha256:14434392dc749a8d4582a70724fa9b7d2fdb490fa7baa030b4e57545bf70008e"
+    },
+    {
+      "id": "expenses.above-without-receipt",
+      "ruleId": "expenses.receipt",
+      "operation": "update",
+      "before": {
+        "amount": "25.00",
+        "receipt_date": null
+      },
+      "changes": {
+        "amount": "25.01"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "refused",
+        "reason": "validation_failed"
+      },
+      "contentHash": "sha256:085378cc9e69540e861ef15f05fef9528c22c0dae88e38522645bc15511480cd"
+    },
+    {
+      "id": "expenses.above-with-receipt",
+      "ruleId": "expenses.receipt",
+      "operation": "create",
+      "changes": {
+        "amount": "25.01",
+        "receipt_date": "2026-01-15"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "amount": "25.01",
+          "receipt_date": "2026-01-15"
+        }
+      },
+      "contentHash": "sha256:59a07e8ee82f659bb0135f2ef8b6cea8b0be9da3de8cf45b3ea0dd87715b879d"
+    }
+  ]
+}

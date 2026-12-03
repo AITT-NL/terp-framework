@@ -42,6 +42,9 @@ decision, 0001 onwards.
   For text equality and inequality, it lists the examples on each side of the
   literal where that comparison decides the invariant. The quote archive cases
   show a successful draft archive and refusals for approved and ordered quotes.
+  For decimal limits inside compound invariants, the advisory lists the exact
+  limit and nearest outside value where that comparison decides the outcome.
+  Each entry identifies the condition path and accounts for negation.
 
 - **The signed release carries the app's environment schema** (ADR 0229). `terp release sign`
   carries `environment.schema.json` at the signed commit into the manifest's
