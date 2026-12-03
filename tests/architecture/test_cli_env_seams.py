@@ -449,6 +449,20 @@ def test_the_incident_an_over_long_description_costs_the_app_its_whole_manifest(
     assert "terp guide environment" in output
 
 
+#: The start of a ``\u`` escape as JSON writes one, made with ``chr`` so this file's own text
+#: holds no such escape for a tool to turn into the character it names.
+_ESCAPE = chr(92) + "u"
+#: An escape of half a surrogate pair, which leaves a lone surrogate in what it is read into.
+_LONE = _ESCAPE + "d800"
+
+
+def _nested(levels: int) -> str:
+    """A usable manifest whose objects and arrays nest *levels* deep, the document itself the
+    first level: an annotation holds the rest, which no rule of the dialect reads."""
+    inner = levels - 1
+    return '{"type": "object", "properties": {}, "$comment": ' + "[" * inner + "]" * inner + "}"
+
+
 _UNUSABLE = (
     ("{ not json", "is not valid JSON"),
     ("[]", 'must be a JSON object with "type": "object"'),
@@ -498,6 +512,22 @@ _UNUSABLE = (
         '{"type": "object", "properties": {}, "required": ["MY_VAR"]}',
         'MY_VAR is in "required" but not declared',
     ),
+    # The strict reading of JSON, which a release's carried schema is held to before the
+    # reader above reads it (ADR 0229), and which the runner applies too.
+    (
+        '{"type": "object", "properties": {"MY_VAR": {"type": "string"}, "MY_VAR": {"type": "string"}}}',
+        "MY_VAR is written twice in one object",
+    ),
+    ('{"type": "object", "properties": {"MY_VAR": {"default": NaN}}}', "MY_VAR.default is NaN,"),
+    ('{"type": "object", "properties": {"MY_VAR": {"default": Infinity}}}', "MY_VAR.default is Infinity,"),
+    ('{"type": "object", "properties": {"MY_VAR": {"default": -Infinity}}}', "MY_VAR.default is -Infinity,"),
+    (
+        '{"type": "object", "properties": {"MY_VAR": {"description": "' + _LONE + '"}}}',
+        "MY_VAR.description holds a lone surrogate",
+    ),
+    ('{"type": "object", "properties": {}, "$' + _LONE + '": 1}', "has a key that holds a lone surrogate"),
+    (_nested(65), "nests objects and arrays deeper than 64 levels"),
+    (chr(0xFEFF) + '{"type": "object", "properties": {}}', "is not valid JSON"),
 )
 
 
@@ -505,7 +535,8 @@ _UNUSABLE = (
 def test_every_refusal_the_deploy_side_makes_is_named_by_the_gate(
     tmp_path: pathlib.Path, raw: str, expected: str
 ) -> None:
-    """One case per refusal in Terp Studio's own manifest reader.
+    """One case per refusal in Terp Studio's own manifest reader, and in the strict reading of
+    JSON it holds a release's carried schema to first.
 
     The two halves of the platform have no shared package to hold them equal (Studio
     never imports ``terp.*``), so parity is held here, case by case.
@@ -859,6 +890,108 @@ def test_a_manifest_that_cannot_be_read_is_a_finding(tmp_path: pathlib.Path, mon
     monkeypatch.setattr(pathlib.Path, "read_bytes", unreadable)
     (found,) = manifest_findings(tmp_path)
     assert found.detail == "is not valid JSON ([Errno 13] Permission denied)"
+
+
+# --------------------------------------------------------------------------- #
+# the manifest's text, read as strictly as the deploy side and the runner read it
+# --------------------------------------------------------------------------- #
+def _faults(raw: str) -> list[tuple[str, str]]:
+    """Each finding on *raw*: its subject, and its fault without the remedy after `` -- ``."""
+    return [(found.subject, found.detail.split(" -- ")[0]) for found in schema_findings(raw.encode("utf-8"))]
+
+
+def test_a_variable_declared_twice_is_refused_rather_than_read_as_its_last_declaration() -> None:
+    """Python's reader keeps the last of two keys of one name, so this read as one variable
+    declared plain, passed, and could be signed; the strict reader a release's schema is held
+    to refuses the file, and a reader keeping the first would see a secret. The finding names
+    the variable and never either declaration's value."""
+    raw = (
+        '{"type": "object", "properties": {"SOME_TOKEN": {"type": "string", "format": "secret"}, '
+        '"SOME_TOKEN": {"type": "string", "format": "plain"}}}'
+    )
+    (found,) = schema_findings(raw.encode("utf-8"))
+    assert found.subject == "SOME_TOKEN"
+    fault, remedy = found.detail.split(" -- ")
+    assert fault == "is written twice in one object"
+    assert remedy.endswith("; keep one")
+    assert "secret" not in found.detail and "plain" not in found.detail
+
+
+@pytest.mark.parametrize(
+    ("raw", "subject"),
+    [
+        ('{"type": "object", "properties": {}, "properties": {}}', "properties"),
+        ('{"type": "object", "properties": {"MY_VAR": {"type": "string", "type": "string"}}}', "MY_VAR.type"),
+        ('{"type": "object", "properties": {}, "$comment": [1, {"note": 1, "note": 2, "note": 3}]}', "$comment[1].note"),
+    ],
+    ids=["at-the-top", "in-a-declaration", "deep-in-an-annotation-and-three-times"],
+)
+def test_a_key_written_twice_is_refused_wherever_it_is_and_named_once(raw: str, subject: str) -> None:
+    """Even with one value twice, as the strict reader refuses it: which one counts is then
+    the reader's choice, and the next edit makes the two differ."""
+    assert _faults(raw) == [(subject, "is written twice in one object")]
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_nan_and_the_infinities_are_refused_where_they_are_written(constant: str) -> None:
+    """Python reads each as a number; JSON has none of them, and the strict reader refuses the
+    file. A number too large for a float is no such constant, and stays read."""
+    raw = '{"type": "object", "properties": {"MY_VAR": {"type": "string", "default": %s}}}' % constant
+    assert _faults(raw) == [("MY_VAR.default", f"is {constant}, which is not a JSON number")]
+    in_a_list = '{"type": "object", "properties": {}, "$comment": [1E400, %s]}' % constant
+    assert _faults(in_a_list) == [("$comment[1]", f"is {constant}, which is not a JSON number")]
+
+
+def test_nesting_past_64_levels_is_refused_and_64_is_read() -> None:
+    """The bound the strict reader holds a release's files to, the document itself the first
+    level; Python's own reader goes on far past it."""
+    assert schema_findings(_nested(64).encode("utf-8")) == []
+    (found,) = schema_findings(_nested(65).encode("utf-8"))
+    assert found.subject == ""
+    assert found.detail.startswith("nests objects and arrays deeper than 64 levels, the document itself the first -- ")
+
+
+def test_a_lone_surrogate_is_refused_in_a_value_and_in_a_key_and_a_whole_pair_is_read() -> None:
+    """An escape of half a surrogate pair reads into a string no UTF-8 can hold. The subject
+    of a key's finding is the object holding the key, so no finding prints half a character."""
+    value = '{"type": "object", "properties": {"MY_VAR": {"type": "string", "description": "a%s"}}}' % _LONE
+    assert _faults(value) == [("MY_VAR.description", "holds a lone surrogate, half of an escaped pair")]
+    key = '{"type": "object", "properties": {}, "$comment": {"%s": 1}}' % _LONE
+    assert _faults(key) == [("$comment", "has a key that holds a lone surrogate, half of an escaped pair")]
+    pair = _ESCAPE + "d83d" + _ESCAPE + "de00"
+    whole = '{"type": "object", "properties": {"MY_VAR": {"type": "string", "description": "%s"}}}' % pair
+    assert schema_findings(whole.encode("utf-8")) == []
+
+
+def test_every_number_stays_read_fractions_and_exponents_among_them() -> None:
+    """Studio and the runner read any number in the schema, and no rule of the dialect reads
+    one, so the strict reading refuses no number: a value past a float's range included."""
+    numbers = ["0", "-0", "7", "-12", "0.5", "-2.5", "1.0", "1e3", "-2.5E-3", "1E400", "-1E400", str(2**64)]
+    raw = (
+        '{"type": "object", "properties": {"MY_VAR": {"type": "string", "default": 0.25}}, '
+        '"$comment": [' + ", ".join(numbers) + "]}"
+    )
+    assert schema_findings(raw.encode("utf-8")) == []
+
+
+def test_the_text_and_the_dialect_are_judged_in_one_run() -> None:
+    """Every reason at once, the text's first: an author fixing one per run pays the round trip
+    the verdict exists to remove. A value a repeated key replaced is read too."""
+    raw = (
+        '{"type": "object", "properties": {"MY_VAR": {"type": "string", "description": "%s"}, '
+        '"MY_VAR": {"type": "string", "description": "%s"}}}' % ("d" * 10 + _LONE, "d" * 501)
+    )
+    assert _faults(raw) == [
+        ("MY_VAR", "is written twice in one object"),
+        ("MY_VAR.description", "holds a lone surrogate, half of an escaped pair"),
+        ("MY_VAR.description", "must be a string of at most 500 characters (it is 501)"),
+    ]
+    shapeless = '[NaN, {"a": 1, "a": 1}]'
+    assert _faults(shapeless) == [
+        ("[0]", "is NaN, which is not a JSON number"),
+        ("[1].a", "is written twice in one object"),
+        ("", 'must be a JSON object with "type": "object"'),
+    ]
 
 
 def test_the_shape_verdict_comes_before_the_seam_verdict(

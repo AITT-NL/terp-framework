@@ -73,6 +73,17 @@ decision, 0001 onwards.
 
 ### Fixed
 
+- **The environment schema's verdict reads the file as strictly as the deploy side does.**
+  `terp verify --only env-seams`, `terp env` and `terp release sign` read
+  `environment.schema.json` with Python's own JSON reader, which keeps the last of two keys of
+  one name and takes `NaN` and the infinities. A schema that declared a variable
+  `"format": "secret"` and then again `"format": "plain"` passed, and `sign` could carry it into
+  a release that Terp Studio and the runner refuse, since they read a carried schema strictly
+  first. The verdict now names a key written twice in one object, `NaN`, `Infinity` and
+  `-Infinity`, a lone surrogate, and objects and arrays nested deeper than 64, each with where
+  it is and what to do, and never a value. Any number is still read, a fraction or an exponent
+  among them. An app whose schema writes a key twice now fails `env-seams`: keep one of the two
+  (ADR 0229).
 - **The release setup guide names a key Key Vault accepts.** `docs/DEPLOYMENT.md`, *Releasing
   from the app's own CI*, step 5, created the signing key as `release`, which Azure Key Vault
   refuses as a key operation's name. The guide now names it `terp-release`, in its commands and

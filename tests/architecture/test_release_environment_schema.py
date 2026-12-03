@@ -41,6 +41,17 @@ def test_an_environment_schema_committed_as_a_link_is_refused_rather_than_carrie
     [
         (b'{"type": "object", "properties": {"lower": {"type": "string"}}}', "'lower' is not a valid variable name"),
         (b"\xff", "is not valid JSON"),
+        # Python's own reader keeps the last of the two and read a variable declared plain; the
+        # strict reader a deploy tool and the runner hold the carried file to refuses it.
+        (
+            b'{"type": "object", "properties": {"SOME_TOKEN": {"type": "string", "format": "secret"}, '
+            b'"SOME_TOKEN": {"type": "string", "format": "plain"}}}',
+            "- SOME_TOKEN is written twice in one object",
+        ),
+        (
+            b'{"type": "object", "properties": {"SOME_TOKEN": {"type": "string", "format": "secret", "default": NaN}}}',
+            "- SOME_TOKEN.default is NaN, which is not a JSON number",
+        ),
     ],
 )
 def test_an_environment_schema_its_readers_refuse_is_never_signed(content: bytes, finding: str) -> None:
