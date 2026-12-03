@@ -1,10 +1,11 @@
 """Historical edits need their own revision-specific evidence at a decimal ceiling."""
 
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from sqlalchemy import JSON, Column, Computed, Integer, MetaData, Numeric, Table
+from sqlalchemy import JSON, Column, Computed, Integer, MetaData, Numeric, String, Table
 from sqlalchemy.types import UserDefinedType
 
 from terp.cli import rule_examples
@@ -107,6 +108,17 @@ def test_project_coverage_only_counts_a_real_unrelated_edit(tmp_path, monkeypatc
         edit("computed", "margin", "20.00", "25.00"),
         edit("too-long", "note", "a", "b" * 501),
         edit("wrong-type", "note", "a", 1),
+        case(
+            "invalid-second-input",
+            changes={"note": "Revised terms", "revenue": "not-a-price"},
+        ),
+        case(
+            "invalid-prior-input", before={**historical["before"], "revenue": "100.001"}
+        ),
+        case(
+            "invalid-output",
+            expected={"outcome": "accepted", "values": {"revenue": "not-a-price"}},
+        ),
         case("noop", changes={"note": "Original terms"}),
         case("empty", changes={}),
         case("missing-prior", before={"discount_pct": "30.00"}),
@@ -153,6 +165,37 @@ def test_historical_edit_requires_another_comparable_column():
     assert rule_examples._scalar_kind(Column(JSON())) is None
 
 
+def test_opaque_fields_can_accompany_a_provable_edit_and_formula_inputs_are_related():
+    fields = {
+        "amount": Column("amount", Numeric(5, 2), nullable=False),
+        "note": Column("note", String(20), nullable=True),
+        "payload": Column("payload", JSON),
+        "base": Column("base", Numeric(5, 2)),
+    }
+    unrelated = fields.keys() - rule_examples._related_fields(
+        "amount", {"amount": ["net"], "net": ["base"]}
+    )
+    historical = dict(
+        operation="update",
+        before={"amount": "30.00", "note": None, "payload": "old"},
+        changes={"note": "updated", "payload": "new"},
+        expected={"outcome": "accepted"},
+    )
+
+    def counts(patch):
+        return rule_examples._historical_edit(
+            dict(historical, changes=patch),
+            "amount",
+            Decimal("25.01"),
+            unrelated,
+            fields,
+        )
+
+    assert counts(historical["changes"])
+    assert not counts({"payload": "new"})
+    assert not counts({"note": "updated", "base": "35.00"})
+
+
 def test_impossible_historical_edits_do_not_create_gaps():
     app = Path(__file__).resolve().parents[2] / "apps/example"
     rule = next(
@@ -173,4 +216,6 @@ def test_impossible_historical_edits_do_not_create_gaps():
         rule["body"]["condition"]["right"]["value"] = limit
         boundaries = rule_examples.boundary_coverage({rule["id"]: rule}, [])
         assert len(boundaries) == count
-        assert rule_examples._historical_coverage([(table, [rule])], boundaries, []) == []
+        assert (
+            rule_examples._historical_coverage([(table, [rule])], boundaries, []) == []
+        )

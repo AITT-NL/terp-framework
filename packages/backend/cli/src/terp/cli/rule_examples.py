@@ -6,10 +6,11 @@ import json
 from collections import defaultdict
 from datetime import date, datetime, time
 from decimal import Context, Decimal, InvalidOperation
+from functools import cache
 from stat import S_ISREG
 from uuid import UUID
 
-from pydantic import ConfigDict, TypeAdapter, ValidationError
+from pydantic import ConfigDict, TypeAdapter
 from sqlmodel import SQLModel
 from sqlmodel.sql.sqltypes import AutoString
 
@@ -210,22 +211,25 @@ def _scalar_kind(column):
     )
 
 
-def _changed(column, old, new):
-    kind = _scalar_kind(column)
-    if kind is Decimal and any(
-        v is not None and not isinstance(v, str) for v in (old, new)
-    ):
-        return False
-    adapter = TypeAdapter(
-        kind | None if column.nullable else kind, config=ConfigDict(allow_inf_nan=False)
+@cache
+def _adapter(kind, nullable):
+    return TypeAdapter(
+        kind | None if nullable else kind, config=ConfigDict(allow_inf_nan=False)
     )
-    try:
-        old, new = (adapter.validate_python(v) for v in (old, new))
-    except ValidationError:
-        return False
-    if kind is str and (length := getattr(column.type, "length", None)) is not None:
-        if any(v is not None and len(v) > length for v in (old, new)):
-            return False
+
+
+def _scalar_value(column, kind, value):
+    if kind is Decimal and value is not None and not isinstance(value, str):
+        raise ValueError("Decimal example fields use strings")
+    value = _adapter(kind, column.nullable).validate_python(value)
+    if value is None:
+        return None
+    if (
+        kind is str
+        and (length := getattr(column.type, "length", None)) is not None
+        and len(value) > length
+    ):
+        raise ValueError("Example text exceeds the column length")
     if (
         kind is Decimal
         and getattr(column.type, "precision", None) is not None
@@ -234,29 +238,51 @@ def _changed(column, old, new):
         decimal = DecimalColumn(
             column.name, column.type.precision, column.type.scale, False
         )
-        if any(v is not None and decimal.decimal(v) is None for v in (old, new)):
-            return False
-    return old != new
+        if decimal.decimal(value) is None:
+            raise ValueError("Example decimal does not fit the column")
+    return value
 
 
-def _historical_edit(example, column, above, inputs):
+def _comparable_values(row, columns):
+    values = {}
+    for name, value in row.items():
+        column = columns[name]
+        if (kind := _scalar_kind(column)) is not None:
+            values[name] = _scalar_value(column, kind, value)
+    return values
+
+
+def _historical_edit(example, field, above, unrelated, columns):
     if example["operation"] != "update" or example["expected"]["outcome"] != "accepted":
         return False
-    before, changes = example["before"], example["changes"]
-    old = _number(before.get(column.name), column)
-    if old is None or old < above or column.name in changes:
+    patch = example["changes"]
+    if not patch.keys() <= unrelated:
         return False
-    expected = example["expected"].get("values", {})
-    if column.name in expected and _number(expected[column.name], column) != old:
+    try:
+        before = _comparable_values(example["before"], columns)
+        changes = _comparable_values(patch, columns)
+        expected = _comparable_values(example["expected"].get("values", {}), columns)
+    except (KeyError, ValueError):
         return False
-    return changes.keys() <= inputs.keys() and any(
+    old = before.get(field)
+    if old is None or old < above or expected.get(field, old) != old:
+        return False
+    return any(
         name in before
-        and _changed(inputs[name], before[name], value)
-        and (
-            name not in expected or _changed(inputs[name], before[name], expected[name])
-        )
+        and before[name] != value
+        and before[name] != expected.get(name, value)
         for name, value in changes.items()
     )
+
+
+def _related_fields(field, derived):
+    related = {field}
+    pending = [field]
+    while pending:
+        inputs = set(derived.get(pending.pop(), ())) - related
+        related.update(inputs)
+        pending.extend(inputs)
+    return related
 
 
 def _historical_coverage(tables, boundaries, examples):
@@ -269,14 +295,14 @@ def _historical_coverage(tables, boundaries, examples):
         if not ceilings:
             continue
         derived = {
-            field
+            r["body"]["target"]: r["reads"]
             for r in declarations
             if r["kind"] == "derived"
-            for field in r["writes"]
         }
+        columns = dict(table.columns.items())
         editable = {
-            c.name: c
-            for c in table.columns
+            c.name
+            for c in columns.values()
             if not (
                 c.primary_key
                 or c.computed is not None
@@ -284,12 +310,15 @@ def _historical_coverage(tables, boundaries, examples):
                 or c.name in _MANAGED_INPUT_COLUMNS
                 or c.name in derived
             )
-            and _scalar_kind(c) is not None
+        }
+        comparable = {
+            name for name in editable if _scalar_kind(columns[name]) is not None
         }
         for rule in ceilings:
             key = rule["id"]
             field = above[key]["field"]
-            if not editable.keys() - {field}:
+            unrelated = editable - _related_fields(field, derived)
+            if not comparable & unrelated:
                 continue
             column = _decimal_column(rule, field)
             minimum = Decimal(above[key]["value"])
@@ -297,7 +326,7 @@ def _historical_coverage(tables, boundaries, examples):
             matches = [
                 e
                 for e in by_rule[key]
-                if _historical_edit(e, column, minimum, editable)
+                if _historical_edit(e, field, minimum, unrelated, columns)
             ]
             historical.append(
                 dict(
