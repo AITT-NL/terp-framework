@@ -40,6 +40,7 @@ from __future__ import annotations
 import json
 import pathlib
 
+from terp.cli.envfindings import manifest_findings
 from terp.cli.envschema import (
     APP_ENV_FILE,
     APP_ENV_SCHEMA_FILE,
@@ -47,7 +48,6 @@ from terp.cli.envschema import (
     PLATFORM_OWNED_NAMES,
     _NAME_RE,
     declared_variables,
-    manifest_findings,
     rendered_files,
 )
 from terp.cli.envrequired import required_in

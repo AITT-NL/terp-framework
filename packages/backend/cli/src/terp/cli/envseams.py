@@ -62,6 +62,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
+from terp.cli.envfindings import manifest_findings
 from terp.cli.envschema import (
     APP_ENV_FILE,
     APP_ENV_SCHEMA_FILE,
@@ -69,7 +70,6 @@ from terp.cli.envschema import (
     app_env_file_name,
     declared_services,
     declared_variables,
-    manifest_findings,
     rendered_files,
 )
 

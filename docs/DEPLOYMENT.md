@@ -434,6 +434,13 @@ gate` in its checkout) and never from another toolchain. Where one machine runs 
 so: `--hosts shared` is recorded in the manifest, and the guarantee becomes "the host is
 trusted".
 
+`sign` also carries the commit's `environment.schema.json` into the manifest, so a deploy tool
+reads which variables the app declares from the release itself (ADR 0229). It refuses a schema
+whose shape Terp Studio's reader would refuse, naming each finding: check the schema with
+`terp verify --only env-seams` before you tag. `sign` applies the newest framework release's
+rules, so where the app's own gate passes and `sign` refuses, the app's pinned `terp-cli`
+predates the rule, and updating the pin shows the finding.
+
 Run the signer image with the checkout mounted read-only and an engine to start the base
 image's interpreter on (the bytecode check): mount the engine's socket and add its group, since
 the image runs as its own user. A checkout that user does not own is read all the same.
@@ -554,9 +561,12 @@ and the trust that reaches the key comes last, once they hold.
 5. **The key.** Create an ECDSA P-256 key, and download its public half:
 
    ```bash
-   az keyvault key create --vault-name <vault> --name release --kty EC --curve P-256 --ops sign verify
-   az keyvault key download --vault-name <vault> --name release --encoding PEM --file release.pub
+   az keyvault key create --vault-name <vault> --name terp-release --kty EC --curve P-256 --ops sign verify
+   az keyvault key download --vault-name <vault> --name terp-release --encoding PEM --file release.pub
    ```
+
+   Key Vault refuses a key operation's name as a key's name ("The key operation name cannot be
+   used as a key name"), `release` among them, so the key is not named `release`.
 
    A managed HSM works the same way with `--hsm-name`.
 
@@ -592,7 +602,7 @@ and the trust that reaches the key comes last, once they hold.
    | Variable | Value |
    |---|---|
    | `TERP_SIGNER_SERVICE` | `azure-key-vault` |
-   | `TERP_SIGNER_KEY_URL` | `https://<vault>.vault.azure.net/keys/release/<version>`, or `https://<hsm>.managedhsm.azure.net/keys/release/<version>` |
+   | `TERP_SIGNER_KEY_URL` | `https://<vault>.vault.azure.net/keys/terp-release/<version>`, or `https://<hsm>.managedhsm.azure.net/keys/terp-release/<version>` |
    | `TERP_SIGNER_TENANT_ID` | the directory (tenant) id |
    | `TERP_SIGNER_CLIENT_ID` | the app registration's client id |
    | `TERP_SIGNER_PUBLIC_KEY` | the contents of `release.pub` (`gh variable set TERP_SIGNER_PUBLIC_KEY < release.pub`) |

@@ -21,7 +21,8 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from terp.cli.envschema import APP_ENV_SCHEMA_FILE, manifest_findings
+from terp.cli.envfindings import manifest_findings
+from terp.cli.envschema import APP_ENV_SCHEMA_FILE
 from terp.core import (
     ControlPlane,
     ModuleSpec,

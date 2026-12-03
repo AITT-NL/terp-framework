@@ -21,7 +21,8 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 from terp.arch import SPEC_VERSION
 from terp.arch.deployment import standard
 from terp.cli.release import _render, dsse, promote, sign
-from terp.cli.release._common import ReleaseError, canonical, write_document
+from terp.cli.envschema import APP_ENV_SCHEMA_FILE
+from terp.cli.release._common import ReleaseError, canonical, sha256, write_document
 from terp.cli.release._git import Tree
 from terp.cli.release.manifest import parse
 from tests.architecture.release_fixtures import CORE, SITE_LOCK, PROJECT, TOOLCHAIN, app_files, committed_app
@@ -321,6 +322,16 @@ def test_the_manifest_records_only_the_locks_an_image_is_built_from(tmp_path: pa
     assert given["fetches"]["npm"] == ["registry.npmjs.org"]
 
 
+def test_the_manifest_carries_the_environment_schema_the_commit_holds(tmp_path: pathlib.Path, monkeypatch) -> None:
+    """A deploy tool reads which variables the app declares from the signed release itself, so
+    the names cannot drift from the release, as a workspace can (ADR 0229)."""
+    schema = json.dumps({"type": "object", "properties": {"SOME_API_BASE_URL": {"type": "string", "format": "plain"}}}).encode()
+    release = Release(tmp_path, monkeypatch, app_files() | {APP_ENV_SCHEMA_FILE: schema})
+    release.sign()
+    given = parse((tmp_path / "out" / sign.MANIFEST).read_bytes().strip())["inputs"]
+    assert given["environmentSchema"] == {"path": APP_ENV_SCHEMA_FILE, "sha256": sha256(schema), "content": schema.decode()}
+
+
 def test_sign_refuses_a_web_image_it_could_describe_only_as_empty(tmp_path: pathlib.Path, monkeypatch) -> None:
     """An image with no npm lock got an SBOM that listed no package, and sign signed it."""
     files = app_files(web=True)
@@ -414,6 +425,8 @@ def _change_files(change) -> dict[str, bytes]:  # type: ignore[no-untyped-def]
          "a shape sign cannot compare"),
         (lambda f: f.update({"pyproject.toml": f["pyproject.toml"].replace(b'version = "0.1.0"\n', b"")}),
          "names no \\[project\\] name and version"),
+        (lambda f: f.update({APP_ENV_SCHEMA_FILE: b'{"type": "object", "properties": {"lower": {"type": "string"}}}'}),
+         f"{APP_ENV_SCHEMA_FILE} is refused by the readers"),
     ],
 )
 def test_the_commit_is_refused_by_what_its_tree_says(tmp_path: pathlib.Path, monkeypatch, change, expected: str) -> None:
