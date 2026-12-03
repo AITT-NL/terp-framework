@@ -2,8 +2,14 @@
 
 from dataclasses import dataclass
 
+from terp.cli.rule_rounding_examples import rounding_alternatives
 from terp.core.errors import ErrorDetail
 from terp.core.rules import _bound, _BoundDerived
+
+
+def _calculate(binding, values):
+    operands = {field: values[binding.columns[field].name] for field in binding.inputs}
+    return binding.calculate(operands.__getitem__)
 
 
 @dataclass
@@ -14,10 +20,7 @@ class FormulaPlan:
     def calculate(self, row):
         values = {name: row[name] for name in self.inputs}
         for target, binding in self.steps.items():
-            operands = {
-                field: values[binding.columns[field].name] for field in binding.inputs
-            }
-            result = binding.calculate(operands.__getitem__)
+            result = _calculate(binding, values)
             if isinstance(result, ErrorDetail):
                 return values, target
             values[target] = result
@@ -48,7 +51,7 @@ def formula_coverage(rule, plan, checked, editable, soft_delete):
         return [], []
     target = rule["body"]["target"]
 
-    def criterion(kind, description):
+    def criterion(kind, description, **details):
         return dict(
             ruleId=rule["id"],
             target=target,
@@ -56,6 +59,7 @@ def formula_coverage(rule, plan, checked, editable, soft_delete):
             criterion=kind,
             expected="accepted",
             description=description,
+            **details,
             confirmed=[],
             proposed=[],
         )
@@ -68,6 +72,16 @@ def formula_coverage(rule, plan, checked, editable, soft_delete):
         "partial_update",
         f"recalculating {target} after editing one input and keeping the others",
     )
+    criteria = [full, partial] if len(inputs) > 1 else [full]
+    rounding = []
+    for site, alternate in rounding_alternatives(plan.steps, target):
+        description = (
+            f"{target} at a tie where {site['mode']} and {site['comparedMode']} "
+            f"give different outcomes at {site['places']} decimal places ({site['path']})"
+        )
+        item = criterion("rounding_boundary", description, **site)
+        criteria.append(item)
+        rounding.append((item, alternate))
     disagreements = []
     for example, (before, changes, expected) in checked:
         operation = example["operation"]
@@ -109,6 +123,9 @@ def formula_coverage(rule, plan, checked, editable, soft_delete):
         }
         if operation == "update" and not changed:
             continue
+        for item, alternate in rounding:
+            if _calculate(alternate, actual) != actual[target]:
+                item[example["status"]].append(example["id"])
         if supplied == inputs:
             values = {row[name] for name in inputs}
             operands = {actual[name] for name in rule["reads"]}
@@ -128,4 +145,4 @@ def formula_coverage(rule, plan, checked, editable, soft_delete):
             prior, overflow = plan.calculate(before)
             if overflow is None and prior[target] == before[target]:
                 partial[example["status"]].append(example["id"])
-    return ([full, partial] if len(inputs) > 1 else [full]), disagreements
+    return criteria, disagreements

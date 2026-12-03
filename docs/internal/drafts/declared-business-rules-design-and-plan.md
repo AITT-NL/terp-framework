@@ -715,8 +715,14 @@ This phase establishes the transaction guarantees used by declared rules.
       whose result observably changes. Evaluate chained formulas and explicit rounding
       through the service calculator. Report disagreements with independent expectations
       separately from missing examples. The quote declares both margin cases.
-- [ ] Extend the advisory §4.4 criteria to explicit rounding boundaries, other
-      comparisons and invariant conditions that read calculated outputs.
+- [x] For nearest rounding, check exact midpoint examples that distinguish half-even
+      from half-up and half-down at the declared scale. Judge each occurrence by the
+      example's final outcome. The signed cents fixture runs through the service on
+      SQLite and PostgreSQL. From the repository root, run
+      `uv run terp verify --root tests/fixtures/rounding --only rule-examples` and
+      `uv run terp inspect schema --app-root tests/fixtures/rounding`.
+- [ ] Extend the advisory §4.4 criteria to directed rounding, other comparisons and
+      invariant conditions that read calculated outputs.
 - [ ] The contradiction checks of §3.3 in verify.
 - [ ] A mutant generator per kind, normalising known equivalents.
 - [ ] Run pure examples in memory and select affected operation tests for stateful rules.

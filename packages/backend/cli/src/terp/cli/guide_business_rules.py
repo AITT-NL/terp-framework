@@ -152,6 +152,18 @@ the calculation appears in formula_disagreements, even when other examples cover
 the criteria. Review the declaration and expectation with the owner. This finding
 is advisory in quick, full and release.
 
+For a formula that rounds to the nearest cent, give the owner exact ties to
+review. With half_even, 1.245 becomes 1.24 and 1.255 becomes 1.26. The first
+case distinguishes half_up (1.25), the second distinguishes half_down (1.25).
+The same tests work for negative amounts. Write the independently expected final
+amount in expected.values. Keep enough input precision to express the tie.
+
+In the formulas array, each rounding_boundary names its path, places, mode and
+comparedMode. A case counts when changing that one rounding step changes the
+final outcome. For half_up or half_down, the comparison is with half_even.
+A calculated input is recomputed from its writable inputs. Each rounding step
+belongs to the rule that declares it.
+
 For a state change, use operation "update". Put the stored status in before, the
 requested destination in changes and the actor's effective grant names in grants.
 For example, "approved" to "ordered" with "quotes.place" should be accepted.
