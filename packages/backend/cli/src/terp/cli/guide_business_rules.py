@@ -137,7 +137,8 @@ the two boundaries from the costs. The HTTP test checks the refusal and the
 stored quote version.
 
 The check also looks for an accepted unrelated edit to a row already above a
-ceiling or below a floor.
+ceiling or below a floor. On a soft-delete table, the row must still be active
+when the edit starts.
 For example, put the historical discount and old note in before, and the new
 note in changes. Omit the discount from changes. If expected.values includes
 the discount, it must match the stored value. The JSON result lists these cases

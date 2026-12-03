@@ -290,10 +290,11 @@ def _historical_edit(example, bound, unrelated, rows):
     )
 
 
-def _checked_examples(examples, editable, columns):
+def _checked_examples(examples, editable, columns, soft_delete):
     return [
         (example, rows)
         for example in examples
+        if not (soft_delete and example.get("before", {}).get("deleted_at") is not None)
         if (rows := _checked_rows(example, editable, columns)) is not None
     ]
 
@@ -308,6 +309,7 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
     formulas = []
     disagreements = []
     for table, declarations in tables:
+        soft_delete = table in soft_delete_tables
         producers = {
             r["body"]["target"]: plans[r["id"]]
             for r in declarations
@@ -330,11 +332,9 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
         }
         for rule in declarations:
             key = rule["id"]
-            checked = _checked_examples(by_rule[key], editable, columns)
+            checked = _checked_examples(by_rule[key], editable, columns, soft_delete)
             if rule["kind"] == "derived":
-                criteria, issues = formula_coverage(
-                    rule, plans[key], checked, editable, table in soft_delete_tables
-                )
+                criteria, issues = formula_coverage(rule, plans[key], checked, editable)
                 formulas.extend(criteria)
                 disagreements.extend(issues)
                 continue
@@ -352,7 +352,7 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
             bound = _decimal_bound(rule)
             if bound is None or calculations:
                 nulls, comparisons, targets = condition_coverage(
-                    rule, checked, editable, table in soft_delete_tables, calculations
+                    rule, checked, editable, soft_delete, calculations
                 )
                 boundaries.extend(targets)
                 null_tests.extend(nulls)

@@ -46,8 +46,6 @@ def _tests(node, path="condition", positive=True, guards=()):
 def _candidate(example, rows, reads, soft_delete):
     before, changes, values = rows
     operation = example["operation"]
-    if soft_delete and before.get("deleted_at") is not None:
-        return None
     if operation == "archive":
         if not soft_delete or example["changes"] or "deleted_at" not in reads:
             return None

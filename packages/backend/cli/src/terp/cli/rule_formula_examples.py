@@ -77,7 +77,7 @@ def calculated_condition_rows(checked, calculations):
             yield example, (prior, proposed, expected)
 
 
-def formula_coverage(rule, plan, checked, editable, soft_delete):
+def formula_coverage(rule, plan, checked, editable):
     inputs = plan.inputs
     if not inputs <= editable:
         return [], []
@@ -115,7 +115,6 @@ def formula_coverage(rule, plan, checked, editable, soft_delete):
             operation == "archive"
             or example["expected"]["outcome"] != "accepted"
             or target not in expected
-            or (soft_delete and before.get("deleted_at") is not None)
         ):
             continue
         row = before | changes

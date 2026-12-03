@@ -166,9 +166,9 @@ def test_floor_on_calculated_column_reports_boundaries_separately_from_an_unrela
 from decimal import Decimal
 from typing import ClassVar
 from sqlmodel import Field
-from terp.core import BaseTable, Derived, Invariant, Rules, col
+from terp.core import BaseTable, Derived, Invariant, Rules, SoftDeleteMixin, col
 
-class Quote(BaseTable, table=True):
+class Quote(SoftDeleteMixin, BaseTable, table=True):
     basis: Decimal = Field(max_digits=5, decimal_places=2)
     net: Decimal = Field(max_digits=5, decimal_places=2)
     discount_pct: Decimal = Field(max_digits=5, decimal_places=2)
@@ -183,6 +183,7 @@ class Quote(BaseTable, table=True):
     before = dict(discount_pct="3.00", note="old", basis="3.00", net="3.00")
     for label, prior, patch in (
         ("note", before, {"note": "new"}),
+        ("archived", dict(before, deleted_at="2026-01-15T12:00:00Z"), {"note": "new"}),
         ("reprice", before, {"note": "new", "basis": "4.00"}),
         ("stale", dict(before, discount_pct="2.00"), {"note": "new"}),
         (
