@@ -1,0 +1,155 @@
+"""Bounded consistency proofs for the inspected row-condition and state vocabularies."""
+
+from collections import defaultdict
+from decimal import Context, Decimal, localcontext
+from itertools import product
+from math import prod
+
+from terp.cli.rule_condition_examples import _condition
+from terp.core._rule_expressions import Comparison
+from terp.core._rule_invariants import _matches, leaves
+
+# Bound the number of leaf evaluations, including for a wide, single condition.
+_MAX_EVALUATIONS = 100_000
+
+
+def transition_reachability(rules):
+    rows = []
+    for key, rule in sorted(rules.items()):
+        if rule["kind"] != "transitions":
+            continue
+        body = rule["body"]
+        initial = body["initial"]
+        edges = defaultdict(set)
+        states = {initial}
+        for move in body["moves"]:
+            edges[move["from"]].add(move["to"])
+            states.update((move["from"], move["to"]))
+        reached = {initial}
+        pending = [initial]
+        while pending:
+            unseen = edges[pending.pop()] - reached
+            reached.update(unseen)
+            pending.extend(unseen)
+        rows.append(
+            dict(
+                ruleId=key,
+                initial=initial,
+                reachable=sorted(reached),
+                unreachable=sorted(states - reached),
+            )
+        )
+    return rows
+
+
+def _components(rules):
+    by_column = defaultdict(list)
+    for key, rule in rules.items():
+        for field in rule["reads"]:
+            by_column[rule["table"], field].append(key)
+    remaining = set(rules)
+    for key in sorted(rules):
+        if key not in remaining:
+            continue
+        ids = []
+        pending = [key]
+        remaining.remove(key)
+        while pending:
+            current = pending.pop()
+            ids.append(current)
+            rule = rules[current]
+            for field in rule["reads"]:
+                for other in by_column.pop((rule["table"], field), ()):
+                    if other in remaining:
+                        remaining.remove(other)
+                        pending.append(other)
+        yield sorted(ids)
+
+
+def _domain(column, comparisons):
+    # All values in a partition have the same truth value at every leaf.
+    if column["type"] == "decimal":
+        with localcontext(Context(prec=32)):
+            unit = Decimal(1).scaleb(-column["scale"])
+            largest = (10 ** column["precision"] - 1) * unit
+            values = {-largest, largest}
+            for limit in comparisons:
+                values.update(
+                    v
+                    for v in (limit - unit, limit, limit + unit)
+                    if -largest <= v <= largest
+                )
+    else:
+        # The sentinel represents present values unequal to every named literal.
+        values = {*comparisons, object()}
+    if column["nullable"]:
+        values.add(None)
+    return values
+
+
+def _analyse(ids, rules):
+    fields = {}
+    literals = defaultdict(set)
+    conditions = []
+    size = 0
+    for key in ids:
+        rule = rules[key]
+        if rule["dependencies"]:
+            return "calculated field", {}, False
+        condition = _condition(rule["body"]["condition"])
+        conditions.append(condition)
+        fields.update(rule["columns"])
+        for leaf in leaves(condition):
+            size += 1
+            if isinstance(leaf, Comparison):
+                literals[leaf.field].add(leaf.limit)
+    if any(
+        fields[name]["type"] == "text" and values == {""}
+        for name, values in literals.items()
+    ):
+        return "text width unavailable", {}, False
+    domains = [_domain(col, literals[name]) for name, col in fields.items()]
+    if size * prod(map(len, domains)) > _MAX_EVALUATIONS:
+        return "comparison budget exceeded", {}, False
+
+    # An assignment with a single false condition witnesses that condition
+    # failing while every peer holds. Zero false conditions witnesses all passing.
+    jointly_true = False
+    can_fail = set()
+    for values in product(*domains):
+        row = dict(zip(fields, values, strict=True))
+        failed = [
+            key
+            for key, cond in zip(ids, conditions, strict=True)
+            if not _matches(cond, row)
+        ]
+        if not failed:
+            jointly_true = True
+        elif len(failed) == 1:
+            can_fail.add(failed[0])
+    verdicts = {}
+    for key in ids:
+        if jointly_true:
+            verdicts[key] = "variable" if key in can_fail else "always_true"
+        else:
+            verdicts[key] = "always_false" if key in can_fail else "inconsistent_peers"
+    return None, verdicts, not jointly_true
+
+
+def invariant_relationships(rules):
+    invariants = {
+        key: rule for key, rule in rules.items() if rule["kind"] == "invariant"
+    }
+    reports = []
+    for ids in _components(invariants):
+        reason, verdicts, conflict = _analyse(ids, invariants)
+        report = dict(
+            table=invariants[ids[0]]["table"],
+            ruleIds=ids,
+            verdicts=verdicts,
+            conflict=conflict,
+        )
+        if reason:
+            report["undecided"] = reason
+        reports.append(report)
+    return reports

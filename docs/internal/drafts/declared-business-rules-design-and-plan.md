@@ -752,8 +752,11 @@ This phase establishes the transaction guarantees used by declared rules.
       decimal bounds on the same table and column have an empty intersection.
       Equal inclusive limits admit their common value. Other invariant conditions
       are listed as undecided. The check uses live declarations before pin adoption.
-- [ ] Extend the contradiction checks of §3.3 to unreachable states and invariants
-      that other invariants make always true or always false.
+- [x] Report transition states unreachable from the declared initial state and
+      invariant truth under peer conditions on the same row. Exhaust the finite
+      partitions induced by comparisons, subject to a per-group work budget.
+      Report calculated or oversized groups as undecided. Historical moves and
+      redundant checks are advisory. A proven empty intersection fails.
 - [ ] A mutant generator per kind, normalising known equivalents.
 - [ ] Run pure examples in memory and select affected operation tests for stateful rules.
 - [ ] Grade the two multiplication cases in §4.4 separately for static example coverage and
