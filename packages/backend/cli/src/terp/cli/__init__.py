@@ -3997,9 +3997,9 @@ def main(argv: Sequence[str] | None = None) -> None:
             raise SystemExit(code)
         return
     if args.command == "rules":
-        from terp.cli.rule_data import run_check_data
+        from terp.cli.rule_data import run_rules
 
-        if code := run_check_data(args):
+        if code := run_rules(args):
             raise SystemExit(code)
         return
     if args.command == "migrate":

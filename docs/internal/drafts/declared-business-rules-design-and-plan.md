@@ -757,11 +757,13 @@ This phase establishes the transaction guarantees used by declared rules.
       partitions induced by comparisons, subject to a per-group work budget.
       Report calculated or oversized groups as undecided. Historical moves and
       redundant checks are advisory. A proven empty intersection fails.
-- [ ] A mutant generator per kind, normalising known equivalents.
+- [x] Generate deterministic single edits for each rule kind with `terp rules mutate`.
+      Normalize arithmetic terms, decimal limits on the column grid and self-moves.
 - [ ] Run pure examples in memory and select affected operation tests for stateful rules.
 - [ ] Grade the two multiplication cases in §4.4 separately for static example coverage and
       detection of the dropped operand.
-- [ ] Report distinguishing examples, equivalent edits and unresolved cases separately.
+- [x] Report distinguishing synthetic inputs, proven equivalents, duplicates and unresolved
+      edits separately. Distinguish confirmed examples from proposals in every detection.
 - [ ] Compare marginal defects caught, elapsed time and review effort before proposing a gate,
       for the coverage check and for mutation separately.
 
