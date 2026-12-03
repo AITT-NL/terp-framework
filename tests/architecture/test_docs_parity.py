@@ -46,7 +46,6 @@ _AGENTS_MD = _REPO_ROOT / "AGENTS.md"
 _TEMPLATE_AGENTS_MD = _REPO_ROOT / "template" / "AGENTS.md"
 #: The AGENTS.md a generated app actually carries (copier renders from `template/project`).
 _DELIVERED_AGENTS_MD = _REPO_ROOT / "template" / "project" / "AGENTS.md.jinja"
-_TESTS_ROOT = _REPO_ROOT / "tests"
 
 
 def _rule_names() -> set[str]:
@@ -174,18 +173,19 @@ _TEST_REF_RE = re.compile(r"\btest_[a-z0-9_]+\b")
 _ENFORCED_BY_RE = re.compile(r"[Ee]nforced by\s+`([a-z][a-z0-9_]*)`")
 
 
-def _real_test_names() -> set[str]:
+def _real_test_names(config: pytest.Config) -> set[str]:
     """Every real test: module stems (``test_*.py``) + ``def test_*`` function names."""
     names: set[str] = set()
-    for path in _TESTS_ROOT.rglob("test_*.py"):
-        names.add(path.stem)
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        names |= {
-            node.name
-            for node in ast.walk(tree)
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
-            and node.name.startswith("test_")
-        }
+    for root in config.getini("testpaths"):
+        for path in (_REPO_ROOT / root).rglob("test_*.py"):
+            names.add(path.stem)
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            names |= {
+                node.name
+                for node in ast.walk(tree)
+                if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+                and node.name.startswith("test_")
+            }
     return names
 
 
@@ -209,9 +209,9 @@ def _dangling_references(
     return dangling
 
 
-def test_no_dangling_claims_in_the_agent_surfaces() -> None:
+def test_no_dangling_claims_in_the_agent_surfaces(pytestconfig) -> None:
     rule_names = _rule_names()
-    test_names = _real_test_names()
+    test_names = _real_test_names(pytestconfig)
     allow = set(_REFERENCE_ALLOWLIST)
     for label, text in _doc_surfaces().items():
         dangling = _dangling_references(text, rule_names, test_names, allow)
@@ -226,14 +226,14 @@ def test_reference_allowlist_has_no_stale_entries() -> None:
     assert stale == set(), f"remove stale reference-allowlist entries: {sorted(stale)}"
 
 
-def test_dangling_detection_fails_closed_on_a_ghost_claim() -> None:
+def test_dangling_detection_fails_closed_on_a_ghost_claim(pytestconfig) -> None:
     text = (
         "writes are gated by the `ghost_authz_rule` rule, proven in test_made_up_thing; "
         "enforced by `ghost_guard`."
     )
     # A claimed rule / test / "enforced by" reference that does not exist is flagged — the
     # guard bites on all three reference shapes...
-    assert _dangling_references(text, _rule_names(), _real_test_names(), set()) == {
+    assert _dangling_references(text, _rule_names(), _real_test_names(pytestconfig), set()) == {
         "ghost_authz_rule",
         "test_made_up_thing",
         "ghost_guard",
@@ -242,7 +242,7 @@ def test_dangling_detection_fails_closed_on_a_ghost_claim() -> None:
     assert _dangling_references(
         text,
         _rule_names(),
-        _real_test_names(),
+        _real_test_names(pytestconfig),
         {"ghost_authz_rule", "test_made_up_thing", "ghost_guard"},
     ) == set()
 
