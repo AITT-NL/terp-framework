@@ -726,8 +726,12 @@ This phase establishes the transaction guarantees used by declared rules.
       per sign. Whole-unit grids need none. The signed cents fixture above also
       exercises ceiling on both sides of ±1.24 through the service. Only an example
       whose independent final result distinguishes the opposite direction counts.
-- [ ] Extend the advisory §4.4 criteria to other comparisons and invariant conditions
-      that read calculated outputs.
+- [x] For text equality and inequality on direct row inputs, ask for a literal match
+      and a different value where the comparison decides the outcome. Report each
+      occurrence with its path and expected outcome under negation. The quote archive
+      examples exercise a draft, an approved quote and an ordered quote through HTTP.
+- [ ] Extend example coverage to invariant conditions that read calculated outputs
+      and to decimal comparisons inside compound conditions.
 - [ ] The contradiction checks of §3.3 in verify.
 - [ ] A mutant generator per kind, normalising known equivalents.
 - [ ] Run pure examples in memory and select affected operation tests for stateful rules.

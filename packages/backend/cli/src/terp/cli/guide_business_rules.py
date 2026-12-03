@@ -201,6 +201,16 @@ Read null_tests in the JSON report for each condition path and its matching
 example IDs. These criteria cover direct row inputs and the soft-delete stamp.
 Exercise conditions that read calculated outputs through their formula inputs.
 
+For equals("draft") and not_equals("draft"), supply one case with the literal
+and one with a different value. Text comparison is case-sensitive. On archive
+the service sets deleted_at, so the worked quote's status decides the result.
+Archiving a draft succeeds. An ordered quote gets "validation_failed" and
+keeps its version. A live edit that passes through the null clause provides
+no evidence for the status comparison. Read text_comparisons in verify JSON
+for the field, operator, literal, condition path and matching example IDs.
+The states "equal" and "different" describe the value compared to the literal.
+The expected outcome also takes negation and the surrounding condition into account.
+
 Review the change
 
 For first adoption, preview the surface on stdout or capture it in a separate

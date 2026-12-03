@@ -47,9 +47,28 @@ def test_worked_quote_moves_are_advisory_until_the_exact_examples_are_confirmed(
     null_rows = result["null_tests"]
     assert [(r["state"], r["proposed"], r["confirmed"]) for r in null_rows] == [
         ("null", ["quotes.approve-active"], []),
-        ("present", ["quotes.archive-approved"], []),
+        ("present", ["quotes.archive-approved", "quotes.archive-ordered"], []),
     ]
-    assert [(r["criterion"], r["proposed"], r["confirmed"]) for r in result["formulas"]] == [
+    text_rows = result["text_comparisons"]
+    assert [
+        (r["state"], r["expected"], r["proposed"], r["confirmed"]) for r in text_rows
+    ] == [
+        ("equal", "accepted", ["quotes.archive-draft"], []),
+        (
+            "different",
+            "refused",
+            ["quotes.archive-approved", "quotes.archive-ordered"],
+            [],
+        ),
+    ]
+    assert all(
+        (r["field"], r["operator"], r["literal"], r["path"])
+        == ("status", "==", "draft", "condition.right")
+        for r in text_rows
+    )
+    assert [
+        (r["criterion"], r["proposed"], r["confirmed"]) for r in result["formulas"]
+    ] == [
         ("all_inputs", ["quotes.margin-on-create"], []),
         ("partial_update", ["quotes.margin-after-cost-edit"], []),
     ]
@@ -57,6 +76,9 @@ def test_worked_quote_moves_are_advisory_until_the_exact_examples_are_confirmed(
     approvals(tmp_path, examples)
     _, result = verify()
     assert result["examples_state"] == "covered"
+    assert [r["confirmed"] for r in result["text_comparisons"]] == [
+        r["proposed"] for r in text_rows
+    ]
     assert {
         (
             r["from"],
