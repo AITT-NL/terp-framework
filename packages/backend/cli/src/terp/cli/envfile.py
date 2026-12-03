@@ -37,9 +37,9 @@ and this is a developer's command, not a gate.
 
 from __future__ import annotations
 
-import json
 import pathlib
 
+from terp.cli import envjson
 from terp.cli.envfindings import manifest_findings
 from terp.cli.envschema import (
     APP_ENV_FILE,
@@ -84,7 +84,7 @@ def _required_names(root: pathlib.Path) -> set[str]:
     if not path.is_file():
         return set()
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = envjson.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return set()
     return set(required_in(document, "local"))
@@ -278,7 +278,9 @@ def _declare(root: pathlib.Path, names: list[str]) -> None:
         )
     path = root / APP_ENV_SCHEMA_FILE
     if path.is_file():
-        document = json.loads(path.read_text(encoding="utf-8"))
+        # Each number as its text, written back as it came: converted, 1E400 would be written
+        # as Infinity, which the verdict refuses, and a long integer would stop the command.
+        document = envjson.loads(path.read_text(encoding="utf-8"))
     else:
         document = {"type": "object", "properties": {}, "required": []}
     properties = document.setdefault("properties", {})
@@ -290,7 +292,7 @@ def _declare(root: pathlib.Path, names: list[str]) -> None:
             f"the dialect's limit of {MAX_PROPERTIES} — the reader drops the whole "
             "file past it"
         )
-    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    path.write_text(envjson.dumps(document) + "\n", encoding="utf-8")
 
 
 def _check_names(

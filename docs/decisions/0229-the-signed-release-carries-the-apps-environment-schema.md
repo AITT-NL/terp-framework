@@ -31,11 +31,14 @@
    - `sign` does not take `env-seams`' seam findings, which concern the app's compose files,
      not what the manifest carries.
    - (Noted on 2026-12-03. The verdict now covers the strict reading of JSON that Terp Studio
-     and the runner hold a carried schema to before its dialect: a key written twice in one
-     object, `NaN` or an infinity, a lone surrogate, and nesting deeper than 64 are each a
-     finding, and any number stays read. Python's own reader takes all four, so a schema that
+     holds a carried schema to before its dialect, as the runner will: nesting deeper than 64,
+     counted on the text first, is the whole verdict, and below it a key written twice in one
+     object, `NaN` or an infinity, and a lone surrogate are each a finding. Every number is
+     read as its text, as Studio reads it. Python's own reader takes all four, so a schema that
      declared a variable secret and then plain could be signed, and then be refused by the
-     deploy tool. The decision is unchanged: these are readers' refusals it already named.)
+     deploy tool. The decision is unchanged: these are readers' refusals it already named.
+     Holding the verdict and Studio's reader to one shared fixture in terp-spec, rather than to
+     cases written on each side, is a follow-up.)
 3. **`terp promote` holds a carried schema to its SHA-256**, as it holds every carried file.
 4. **The manifest's version does not change.** Every reader of a manifest reads the keys it
    names and passes others by: `terp promote`, and the deploy tools that read one. So a manifest
@@ -80,15 +83,14 @@ variables, secrets included.
     `test_a_manifests_bytes_get_the_verdict_its_file_gets`,
     `test_a_manifest_nested_past_the_json_reader_is_a_finding_not_a_traceback` and
     `test_a_manifest_that_cannot_be_read_is_a_finding`.
-  - The strict reading of the text (2026-12-03), held in the same file by
-    `test_a_variable_declared_twice_is_refused_rather_than_read_as_its_last_declaration`,
-    `test_a_key_written_twice_is_refused_wherever_it_is_and_named_once`,
-    `test_nan_and_the_infinities_are_refused_where_they_are_written`,
-    `test_nesting_past_64_levels_is_refused_and_64_is_read`,
-    `test_a_lone_surrogate_is_refused_in_a_value_and_in_a_key_and_a_whole_pair_is_read`,
-    `test_every_number_stays_read_fractions_and_exponents_among_them` and
-    `test_the_text_and_the_dialect_are_judged_in_one_run`, and by its rows in
-    `test_every_refusal_the_deploy_side_makes_is_named_by_the_gate`.
+  - The strict reading of the text (2026-12-03), held in the same file by the tests of its
+    section *the manifest's text*, from
+    `test_a_variable_declared_twice_is_refused_rather_than_read_as_its_last_declaration` to
+    `test_a_file_written_for_findings_is_refused_quickly_with_a_bounded_list`, by
+    `test_a_manifest_nested_past_the_json_reader_is_a_finding_not_a_traceback`, and by its rows
+    in `test_every_refusal_the_deploy_side_makes_is_named_by_the_gate`. Numbers read as their
+    text by every reader of the schema (`terp.cli.envjson`), and written back so by
+    `terp env set --declare`, are held in `tests/architecture/test_cli_env_file.py` too.
 - **The carried file.** `terp.cli.release.manifest.carried_environment_schema`, written into
   `inputs` by `sign`. Held by `tests/architecture/test_release_environment_schema.py`:
   - the file carried, and nothing without one;

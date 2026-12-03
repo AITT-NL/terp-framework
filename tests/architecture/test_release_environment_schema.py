@@ -42,7 +42,7 @@ def test_an_environment_schema_committed_as_a_link_is_refused_rather_than_carrie
         (b'{"type": "object", "properties": {"lower": {"type": "string"}}}', "'lower' is not a valid variable name"),
         (b"\xff", "is not valid JSON"),
         # Python's own reader keeps the last of the two and read a variable declared plain; the
-        # strict reader a deploy tool and the runner hold the carried file to refuses it.
+        # strict reader a deploy tool holds the carried file to refuses it, and the runner will.
         (
             b'{"type": "object", "properties": {"SOME_TOKEN": {"type": "string", "format": "secret"}, '
             b'"SOME_TOKEN": {"type": "string", "format": "plain"}}}',

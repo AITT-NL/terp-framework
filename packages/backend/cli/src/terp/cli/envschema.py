@@ -30,6 +30,7 @@ import pathlib
 import re
 from dataclasses import dataclass
 
+from terp.cli import envjson
 from terp.cli.envrequired import required_in_problem
 
 #: The app's declared-variable manifest, at the project root.
@@ -426,14 +427,14 @@ def declared_variables(project_root: pathlib.Path) -> dict[str, dict]:
 
     Deliberately not the verdict: ``envfindings.manifest_findings`` gives that, and callers
     report it first, so this never has to raise on a file that has already been refused.
+    A number is read as its text, as the verdict reads it, so a file the verdict takes is
+    never one this reads as declaring nothing.
     """
-    import json
-
     path = project_root / APP_ENV_SCHEMA_FILE
     if not path.is_file():
         return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = envjson.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     properties = data.get("properties") if isinstance(data, dict) else None

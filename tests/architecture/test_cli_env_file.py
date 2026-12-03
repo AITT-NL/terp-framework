@@ -176,6 +176,19 @@ def test_init_writes_the_declarations_with_their_defaults(
     assert "VENDOR_TOKEN" in capsys.readouterr().out, "and is named as still to fill in"
 
 
+def test_init_writes_a_number_default_as_its_text(tmp_path: pathlib.Path) -> None:
+    """A default is read as its text, so it starts the file as written: converted, ``1E400``
+    would start it as ``inf``."""
+    root = _project(
+        tmp_path,
+        '{"type": "object", "properties": {"SOME_RATIO": {"type": "string", "default": 0.5}, '
+        '"SOME_CEILING": {"type": "string", "default": 1E400}}, "required": []}',
+    )
+    run_env_command(action="init", root=str(root))
+    assert "SOME_RATIO=0.5" in _env(root)
+    assert "SOME_CEILING=1E400" in _env(root)
+
+
 def test_init_refuses_to_clobber_an_existing_file(tmp_path: pathlib.Path) -> None:
     root = _project(tmp_path, _MANIFEST)
     (root / ".app.env").write_text("VENDOR_API_URL=mine\n", encoding="utf-8")
@@ -457,6 +470,44 @@ def test_declare_creates_the_manifest_when_there_is_none(
     )
     assert manifest["properties"]["FIRST"] == {"type": "string"}
     assert "FIRST=1" in _env(tmp_path)
+
+
+def test_declare_writes_every_number_back_as_it_was_written(tmp_path: pathlib.Path) -> None:
+    """`--declare` rewrites the manifest. Converted and written back, ``1E400`` would come out
+    as ``Infinity``, which the verdict refuses and no JSON reader takes, and an integer longer
+    than Python converts would stop the command; each number keeps its text instead, and the
+    rest of the file is written as it always was."""
+    from terp.cli.envfindings import manifest_findings
+
+    numbers = ["1E400", "-0", "1e3", "1.0", "0.5", "7" * 4301]
+    body = json.dumps(_MANIFEST)[:-1] + ', "$comment": [' + ", ".join(numbers) + "]}"
+    root = _project(tmp_path, body)
+    run_env_command(action="set", root=str(root), names=["SNEAKY=1"], declare=True)
+
+    # What json.dumps(indent=2) writes for the declared document, with each number's own text
+    # where a placeholder stands.
+    declared = {
+        **_MANIFEST,
+        "properties": {**_MANIFEST["properties"], "SNEAKY": {"type": "string"}},
+        "$comment": [f"number-{index}" for index in range(len(numbers))],
+    }
+    expected = json.dumps(declared, indent=2) + "\n"
+    for index, number in enumerate(numbers):
+        expected = expected.replace(f'"number-{index}"', number)
+    assert (root / "environment.schema.json").read_text(encoding="utf-8") == expected
+    assert manifest_findings(root) == []
+    assert "SNEAKY=1" in _env(root)
+
+
+def test_the_required_names_are_read_past_a_number_python_cannot_convert(tmp_path: pathlib.Path) -> None:
+    from terp.cli.envfile import _required_names
+
+    (tmp_path / "environment.schema.json").write_text(
+        '{"type": "object", "properties": {"MY_VAR": {"type": "string"}}, "required": ["MY_VAR"], '
+        '"$comment": ' + "7" * 4301 + "}",
+        encoding="utf-8",
+    )
+    assert _required_names(tmp_path) == {"MY_VAR"}
 
 
 def test_declare_refuses_to_exceed_the_dialect_limit(tmp_path: pathlib.Path) -> None:

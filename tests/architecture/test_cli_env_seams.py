@@ -26,6 +26,7 @@ sys.path.insert(0, str(_CLI_SRC))
 from terp.cli.envfindings import manifest_findings, schema_findings
 from terp.cli.envschema import (
     MAX_SERVICES,
+    ManifestFinding,
     app_env_file_name,
     declared_services,
     declared_variables,
@@ -513,7 +514,7 @@ _UNUSABLE = (
         'MY_VAR is in "required" but not declared',
     ),
     # The strict reading of JSON, which a release's carried schema is held to before the
-    # reader above reads it (ADR 0229), and which the runner applies too.
+    # reader above reads it (ADR 0229), and which the runner will apply too.
     (
         '{"type": "object", "properties": {"MY_VAR": {"type": "string"}, "MY_VAR": {"type": "string"}}}',
         "MY_VAR is written twice in one object",
@@ -875,10 +876,13 @@ def test_a_manifests_bytes_get_the_verdict_its_file_gets(tmp_path: pathlib.Path)
 
 def test_a_manifest_nested_past_the_json_reader_is_a_finding_not_a_traceback() -> None:
     """``terp release sign`` reads whatever a commit holds, so a file no reader can walk is
-    named as one rather than raised past the caller."""
-    (found,) = schema_findings(b"[" * 100_000)
-    assert found.subject == ""
-    assert found.detail.startswith("is not valid JSON")
+    named as one rather than raised past the caller: the depth is counted on the text before
+    anything parses it, so it is the 64-level finding with its remedy at any depth, never the
+    parser's own limit."""
+    for text in (b"[" * 100_000, b"[" * 1_000 + b"]" * 1_000, b'{"a":' * 5_000 + b"1" + b"}" * 5_000):
+        (found,) = schema_findings(text)
+        assert found.subject == ""
+        assert found.detail.startswith("nests objects and arrays deeper than 64 levels, the document itself the first -- ")
 
 
 def test_a_manifest_that_cannot_be_read_is_a_finding(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -892,8 +896,24 @@ def test_a_manifest_that_cannot_be_read_is_a_finding(tmp_path: pathlib.Path, mon
     assert found.detail == "is not valid JSON ([Errno 13] Permission denied)"
 
 
+def test_the_shape_verdict_comes_before_the_seam_verdict(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A manifest Studio refuses declares nothing, so a seam verdict over it would
+    answer a question that no longer applies — and would name the wrong fix."""
+    root = _project(
+        tmp_path,
+        declared={"MY_VAR": {"type": "string", "description": "d" * 501}},
+        environment="    MY_VAR: ${MY_VAR:-}",
+    )
+    exit_code, output = run_env_seams_check(root)
+    assert exit_code == 1
+    assert "MY_VAR.description" in output
+    assert "docker-compose.yml" not in output
+
+
 # --------------------------------------------------------------------------- #
-# the manifest's text, read as strictly as the deploy side and the runner read it
+# the manifest's text, read as strictly as the deploy side reads it (and the runner will)
 # --------------------------------------------------------------------------- #
 def _faults(raw: str) -> list[tuple[str, str]]:
     """Each finding on *raw*: its subject, and its fault without the remedy after `` -- ``."""
@@ -918,18 +938,27 @@ def test_a_variable_declared_twice_is_refused_rather_than_read_as_its_last_decla
 
 
 @pytest.mark.parametrize(
-    ("raw", "subject"),
+    ("raw", "subject", "fault"),
     [
-        ('{"type": "object", "properties": {}, "properties": {}}', "properties"),
-        ('{"type": "object", "properties": {"MY_VAR": {"type": "string", "type": "string"}}}', "MY_VAR.type"),
-        ('{"type": "object", "properties": {}, "$comment": [1, {"note": 1, "note": 2, "note": 3}]}', "$comment[1].note"),
+        ('{"type": "object", "properties": {}, "properties": {}}', "properties", "is written twice in one object"),
+        (
+            '{"type": "object", "properties": {"MY_VAR": {"type": "string", "type": "string"}}}',
+            "MY_VAR.type",
+            "is written twice in one object",
+        ),
+        (
+            '{"type": "object", "properties": {}, "$comment": [1, {"note": 1, "note": 2, "note": 3}]}',
+            "$comment",
+            "holds a key written twice in one object",
+        ),
     ],
     ids=["at-the-top", "in-a-declaration", "deep-in-an-annotation-and-three-times"],
 )
-def test_a_key_written_twice_is_refused_wherever_it_is_and_named_once(raw: str, subject: str) -> None:
+def test_a_key_written_twice_is_refused_wherever_it_is_and_named_once(raw: str, subject: str, fault: str) -> None:
     """Even with one value twice, as the strict reader refuses it: which one counts is then
-    the reader's choice, and the next edit makes the two differ."""
-    assert _faults(raw) == [(subject, "is written twice in one object")]
+    the reader's choice, and the next edit makes the two differ. Inside a value, the finding
+    names the field that holds it and nothing within."""
+    assert _faults(raw) == [(subject, fault)]
 
 
 @pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
@@ -938,8 +967,42 @@ def test_nan_and_the_infinities_are_refused_where_they_are_written(constant: str
     file. A number too large for a float is no such constant, and stays read."""
     raw = '{"type": "object", "properties": {"MY_VAR": {"type": "string", "default": %s}}}' % constant
     assert _faults(raw) == [("MY_VAR.default", f"is {constant}, which is not a JSON number")]
-    in_a_list = '{"type": "object", "properties": {}, "$comment": [1E400, %s]}' % constant
-    assert _faults(in_a_list) == [("$comment[1]", f"is {constant}, which is not a JSON number")]
+    in_a_list = '{"type": "object", "properties": {}, "$comment": [1E400, %s, %s]}' % (constant, constant)
+    assert _faults(in_a_list) == [("$comment", f"holds {constant}, which is not a JSON number")]
+
+
+def test_the_constant_s_finding_says_what_to_write_instead() -> None:
+    raw = '{"type": "object", "properties": {"MY_VAR": {"type": "string", "default": NaN}}}'
+    (found,) = schema_findings(raw.encode("utf-8"))
+    assert found.detail == (
+        "is NaN, which is not a JSON number -- the deploy side reads the file strictly and refuses "
+        "it whole; write a number, or a string"
+    )
+
+
+@pytest.mark.parametrize(
+    ("raw", "subject"),
+    [
+        ('{"type": NaN, "properties": {}}', "type"),
+        ('{"type": "object", "properties": Infinity}', "properties"),
+        ('{"type": "object", "properties": {}, "required": [NaN]}', "required"),
+        ('{"type": "object", "properties": {"MY_VAR": -Infinity}}', "MY_VAR"),
+        ('{"type": "object", "properties": {"SOME_TOKEN": {"type": "string", "format": NaN}}}', "SOME_TOKEN.format"),
+        ('{"type": "object", "properties": {"MY_VAR": {"type": NaN}}}', "MY_VAR.type"),
+        ('{"type": "object", "properties": {"MY_VAR": {"type": "string", "enum": ["a", Infinity]}}}', "MY_VAR.enum"),
+        ('{"type": "object", "properties": {"MY_VAR": {"type": "string", "services": [NaN]}}}', "MY_VAR.services"),
+    ],
+    ids=["type", "properties", "a-required-name", "a-declaration", "a-format", "a-field", "in-an-enum", "in-services"],
+)
+def test_a_constant_is_one_finding_not_one_from_the_text_and_one_from_the_dialect(raw: str, subject: str) -> None:
+    """One mistake, one finding: the dialect judges the value as though it were one it accepts
+    there, since the text's finding already names it, rather than adding that it is no string,
+    no object or no list, or that a credential-shaped name has no format."""
+    assert [found.subject for found in schema_findings(raw.encode("utf-8"))] == [subject]
+
+
+def test_a_document_that_is_a_constant_is_one_finding() -> None:
+    assert _faults("-Infinity") == [("", "is -Infinity, which is not a JSON number")]
 
 
 def test_nesting_past_64_levels_is_refused_and_64_is_read() -> None:
@@ -949,6 +1012,28 @@ def test_nesting_past_64_levels_is_refused_and_64_is_read() -> None:
     (found,) = schema_findings(_nested(65).encode("utf-8"))
     assert found.subject == ""
     assert found.detail.startswith("nests objects and arrays deeper than 64 levels, the document itself the first -- ")
+
+
+def test_the_depth_is_the_whole_verdict_and_nothing_below_it_is_read() -> None:
+    """The strict reader counts the depth on the text before it reads anything else, so a file
+    nested too deep is refused for that alone: nothing is collected from below the bound."""
+    deep = '{"type": "array", "properties": {"MY_VAR": NaN, "MY_VAR": 1}, "$comment": ' + "[" * 70 + "NaN" + "]" * 70 + "}"
+    assert _faults(deep) == [("", "nests objects and arrays deeper than 64 levels, the document itself the first")]
+
+
+def test_a_bracket_inside_a_string_is_not_counted_and_an_escaped_quote_does_not_end_one() -> None:
+    """Counted on the text as the strict reader counts it: a bracket in a string is text, a
+    backslash escapes the character after it, and ``"a\\\\"`` ends at its last quote."""
+    # At the innermost level: a count that ended the string at its escaped quote would count
+    # the brackets after it, and one that counted brackets in a string would count them all.
+    brackets = '"[[[{{{' + chr(92) + '"[[[ "'
+    innermost = '{"type": "object", "properties": {}, "$comment": ' + "[" * 63 + brackets + "]" * 63 + "}"
+    assert schema_findings(innermost.encode()) == []
+    string_first = '"' + "a" + chr(92) * 2 + '", '
+    at_the_bound = _nested(64).replace('"$comment": [', '"$comment": [' + string_first, 1)
+    assert schema_findings(at_the_bound.encode()) == []
+    past_it = _nested(65).replace('"$comment": [', '"$comment": [' + string_first, 1)
+    assert _faults(past_it) == [("", "nests objects and arrays deeper than 64 levels, the document itself the first")]
 
 
 def test_a_lone_surrogate_is_refused_in_a_value_and_in_a_key_and_a_whole_pair_is_read() -> None:
@@ -963,15 +1048,36 @@ def test_a_lone_surrogate_is_refused_in_a_value_and_in_a_key_and_a_whole_pair_is
     assert schema_findings(whole.encode("utf-8")) == []
 
 
+#: Numbers Python converts badly or not at all: past a float's range, and longer than the
+#: 4,300 digits it converts an integer from.
+_FAR_NUMBERS = ["1E400", "-1E400", "7" * 4301, "-" + "9" * 5000, "1e9999999999999999999"]
+
+
 def test_every_number_stays_read_fractions_and_exponents_among_them() -> None:
-    """Studio and the runner read any number in the schema, and no rule of the dialect reads
-    one, so the strict reading refuses no number: a value past a float's range included."""
-    numbers = ["0", "-0", "7", "-12", "0.5", "-2.5", "1.0", "1e3", "-2.5E-3", "1E400", "-1E400", str(2**64)]
+    """Studio reads any number in the schema as its text, and the runner will, and no rule of
+    the dialect reads one, so the strict reading refuses no number: one past a float's range,
+    or longer than Python converts, included."""
+    numbers = ["0", "-0", "7", "-12", "0.5", "-2.5", "1.0", "1e3", "-2.5E-3", str(2**64), *_FAR_NUMBERS]
     raw = (
         '{"type": "object", "properties": {"MY_VAR": {"type": "string", "default": 0.25}}, '
         '"$comment": [' + ", ".join(numbers) + "]}"
     )
     assert schema_findings(raw.encode("utf-8")) == []
+
+
+def test_a_number_python_cannot_convert_leaves_the_declarations_readable(tmp_path: pathlib.Path) -> None:
+    """The tolerant reader the seam checks start from reads a number as its text too: had it
+    converted, a 4,301-digit integer would read as a manifest declaring nothing, and every seam
+    check after the verdict would pass over the app's variables."""
+    for number in _FAR_NUMBERS:
+        root = _project(tmp_path, declared={"API_URL": {"type": "string", "resolvedBy": "container"}})
+        manifest = root / "environment.schema.json"
+        document = json.loads(manifest.read_text(encoding="utf-8"))
+        manifest.write_text(json.dumps(document)[:-1] + ', "$comment": ' + number + "}", encoding="utf-8")
+        assert list(declared_variables(root)) == ["API_URL"], number
+        assert manifest_findings(root) == []
+        exit_code, output = run_env_seams_check(root)
+        assert exit_code == 0 and output.startswith("1 declared variable(s) reach the app"), number
 
 
 def test_the_text_and_the_dialect_are_judged_in_one_run() -> None:
@@ -989,25 +1095,99 @@ def test_the_text_and_the_dialect_are_judged_in_one_run() -> None:
     shapeless = '[NaN, {"a": 1, "a": 1}]'
     assert _faults(shapeless) == [
         ("[0]", "is NaN, which is not a JSON number"),
-        ("[1].a", "is written twice in one object"),
+        ("[1]", "holds a key written twice in one object"),
         ("", 'must be a JSON object with "type": "object"'),
     ]
 
 
-def test_the_shape_verdict_comes_before_the_seam_verdict(
-    tmp_path: pathlib.Path,
-) -> None:
-    """A manifest Studio refuses declares nothing, so a seam verdict over it would
-    answer a question that no longer applies — and would name the wrong fix."""
-    root = _project(
-        tmp_path,
-        declared={"MY_VAR": {"type": "string", "description": "d" * 501}},
-        environment="    MY_VAR: ${MY_VAR:-}",
+def test_the_findings_on_the_text_come_in_the_order_the_walk_meets_them() -> None:
+    """An object's keys written twice before what it holds, and a value a repeated key replaced
+    after the object's other values: not the text's order, which the replaced value precedes."""
+    raw = (
+        '{"type": "object", "properties": {"A_VAR": {"default": NaN}, "B_VAR": {"default": Infinity}, '
+        '"A_VAR": {"default": -Infinity}}}'
     )
-    exit_code, output = run_env_seams_check(root)
+    assert _faults(raw) == [
+        ("A_VAR", "is written twice in one object"),
+        ("A_VAR.default", "is -Infinity, which is not a JSON number"),
+        ("B_VAR.default", "is Infinity, which is not a JSON number"),
+        ("A_VAR.default", "is NaN, which is not a JSON number"),
+    ]
+
+
+def _top(key: str, value: str = "NaN") -> str:
+    return '{"type": "object", "properties": {}, ' + json.dumps(key) + ": " + value + "}"
+
+
+def test_a_subject_spells_a_key_that_is_not_plain_as_ascii_json_cut_at_64() -> None:
+    """A key with a dot, a space or a control character is written as ASCII JSON, so it can
+    neither pass for a deeper path nor reach a terminal as a control sequence, and a long one
+    is cut, so a finding is as long as its fault and no longer."""
+    escape = chr(0x1B)
+    assert _faults(_top("a" + escape + "[2Jb")) == [('["a\\u001b[2Jb"]', "is NaN, which is not a JSON number")]
+    assert _faults(_top("k" * 16_000))[0][0] == '["' + "k" * 64 + '"]'
+    assert _faults('{"type": "object", "properties": {}, "a.b": NaN, "a": {"b": Infinity}}') == [
+        ('["a.b"]', "is NaN, which is not a JSON number"),
+        ("a", "holds Infinity, which is not a JSON number"),
+    ]
+
+
+def test_a_subject_is_spelled_as_the_deployment_declaration_s_reader_spells_a_path() -> None:
+    """One spelling of a path across the platform's readers, so two findings on one key read
+    alike."""
+    from terp.arch.deployment._jsonschema import _join as declaration_join
+    from terp.cli.envfindings import _join
+
+    for path in ("", "MY_VAR"):
+        for key in ("MY_VAR", "a.b", "a b", "$comment", "x" * 64, "x" * 65, "é", chr(0xD800), chr(7), 3):
+            assert _join(path, key) == declaration_join(path, key), (path, key)
+
+
+def test_nothing_inside_a_value_is_named_however_deep() -> None:
+    """A declaration's field is where a subject ends: a key or an item inside its value may be
+    anything an author wrote, a default beside a secret among them, so none is printed."""
+    raw = (
+        '{"type": "object", "properties": {"SOME_TOKEN": {"type": "string", "format": "secret", '
+        '"default": {"inner-written-key": [{"deeper": NaN, "deeper": 1, "' + _LONE + '": 2}]}}}}'
+    )
+    assert _faults(raw) == [
+        ("SOME_TOKEN.default", "has a key that holds a lone surrogate, half of an escaped pair"),
+        ("SOME_TOKEN.default", "holds a key written twice in one object"),
+        ("SOME_TOKEN.default", "holds NaN, which is not a JSON number"),
+    ]
+
+
+def test_a_path_through_a_key_with_half_a_pair_prints(tmp_path: pathlib.Path) -> None:
+    """The key is spelled as its escape, so every subject is ASCII and the report env-seams
+    prints encodes, where half a character would raise at the terminal."""
+    raw = '{"type": "object", "properties": {"' + _LONE + '": {"default": NaN}}, "$' + _LONE + '": [Infinity]}'
+    subjects = [found.subject for found in schema_findings(raw.encode("utf-8"))]
+    assert subjects == ["", "properties", '["\\ud800"].default', '["$\\ud800"]', "'\\ud800'"]
+    exit_code, output = run_env_seams_check(_schema(tmp_path, raw))
     assert exit_code == 1
-    assert "MY_VAR.description" in output
-    assert "docker-compose.yml" not in output
+    assert '["\\ud800"].default is NaN' in output.encode("utf-8").decode("utf-8")
+
+
+def test_a_file_written_for_findings_is_refused_quickly_with_a_bounded_list() -> None:
+    """``sign`` reads whatever a commit holds. A file of tens of thousands of faults, each under
+    a key thousands of characters long, is refused in one pass with at most twenty named and
+    one saying how many more, never a list or a subject that grows with the file."""
+    import time
+
+    long_key = "k" * 16_000
+    one_key = '{"type": "object", "properties": {}, "' + long_key + '": [' + ", ".join(["NaN"] * 16_000) + "]}"
+    many_keys = (
+        '{"type": "object", "properties": {}, '
+        + ", ".join(f'"{index:05d}{long_key[:200]}": NaN' for index in range(16_000))
+        + "}"
+    )
+    started = time.monotonic()
+    assert _faults(one_key) == [('["' + "k" * 64 + '"]', "holds NaN, which is not a JSON number")]
+    found = schema_findings(many_keys.encode("utf-8"))
+    assert time.monotonic() - started < 10
+    assert len(found) == 21
+    assert found[-1] == ManifestFinding("", "has 15980 more faults like these in its text -- fix those above, then check again")
+    assert sum(len(finding.subject) + len(finding.detail) for finding in found) < 5_000
 
 
 # --------------------------------------------------------------------------- #
