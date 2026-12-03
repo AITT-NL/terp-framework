@@ -25,7 +25,7 @@ from terp.cli.rules_surface import (
 )
 from terp.cli.schema import project_schema
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
-from terp.core.rules import DecimalColumn, declared_rules, example_content_hash
+from terp.core.rules import DecimalColumn, example_content_hash
 
 EXAMPLES = "rules-examples.json"
 
@@ -379,9 +379,15 @@ def _project_coverage(root):
     stale = [row for row in examples if "recordedContentHash" in row]
     if stale:
         raise ValueError("\n".join(describe_example(row) for row in stale))
-    tables = (
-        (mapper.local_table, declared_rules(mapper.class_))
+    mapped_tables = {
+        (table.schema, table.name, mapper.class_.__name__): table
         for mapper in SQLModel._sa_registry.mappers
+        if (table := mapper.local_table) is not None
+    }
+    tables = (
+        (mapped_tables[entry["schema"], entry["name"], entry["model"]], entry["rules"])
+        for entry in graph["tables"]
+        if entry.get("rules")
     )
     return _table_coverage(tables, examples)
 
