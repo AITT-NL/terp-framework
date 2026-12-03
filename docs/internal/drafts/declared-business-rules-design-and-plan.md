@@ -737,7 +737,16 @@ This phase establishes the transaction guarantees used by declared rules.
       date, and acceptance at 25.01 with a receipt date. Inspect the proposals with
       `uv run terp inspect schema --app-root tests/fixtures/expense`, then run
       `uv run terp verify --root tests/fixtures/expense --only rule-examples`.
-- [ ] Extend example coverage to invariant conditions that read calculated outputs.
+- [x] For invariant conditions that read calculated decimals, replay the required
+      formulas from writable operands and report those inputs with each criterion.
+      On an update, use prior operands to establish a change to the calculated
+      output, or a known change to another column the condition reads. The
+      nonnegative-margin examples show a break-even create and a one-cent loss
+      refused on update through HTTP on SQLite and PostgreSQL. Inspect them with
+      `uv run terp inspect schema --app-root tests/architecture/quote_rules` and run
+      `uv run terp verify --root tests/architecture/quote_rules --only rule-examples`.
+      The boundary targets use the column's declared scale. A formula can have a
+      narrower range of attainable values.
 - [ ] The contradiction checks of §3.3 in verify.
 - [ ] A mutant generator per kind, normalising known equivalents.
 - [ ] Run pure examples in memory and select affected operation tests for stateful rules.

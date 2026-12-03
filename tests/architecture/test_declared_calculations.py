@@ -2,6 +2,7 @@
 
 import json
 from decimal import Decimal, Inexact, localcontext
+from pathlib import Path
 from typing import ClassVar, Generic, TypeVar
 from uuid import UUID
 
@@ -35,7 +36,7 @@ from terp.core import (
 )
 from terp.core.app import register_error_handlers
 
-from .declared_quote_fixture import RuleQuote, net_margin
+from .quote_rules.quote_app.modules.quotes.models import RuleQuote, net_margin
 
 
 class Terms(BaseSchema):
@@ -101,6 +102,23 @@ def terms():
     )
 
 
+def quote_client(engine, service):
+    app = FastAPI()
+    register_error_handlers(app)
+    app.include_router(
+        build_crud_router(
+            service, read_schema=QuoteRead, create_schema=Terms, update_schema=Change
+        )
+    )
+
+    def sessions():
+        with Session(engine) as writer:
+            yield writer
+
+    app.dependency_overrides[get_session] = sessions
+    return TestClient(app)
+
+
 def test_create_and_partial_http_update_recompute_margin_before_hooks_and_commit(
     engine,
 ):
@@ -110,20 +128,7 @@ def test_create_and_partial_http_update_recompute_margin_before_hooks_and_commit
         def _after_write(self, session, entity, action):
             observed.append(entity.margin)
 
-    app = FastAPI()
-    register_error_handlers(app)
-    app.include_router(
-        build_crud_router(
-            Observed(), read_schema=QuoteRead, create_schema=Terms, update_schema=Change
-        )
-    )
-
-    def sessions():
-        with Session(engine) as writer:
-            yield writer
-
-    app.dependency_overrides[get_session] = sessions
-    with TestClient(app) as client:
+    with quote_client(engine, Observed()) as client:
         created = client.post("/", json=terms().model_dump(mode="json"))
         assert created.status_code == 201, created.text
         row = created.json()
@@ -154,6 +159,33 @@ def test_create_and_partial_http_update_recompute_margin_before_hooks_and_commit
             stored.margin,
             stored.version,
         ) == (100, Decimal("37.40"), Decimal("23.50"), Decimal("39.10"), version)
+
+
+def test_calculated_margin_boundary_examples_through_http(engine):
+    source = Path(__file__).parent / "quote_rules/rules-examples.json"
+    cases = {e["id"]: e for e in json.loads(source.read_text())["examples"]}
+    create, edit = cases["quote.break-even"], cases["quote.one-cent-loss"]
+    with quote_client(engine, Service()) as client:
+        response = client.post("/", json=create["changes"])
+        assert (
+            create["expected"]["outcome"] == "accepted" and response.status_code == 201
+        )
+        created = response.json()
+        assert Decimal(created["margin"]) == Decimal(
+            create["expected"]["values"]["margin"]
+        )
+        assert {k: Decimal(created[k]) for k in edit["before"]} == {
+            k: Decimal(v) for k, v in edit["before"].items()
+        }
+        version, key = created["version"], UUID(created["id"])
+        response = client.patch(f"/{key}", json={**edit["changes"], "version": version})
+        assert edit["expected"]["outcome"] == "refused" and response.status_code == 400
+        assert response.json()["code"] == edit["expected"]["reason"]
+        assert [d["code"] for d in response.json()["details"]] == [edit["ruleId"]]
+    with Session(engine) as reader:
+        saved = reader.get(RuleQuote, key)
+        assert saved.version == version
+        assert all(getattr(saved, k) == Decimal(v) for k, v in edit["before"].items())
 
 
 def test_custom_writes_recompute_spoofed_output_and_refuse_rounded_inputs_or_overflow(

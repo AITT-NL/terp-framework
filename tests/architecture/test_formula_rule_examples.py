@@ -13,7 +13,7 @@ from terp.cli.rule_formula_examples import formula_coverage, formula_plans
 from terp.core import BaseTable, Derived, Rules, col
 from terp.core.rules import declared_rules
 
-from .declared_quote_fixture import RuleQuote
+from .quote_rules.quote_app.modules.quotes.models import RuleQuote
 
 
 def case(name, changes, values, *, before=None, operation=None, accepted=True):
@@ -154,6 +154,7 @@ def test_dependent_formulas_use_their_rounded_outputs_and_mapped_column_names():
     )
     assert "exceeds the column range for rounded" in render_examples(doc, "")[1]
     direct = next(r for r in declared_rules(Bill) if r["id"] == "bill.round")
-    assert formula_coverage(
-        direct, formula_plans(Bill)["bill.round"], [], set(), False
-    ) == ([], [])
+    assert formula_coverage(direct, formula_plans(Bill)["bill.round"], [], set()) == (
+        [],
+        [],
+    )

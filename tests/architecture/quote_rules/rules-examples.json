@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "examples": [
+    {
+      "id": "quote.break-even",
+      "ruleId": "quote.nonnegative-margin",
+      "operation": "create",
+      "changes": {
+        "revenue": "100.00",
+        "material_cost": "37.40",
+        "labour_cost": "62.60",
+        "discount_pct": "0.00"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "margin": "0.00"
+        }
+      },
+      "contentHash": "sha256:68b53ec48de622c682c08f8bd7f5513496b3a0c3f13564f1eeaf150851530f9a"
+    },
+    {
+      "id": "quote.one-cent-loss",
+      "ruleId": "quote.nonnegative-margin",
+      "operation": "update",
+      "before": {
+        "revenue": "100.00",
+        "material_cost": "37.40",
+        "labour_cost": "62.60",
+        "discount_pct": "0.00",
+        "margin": "0.00"
+      },
+      "changes": {
+        "labour_cost": "62.61"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "refused",
+        "reason": "validation_failed"
+      },
+      "contentHash": "sha256:437f4f95c934279a72196233461b24db60d258f5ac3be3d3db7a4591b274e4f3"
+    }
+  ]
+}

@@ -38,7 +38,7 @@ from terp.core.app import register_error_handlers
 from terp.core._internal.session_guard import enter_write_unit
 
 
-from .declared_quote_fixture import CEILING, SENTENCE, RuleQuote, ceiling
+from .quote_rules.quote_app.modules.quotes.models import CEILING, SENTENCE, RuleQuote, ceiling
 
 
 class Offer(OwnedMixin, BaseTable, table=True):

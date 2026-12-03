@@ -31,7 +31,7 @@ from terp.core import (
 from terp.core._internal.session_guard import enter_write_unit
 from terp.core.app import register_error_handlers
 
-from .declared_quote_fixture import RuleQuote
+from .quote_rules.quote_app.modules.quotes.models import RuleQuote
 
 
 class Create(BaseSchema):

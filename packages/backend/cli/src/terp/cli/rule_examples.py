@@ -17,7 +17,11 @@ from sqlmodel.sql.sqltypes import AutoString
 from terp.cli.rule_condition_examples import condition_coverage
 from terp.cli.rule_decimal_examples import decimal_column, decimal_targets
 from terp.cli.rule_example_report import render_examples
-from terp.cli.rule_formula_examples import formula_coverage, formula_plans
+from terp.cli.rule_formula_examples import (
+    calculated_condition_rows,
+    formula_coverage,
+    formula_plans,
+)
 from terp.cli.rule_transition_examples import transition_coverage
 from terp.cli.rules_approvals import APPROVALS, _decisions
 from terp.cli.rules_surface import (
@@ -270,6 +274,7 @@ def _historical_edit(example, bound, unrelated, rows):
     if (
         example["operation"] != "update"
         or example["expected"]["outcome"] != "accepted"
+        or bound.field not in example["before"]
         or not example["changes"].keys() <= unrelated
     ):
         return False
@@ -285,20 +290,11 @@ def _historical_edit(example, bound, unrelated, rows):
     )
 
 
-def _related_fields(field, derived):
-    related = {field}
-    pending = [field]
-    while pending:
-        inputs = set(derived.get(pending.pop(), ())) - related
-        related.update(inputs)
-        pending.extend(inputs)
-    return related
-
-
-def _checked_examples(examples, editable, columns):
+def _checked_examples(examples, editable, columns, soft_delete):
     return [
         (example, rows)
         for example in examples
+        if not (soft_delete and example.get("before", {}).get("deleted_at") is not None)
         if (rows := _checked_rows(example, editable, columns)) is not None
     ]
 
@@ -313,8 +309,9 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
     formulas = []
     disagreements = []
     for table, declarations in tables:
-        derived = {
-            r["body"]["target"]: r["reads"]
+        soft_delete = table in soft_delete_tables
+        producers = {
+            r["body"]["target"]: plans[r["id"]]
             for r in declarations
             if r["kind"] == "derived"
         }
@@ -327,7 +324,7 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
                 or c.computed is not None
                 or c.identity is not None
                 or c.name in _MANAGED_INPUT_COLUMNS
-                or c.name in derived
+                or c.name in producers
             )
         }
         comparable = {
@@ -335,11 +332,9 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
         }
         for rule in declarations:
             key = rule["id"]
-            checked = _checked_examples(by_rule[key], editable, columns)
+            checked = _checked_examples(by_rule[key], editable, columns, soft_delete)
             if rule["kind"] == "derived":
-                criteria, issues = formula_coverage(
-                    rule, plans[key], checked, editable, table in soft_delete_tables
-                )
+                criteria, issues = formula_coverage(rule, plans[key], checked, editable)
                 formulas.extend(criteria)
                 disagreements.extend(issues)
                 continue
@@ -347,21 +342,31 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
                 if rule["body"]["column"] in editable:
                     transitions.extend(transition_coverage(rule, checked))
                 continue
+            calculations = {
+                name: producers[name] for name in rule["reads"] if name in producers
+            }
+            if any(not plan.inputs <= editable for plan in calculations.values()):
+                continue
+            if calculations:
+                checked = list(calculated_condition_rows(checked, calculations))
             bound = _decimal_bound(rule)
-            if bound is None:
-                nulls, comparisons, limits = condition_coverage(
-                    rule, checked, editable, table in soft_delete_tables
+            if bound is None or calculations:
+                nulls, comparisons, targets = condition_coverage(
+                    rule, checked, editable, soft_delete, calculations
                 )
-                boundaries.extend(limits)
+                boundaries.extend(targets)
                 null_tests.extend(nulls)
                 text_comparisons.extend(comparisons)
-                continue
+                if bound is None:
+                    continue
             field = bound.field
             column = decimal_column(field, rule["columns"][field])
-            targets = _boundary_rows(key, bound, column, [e for e, _ in checked])
-            if field in editable:
-                boundaries.extend(targets)
-            unrelated = editable - _related_fields(field, derived)
+            if not calculations:
+                targets = _boundary_rows(key, bound, column, [e for e, _ in checked])
+                if field in editable:
+                    boundaries.extend(targets)
+            related = producers[field].inputs if field in producers else {field}
+            unrelated = editable - related
             if len(targets) < 2 or not comparable & unrelated:
                 continue
             limit = format(bound.limit, f".{column.scale}f")
