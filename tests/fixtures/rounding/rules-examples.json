@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "examples": [
+    {
+      "id": "amounts.positive-even-tie",
+      "ruleId": "amounts.payable",
+      "operation": "create",
+      "changes": {
+        "raw": "1.245"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "payable": "1.24"
+        }
+      },
+      "contentHash": "sha256:23a812667ad2819bdb0d4a459b602b3f5f49af3d347dab972e0c17dfbe011e14"
+    },
+    {
+      "id": "amounts.negative-even-tie",
+      "ruleId": "amounts.payable",
+      "operation": "create",
+      "changes": {
+        "raw": "-1.245"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "payable": "-1.24"
+        }
+      },
+      "contentHash": "sha256:631090cb3b5fe681f5671ab39554a43433f5493a8eee0848bdca554cdd370ec3"
+    },
+    {
+      "id": "amounts.positive-odd-tie",
+      "ruleId": "amounts.payable",
+      "operation": "create",
+      "changes": {
+        "raw": "1.255"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "payable": "1.26"
+        }
+      },
+      "contentHash": "sha256:bc8aeb716ce206583550cb2084f89dab97ee6deec46182621d33f0ed5e3b788e"
+    },
+    {
+      "id": "amounts.negative-odd-tie",
+      "ruleId": "amounts.payable",
+      "operation": "create",
+      "changes": {
+        "raw": "-1.255"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "payable": "-1.26"
+        }
+      },
+      "contentHash": "sha256:719c403f91bc09968bd57d5d6c73a83fc009481e57d96465ef9d72ce42116a45"
+    }
+  ]
+}

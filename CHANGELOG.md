@@ -34,7 +34,9 @@ decision, 0001 onwards.
   their discount, status, archive and margin cases from `rules-examples.json`.
   For derived decimals, the advisory checks the recorded result with all inputs
   supplied and after a one-input edit. It reports an example that disagrees with
-  the calculation even when other examples cover both criteria.
+  the calculation even when other examples cover both criteria. For nearest rounding
+  it asks for exact ties where changing one rounding mode changes the recorded
+  outcome. The report names the expression path, decimal places and modes.
 
 - **The signed release carries the app's environment schema** (ADR 0229). `terp release sign`
   carries `environment.schema.json` at the signed commit into the manifest's
