@@ -55,8 +55,8 @@ uv run terp verify --root apps/example --profile full --only rules-surface --onl
 uv run pytest apps/example/tests/test_quotes_rules.py
 ```
 
-The [five discount, eight status and three archive-rule cases](rules-examples.json) supply the requests,
-grants and expected outcomes for the API tests. Inspection shows each as proposed
+The [18 worked cases](rules-examples.json) supply the requests, grants and expected
+outcomes for the API tests. Inspection shows each as proposed
 until an owner confirms its exact revision. The quick check asks for the discount
 boundary and historical edit cases. For status it asks for acceptance of all three
 declared moves, denial without each required grant, and a conflict from both
@@ -64,7 +64,10 @@ draft and approved. The archive rule has two distinguishing cases. Approving a l
 quote keeps its archive time null. Trying to archive an approved quote would set the
 timestamp and is refused. Archiving a draft also runs through the API and succeeds
 because its status permits it. The tests check the stored row and version after each refusal.
-Rule acceptance and example confirmation have separate records in the approvals file.
+The two margin examples record 40.10 on creation and 37.40 after editing one cost.
+The quick check compares these expected amounts with the declaration. The API tests
+check both the response and the committed margin. Rule acceptance and example
+confirmation have separate records in the approvals file.
 
 The tests use SQLite and also run on PostgreSQL when `TERP_TEST_POSTGRES_URL` points at
 a disposable server. To check existing quotes, point `TERP_MIGRATION_DATABASE_URL` at

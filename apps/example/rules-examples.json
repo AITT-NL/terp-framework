@@ -285,6 +285,46 @@
         "outcome": "accepted"
       },
       "contentHash": "sha256:e97766fc342e89adceb621120bd4b268ee3f614d38689092d1834d9edfdd6345"
+    },
+    {
+      "id": "quotes.margin-on-create",
+      "ruleId": "quotes.margin",
+      "operation": "create",
+      "changes": {
+        "revenue": "100.00",
+        "material_cost": "37.40",
+        "labour_cost": "22.50"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "margin": "40.10"
+        }
+      },
+      "contentHash": "sha256:2ce1c9e16cd538f391738391067a1b861da49e09404a736926e5d4a537ba059c"
+    },
+    {
+      "id": "quotes.margin-after-cost-edit",
+      "ruleId": "quotes.margin",
+      "operation": "update",
+      "before": {
+        "revenue": "100.00",
+        "material_cost": "37.40",
+        "labour_cost": "22.50",
+        "margin": "40.10"
+      },
+      "changes": {
+        "material_cost": "40.10"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "margin": "37.40"
+        }
+      },
+      "contentHash": "sha256:2d6ead645413f1e303f266762f3f133113c22f778c26ca4cfb7651a9145b178e"
     }
   ]
 }

@@ -205,7 +205,10 @@ class Quote(BaseTable, table=True):
         cli(tmp_path, "verify", "--only", "rule-examples", "--format", "json")
     )
     (report,) = doc["checks"]
-    assert doc["ok"] and report["examples_state"] == "covered"
+    assert doc["ok"] and report["examples_state"] == "gaps"
+    assert {(r["ruleId"], r["criterion"]) for r in report["formulas"]} == {
+        ("quote.net", "all_inputs"), ("quote.calculated", "all_inputs"),
+    }
     assert report["boundaries"] == []
     (history,) = report["historical_edits"]
     assert (history["ruleId"], history["confirmed"]) == ("quote.floor", ["quote.note"])
