@@ -160,19 +160,15 @@ def render_review(graph, fmt: str, previous_path: str | None) -> str:
     return _review_text(changes)
 
 
-def live_rules(root):
+def _inspect_json(root, *args):
     # The ORM registry and imported app modules are process-global. Review this
     # project's models in a fresh interpreter, including on repeated verify calls.
-    inspected = subprocess.run(
+    inspected = subprocess.run(  # noqa: S603 - fixed internal inspection commands; root sets only cwd
         [
             sys.executable,
             "-P",
             "-c",
-            "from terp.cli import main; main()",
-            "inspect",
-            "schema",
-            "--format",
-            "surface",
+            *args,
         ],
         cwd=root,
         text=True,
@@ -181,7 +177,20 @@ def live_rules(root):
     )
     if inspected.returncode:
         raise ValueError(f"Rule inspection failed. {inspected.stderr.strip()}")
-    return _index(json.loads(inspected.stdout, object_pairs_hook=_unique_keys))
+    return json.loads(inspected.stdout, object_pairs_hook=_unique_keys)
+
+
+def live_rules(root):
+    return _index(
+        _inspect_json(
+            root,
+            "from terp.cli import main; main()",
+            "inspect",
+            "schema",
+            "--format",
+            "surface",
+        )
+    )
 
 
 def verify_surface(root: Path, note_prefix: str):

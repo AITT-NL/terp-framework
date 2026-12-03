@@ -1,15 +1,30 @@
-"""Inspect revision-bound examples and report gaps at exact decimal ceilings."""
+"""Inspect revision-bound examples for decimal boundaries and historical edits."""
 
 from __future__ import annotations
 
 import json
 from collections import defaultdict
+from datetime import date, datetime, time
 from decimal import Context, Decimal, InvalidOperation
 from stat import S_ISREG
+from uuid import UUID
+
+from pydantic import ConfigDict, TypeAdapter, ValidationError
+from sqlmodel import SQLModel
+from sqlmodel.sql.sqltypes import AutoString
 
 from terp.cli.rules_approvals import APPROVALS, _decisions
-from terp.cli.rules_surface import _ceiling, _unique_keys, _validator, live_rules
-from terp.core.rules import DecimalColumn, example_content_hash
+from terp.cli.rules_surface import (
+    _ceiling,
+    _current,
+    _index,
+    _inspect_json,
+    _unique_keys,
+    _validator,
+)
+from terp.cli.schema import project_schema
+from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
+from terp.core.rules import DecimalColumn, declared_rules, example_content_hash
 
 EXAMPLES = "rules-examples.json"
 
@@ -118,21 +133,40 @@ def _exercises(example, column, target, outcome):
     )
 
 
-def boundary_coverage(rules, examples):
+def _decimal_column(rule, field):
+    metadata = rule["columns"][field]
+    return DecimalColumn(
+        name=field,
+        precision=metadata["precision"],
+        scale=metadata["scale"],
+        personal=metadata["personal"],
+        nullable=metadata["nullable"],
+    )
+
+
+def _matches_by_status(matches):
+    return {
+        status: [e["id"] for e in matches if e["status"] == status]
+        for status in ("confirmed", "proposed")
+    }
+
+
+def _by_rule(examples):
     by_rule = defaultdict(list)
     for example in examples:
         by_rule[example["ruleId"]].append(example)
+    return by_rule
+
+
+def boundary_coverage(rules, examples):
+    by_rule = _by_rule(examples)
     coverage = []
     for key, rule in sorted(rules.items()):
         ceiling = _ceiling(rule)
         if ceiling is None:
             continue
         field, limit = ceiling
-        metadata = rule["columns"][field]
-        column = DecimalColumn(
-            name=field, precision=metadata["precision"], scale=metadata["scale"],
-            personal=metadata["personal"], nullable=metadata["nullable"],
-        )
+        column = _decimal_column(rule, field)
         context = Context(prec=column.precision + 1)
         unit = Decimal((0, (1,), -column.scale))
         limit = context.quantize(limit, unit)
@@ -142,12 +176,8 @@ def boundary_coverage(rules, examples):
             targets.append((above, "refused"))
         for target, outcome in targets:
             matches = [
-                e
-                for e in by_rule[key]
-                if _exercises(e, column, target, outcome)
+                e for e in by_rule[key] if _exercises(e, column, target, outcome)
             ]
-            confirmed = [e["id"] for e in matches if e["status"] == "confirmed"]
-            proposed = [e["id"] for e in matches if e["status"] == "proposed"]
             description = (
                 f"{field} at {limit}"
                 if target == limit
@@ -159,12 +189,145 @@ def boundary_coverage(rules, examples):
                     field=field,
                     value=str(target),
                     expected=outcome,
-                    confirmed=confirmed,
-                    proposed=proposed,
+                    **_matches_by_status(matches),
                     description=description,
                 )
             )
     return coverage
+
+
+def _scalar_kind(column):
+    if isinstance(column.type, AutoString):
+        return str
+    try:
+        kind = column.type.python_type
+    except NotImplementedError:
+        return None
+    return (
+        kind
+        if kind in (str, bool, int, float, Decimal, date, datetime, time, UUID)
+        else None
+    )
+
+
+def _changed(column, old, new):
+    kind = _scalar_kind(column)
+    if kind is Decimal and any(
+        v is not None and not isinstance(v, str) for v in (old, new)
+    ):
+        return False
+    adapter = TypeAdapter(
+        kind | None if column.nullable else kind, config=ConfigDict(allow_inf_nan=False)
+    )
+    try:
+        old, new = (adapter.validate_python(v) for v in (old, new))
+    except ValidationError:
+        return False
+    if kind is str and (length := getattr(column.type, "length", None)) is not None:
+        if any(v is not None and len(v) > length for v in (old, new)):
+            return False
+    if (
+        kind is Decimal
+        and getattr(column.type, "precision", None) is not None
+        and column.type.scale is not None
+    ):
+        decimal = DecimalColumn(
+            column.name, column.type.precision, column.type.scale, False
+        )
+        if any(v is not None and decimal.decimal(v) is None for v in (old, new)):
+            return False
+    return old != new
+
+
+def _historical_edit(example, column, above, inputs):
+    if example["operation"] != "update" or example["expected"]["outcome"] != "accepted":
+        return False
+    before, changes = example["before"], example["changes"]
+    old = _number(before.get(column.name), column)
+    if old is None or old < above or column.name in changes:
+        return False
+    expected = example["expected"].get("values", {})
+    if column.name in expected and _number(expected[column.name], column) != old:
+        return False
+    return changes.keys() <= inputs.keys() and any(
+        name in before
+        and _changed(inputs[name], before[name], value)
+        and (
+            name not in expected or _changed(inputs[name], before[name], expected[name])
+        )
+        for name, value in changes.items()
+    )
+
+
+def _historical_coverage(tables, boundaries, examples):
+    # A ceiling at the column maximum has no possible historical violation.
+    above = {b["ruleId"]: b for b in boundaries if b["expected"] == "refused"}
+    by_rule = _by_rule(examples)
+    historical = []
+    for table, declarations in tables:
+        ceilings = [r for r in declarations if r["id"] in above]
+        if not ceilings:
+            continue
+        derived = {
+            field
+            for r in declarations
+            if r["kind"] == "derived"
+            for field in r["writes"]
+        }
+        editable = {
+            c.name: c
+            for c in table.columns
+            if not (
+                c.primary_key
+                or c.computed is not None
+                or c.identity is not None
+                or c.name in _MANAGED_INPUT_COLUMNS
+                or c.name in derived
+            )
+            and _scalar_kind(c) is not None
+        }
+        for rule in ceilings:
+            key = rule["id"]
+            field = above[key]["field"]
+            if not editable.keys() - {field}:
+                continue
+            column = _decimal_column(rule, field)
+            minimum = Decimal(above[key]["value"])
+            limit = format(_ceiling(rule)[1], f".{column.scale}f")
+            matches = [
+                e
+                for e in by_rule[key]
+                if _historical_edit(e, column, minimum, editable)
+            ]
+            historical.append(
+                dict(
+                    ruleId=key,
+                    field=field,
+                    ceiling=limit,
+                    expected="accepted",
+                    **_matches_by_status(matches),
+                    description=f"an unrelated edit that preserves a stored {field} above {limit}",
+                )
+            )
+    return sorted(historical, key=lambda item: item["ruleId"])
+
+
+def _project_coverage(root):
+    graph = project_schema(root, None, reviewing=True)
+    rules = _index(_current(graph))
+    examples = read_examples(root, rules)
+    stale = [row for row in examples if "recordedContentHash" in row]
+    if stale:
+        raise ValueError("\n".join(describe_example(row) for row in stale))
+    boundaries = boundary_coverage(rules, examples)
+    tables = (
+        (mapper.local_table, declared_rules(mapper.class_))
+        for mapper in SQLModel._sa_registry.mappers
+    )
+    return {
+        "boundaries": boundaries,
+        "historical_edits": _historical_coverage(tables, boundaries, examples),
+    }
 
 
 def verify_examples(root, note_prefix):
@@ -176,24 +339,25 @@ def verify_examples(root, note_prefix):
             or any(root.glob("*/modules"))
             or (root / "rules-surface.json").exists()
         ):
-            rules = live_rules(root)
-            examples = read_examples(root, rules)
-            stale = [row for row in examples if "recordedContentHash" in row]
-            if stale:
-                raise ValueError("\n".join(describe_example(row) for row in stale))
-            coverage = boundary_coverage(rules, examples)
+            report = _inspect_json(
+                root,
+                "import json, sys\nfrom pathlib import Path\n"
+                "from terp.cli.rule_examples import _project_coverage\n"
+                "try: print(json.dumps(_project_coverage(Path.cwd())))\n"
+                "except (OSError, ValueError) as exc: sys.exit(str(exc))",
+            )
         else:
-            coverage = []
+            report = {"boundaries": [], "historical_edits": []}
     except (OSError, ValueError) as exc:
         return 1, f"Could not check {EXAMPLES}. {exc}", {"examples_state": "unreadable"}
-    if not coverage:
+    if not report["boundaries"]:
         return (
             0,
             f"{note_prefix}decimal ceiling examples not applicable.",
-            {"examples_state": "not_applicable", "boundaries": []},
+            {"examples_state": "not_applicable", **report},
         )
     gaps = []
-    for item in coverage:
+    for item in (*report["boundaries"], *report["historical_edits"]):
         if not item["confirmed"]:
             proposed = (
                 " Proposed: " + ", ".join(item["proposed"]) + "."
@@ -206,10 +370,10 @@ def verify_examples(root, note_prefix):
     message = (
         note_prefix + "\n".join(gaps)
         if gaps
-        else "Confirmed examples cover the decimal ceiling boundaries."
+        else "Confirmed examples cover all applicable decimal ceiling cases."
     )
     return (
         0,
         message,
-        {"examples_state": "gaps" if gaps else "covered", "boundaries": coverage},
+        {"examples_state": "gaps" if gaps else "covered", **report},
     )
