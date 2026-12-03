@@ -167,7 +167,7 @@ def test_project_coverage_only_counts_a_real_unrelated_edit(tmp_path, monkeypatc
         rule_examples._project_coverage(tmp_path)
 
 
-def test_only_tables_in_the_inspected_graph_contribute_examples(tmp_path, monkeypatch):
+def test_only_rules_in_the_inspected_graph_contribute_examples(tmp_path, monkeypatch):
     from app.modules.quotes.models import Quote
     from .declared_quote_fixture import RuleQuote
 
@@ -186,6 +186,14 @@ def test_only_tables_in_the_inspected_graph_contribute_examples(tmp_path, monkey
         )
         report = rule_examples._project_coverage(tmp_path)
         assert {row["ruleId"] for row in report["historical_edits"]} == expected
+
+    entry = graph["tables"][0]
+    entry["rules"] = [rule for rule in entry["rules"] if rule["kind"] == "derived"]
+    assert entry["rules"]
+    assert rule_examples._project_coverage(tmp_path) == {
+        "boundaries": [],
+        "historical_edits": [],
+    }
 
 
 def test_historical_edit_requires_another_comparable_column():
