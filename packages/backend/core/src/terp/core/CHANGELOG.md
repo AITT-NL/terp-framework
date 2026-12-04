@@ -122,6 +122,9 @@ decision, 0001 onwards.
 
 ### Fixed
 
+- Generated production backends and the release signer now use the refreshed
+  Python 3.15.2 slim image digest.
+
 - **The environment schema's verdict reads the file as strictly as the deploy side does.**
   `terp verify --only env-seams`, `terp env` and `terp release sign` read
   `environment.schema.json` with Python's own JSON reader, which keeps the last of two keys of
