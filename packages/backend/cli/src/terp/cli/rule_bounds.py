@@ -4,7 +4,7 @@ from collections import defaultdict
 from operator import itemgetter
 
 from terp.cli.rule_consistency import invariant_relationships, transition_reachability
-from terp.cli.rules_surface import ARTIFACT, _decimal_bound, live_rules
+from terp.cli.rules_surface import ARTIFACT, _decimal_bound, holds_modules, live_rules
 
 
 def _compare_bounds(rules):
@@ -45,13 +45,8 @@ def _compare_bounds(rules):
 
 def verify_bounds(root, note_prefix):
     try:
-        has_app = (root / "app").is_dir() or (root / "control_plane").is_dir()
         has_surface = (root / ARTIFACT).exists() or (root / ARTIFACT).is_symlink()
-        rules = (
-            live_rules(root)
-            if has_app or has_surface or any(root.glob("*/modules"))
-            else {}
-        )
+        rules = live_rules(root) if has_surface or holds_modules(root) else {}
         checked, _, conflicts = _compare_bounds(rules)
         groups = invariant_relationships(rules)
         flows = transition_reachability(rules)

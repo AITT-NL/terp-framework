@@ -70,7 +70,7 @@ def test_service_rounds_before_commit_and_rolls_back_on_carry(
             row.gross = Decimal("1000.000")
             with pytest.raises(ValidationFailedError) as caught:
                 service._save(writer, row, AuditAction.UPDATED)
-            assert caught.value.details[0].code == "amount.payable"
+            assert caught.value.details[0].code == ValidationFailedError.code  # a width, not the rule
             assert caught.value.details[0].loc == "payable"
         with Session(engine) as reader:
             stored = reader.get(Amount, identity)

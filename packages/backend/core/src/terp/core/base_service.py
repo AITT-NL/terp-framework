@@ -30,7 +30,7 @@ are auto-honored traits) — create/update are inherited unchanged.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, ClassVar, Generic, TypeVar
 
@@ -42,6 +42,7 @@ from sqlalchemy.orm.exc import StaleDataError as ORMStaleDataError
 from sqlmodel import Session, SQLModel, select
 from sqlmodel.sql.expression import SelectOfScalar
 
+from terp.core._commit_validation import commit_validation
 from terp.core._orm_values import _json_column_fields, _preserve_json_types
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 from terp.core.audit import AuditAction, audit_actor_ctx, emit_audit
@@ -77,7 +78,7 @@ from terp.core.pagination import (
     decode_cursor,
     encode_cursor,
 )
-from terp.core.personal import held_personal_values, withhold_values
+from terp.core.personal import _integrity_detail, _personal_in_flight
 from terp.core.rules import validate_row_rules, validate_rule_inputs, validate_service_inputs
 from terp.core.scoping import apply_row_scope
 from terp.core._internal.session_guard import (
@@ -539,7 +540,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         if isinstance(entity, OwnedMixin) and action is AuditAction.CREATED:
             entity.owner_id = audit_actor_ctx.get()
         held: set[str] = set()
-        with enter_write_unit() as outermost:
+        with enter_write_unit(session) as outermost:
             try:
                 session.add(entity)
                 if state is not None and state.persistent:
@@ -560,6 +561,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                     # Flush nested writes for constraint errors. The outer write commits (ADR 0038).
                     session.flush()
                     return entity
+                commit_validation.raise_refused(session)  # a caught nested refusal (ADR 0230)
                 session.commit()
             except IntegrityError as exc:
                 # A unique / referential constraint violation becomes a uniform
@@ -601,7 +603,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         self._refuse_if_append_only(AuditAction.DELETED)
         self._authorize_object_write(entity, AuditAction.DELETED)
         held: set[str] = set()
-        with enter_write_unit() as outermost:
+        with enter_write_unit(session) as outermost:
             try:
                 held |= _personal_in_flight(session, entity)
                 emit_audit(
@@ -621,6 +623,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                     # the single commit to the outermost _save/_remove (ADR 0038).
                     session.flush()
                     return
+                commit_validation.raise_refused(session)  # a caught nested refusal (ADR 0230)
                 session.commit()
             except IntegrityError as exc:
                 # A referential constraint (e.g. a row still referenced by an FK)
@@ -718,31 +721,6 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
             self._save(session, entity, AuditAction.DELETED)
         else:
             self._remove(session, entity)
-
-
-def _personal_in_flight(session: Session, entity: object) -> frozenset[str]:
-    """The declared personal values the rows of this write hold, read while they hold them.
-
-    A refused flush expires the rows in it while their session waits for its rollback, and an
-    expired row holds nothing to withhold. So the write chokepoint reads them before it
-    flushes, and again when a refusal arrives, for whatever is still in hand (ADR 0190).
-    """
-    rows = [entity]
-    if isinstance(session, Session):
-        rows.extend((*session.new, *session.dirty, *session.deleted))
-    return frozenset(value for row in rows if isinstance(row, SQLModel) for value in held_personal_values(row))
-
-
-def _integrity_detail(exc: IntegrityError, held: Iterable[str]) -> str:
-    """The database's refusal as text, without the personal values of the rows it was about.
-
-    The framework's engines keep SQLAlchemy from repeating the statement's parameters, but
-    the database's own detail repeats the conflicting key (``Key (email)=(...) already
-    exists``), and a session on another engine still carries the parameters, so a refused
-    signup would write the address into the log. The rows in flight were in hand, so their
-    declared personal values, *held*, are what is removed (ADR 0190).
-    """
-    return withhold_values(str(exc), held)
 
 
 __all__ = ["BaseService"]

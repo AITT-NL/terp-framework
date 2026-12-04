@@ -209,6 +209,8 @@ def test_new_rows_and_either_changed_field_are_checked(engine):
         with pytest.raises(ValidationFailedError) as refused:
             service._save(session, row, AuditAction.UPDATED)
         assert refused.value.details[0].loc == "status"
+        # A value the column cannot hold is not the rule's verdict, so it names no rule.
+        assert refused.value.details[0].code == ValidationFailedError.code
         assert not any("withdrawn" in d.msg for d in refused.value.details)
 
 

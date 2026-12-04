@@ -7,6 +7,9 @@ from terp.core.errors import ErrorDetail
 from terp.core.rules import _bound, _BoundDerived
 
 
+_UNRECORDED = object()
+
+
 def _reader(binding, values):
     return lambda field: values[binding.columns[field].name]
 
@@ -16,9 +19,22 @@ class FormulaPlan:
     inputs: frozenset[str]
     steps: dict[str, _BoundDerived]
 
-    def calculate(self, row):
+    def calculate(self, row, stored=None):
+        """Run the steps in the service's order.
+
+        With *stored*, the row an update starts from, a step whose inputs the update leaves
+        alone keeps its stored output, as a save does (ADR 0230). The result is None when
+        *stored* does not record that output: the example does not say what the save keeps."""
         values = {name: row[name] for name in self.inputs}
         for target, binding in self.steps.items():
+            if stored is not None and all(
+                stored.get(name, _UNRECORDED) == values[name]
+                for name in (binding.columns[field].name for field in binding.inputs)
+            ):
+                if target not in stored:
+                    return None
+                values[target] = stored[target]
+                continue
             result = binding.calculate(_reader(binding, values))
             if isinstance(result, ErrorDetail):
                 return values, target
@@ -125,7 +141,10 @@ def formula_coverage(rule, plan, checked, editable):
         row = before | changes
         if not inputs <= row.keys():
             continue
-        actual, overflow = plan.calculate(row)
+        replay = plan.calculate(row, before if operation == "update" else None)
+        if replay is None:
+            continue  # The save keeps an output the example does not record.
+        actual, overflow = replay
         if overflow is not None:
             reason = "formula_out_of_range"
             fields = [overflow]

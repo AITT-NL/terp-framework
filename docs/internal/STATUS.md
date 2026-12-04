@@ -1061,6 +1061,15 @@ frontend design-system track below.
       framework release's tools, and sign runs the signer image by its attested digest (#316).
       The release lane signs through `kms-sign` against a fake vault, and `terp promote` takes
       it (#317). `terp release build` takes a registry path with `--` or `__` in a name.
+- [x] Released as 0.49.0 (2026-12-04), on terp-spec 0.51.0: declared business rules (ADR 0230).
+      A table declares its invariants, calculated columns and status moves in `Rules(...)`, and
+      every service write is judged by them (#319–#328). The owner reviews them as
+      `rules-surface.json` and accepts each revision in `rules-approvals.json` (#329–#331);
+      `terp verify` checks the examples, bounds and mutations that evidence them (#332, #337–#354).
+      A caught nested refusal refuses its write unit, an unrelated edit keeps a calculated value,
+      and an app with rules and no record waits for its owner. Pytest and local development refuse
+      an unaccepted ORM commit (ADR 0015), and the signed release carries the app's environment
+      schema (ADR 0229, #333).
 
 ## Active execution track
 

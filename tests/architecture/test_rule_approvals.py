@@ -244,3 +244,22 @@ def test_manifest_command_preserves_the_profiles_approval_policy(tmp_path):
             assert exc.returncode == expected and "Owner decisions needed" in exc.stderr
         else:
             assert expected == 0
+
+
+def test_rules_declared_with_no_record_wait_for_the_owner_and_hold_a_release(
+    tmp_path, capsys
+):
+    """No rules-surface.json is not an exemption: the declared rules wait for first adoption."""
+    init(tmp_path)
+    (tmp_path / "app").mkdir()
+    commit(tmp_path, "An app with no business rules")
+    assert check(tmp_path, "release", capsys)[1]["approval_state"] == "not_adopted"
+    write_model(tmp_path, "25.00")
+    code, result = check(tmp_path, "full", capsys)
+    assert (code, result["approval_state"]) == (0, "pending")
+    assert "commits no reviewed record" in result["output_tail"]
+    assert [row["id"] for row in result["rule_reviews"]] == ["quote.discount-ceiling"]
+    assert check(tmp_path, "release", capsys)[0] == 1
+    record(tmp_path, decision(refresh(tmp_path), "accepted"))
+    code, result = check(tmp_path, "release", capsys)
+    assert (code, result["approval_state"]) == (0, "approved")

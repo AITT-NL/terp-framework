@@ -85,6 +85,7 @@ class _TransactionWrites:
     changes: list[_Change] = field(default_factory=list)
     validating: bool = False
     refusal: str = ""
+    refused: Exception | None = None
     sqlite_listeners: ExitStack = field(default_factory=ExitStack)
 
 

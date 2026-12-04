@@ -28,7 +28,7 @@ from terp.core._rule_expressions import (
     formula_scale,
     operands,
 )
-from terp.core._rule_invariants import BoundInvariant, leaves
+from terp.core._rule_invariants import BoundInvariant, _unchanged, leaves
 from terp.core._rule_records import (
     example_content_hash as example_content_hash,
     rule_content_hash as rule_content_hash,
@@ -88,7 +88,12 @@ class Invariant:
 
 @dataclass(frozen=True)
 class Derived:
-    """Compute a decimal output on every save from this row's column expressions."""
+    """Compute a decimal output from this row's column expressions.
+
+    A save computes it when it creates the row or changes one of its inputs. A save that
+    leaves every input alone keeps the stored output, which an earlier formula may have
+    produced: only a data migration recomputes history. A value the caller writes to the
+    output is never used."""
 
     id: str
     target: str
@@ -172,7 +177,7 @@ class _BoundDerived:
             column = self.columns[field]
             number = column.decimal(raw)
             if number is None:
-                return ErrorDetail(code=rule.id, loc=field, msg=column.requirement(raw))
+                return ErrorDetail(code=ValidationFailedError.code, loc=field, msg=column.requirement(raw))
             values[field] = number
         # The inputs have at most 15 integer and 15 fractional places. Summing N
         # signed terms needs at most len(str(N)) more places, including intermediates.
@@ -187,24 +192,36 @@ class _BoundDerived:
         target = self.columns[rule.target]
         if target.decimal(result) is None:
             return ErrorDetail(
-                code=rule.id, loc=rule.target, msg=target.requirement(result)
+                code=ValidationFailedError.code, loc=rule.target, msg=target.requirement(result)
             )
         return result
 
     def apply(self, session: Session, state: InstanceState) -> ErrorDetail | None:
         rule = self.rule
+        if state.has_identity and all(
+            _unchanged(*commit_validation.rule_input(session, state, field)) for field in self.inputs
+        ):
+            # No input moved, so the stored output stands (ADR 0230), and a value written to it
+            # is put back: a write that leaves a rule's columns alone is not judged by it.
+            stored, written = commit_validation.rule_input(session, state, rule.target)
+            if stored is not NO_VALUE and not _unchanged(stored, written):
+                self._assign(session, state, stored)
+            return None
         result = self.calculate(lambda field: commit_validation.rule_input(session, state, field)[1])
         if isinstance(result, ErrorDetail):
             return result
-        target = self.columns[rule.target]
-        setattr(state.object, rule.target, result)
-        if state.persistent and not state.attrs[rule.target].history.has_changes():
-            # A refresh can make a driver's rounded value look equal to the result.
-            # Persist the exact output when the journal recorded a different write.
-            flushed = commit_validation.last_flushed_value(session, state, rule.target)
-            if flushed is not NO_VALUE and target.decimal(flushed) != result:
-                flag_modified(state.object, rule.target)
+        self._assign(session, state, result)
         return None
+
+    def _assign(self, session: Session, state: InstanceState, value: Decimal) -> None:
+        target = self.rule.target
+        setattr(state.object, target, value)
+        if state.persistent and not state.attrs[target].history.has_changes():
+            # A refresh can make a driver's rounded value look equal to the output.
+            # Persist the exact output when the journal recorded a different write.
+            flushed = commit_validation.last_flushed_value(session, state, target)
+            if flushed is not NO_VALUE and self.columns[target].decimal(flushed) != value:
+                flag_modified(state.object, target)
 
 
 type _BoundRule = _BoundDerived | BoundInvariant | BoundTransitions
@@ -277,27 +294,40 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
     return tuple(sorted(bound, key=lambda b: not isinstance(b.rule, Derived)))
 
 
+def _refuse_unwrapped(model: type, declarations: object) -> None:
+    """Refuse rule declarations a table holds in any shape but ``Rules``: none of them would
+    ever be checked. Anything else named ``rules`` (a column, a method) is the model's own."""
+    held = declarations if isinstance(declarations, (list, tuple, set, frozenset)) else (declarations,)
+    if declarations is Rules or any(isinstance(item, (Invariant, Derived, Transitions)) for item in held):
+        raise TypeError(
+            f"{model.__qualname__}.rules holds business rules that would never be checked. "
+            "Declare them as rules: ClassVar[Rules] = Rules(...)."
+        )
+
+
 @event.listens_for(Mapper, "after_mapper_constructed")
 def _register_rules(mapper: Mapper, model: type) -> None:
     declarations = getattr(model, "rules", None)
-    if isinstance(declarations, Rules):
-        bound = _bind_rules(mapper, declarations)
-        ids = {binding.rule.id for binding in bound}
-        for other in mapper.registry.mappers:
-            duplicates = ids.intersection(
-                b.rule.id for b in _bound.get(other.class_, ())
-            )
-            if other is not mapper and duplicates:
-                raise ValueError(
-                    f"Business rule IDs must be unique across tables: {sorted(duplicates)}"
-                )
-        for binding in bound:
-            for field in binding.tracked_fields:
-                mapper.get_property(field).active_history = True
-        commit_validation.track_rule_inputs(
-            model, {field for b in bound for field in b.tracked_fields}
+    if not isinstance(declarations, Rules):
+        _refuse_unwrapped(model, declarations)
+        return
+    bound = _bind_rules(mapper, declarations)
+    ids = {binding.rule.id for binding in bound}
+    for other in mapper.registry.mappers:
+        duplicates = ids.intersection(
+            b.rule.id for b in _bound.get(other.class_, ())
         )
-        _bound[model] = bound
+        if other is not mapper and duplicates:
+            raise ValueError(
+                f"Business rule IDs must be unique across tables: {sorted(duplicates)}"
+            )
+    for binding in bound:
+        for field in binding.tracked_fields:
+            mapper.get_property(field).active_history = True
+    commit_validation.track_rule_inputs(
+        model, {field for b in bound for field in b.tracked_fields}
+    )
+    _bound[model] = bound
 
 
 def transition_permissions(model: type):
