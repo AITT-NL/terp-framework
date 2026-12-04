@@ -63,9 +63,8 @@ BASE_IMAGE_SOURCES: dict[str, str] = {
         "from the registry response"
     ),
     "python": (
-        "the registry's OCI image index for python:3.15-slim, read 2026-11-26 from the "
-        "registry (what docker buildx imagetools inspect --raw reads): Python 3.15.2 on "
-        "Debian slim, rebuilt 2026-11-24; the digest was verified against the registry response"
+        "docker buildx imagetools inspect python:3.15-slim, read 2026-12-04: the registry's "
+        "OCI image index for Python 3.15.2 on Debian trixie-slim"
     ),
     "uv": (
         "the registry's OCI image index for ghcr.io/astral-sh/uv:0.13.10 (what docker buildx "
