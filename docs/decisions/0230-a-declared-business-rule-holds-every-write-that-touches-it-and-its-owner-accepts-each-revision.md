@@ -71,6 +71,11 @@
    for every committer: the outermost `_save`, a lease reaper, a job. The outermost write then
    rolls back, and the client gets the response the refusal would have given uncaught.
 
+   That holds for the service's writes, the ones that stage before they can be refused. The
+   capability stores that open a unit of their own (the outbox, leases, webhooks, sync and
+   refresh tokens) check a row before they stage it, or stage it inside a savepoint, and open
+   the unit without a session.
+
    Rolling back a savepoint around the refused write discards the refusal with the work. That
    is the sanctioned way to try a write and carry on without it. Releasing the savepoint
    carries the refusal to the transaction around it.
