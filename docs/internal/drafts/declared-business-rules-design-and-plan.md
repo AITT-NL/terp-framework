@@ -771,6 +771,10 @@ This phase establishes the transaction guarantees used by declared rules.
       and mutation. Five paired quote edits exposed two missing transition diagnostics.
       Keep mutation advisory. Owner review time remains a separate measurement.
       [Pilot results and reproduction](../reviews/declared-rule-phase-3-pilot.md)
+- [x] Check contradictory invariant expectations even when the boundary examples are
+      complete. Ask for unrelated edits on active historical rows that violate compound
+      conditions when the checker can establish such a row. Operation replay binds each
+      decision to the recorded write and reports moves without a matching test as unresolved.
 - [x] During rule approval review, name previously confirmed examples that also changed
       or disappeared relative to an earlier pinned rule revision.
 

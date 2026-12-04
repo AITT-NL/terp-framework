@@ -40,14 +40,13 @@ def _run(root, request):
         return data
 
 
-def _selectors(root, paths):
+def validate_selectors(root, paths):
     for selector in paths:
         path = (root / selector.split("::", 1)[0]).resolve()
         if not path.is_relative_to(root) or not path.is_file() or path.suffix != ".py":
             raise ValueError(
                 f"Operation test must name a Python test file inside the app: {selector}"
             )
-    return paths
 
 
 def _outcome(row):
@@ -69,9 +68,14 @@ def _compare(baseline, changed):
         prior, outcome = _outcome(before), _outcome(after)
         if prior == outcome == "skipped":
             skipped.append(node)
-        elif prior != "passed" or not before.get("observed"):
+        elif (
+            prior != "passed"
+            or before["example"] != after.get("example")
+            or not before.get("exercised")
+            or not after.get("exercised")
+        ):
             errors.append(node)
-        elif outcome == "assertion" and after["observed"]:
+        elif outcome == "assertion" and after["decisionChanged"]:
             affected.append(node)
         elif outcome == "passed":
             passing.append(node)
@@ -86,8 +90,7 @@ def _compare(baseline, changed):
 
 
 def replay(root, tests, rule, examples, mutations):
-    tests = _selectors(root, tests)
-    indexed = {e["id"]: e for e in examples}
+    indexed = {e["id"]: e for e, _ in examples}
     checked = {
         key: {k: v for k, v in e.items() if k not in ("status", "confirmations")}
         for key, e in indexed.items()
@@ -108,7 +111,7 @@ def replay(root, tests, rule, examples, mutations):
     )
     baseline = _run(root, dict(request, body=None))
     runnable = "error" not in baseline and any(
-        _outcome(x) == "passed" and x["observed"] for x in baseline["tests"].values()
+        _outcome(x) == "passed" and x["exercised"] for x in baseline["tests"].values()
     )
     for edit in edits(rule):
         if edit.name not in active:
@@ -116,16 +119,15 @@ def replay(root, tests, rule, examples, mutations):
         row = active[edit.name]
         original = baseline
         selected = checked
-        edges = []
         if rule["kind"] == "transitions":
             field = rule["body"]["column"]
             question = row["review"]
             edge = (question["before"][field], question["changes"][field])
-            edges = [edge]
             selected = {
-                k: e
-                for k, e in checked.items()
-                if (e.get("before", {}).get(field), e["changes"].get(field)) == edge
+                e["id"]: checked[e["id"]]
+                for e, (before, changes, _) in examples
+                if e["operation"] == "update"
+                and (before.get(field), changes.get(field)) == edge
             }
             original = {
                 **baseline,
@@ -136,7 +138,7 @@ def replay(root, tests, rule, examples, mutations):
                 },
             }
         changed = (
-            _run(root, dict(request, body=edit.body, edges=edges, examples=selected))
+            _run(root, dict(request, body=edit.body, examples=selected))
             if runnable and original["tests"]
             else original
         )
@@ -159,7 +161,7 @@ def replay(root, tests, rule, examples, mutations):
             evidence["incomplete"]
             or "error" in evidence
             or not runnable
-            or (original["tests"] and not evidence["passed"])
+            or not evidence["passed"]
         ):
             row["state"] = "unresolved"
         elif "review" in row and row["review"]["scope"] != "peer-masked admission":

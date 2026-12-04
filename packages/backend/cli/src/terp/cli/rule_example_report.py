@@ -43,8 +43,17 @@ def render_examples(report, note_prefix):
             f"{issue['expected']} on {issue['from']!r} to {issue['to']!r}. "
             f"The move declaration indicates {issue['moveDecision']}."
         )
+    for issue in report.get("invariant_disagreements", ()):
+        details.append(
+            f"{issue['ruleId']}: {issue['exampleId']} ({issue['status']}) expects "
+            f"{issue['expected']}. The row condition indicates {issue['conditionDecision']}."
+        )
     if details:
-        label = "Rule" if report.get("transition_disagreements") else "Formula"
+        label = (
+            "Formula"
+            if len(details) == len(report["formula_disagreements"])
+            else "Rule"
+        )
         message = (
             f"{note_prefix}{label} examples disagree with the declaration.\n"
             + "\n".join(details + gaps)

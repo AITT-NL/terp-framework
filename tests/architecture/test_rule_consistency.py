@@ -95,3 +95,40 @@ def test_nulls_text_and_disconnected_conflicts():
         consistency.invariant_relationships(rules)[0]["undecided"]
         == "text width unavailable"
     )
+
+
+def test_calculated_peer_cannot_hide_a_contradiction_between_direct_conditions(
+    tmp_path, monkeypatch
+):
+    from sqlalchemy import Numeric
+    from terp.core import Derived, Invariant, col, declared_rules
+    from .test_declared_calculations import _map
+
+    floor = col("amount") >= 0
+    model = _map(
+        [
+            Invariant("floor", floor, says="At least zero."),
+            Invariant("negative", ~floor, says="Below zero."),
+            Derived("calculation", "total", col("amount"), says="Store the amount."),
+            Invariant(
+                "calculated",
+                floor | (col("total") >= 0),
+                says="Cover the amount or total.",
+            ),
+        ],
+        amount=Numeric(5, 2),
+        total=Numeric(5, 2),
+    )
+    (tmp_path / "app").mkdir()
+    monkeypatch.setattr(
+        "terp.cli.rule_bounds.live_rules",
+        lambda _: {r["id"]: r for r in declared_rules(model)},
+    )
+    code, message, result = verify_bounds(tmp_path, "")
+    assert code == 1 and "No row satisfies all of floor, negative" in message
+    (group,) = result["invariant_relationships"]
+    assert (
+        result["bounds_state"] == "conflict"
+        and group["undecided"] == "calculated field"
+    )
+    assert group["conflictingGroups"] == [["floor", "negative"]]

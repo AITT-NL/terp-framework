@@ -111,15 +111,34 @@ def _sides(test, path, columns, repeated):
             )
 
 
-def condition_coverage(rule, checked, editable, soft_delete, calculations):
+def condition_candidates(rule, checked, soft_delete):
+    """Compare only observable writes and refusals attributed to this invariant."""
     reads = set(rule["reads"])
-    if (
-        reads
-        - editable
-        - calculations.keys()
-        - ({"deleted_at"} if soft_delete else set())
-    ):
-        return [], [], []
+    condition = _condition(rule["body"]["condition"])
+    candidates, issues = [], []
+    for example, rows in checked:
+        row = _candidate(example, rows, reads, soft_delete)
+        expected = example["expected"]
+        observation = expected.get("reason", expected["outcome"])
+        if row is None or observation not in ("accepted", "validation_failed"):
+            continue
+        decision = "accepted" if _matches(condition, row) else "validation_failed"
+        if observation != decision:
+            issues.append(
+                dict(
+                    ruleId=rule["id"],
+                    exampleId=example["id"],
+                    status=example["status"],
+                    expected=observation,
+                    conditionDecision=decision,
+                )
+            )
+        else:
+            candidates.append((example, row))
+    return candidates, issues
+
+
+def condition_coverage(rule, candidates, calculations):
     sources = {name: sorted(plan.inputs) for name, plan in calculations.items()}
     source_note = " and ".join(
         f"{name} from {', '.join(fields)}" for name, fields in sources.items()
@@ -128,11 +147,6 @@ def condition_coverage(rule, checked, editable, soft_delete, calculations):
     occurrences = Counter(
         test.field for _, test, _, _ in tests if isinstance(test, NullTest)
     )
-    candidates = [
-        (example, row)
-        for example, rows in checked
-        if (row := _candidate(example, rows, reads, soft_delete)) is not None
-    ]
     null_tests, text_comparisons, boundaries = [], [], []
     for path, test, positive, guards in tests:
         decimal = isinstance(test, Comparison) and test.operator in ("<=", ">=")

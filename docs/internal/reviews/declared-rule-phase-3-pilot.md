@@ -51,6 +51,22 @@ Times are wall-clock seconds on one development machine. Static and pure timings
 
 Review effort is counted in items presented for inspection. Across the three unchanged fixtures the static report presented 29 criteria and 29 distinct proposal records to review. The mutation reports classified 26 edits using 26 distinct proposed examples and left zero survivor questions after operation replay. In the separate multiplication control the first case left one question about a dropped quantity. A reviewer can inspect each detection’s example IDs and, for operation tests, the exact pytest nodes. These counts measure the workload shown by the tools. Owner time, owner accuracy and defect prevalence in applications remain unmeasured.
 
+## Phase 3 review
+
+A synthetic discount example that accepts 30.00 exposed a false coverage result. The
+25.00 and 25.01 boundary cases were both confirmed, so the quick check previously
+reported complete coverage. It now reports the conflicting example and its revision
+status. Formula coverage also checks supplied prior results, including intermediate
+calculations. Historical-edit criteria include compound conditions that can reject
+an active row. A calculated condition may need a concrete example to establish
+that such a row is attainable.
+
+Operation replay now checks the recorded prior values, normalized changes and kind
+of write on both runs. An assertion during a different write or an unexercised
+move supplies no detection. Repeating the worked quote and expense runs on SQLite
+and PostgreSQL detected the same ten stateful edits on each database. All the
+selected cases completed. The rounding control still detected four edits in memory.
+
 ## Reproduce
 
 From the repository root, run the commands below. Set up the usual disposable test databases for any dialects you want to measure. For the other static and in-memory runs, substitute `tests/fixtures/rounding` or `tests/fixtures/expense` for `apps/example`.

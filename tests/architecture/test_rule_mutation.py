@@ -2,7 +2,7 @@
 
 import argparse
 from copy import deepcopy
-from decimal import Decimal
+from decimal import Decimal, Inexact, localcontext
 import json
 from types import SimpleNamespace
 
@@ -86,6 +86,10 @@ def test_cli_runs_live_and_selects_changes_and_retirements(
         run_rules(args) == 0 and "Removed rule quote.retired" in capsys.readouterr().out
     )
     args.compare_rules = None
+    with pytest.raises(ValueError, match="Operation test"):
+        pilot.measure(tmp_path, [], operation_tests=["missing.py"])
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_app.py").touch()
     replays = []
     monkeypatch.setattr(pilot, "replay", lambda *args: replays.append(args[2]["id"]))
     pilot.measure(
@@ -121,7 +125,9 @@ def test_threshold_grids_peer_masking_and_budget():
     r = records()["quote.discount-ceiling"]
     field = "discount_pct"
     rule = {**r, "columns": {field: {**r["columns"][field], "scale": 0}}}
-    rows = pilot._grade(rule, [], None, [rule], {}, {field})
+    with localcontext(prec=1) as app_context:
+        app_context.traps[Inexact] = True
+        rows = pilot._grade(rule, [], None, [rule], {}, {field})
     assert [(e["edit"], e["state"]) for e in rows] == [
         ("condition.exclusive", "survived"),
         ("condition.limit-1", "duplicate"),
@@ -237,7 +243,9 @@ def test_rounding_equivalents_and_bounded_formula_search():
     cols = RuleQuote.__table__.columns
     variant = list(edits(r))[1].body
     assert formula_witness(r, variant, plan, cols, set()) == ("unresolved", None)
-    assert formula_witness(r, variant, plan, cols, plan.inputs)[0] == "survived"
+    with localcontext(prec=1) as app_context:
+        app_context.traps[Inexact] = True
+        assert formula_witness(r, variant, plan, cols, plan.inputs)[0] == "survived"
     assert formula_witness(r, r["body"], plan, cols, plan.inputs) == (
         "unresolved",
         None,

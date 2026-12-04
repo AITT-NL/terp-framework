@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import sys
 
 import pytest
+from sqlalchemy import JSON, Column, MetaData, Table, inspect
 
 from terp.cli import rule_operation_tests as ops, rule_operation_worker as worker
 from terp.cli.rule_mutants import edits
@@ -16,6 +17,7 @@ from terp.core._rule_transitions import BoundTransitions
 from terp.core._rule_expressions import DecimalColumn
 from terp.core.errors import ConflictError
 from terp.core import Invariant, Transitions, col
+from .quote_rules.quote_app.modules.quotes.models import RuleQuote
 from terp.core.rules import example_content_hash
 
 
@@ -58,9 +60,7 @@ def test_worker_tracks_only_the_expected_case_revision_and_operation(
         hook=SimpleNamespace(pytest_deselected=lambda items: omitted.extend(items))
     )
     change = next(edits(rule))
-    probe = worker.OperationProbe(
-        dict(probe_request, body=change.body, edges=[["open", "closed"]])
-    )
+    probe = worker.OperationProbe(dict(probe_request, body=change.body))
     probe.pytest_collection_modifyitems(config, items)
     assert items == [item] and omitted == [unlinked]
     other = BoundTransitions(
@@ -71,7 +71,9 @@ def test_worker_tracks_only_the_expected_case_revision_and_operation(
         "status",
         False,
     )
-    state = SimpleNamespace(has_identity=True)
+    state = SimpleNamespace(
+        has_identity=True, mapper=inspect(RuleQuote), object=RuleQuote()
+    )
     monkeypatch.setattr(
         worker.commit_validation, "rule_input", lambda *a: ("open", "closed")
     )
@@ -92,24 +94,33 @@ def test_worker_tracks_only_the_expected_case_revision_and_operation(
             binding.apply(None, state)
 
     call_with(probe, run_edit)
-    assert probe.observed == {item.nodeid}
+    assert probe.changed == probe.exercised == {item.nodeid}
     assert binding.apply(None, state) is None  # restored after this item
     original = worker.OperationProbe(dict(probe_request, body=None))
     original.pytest_collection_modifyitems(config, items)
     call_with(original, lambda: binding.apply(None, state))
-    assert original.observed == probe.observed
+    assert original.exercised == probe.exercised and not original.changed
     addition = list(edits(rule))[-1]
-    add = worker.OperationProbe(
-        dict(probe_request, body=addition.body, edges=[["closed", "open"]])
-    )
+    add = worker.OperationProbe(dict(probe_request, body=addition.body))
     add.pytest_collection_modifyitems(config, items)
     call_with(add, lambda: binding.apply(None, state))
-    assert not add.observed
+    assert add.exercised and not add.changed
     monkeypatch.setattr(
         worker.commit_validation, "rule_input", lambda *a: ("closed", "open")
     )
+    # A different transition during the test must retain the original validator.
+    with pytest.raises(ConflictError):
+        call_with(add, lambda: binding.apply(None, state))
+    assert not add.changed
+    reverse = dict(example, before={"status": "closed"}, changes={"status": " open "})
+    reverse["contentHash"] = example_content_hash(reverse)
+    item.callspec.params["case"] = reverse
+    add = worker.OperationProbe(
+        dict(probe_request, body=addition.body, examples={reverse["id"]: reverse})
+    )
+    add.pytest_collection_modifyitems(config, items)
     call_with(add, lambda: binding.apply(None, state))
-    assert add.observed == {item.nodeid}
+    assert add.changed == {item.nodeid}
     # Mapped SQL column names in the serialized body differ from ORM attributes.
     inv = BoundInvariant(
         Invariant("demo.limit", col("amount") <= 25, says="Apply the cap."),
@@ -141,7 +152,8 @@ def test_worker_tracks_only_the_expected_case_revision_and_operation(
         call="assertion",
         setup="passed",
         teardown="passed",
-        observed=False,
+        exercised=False,
+        decisionChanged=False,
     )
 
 
@@ -149,7 +161,12 @@ def test_infrastructure_is_separate_from_assertion_evidence(tmp_path, monkeypatc
     def row(call="passed", **extra):
         return (
             dict(
-                setup="passed", teardown="passed", call=call, observed=True, example="e"
+                setup="passed",
+                teardown="passed",
+                call=call,
+                exercised=True,
+                decisionChanged=True,
+                example="e",
             )
             | extra
         )
@@ -157,7 +174,16 @@ def test_infrastructure_is_separate_from_assertion_evidence(tmp_path, monkeypatc
     baseline = dict(
         tests={
             k: row()
-            for k in ("kill", "live", "baseline-broken", "setup", "unexpected", "never")
+            for k in (
+                "kill",
+                "live",
+                "baseline-broken",
+                "setup",
+                "unexpected",
+                "never",
+                "different",
+                "missed",
+            )
         }
     )
     baseline["tests"]["baseline-broken"] = row("assertion")
@@ -170,22 +196,29 @@ def test_infrastructure_is_separate_from_assertion_evidence(tmp_path, monkeypatc
             "setup": row(teardown="failed"),
             "unexpected": row("failed"),
             "skip": row("skipped"),
-            "never": row("assertion", observed=False),
+            "never": row("assertion", decisionChanged=False),
+            "different": row("assertion", example="another"),
+            "missed": row(exercised=False),
         }
     )
     assert ops._compare(baseline, changed) == dict(
         detectedBy=["kill"],
         passed=["live"],
-        incomplete=["baseline-broken", "never", "setup", "unexpected"],
+        incomplete=[
+            "baseline-broken",
+            "different",
+            "missed",
+            "never",
+            "setup",
+            "unexpected",
+        ],
         skipped=["skip"],
     )
     path = tmp_path / "test_app.py"
     path.touch()
     with pytest.raises(ValueError, match="inside the app"):
-        ops._selectors(tmp_path, ["../test_app.py"])
-    assert ops._selectors(tmp_path, ["test_app.py::test_case"]) == [
-        "test_app.py::test_case"
-    ]
+        ops.validate_selectors(tmp_path, ["../test_app.py"])
+    ops.validate_selectors(tmp_path, ["test_app.py::test_case"])
 
     def timeout(*args, **kw):
         raise subprocess.TimeoutExpired("pytest", 300)
@@ -222,11 +255,15 @@ def test_infrastructure_is_separate_from_assertion_evidence(tmp_path, monkeypatc
             ["test_app.py"],
             rule,
             [
-                dict(
-                    id="e",
-                    status="proposed",
-                    before={"status": "open"},
-                    changes={"status": "closed"},
+                (
+                    dict(
+                        id="e",
+                        operation="update",
+                        status="proposed",
+                        before={"status": "open"},
+                        changes={"status": " closed "},
+                    ),
+                    ({"status": "open"}, {"status": "closed"}, {}),
                 )
             ],
             rows,
@@ -236,12 +273,12 @@ def test_infrastructure_is_separate_from_assertion_evidence(tmp_path, monkeypatc
     rows = sample([baseline, changed, dict(tests=baseline["tests"])])
     assert rows[0]["state"] == "detected" and rows[0]["proposed"] == ["e"]
     assert (
-        rows[1]["state"] == "survived"
+        rows[1]["state"] == "unresolved"
         and "No selected operation test" in rows[1]["operationEvidence"]["reason"]
     )
     good = dict(tests={"live": row()})
     rows = sample([good, good, good])
-    assert all(r["state"] == "survived" for r in rows)
+    assert [r["state"] for r in rows] == ["survived", "unresolved"]
     assert (
         "No selected case" in sample([dict(tests={})])[0]["operationEvidence"]["reason"]
     )
@@ -253,6 +290,29 @@ def test_infrastructure_is_separate_from_assertion_evidence(tmp_path, monkeypatc
     ops.replay(tmp_path, ["test_app.py"], rule, [], [first, second])
     assert "operationEvidence" not in first
     ops.replay(tmp_path, ["test_app.py"], rule, [], [])
+
+
+def test_probe_distinguishes_archives_and_matches_the_recorded_write(monkeypatch):
+    from app.modules.quotes.models import Quote
+
+    state = SimpleNamespace(has_identity=True, mapper=inspect(Quote), object=Quote())
+    values = {"deleted_at": (None, None), "note": ("old", "new")}
+    monkeypatch.setattr(
+        worker.commit_validation, "rule_input", lambda _, __, field: values[field]
+    )
+    update = dict(operation="update", before={"note": "old"}, changes={"note": " new "})
+    archive = dict(operation="archive", before={"note": "old"}, changes={})
+    assert worker._matches_operation(update, None, state)
+    assert not worker._matches_operation(archive, None, state)
+    values["deleted_at"] = None, object()
+    assert worker._matches_operation(archive, None, state)
+    assert not worker._matches_operation(update, None, state)
+    state.mapper = SimpleNamespace(
+        local_table=Table("opaque", MetaData(), Column("data", JSON))
+    )
+    assert not worker._matches_operation(
+        dict(archive, before={"data": {}}), None, state
+    )
 
 
 def test_recorded_expense_update_detects_a_relaxed_limit_on_the_real_write_path():

@@ -28,7 +28,10 @@ decision, 0001 onwards.
   Pass `--operation-test` to exercise grants, historical edits and archive behavior
   through a selected application test on its disposable database. The static check
   also reports previously recorded move outcomes that disagree after a grant or edge
-  changes. Approval review names confirmed examples changed alongside their rule.
+  changes. It also reports conflicting invariant examples and checks historical edits on
+  compound conditions. Operation replay attributes evidence to the recorded write and
+  lists unexercised moves as unresolved. Approval review names confirmed examples
+  changed alongside their rule.
 
 - `terp verify --only rule-bounds` checks live decimal limits in quick, full and
   release. If a standalone floor exceeds the ceiling on the same column, it names

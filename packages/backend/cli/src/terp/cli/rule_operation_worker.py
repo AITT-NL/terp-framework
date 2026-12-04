@@ -9,6 +9,8 @@ from unittest.mock import patch
 import pytest
 
 from terp.cli.rule_condition_examples import _condition
+from terp.cli.rule_examples import _comparable_values
+from terp.core import SoftDeleteMixin
 from terp.core._commit_validation import commit_validation
 from terp.core._rule_invariants import BoundInvariant
 from terp.core._rule_transitions import BoundTransitions
@@ -51,13 +53,35 @@ def _observation(apply, binding, session, state):
         return (exc.code, exc.details)
 
 
+def _matches_operation(example, session, state):
+    operation = example["operation"]
+    if state.has_identity == (operation == "create"):
+        return False
+    archive = False
+    if state.has_identity and isinstance(state.object, SoftDeleteMixin):
+        old, new = commit_validation.rule_input(session, state, "deleted_at")
+        archive = old is None and new is not None
+    if archive != (operation == "archive"):
+        return False
+    columns = {c.name: c for c in state.mapper.local_table.columns}
+    for position, fields in enumerate((example.get("before", {}), example["changes"])):
+        typed = _comparable_values(fields, columns, request=bool(position))
+        if typed.keys() != fields.keys():
+            return False
+        for name, value in typed.items():
+            attr = state.mapper.get_property_by_column(columns[name]).key
+            if commit_validation.rule_input(session, state, attr)[position] != value:
+                return False
+    return True
+
+
 class OperationProbe:
     def __init__(self, request):
         self.request = request
-        self.request_edges = {tuple(edge) for edge in request.get("edges", ())}
         self.cases = {}
         self.rows = {}
-        self.observed = set()
+        self.exercised = set()
+        self.changed = set()
 
     def pytest_collection_modifyitems(self, config, items):
         """Keep only parameters containing exactly one recorded example of this rule."""
@@ -100,15 +124,11 @@ class OperationProbe:
             ):
                 return original(binding, session, state)
             example = self.request["examples"][self.cases[item.nodeid]]
-            if state.has_identity == (example["operation"] == "create"):
+            if not _matches_operation(example, session, state):
                 return original(binding, session, state)
+            self.exercised.add(item.nodeid)
             if body is None:
-                self.observed.add(item.nodeid)
                 return original(binding, session, state)
-            if cls is BoundTransitions:
-                edge = commit_validation.rule_input(session, state, binding.rule.column)
-                if edge not in self.request_edges:
-                    return original(binding, session, state)
             # Both validators read the same pending row. Propagate the edited
             # decision through the real service, including its typed refusal.
             baseline = _observation(original, binding, session, state)
@@ -116,10 +136,10 @@ class OperationProbe:
                 changed = original(_edited(binding, body), session, state)
             except AppError as exc:
                 if baseline != (exc.code, exc.details):
-                    self.observed.add(item.nodeid)
+                    self.changed.add(item.nodeid)
                 raise
             if baseline != changed:
-                self.observed.add(item.nodeid)
+                self.changed.add(item.nodeid)
             return changed
 
         with patch.object(cls, "apply", apply):
@@ -138,7 +158,8 @@ class OperationProbe:
             row["call"] = "assertion"
         else:
             row[report.when] = report.outcome
-        row["observed"] = item.nodeid in self.observed
+        row["exercised"] = item.nodeid in self.exercised
+        row["decisionChanged"] = item.nodeid in self.changed
 
 
 def run(request_path, output_path):

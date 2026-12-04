@@ -213,7 +213,11 @@ class Quote(SoftDeleteMixin, BaseTable, table=True):
         cli(tmp_path, "verify", "--only", "rule-examples", "--format", "json")
     )
     (report,) = doc["checks"]
-    assert doc["ok"] and report["examples_state"] == "gaps"
+    assert doc["ok"] and report["examples_state"] == "disagreements"
+    assert [
+        (i["exampleId"], i["conditionDecision"])
+        for i in report["invariant_disagreements"]
+    ] == [("quote.reprice", "validation_failed")]
     assert {(r["ruleId"], r["criterion"]) for r in report["formulas"]} == {
         ("quote.net", "all_inputs"),
         ("quote.calculated", "all_inputs"),

@@ -238,3 +238,41 @@ def test_worked_examples_are_inspectable_and_confirmed_by_exact_revision(tmp_pat
     at, below = limits()
     assert at["confirmed"] == ["quote.break-even"]
     assert below["confirmed"] == below["proposed"] == []
+
+
+def test_compound_history_uses_the_replayed_formula_to_establish_a_violation():
+    model = _map(
+        [
+            Derived(
+                "bill.net", "net", col("price") - col("cost"), says="Subtract cost."
+            ),
+            Invariant(
+                "bill.check",
+                (col("net") >= 0) | col("stage").equals("waived"),
+                says="Cover the costs unless waived.",
+            ),
+        ],
+        price=Numeric(5, 2),
+        cost=Numeric(5, 2),
+        net=Numeric(5, 2),
+        stage=String(20),
+        note=String(20),
+    )
+    old = dict(price="10", cost="11", stage="open", note="old")
+
+    def history(cases):
+        return report(model, [dict(c, ruleId="bill.check") for c in cases])[
+            "historical_edits"
+        ]
+
+    assert history([]) == []
+    (gap,) = history([case("loss", old, {}, accepted=False)])
+    assert not gap["confirmed"]
+    (covered,) = history(
+        [
+            case("edit", {"note": "new"}, {}, before=dict(old, net="-1")),
+            case("unobserved-prior", {"note": "new"}, {}, before=old),
+            case("unsound", {"note": "new"}, {}, before=dict(old, net="2")),
+        ]
+    )
+    assert covered["confirmed"] == ["edit"]
