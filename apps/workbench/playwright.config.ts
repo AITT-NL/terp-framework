@@ -81,6 +81,8 @@ export default defineConfig({
     command: `npm run dev -- --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env.CI,
+    // Let Vite release its dev-server lock before the next suite starts.
+    gracefulShutdown: { signal: "SIGINT", timeout: 5000 },
     timeout: 120_000,
   },
 });
