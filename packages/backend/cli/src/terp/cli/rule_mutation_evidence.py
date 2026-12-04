@@ -1,6 +1,6 @@
 """Run independent, typed expression examples and look for distinguishing inputs."""
 
-from decimal import Context, Decimal
+from decimal import Context, Decimal, localcontext
 from itertools import islice, product
 from math import prod
 
@@ -84,7 +84,9 @@ def _json_values(row):
 def _partition(column, literals):
     values = _domain(column, literals)
     if column["type"] == "decimal":
-        return sorted(values, key=lambda x: (x is not None, abs(x or 0), x or 0))
+        return sorted(
+            values, key=lambda x: (x is not None, x.copy_abs() if x else 0, x or 0)
+        )
     others = values - literals - {None}
     values -= others
     if others:
@@ -174,7 +176,16 @@ def formula_witness(rule, edited, plan, columns, editable):
             ),
         )
         unit = Decimal((0, (1,), -column.scale))
-        trials = (Decimal(0), unit, -unit, Decimal(1), Decimal(2), unit * 5, unit * 15)
+        with localcontext(Context(prec=32)):
+            trials = (
+                Decimal(0),
+                unit,
+                -unit,
+                Decimal(1),
+                Decimal(2),
+                unit * 5,
+                unit * 15,
+            )
         domains.append(
             list(dict.fromkeys(v for v in trials if column.decimal(v) is not None))
         )

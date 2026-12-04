@@ -19,7 +19,7 @@ from terp.cli.rule_mutation_evidence import (
     pure_cases,
     result,
 )
-from terp.cli.rule_operation_tests import replay
+from terp.cli.rule_operation_tests import replay, validate_selectors
 from terp.cli.rules_surface import _current, _index, _read
 from terp.cli.schema import project_schema
 
@@ -84,6 +84,7 @@ def _grade(rule, cases, plan, peers, columns, editable):
 
 def measure(root, selected=None, previous=None, operation_tests=()):
     started = perf_counter()
+    validate_selectors(root, operation_tests)
     graph = project_schema(root, None, reviewing=True)
     rules = _index(_current(graph))
     removed = []
@@ -134,7 +135,7 @@ def measure(root, selected=None, previous=None, operation_tests=()):
             )
             rows = _grade(rule, cases, plan, peers, columns, editable)
             if operation_tests:
-                replay(root, operation_tests, rule, subset, rows)
+                replay(root, operation_tests, rule, checked, rows)
             reports.append(
                 dict(
                     ruleId=key,

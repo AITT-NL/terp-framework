@@ -19,6 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.types import UserDefinedType
 
 from terp.cli import rule_examples
+from terp.cli.rule_historical_examples import bound_edit
 from terp.cli.rules_surface import _DecimalBound
 from terp.cli.schema import build_schema_graph
 from terp.core.rules import example_content_hash
@@ -158,6 +159,10 @@ def test_project_coverage_only_counts_a_real_unrelated_edit(tmp_path, monkeypatc
             "ignored-note",
             expected={"outcome": "accepted", "values": {"note": "Original terms"}},
         ),
+        case(
+            "third-value",
+            expected={"outcome": "accepted", "values": {"note": "Other terms"}},
+        ),
         case("refused", expected={"outcome": "refused", "reason": "validation_failed"}),
         case("archive", operation="archive"),
     ]
@@ -237,7 +242,7 @@ def test_opaque_fields_can_accompany_a_provable_unrelated_edit():
 
     def counts(patch):
         example = dict(historical, changes=patch)
-        return rule_examples._historical_edit(
+        return bound_edit(
             example,
             _DecimalBound("amount", "<=", Decimal("25")),
             unrelated,
@@ -291,3 +296,35 @@ def test_impossible_historical_edits_do_not_create_gaps():
         report = rule_examples._table_coverage([(table, [rule])], [], {})
         assert len(report["boundaries"]) == count
         assert report["historical_edits"] == []
+
+
+def test_compound_history_requires_a_preserved_violation_on_an_active_row():
+    from terp.core import col
+    from .test_null_rule_examples import case, coverage
+
+    condition = (col("amount") <= 25) | col("flag").is_null()
+    old = dict(amount="26.00", flag=True, why="old")
+    edit = {"why": " new "}
+    cases = [
+        case("historical", edit, before=old, values={"why": "new", "flag": True}),
+        case("wrong-write", edit, before=old, values={"why": "third"}),
+        case("rewritten-flag", edit, before=old, values={"flag": None}),
+        case("unchanged", {"why": "old"}, before=old),
+        case("satisfied", edit, before=dict(old, flag=None)),
+        case("unknown-flag", edit, before={"amount": "26", "why": "old"}),
+        case(
+            "already-archived",
+            edit,
+            before=dict(old, deleted_at="2025-01-01T00:00:00Z"),
+        ),
+    ]
+
+    def check(rule, examples):
+        return coverage(rule, examples, soft_delete=True, section="historical_edits")
+
+    (gap,) = check(condition, [])
+    assert gap["fields"] == ["amount", "flag"] and not gap["confirmed"]
+    (history,) = check(condition, cases)
+    assert history["confirmed"] == ["historical"]
+    assert check(col("deleted_at").is_null() | condition, []) == []
+    assert check(condition | ~condition, []) == []

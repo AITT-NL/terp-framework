@@ -162,11 +162,16 @@ when the edit starts.
 For example, put the historical discount and old note in before, and the new
 note in changes. Omit the discount from changes. If expected.values includes
 the discount, it must match the stored value. The JSON result lists these cases
-under historical_edits. The checker reads the patch using standard request
+under historical_edits. For a compound condition, record each input and an unrelated
+change on an active row that fails the whole condition. For calculated inputs include
+the stored output and the original operands. Verify asks for a historical case when
+it can establish that such a row is possible. The checker reads the patch using standard request
 conventions, including trimming text and requiring offsets on timestamp text.
 A confirmed example at the accepted limit can omit its stored value or name the
 limit explicitly. Run the request tests to exercise application-specific input
-handling and verify the stored row. Missing confirmations are advisory.
+handling and verify the stored row. Missing confirmations are advisory. A recorded
+acceptance or validation refusal that disagrees with the linked invariant appears in
+invariant_disagreements, including when the boundary examples are complete.
 
 For a Derived formula, put every writable input in changes and the independently
 expected result in expected.values. Use distinct, nonzero inputs. For example,
@@ -302,7 +307,9 @@ unchanged example record as a pytest parameter. From the worked quote app run
     uv run terp rules mutate --rule quotes.status-flow --operation-test tests/test_quotes_rules.py::test_rule_example --format json
 
 The worker selects cases for that rule and checks the original first. It installs
-one edited validator for the duration of a test call in a fresh pytest process.
+one edited validator in a fresh pytest process for writes matching the recorded
+operation, prior values and normalized changes. A move without a matching replay
+is unresolved. Each application test supplies the grants and asserts the outcome.
 Read operationEvidence for the exact tests that detected the edit, passed, were
 skipped or could not establish a result. Only a failing assertion after a changed
 service decision can detect an edit. Collection and fixture failures stay visible.

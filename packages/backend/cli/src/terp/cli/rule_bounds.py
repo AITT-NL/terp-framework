@@ -74,7 +74,10 @@ def verify_bounds(root, note_prefix):
         names = ", ".join(group["ruleIds"])
         if group["conflict"]:
             failed = True
-            lines.append(f"No row satisfies all of {names} on {group['table']}.")
+            for ids in group.get("conflictingGroups", [group["ruleIds"]]):
+                lines.append(
+                    f"No row satisfies all of {', '.join(ids)} on {group['table']}."
+                )
         if "undecided" in group:
             undecided.extend(group["ruleIds"])
             lines.append(f"Undecided for {names} ({group['undecided']}).")
@@ -106,6 +109,7 @@ def verify_bounds(root, note_prefix):
         output,
         {
             "bounds_state": state,
+            "applicable": state != "not_applicable",
             "checked_bounds": checked,
             "undecided_invariants": sorted(undecided),
             "bound_conflicts": conflicts,

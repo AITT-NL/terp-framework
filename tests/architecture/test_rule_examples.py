@@ -92,6 +92,28 @@ def test_inspect_and_quick_verify_follow_exact_example_revisions(
         return doc["checks"][0]
 
     assert verify()["examples_state"] == "covered"
+    # Complete boundary coverage must still surface a contradictory confirmation.
+    contrary = dict(
+        cases[0],
+        id="quotes.discount-thirty",
+        changes={"discount_pct": "30.00"},
+        expected={"outcome": "accepted"},
+    )
+    contrary["contentHash"] = example_content_hash(contrary)
+    write(tmp_path, [*cases, contrary])
+    approvals(tmp_path, [*cases, contrary])
+    check = verify()
+    assert check["examples_state"] == "disagreements"
+    assert check["invariant_disagreements"] == [
+        dict(
+            ruleId=contrary["ruleId"],
+            exampleId=contrary["id"],
+            status="confirmed",
+            expected="accepted",
+            conditionDecision="validation_failed",
+        )
+    ]
+    assert "quotes.discount-thirty" in check["output_tail"]
     write(tmp_path, cases[:1])
     check = verify()
     assert check["examples_state"] == "gaps" and check["applicable"]
@@ -263,7 +285,7 @@ def test_ceiling_evidence_exercises_a_changed_and_representable_input():
         for value in ("30.001", "1000000.00")
     ]
     ignored = [
-        same, other, dict(over, operation="archive"), *invalid, *impossible, proposed
+        same, other, dict(over, operation="archive"), *invalid, *impossible, proposed,
     ]
     above = boundary_coverage(rules, ignored)[1]
     assert above["confirmed"] == [] and above["proposed"] == [over["id"]]

@@ -14,7 +14,7 @@ from pydantic import ConfigDict, TypeAdapter
 from sqlmodel import SQLModel
 from sqlmodel.sql.sqltypes import AutoString
 
-from terp.cli.rule_condition_examples import condition_coverage
+from terp.cli.rule_condition_examples import condition_candidates, condition_coverage
 from terp.cli.rule_decimal_examples import decimal_column, decimal_targets
 from terp.cli.rule_example_report import render_examples
 from terp.cli.rule_formula_examples import (
@@ -22,6 +22,7 @@ from terp.cli.rule_formula_examples import (
     formula_coverage,
     formula_plans,
 )
+from terp.cli.rule_historical_examples import bound_edit, by_status, condition_history
 from terp.cli.rule_transition_examples import transition_coverage
 from terp.cli.rules_approvals import APPROVALS, _decisions
 from terp.cli.rules_surface import (
@@ -156,13 +157,6 @@ def _exercises(example, column, target, outcome):
     return column.name not in values or _number(values[column.name], column) == target
 
 
-def _matches_by_status(matches):
-    return {
-        status: [e["id"] for e in matches if e["status"] == status]
-        for status in ("confirmed", "proposed")
-    }
-
-
 def _by_rule(examples):
     by_rule = defaultdict(list)
     for example in examples:
@@ -183,7 +177,7 @@ def _boundary_rows(key, bound, column, examples):
                 operator=operator,
                 value=format(target, "f"),
                 expected=outcome,
-                **_matches_by_status(matches),
+                **by_status(matches),
                 description=description,
             )
         )
@@ -278,26 +272,6 @@ def _checked_rows(example, editable, columns):
         return None
 
 
-def _historical_edit(example, bound, unrelated, rows):
-    if (
-        example["operation"] != "update"
-        or example["expected"]["outcome"] != "accepted"
-        or bound.field not in example["before"]
-        or not example["changes"].keys() <= unrelated
-    ):
-        return False
-    before, changes, expected = rows
-    old = before.get(bound.field)
-    if old is None or bound.accepts(old) or expected.get(bound.field, old) != old:
-        return False
-    return any(
-        name in before
-        and before[name] != value
-        and before[name] != expected.get(name, value)
-        for name, value in changes.items()
-    )
-
-
 def _checked_examples(examples, editable, columns, soft_delete):
     return [
         (example, rows)
@@ -328,7 +302,7 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
     boundaries = []
     historical = []
     transitions = []
-    move_disagreements = []
+    other_issues = defaultdict(list)
     null_tests = []
     text_comparisons = []
     formulas = []
@@ -356,7 +330,7 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
                 if rule["body"]["column"] in editable:
                     criteria, issues = transition_coverage(rule, checked)
                     transitions.extend(criteria)
-                    move_disagreements.extend(issues)
+                    other_issues["transition_disagreements"].extend(issues)
                 continue
             calculations = {
                 name: producers[name] for name in rule["reads"] if name in producers
@@ -365,15 +339,29 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
                 continue
             if calculations:
                 checked = list(calculated_condition_rows(checked, calculations))
+            if (
+                set(rule["reads"])
+                - editable
+                - calculations.keys()
+                - ({"deleted_at"} if soft_delete else set())
+            ):
+                continue
+            candidates, issues = condition_candidates(rule, checked, soft_delete)
+            other_issues["invariant_disagreements"].extend(issues)
             bound = _decimal_bound(rule)
             if bound is None or calculations:
                 nulls, comparisons, targets = condition_coverage(
-                    rule, checked, editable, soft_delete, calculations
+                    rule, candidates, calculations
                 )
                 boundaries.extend(targets)
                 null_tests.extend(nulls)
                 text_comparisons.extend(comparisons)
                 if bound is None:
+                    history = condition_history(
+                        rule, checked, editable, comparable, soft_delete, calculations
+                    )
+                    if history is not None:
+                        historical.append(history)
                     continue
             field = bound.field
             column = decimal_column(field, rule["columns"][field])
@@ -390,7 +378,7 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
                 ("ceiling", "above") if bound.operator == "<=" else ("floor", "below")
             )
             matches = [
-                e for e, rows in checked if _historical_edit(e, bound, unrelated, rows)
+                e for e, rows in checked if bound_edit(e, bound, unrelated, rows)
             ]
             historical.append(
                 dict(
@@ -398,21 +386,17 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
                     field=field,
                     operator=bound.operator,
                     expected="accepted",
-                    **_matches_by_status(matches),
+                    **by_status(matches),
                     **{kind: limit},
                     description=f"an unrelated edit that preserves a stored {field} {side} {limit}",
                 )
             )
     return {
-        **(
-            {
-                "transition_disagreements": sorted(
-                    move_disagreements, key=lambda x: (x["ruleId"], x["exampleId"])
-                )
-            }
-            if move_disagreements
-            else {}
-        ),
+        **{
+            name: sorted(issues, key=lambda x: (x["ruleId"], x["exampleId"]))
+            for name, issues in other_issues.items()
+            if issues
+        },
         "formulas": sorted(formulas, key=lambda item: item["ruleId"]),
         "formula_disagreements": sorted(
             disagreements, key=lambda item: (item["ruleId"], item["exampleId"])

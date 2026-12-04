@@ -87,7 +87,7 @@ def _domain(column, comparisons):
     return values
 
 
-def _analyse(ids, rules):
+def _analyse(ids, rules, *, active=False):
     fields = {}
     literals = defaultdict(set)
     conditions = []
@@ -108,7 +108,10 @@ def _analyse(ids, rules):
         for name, values in literals.items()
     ):
         return "text width unavailable", {}, False
-    domains = [_domain(col, literals[name]) for name, col in fields.items()]
+    domains = [
+        (None,) if active and name == "deleted_at" else _domain(col, literals[name])
+        for name, col in fields.items()
+    ]
     if size * prod(map(len, domains)) > _MAX_EVALUATIONS:
         return "comparison budget exceeded", {}, False
 
@@ -151,5 +154,16 @@ def invariant_relationships(rules):
         )
         if reason:
             report["undecided"] = reason
+        if reason == "calculated field":
+            direct = {
+                key: invariants[key]
+                for key in ids
+                if not invariants[key]["dependencies"]
+            }
+            conflicts = [
+                group for group in _components(direct) if _analyse(group, direct)[2]
+            ]
+            if conflicts:
+                report.update(conflict=True, conflictingGroups=conflicts)
         reports.append(report)
     return reports

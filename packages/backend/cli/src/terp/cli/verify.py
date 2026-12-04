@@ -2206,7 +2206,7 @@ def run_verify_command(
             reports = _reports_in(output)
         ok = exit_code == 0
         all_ok = all_ok and ok
-        applicable = _applicable(ok, output)
+        applicable = extra.get("applicable", _applicable(ok, output))
         print(
             f"verify: {check.id} {'ok' if ok else f'FAILED (exit {exit_code})'}"
             + ("" if applicable else f" ({NOT_APPLICABLE})"),

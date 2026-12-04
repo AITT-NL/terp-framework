@@ -250,3 +250,9 @@ class Ticket(BaseTable, table=True):
             and check["examples_state"] == state
         )
         assert len(check["transitions"]) == (2 if applicable else 0)
+    models.write_text(source.replace("MOVES", '{("old", "closed"): None}'))
+    (bounds,) = json.loads(
+        cli(tmp_path, "verify", "--only", "rule-bounds", "--format", "json")
+    )["checks"]
+    assert bounds["transition_reachability"][0]["unreachable"] == ["closed", "old"]
+    assert bounds["applicable"]

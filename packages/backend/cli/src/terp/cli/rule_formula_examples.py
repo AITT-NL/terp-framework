@@ -151,7 +151,10 @@ def formula_coverage(rule, plan, checked, editable):
         changed = {
             name for name in supplied & before.keys() if before[name] != changes[name]
         }
-        if operation == "update" and not changed:
+        if operation == "update" and (
+            not changed
+            or (inputs <= before.keys() and _replay(plan, before, before) is None)
+        ):
             continue
         read = _reader(plan.steps[target], actual)
         for check in rounding:
@@ -167,7 +170,5 @@ def formula_coverage(rule, plan, checked, editable):
             and target in before
             and before[target] != expected[target]
         ):
-            prior, overflow = plan.calculate(before)
-            if overflow is None and prior[target] == before[target]:
-                partial[example["status"]].append(example["id"])
+            partial[example["status"]].append(example["id"])
     return criteria, disagreements

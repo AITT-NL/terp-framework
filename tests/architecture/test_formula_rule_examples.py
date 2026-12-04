@@ -49,6 +49,7 @@ def test_matching_requires_an_independent_result_and_observable_inputs():
     cases = [
         case("full", inputs, at),
         case("full-update", inputs, at, before=dict(revenue="101")),
+        case("stale-full-update", inputs, at, before=dict(old, revenue="101")),
         case("patch", patch, updated, before=old),
         case("also-edited-note", dict(patch, note="changed"), updated, before=old),
         case("no-output", inputs, {}),
@@ -132,6 +133,12 @@ def test_dependent_formulas_use_their_rounded_outputs_and_mapped_column_names():
     cases = [
         case("full", inputs, {"payable": "8.50"}),
         case("partial", {"gross": "12.015"}, {"payable": "10.52"}, before=old),
+        case(
+            "stale-intermediate",
+            {"gross": "12.015"},
+            {"payable": "10.52"},
+            before=dict(old, net="7"),
+        ),
         case(
             "same-rounded-output", {"gross": "10.004"}, {"payable": "8.50"}, before=old
         ),
