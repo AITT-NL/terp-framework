@@ -87,10 +87,12 @@ from terp.core.module_spec import ModuleSpec, Policy, decide
 from terp.core.request_authorization import (
     _AUTHORIZATION_SCOPE_KEY,
     RequestAuthorization,
+    declared_rank_only,
 )
 from terp.core.passwords import configure_password_policy
 from terp.core.operations import OperationCatalog, OperationCoverage
 from terp.core.route_timestamps import module_timestamps_refusal, request_timestamps_refusal
+from terp.core._transition_authority import TransitionAuthority, transition_owners, transition_binder
 from terp.core._boot_refusals import BootError, Refusals
 from terp.core._declared_operations import _apply_declared_operations, _iter_api_routes, _validate_hand_written_summaries
 from terp.core._requires_graph import _find_requires_cycle
@@ -193,31 +195,6 @@ def enforces_token_revocation(provider: Callable[..., Principal | None]) -> bool
     return bool(getattr(provider, _TOKEN_REVOCATION_ATTR, False))
 
 
-def _declared_rank_only(rank: int, model: PermissionModel | None) -> int:
-    """The resolved module rank, or ``0`` when the app's ladder does not declare it.
-
-    Symmetry with the global role, which the guard already refuses when the model does not
-    register it. Without this the two disagreed in the dangerous direction: an unregistered
-    global role was denied outright, while a stored module rank at any integer cleared every
-    floor at or below it — so a row at rank 999 was full authority in that module though no
-    ladder declared such a rung.
-
-    ``validate_assignment`` refuses to *write* an undeclared rank, and that is not enough for
-    the same reason it was not enough for a refusing module: the guard must not trust the
-    table. A rank the app has since stopped declaring lands here too, and ``0`` is the answer
-    for it: the same value an absent assignment produces, so it clears whatever a missing rung
-    clears and nothing more, while the row stays visible to the views that report it stale.
-
-    Not "below every declarable rung" — nothing stops an app declaring one at rank ``0``, since
-    ``Role`` validates a name and not a number. It does not need to be: the floors a rank-``0``
-    rung could clear are the floors an absent one clears too, so collapsing the two changes no
-    decision. It does mean ``0`` carries no distinct authority anywhere in the system.
-    """
-    if model is None:
-        return rank
-    return rank if model.has_rank(rank) else 0
-
-
 def build_guard(
     policy: Policy,
     principal_provider: Callable[..., Principal | None] = get_principal,
@@ -265,7 +242,7 @@ def build_guard(
             module_rank=(
                 None
                 if module_rank_resolver is None or module_name is None
-                else lambda active_session, subject_id: _declared_rank_only(
+                else lambda active_session, subject_id: declared_rank_only(
                     module_rank_resolver(active_session, subject_id, module_name),
                     permission_model,
                 )
@@ -1947,6 +1924,8 @@ def create_app(
         plane_errors = resolved_plane.validation_errors(collected)
         refusals.add("; ".join(plane_errors) if plane_errors else None)
         check(_validate_permission_enforcement, collected, permission_enforcer)
+        owners, transition_refusal = transition_owners(collected, permission_enforcer)
+        refusals.add(transition_refusal)
         check(_validate_subscriptions_have_handlers, collected)
         check(_validate_no_inert_declarations, collected)
         check(_validate_token_revocation, principal_provider, require_token_revocation)
@@ -2066,6 +2045,10 @@ def create_app(
     if principal_provider is not get_principal:
         app.dependency_overrides[get_principal] = principal_provider
 
+    app.state.terp_transition_authority = TransitionAuthority(
+        owners, resolved_plane.permissions, permission_enforcer, module_rank_resolver
+    )
+    transition_dependencies = [Depends(transition_binder(principal_provider))] if owners else []
     audit_actor_binder = Depends(build_audit_actor_binder(principal_provider))
     read_only_binder = Depends(build_read_only_request_binder())
     for spec in collected:
@@ -2099,6 +2082,7 @@ def create_app(
                         )
                     ),
                     audit_actor_binder,
+                    *transition_dependencies,
                     read_only_binder,
                 ],
             )

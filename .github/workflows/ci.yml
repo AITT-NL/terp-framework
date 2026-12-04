@@ -255,8 +255,18 @@ jobs:
           tests/architecture/test_core_table_reads.py
           tests/architecture/test_personal_data.py
           tests/architecture/test_refused_delete.py
+          tests/architecture/test_declared_archive.py
+          tests/architecture/test_declared_calculations.py
+          tests/architecture/test_declared_rounding.py
+          tests/architecture/test_rounding_rule_examples.py::test_signed_examples_match_the_values_persisted_by_the_service
+          tests/fixtures/expense/tests/test_expense_operation.py
+          tests/architecture/test_rules_surface_review.py
+          tests/architecture/test_rule_data.py
           tests/architecture/test_declared_invariants.py
+          tests/architecture/test_declared_transitions.py
+          tests/architecture/test_transition_permissions.py
           tests/architecture/test_quote_persistence.py
+          apps/example/tests/test_quotes_rules.py
           tests/architecture/test_write_report.py
           tests/architecture/test_utc_datetime.py
           tests/architecture/test_readiness_postgres.py

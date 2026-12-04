@@ -1,0 +1,81 @@
+"""Named verification checks and their input scopes."""
+
+from dataclasses import dataclass, replace
+
+
+@dataclass(frozen=True)
+class VerifyCheck:
+    """One named check of a profile: a command tagged with an issue category.
+
+    ``scope`` lists the ``/``-separated path globs that can affect the check's
+    verdict (``dir/**`` = the whole subtree) — the input claim a change-aware
+    driving tool uses to prove a rerun unnecessary. ``requires`` is a
+    human-readable precondition (e.g. a running workbench) surfaced in the
+    manifest, never checked here: the check itself fails visibly when unmet.
+    """
+
+    id: str
+    category: str
+    command: str
+    scope: tuple[str, ...] = ()
+    requires: str = ""
+    #: In-process checks (the architecture gate) run as a callable instead of a
+    #: subprocess — same verdict surface, no interpreter round-trip.
+    # "subprocess" | "architecture" | "api-docs-drift" | "routes-drift"
+    # | "platform-install" | "env-seams" | "api-client" | "package-boundaries"
+    # | "dependency-hygiene" | "workbench" | "deployment" | "locks" | "generated"
+    # | "deploy-safety" | "api-contract" | "dependency-audit-npm"
+    # | "production-readiness" | "conformance"
+    runner: str = "subprocess"
+
+
+AUTHZ_SURFACE = VerifyCheck(
+    id="authz-surface",
+    category="architecture",
+    command="terp verify --profile full --only authz-surface",
+    scope=("app/**", "control_plane/**", "authz-surface.json"),
+    runner="authz-surface",
+)
+
+RULES_SURFACE = VerifyCheck(
+    id="rules-surface",
+    category="architecture",
+    command="terp verify --profile full --only rules-surface",
+    scope=("**",),
+    runner="rules",
+)
+
+RULES_APPROVALS = VerifyCheck(
+    id="rules-approvals",
+    category="architecture",
+    command="terp verify --profile full --only rules-approvals",
+    scope=("**",),
+    runner="rules",
+)
+
+RULE_EXAMPLES = VerifyCheck(
+    id="rule-examples",
+    category="backend-tests",
+    command="terp verify --only rule-examples",
+    scope=("**",),
+    runner="rules",
+)
+
+RULE_BOUNDS = VerifyCheck(
+    id="rule-bounds",
+    category="architecture",
+    command="terp verify --only rule-bounds",
+    scope=("**",),
+    runner="rules",
+)
+
+QUICK_RULE_CHECKS = (RULE_BOUNDS, RULE_EXAMPLES)
+RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS, *QUICK_RULE_CHECKS)
+
+RELEASE_RULE_CHECKS = (
+    RULES_SURFACE,
+    *QUICK_RULE_CHECKS,
+    replace(
+        RULES_APPROVALS, command="terp verify --profile release --only rules-approvals"
+    ),
+)

@@ -53,10 +53,11 @@ def _example_graph() -> dict:
 
 
 def test_schema_graph_covers_every_example_model_with_zero_alarms() -> None:
-    # The completeness guard: all four app modules AND the installed capability
+    # The completeness guard: the app modules AND the installed capability
     # tables are attributed, and no alarm channel fires on the canonical app.
     graph = _example_graph()
     assert set(graph) == {
+        "rule_examples",
         "tables",
         "unowned_tables",
         "non_canonical_models",
@@ -64,7 +65,7 @@ def test_schema_graph_covers_every_example_model_with_zero_alarms() -> None:
         "unimported_models",
     }
     by_name = {table["name"]: table for table in graph["tables"]}
-    assert {"note", "task", "project", "journal"} <= set(by_name)
+    assert {"note", "task", "project", "journal", "sales_quote"} <= set(by_name)
     assert {"identity_user", "access_grant", "audit_event", "user_group"} <= set(by_name)
     assert graph["unowned_tables"] == []
     assert graph["non_canonical_models"] == []
@@ -73,6 +74,15 @@ def test_schema_graph_covers_every_example_model_with_zero_alarms() -> None:
     # Ownership + kind attribution and the enforced kernel traits are reported.
     assert (by_name["journal"]["module"], by_name["journal"]["kind"]) == ("journals", "app")
     assert by_name["journal"]["traits"]["owned"] is True
+    quote = by_name["sales_quote"]
+    assert quote["module"] == "quotes"
+    assert quote["traits"]["tenant_scoped"] and quote["traits"]["soft_delete"]
+    pin = json.loads((_EXAMPLE / "rules-surface.json").read_text())
+    pinned = [rule for rule in pin["rules"] if rule["table"] == "sales_quote"]
+    assert sorted(quote["rules"], key=lambda rule: rule["id"]) == pinned
+    assert {rule["id"] for rule in pinned} == {
+        "quotes.status-flow", "quotes.discount-ceiling", "quotes.draft-archive", "quotes.margin",
+    }
     assert by_name["project"]["traits"]["tenant_scoped"] is True
     assert by_name["task"]["traits"]["soft_delete"] is True
     assert by_name["identity_user"]["kind"] == "capability"
@@ -84,7 +94,7 @@ def test_schema_graph_covers_every_example_model_with_zero_alarms() -> None:
 def test_cli_inspect_schema_prints_the_graph(tmp_path: pathlib.Path, monkeypatch, capsys) -> None:
     # In-process dispatch coverage WITHOUT touching the global registry: trees
     # resolve to nothing, and the source scan still alarms a planted stray model.
-    import terp.cli as cli_mod
+    import terp.cli.schema as cli_mod
 
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "stash.py").write_text(

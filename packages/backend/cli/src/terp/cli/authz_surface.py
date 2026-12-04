@@ -58,7 +58,7 @@ def diff_authz_surface(baseline: dict[str, Any], current: dict[str, Any]) -> lis
 
 #: The checks an app may pin (``[tool.terp.verify] pinned``): with the line, a missing
 #: artifact is red instead of a skip (ADR 0209).
-PINNABLE = frozenset({"authz-surface"})
+PINNABLE = frozenset({"authz-surface", "rules-surface"})
 
 
 def pinned_problem(value: object) -> str:
@@ -76,8 +76,8 @@ def pinned_problem(value: object) -> str:
     return ""
 
 
-def is_pinned(root: pathlib.Path) -> bool:
-    """Whether the app's ``pyproject.toml`` pins ``authz-surface``.
+def is_pinned(root: pathlib.Path, check: str = "authz-surface") -> bool:
+    """Whether the app's ``pyproject.toml`` pins the named check.
 
     `terp verify` has already refused an unreadable file or a bad value before any check
     runs, so this only reads the answer.
@@ -88,7 +88,7 @@ def is_pinned(root: pathlib.Path) -> bool:
         return False
     table = ((declared.get("tool") or {}).get("terp") or {}).get("verify") or {}
     pinned = table.get("pinned") if isinstance(table, dict) else None
-    return isinstance(pinned, list) and "authz-surface" in pinned
+    return isinstance(pinned, list) and check in pinned
 
 
 class Verdict(NamedTuple):

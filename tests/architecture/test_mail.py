@@ -1210,7 +1210,7 @@ def test_the_mail_guide_declares_the_relay_in_a_manifest_the_reader_accepts(
 ) -> None:
     import json
 
-    from terp.cli.envschema import manifest_findings
+    from terp.cli.envfindings import manifest_findings
 
     declared = _guide_declarations()
     _held_to_the_relay(declared, "`terp guide mail`")

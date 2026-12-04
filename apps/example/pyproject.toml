@@ -1,0 +1,2 @@
+[tool.terp.verify]
+pinned = ["authz-surface", "rules-surface"]

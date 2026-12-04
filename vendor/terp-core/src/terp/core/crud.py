@@ -22,6 +22,7 @@ from sqlmodel import SQLModel
 
 from terp.core.base_models import BaseTable, BaseUpdateSchema
 from terp.core.base_service import BaseService
+from terp.core.rules import validate_rule_inputs
 from terp.core.db import SessionDep
 from terp.core.operations import OperationDefinition
 from terp.core.pagination import Page, PaginationDep
@@ -103,6 +104,7 @@ def build_crud_router[
     handler with ``@operation(...)``, applied here because the factory builds the
     handler rather than letting the caller decorate it.
     """
+    validate_rule_inputs(getattr(service, "model", None), create_schema, update_schema)
     router = APIRouter(tags=list(tags or ()))
     page_model = Page[read_schema]
     # Name the routes after the entity rather than after the closures below. Left
@@ -174,6 +176,11 @@ def build_crud_router[
         operation(update_operation)(update_item)
     if delete_operation is not None:
         operation(delete_operation)(delete_item)
+
+    # The endpoint survives inclusion in another router. Boot can identify the
+    # table even when the module exposes its service only through generated CRUD.
+    for endpoint in (list_items, create_item, get_item, update_item, delete_item):
+        endpoint.__terp_crud_model__ = getattr(service, "model", None)
 
     router.add_api_route(
         "/",

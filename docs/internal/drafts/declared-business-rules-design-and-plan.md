@@ -396,7 +396,7 @@ The fields arrive with their reader (ADR 0122 §3). A workbench such as Terp Stu
 ### 3.8 Stored rows are checked against the rules, on demand
 
 Rules hold a write. They say nothing about rows written before a rule existed, by a migration, or
-under an earlier formula. A read-only command, working name `terp rules check-data`, evaluates
+under an earlier formula. The read-only command `terp rules check-data` evaluates
 every declared rule against the stored rows and reports per rule how many rows fail an
 invariant, hold a status the declared moves do not name, or carry a derived value the current
 formula would not produce. It also reports stored numeric inputs and outputs outside their
@@ -625,52 +625,158 @@ This phase establishes the transaction guarantees used by declared rules.
       `col`. Bind it when mapping the model, enforce it in `_save`, and inspect its revision
       through `terp inspect schema`. The quote tests exercise accepted, refused and historical
       values through HTTP and custom services on SQLite and PostgreSQL.
-- [ ] terp-core: `Rules`, `Transitions`, `Invariant`, `Derived`, `col` and the null test;
+- [x] First calculation slice. `Derived` binds a decimal column reference or subtraction
+      formula to a decimal output. Service saves compute dependent outputs in order and check
+      invariants against the result. Inspect shows the formula and dependency revisions.
+      Quote creation, partial updates, custom writes and refusal rollback run on both databases.
+      Additional arithmetic operators remain open. Explicit rounding is implemented below.
+- [x] First transition slice. A text column declares an initial state and explicit moves
+      with `Transitions`. A move mapped to `None` uses the authorization of the enclosing
+      write. Creation in another state returns 400. An undeclared change returns 409.
+      Inspect shows the initial state, moves and revision.
+- [x] Move-specific grants. A move can name a typed `Permission` from the owning
+      module and the application's permission catalog. Each save checks the subject's
+      live grant and the role floor in that module. Mounted requests bind the caller
+      automatically. Trusted service and worker entry points can bind an authenticated
+      principal to their session with `bind_transition_principal`. The quote tests
+      verify HTTP 403, rollback of nested saves, and the published flow revision.
+- [ ] terp-core: finish the condition expressions, including the null test;
       evaluation at `_save` against the validated snapshot, with an invariant judged only when
-      the row is new or its columns change; moves that name no permission; a false invariant in
-      the `ValidationFailedError` envelope and an undeclared move as a `ConflictError`; boot
+      the row is new or its columns change; boot
       validation of numeric declarations and derived columns in input schemas. Exercise the
       value bounds on API and custom service writes, and compare with `rules-surface.json` at
       startup. Compare the bound expression, dependencies and approval hash for the same
       declaration written inline and through a helper. Bind the helper to a second table
       with different input column names and verify its own bindings in inspect.
-- [ ] Exercise soft-delete through the service with a 25% discount ceiling and the draft-only
-      archive invariant from §3.3. Start with two historical quotes at 30%. Archiving the draft
-      succeeds. In a fresh session, verify its deletion timestamp is set and its discount is
-      still 30%. Archiving the approved quote raises `ValidationFailedError` for the archive
-      invariant. In a fresh session, verify the quote is still visible with a null deletion
-      timestamp and its original version.
-- [ ] terp-core: the helper that rounds a value to a column's scale, and the numeric refusal
-      that names the column, both scales and the helper.
-- [ ] terp-cli: the `inspect schema` projection, `rules-surface.json` under `pinned`, a verify
-      check that diffs it and words its refusal as §3.4 says, and `rules-approvals.json` with the
-      report of unapproved current hashes and retirements. Change only the owner sentence
-      and verify that the new revision needs approval even when its computed result is identical.
-      Test removing the sole released rule
-      and its pin. Release must fail until an approval names its prior hash and retirement.
-- [ ] terp-cli: `terp rules check-data` (§3.8), including legacy numeric values outside the
-      declared precision or scale.
-- [ ] `apps/example`: one table declaring a flow, two invariants and a derived column, with
-      examples.
-- [ ] A `terp guide` topic and two template `AGENTS.md` lines: reach for a declaration before a
-      service branch, and never write the record or an approval to turn the gate green.
-- [ ] Run the same confirmed quote outcomes and request-persistence checks locally against
-      the declared implementation.
+- [x] Draft-only archive and compound row conditions. Declare
+      `col("deleted_at").is_null() | col("status").equals("draft")`. Soft-deleting a
+      historical draft at 30% stamps the row and preserves the discount. An approved
+      quote at 30% receives the archive refusal and retains its visibility and version.
+      SQLite and PostgreSQL cover HTTP, custom saves, an early flush and a late hook.
+      Inspect shows the full condition and reproduces the published cancelled-reason
+      fixture. Text equality and inequality currently bind non-nullable text columns.
+      Nullable scalar inputs can be tested explicitly with `is_null()`.
+- [x] Round a derived expression to the output column's scale with
+      `.rounded(mode="half_even")`. Inspection includes the places and explicit mode.
+      Custom writes use `round_to_column(Quote.amount, value, mode="half_even")`.
+      Excess-scale refusals identify the column, both scales and the helper.
+      Exercise positive and negative ties, carry overflow and refusal rollback on both databases.
+- [x] First owner review. `terp inspect schema --format surface` emits the bound
+      rule record. `terp verify --only rules-surface --profile full` compares the
+      live declarations with the project's pin. The release profile runs the same
+      check. `terp inspect schema --compare-rules PREVIOUS_SURFACE` shows the
+      changed interval even after the working pin is refreshed. The discount
+      example covers 25.00, 25.01, 27.00, 30.00 and 30.01 through service saves.
+- [x] Owner decisions. `terp verify --only rules-approvals` reports pending
+      revisions in the full profile and requires acceptance or retirement in release.
+      A wording-only edit needs fresh acceptance. Removing the final module and
+      both records still requires retirement of the exact revisions at the change
+      base and the previous release. The generated release workflow resolves its
+      last published version tag. See `terp guide testing` for other CI providers.
+- [x] `terp rules check-data` (§3.8) reports stored invariant, state, formula and
+      decimal findings per rule revision. SQLite and PostgreSQL cover historical
+      rows, chained formulas, rounding and read-only scans. PostgreSQL refuses
+      a scan when row-level security would filter the result.
+- [x] The [worked quote example](../../../apps/example/README.md#worked-example--sales-quotes)
+      declares one status flow, a discount ceiling, draft-only archive and derived margin.
+      The example includes its migration, tenant-scoped HTTP routes and pinned rule revisions.
+- [x] `terp guide business-rules` and the generated `AGENTS.md` lead authors from a row decision
+      through declaration, inspection, testing and owner review.
+- [x] Run the [confirmed quote cases](../../../apps/example/tests/test_quotes_rules.py)
+      through the declared implementation on SQLite and PostgreSQL. Create and partial edit
+      each commit once. Refused requests preserve the stored quote and version.
 - [ ] Verify that an owner can review a rule change. Plant a moved threshold, a flipped operator, a
       removed move and a rule approved by its own author, without saying which. Record how many
       an owner finds, and how fast, from the plain-language change list and from the code diff.
 
 ### Phase 3 — examples and rule mutation
 
-- [ ] The `rule-examples` coverage check (§4.4), advisory, and example status in `inspect`.
-- [ ] The contradiction checks of §3.3 in verify.
-- [ ] A mutant generator per kind, normalising known equivalents.
-- [ ] Run pure examples in memory and select affected operation tests for stateful rules.
-- [ ] Grade the two multiplication cases in §4.4 separately for static example coverage and
-      detection of the dropped operand.
-- [ ] Report distinguishing examples, equivalent edits and unresolved cases separately.
-- [ ] Compare marginal defects caught, elapsed time and review effort before proposing a gate,
-      for the coverage check and for mutation separately.
+- [x] First `rule-examples` slice. Inspect shows each example and its revision-specific
+      confirmation. The quick profile reports missing confirmed cases at a decimal ceiling
+      and at the first representable value above it. The worked quote runs its five
+      discount examples through the HTTP API on SQLite and PostgreSQL.
+- [x] For a literal decimal ceiling, report an advisory gap for an unrelated edit to a
+      historical row above the limit. The example supplies the old and new value of the
+      edited column, expects acceptance and preserves the over-limit value. The worked
+      quote exercises the note edit on SQLite and PostgreSQL.
+- [x] For a literal decimal floor, check the inclusive limit, the first representable
+      value below it and an unrelated edit on a historical row below the floor.
+      Inspection names the interval affected when the floor is raised or lowered.
+- [x] For state transitions, check acceptance of each declared state change, refusal
+      without its named grant, and one conflict for an undeclared destination from each
+      starting state. The worked quote runs its eight proposed move examples through
+      the HTTP API on SQLite and PostgreSQL and checks the committed row.
+- [x] For null tests on direct row inputs, report each representable side where the null
+      test decides the outcome, including negation and compound conditions. Partial
+      updates carry forward explicitly recorded prior values. The worked quote covers
+      the service-supplied archive timestamp and checks both outcomes through HTTP.
+- [x] For derived decimals, verify a recorded result with all writable inputs supplied,
+      distinct and nonzero. For multi-input formulas, also ask for a one-input edit
+      whose result observably changes. Evaluate chained formulas and explicit rounding
+      through the service calculator. Report disagreements with independent expectations
+      separately from missing examples. The quote declares both margin cases.
+- [x] For nearest rounding, check exact midpoint examples that distinguish half-even
+      from half-up and half-down at the declared scale. Judge each occurrence by the
+      example's final outcome. The signed cents fixture runs through the service on
+      SQLite and PostgreSQL. From the repository root, run
+      `uv run terp verify --root tests/fixtures/rounding --only rule-examples` and
+      `uv run terp inspect schema --app-root tests/fixtures/rounding`.
+- [x] For ceiling, floor, up and down, check the closest fractional step above and
+      below an exact output unit for each sign. A half-unit grid needs one midpoint
+      per sign. Whole-unit grids need none. The signed cents fixture above also
+      exercises ceiling on both sides of ±1.24 through the service. Only an example
+      whose independent final result distinguishes the opposite direction counts.
+- [x] For text equality and inequality on direct row inputs, ask for a literal match
+      and a different value where the comparison decides the outcome. Report each
+      occurrence with its path and expected outcome under negation. The quote archive
+      examples exercise a draft, an approved quote and an ordered quote through HTTP.
+- [x] For decimal comparisons inside compound conditions on direct row inputs, check
+      the inclusive limit and the first representable value outside it. Each occurrence
+      counts only where it decides the outcome, including under negation. The expense
+      fixture records acceptance at 25.00, a refused update to 25.01 without a receipt
+      date, and acceptance at 25.01 with a receipt date. Inspect the proposals with
+      `uv run terp inspect schema --app-root tests/fixtures/expense`, then run
+      `uv run terp verify --root tests/fixtures/expense --only rule-examples`.
+- [x] For invariant conditions that read calculated decimals, replay the required
+      formulas from writable operands and report those inputs with each criterion.
+      On an update, use prior operands to establish a change to the calculated
+      output, or a known change to another column the condition reads. The
+      nonnegative-margin examples show a break-even create and a one-cent loss
+      refused on update through HTTP on SQLite and PostgreSQL. Inspect them with
+      `uv run terp inspect schema --app-root tests/architecture/quote_rules` and run
+      `uv run terp verify --root tests/architecture/quote_rules --only rule-examples`.
+      The boundary targets use the column's declared scale. A formula can have a
+      narrower range of attainable values.
+- [x] First contradiction check from §3.3. `terp verify --only rule-bounds` in
+      quick, full and release reports the conflicting rule IDs when standalone
+      decimal bounds on the same table and column have an empty intersection.
+      Equal inclusive limits admit their common value. Other invariant conditions
+      are listed as undecided. The check uses live declarations before pin adoption.
+- [x] Report transition states unreachable from the declared initial state and
+      invariant truth under peer conditions on the same row. Exhaust the finite
+      partitions induced by comparisons, subject to a per-group work budget.
+      Report calculated or oversized groups as undecided. Historical moves and
+      redundant checks are advisory. A proven empty intersection fails.
+- [x] Generate deterministic single edits for each rule kind with `terp rules mutate`.
+      Normalize arithmetic terms, decimal limits on the column grid and self-moves.
+- [x] Run independent expression observations in memory. For stateful rules, pass
+      `--operation-test` to replay the app's parametrized examples on the original
+      and edited validator. Report the exact pytest nodes and their outcomes.
+- [x] Grade the two multiplication controls in §4.4 separately. Both satisfy the static
+      shape criterion. Only the second detects dropping quantity. Multiplication stays in
+      the synthetic pilot fixture.
+- [x] Report distinguishing synthetic inputs, proven equivalents, duplicates and unresolved
+      edits separately. Distinguish confirmed examples from proposals in every detection.
+- [x] Compare marginal detections, wall time and review items for the coverage check
+      and mutation. Five paired quote edits exposed two missing transition diagnostics.
+      Keep mutation advisory. Owner review time remains a separate measurement.
+      [Pilot results and reproduction](../reviews/declared-rule-phase-3-pilot.md)
+- [x] Check contradictory invariant expectations even when the boundary examples are
+      complete. Ask for unrelated edits on active historical rows that violate compound
+      conditions when the checker can establish such a row. Operation replay binds each
+      decision to the recorded write and reports moves without a matching test as unresolved.
+- [x] During rule approval review, name previously confirmed examples that also changed
+      or disappeared relative to an earlier pinned rule revision.
 
 ### Phase 4 — the workbench (lands in terp-studio)
 

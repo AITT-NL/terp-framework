@@ -18,9 +18,63 @@ exercised end‑to‑end here, and the `terp.arch` harness runs against it clean
   concurrency, `BaseSchema` / `BaseUpdateSchema`, mandatory pagination, the
   uniform error envelope, soft delete, actor stamping, audit auto‑emit, and a
   typed domain event.
+- `app/modules/quotes/` — tenant-scoped quotes with a declared status flow, discount ceiling,
+  draft-only archive and derived margin.
 - `control_plane/` — the single authority surface: the permission model, the
   security config, the audit policy, and the typed event catalog, declared once
   instead of scattered through the modules.
+
+## Worked example — sales quotes
+
+Create a draft by sending this body to `POST /api/v1/quotes/` as an editor in a tenant.
+
+```json
+{"discount_pct": "25.00", "revenue": "100.00", "material_cost": "37.40", "labour_cost": "22.50"}
+```
+
+The response includes the quote ID, its version, `status: "draft"` and `margin: "40.10"`.
+For a partial edit, `PATCH /api/v1/quotes/{id}` with the last returned `version` and the
+inputs you want to change. The service calculates margin on each change to its inputs.
+
+| Rule | Examples |
+| --- | --- |
+| Discount ceiling | 25.00% passes. 25.01% fails. A historical 30% quote allows a note edit or a correction to 25%. A change to 29% fails. |
+| Margin | Changing just material cost to 40.10 leaves revenue at 100.00 and labour at 22.50. The new margin is 37.40. |
+| Status | Draft → approved and approved → draft need `quotes.approve`. Approved → ordered needs `quotes.place`. Draft → ordered returns 409. A permitted move without its grant returns 403. |
+| Archive | `DELETE` archives a draft. Approved and ordered quotes stay visible and keep their version when archiving is refused. |
+
+The [model](app/modules/quotes/models.py) binds all four rules. From the repository root,
+inspect the declarations, compare them with the [committed record](rules-surface.json),
+and run the [request and persistence examples](tests/test_quotes_rules.py).
+
+```bash
+uv run terp guide business-rules
+uv run terp inspect schema --app-root apps/example
+uv run terp verify --root apps/example --only rule-examples
+uv run terp verify --root apps/example --profile full --only rules-surface --only rules-approvals
+uv run pytest apps/example/tests/test_quotes_rules.py
+```
+
+The [19 worked cases](rules-examples.json) supply the requests, grants and expected
+outcomes for the API tests. Inspection shows each as proposed
+until an owner confirms its exact revision. The quick check asks for the discount
+boundary and historical edit cases. For status it asks for acceptance of all three
+declared moves, denial without each required grant, and a conflict from both
+draft and approved. Approving a live quote keeps its archive time null. On archive,
+the service supplies a timestamp, so the status decides the outcome. A draft can be
+archived. Approved and ordered quotes get a validation refusal and stay visible
+with the same version. The verify report lists the decisive examples for each
+side of the status comparison under `text_comparisons`.
+The two margin examples record 40.10 on creation and 37.40 after editing one cost.
+The quick check compares these expected amounts with the declaration. The API tests
+check both the response and the committed margin. Rule acceptance and example
+confirmation have separate records in the approvals file.
+
+The tests use SQLite and also run on PostgreSQL when `TERP_TEST_POSTGRES_URL` points at
+a disposable server. To check existing quotes, point `TERP_MIGRATION_DATABASE_URL` at
+the migrated example database and run `uv run terp rules check-data --app-root apps/example`.
+The command reports stored rows that disagree with each rule. Owner acceptance of the
+four recorded revisions is a separate release decision.
 
 ## Run the workbench
 

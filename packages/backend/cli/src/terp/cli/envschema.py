@@ -30,7 +30,8 @@ import pathlib
 import re
 from dataclasses import dataclass
 
-from terp.cli.envrequired import required_in_problem, required_twice
+from terp.cli import envjson
+from terp.cli.envrequired import required_in_problem
 
 #: The app's declared-variable manifest, at the project root.
 APP_ENV_SCHEMA_FILE = "environment.schema.json"
@@ -217,7 +218,7 @@ def declared_services(prop: object) -> tuple[str, ...]:
     """The compose services a declaration is scoped to — ``()`` when it names none.
 
     Tolerant for the same reason ``declared_variables`` is: the verdict on a malformed
-    ``"services"`` belongs to ``manifest_findings``, and callers report that first, so
+    ``"services"`` belongs to ``envfindings.manifest_findings``, and callers report that first, so
     this only has to answer "which services does the app mean" without raising on a file
     that has already been refused. An unusable entry reads as absent, never as a wider
     scope than the app asked for.
@@ -246,8 +247,9 @@ class ManifestFinding:
     detail: str
 
 
-def _property_findings(name: object, prop: object) -> list[ManifestFinding]:
-    """Every way one declared property is unusable.
+def property_findings(name: object, prop: object) -> list[ManifestFinding]:
+    """Every way one declared property is unusable: the rule for each declaration, which
+    :mod:`terp.cli.envfindings` applies to every one of a manifest's.
 
     The name defects return early: a property Studio refuses on its key is not one whose
     fields it ever looks at, and pricing one mistake twice buries the name that has to
@@ -420,79 +422,21 @@ def _property_findings(name: object, prop: object) -> list[ManifestFinding]:
     return findings
 
 
-def manifest_findings(project_root: pathlib.Path) -> list[ManifestFinding]:
-    """Every reason Studio's fail-closed reader would refuse this app's manifest.
-
-    An absent manifest has no shape to refuse — the same no-op an app that has not
-    adopted the seam gets everywhere else. Studio raises on the *first* defect; this
-    reports all of them, because an author fixing one per gate run pays exactly the
-    round trip this exists to remove.
-    """
-    import json
-
-    path = project_root / APP_ENV_SCHEMA_FILE
-    if not path.is_file():
-        return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        return [ManifestFinding("", f"is not valid JSON ({exc})")]
-    # Each of the three below makes every later reading meaningless, so each is the whole
-    # verdict rather than the first of several.
-    if not isinstance(data, dict) or data.get("type") != "object":
-        return [ManifestFinding("", 'must be a JSON object with "type": "object"')]
-    properties = data.get("properties", {})
-    if not isinstance(properties, dict):
-        return [ManifestFinding("", '"properties" must be an object of declarations')]
-
-    findings: list[ManifestFinding] = []
-    if len(properties) > MAX_PROPERTIES:
-        findings.append(
-            ManifestFinding(
-                "",
-                f"declares {len(properties)} variables -- at most {MAX_PROPERTIES} "
-                "are allowed",
-            )
-        )
-    for name, prop in properties.items():
-        findings.extend(_property_findings(name, prop))
-
-    required = data.get("required", [])
-    if not isinstance(required, list) or not all(isinstance(n, str) for n in required):
-        findings.append(
-            ManifestFinding("", '"required" must be a list of declared variable names')
-        )
-    else:
-        findings.extend(
-            ManifestFinding(name, 'is in "required" but not declared in "properties"')
-            for name in required
-            if name not in properties
-        )
-        findings.extend(
-            ManifestFinding(
-                name,
-                'is in "required" and has "requiredIn" -- "required" already means every '
-                "environment; keep one",
-            )
-            for name in required_twice(required, properties)
-        )
-    return findings
-
-
 def declared_variables(project_root: pathlib.Path) -> dict[str, dict]:
     """The names the app *means* to declare, tolerantly — ``{}`` when it declares none.
 
-    Deliberately not the verdict: ``manifest_findings`` gives that, and callers report it
-    first, so this never has to raise on a file that has already been refused.
+    Deliberately not the verdict: ``envfindings.manifest_findings`` gives that, and callers
+    report it first, so this never has to raise on a file that has already been refused.
+    A number is read as its text, as the verdict reads it, so a file the verdict takes is
+    never one this reads as declaring nothing. A file nested past Python's reader declares
+    nothing too: ``terp verify`` asks this before any verdict, and gets an answer.
     """
-    import json
-
     path = project_root / APP_ENV_SCHEMA_FILE
     if not path.is_file():
         return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = envjson.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
         return {}
     properties = data.get("properties") if isinstance(data, dict) else None
     if not isinstance(properties, dict):

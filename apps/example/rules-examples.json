@@ -1,0 +1,346 @@
+{
+  "schemaVersion": 1,
+  "examples": [
+    {
+      "id": "quotes.discount-at-limit",
+      "ruleId": "quotes.discount-ceiling",
+      "operation": "create",
+      "changes": {
+        "discount_pct": "25.00"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted"
+      },
+      "contentHash": "sha256:a5f9a3a3a778298a08f6a2a68e1a40fdcba6eeae43d38a9d0cbfb3f71090895e"
+    },
+    {
+      "id": "quotes.discount-over-limit",
+      "ruleId": "quotes.discount-ceiling",
+      "operation": "create",
+      "changes": {
+        "discount_pct": "25.01"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "refused",
+        "reason": "validation_failed"
+      },
+      "contentHash": "sha256:2c486879f224956bd47e3aa3da8611a1e3367b6e02dc96f202c928c78aa53241"
+    },
+    {
+      "id": "quotes.old-discount-unrelated",
+      "ruleId": "quotes.discount-ceiling",
+      "operation": "update",
+      "changes": {
+        "note": "Revised terms"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted"
+      },
+      "before": {
+        "discount_pct": "30.00",
+        "note": "Original terms"
+      },
+      "contentHash": "sha256:6807f889794cfa99d5c4d1edd96b34a574262444d8dc9a4574984d658a72ac75"
+    },
+    {
+      "id": "quotes.old-discount-corrected",
+      "ruleId": "quotes.discount-ceiling",
+      "operation": "update",
+      "changes": {
+        "discount_pct": "25.00"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted"
+      },
+      "before": {
+        "discount_pct": "30.00"
+      },
+      "contentHash": "sha256:3c3091e97463df3272345e685b2e6afb5fffce491cac64051d7ef397d605f9ee"
+    },
+    {
+      "id": "quotes.old-discount-still-high",
+      "ruleId": "quotes.discount-ceiling",
+      "operation": "update",
+      "changes": {
+        "discount_pct": "29.00"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "refused",
+        "reason": "validation_failed"
+      },
+      "before": {
+        "discount_pct": "30.00"
+      },
+      "contentHash": "sha256:3b79857dc1b5b583f7672f08da38b75d842e186fe6fa37af845e4fcac0190494"
+    },
+    {
+      "id": "quotes.approve",
+      "ruleId": "quotes.status-flow",
+      "operation": "update",
+      "before": {
+        "status": "draft"
+      },
+      "changes": {
+        "status": "approved"
+      },
+      "grants": [
+        "quotes.approve"
+      ],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "status": "approved"
+        }
+      },
+      "contentHash": "sha256:f6c13b044ac9445aeb6d22ba54f5037770e6ae628b0385a35581fb6415095ad0"
+    },
+    {
+      "id": "quotes.approve-without-grant",
+      "ruleId": "quotes.status-flow",
+      "operation": "update",
+      "before": {
+        "status": "draft"
+      },
+      "changes": {
+        "status": "approved"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "refused",
+        "reason": "permission_denied"
+      },
+      "contentHash": "sha256:5c33a765aa2625f213fe367723cc550ecffbf44e6aa979676fe056909cf9e28c"
+    },
+    {
+      "id": "quotes.order-draft",
+      "ruleId": "quotes.status-flow",
+      "operation": "update",
+      "before": {
+        "status": "draft"
+      },
+      "changes": {
+        "status": "ordered"
+      },
+      "grants": [
+        "quotes.place"
+      ],
+      "expected": {
+        "outcome": "refused",
+        "reason": "conflict"
+      },
+      "contentHash": "sha256:161f6e2f78312e677aa47f400d9a0e9895e24955f79c9809767c4ed285edb5eb"
+    },
+    {
+      "id": "quotes.reopen",
+      "ruleId": "quotes.status-flow",
+      "operation": "update",
+      "before": {
+        "status": "approved"
+      },
+      "changes": {
+        "status": "draft"
+      },
+      "grants": [
+        "quotes.approve"
+      ],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "status": "draft"
+        }
+      },
+      "contentHash": "sha256:f0e94acbb3661a7e7353f7f3e53f9ed72b1495ba4f072c69f98b6f30416c21a9"
+    },
+    {
+      "id": "quotes.reopen-without-grant",
+      "ruleId": "quotes.status-flow",
+      "operation": "update",
+      "before": {
+        "status": "approved"
+      },
+      "changes": {
+        "status": "draft"
+      },
+      "grants": [
+        "quotes.place"
+      ],
+      "expected": {
+        "outcome": "refused",
+        "reason": "permission_denied"
+      },
+      "contentHash": "sha256:673eff07d70d9b624896e0f5c234864c3cdac794285745459c56cb9bf9b33485"
+    },
+    {
+      "id": "quotes.order",
+      "ruleId": "quotes.status-flow",
+      "operation": "update",
+      "before": {
+        "status": "approved"
+      },
+      "changes": {
+        "status": "ordered"
+      },
+      "grants": [
+        "quotes.place"
+      ],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "status": "ordered"
+        }
+      },
+      "contentHash": "sha256:b95e48fbe6d004826e5152fbb610f4a2fa0395b42ca320bc37e992a1f5b21015"
+    },
+    {
+      "id": "quotes.order-without-grant",
+      "ruleId": "quotes.status-flow",
+      "operation": "update",
+      "before": {
+        "status": "approved"
+      },
+      "changes": {
+        "status": "ordered"
+      },
+      "grants": [
+        "quotes.approve"
+      ],
+      "expected": {
+        "outcome": "refused",
+        "reason": "permission_denied"
+      },
+      "contentHash": "sha256:6e9bd683f883e727edb3611e13bbb0b3667859e058203216768aa07e038760f3"
+    },
+    {
+      "id": "quotes.cancel-approved",
+      "ruleId": "quotes.status-flow",
+      "operation": "update",
+      "before": {
+        "status": "approved"
+      },
+      "changes": {
+        "status": "cancelled"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "refused",
+        "reason": "conflict"
+      },
+      "contentHash": "sha256:bd9255677099e1ed84776c399ca668b0ba3372ab8777bbb9554a83c76058b18f"
+    },
+    {
+      "id": "quotes.approve-active",
+      "ruleId": "quotes.draft-archive",
+      "operation": "update",
+      "before": {
+        "deleted_at": null,
+        "status": "draft"
+      },
+      "changes": {
+        "status": "approved"
+      },
+      "grants": [
+        "quotes.approve"
+      ],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "deleted_at": null,
+          "status": "approved"
+        }
+      },
+      "contentHash": "sha256:cd939ac055706abf8c4b5a599bf52cd2d859fddb560fbd18f428ffa3f4c832c6"
+    },
+    {
+      "id": "quotes.archive-approved",
+      "ruleId": "quotes.draft-archive",
+      "operation": "archive",
+      "before": {
+        "deleted_at": null,
+        "status": "approved"
+      },
+      "changes": {},
+      "grants": [],
+      "expected": {
+        "outcome": "refused",
+        "reason": "validation_failed"
+      },
+      "contentHash": "sha256:874f3fb5d837525462fab8e9e8c3cf5f4e917996ff934205c79d094a6a90797b"
+    },
+    {
+      "id": "quotes.archive-ordered",
+      "ruleId": "quotes.draft-archive",
+      "operation": "archive",
+      "before": {
+        "deleted_at": null,
+        "status": "ordered"
+      },
+      "changes": {},
+      "grants": [],
+      "expected": {
+        "outcome": "refused",
+        "reason": "validation_failed"
+      },
+      "contentHash": "sha256:c057a476e4293430cfd12926d3138609ce4d4a31a86a714c89ef6bd7a06da383"
+    },
+    {
+      "id": "quotes.archive-draft",
+      "ruleId": "quotes.draft-archive",
+      "operation": "archive",
+      "before": {
+        "deleted_at": null,
+        "status": "draft"
+      },
+      "changes": {},
+      "grants": [],
+      "expected": {
+        "outcome": "accepted"
+      },
+      "contentHash": "sha256:e97766fc342e89adceb621120bd4b268ee3f614d38689092d1834d9edfdd6345"
+    },
+    {
+      "id": "quotes.margin-on-create",
+      "ruleId": "quotes.margin",
+      "operation": "create",
+      "changes": {
+        "revenue": "100.00",
+        "material_cost": "37.40",
+        "labour_cost": "22.50"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "margin": "40.10"
+        }
+      },
+      "contentHash": "sha256:2ce1c9e16cd538f391738391067a1b861da49e09404a736926e5d4a537ba059c"
+    },
+    {
+      "id": "quotes.margin-after-cost-edit",
+      "ruleId": "quotes.margin",
+      "operation": "update",
+      "before": {
+        "revenue": "100.00",
+        "material_cost": "37.40",
+        "labour_cost": "22.50",
+        "margin": "40.10"
+      },
+      "changes": {
+        "material_cost": "40.10"
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "margin": "37.40"
+        }
+      },
+      "contentHash": "sha256:2d6ead645413f1e303f266762f3f133113c22f778c26ca4cfb7651a9145b178e"
+    }
+  ]
+}

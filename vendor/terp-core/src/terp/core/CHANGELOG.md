@@ -22,6 +22,96 @@ decision, 0001 onwards.
 
 ### Added
 
+- `terp rules mutate` measures examples against targeted edits to a selected rule
+  or the rules changed since a previous surface. The advisory report distinguishes
+  detections by proposed and confirmed examples, equivalent edits, and open questions.
+  Pass `--operation-test` to exercise grants, historical edits and archive behavior
+  through a selected application test on its disposable database. The static check
+  also reports previously recorded move outcomes that disagree after a grant or edge
+  changes. It also reports conflicting invariant examples and checks historical edits on
+  compound conditions. Operation replay attributes evidence to the recorded write and
+  lists unexercised moves as unresolved. Approval review names confirmed examples
+  changed alongside their rule.
+
+- `terp verify --only rule-bounds` checks live decimal limits in quick, full and
+  release. If a standalone floor exceeds the ceiling on the same column, it names
+  both rules and the conflicting values. It also checks compound row conditions
+  against their peers and reports transition states unreachable from the initial
+  state. The check works before an app has pinned its rules.
+
+- `terp inspect schema` lists the app's business-rule examples and their revision-specific
+  confirmations. `terp verify --only rule-examples` reports gaps at decimal ceilings
+  and floors, and for an unrelated edit that preserves a historical value outside
+  the limit. `terp inspect schema --compare-rules` explains which values a moved
+  floor now accepts or refuses. For state transitions, the check lists each allowed
+  move, denial without its required grant, and one undeclared move per starting state.
+  For a null test, it lists the null and present cases where that test determines
+  the outcome, including the archive timestamp on a soft-deletable row. An app can
+  confirm examples before it adopts a rule pin. The worked quote API tests read
+  their discount, status, archive and margin cases from `rules-examples.json`.
+  For derived decimals, the advisory checks the recorded result with all inputs
+  supplied and after a one-input edit. It reports an example that disagrees with
+  the calculation even when other examples cover both criteria. For nearest rounding
+  it asks for exact ties where changing one rounding mode changes the recorded
+  outcome. The report names the expression path, decimal places and modes.
+  For ceiling, floor, up and down it asks for positive and negative examples at
+  the closest fractional step above and below an exact output unit.
+  For text equality and inequality, it lists the examples on each side of the
+  literal where that comparison decides the invariant. The quote archive cases
+  show a successful draft archive and refusals for approved and ordered quotes.
+  For decimal limits inside compound invariants, the advisory lists the exact
+  limit and nearest outside value where that comparison decides the outcome.
+  Each entry identifies the condition path and accounts for negation.
+  For invariants on calculated amounts, it recomputes the outputs from writable
+  source columns, including chained calculations and rounding. Each criterion
+  lists its source columns. The worked margin examples exercise acceptance at
+  zero and a refused one-cent loss through the quote API.
+
+- **The signed release carries the app's environment schema** (ADR 0229). `terp release sign`
+  carries `environment.schema.json` at the signed commit into the manifest's
+  `inputs.environmentSchema`, with its content and SHA-256, as it carries the API contract. A
+  deploy tool then reads which variables the app declares from the release itself. `sign` refuses
+  a schema that Terp Studio's reader would refuse, by the newest framework release's rules, and
+  names each finding as `terp verify --only env-seams` does; `terp promote` holds a carried
+  schema to its SHA-256.
+  An app without the file signs as before.
+- The [worked quote example](apps/example/README.md#worked-example--sales-quotes) shows a
+  permission-gated status flow, a discount ceiling, draft-only archive and derived margin.
+  Follow `terp guide business-rules` to implement these rules in a generated app and
+  compare changes with the business owner before updating the review record.
+- `terp rules check-data` scans existing rows against the current business rules.
+  It reports counts and row IDs for failed invariants, unknown states, stale
+  derived columns and unrepresentable stored decimals. See `terp guide testing`.
+- `terp verify` reports pending business-rule owner decisions in the full profile
+  and requires them for release. Record the exact rule ID and hash as accepted
+  or retired in `rules-approvals.json`. See `terp guide testing`.
+- `terp inspect schema --format surface` emits a versioned business-rule record.
+  `terp inspect schema --compare-rules PREVIOUS_SURFACE` explains changes against
+  a saved revision, including the values affected by a changed decimal ceiling.
+  Tracking `rules-surface.json` enables the drift check in full and release.
+  Listing `rules-surface` under `[tool.terp.verify] pinned` also requires the file.
+
+- Decimal formulas can use `.rounded(mode="half_even")` to round to the output
+  column's scale. Inspection records the mode and places. Custom writes can use
+  `round_to_column(Quote.amount, value, mode="half_even")` for the same result.
+  An excess-scale refusal identifies the column, its scale, the input scale and the helper.
+
+- Row invariants can combine null tests, text comparisons and decimal bounds with
+  `&`, `|` and `~`. For example, `col("deleted_at").is_null() | col("status").equals("draft")`
+  allows only drafts to be archived. `terp inspect schema` renders the full condition.
+  Service saves check it when any input changes, including the soft-delete timestamp.
+- `Transitions` declares the initial value and allowed moves for a row-owned text
+  column. `terp inspect schema` shows the flow. A service refuses an invalid starting
+  state with 400 and an undeclared move with 409. Each move can name a typed
+  `Permission` from the owning module. Saving it requires both the role floor and
+  the subject's current grant. A missing grant returns 403. Trusted service and
+  worker entry points can bind their authenticated caller with `bind_transition_principal`.
+- `Derived` computes a decimal output from columns on the same row. A quote can declare
+  `margin = revenue - material_cost - labour_cost`. Every service save recomputes it before
+  write hooks, including when a patch changes just one cost. Input schemas that expose a
+  computed field are refused. `terp inspect schema` shows the formula, and its JSON records
+  the revision of each rule that supplies an input.
+
 - A table can declare a decimal ceiling or floor in a `ClassVar[Rules]`. For example,
   `Invariant("quote.discount-ceiling", col("discount_pct") <= 25, says="A discount above 25% is refused.")`
   accepts 25.00 and refuses 25.01 through generated CRUD and custom service saves. An unrelated
@@ -29,6 +119,27 @@ decision, 0001 onwards.
   column, comparison, owner sentence and revision hash. Import `Rules`, `Invariant` and `col`
   from `terp.core` and give the field explicit decimal precision and scale. The Python and npm
   readers pin the published rule contracts at 0.51.0.
+
+### Fixed
+
+- **The environment schema's verdict reads the file as strictly as the deploy side does.**
+  `terp verify --only env-seams`, `terp env` and `terp release sign` read
+  `environment.schema.json` with Python's own JSON reader, which keeps the last of two keys of
+  one name and takes `NaN` and the infinities. A schema that declared a variable
+  `"format": "secret"` and then again `"format": "plain"` passed, and `sign` could carry it into
+  a release that Terp Studio refuses, since it reads a carried schema strictly first; the runner
+  will too. The verdict now names a key written twice in one object, `NaN`, `Infinity` and
+  `-Infinity`, and a lone surrogate, each once, with where it is and what to do, and never
+  anything written inside a value; at most twenty are named, and one more line counts the rest.
+  Objects and arrays nested deeper than 64, counted on the text before it is parsed, are the
+  whole verdict at any depth. Every number is read as its text, as Studio reads it: a fraction,
+  an exponent and an integer longer than Python converts are accepted, and
+  `terp env set --declare`, which wrote `1E400` back as `Infinity`, keeps each number as written.
+  An app whose schema writes a key twice now fails `env-seams`: keep one of the two (ADR 0229).
+- **The release setup guide names a key Key Vault accepts.** `docs/DEPLOYMENT.md`, *Releasing
+  from the app's own CI*, step 5, created the signing key as `release`, which Azure Key Vault
+  refuses as a key operation's name. The guide now names it `terp-release`, in its commands and
+  in `TERP_SIGNER_KEY_URL`.
 
 ## 0.48.0 — 2026-12-01
 

@@ -47,11 +47,15 @@ from terp.cli.routes import run_routes_command
 from terp.cli.profiles import DEFAULT_PROFILE, profile_names
 from terp.cli.scaffold import new_module, new_module_message
 from terp.cli.schema import (
-    build_schema_graph,
-    import_declared_models,
-    render_schema_graph,
-    scan_declared_table_models,
+    add_schema_parser,
+    inspect_schema,
+    build_schema_graph as build_schema_graph,
+    import_declared_models as import_declared_models,
+    project_package as project_package,
+    render_schema_graph as render_schema_graph,
+    scan_declared_table_models as scan_declared_table_models,
 )
+from terp.cli.rule_data import add_rules_parser
 from terp.cli.seed import run_seed_command
 from terp.cli.module_roles import (
     module_role_add_command,
@@ -59,6 +63,7 @@ from terp.cli.module_roles import (
     module_role_revoke_command,
 )
 from terp.cli import (
+    guide_business_rules,
     guide_capability,
     guide_deployment,
     guide_design,
@@ -92,6 +97,7 @@ from terp.cli.verify import (
 )
 
 _GUIDE_TOPICS: dict[str, str] = {
+    "business-rules": guide_business_rules.TOPIC,
     "module": """\
 Add a module (the "10-minute module")
 
@@ -103,6 +109,7 @@ Add a module (the "10-minute module")
          number: str = Field(max_length=50, index=True, unique=True)
          amount_cents: int
          issued_at: datetime = Field(sa_type=UtcDateTime())   # an instant, stored as UTC
+   For decisions on a stored row, bind Rules on the model (terp guide business-rules).
    Every timestamp column is UtcDateTime from terp.core: DateTime(timezone=True) stores the
    wall time on SQLite and is refused, and swapping it in needs no migration.
 
@@ -404,6 +411,8 @@ the wrong seam.
 """,
     "service": """\
 Services (BaseService)
+
+For a row invariant, a calculated column or a status change, start with terp guide business-rules.
 
 - Subclass BaseService[Model, Create, Update] and set `model`. You get
   create/update/delete/get/list — all audited, OCC-checked and scope-honored.
@@ -2193,7 +2202,7 @@ pagination, input caps and row scoping for you. A green gate (`terp check` /
 precise, fixable messages, so let them guide you.
 
 Canonical module shape (modules/<name>/):
-  models.py    table models (inherit BaseTable)
+  models.py    table models and their declared business rules (terp guide business-rules)
   schemas.py   request/response DTOs (BaseSchema / BaseUpdateSchema)
   service.py   business logic (subclass BaseService)
   router.py    thin HTTP layer (APIRouter over the service + SessionDep)
@@ -2244,10 +2253,7 @@ def _rule_headline(rule: Callable[..., object]) -> str:
 def _render_rules_topic() -> str:
     """Generate the enforced-rules list from the live ``terp.arch`` registry.
 
-    Introspected from ``terp.arch.rules._ALL_RULES`` (each rule's name + its docstring
-    headline), so a newly added rule surfaces here automatically — there is no second,
-    hand-maintained rule list to drift (ADR 0030). The harness is imported lazily, so
-    plain ``terp guide`` / ``terp inspect`` need not load it.
+    Read the registry lazily so other CLI commands need not import the harness (ADR 0030).
     """
     from terp.arch.rules import _ALL_RULES
 
@@ -2255,8 +2261,8 @@ def _render_rules_topic() -> str:
         "Architecture rules the gate enforces",
         "",
         "Generated from the live terp-arch registry, so this list is always complete and",
-        "current. Each rule is checked by `terp check` / `uv run pytest` and fails closed",
-        "with a precise, fixable message naming the file, line, and fix.",
+        "current. Each finding names the file, line and fix. For application decisions",
+        "such as a discount ceiling or a status transition, run `terp guide business-rules`.",
         "",
     ]
     for rule in sorted(_ALL_RULES, key=lambda item: item.__name__):
@@ -2442,11 +2448,8 @@ def _render_rule_guide(rule_name: str) -> str:
 def guide(topic: str | None = None, *, since: str | None = None) -> str:
     """Return the Terp authoring guide, or a focused recipe for *topic*.
 
-    The deterministic, in-terminal instruction surface for agents (and humans): an
-    agent can run ``terp guide`` without reading the installed package, learn the
-    canonical module shape + the golden rules the architecture gate enforces, then
-    ``terp guide <topic>`` for a copy-pasteable recipe. The ``rules`` topic is generated
-    from the live ``terp.arch`` registry (ADR 0030), so it never drifts.
+    Agents can discover topics in the installed CLI. The rules topic reads the
+    live architecture registry (ADR 0030).
     """
     if topic is None:
         return _GUIDE_OVERVIEW
@@ -2707,35 +2710,6 @@ def inspect_access(
     plane = _load_control_plane(dotted)
     specs = [_load_module_spec(module) for module in modules]
     return render_access(plane, specs, fmt=fmt)
-
-
-def inspect_schema(
-    *,
-    app_root: str = ".",
-    package: str = "app",
-    fmt: str = "text",
-) -> str:
-    """Return the schema graph for the app at *app_root* (text or json).
-
-    Loads every declared migration tree's models module (exactly how ``terp
-    migrate`` discovers models), projects the shared metadata as attributed
-    tables + kernel traits, and reconciles it against an AST source scan so a
-    model can never be silently skipped: unowned / non-canonical / unmapped /
-    unimported entries are alarmed, never dropped (JSON-first for Studio).
-    """
-    root = str(pathlib.Path(app_root).resolve())
-    if root not in sys.path:
-        sys.path.insert(0, root)
-    # Migration-tree discovery expects the app PACKAGE directory (it scans
-    # <package>/modules/<name>), mirroring how `terp migrate` is invoked.
-    package_dir = pathlib.Path(app_root) / package
-    trees = import_declared_models(
-        package_dir if package_dir.is_dir() else None, package=package
-    )
-    graph = build_schema_graph(
-        trees, source_models=scan_declared_table_models(app_root, package=package)
-    )
-    return render_schema_graph(graph, fmt)
 
 
 def inspect_control_plane(
@@ -3086,29 +3060,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Project root whose sources are read to see which wiring points an "
         "installed capability offers that this app does not use (default: .)",
     )
-    schema_parser = inspect_subcommands.add_parser(
-        "schema",
-        help="The schema graph: every table with ownership, traits, and fail-visible "
-        "alarms for models the framework cannot account for",
-    )
-    schema_parser.add_argument(
-        "--app-root",
-        default=".",
-        help="Project root put first on sys.path; its modules' migration trees load "
-        "(default: .)",
-    )
-    schema_parser.add_argument(
-        "--package",
-        default="app",
-        help="The app package owning app/modules/<name> trees (default: app)",
-    )
-    schema_parser.add_argument(
-        "--format",
-        choices=("text", "json"),
-        default="text",
-        help="Output format: text (human) or json (structured, for any tool or agent "
-        "reading this; default: text)",
-    )
+    add_schema_parser(inspect_subcommands)
+    add_rules_parser(subcommands)
 
     guide_parser = subcommands.add_parser(
         "guide", help="Print the Terp authoring guide (or a recipe for a topic)"
@@ -3998,7 +3951,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
         return
     if args.command == "inspect" and args.inspect_command == "schema":
-        emit(inspect_schema(app_root=args.app_root, package=args.package, fmt=args.format))
+        try:
+            emit(inspect_schema(app_root=args.app_root, package=args.package, fmt=args.format, compare_rules=args.compare_rules))
+        except (ValueError, OSError) as exc:
+            parser.exit(1, f"{exc}\n")
         return
     if args.command == "inspect" and args.inspect_command == "capabilities":
         emit(render_capabilities(fmt=args.format, root=args.app_root))
@@ -4038,6 +3994,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         from terp.cli.maintenance import run as run_maintenance
 
         if code := run_maintenance(args):
+            raise SystemExit(code)
+        return
+    if args.command == "rules":
+        from terp.cli.rule_data import run_rules
+
+        if code := run_rules(args):
             raise SystemExit(code)
         return
     if args.command == "migrate":

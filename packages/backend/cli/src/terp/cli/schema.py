@@ -36,12 +36,47 @@ import ast
 import importlib
 import json
 import pathlib
+import sys
+import tempfile
+from threading import RLock
 from collections.abc import Iterable, Sequence
 
 from sqlmodel import SQLModel
 
 from terp.core import ActorStampedMixin, BaseTable, OwnedMixin, SoftDeleteMixin, declared_rules
 from terp.core.migrations import MigrationTree, resolve_all_migration_trees
+
+
+_schema_import_lock = RLock()
+
+
+def add_schema_parser(inspect_subcommands):
+    schema_parser = inspect_subcommands.add_parser(
+        "schema",
+        help="The schema graph: every table with ownership, traits, and fail-visible "
+        "alarms for models the framework cannot account for",
+    )
+    schema_parser.add_argument(
+        "--app-root",
+        default=".",
+        help="Project root put first on sys.path; its modules' migration trees load "
+        "(default: .)",
+    )
+    schema_parser.add_argument(
+        "--package",
+        default=None,
+        help="App package owning the modules (rule review detects the scaffold package)",
+    )
+    schema_parser.add_argument(
+        "--format",
+        choices=("text", "json", "surface"),
+        default="text",
+        help="Text or JSON includes example outcomes and confirmations. Surface exports the live rule record (terp guide business-rules).",
+    )
+    schema_parser.add_argument(
+        "--compare-rules", metavar="PREVIOUS_SURFACE",
+        help="Review the live rules against the named pin in text or JSON.",
+    )
 
 
 def import_declared_models(
@@ -125,8 +160,26 @@ def _traits_json(model: type) -> dict[str, bool]:
     }
 
 
+class IncompleteRuleDiscovery(ValueError):
+    """The sources identify models whose declarations could not be inspected."""
+
+
+def project_package(root: pathlib.Path) -> str:
+    """Locate the scaffold's top-level <package>/modules directory."""
+    if (root / "app" / "modules").is_dir():
+        return "app"
+    packages = sorted(
+        path.parent.name
+        for path in root.glob("*/modules")
+        if path.is_dir() and path.parent.name.isidentifier()
+    )
+    if len(packages) > 1:
+        raise IncompleteRuleDiscovery(f"Cannot identify one app package among {', '.join(packages)}")
+    return packages[0] if packages else "app"
+
+
 def scan_declared_table_models(
-    app_root: str | pathlib.Path, *, package: str = "app"
+    app_root: str | pathlib.Path, *, package: str = "app", require_complete: bool = False
 ) -> dict[tuple[str, str], tuple[str, int]]:
     """Source-scan ground truth: every ``table=True`` class in the app tree.
 
@@ -141,11 +194,13 @@ def scan_declared_table_models(
     found: dict[tuple[str, str], tuple[str, int]] = {}
     skip = {"__pycache__", "tests", ".venv", "node_modules", "migrations"}
     for path in sorted(root.rglob("*.py")):
-        if any(part in skip for part in path.parts):
+        if any(part in skip for part in path.relative_to(root).parts):
             continue
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError:  # pragma: no cover - unparseable files are the gate's job
+        except SyntaxError as exc:
+            if require_complete:
+                raise IncompleteRuleDiscovery(f"Cannot review all rules. Cannot parse {path.relative_to(root)}") from exc
             continue
         relative = path.relative_to(root).as_posix()
         # app/modules/x/models.py -> app.modules.x.models (app_root sits on sys.path,
@@ -274,6 +329,40 @@ def build_schema_graph(
     }
 
 
+def _formula_text(node: dict) -> str:
+    if node["op"] == "col":
+        return node["name"]
+    if node["op"] == "round":
+        return f"round({_formula_text(node['arg'])}, places={node['places']}, mode={node['mode']})"
+    if node["op"] != "-":
+        return json.dumps(node, ensure_ascii=False, sort_keys=True)
+    # Preserve the expression tree when a subtraction is the right operand.
+    left, right = node["left"], node["right"]
+    rhs = _formula_text(right)
+    if right["op"] == "-":
+        rhs = f"({rhs})"
+    return f"{_formula_text(left)} - {rhs}"
+
+
+def _condition_text(node: dict) -> str:
+    op = node["op"]
+    if op in ("and", "or"):
+        return f"({_condition_text(node['left'])} {op} {_condition_text(node['right'])})"
+    if op == "not":
+        return f"not ({_condition_text(node['arg'])})"
+    if op == "is_null":
+        return f"{_condition_text(node['arg'])} is null"
+    if op in ("==", "!=", "<=", ">="):
+        return f"{_condition_text(node['left'])} {op} {_condition_text(node['right'])}"
+    if op == "col":
+        return node["name"]
+    if op == "text":
+        return repr(node["value"])
+    if op == "decimal":
+        return node["value"]
+    return json.dumps(node, ensure_ascii=False, sort_keys=True)
+
+
 def _render_schema_text(graph: dict[str, object]) -> str:
     lines = ["Schema graph", ""]
     for table in graph["tables"]:  # type: ignore[index, union-attr]
@@ -290,6 +379,23 @@ def _render_schema_text(graph: dict[str, object]) -> str:
         )
         for rule in table.get("rules", ()):
             lines.append(f"    {rule['id']} [{', '.join(rule['reads'])}]  {rule['says']}")
+            if rule["kind"] == "transitions":
+                body = rule["body"]
+                lines.append(f"      {body['column']} starts as {body['initial']!r}")
+                for move in body["moves"]:
+                    grant = f" requires {move['permission']}" if "permission" in move else ""
+                    lines.append(f"      {move['from']!r} → {move['to']!r}{grant}")
+            elif rule["kind"] == "invariant":
+                lines.append(f"      {_condition_text(rule['body']['condition'])}")
+            elif rule["kind"] == "derived":
+                body = rule["body"]
+                lines.append(f"      {body['target']} = {_formula_text(body['formula'])}")
+    if graph.get("rule_examples"):
+        from terp.cli.rule_examples import describe_example
+
+        lines.append("\nRule examples")
+        for example in graph["rule_examples"]:
+            lines.append(f"  {example['ruleId']}: {describe_example(example)}")
     for key, header in (
         ("unowned_tables", "! UNOWNED tables (no migration tree manages them):"),
         ("non_canonical_models", "! NON-CANONICAL models (no BaseTable lineage):"),
@@ -319,3 +425,59 @@ __all__ = [
     "render_schema_graph",
     "scan_declared_table_models",
 ]
+
+
+def require_loaded_models(graph):
+    if missing := graph["unimported_models"]:
+        names = ", ".join(f"{model['model']} ({model['path']})" for model in missing)
+        raise IncompleteRuleDiscovery(
+            f"Cannot review all rules. These models were not loaded: {names}"
+        )
+
+
+def project_schema(app_root, package, *, reviewing):
+    root = str(pathlib.Path(app_root).resolve())
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    package = package or (project_package(pathlib.Path(root)) if reviewing else "app")
+    package_dir = pathlib.Path(app_root) / package
+    # A same-size edit within one second can leave a timestamp-based .pyc valid.
+    # Inspect the current sources, including helpers imported by a table's model.
+    with _schema_import_lock, tempfile.TemporaryDirectory() as cache:
+        previous = sys.pycache_prefix
+        try:
+            sys.pycache_prefix = cache
+            trees = import_declared_models(
+                package_dir if package_dir.is_dir() else None, package=package
+            )
+        finally:
+            sys.pycache_prefix = previous
+    return build_schema_graph(
+        trees, source_models=scan_declared_table_models(app_root, package=package, require_complete=reviewing)
+    )
+
+
+def inspect_schema(
+    *,
+    app_root: str = ".",
+    package: str | None = None,
+    fmt: str = "text",
+    compare_rules: str | None = None,
+) -> str:
+    """Inspect migration-tree models and reconcile them with the project's source."""
+    reviewing = fmt == "surface" or compare_rules is not None
+    from terp.cli.rule_examples import EXAMPLES, read_examples
+
+    root = pathlib.Path(app_root)
+    has_examples = (root / EXAMPLES).exists() or (root / EXAMPLES).is_symlink()
+    if has_examples and not package and not reviewing:
+        package = project_package(root)
+    graph = project_schema(app_root, package, reviewing=reviewing)
+    if reviewing:
+        from terp.cli.rules_surface import render_review
+
+        return render_review(graph, fmt, compare_rules)
+    if has_examples:
+        ids = {rule["id"] for table in graph["tables"] for rule in table.get("rules", ())}
+        graph["rule_examples"] = read_examples(root, ids)
+    return render_schema_graph(graph, fmt)

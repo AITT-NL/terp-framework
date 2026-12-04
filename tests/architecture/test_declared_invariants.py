@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from sqlalchemy import Column, Integer, Numeric, Table, inspect
 from sqlalchemy.orm import registry
-from sqlmodel import Field, Session, create_engine, select
+from sqlmodel import Session, create_engine, select
 from terp_spec import spec_dir
 
 from terp.cli import inspect_schema
@@ -32,34 +32,13 @@ from terp.core import (
     col,
     declared_rules,
     get_session,
+    round_to_column,
 )
 from terp.core.app import register_error_handlers
 from terp.core._internal.session_guard import enter_write_unit
 
 
-def ceiling(field, limit):
-    return field <= limit
-
-
-CEILING = "quote.discount-ceiling"
-SENTENCE = "A discount above 25% is refused."
-
-
-class RuleQuote(BaseTable, table=True):
-    __tablename__ = "quote"
-    discount_pct: Decimal = Field(max_digits=5, decimal_places=2)
-    note: str = ""
-
-    rules: ClassVar[Rules] = Rules(
-        Invariant(
-            "quote.floor",
-            col("discount_pct") >= 0,
-            says="Discounts must be nonnegative.",
-        ),
-        Invariant(
-            CEILING, ceiling(col("discount_pct"), Decimal("25.00")), says=SENTENCE
-        ),
-    )
+from .quote_rules.quote_app.modules.quotes.models import CEILING, SENTENCE, RuleQuote, ceiling
 
 
 class Offer(OwnedMixin, BaseTable, table=True):
@@ -202,11 +181,20 @@ def test_custom_write_checks_precision_before_driver_rounding(engine):
         row.discount_pct = Decimal("20.001")
         session.flush()
         session.expire(row)
-        with pytest.raises(ValidationFailedError):
+        with pytest.raises(ValidationFailedError) as caught:
             service._save(session, row, AuditAction.UPDATED)
+        message = caught.value.details[0].msg
+        assert "discount_pct" in message and "scale 2" in message
+        assert "Received scale 3" in message and "round_to_column" in message
+        assert "20.001" not in message
     with Session(engine) as session:
         row = session.exec(select(RuleQuote)).one()
         assert (row.discount_pct, row.version) == (20, 1)
+        corrected = round_to_column(RuleQuote.discount_pct, Decimal("20.015"), mode="half_even")
+        service.change_discount(session, row, corrected)
+    with Session(engine) as reader:
+        row = reader.exec(select(RuleQuote)).one()
+        assert (row.discount_pct, row.version) == (Decimal("20.02"), 2)
 
 
 def test_nested_save_uses_last_accepted_value_and_rolled_back_savepoints_disappear(
@@ -257,7 +245,8 @@ def test_object_permission_precedes_personal_rule_details(engine):
 def test_schema_inspection_is_bound_and_reproduces_contract_revision(tmp_path):
     tables = json.loads(inspect_schema(app_root=str(tmp_path), fmt="json"))["tables"]
     by_table = {table["name"]: table for table in tables}
-    cap, floor = by_table["quote"]["rules"]
+    quote_rules = {rule["id"]: rule for rule in by_table["quote"]["rules"]}
+    cap, floor = quote_rules[CEILING], quote_rules["quote.floor"]
     assert (cap["id"], floor["id"]) == (CEILING, "quote.floor")
     contracts = spec_dir()
     fixtures = json.loads(

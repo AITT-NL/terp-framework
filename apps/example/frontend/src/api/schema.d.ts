@@ -582,6 +582,43 @@ export interface paths {
         patch: operations["projects.update_project"];
         trace?: never;
     };
+    "/api/v1/quotes/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List quotes */
+        get: operations["quotes.list_quotes"];
+        put?: never;
+        /** Create a quote */
+        post: operations["quotes.create_quote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quotes/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** View a quote */
+        get: operations["quotes.get_quote"];
+        put?: never;
+        post?: never;
+        /** Archive a draft quote */
+        delete: operations["quotes.delete_quote"];
+        options?: never;
+        head?: never;
+        /** Edit a quote */
+        patch: operations["quotes.update_quote"];
+        trace?: never;
+    };
     "/api/v1/realtime/sse/{channel_name}": {
         parameters: {
             query?: never;
@@ -1614,6 +1651,17 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** Page[QuoteRead] */
+        Page_QuoteRead_: {
+            /** Items */
+            items: components["schemas"]["QuoteRead"][];
+            /** Limit */
+            limit: number;
+            /** Skip */
+            skip: number;
+            /** Total */
+            total: number;
+        };
         /** Page[TaskRead] */
         Page_TaskRead_: {
             /** Items */
@@ -1694,6 +1742,119 @@ export interface components {
         ProjectUpdate: {
             /** Name */
             name?: string | null;
+            /**
+             * Version
+             * @description Version from the most recent read response, used for optimistic concurrency control. A stale value is rejected with HTTP 409.
+             */
+            version: number;
+        };
+        /** QuoteCreate */
+        QuoteCreate: {
+            /**
+             * Discount Pct
+             * @default 0
+             */
+            discount_pct: number | string;
+            /**
+             * Labour Cost
+             * @default 0
+             */
+            labour_cost: number | string;
+            /**
+             * Material Cost
+             * @default 0
+             */
+            material_cost: number | string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Revenue
+             * @default 0
+             */
+            revenue: number | string;
+            /**
+             * Status
+             * @default draft
+             */
+            status: string;
+        };
+        /** QuoteRead */
+        QuoteRead: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Discount Pct */
+            discount_pct: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Labour Cost */
+            labour_cost: string;
+            /** Margin */
+            margin: string;
+            /** Material Cost */
+            material_cost: string;
+            /** Note */
+            note: string;
+            /** Revenue */
+            revenue: string;
+            /** Status */
+            status: string;
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * QuoteUpdate
+         * @description Only supplied inputs are applied. Margin is always computed on save.
+         */
+        QuoteUpdate: {
+            /**
+             * Discount Pct
+             * @default 0
+             */
+            discount_pct: number | string;
+            /**
+             * Labour Cost
+             * @default 0
+             */
+            labour_cost: number | string;
+            /**
+             * Material Cost
+             * @default 0
+             */
+            material_cost: number | string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Revenue
+             * @default 0
+             */
+            revenue: number | string;
+            /**
+             * Status
+             * @default draft
+             */
+            status: string;
             /**
              * Version
              * @description Version from the most recent read response, used for optimistic concurrency control. A stale value is rejected with HTTP 409.
@@ -1798,7 +1959,7 @@ export interface components {
          * @description Every permission name this app declares. Gate a client control on one of these rather than on a string literal, so a rename stops type-checking instead of silently over- or under-gating.
          * @enum {string}
          */
-        TerpPermission: "notes.delete";
+        TerpPermission: "notes.delete" | "quotes.approve" | "quotes.place";
         /**
          * TerpRole
          * @description Every role name this app's modules declare, for the same reason.
@@ -3542,6 +3703,168 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "quotes.list_quotes": {
+        parameters: {
+            query?: {
+                /** @description Rows to skip. */
+                skip?: number;
+                /** @description Maximum rows to return. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_QuoteRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "quotes.create_quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuoteCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "quotes.get_quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "quotes.delete_quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "quotes.update_quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuoteUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteRead"];
                 };
             };
             /** @description Validation Error */

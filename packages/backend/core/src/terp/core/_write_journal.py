@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from typing import Any
+from weakref import WeakKeyDictionary
 
 from sqlalchemy import event, inspect
 from sqlalchemy.orm import InstanceState, SessionTransaction, UOWTransaction
@@ -15,10 +16,6 @@ from terp.core._insert_defaults import accept_insert_defaults, flushed_insert_de
 from terp.core._orm_values import _json_column_fields, _json_snapshot, _snapshot
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 from terp.core.base_models import BaseTable
-
-
-def _managed(state: InstanceState) -> frozenset[str]:
-    return _MANAGED_INPUT_COLUMNS if issubclass(state.class_, BaseTable) else frozenset()
 
 
 @dataclass
@@ -95,8 +92,20 @@ class WriteJournal:
     """Track changes on the owning session, including rolled-back savepoints."""
 
     def __init__(self) -> None:
+        self._rule_exclusions: WeakKeyDictionary[type, frozenset[str]] = WeakKeyDictionary()
         event.listen(Session, "after_flush", self._flushed)
         event.listen(Session, "after_transaction_end", self._end)
+
+    def track_rule_inputs(self, model: type, fields: set[str]) -> None:
+        # Managed inputs read by a rule also need accepted and flushed snapshots.
+        # Client DTOs still use the full managed-column list.
+        if fields & _MANAGED_INPUT_COLUMNS:
+            self._rule_exclusions[model] = _MANAGED_INPUT_COLUMNS - fields
+
+    def _managed(self, state: InstanceState) -> frozenset[str]:
+        if not issubclass(state.class_, BaseTable):
+            return frozenset()
+        return self._rule_exclusions.get(state.class_, _MANAGED_INPUT_COLUMNS)
 
     def _end(self, session: Session, tx: SessionTransaction) -> None:
         journals = session.info.get(self)
@@ -113,30 +122,46 @@ class WriteJournal:
             journals[tx] = _TransactionWrites()
         return journals[tx]
 
+    def _column_changes(self, session: Session, state: InstanceState, key: str):
+        """Read a row's changes newest first, across the active savepoint and its parents."""
+        tx = session.get_nested_transaction() or session.get_transaction()
+        journals = session.info.get(self, {})
+        while tx is not None:
+            if tx in journals:
+                for change in reversed(journals[tx].changes):
+                    same_row = change.state is state or (
+                        state.has_identity and change.state.identity_key == state.identity_key
+                    )
+                    if same_row and key in change.values:
+                        yield change
+            tx = tx.parent
+
+    def last_flushed_value(self, session: Session, state: InstanceState, key: str):
+        for change in self._column_changes(session, state, key):
+            if change.operation in ("update", "insert"):
+                return change.values[key]
+        return NO_VALUE
+
     def rule_input(self, session: Session, state: InstanceState, key: str) -> tuple[Any, Any]:
         """Compare with the last accepted save or the value before the first flush."""
         current = getattr(state.object, key)
         if not state.has_identity:
+            # A create hook can save the same pending row before its first flush.
+            for change in self._column_changes(session, state, key):
+                if change.operation == "create":
+                    return change.values[key], current
             return NO_VALUE, current
         original = state.committed_state.get(key, current)
         # A flush can clear attribute history and a refresh can hide driver rounding.
-        # Walk newest to oldest, stopping at the previous service save of this row.
-        tx = session.get_nested_transaction() or session.get_transaction()
-        journals = session.info.get(self, {})
         read_flushed = key not in state.committed_state
-        while tx is not None:
-            if tx in journals:
-                for change in reversed(journals[tx].changes):
-                    if change.state.identity_key != state.identity_key or key not in change.values:
-                        continue
-                    if change.operation in ("save", "create"):
-                        return change.values[key], current
-                    if change.operation in ("update", "insert"):
-                        if read_flushed:
-                            current = change.values[key]
-                            read_flushed = False
-                        original = change.previous[key]
-            tx = tx.parent
+        for change in self._column_changes(session, state, key):
+            if change.operation in ("save", "create"):
+                return change.values[key], current
+            if change.operation in ("update", "insert"):
+                if read_flushed:
+                    current = change.values[key]
+                    read_flushed = False
+                original = change.previous[key]
         return original, current
 
     def accept(
@@ -153,7 +178,7 @@ class WriteJournal:
         if operation == "save" and state.pending:
             operation = "create"
         columns = fields if operation == "fields" else (prop.key for prop in state.mapper.column_attrs)
-        managed = _managed(state)
+        managed = self._managed(state)
         if operation in ("append", "create"):
             accept_insert_defaults(state, managed)
         json_keys = _json_column_fields(state.class_)
@@ -187,7 +212,7 @@ class WriteJournal:
                 operation = "delete"
             values, previous = {}, {}
             wrote_column = False
-            managed = _managed(state)
+            managed = self._managed(state)
             json_keys = _json_column_fields(state.class_)
             for prop in state.mapper.column_attrs:
                 key = prop.key

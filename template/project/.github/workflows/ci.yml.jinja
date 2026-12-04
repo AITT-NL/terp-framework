@@ -115,6 +115,11 @@ jobs:
 {%- endif %}
       # The merge bar. platform-install runs first and refuses a mixed install before the
       # rest of the run spends time proving things about a combination never released.
+      - name: Identify the change base for business-rule review
+        run: |
+          base="$(jq -er '.pull_request.base.sha // .before' "$GITHUB_EVENT_PATH")"
+          [[ "$base" =~ ^[0-9a-f]{40,64}$ ]]
+          echo "TERP_RULES_BASE_REF=$base" >> "$GITHUB_ENV"
       - run: uv run terp verify --profile full
       # Release-profile checks cheap and deterministic enough to gate merges too. What is
       # left of that profile needs the workbench, which is the job below.

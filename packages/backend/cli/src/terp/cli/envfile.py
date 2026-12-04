@@ -37,9 +37,10 @@ and this is a developer's command, not a gate.
 
 from __future__ import annotations
 
-import json
 import pathlib
 
+from terp.cli import envjson
+from terp.cli.envfindings import manifest_findings
 from terp.cli.envschema import (
     APP_ENV_FILE,
     APP_ENV_SCHEMA_FILE,
@@ -47,7 +48,6 @@ from terp.cli.envschema import (
     PLATFORM_OWNED_NAMES,
     _NAME_RE,
     declared_variables,
-    manifest_findings,
     rendered_files,
 )
 from terp.cli.envrequired import required_in
@@ -84,8 +84,8 @@ def _required_names(root: pathlib.Path) -> set[str]:
     if not path.is_file():
         return set()
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        document = envjson.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
         return set()
     return set(required_in(document, "local"))
 
@@ -278,7 +278,7 @@ def _declare(root: pathlib.Path, names: list[str]) -> None:
         )
     path = root / APP_ENV_SCHEMA_FILE
     if path.is_file():
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = envjson.loads(path.read_text(encoding="utf-8"))
     else:
         document = {"type": "object", "properties": {}, "required": []}
     properties = document.setdefault("properties", {})
@@ -290,7 +290,7 @@ def _declare(root: pathlib.Path, names: list[str]) -> None:
             f"the dialect's limit of {MAX_PROPERTIES} — the reader drops the whole "
             "file past it"
         )
-    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    path.write_text(envjson.dumps(document) + "\n", encoding="utf-8")
 
 
 def _check_names(
