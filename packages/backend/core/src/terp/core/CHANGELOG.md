@@ -10,6 +10,31 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
+## 0.49.1 — unreleased
+
+### Fixed
+
+- **An app resolved after opentelemetry-api 1.46.0 answers its requests again.**
+  opentelemetry-api 1.46.0, published on 4 December 2026, made every parameter of
+  `get_logger` after the name keyword-only. Every fastapi from 0.162 to 0.165.1, the newest,
+  passes the version and the logger provider by position for each request it logs
+  (`fastapi/telemetry/_asgi.py`), and asks for opentelemetry-api with no ceiling. The same
+  release moved the default logger provider that fastapi reads as "nothing configured", so an
+  app with no telemetry takes that path too. A lock resolved since then pairs the two, and the
+  app answers every request, its health check included, with a 500 `TypeError`.
+
+  terp-core now requires `opentelemetry-api>=1.45.2,<1.46`, so an app on this release resolves
+  1.45.x beside the newest fastapi. The floor is the first release without the two trace-context
+  parsing advisories (GHSA-xcq7-p3pf-p88h, GHSA-mf5v-w3w3-f6cg), so the oldest versions this
+  release allows are clean as well. The bound goes when terp-core's fastapi floor names a
+  release that passes those parameters by keyword.
+
+  An app pins its terp-* packages exactly, so relocking an app on 0.49.0 or earlier does not
+  reach the bound: upgrade (`uv run terp upgrade --check` prints the recipe). A lock resolved
+  before 1.46.0 was published is safe as it stands. One resolved since steps back with
+  `uv lock --upgrade-package opentelemetry-api==1.45.3`, which a plain `uv lock` keeps and
+  `uv lock --upgrade` undoes.
+
 ## 0.49.0 — 2026-12-04
 
 ### Upgrade notes

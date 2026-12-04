@@ -10,6 +10,16 @@ requires-python = ">=3.13"
 license = "Apache-2.0"
 dependencies = [
     "fastapi>=0.162",
+    # Every fastapi from 0.162 calls `_logs.get_logger("fastapi", __version__, provider,
+    # schema_url=...)` by position for each request it logs (fastapi/telemetry/_asgi.py), and
+    # asks for opentelemetry-api with no ceiling. 1.46.0 made those parameters keyword-only
+    # and moved the default provider fastapi reads as unconfigured, so the pair answers every
+    # request with a 500. Drop this, and the test that holds it
+    # (tests/architecture/test_core_requirements.py), when the fastapi floor above names a
+    # release that passes them by keyword. Naming it makes it a direct dependency, which the
+    # minimum-runtime lane resolves at its floor: 1.45.2 is the first without the two
+    # tracestate/traceparent parsing advisories (GHSA-xcq7-p3pf-p88h, GHSA-mf5v-w3w3-f6cg).
+    "opentelemetry-api>=1.45.2,<1.46",
     "starlette>=1.3.1",
     "sqlmodel>=0.0.22",
     # 2.7 is the first with `NoDecode`, which the comma-separated key lists rely on.
