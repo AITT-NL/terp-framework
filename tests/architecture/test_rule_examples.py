@@ -196,7 +196,10 @@ def test_hash_numeric_fields_obey_the_wire_integer_range():
     assert digest(True) != digest(1)
 
 
-def test_example_only_ledger_leaves_rule_adoption_to_the_app(tmp_path):
+def test_an_example_only_ledger_neither_adopts_the_record_nor_decides_a_rule(tmp_path):
+    """Confirming examples is not the owner's decision on a rule. A ledger that only confirms
+    examples does not ask for the reviewed record, but the declared rules wait for their
+    decisions with or without it, and hold a release (ADR 0230)."""
     init(tmp_path)
     write_model(tmp_path, "25")
     cases = fixtures()[:2]
@@ -204,14 +207,14 @@ def test_example_only_ledger_leaves_rule_adoption_to_the_app(tmp_path):
     approvals(tmp_path, cases)
     commit(tmp_path, "Confirm the example revisions")
     assert verify_examples(tmp_path, "")[2]["examples_state"] == "covered"
-    for profile in ("full", "release"):
-        code, _, check = verify_approvals(tmp_path, profile, "")
-        assert (code, check["approval_state"]) == (0, "not_adopted")
-    refresh(tmp_path)
-    for profile, expected in (("full", 0), ("release", 1)):
-        code, _, check = verify_approvals(tmp_path, profile, "")
-        assert (code, check["approval_state"]) == (expected, "pending")
-        assert check["rule_reviews"][0]["approvals"] == []
+    for recorded in (False, True):
+        if recorded:
+            refresh(tmp_path)
+        for profile, expected in (("full", 0), ("release", 1)):
+            code, message, check = verify_approvals(tmp_path, profile, "")
+            assert (code, check["approval_state"]) == (expected, "pending")
+            assert check["rule_reviews"][0]["approvals"] == []
+            assert ("commits no reviewed record" in message) is not recorded
 
 
 def test_invalid_example_files_are_actionable(tmp_path):

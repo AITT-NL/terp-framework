@@ -73,7 +73,7 @@ from terp.core._internal.engine import get_engine, maintenance_engine, reset_eng
 from terp.core._redaction import LoggedModel
 from terp.core.logging import RedactingFilter, StructuredFormatter, _protect_handler
 from terp.core.audit import emit_audit
-from terp.core.base_service import _integrity_detail, _personal_in_flight
+from terp.core.personal import _integrity_detail, _personal_in_flight
 from terp.core.jobs import JobDefinition, JobVisibility
 from terp.core.personal import (
     MaskedModel,

@@ -50,8 +50,9 @@ from typing import Any, Final
 from pydantic import BaseModel
 from pydantic_core import PydanticUndefined
 from sqlalchemy import MetaData
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import inspect as _inspect
-from sqlmodel import Field, SQLModel
+from sqlmodel import Field, Session, SQLModel
 
 #: What a declared personal field's value is replaced with, wherever it is withheld.
 PERSONAL: Final[str] = "[PERSONAL]"
@@ -365,6 +366,31 @@ def refuse_public_personal_payload(kind: str, name: str, schema: type) -> None:
             f"personal fields {sorted(declared)}: a public payload is one that may be "
             "surfaced outward. Declare it INTERNAL or RESTRICTED, or carry an id instead"
         )
+
+
+def _personal_in_flight(session: Session, entity: object) -> frozenset[str]:
+    """The declared personal values the rows of this write hold, read while they hold them.
+
+    A refused flush expires the rows in it while their session waits for its rollback, and an
+    expired row holds nothing to withhold. So the write chokepoint reads them before it
+    flushes, and again when a refusal arrives, for whatever is still in hand (ADR 0190).
+    """
+    rows = [entity]
+    if isinstance(session, Session):
+        rows.extend((*session.new, *session.dirty, *session.deleted))
+    return frozenset(value for row in rows if isinstance(row, SQLModel) for value in held_personal_values(row))
+
+
+def _integrity_detail(exc: IntegrityError, held: Iterable[str]) -> str:
+    """The database's refusal as text, without the personal values of the rows it was about.
+
+    The framework's engines keep SQLAlchemy from repeating the statement's parameters, but
+    the database's own detail repeats the conflicting key (``Key (email)=(...) already
+    exists``), and a session on another engine still carries the parameters, so a refused
+    signup would write the address into the log. The rows in flight were in hand, so their
+    declared personal values, *held*, are what is removed (ADR 0190).
+    """
+    return withhold_values(str(exc), held)
 
 
 __all__ = [
