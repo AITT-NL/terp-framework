@@ -10,6 +10,19 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
+## 0.50.0 — unreleased
+
+### Changed
+
+- `terp rules mutate` grades a status rule's edits against its update examples in
+  memory, where the declaration alone decides the step. An example that makes a move
+  detects its removal, one refused for lack of the permission detects the dropped
+  grant, and one refused as undeclared detects the added move. An example refused while
+  its writer holds the grant met the permission's role floor and settles nothing. A move
+  edit no example tells apart stays `operation_required`, with the question an example
+  would answer, and `--operation-test` still settles it through the app's own tests. A
+  move example the declaration contradicts is now listed in `baselineDisagreements`.
+
 ## 0.49.0 — 2026-12-04
 
 ### Upgrade notes

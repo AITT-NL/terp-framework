@@ -300,8 +300,14 @@ The advisory pilot runs typed examples against one edited expression at a time.
 Read baselineDisagreements first. A detection names the proposed and confirmed
 examples separately. Surviving edits with a witness give synthetic inputs for
 the owner to decide. Equivalent and duplicate edits do not count as detections.
-Unresolved means the analysis could not establish a difference. Moves and
-stateful effects need an operation test. Run the app's normal pytest setup on a
+Unresolved means the analysis could not establish a difference. A move edit is
+graded against the rule's update examples where the declaration alone decides
+the step: an undeclared move conflicts, and a missing grant is
+permission_denied. A writer refused while holding the grant met the
+permission's role floor, so that example settles no edit. A move edit no
+example tells apart is operation_required, with the question an example would
+answer: add that example, or name an operation test. Stateful effects need an
+operation test. Run the app's normal pytest setup on a
 disposable test database. Pass an app-relative file or test function that takes the
 unchanged example record as a pytest parameter. From the worked quote app run
 
