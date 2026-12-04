@@ -24,7 +24,7 @@ from terp.core._rule_expressions import (
 from terp.core._rule_records import rule_record
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 from terp.core.base_models import UtcDateTime
-from terp.core.errors import ErrorDetail
+from terp.core.errors import ErrorDetail, ValidationFailedError
 from terp.core.personal import personal_fields
 
 if TYPE_CHECKING:
@@ -253,12 +253,12 @@ class BoundInvariant:
                     number = column.decimal(value)
                     if number is None:
                         return ErrorDetail(
-                            code=self.rule.id, loc=field, msg=column.requirement(value)
+                            code=ValidationFailedError.code, loc=field, msg=column.requirement(value)
                         )
                     value = number
                 elif not column.accepts(value):
                     return ErrorDetail(
-                        code=self.rule.id,
+                        code=ValidationFailedError.code,
                         loc=field,
                         msg=f"{column.name} requires a {column.kind} value.",
                     )

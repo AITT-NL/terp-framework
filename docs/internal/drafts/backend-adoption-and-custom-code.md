@@ -121,8 +121,9 @@ Start by moving one decision at a time. Capture its expected outcomes, run them 
 public operation before and after the change, and switch to a single implementation in the
 same change. The same procedure works in reverse. For a stored calculation, decide which
 historical values to keep and which rows to recompute. If approved quotes retain their original
-margin, verify that editing an unrelated field on an approved quote preserves it. An unconditional
-derived field recomputes on every save. Use custom code when that behavior would alter history.
+margin, verify that editing an unrelated field on an approved quote preserves it. A derived field
+is computed when a save creates the row or changes one of its inputs, and an unrelated edit keeps
+the stored value (ADR 0230). Recomputing older rows is a data migration the team writes.
 For changes that affect persisted values, specify how old and new writers coexist or drain old
 workers before switching. Verify what a rollback does to rows already written by the new version.
 Before tightening a constraint on an existing table, count the stored rows that already fail it.

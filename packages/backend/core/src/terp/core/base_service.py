@@ -42,6 +42,7 @@ from sqlalchemy.orm.exc import StaleDataError as ORMStaleDataError
 from sqlmodel import Session, SQLModel, select
 from sqlmodel.sql.expression import SelectOfScalar
 
+from terp.core._commit_validation import commit_validation
 from terp.core._orm_values import _json_column_fields, _preserve_json_types
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 from terp.core.audit import AuditAction, audit_actor_ctx, emit_audit
@@ -539,7 +540,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         if isinstance(entity, OwnedMixin) and action is AuditAction.CREATED:
             entity.owner_id = audit_actor_ctx.get()
         held: set[str] = set()
-        with enter_write_unit() as outermost:
+        with enter_write_unit(session) as outermost:
             try:
                 session.add(entity)
                 if state is not None and state.persistent:
@@ -560,6 +561,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                     # Flush nested writes for constraint errors. The outer write commits (ADR 0038).
                     session.flush()
                     return entity
+                commit_validation.raise_refused(session)  # a caught nested refusal (ADR 0230)
                 session.commit()
             except IntegrityError as exc:
                 # A unique / referential constraint violation becomes a uniform
@@ -601,7 +603,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         self._refuse_if_append_only(AuditAction.DELETED)
         self._authorize_object_write(entity, AuditAction.DELETED)
         held: set[str] = set()
-        with enter_write_unit() as outermost:
+        with enter_write_unit(session) as outermost:
             try:
                 held |= _personal_in_flight(session, entity)
                 emit_audit(
@@ -621,6 +623,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                     # the single commit to the outermost _save/_remove (ADR 0038).
                     session.flush()
                     return
+                commit_validation.raise_refused(session)  # a caught nested refusal (ADR 0230)
                 session.commit()
             except IntegrityError as exc:
                 # A referential constraint (e.g. a row still referenced by an FK)

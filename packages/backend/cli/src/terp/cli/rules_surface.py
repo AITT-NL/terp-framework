@@ -198,6 +198,15 @@ def _inspect_json(root, *args):
     return json.loads(inspected.stdout, object_pairs_hook=_unique_keys)
 
 
+def holds_modules(root):
+    """Whether *root* holds an app whose models can declare rules."""
+    return (
+        (root / "app").is_dir()
+        or (root / "control_plane").is_dir()
+        or any(root.glob("*/modules"))
+    )
+
+
 def live_rules(root):
     return _index(
         _inspect_json(

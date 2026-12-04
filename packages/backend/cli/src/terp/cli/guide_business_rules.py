@@ -279,13 +279,14 @@ read rule_and_evidence_changes in the rules-approvals result. It names both
 revisions, including a removed example. Read transition_disagreements in the
 rule-examples check when a stored move expectation conflicts with the declaration.
 
-Read rules_state and approval_state in the JSON checks. On an app that has
-never adopted a pin they can be "not_pinned" and "not_adopted" even with live
-declarations. In an adopted app, "matches" describes the pin and "pending"
-identifies decisions the owner still needs to make.
-For an adopted app, the release check requires owner acceptance of the exact
-active revisions and retirement of removed revisions. Only the owner records
-those decisions in rules-approvals.json.
+Read rules_state and approval_state in the JSON checks. On an app with no
+rules-surface.json, rules_state is "not_pinned". approval_state is "not_adopted"
+only while the app declares no rules: each live declaration is "pending" until
+the owner accepts it, with or without a pin. "matches" describes the pin.
+The release check requires owner acceptance of the exact active revisions and
+retirement of removed revisions, so an app that declares rules is held to them
+before it has a pin. Only the owner records those decisions in rules-approvals.json,
+and recording one needs the reviewed rules-surface.json beside it.
 Never rewrite either file just to clear a failing check.
 
     uv run terp verify --profile release --only rules-approvals --format json

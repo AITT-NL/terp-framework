@@ -173,7 +173,7 @@ def allow_session_writes() -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def enter_write_unit() -> Iterator[bool]:
+def enter_write_unit(session: Session | None = None) -> Iterator[bool]:
     """Open the audited write scope and join the current unit of work; yield outermost-ness.
 
     The re-entrant chokepoint scope :meth:`terp.core.BaseService._save` / ``_remove``
@@ -185,12 +185,22 @@ def enter_write_unit() -> Iterator[bool]:
     commit is impossible. Token-based reset restores both the allow flag and the depth
     even if the body raises (the rollback then unwinds the whole unit), so nothing
     leaks across writes sharing a worker thread.
+
+    Given its *session*, a nested write that raises holds its refusal against the
+    session's transaction (ADR 0230): what it staged before refusing (the row, its audit
+    record) is still in the session, so a caller that catches the refusal and carries on
+    would otherwise commit it. The transaction's commit raises the refusal again, in
+    every environment, unless a savepoint around the write was rolled back.
     """
     outermost = _write_depth.get() == 0
     depth_token = _write_depth.set(_write_depth.get() + 1)
     allow_token = _write_allowed.set(True)
     try:
         yield outermost
+    except Exception as refusal:
+        if session is not None and not outermost:
+            commit_validation.refuse_unit(session, refusal)
+        raise
     finally:
         _write_allowed.reset(allow_token)
         _write_depth.reset(depth_token)

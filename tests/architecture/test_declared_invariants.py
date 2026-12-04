@@ -35,6 +35,7 @@ from terp.core import (
     round_to_column,
 )
 from terp.core.app import register_error_handlers
+from terp.core._commit_validation import commit_validation
 from terp.core._internal.session_guard import enter_write_unit
 
 
@@ -178,6 +179,7 @@ def test_custom_write_checks_precision_before_driver_rounding(engine):
             with pytest.raises(ValidationFailedError, match="invalid") as caught:
                 service.change_discount(session, row, value)
             assert "precision 5 and scale 2" in caught.value.details[0].msg
+            assert caught.value.details[0].code == ValidationFailedError.code
         row.discount_pct = Decimal("20.001")
         session.flush()
         session.expire(row)
@@ -347,3 +349,25 @@ def test_ids_are_unique_across_tables_and_inline_matches_helper():
         model(reg, "other_terms", col("amount") >= 0)
     helper = model(registry(), "terms", ceiling(col("amount"), Decimal("1.000")))
     assert declared_rules(inline) == declared_rules(helper)
+
+
+class _QuotesWithSibling(Quotes):
+    """Its create hook writes a sibling quote the ceiling refuses, and carries on."""
+
+    def _after_write(self, session, entity, action):
+        if action is AuditAction.CREATED and entity.note == "first":
+            try:
+                self.create(session, Terms(discount_pct=Decimal("99"), note="sibling"))
+            except ValidationFailedError:
+                pass
+
+
+@pytest.mark.parametrize("mode", ["report", "refuse"])
+def test_a_rule_refusal_a_hook_catches_commits_nothing(engine, mode):
+    """``report`` commits as staging and production do: the commit check only logs."""
+    with commit_validation.pytest_mode(mode), Session(engine) as session:
+        with pytest.raises(ValidationFailedError) as refused:
+            _QuotesWithSibling().create(session, Terms(discount_pct=Decimal("5"), note="first"))
+        assert [detail.code for detail in refused.value.details] == [CEILING]
+    with Session(engine) as session:
+        assert session.exec(select(RuleQuote)).all() == []

@@ -213,6 +213,7 @@ def test_custom_writes_recompute_spoofed_output_and_refuse_rounded_inputs_or_ove
         with pytest.raises(ValidationFailedError) as invalid:
             service._save(writer, row, AuditAction.UPDATED)
         assert invalid.value.details[0].loc == "labour_cost"
+        assert invalid.value.details[0].code == ValidationFailedError.code
         row.revenue = Decimal("9999999999.99")
         row.material_cost = Decimal("-100.00")
         with pytest.raises(ValidationFailedError) as invalid:
@@ -224,6 +225,36 @@ def test_custom_writes_recompute_spoofed_output_and_refuse_rounded_inputs_or_ove
             Decimal("23.50"),
             Decimal("39.10"),
             version,
+        )
+
+
+def test_an_edit_that_leaves_every_input_alone_keeps_a_historical_output(engine):
+    """A margin an earlier formula stored is neither recomputed nor judged by an unrelated
+    edit: today's formula gives -10.00, which the nonnegative-margin rule would refuse."""
+    with engine.begin() as connection:
+        connection.execute(
+            RuleQuote.__table__.insert().values(
+                discount_pct=0, revenue=100, material_cost=60, labour_cost=50, margin=5
+            )
+        )
+    service = Service()
+    with Session(engine) as writer:
+        row = writer.exec(select(RuleQuote)).one()
+        row.note = "renamed"
+        service._save(writer, row, AuditAction.UPDATED)
+        assert row.margin == 5
+        row.margin = Decimal("777")
+        service._save(writer, row, AuditAction.UPDATED)
+        assert row.margin == 5
+        version = row.version
+        row.labour_cost = Decimal("41.00")  # an input moved: -1.00 is computed and judged
+        with pytest.raises(ValidationFailedError) as refused:
+            service._save(writer, row, AuditAction.UPDATED)
+        assert [detail.code for detail in refused.value.details] == ["quote.nonnegative-margin"]
+    with Session(engine) as reader:
+        stored = reader.exec(select(RuleQuote)).one()
+        assert (stored.note, stored.margin, stored.labour_cost, stored.version) == (
+            "renamed", 5, 50, version
         )
 
 
@@ -385,6 +416,22 @@ def test_binding_refuses_ambiguous_writes_cycles_managed_fields_and_loss_of_scal
             rules: ClassVar[Rules] = Rules(
                 derived("private.copy", "result", "original")
             )
+
+
+def test_rules_held_in_any_shape_but_rules_refuse_to_bind_and_a_rules_column_is_the_models():
+    floor = Invariant("held.floor", col("amount") >= 0, says="Require a nonnegative amount.")
+
+    def mapped(held, *extra):
+        reg = registry()
+        columns = [Column(name, Numeric(5, 2)) for name in ("amount", *extra)]
+        table = Table("held", reg.metadata, Column("id", Integer, primary_key=True), *columns)
+        reg.map_imperatively(type("Held", (), {"rules": held}), table)
+
+    for held in (floor, [floor], (floor,), {floor}, frozenset({floor}), Rules):
+        with pytest.raises(TypeError, match=r"Held\.rules .* ClassVar\[Rules\] = Rules"):
+            mapped(held)
+    mapped(None, "rules")
+    mapped(lambda self: [])
 
 
 def test_one_missing_operand_changes_both_rule_revisions_and_grouping_is_visible():

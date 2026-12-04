@@ -85,12 +85,18 @@ def test_matching_requires_an_independent_result_and_observable_inputs():
         case("same-prior-output", patch, updated, before=dict(old, margin="37.40")),
         case("stale-expected", patch, at, before=old),
         case("wrong-operand", inputs, dict(at, material_cost="40.10")),
+        # An edit that leaves every input alone keeps the stored margin, which an earlier
+        # formula may have produced (ADR 0230): expecting it is right, recomputing it is not.
+        case("kept-history", {"note": "new"}, {"margin": "41"}, before=dict(old, margin="41")),
+        case("recomputed-history", {"note": "new"}, at, before=dict(old, margin="41")),
+        case("unrecorded-history", {"note": "new"}, {"margin": "41"}, before=inputs),
     ]
     doc = report(RuleQuote, cases)
     all_inputs, partial = doc["formulas"]
     assert all_inputs["confirmed"] == ["full", "full-update"]
     assert partial["confirmed"] == ["patch"]
     assert [(i["exampleId"], i["fields"]) for i in doc["formula_disagreements"]] == [
+        ("recomputed-history", ["margin"]),
         ("stale-expected", ["margin"]),
         ("wrong-operand", ["material_cost"]),
     ]
@@ -148,6 +154,13 @@ def test_dependent_formulas_use_their_rounded_outputs_and_mapped_column_names():
             {"payable": "8.50"},
         ),
         case("round-carry", dict(inputs, gross="999.995"), {"payable": "998.50"}),
+        # The rounded gross comes out as stored, so the steps below it keep their outputs.
+        case(
+            "kept-below-a-recalculated-step",
+            {"gross": "10.004"},
+            {"payable": "8.40"},
+            before=dict(old, payable="8.40"),
+        ),
     ]
     doc = report(Bill, [dict(c, ruleId="bill.pay") for c in cases])
     full, partial = [r for r in doc["formulas"] if r["ruleId"] == "bill.pay"]

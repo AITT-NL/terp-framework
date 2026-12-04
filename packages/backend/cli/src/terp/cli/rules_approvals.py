@@ -15,6 +15,7 @@ from terp.cli.rules_surface import (
     _index,
     _unique_keys,
     _validator,
+    holds_modules,
     live_rules,
     verify_surface,
 )
@@ -169,13 +170,17 @@ def verify_approvals(root, profile, note_prefix):
         rule_ledger = approvals.is_file() and (
             not decisions or any(subject == "rule" for subject, *_ in decisions)
         )
-        if not (
+        adopted = (
             pin.exists()
             or pin.is_symlink()
             or rule_ledger
             or any(pins.values())
             or is_pinned(root, "rules-surface")
-        ):
+        )
+        # An app that declares rules has adopted them, record or not: first adoption
+        # starts with an empty previous set, so every live rule waits for its acceptance.
+        current = live_rules(root) if adopted or holds_modules(root) else {}
+        if not (adopted or current):
             return (
                 0,
                 f"{note_prefix}business-rule approvals not applicable.",
@@ -183,8 +188,7 @@ def verify_approvals(root, profile, note_prefix):
             )
         if release and refs is None:
             raise ValueError("Release approval comparison needs a Git checkout")
-        current = live_rules(root)
-        if current and not pin.is_file():
+        if adopted and current and not pin.is_file():
             raise ValueError(f"Restore {ARTIFACT} for the current declared rules")
         required = {
             (key, rule["contentHash"], "accepted") for key, rule in current.items()
@@ -223,9 +227,16 @@ def verify_approvals(root, profile, note_prefix):
         detail = "\n".join(
             f"  {row['id']}  {row['outcome']}  {row['contentHash']}" for row in missing
         )
+        first = (
+            ""
+            if adopted
+            else "This app declares business rules and commits no reviewed record of them. "
+            f"Once the owner has reviewed them, commit {ARTIFACT} "
+            "(terp inspect schema --format surface) with their decisions. "
+        )
         return (
             int(release),
-            f"{note_prefix}Owner decisions needed in {APPROVALS}:\n{detail}{note}",
+            f"{note_prefix}{first}Owner decisions needed in {APPROVALS}:\n{detail}{note}",
             result,
         )
     return 0, "All required rule owner decisions are recorded." + note, result

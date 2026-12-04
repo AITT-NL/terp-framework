@@ -19,6 +19,9 @@ decision, 0001 onwards.
   log one warning naming the model and columns. Use `pytest --terp-report-writes`
   to collect migration findings before upgrading. The observer shipped in 0.46.0.
   See ADR 0015 for scope and `terp guide testing` for pytest options.
+- A hook that catches the refusal of a write it made and carries on now fails the whole
+  write, in every environment (ADR 0230). Check before writing, or roll back a savepoint
+  around the write to carry on without it.
 
 ### Added
 
@@ -84,7 +87,9 @@ decision, 0001 onwards.
   derived columns and unrepresentable stored decimals. See `terp guide testing`.
 - `terp verify` reports pending business-rule owner decisions in the full profile
   and requires them for release. Record the exact rule ID and hash as accepted
-  or retired in `rules-approvals.json`. See `terp guide testing`.
+  or retired in `rules-approvals.json`. See `terp guide testing`. An app that
+  declares rules is held to them before it commits `rules-surface.json`: each rule
+  waits for its first acceptance (ADR 0230).
 - `terp inspect schema --format surface` emits a versioned business-rule record.
   `terp inspect schema --compare-rules PREVIOUS_SURFACE` explains changes against
   a saved revision, including the values affected by a changed decimal ceiling.
@@ -95,6 +100,8 @@ decision, 0001 onwards.
   column's scale. Inspection records the mode and places. Custom writes can use
   `round_to_column(Quote.amount, value, mode="half_even")` for the same result.
   An excess-scale refusal identifies the column, its scale, the input scale and the helper.
+  Its detail carries `validation_failed` and the field, never a rule's id: a value the
+  column cannot hold is not a rule's verdict (ADR 0230).
 
 - Row invariants can combine null tests, text comparisons and decimal bounds with
   `&`, `|` and `~`. For example, `col("deleted_at").is_null() | col("status").equals("draft")`
@@ -107,9 +114,13 @@ decision, 0001 onwards.
   the subject's current grant. A missing grant returns 403. Trusted service and
   worker entry points can bind their authenticated caller with `bind_transition_principal`.
 - `Derived` computes a decimal output from columns on the same row. A quote can declare
-  `margin = revenue - material_cost - labour_cost`. Every service save recomputes it before
-  write hooks, including when a patch changes just one cost. Input schemas that expose a
-  computed field are refused. `terp inspect schema` shows the formula, and its JSON records
+  `margin = revenue - material_cost - labour_cost`. A service save computes it before write
+  hooks when it creates the row or changes an input, including when a patch changes just one
+  cost. An edit that changes no input keeps the stored value, which an earlier formula may
+  have produced, and puts back a value written to it: recomputing history is a data
+  migration (ADR 0230). `terp verify --only rule-examples` replays an update example the same
+  way, so an example that expects a recalculation the save will not make is a disagreement.
+  Input schemas that expose a computed field are refused. `terp inspect schema` shows the formula, and its JSON records
   the revision of each rule that supplies an input.
 
 - A table can declare a decimal ceiling or floor in a `ClassVar[Rules]`. For example,
@@ -117,10 +128,21 @@ decision, 0001 onwards.
   accepts 25.00 and refuses 25.01 through generated CRUD and custom service saves. An unrelated
   edit to a historical row can proceed. `terp inspect schema --format json` reports the bound
   column, comparison, owner sentence and revision hash. Import `Rules`, `Invariant` and `col`
-  from `terp.core` and give the field explicit decimal precision and scale. The Python and npm
+  from `terp.core` and give the field explicit decimal precision and scale. A `rules`
+  attribute that holds declarations in any other shape than `Rules(...)` refuses to map. The Python and npm
   readers pin the published rule contracts at 0.51.0.
 
 ### Fixed
+
+- **A write refused inside another write's unit refuses the unit** (ADR 0230). A nested
+  `_save` or `_remove` stages its row and its audit record before a rule, its own hook or the
+  audit sink can refuse it. When the hook that made the nested write caught the refusal and
+  carried on, the outermost write committed what had been refused. That happened in staging
+  and production always, and in local development and tests whenever the writer had already
+  accepted the refused row. The unit's commit now raises the caught refusal again in every
+  environment, and the client gets the refusal's own response: a caught constraint conflict is
+  the 409, not a 500 for a transaction rolled back underneath it. Rolling back a savepoint
+  around the write still discards it.
 
 - Generated production backends and the release signer now use the refreshed
   Python 3.15.2 slim image digest.

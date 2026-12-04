@@ -16,6 +16,11 @@ from terp.core.config import get_settings
 
 _logger = logging.getLogger("terp.core.writes")
 
+_REFUSED_IN_UNIT = (
+    "A write refused inside a write unit refuses the unit (ADR 0230): if it is caught, the "
+    "unit's commit raises it again. Check before writing, or roll back a savepoint around it."
+)
+
 
 class UnvalidatedWriteError(RuntimeError):
     """An ORM row differs from the last state accepted by its writer."""
@@ -60,10 +65,34 @@ class CommitValidation(WriteJournal):
             event.listen(connection, "savepoint", listener)
             self._journal(session, tx).sqlite_listeners.callback(event.remove, connection, "savepoint", listener)
 
+    def refuse_unit(self, session: Session, refusal: Exception) -> None:
+        """Hold a nested write's *refusal* against the transaction it staged its work in.
+
+        The transaction's commit raises it again, whatever the environment; rolling back a
+        savepoint around the write discards it with the work (ADR 0230)."""
+        if not isinstance(session, Session) or session.get_transaction() is None:
+            return  # A session double, or a write that refused before staging anything.
+        journal = self._journal(session)
+        if journal.refused is None:
+            refusal.add_note(_REFUSED_IN_UNIT)
+            journal.refused = refusal
+
+    def raise_refused(self, session: Session) -> None:
+        """Raise the refusal held against the session's transaction, if there is one.
+
+        The outermost write asks before it commits: a nested write whose flush failed leaves
+        a transaction SQLAlchemy will not prepare, so its commit never reaches the check."""
+        if not isinstance(session, Session) or session.get_transaction() is None:
+            return
+        if (refused := self._journal(session).refused) is not None:
+            raise refused
+
     def _before_commit(self, session: Session) -> None:
         if session.in_nested_transaction():
             return  # A released savepoint contributes to the parent's journal.
         journal = self._journal(session)
+        if journal.refused is not None:
+            raise journal.refused
         if journal.refusal:
             raise UnvalidatedWriteError(journal.refusal)
         if self._refuse():
@@ -86,7 +115,9 @@ class CommitValidation(WriteJournal):
         journal = self._journal(session)
         changes = journal.changes
         if nested := session.get_nested_transaction():
-            self._journal(session, nested.parent).changes.extend(changes)
+            parent = self._journal(session, nested.parent)
+            parent.changes.extend(changes)
+            parent.refused = parent.refused or journal.refused
         elif changes and (self.reports or not journal.validating):
             rows = _findings(changes)
             if rows and self.test_mode is None:
