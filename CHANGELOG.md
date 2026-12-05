@@ -36,6 +36,12 @@ decision, 0001 onwards.
 
 ### Added
 
+- `ConversationComposer` in `@terpjs/react-core` provides controlled multiline
+  message entry with send, stop and error feedback. The caller supplies its run handlers.
+- `CanvasHost` accepts a named `sidePanel` for contextual controls. A workspace can toggle
+  the panel from its actions while preserving its drawing and keeping long panel content
+  inside the viewport.
+
 - **A write's audit record names the declared business rules that judged it, each at its
   revision (ADR 0230).** `AuditRecord.rules` maps each rule's id to the content hash of the
   revision that ran, the hash `rules-surface.json` records and `rules-approvals.json` accepts

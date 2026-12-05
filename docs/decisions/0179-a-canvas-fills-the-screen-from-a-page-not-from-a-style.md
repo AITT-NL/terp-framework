@@ -133,3 +133,14 @@ changes here.
 **Only the workspace changes.** Every selector added is keyed on `data-fill="workspace"` or on
 the two new markers; the one shared rule touched, the measure's `:not()`, gains an entry for the
 host and nothing else. The full screenshot lane re-ran with no other baseline moved.
+
+### A panel inside the canvas host
+
+A drawing and its selected-item properties need to remain visible together. The host can
+reserve space for a named panel and resize the drawing in place. The panel owns its scroll.
+It sits at the inline end on a wide host and below the drawing on a narrow host.
+
+The caller supplies the panel contents and controls whether it is open. The page actions can
+hold the toggle. This also accommodates a conversation about a drawing under ADR 0192.
+The workspace body still contains one host. The panel adds no provider or transcript
+dependency to a drawing that uses it for object properties.

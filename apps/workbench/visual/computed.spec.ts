@@ -1947,6 +1947,44 @@ test("a workspace's canvas takes the full track in a measured shell (ADR 0179)",
   expect(widths.host).toBe(widths.article);
 });
 
+test("a scrollable workspace panel reserves space inside a wide or narrow host", async ({ page }) => {
+  await page.goto("/?theme=midday&only=workspace-page");
+  const host = page.locator('[data-terp="canvas-host"]');
+  await host.waitFor();
+  // WorkspacePage.test checks the component's named, focusable section. Probe its CSS
+  // with passive, overflowing content so arrow keys must scroll the panel itself.
+  await host.evaluate(element => {
+    const panel = document.createElement("section");
+    panel.dataset.terp = "canvas-host-panel";
+    panel.tabIndex = 0;
+    for (let i = 0; i < 100; i++) {
+      const row = document.createElement("p");
+      row.textContent = String(i);
+      panel.append(row);
+    }
+    element.append(panel);
+  });
+  const panel = host.locator('[data-terp="canvas-host-panel"]');
+  const layer = host.locator('[data-terp="canvas-host-layer"]');
+  await panel.focus();
+  await panel.press("ArrowDown");
+  await expect.poll(() => panel.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  for (const dir of ["ltr", "rtl"]) {
+    await host.evaluate((element, direction) => { element.setAttribute("dir", direction); }, dir);
+    const wide = (await panel.boundingBox())!;
+    const drawing = (await layer.boundingBox())!;
+    const gap = dir === "rtl" ? drawing.x - (wide.x + wide.width) : wide.x - (drawing.x + drawing.width);
+    expect(Math.abs(gap)).toBeLessThan(1);
+    expect(Math.abs(wide.height - drawing.height)).toBeLessThan(1);
+  }
+  // Narrow the host alone to verify that the breakpoint follows the available canvas.
+  await host.evaluate(element => { element.style.width = "30rem"; });
+  const narrow = (await panel.boundingBox())!;
+  const drawing = (await layer.boundingBox())!;
+  expect(Math.abs(narrow.width - drawing.width)).toBeLessThan(1);
+  expect(Math.abs(narrow.y - (drawing.y + drawing.height))).toBeLessThan(1);
+});
+
 test("a chart's hidden table takes no room on the page", async ({ page }) => {
   // The chart's words for screen readers are visually hidden. The rule shrinks a box to 1px,
   // and a table's width and height are minimums, so a hidden <table> kept its full size: placed
