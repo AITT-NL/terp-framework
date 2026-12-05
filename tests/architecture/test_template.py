@@ -1875,7 +1875,8 @@ def test_the_agent_rulebook_and_readme_carry_the_generated_upgrade() -> None:
     a missed render is red under `terp verify --only generated`. Both documents an app reads
     say so, and the rulebook lists the check among the ones a test failure cannot explain."""
     rulebook = (_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8")
-    assert "Six of the profile's checks ask questions the test suite cannot" in rulebook
+    assert "Seven of the profile's checks ask questions the test suite cannot" in rulebook
+    assert "- `diff-mutation` — would a test notice each line this change writes going wrong?" in rulebook
     assert "- `generated` — are the production build files the framework's render?" in rulebook
     recipe = rulebook.index("the upgrade is `copier update`, then the install")
     assert recipe < rulebook.index("**`uv run terp deployment render`**", recipe)

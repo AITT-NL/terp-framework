@@ -23,10 +23,12 @@
    pull request's base, or the commit before a push), else the merge base with the default
    branch, else the last commit on it; with no commit, everything. A file Git does not track yet
    is new in full; a rename counts only its edits; a deleted line leaves nothing to mutate. The
-   scanned roots are the arch gate's (`app` and every declared package root), less tests,
-   migrations and `conftest.py`, and a blank or comment-only line is no part of the question. A
-   line the change did not write is not its debt, so an old weak spot in a function the change
-   touches does not fail it.
+   scanned roots are the arch gate's (`app` and every declared root, nested ones included), less
+   tests, migrations and `conftest.py`, and a blank or comment-only line is no part of the
+   question. A line the change did not write is not its debt, so an old weak spot in a function
+   the change touches does not fail it. In the `release` profile the change is the release's
+   last one, as it is for the rules' revisions: every change before it was judged when CI merged
+   it, against the pull request's base or the commit before the push.
 3. **mutmut is the realisation, and Terp writes its one configuration.** The check copies the
    working tree (the files Git tracks or would track) into a scratch directory, appends a
    `[tool.mutmut]` table to the copy's `pyproject.toml` that names the changed files and the
@@ -36,24 +38,38 @@
    per-mutant record (its source span and exit code) and judges only the mutants on changed
    lines. An app's own `[tool.mutmut]` is refused, because a second configuration is a second
    place to take code out of the question. mutmut is a dev dependency, in the template from
-   this release, held to `>=3.10.0,<4`: 3.10 is the first release that records a mutant's
-   source span, and a major release may move it.
-4. **A change with nothing to ask about gives no verdict, and says so.** When it writes no line
-   inside a function body, when the functions it writes carry no mutant mutmut makes (a
-   decorated function, such as a route handler, is not mutated), or when no mutant touches a
-   changed line, the check passes as not applicable, so the lane reads not-run rather than
-   passed. A green report counts the changed lines that carried no mutant.
-5. **mutmut's `# pragma: no mutate` is refused, unless a person says why.** The pragma takes a
+   this release, held to `>=3.10.0,<4`: 3.10 is the release the check is built and tested
+   against, and a major release may move the record it reads.
+4. **A test module that imports the architecture gate is left out of the mutation run, and the
+   report says so.** mutmut runs the suite from its copy, where each changed file holds every
+   mutant of its functions, many times its own length and every budgeted marker in them copied
+   once per mutant. The gate reads that source and fails on what mutmut wrote, which would make
+   the check red for every ordinary change in a generated app. `terp check` and the
+   `backend-tests` check hold the gate on the real source. Leaving a test out of the run can only
+   let a mutant survive, never hide one.
+5. **What mutmut does not mutate is named, with the reason, and gives no verdict.** mutmut
+   mutates a module-level function and a method of a module-level class. It does not mutate a
+   decorated function (a lone `staticmethod` or `classmethod` aside), such as a route handler; a
+   method of a nested class; a function defined under an `if`, a `try`, a `with` or a loop;
+   `__new__`, `__getattribute__` or `__setattr__`; or a function it finds nothing in to change.
+   The check mirrors that selection, held against mutmut's own on every case, and every report
+   names each changed function of those kinds by file, line and reason. When the change writes
+   nothing else, or no mutant touches a changed line, the check passes as not applicable, so the
+   lane reads not-run rather than passed. A green report also counts the changed lines no mutant
+   touched.
+6. **mutmut's `# pragma: no mutate` is refused, unless a person says why.** The pragma takes a
    line out of the question, so a mutant there can never survive. The `no_mutation_pragmas`
    catalog rule refuses it except beside `# arch-allow-no-mutation-pragmas: <why the two are
    equivalent>`, counted in the escape-hatch budget. It is for one case: an equivalent mutant
    (one no test can tell apart, because the two forms mean the same) that no rewrite of the line
    removes. The report and `terp guide testing` say to write the test first, then to write the
    line once, and that the marker is a person's decision, never an agent's.
-6. **A check that cannot reach a verdict is red and says what would let it.** mutmut missing or
+7. **A check that cannot reach a verdict is red and says what would let it.** mutmut missing or
    outside the supported range (with the `uv add` line), no Git checkout, a change base Git does
    not know, a scanned root that is not there, a file that does not parse or is not UTF-8, a
-   path Git quotes, and a suite that cannot run in the copy, with mutmut's own output.
+   path Git quotes, and a suite that cannot run in the copy, with mutmut's own output and the
+   three ways a test fails there: it reads a file Git ignores, one outside the project, or the
+   app's own source.
 
 ## Context
 
@@ -74,6 +90,12 @@ own Git change detection was not used, because it picks its own base and mutates
 `mutate_only_covered_lines` was not used, because it would drop exactly the changed lines no test
 runs, which are the first finding this check exists to make.
 
+Decision 5 leaves a way out that is named but not counted: a function written as a decorated
+one, or nested, is not asked about. Counting it would make every route handler a finding with no
+answer but the pragma, and a handler is where the framework asks for little logic. Naming it in
+every report keeps it visible to the reviewer of the change, and the plain way to have it judged,
+moving the logic into a function the handler calls, is the one the guide teaches.
+
 The check is build-time only. What it judges is a property of the tests, which the running app
 cannot observe; the `no_mutation_pragmas` catalog entry records that as `not-applicable`
 (ADR 0084).
@@ -90,18 +112,24 @@ copy of the example does not hold.
 
 ## What is built
 
-- **The check.** `terp.cli.diff_mutation`, dispatched from `terp verify` as `diff-mutation` in
+- **The check.** `terp.cli.diff_mutation`, with its line selector in
+  `terp.cli.diff_mutation_lines`, dispatched from `terp verify` as `diff-mutation` in
   the `full` and `release` profiles and composed into `test-adequacy`. Held end to end, with the
   real mutmut on a scratch Git project, by `tests/architecture/test_diff_mutation.py`: a green
   change; a red change with a surviving and an untested mutant; a change no test runs at all; a
-  project below its repository's root; each change with nothing to ask about; a suite that
-  cannot run in the copy; and each way the check refuses to reach a verdict. The profile and
-  lane composition are held in `tests/architecture/test_cli_verify.py`.
+  project below its repository's root; a change under a nested declared root; a path with a
+  space; a suite that runs the architecture gate over a budgeted marker; each change with
+  nothing to ask about, with the functions it names; a suite that cannot run in the copy; and
+  each way the check refuses to reach a verdict. The functions it mutates and their names are
+  held against mutmut's own `mutate_file_contents`. The profile and the `test-adequacy` lane
+  (its composition and its emitted status) are held in `tests/architecture/test_cli_verify.py`.
+  The template-acceptance job runs the check on every render, over a change of its own.
 - **The rule.** `no_mutation_pragmas` in `terp.arch.rules.hygiene`, with its catalog entry,
   corpus and rule page, held by `test_no_mutation_pragmas` in
   `tests/architecture/test_arch_harness.py` and the catalog and corpus tests.
-- **The template.** mutmut in the dev group, and the CI step that sets the change base named for
-  both checks that read it.
+- **The template.** mutmut in the dev group, the CI step that sets the change base named for
+  both checks that read it, and the check in the agent rulebook's list of what a test failure
+  cannot explain.
 - **The guide.** `terp guide testing` says what a finding means and how to answer it.
 
 ## Not done
@@ -113,8 +141,8 @@ copy of the example does not hold.
   it is safe only once the cache is keyed on everything a verdict depends on, the tests included.
 - **The framework does not run the check on itself yet,** per change or as a periodic full run
   whose score may only rise.
-- **A decorated function's body is not mutated.** That is mutmut's limit, and it is said, never
-  passed over; the guide says to keep logic in what a route handler calls.
+- **What mutmut does not mutate is not judged** (decision 5). That is mutmut's limit; it is said,
+  never passed over, and not counted.
 - **No run-time budget is set for `full`.** The measurements above are the first evidence.
 
 ## Alternatives

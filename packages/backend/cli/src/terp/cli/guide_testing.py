@@ -343,13 +343,18 @@ function, and is red for every fault on a line the change wrote that no test fai
   `# pragma: no mutate`, with `# arch-allow-no-mutation-pragmas: <why the two are
   equivalent>` on it or the line above, counted in escape-hatch-budget.json
   (`no_mutation_pragmas`). Never an agent's call.
-  NOT JUDGED, AND SAID: a decorated function (a route handler), which mutmut does not
-  mutate -- test what it calls, where the logic belongs anyway; a changed line no mutant
-  touches (a declaration, a docstring). A change with neither is "not applicable".
+  NOT JUDGED, AND NAMED IN EVERY REPORT: a function mutmut makes no mutant of -- a decorated
+  one (a route handler), a method of a nested class, one defined under an `if`, `try`, `with`
+  or loop. Test what it calls, where the logic belongs anyway. A changed line no mutant
+  touches (a declaration, a docstring) is counted. A change with nothing else to ask about
+  is "not applicable".
   mutmut is a dev dependency (`uv add --dev "mutmut>=3.10.0,<4"`). Terp writes the one
   configuration into a scratch copy of the working tree and runs the suite there, so an
   app's own [tool.mutmut] is refused, and a test that reads a file Git ignores fails in
   the copy, as does one that reads outside the project: generate it in a fixture instead.
+  The copy's changed files hold every mutant, so a test that reads the app's source as text
+  fails there too. A test module that imports terp.arch is left out of the run for that
+  reason, and the report says so; `terp check` holds the gate on the real source.
 
 TWO FIXTURES, ONE SEAM. A seam holds one runtime, so the last install wins - and pytest
 decides "last" from the FIXTURE GRAPH, not from the order of your test's parameters. A tap

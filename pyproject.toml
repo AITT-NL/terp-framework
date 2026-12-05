@@ -97,8 +97,8 @@ dev = [
     # repository. Pinned to one exact release (ADR 0086) so the Python and npm pins
     # can be compared.
     "terp-spec==0.51.0",
-    # The diff-mutation check (ADR 0232) drives mutmut and reads the per-mutant record
-    # mutmut 3.10 began writing; its tests run it on a scratch project.
+    # The diff-mutation check (ADR 0232) drives mutmut and reads its per-mutant record;
+    # its tests run the real mutmut on scratch projects. 3.10 is what it is tested against.
     "mutmut>=3.10.0,<4",
 ]
 # CI-only generic backstops (NOT part of the `pytest --cov=terp` gate; they

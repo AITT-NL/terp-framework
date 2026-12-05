@@ -570,6 +570,34 @@ jobs:
           # module, and only the hub variant ran deptry, after it had been grown.
           uv run deptry .
 
+      # diff-mutation (ADR 0232) as a generated app's CI runs it: the render's whole suite in
+      # mutmut's copy, its architecture-gate module left out, over a change planted here. A
+      # function its test pins is green; an untested one beside it is red and named.
+      - name: Run diff-mutation over a planted change
+        working-directory: /tmp/acceptance-app
+        env:
+          UV_FIND_LINKS: /tmp/terp-wheels
+          TERP_TEST_POSTGRES_URL: postgresql+psycopg://postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres
+        run: |
+          set -euo pipefail
+          git init -q -b main
+          git add -A
+          git -c user.name=acceptance -c user.email=acceptance@example.invalid commit -qm render
+          printf '%s\n' 'def capped(value: int, ceiling: int) -> int:' \
+            '    return min(value, ceiling)' > app/limits.py
+          printf '%s\n' 'from app.limits import capped' '' '' 'def test_capped() -> None:' \
+            '    assert capped(3, 5) == 3' '    assert capped(7, 5) == 5' > tests/test_limits.py
+          uv run terp verify --profile full --only diff-mutation
+          printf '%s\n' '' '' 'def floor(value: int, least: int) -> int:' \
+            '    return max(value, least)' >> app/limits.py
+          if uv run terp verify --profile full --only diff-mutation > /tmp/diff-mutation-red.txt; then
+            cat /tmp/diff-mutation-red.txt
+            echo "an untested function passed diff-mutation" >&2
+            exit 1
+          fi
+          grep -F "app.limits.x_floor__mutmut_1 no test runs it" /tmp/diff-mutation-red.txt
+          git clean -fdq app tests
+
       # The render, booted as every deploy runs it: ENVIRONMENT=production, a generated
       # SECRET_KEY, the database brought to every head first, the lifespan started and
       # /health/ready answering 200, in-process and from the app's own environment, so

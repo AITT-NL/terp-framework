@@ -57,9 +57,13 @@ decision, 0001 onwards.
   detected; one that survives every test that runs it, that no test runs, or that was not run is
   red, named by file, line and key with its diff and what answers it. The change is the one the
   business-rule checks read (`TERP_RULES_BASE_REF`, else the merge base with the default
-  branch), and a line it did not write is not its debt. A change that writes no function body,
-  or only decorated functions mutmut does not mutate, gives no verdict. The check runs in `full`
-  and `release` and answers the `test-adequacy` assurance lane, which read not-run until now.
+  branch), and a line it did not write is not its debt. A function mutmut makes no mutant of (a
+  decorated one, a method of a nested class, one defined under an `if`, a `try`, a `with` or a
+  loop) is named in every report and not judged, and a change with nothing else to ask about
+  gives no verdict. A test module that imports `terp.arch` is left out of the mutation run,
+  because the gate would read mutmut's rewritten copy, and the report says how many were. The
+  check runs in `full` and `release` and answers the `test-adequacy` assurance lane, which read
+  not-run until now.
   A new catalog rule, `no_mutation_pragmas`, refuses mutmut's `# pragma: no mutate` unless a
   person justifies it with `# arch-allow-no-mutation-pragmas: <why the two are equivalent>`,
   counted in the escape-hatch budget. `terp guide testing` says how to answer a finding. On the

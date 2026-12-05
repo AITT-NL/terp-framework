@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import pathlib
 import subprocess
+import sys
 
 import pytest
 
@@ -21,6 +22,7 @@ from terp.cli.diff_mutation import (
     changed_lines,
     judge,
     run_diff_mutation,
+    scanned_roots,
     touched_functions,
     workspace,
 )
@@ -143,6 +145,56 @@ def test_a_project_below_its_repository_root_judges_its_own_change(tmp_path: pat
     assert "app/calc.py:10: app.calc.x_capped__mutmut_1 no test runs it" in report
 
 
+def test_a_suite_that_runs_the_architecture_gate_is_judged_on_its_behaviour(tmp_path: pathlib.Path) -> None:
+    """The gate reads source, which the copy holds mutated: every budgeted marker in a changed
+    function is copied once per mutant, and the gate there would fail on what mutmut wrote."""
+    gate = (
+        "from terp.arch import assert_app_clean\n\n\n"
+        "def test_architecture():\n    assert_app_clean('app', budget_path='escape-hatch-budget.json')\n"
+    )
+    marked = "    print(value)  # arch-allow-no-print: a scratch example of one budgeted marker\n"
+    root = _project(tmp_path, {
+        "tests/test_architecture.py": gate,
+        "escape-hatch-budget.json": '{"arch-allow-no-print": 1}\n',
+        "app/calc.py": CALC + "\n\ndef over(value, limit):\n" + marked + "    return value >= limit\n",
+    })
+    _write(root, {
+        "app/calc.py": CALC + "\n\ndef over(value, limit):\n" + marked + "    return value > limit\n",
+        "tests/test_over.py": (
+            "from app.calc import over\n\n\ndef test_over():\n"
+            "    assert over(3, 2) and not over(2, 2) and not over(1, 2)\n"
+        ),
+    })
+    assert subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=root, capture_output=True, check=False
+    ).returncode == 0
+    code, report, _extra = run_diff_mutation(root)
+    assert code == 0, report
+    assert report.startswith("1 mutant(s) on the lines this change writes in 1 file(s), each detected by a test")
+    assert "1 test module(s) that run the architecture gate left out of the run" in report
+
+
+def test_a_change_under_a_nested_declared_root_is_judged(tmp_path: pathlib.Path) -> None:
+    root = _project(tmp_path, {
+        "pyproject.toml": PYPROJECT + '\n[tool.terp.arch]\ncompanions = ["services/worker"]\n',
+        "services/__init__.py": "",
+        "services/worker/__init__.py": "",
+        "services/worker/jobs.py": "def run():\n    return 1\n",
+    })
+    _write(root, {"services/worker/jobs.py": "def run():\n    return 1\n\n\ndef capped(a):\n    return a > 3\n"})
+    assert changed_lines(root, change_base(root), scanned_roots(root)) == {"services/worker/jobs.py": {5, 6}}
+    code, report, _extra = run_diff_mutation(root)
+    assert code == 1, report
+    assert "services/worker/jobs.py:6: services.worker.jobs.x_capped__mutmut_1 no test runs it" in report
+
+
+def test_a_path_with_a_space_is_read(tmp_path: pathlib.Path) -> None:
+    """Git ends such a name with a tab in the diff header; the tab is not part of the name."""
+    root = _project(tmp_path, {"app/my mod.py": "def f(a):\n    return a\n"})
+    _write(root, {"app/my mod.py": "def f(a):\n    return a + 1\n"})
+    assert changed_lines(root, change_base(root), ["app"]) == {"app/my mod.py": {2}}
+
+
 def test_a_change_with_nothing_to_mutate_gives_no_verdict(tmp_path: pathlib.Path) -> None:
     """Applicable false: an assurance lane composed of it reads not-run, never passed."""
     root = _project(tmp_path)
@@ -160,7 +212,7 @@ def test_a_change_with_nothing_to_mutate_gives_no_verdict(tmp_path: pathlib.Path
     })
     code, report, extra = run_diff_mutation(root)
     assert (code, extra) == (0, {"applicable": False})
-    assert "this change writes 1 changed line(s), none in a function body" in report
+    assert "this change writes 1 changed line(s), none in a function mutmut mutates" in report
 
 
 def test_code_no_test_runs_at_all_is_red(tmp_path: pathlib.Path) -> None:
@@ -172,16 +224,27 @@ def test_code_no_test_runs_at_all_is_red(tmp_path: pathlib.Path) -> None:
     assert "app/shapes.py:6: app.shapes.x_side__mutmut_1 no test runs it" in report
 
 
-def test_functions_mutmut_makes_no_mutant_of_give_no_verdict(tmp_path: pathlib.Path) -> None:
-    """A decorated function is not mutated; a changed line with no mutant on it is not judged."""
+def test_functions_mutmut_makes_no_mutant_of_give_no_verdict_and_are_named(tmp_path: pathlib.Path) -> None:
+    """What mutmut does not mutate is named with the reason, never passed over in silence."""
     root = _project(tmp_path, {
         "app/shapes.py": "def area(a, b):\n    c = a * b\n    return c\n",
         "tests/test_shapes.py": "from app.shapes import area\n\n\ndef test_area():\n    assert area(2, 3) == 6\n",
     })
-    _write(root, {"app/calc.py": "import functools\n\n" + CALC + "\n\n@functools.cache\ndef cached(a):\n    return a + 1\n"})
+    _write(root, {"app/calc.py": CALC + (
+        "\n\n@cache\ndef cached(a):\n    return a + 1\n"
+        "\n\nclass Box:\n    class Lid:\n        def lift(self, a):\n            return a + 1\n"
+    )})
+    code, report, extra = run_diff_mutation(root)
+    assert (code, extra) == (0, {"applicable": False}), report
+    assert "none in a function mutmut mutates" in report
+    assert ("Not judged, because mutmut makes no mutant of them: app/calc.py:9 cached (decorated), "
+            "app/calc.py:16 Box.Lid.lift (a method of a nested class)") in report
+    # A function mutmut reaches and finds nothing in to change.
+    _write(root, {"app/calc.py": CALC + "\n\ndef noop(a):\n    pass\n"})
     code, report, extra = run_diff_mutation(root)
     assert (code, extra) == (0, {"applicable": False}), report
     assert "the 1 function(s) this change writes carry no mutant mutmut makes" in report
+    assert "app/calc.py:9 noop (mutmut made no mutant of it)" in report
     _git(root, "checkout", "--", "app/calc.py")
     # The function has a mutant (`a * b`), but not on the line the change wrote.
     _write(root, {"app/shapes.py": "def area(a, b):\n    c = a * b\n    return (c)\n"})
@@ -203,7 +266,7 @@ def test_a_suite_that_cannot_run_in_the_copy_is_red(tmp_path: pathlib.Path) -> N
     code, report, _extra = run_diff_mutation(root)
     assert code == 1
     assert "mutmut could not run this project's suite in the copy it mutates" in report
-    assert "a test that reads a file Git ignores, or one outside the project, fails there" in report
+    assert "a test that reads a file Git ignores, one outside the project, or the app's own source fails there" in report
 
 
 @pytest.mark.parametrize(
@@ -232,7 +295,7 @@ def test_a_missing_or_unsupported_mutmut_is_red_and_names_the_install(
         ("own mutmut table", "pyproject.toml declares [tool.mutmut]"),
         ("unknown base", "Cannot resolve rule comparison ref"),
         ("missing root", "declares 'control_plane' but"),
-        ("unparsable", "app/broken.py does not parse (line 1)"),
+        ("unparsable", "app/broken.py does not parse as Python, so no mutant can be made of it: `python -m py_compile app/broken.py`"),
         ("not utf-8", "app/latin.py cannot be read as UTF-8 text"),
         ("quoted path", "Git wrote a path this check cannot read"),
     ],
@@ -295,26 +358,92 @@ def test_without_git_the_check_says_to_install_it(
         changed_lines(tmp_path, EMPTY_TREE, ["app"])
 
 
-def test_functions_are_named_as_mutmut_names_them() -> None:
-    source = (
-        "class Outer:\n"
-        "    class Inner:\n"
-        "        async def fetch(self):\n"
-        "            return 1\n"
-        "    def run(self):\n"
-        "        def helper():\n"
-        "            return 2\n"
-        "        return helper()\n"
-        "def top():\n"
-        "    return 3\n"
-    )
-    every = set(range(1, 11))
-    assert touched_functions(source, "app/jobs/__init__.py", every) == {
-        "app.jobs.xǁOuter.Innerǁfetch": range(3, 5),
-        "app.jobs.xǁOuterǁrun": range(5, 9),
-        "app.jobs.x_top": range(9, 11),
+SHAPES = """\
+import sys
+
+
+def top(a):
+    def helper():
+        return a + 2
+    return helper() + 1
+
+
+@decorate
+def handler(a):
+    return a + 1
+
+
+class Outer:
+    def method(self, a):
+        return a - 1
+
+    @staticmethod
+    def stat(a):
+        return a * 2
+
+    @property
+    def prop(self):
+        return 1 + 1
+
+    def __new__(cls):
+        return super().__new__(cls) or 1 + 1
+
+    class Inner:
+        def deep(self, a):
+            return a + 2
+
+    if sys.version_info > (3,):
+        def maybe(self):
+            return 3 + 1
+
+
+if sys.version_info > (3,):
+    def conditional(a):
+        return a or 1
+
+try:
+    def tried(a):
+        return a + 1
+except ImportError:
+    pass
+
+
+async def later(a):
+    return a + 1
+"""
+
+
+@pytest.mark.parametrize("path", ["app/jobs/__init__.py", "app/jobs/shapes.py", "src/lib/shapes.py"])
+def test_the_functions_mutated_are_mutmut_s_own_by_its_own_names(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """Held against mutmut itself, so a release that mutates more or less fails here."""
+    from mutmut import configuration
+    from mutmut.mutation.file_mutation import mutate_file_contents
+    from mutmut.utils.format_utils import get_mutant_name
+
+    _write(tmp_path, {"pyproject.toml": '[tool.mutmut]\nsource_paths = ["app"]\n', "app/__init__.py": ""})
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(configuration, "_config", None)
+    made = mutate_file_contents(path, SHAPES).mutant_names
+    every = set(range(1, SHAPES.count("\n") + 1))
+    mutated, unmutated = touched_functions(SHAPES, path, every)
+    assert set(mutated) == {
+        get_mutant_name(pathlib.Path(path), name.partition("__mutmut_")[0]) for name in made
     }
-    assert set(touched_functions(source, "src/lib.py", {7})) == {"lib.xǁOuterǁrun"}
+    assert [(name, why) for _line, name, why in unmutated] == [
+        ("handler", "decorated"),
+        ("Outer.prop", "decorated"),
+        ("Outer.__new__", "mutmut never mutates it"),
+        ("Outer.Inner.deep", "a method of a nested class"),
+        ("Outer.maybe", "defined under a statement mutmut does not enter"),
+        ("conditional", "defined under a statement mutmut does not enter"),
+        ("tried", "defined under a statement mutmut does not enter"),
+    ]
+    # Only the functions holding a changed line, the decorator's line included.
+    mutated, unmutated = touched_functions(SHAPES, path, {6, 10})
+    assert [name.rpartition(".")[2] for name in mutated] == ["x_top"]
+    assert unmutated == [(10, "handler", "decorated")]
 
 
 def test_judge_reads_every_mutant_on_a_changed_line(tmp_path: pathlib.Path) -> None:
@@ -333,8 +462,9 @@ def test_judge_reads_every_mutant_on_a_changed_line(tmp_path: pathlib.Path) -> N
         "exit_code_by_key": {key: code for key, (code, _span) in keys.items()},
         "source_span_by_key": {key: span for key, (_code, span) in keys.items()},
     }), encoding="utf-8")
-    judged, unmutated, findings = judge(tmp_path, {"app/calc.py": {2, 3, 4, 6, 7}})
+    judged, unmutated, findings, made = judge(tmp_path, {"app/calc.py": {2, 3, 4, 6, 7}})
     assert (judged, unmutated) == (5, 1)
+    assert made == {"app.calc.x_f", "app.calc.x_g", "app.calc.x_h"}
     assert findings == [
         ("app/calc.py", 3, "app.calc.x_f__mutmut_2", "survived every test that runs it"),
         ("app/calc.py", 6, "app.calc.x_g__mutmut_1", "was not run"),
@@ -350,14 +480,25 @@ def test_the_copy_holds_what_git_would_track_and_terp_s_configuration(tmp_path: 
     (root / "pyproject.toml").unlink()
     (root / "app" / "calc.py").unlink()
     _write(root, {"mutants/app/stale.py": "x = 1\n", "app/new.py": "y = 2\n"})
+    _write(root, {
+        # The architecture gate reads the app's source, which the copy holds mutated.
+        "tests/test_architecture.py": "from terp.arch import assert_app_clean\n",
+        "tests/deep/test_rules.py": "import terp.arch.rules\n",
+        # Neither of these is the gate.
+        "tests/test_archive.py": "from terp.archive import shelve\n",
+        "tests/test_broken.py": "def (:\n",
+        "tests/helpers.py": "from terp.arch import assert_app_clean\n",
+    })
     into = tmp_path / "copy"
-    workspace(root, into, ["app/new.py"])
+    assert workspace(root, into, ["app/new.py"]) == ["tests/deep/test_rules.py", "tests/test_architecture.py"]
     assert not (into / "mutants").exists() and not (into / "app" / "calc.py").exists()
     assert (into / "app" / "new.py").read_text(encoding="utf-8") == "y = 2\n"
     written = (into / "pyproject.toml").read_text(encoding="utf-8")
     assert 'source_paths = ["app/new.py"]' in written
     assert 'also_copy = [".gitignore", "app", "tests"]' in written
     assert 'pytest_add_cli_args_test_selection = ["tests"]' in written
+    assert ('pytest_add_cli_args = ["-p", "no:cacheprovider", "--ignore=tests/deep/test_rules.py", '
+            '"--ignore=tests/test_architecture.py"]') in written
 
 
 def test_terp_verify_runs_it_in_the_full_profile(

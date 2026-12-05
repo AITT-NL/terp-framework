@@ -24,6 +24,9 @@ that judges a change. An app's own ``[tool.mutmut]`` is refused, because a secon
 is a second place to exclude code from the question; the one sanctioned way to exclude a line is
 mutmut's ``# pragma: no mutate`` with a reason, which the ``no_mutation_pragmas`` rule counts in
 the escape-hatch budget.
+
+What the change writes, its lines and the functions mutmut mutates among them, is read by
+:mod:`terp.cli.diff_mutation_lines`; this module runs mutmut and judges.
 """
 
 from __future__ import annotations
@@ -32,7 +35,6 @@ import ast
 import importlib.metadata
 import importlib.util
 import json
-import os
 import pathlib
 import re
 import shutil
@@ -43,8 +45,19 @@ import time
 import tomllib
 from collections.abc import Iterable, Mapping
 
-#: The mutmut releases whose per-mutant record (``source_span_by_key`` in each ``.meta``) this
-#: check reads: 3.10 is the first that writes it, and a major release may move it.
+from terp.cli.diff_mutation_lines import (
+    MutationError,
+    _git,
+    _source,
+    change_base,
+    changed_lines,
+    scanned_roots,
+    touched_functions,
+)
+
+#: The mutmut releases this check is built and tested against. It reads mutmut's own per-mutant
+#: record (``exit_code_by_key`` and ``source_span_by_key`` in each ``.meta``), which a major
+#: release may move.
 SUPPORTED = ">=3.10.0,<4"
 INSTALL = f'uv add --dev "mutmut{SUPPORTED}"'
 
@@ -72,154 +85,34 @@ _UNTESTED = "could not find any test case for any mutant"
 #: How many findings are shown with their diff; the rest are counted.
 _SHOWN = 10
 
-_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
-
-
-class MutationError(Exception):
-    """The check cannot reach a verdict, and says what would let it."""
-
-
-def _git(root: pathlib.Path, *args: str) -> str:
-    git = shutil.which("git")
-    if git is None:
-        raise MutationError("diff-mutation reads the change from Git: install Git")
-    done = subprocess.run(  # noqa: S603 - fixed Git subcommands with separate arguments
-        [git, "-C", str(root), "-c", "core.quotePath=off", *args],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-    )
-    if done.returncode:
-        raise MutationError(f"git {args[0]} failed: {done.stderr.strip()}")
-    return done.stdout
-
-
-def _source(root: pathlib.Path, path: str) -> str:
-    try:
-        return (root / path).read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as exc:
-        raise MutationError(f"{path} cannot be read as UTF-8 text ({type(exc).__name__})") from exc
-
-
-def change_base(root: pathlib.Path) -> str:
-    """The commit this change is measured from: the one the business-rule checks compare with."""
-    from terp.cli.rules_approvals import _baselines
-
-    try:
-        refs = _baselines(root, False)
-    except ValueError as exc:
-        raise MutationError(str(exc)) from exc
-    if refs is None:
-        raise MutationError(
-            "diff-mutation judges the lines a change writes and reads the change from Git, and "
-            "this project is not a Git checkout: run it in the checkout, after `git init` and a "
-            "first commit for a new project"
-        )
-    # No change base: the first commit, or none yet. Measured from the empty tree, every line
-    # is the change's own.
-    return refs.get("change base") or refs.get("working base") or _git(
-        root, "hash-object", "-t", "tree", os.devnull
-    ).strip()
-
-
-def scanned_roots(root: pathlib.Path) -> list[str]:
-    """The directories the architecture gate scans: ``app`` and what ``[tool.terp.arch]`` adds."""
-    from terp.arch import ArchDeclarationError, declared_roots
-
-    try:
-        declared = declared_roots(root)
-    except ArchDeclarationError as exc:
-        raise MutationError(str(exc)) from exc
-    return ["app", *(scan.path.relative_to(root).as_posix() for scan in declared)]
-
-
-def _in_scope(path: str, roots: Iterable[str]) -> bool:
-    parts = path.split("/")
-    return (
-        path.endswith(".py")
-        and parts[0] in set(roots)
-        and not {"tests", "migrations"} & set(parts[:-1])
-        and parts[-1] != "conftest.py"
-        and not parts[-1].startswith("test_")
-    )
-
-
-def changed_lines(root: pathlib.Path, base: str, roots: Iterable[str]) -> dict[str, set[int]]:
-    """Each in-scope Python file the change writes, with the lines of code it adds or edits.
-
-    A file Git does not track yet is written whole. A renamed file counts only its edits, and a
-    line the change deletes leaves nothing behind to mutate.
-    """
-    roots = list(roots)
-    # --relative: paths from the project, not the repository, so an app below its
-    # repository's root (a monorepo) reads its own change rather than none.
-    diff = _git(root, "diff", "--no-color", "--no-ext-diff", "-U0", "--relative",
-                "--find-renames", "--diff-filter=AMR", "--dst-prefix=b/", base, "--", *roots)
-    found: dict[str, set[int]] = {}
-    path, header = None, False
-    # A header line is read only between `diff --git` and the first hunk, so an added line
-    # whose own text starts with `++ ` is never taken for one.
-    for line in diff.split("\n"):
-        if line.startswith("diff --git "):
-            path, header = None, True
-        elif header and line.startswith("+++ "):
-            if not line.startswith("+++ b/"):
-                raise MutationError(f"Git wrote a path this check cannot read: {line[4:]}")
-            path = line[len("+++ b/"):]
-        elif hunk := _HUNK.match(line):
-            header = False
-            if path and _in_scope(path, roots):
-                start, count = int(hunk.group(1)), int(hunk.group(2) or 1)
-                found.setdefault(path, set()).update(range(start, start + count))
-    untracked = _git(root, "ls-files", "-z", "--others", "--exclude-standard", "--", *roots)
-    for path in untracked.split("\0"):
-        if _in_scope(path, roots):
-            found[path] = set(range(1, len(_source(root, path).splitlines()) + 1))
-    # A blank or comment-only line can carry no mutant, so it is no part of the question.
-    written: dict[str, set[int]] = {}
-    for path, lines in found.items():
-        text = _source(root, path).splitlines()
-        code = {n for n in lines if n <= len(text) and text[n - 1].strip()[:1] not in ("", "#")}
-        if code:
-            written[path] = code
-    return written
-
-
-def _module(path: str) -> str:
-    module = path.removesuffix(".py").replace("/", ".").removeprefix("src.")
-    return f"{module}.".replace(".__init__.", ".")
-
-
-def touched_functions(source: str, path: str, lines: set[int]) -> dict[str, range]:
-    """The mutmut name of each function holding a changed line, with the lines it spans.
-
-    mutmut names a module-level function ``x_<name>`` and a method ``xǁ<Class>ǁ<name>``, the
-    class path dotted for a nested class; a function defined inside another is part of it.
-    """
-    found: dict[str, range] = {}
-
-    def visit(body: list[ast.stmt], owner: str) -> None:
-        for node in body:
-            if isinstance(node, ast.ClassDef):
-                visit(node.body, f"{owner}.{node.name}" if owner else node.name)
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                span = range(node.lineno, (node.end_lineno or node.lineno) + 1)
-                if lines & set(span):
-                    key = f"xǁ{owner}ǁ{node.name}" if owner else f"x_{node.name}"
-                    found[_module(path) + key] = span
-
-    try:
-        tree = ast.parse(source, filename=path)
-    except SyntaxError as exc:
-        raise MutationError(f"{path} does not parse (line {exc.lineno}), so no mutant can be made of it") from exc
-    visit(tree.body, "")
-    return found
-
-
 def _strings(values: Iterable[str]) -> str:
     return "[" + ", ".join(json.dumps(value) for value in values) + "]"
 
 
-def workspace(root: pathlib.Path, into: pathlib.Path, files: Iterable[str]) -> None:
-    """Copy the working tree into *into*, with Terp's mutmut configuration for *files*."""
+def _reads_the_source(path: pathlib.Path) -> bool:
+    """Does this test module import the architecture gate, which reads the app's source?"""
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, SyntaxError):
+        return False
+    for node in ast.walk(tree):
+        names = [alias.name for alias in node.names] if isinstance(node, ast.Import) else []
+        if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            names = [node.module]
+        if any(name == "terp.arch" or name.startswith("terp.arch.") for name in names):
+            return True
+    return False
+
+
+def workspace(root: pathlib.Path, into: pathlib.Path, files: Iterable[str]) -> list[str]:
+    """Copy the working tree into *into*, with Terp's mutmut configuration for *files*.
+
+    Returns the test modules left out of the mutation run: those that import the architecture
+    gate. They read the app's source, and in the copy mutmut runs the suite from, each changed
+    file holds every mutant of it, many times its own length and every budgeted marker copied
+    once per mutant, so the gate there fails on what mutmut wrote. ``terp check`` holds the
+    gate on the real source. Leaving a test out can only let a mutant survive, never hide one.
+    """
     listed = _git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     tops: set[str] = set()
     for name in listed.split("\0"):
@@ -241,15 +134,22 @@ def workspace(root: pathlib.Path, into: pathlib.Path, files: Iterable[str]) -> N
             "mutate` with a reason (`terp guide testing`)"
         )
     testpaths = declared.get("tool", {}).get("pytest", {}).get("ini_options", {}).get("testpaths") or ["tests"]
+    static = sorted(
+        path.relative_to(into).as_posix()
+        for top in testpaths
+        for path in sorted((into / top).rglob("*.py") if (into / top).is_dir() else [])
+        if path.name.startswith("test_") and _reads_the_source(path)
+    )
     (into / "pyproject.toml").write_text(
         text + "\n\n# Written by `terp verify --only diff-mutation` (ADR 0232).\n[tool.mutmut]\n"
         f"source_paths = {_strings(sorted(files))}\n"
         f"also_copy = {_strings(sorted(tops - {'pyproject.toml'}))}\n"
         f"pytest_add_cli_args_test_selection = {_strings(testpaths)}\n"
-        'pytest_add_cli_args = ["-p", "no:cacheprovider"]\n'
+        f"pytest_add_cli_args = {_strings(['-p', 'no:cacheprovider', *(f'--ignore={t}' for t in static)])}\n"
         "use_git_change_detection = false\ntrack_dependencies = false\n",
         encoding="utf-8",
     )
+    return static
 
 
 def _mutmut(where: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -265,9 +165,9 @@ def _status(code: int | None) -> str:
 
 def judge(
     where: pathlib.Path, changed: Mapping[str, set[int]], *, untested: bool = False
-) -> tuple[int, int, list[tuple[str, int, str, str]]]:
-    """How many mutants touch a changed line, how many changed lines no mutant touches, and
-    each mutant no test detected.
+) -> tuple[int, int, list[tuple[str, int, str, str]], set[str]]:
+    """How many mutants touch a changed line, how many changed lines no mutant touches, each
+    mutant no test detected, and every function mutmut made a mutant of in the changed files.
 
     A finding is (path, line, mutant, what happened to it). Every mutant whose span touches a
     changed line is judged, whichever function this run named, so a mutant the run left out
@@ -275,7 +175,7 @@ def judge(
     *untested*, mutmut stopped because no test runs any function it mutated, so a mutant with
     no verdict is one no test runs.
     """
-    judged, unmutated, findings = 0, 0, []
+    judged, unmutated, findings, made = 0, 0, [], set()
     for path, lines in sorted(changed.items()):
         meta = where / "mutants" / f"{path}.meta"
         try:
@@ -283,10 +183,11 @@ def judge(
             codes, spans = record["exit_code_by_key"], record["source_span_by_key"]
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise MutationError(
-                f"mutmut left no readable record of {path}'s mutants ({type(exc).__name__}), so "
+                f"mutmut left no readable record of {path}'s mutants, so "
                 f"they cannot be judged: is the installed mutmut {SUPPORTED}?"
             ) from exc
         mutated: set[int] = set()
+        made |= {key.partition("__mutmut_")[0] for key in spans}
         for key, span in sorted(spans.items(), key=lambda item: (item[1][0], item[0])):
             touched = lines & set(range(span[0], span[2] + 1))
             if not touched:
@@ -297,7 +198,7 @@ def judge(
             if code not in _DETECTED:
                 findings.append((path, span[0], key, _status(code)))
         unmutated += len(lines - mutated)
-    return judged, unmutated, findings
+    return judged, unmutated, findings, made
 
 
 def _unasked(why: str) -> str:
@@ -309,6 +210,21 @@ def _shown(where: pathlib.Path, key: str) -> str:
     shown = _mutmut(where, "show", key).stdout.splitlines()
     diff = [line for line in shown if line[:1] in "+-" and not line.startswith(("+++", "---"))]
     return "\n".join(f"      {line}" for line in diff) or "      (mutmut showed no diff)"
+
+
+def _readable(name: str) -> str:
+    """``app.calc.xǁPricesǁcapped`` as ``Prices.capped``; ``app.calc.x_capped`` as ``capped``."""
+    mangled = name.split("ǁ", 1)[1] if "ǁ" in name else name.rpartition(".")[2].removeprefix("x_")
+    return mangled.replace("ǁ", ".")
+
+
+def _unjudged(entries: list[tuple[str, int, str, str]]) -> str:
+    """The changed functions no mutant was made of, by place, name and reason."""
+    if not entries:
+        return ""
+    shown = ", ".join(f"{path}:{line} {name} ({why})" for path, line, name, why in entries[:_SHOWN])
+    more = f", and {len(entries) - _SHOWN} more" if len(entries) > _SHOWN else ""
+    return f"\nNot judged, because mutmut makes no mutant of them: {shown}{more}"
 
 
 def run_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
@@ -323,43 +239,60 @@ def run_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
                 f"{found}, and the diff-mutation check runs mutmut{SUPPORTED} from this "
                 f"project's environment. Add it to the dev group: {INSTALL}"
             )
-        base = change_base(root)
-        changed = changed_lines(root, base, scanned_roots(root))
-        functions: dict[str, range] = {}
+        from terp.arch import ArchDeclarationError
+
+        try:
+            base, roots = change_base(root), scanned_roots(root)
+        except (ValueError, ArchDeclarationError) as exc:  # each writes its own remedy
+            return 1, f"diff-mutation cannot judge this change: {exc}", {}
+        changed = changed_lines(root, base, roots)
+        functions: dict[str, tuple[str, int]] = {}
+        unjudged: list[tuple[str, int, str, str]] = []
         for path, lines in changed.items():
-            functions.update(touched_functions(_source(root, path), path, lines))
+            mutated, unmutated = touched_functions(_source(root, path), path, lines)
+            functions.update({name: (path, span[0]) for name, span in mutated.items()})
+            unjudged += [(path, line, name, why) for line, name, why in unmutated]
         names = sorted(f"{name}__mutmut_*" for name in functions)
         if not names:
             what = (
-                f"{sum(map(len, changed.values()))} changed line(s), none in a function body"
+                f"{sum(map(len, changed.values()))} changed line(s), none in a function mutmut mutates"
                 if changed
                 else "no Python line under the scanned roots"
             )
-            return 0, _unasked(f"this change writes {what} (change base {base[:12]})"), {"applicable": False}
+            return 0, _unasked(f"this change writes {what} (change base {base[:12]})") + _unjudged(
+                unjudged
+            ), {"applicable": False}
         with tempfile.TemporaryDirectory(prefix="terp-mutation-") as scratch:
             where = pathlib.Path(scratch)
-            workspace(root, where, changed)
+            static = workspace(root, where, changed)
             ran = _mutmut(where, "run", *names)
             if _NOTHING_MATCHES in ran.stdout + ran.stderr:
+                unjudged += [(*functions[name], _readable(name), "mutmut made no mutant of it")
+                             for name in sorted(functions)]
                 return 0, _unasked(
-                    f"the {len(names)} function(s) this change writes carry no mutant mutmut "
-                    "makes (a decorated function, such as a route handler, is not mutated)"
-                ), {"applicable": False}
+                    f"the {len(names)} function(s) this change writes carry no mutant mutmut makes "
+                    f"(change base {base[:12]})"
+                ) + _unjudged(sorted(unjudged)), {"applicable": False}
             untested = _UNTESTED in ran.stdout
             if ran.returncode != 0 and not untested:
                 raise MutationError(
                     "mutmut could not run this project's suite in the copy it mutates, so no "
                     "mutant was judged. The copy holds the project's files Git tracks or would "
-                    "track; a test that reads a file Git ignores, or one outside the project, "
+                    "track, with each changed file rewritten to hold its mutants; a test that "
+                    "reads a file Git ignores, one outside the project, or the app's own source "
                     "fails there. mutmut said:\n"
                     + (ran.stdout + ran.stderr)[-2000:]
                 )
-            judged, unmutated, findings = judge(where, changed, untested=untested)
+            judged, unmutated, findings, made = judge(where, changed, untested=untested)
+            unjudged = sorted(unjudged + [
+                (*functions[name], _readable(name), "mutmut made no mutant of it")
+                for name in sorted(set(functions) - made)
+            ])
             if not judged:
                 return 0, _unasked(
                     f"no mutant mutmut makes touches the {sum(map(len, changed.values()))} "
-                    "changed line(s) of the functions this change writes"
-                ), {"applicable": False}
+                    f"changed line(s) of the functions this change writes (change base {base[:12]})"
+                ) + _unjudged(unjudged), {"applicable": False}
             shown = [
                 f"  {path}:{line}: {key} {status}\n{_shown(where, key)}"
                 for path, line, key, status in findings[:_SHOWN]
@@ -367,13 +300,16 @@ def run_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
     except MutationError as exc:
         return 1, f"diff-mutation cannot judge this change: {exc}", {}
     elapsed = f"{time.monotonic() - started:.0f}s"
-    # A changed line with no mutant on it is said, never passed over: a declaration, a
-    # decorated function or a line mutmut leaves alone was not part of the question.
+    # What was not asked is said, never passed over: a changed line no mutant touches, a
+    # function mutmut does not mutate, and a test module left out of the run.
     unasked = f"; {unmutated} changed line(s) carry no mutant" if unmutated else ""
+    if static:
+        unasked += (f"; {len(static)} test module(s) that run the architecture gate left out of "
+                    "the run, as `terp check` holds it")
     if not findings:
         return 0, (
             f"{judged} mutant(s) on the lines this change writes in {len(changed)} file(s), each "
-            f"detected by a test (change base {base[:12]}, {elapsed}{unasked})"
+            f"detected by a test (change base {base[:12]}, {elapsed}{unasked})" + _unjudged(unjudged)
         ), {}
     more = f"\n  ... and {len(findings) - _SHOWN} more" if len(findings) > _SHOWN else ""
     return 1, (
@@ -384,7 +320,7 @@ def run_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
         "the line so the two are not two ways of saying one thing; only where that is impossible "
         "may a person mark it `# pragma: no mutate` with `# arch-allow-no-mutation-pragmas: "
         "<why the two are equivalent>`, counted in escape-hatch-budget.json. That is a person's "
-        "decision, never an agent's (`terp guide testing`)."
+        "decision, never an agent's (`terp guide testing`)." + _unjudged(unjudged)
     ), {}
 
 
