@@ -72,6 +72,7 @@ from terp.arch import (
     check_no_mutable_default_args,
     check_no_print,
     check_no_star_imports,
+    check_no_mutation_pragmas,
     check_no_todo_fixme,
     check_no_dependency_overrides,
     check_no_raw_app_routes,
@@ -2782,6 +2783,34 @@ def test_no_todo_fixme(tmp_path: pathlib.Path) -> None:
     # A marker-shaped word inside a string is not a comment: no false positive.
     _write(app, "modules/notes/service.py", "label = 'TODO list feature'\n")
     assert check_no_todo_fixme(app) == []
+
+
+def test_no_mutation_pragmas(tmp_path: pathlib.Path) -> None:
+    app = tmp_path / "app"
+    for pragma in ("# pragma: no mutate", "# pragma: no mutate start", "#pragma:no mutate"):
+        _write(app, "modules/prices/service.py", f"def capped(v, c):\n    return v > c  {pragma}\n")
+        assert _rule_names(check_no_mutation_pragmas(app)) == {"no_mutation_pragmas"}, pragma
+
+    # The pragma's text in a string or a docstring is not a pragma: no false positive.
+    _write(app, "modules/prices/service.py", 'NOTE = "# pragma: no mutate"\n')
+    assert check_no_mutation_pragmas(app) == []
+    # A coverage pragma is a different tool's, and not this rule's to count.
+    _write(app, "modules/prices/service.py", "x = 1  # pragma: no cover\n")
+    assert check_no_mutation_pragmas(app) == []
+
+    # Through the harness: a marker excuses the line form, and never a region form, which
+    # would excuse every line in it, later changes' lines included, for one counted marker.
+    marked = "    # arch-allow-no-mutation-pragmas: equivalent at the boundary\n"
+    for pragma in ("# pragma: no mutate", "# pragma: no mutate: equivalent"):
+        _write(app, "modules/prices/service.py", f"def capped(v, c):\n{marked}    return v > c  {pragma}\n")
+        assert "no_mutation_pragmas" not in _rule_names(check_app(app)), pragma
+    for region in ("block", "start", "end", "block, start"):
+        _write(app, "modules/prices/service.py",
+               f"def capped(v, c):\n{marked}    return v > c  # pragma: no mutate {region}\n")
+        found = [v for v in check_app(app) if v.rule == "no_mutation_pragmas"]
+        assert [(v.line, v.waivable) for v in found] == [(3, False)], region
+        assert f"`# pragma: no mutate {region.split(',')[0]}`" in found[0].message
+        assert "no marker can count it" in found[0].message
 
 
 def test_no_mutable_default_args(tmp_path: pathlib.Path) -> None:

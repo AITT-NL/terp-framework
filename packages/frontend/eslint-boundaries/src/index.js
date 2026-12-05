@@ -1226,6 +1226,65 @@ const noFrameworkMarkers = {
   },
 };
 
+// Stryker's own comment (`// Stryker disable next-line <mutators>: <reason>`, `disable all`, or a
+// block of them) takes lines out of frontend-diff-mutation's question (ADR 0232), so a mutant
+// there can never survive. Read from real comment tokens, as the markers are, so the words in a
+// string are not a comment; matched without regard to case, a little wider than Stryker's own.
+const STRYKER_DISABLE = /stryker\s+disable/i;
+// The one form a marker may excuse: Stryker's directive for the next line alone, as Stryker
+// reads it. Any other disable holds until a `restore` or the end of the file, lines later
+// changes write included, where a marker is counted once: no marker excuses it.
+const STRYKER_NEXT_LINE = /^\s?Stryker disable next-line [a-zA-Z, ]+/;
+
+const noMutationPragmas = {
+  meta: {
+    type: "problem",
+    docs: { description: "Refuse Stryker's disable comment unless a person says why." },
+    schema: [],
+    messages: {
+      pragma:
+        "A Stryker disable comment takes this line out of the frontend-diff-mutation check's " +
+        "question, so a mutant there can never survive. Write the test that tells the two " +
+        "apart, or write the line once so the two are not two ways of saying one thing. Only " +
+        "where neither is possible may a person keep it, with " +
+        "`// terp-allow-no-mutation-pragmas: <why the two are equivalent>` on its line or the " +
+        "line above, counted in escape-hatch-budget.json (terp guide testing). Never an " +
+        "agent's call.",
+      // Not waivable: suppressibleRuleName keeps it whatever marker sits above it.
+      region:
+        "A Stryker disable comment without `next-line` takes every line below it out of the " +
+        "frontend-diff-mutation check until a `restore` or the end of the file, lines later " +
+        "changes write included, so no marker can count it and none excuses it. Write the " +
+        "test that tells each mutant apart; only for an equivalent mutant no rewrite removes " +
+        "may a person write `// Stryker disable next-line <mutator>: <why>` above its one " +
+        "line, with `// terp-allow-no-mutation-pragmas: <why the two are equivalent>` " +
+        "(terp guide testing).",
+    },
+  },
+  create(context) {
+    return {
+      Program() {
+        for (const comment of context.sourceCode.getAllComments()) {
+          String(comment.value)
+            .split(/\r?\n/)
+            .forEach((text, offset) => {
+              if (!STRYKER_DISABLE.test(text)) {
+                return;
+              }
+              context.report({
+                loc: {
+                  line: comment.loc.start.line + offset,
+                  column: offset === 0 ? comment.loc.start.column : 0,
+                },
+                messageId: STRYKER_NEXT_LINE.test(text) ? "pragma" : "region",
+              });
+            });
+        }
+      },
+    };
+  },
+};
+
 const terpPlugin = {
   rules: {
     "locale-catalogs-complete": localeCatalogsComplete,
@@ -1236,6 +1295,7 @@ const terpPlugin = {
     "no-dom-html-injection": noDomHtmlInjection,
     "no-eval": noEval,
     "no-framework-markers": noFrameworkMarkers,
+    "no-mutation-pragmas": noMutationPragmas,
     "no-untranslated-ui": noUntranslatedUi,
     "no-unsafe-href": noUnsafeHref,
     "no-unsafe-target-blank": noUnsafeTargetBlank,
@@ -1535,8 +1595,10 @@ export function catalogRuleIds() {
 function suppressibleRuleName(message) {
   const id = catalogRuleId(message);
   // A marker on an import governs that edge, never every CSS line behind it.
+  // Nor does one excuse a Stryker disable that holds past its next line (no-mutation-pragmas).
   if (id === null || id === "frontend/escape-hatch" ||
-      (id === "frontend/no-style-imports" && message.messageId === "stylesheetContent")) {
+      (id === "frontend/no-style-imports" && message.messageId === "stylesheetContent") ||
+      (id === "frontend/no-mutation-pragmas" && message.messageId === "region")) {
     return null;
   }
   return id.slice("frontend/".length);
@@ -1738,6 +1800,7 @@ export function terpBoundaries() {
         "terp/no-cross-module-imports": "error",
         "terp/no-dom-html-injection": "error",
         "terp/no-eval": "error",
+        "terp/no-mutation-pragmas": "error",
         "terp/no-unsafe-href": "error",
         "terp/no-unsafe-target-blank": "error",
         ...(BOUNDARY_SPEC.restrictLocalDateTimeInput

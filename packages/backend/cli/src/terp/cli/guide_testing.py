@@ -326,6 +326,54 @@ authenticated its principal can use the same check around a custom service call:
 An actor ID on a queued job alone cannot establish its role. Grant checks read
 the live store on each move, including a second save in the same transaction.
 
+A CHANGE'S TESTS NOTICE ITS LINES BREAKING (`diff-mutation`, ADR 0232). Coverage says a line
+ran, not that any test would fail if it were wrong. `terp verify --profile full` (and the
+release profile) runs mutmut on the functions a change writes: it makes one small fault at a
+time (`>` for `>=`, `-` for `+`, a constant moved by one), runs the tests that reach that
+function, and is red for every fault on a line the change wrote that no test failed on:
+      app/prices.py:12: app.prices.x_capped__mutmut_1 survived every test that runs it
+          -    if value > ceiling:
+          +    if value >= ceiling:
+  The change is the one the business-rule checks read: TERP_RULES_BASE_REF in CI, else the
+  merge base with the default branch. A file Git does not track yet is new in full. Only the
+  lines the change writes are judged, so a weak spot it did not write is not its debt. A
+  test is a file where pytest collects tests ([tool.pytest.ini_options] testpaths, `tests`
+  when none is declared); a module anywhere else is judged, whatever it is named.
+  FIX IT WITH A TEST that tells the two apart -- here, a value equal to the ceiling. If the
+  two cannot be told apart they are two spellings of one thing: write the line once
+  (`min(value, ceiling)`). Only where neither works may a PERSON mark the line
+  `# pragma: no mutate`, with `# arch-allow-no-mutation-pragmas: <why the two are
+  equivalent>` on it or the line above, counted in escape-hatch-budget.json
+  (`no_mutation_pragmas`). Never an agent's call. `# pragma: no mutate block`, `start` and
+  `end` take a whole region out, lines later changes write included, so no marker excuses them.
+  NOT JUDGED, AND NAMED IN EVERY REPORT: a function mutmut makes no mutant of -- a decorated
+  one (a route handler), a method of a nested class, one defined under an `if`, `try`, `with`
+  or loop. Test what it calls, where the logic belongs anyway. A changed line no mutant
+  touches (a declaration, a docstring) is counted. A change with nothing else to ask about
+  is "not applicable".
+  mutmut is a dev dependency (`uv add --dev "mutmut>=3.10.0,<4"`). Terp writes the one
+  configuration into a scratch copy of the working tree and runs the suite there, so an
+  app's own [tool.mutmut] is refused, and a test that reads a file Git ignores fails in
+  the copy, as does one that reads outside the project: generate it in a fixture instead.
+  The copy's changed files hold every mutant, so a test that reads the app's source as text
+  fails there too. A test module that imports terp.arch is left out of the run for that
+  reason, and the report says so; `terp check` holds the gate on the real source.
+  THE FRONTEND HALF (`frontend-diff-mutation`) asks the same of the lines a change writes
+  under frontend/src (the tests vitest collects, `*.test.ts` and `*.test.tsx`, `.d.ts` files
+  and what Git ignores aside), with Stryker and its vitest runner, which the template's
+  frontend devDependencies carry (`npm --prefix frontend install --save-dev
+  "@stryker-mutator/core@^10.1.1" "@stryker-mutator/vitest-runner@^10.1.1"` for an older
+  app). Stryker makes the mutants that lie wholly within the written lines, so one that spans
+  a line the change did not write is not asked about. It runs the whole vitest suite, so a
+  written file no test imports is red ("no test covers it"), and a frontend with no test at
+  all is red. Terp writes its configuration, so a Stryker configuration file of the app's own
+  (frontend/stryker.config.* or stryker.conf.*, with or without a leading dot) is refused.
+  The answer is the same: the test first, then the line written once. Only a person may add
+  `// Stryker disable next-line <mutator>: <why>`, with `// terp-allow-no-mutation-pragmas:
+  <why the two are equivalent>` on the line above it, counted in
+  frontend/escape-hatch-budget.json (`frontend/no-mutation-pragmas`). A disable without
+  `next-line` holds until a `restore` or the end of the file, so no marker excuses it.
+
 TWO FIXTURES, ONE SEAM. A seam holds one runtime, so the last install wins - and pytest
 decides "last" from the FIXTURE GRAPH, not from the order of your test's parameters. A tap
 that installs a recording dispatcher after the catalog fixture must DEPEND on it:

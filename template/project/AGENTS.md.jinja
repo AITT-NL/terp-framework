@@ -218,7 +218,7 @@ npm --prefix frontend run lint        # frontend boundary lint + budget
 npm --prefix frontend run build       # the production build CI ships
 {% endif %}```
 
-Six of the profile's checks ask questions the test suite cannot, and each of them
+Seven of the profile's checks ask questions the test suite cannot, and each of them
 reddens for a reason no test failure will explain:
 
 - `production-readiness` — would this app boot in production? Three refusals are
@@ -249,6 +249,15 @@ reddens for a reason no test failure will explain:
   copy that is not the render is red, and so is a `deploy_build` in `.copier-answers.yml`
   that disagrees. `uv run terp deployment adopt --build generated` (or `--build own`, back)
   moves the app between the two states and writes both files. Silent for any other state.
+- `diff-mutation` — would a test notice each line this change writes going wrong? It
+  runs mutmut on the functions the change writes and is red for every mutant on a
+  changed line that no test fails on, naming the line and showing the mutant. Write the
+  test that tells the two apart. `# pragma: no mutate` is a person's decision, never
+  yours: it stands only beside a counted `# arch-allow-no-mutation-pragmas` marker, and
+  its `block`, `start` and `end` forms not at all (`uv run terp guide testing`).{% if frontend %}
+  `frontend-diff-mutation` asks the same of the lines a change writes under `frontend/src`,
+  with Stryker, and Stryker's `// Stryker disable next-line` comment stands only beside a
+  counted `// terp-allow-no-mutation-pragmas` marker, and a wider disable not at all.{% endif %}
 
 {% if frontend -%}
 A frontend module that fails typecheck breaks the app at runtime (a blank page —

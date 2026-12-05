@@ -51,7 +51,7 @@ import textwrap
 import tomllib
 from dataclasses import dataclass
 
-from terp.cli.verify_checks import AUTHZ_SURFACE, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck
+from terp.cli.verify_checks import AUTHZ_SURFACE, DIFF_MUTATIONS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
 from terp.cli.authz_surface import pinned_problem, verdict as _authz_verdict
 from terp.cli.dependency_audit import NPM_SCOPE
 from terp.cli.dependency_scan import dependency_checks
@@ -651,6 +651,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PACKAGE_BOUNDARIES,
         _DEPENDENCY_HYGIENE,
         _BACKEND_TESTS,
+        *DIFF_MUTATIONS,
         _APPSEC_BASELINE,
         AUTHZ_SURFACE,
         *RULE_CHECKS,
@@ -677,6 +678,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PACKAGE_BOUNDARIES,
         _DEPENDENCY_HYGIENE,
         _BACKEND_TESTS,
+        *DIFF_MUTATIONS,
         _APPSEC_BASELINE,
         AUTHZ_SURFACE,
         *RELEASE_RULE_CHECKS,
@@ -699,21 +701,16 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
 #: release-profile check ids). The vocabulary and each lane's requirement
 #: level are NORMATIVE in the spec (assurance-profile.schema.json + the
 #: README's "Assurance profile" table) — these constants mirror them, held to
-#: the pinned spec's schema by the framework gate. ``a11y`` and
-#: ``test-adequacy`` are declared but not realised by this toolchain yet: they
-#: are emitted ``not-run`` (a lane is never dropped and never counted as passed
-#: without evidence).
-#:
-#: Each composes nothing for a stated reason, and both reasons are the same
-#: shape — nothing in the release profile bears on the question the lane asks,
-#: so composing it from what is there would be borrowing evidence rather than
-#: having it.
+#: the pinned spec's schema by the framework gate. ``a11y`` is declared but not
+#: realised by this toolchain yet: it is emitted ``not-run`` (a lane is never
+#: dropped and never counted as passed without evidence), because nothing in the
+#: release profile bears on its question, and composing it from what is there
+#: would be borrowing evidence rather than having it.
 #:
 #: ``test-adequacy`` asks whether the suite could have failed. Coverage reports
-#: which lines ran, not whether anything would notice them changing, so it
-#: cannot answer that; what would is a mutation run, which is minutes of CPU
-#: per change rather than seconds and is a decision about the merge bar rather
-#: than a missing wire.
+#: which lines ran, not whether anything would notice them changing; the
+#: ``diff-mutation`` checks ask that of the lines a change writes (ADR 0232), one
+#: per language; a change that writes no line either can ask about gives no verdict.
 #:
 #: ``a11y`` asks whether the rendered UI is usable by someone who is not using a
 #: mouse and a pair of eyes. That is a question about pixels and a live
@@ -740,7 +737,7 @@ ASSURANCE_LANES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("secret-scanning", "required", ("secret-scanning",)),
     ("a11y", "recommended", ()),
     ("blackbox-conformance", "recommended", ("conformance",)),
-    ("test-adequacy", "recommended", ()),
+    ("test-adequacy", "recommended", ("diff-mutation", "frontend-diff-mutation")),
 )
 
 
@@ -2184,9 +2181,8 @@ def run_verify_command(
             exit_code, output = _run_production_readiness(project_root)
         elif check.runner == "authz-surface":
             exit_code, output, extra = _authz_verdict(project_root, _DEFAULT_APP_REF, NOTE_PREFIX)
-        elif check.runner == "rules":
-            from terp.cli.rules_approvals import run_rule_check
-            exit_code, output, extra = run_rule_check(check.id, project_root, profile, NOTE_PREFIX)
+        elif check.runner == "rules" or check.runner == "diff-mutation" or check.runner == "frontend-diff-mutation":
+            exit_code, output, extra = run_named_check(check, project_root, profile, NOTE_PREFIX)
         elif check.runner == "api-contract":
             from terp.cli.api_contract_check import run_api_contract_check
 

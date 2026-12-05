@@ -10,8 +10,10 @@ foot-gun in application source:
 * ``no_todo_fixme`` — TODO/FIXME/HACK/XXX placeholders (never resolved).
 * ``no_mutable_default_args`` — a list/dict/set default shared across calls.
 * ``no_empty_tests`` — a ``test_*`` function that asserts nothing.
+* ``no_mutation_pragmas`` — a ``# pragma: no mutate`` that takes a line out of the
+  diff-mutation question (ADR 0232) without a reason the budget counts.
 
-Each invariant is a property of the authored source, so all seven are
+Each invariant is a property of the authored source, so all eight are
 build-time-only (``runtime.applicability: not-applicable`` in the catalog).
 """
 
@@ -179,6 +181,64 @@ def check_no_todo_fixme(
                         lineno,
                         f"{match.group(0).upper()} placeholder comment; implement the "
                         "behaviour or remove the code — do not defer it in a comment",
+                    )
+                )
+    return violations
+
+
+def check_no_mutation_pragmas(
+    app_root: str | pathlib.Path, *, package: str = "app"
+) -> list[ArchViolation]:
+    """``# pragma: no mutate`` is refused unless a person said why, in a budgeted marker.
+
+    The pragma is mutmut's own: it takes a line out of the ``diff-mutation`` check's question,
+    so a mutant there is never made and can never survive (ADR 0232). It is sanctioned for one
+    case, an equivalent mutant that no rewrite of the line removes, and then only beside a
+    ``# arch-allow-no-mutation-pragmas: <why the two are equivalent>`` marker counted in the
+    escape-hatch budget. The match is a little wider than mutmut's own (any comment holding
+    ``pragma:`` and ``no mutate``, where mutmut wants ``# pragma:``), so nothing mutmut honours
+    passes here unseen.
+
+    Its region forms (``block``, a statement and all it holds; ``start`` .. ``end``, a run of
+    lines) are refused with no marker: one marker would excuse every line in the region,
+    lines later changes write included, where the budget counts it once.
+    """
+    root = pathlib.Path(app_root)
+    violations: list[ArchViolation] = []
+    for path in iter_python_files(root):
+        rel = _rel(path, root)
+        for lineno, comment in _file_comments(path.read_text(encoding="utf-8")):
+            if "pragma:" in comment and "no mutate" in comment:
+                # mutmut's own reading of the word after the pragma.
+                words = comment.partition("no mutate")[2].strip().lstrip(": ").split(",", 1)[0].split()
+                if words and words[0] in ("block", "start", "end"):
+                    violations.append(
+                        ArchViolation(
+                            "no_mutation_pragmas",
+                            rel,
+                            lineno,
+                            f"`# pragma: no mutate {words[0]}` takes a whole statement or run of "
+                            "lines out of the diff-mutation check, lines later changes write "
+                            "included, so no marker can count it and none excuses it. Write a "
+                            "test that detects each mutant; only for an equivalent mutant no "
+                            "rewrite removes may a person put `# pragma: no mutate` on its one "
+                            "line, with `# arch-allow-no-mutation-pragmas: <why the two are "
+                            "equivalent>` counted in escape-hatch-budget.json",
+                            waivable=False,
+                        )
+                    )
+                    continue
+                violations.append(
+                    ArchViolation(
+                        "no_mutation_pragmas",
+                        rel,
+                        lineno,
+                        "`# pragma: no mutate` takes this line out of the diff-mutation "
+                        "check; write a test that detects the mutant, or rewrite the line so "
+                        "the mutant is not an equivalent one. Only an equivalent mutant no "
+                        "rewrite removes is exempt, by a person's decision, with "
+                        "`# arch-allow-no-mutation-pragmas: <why the two are equivalent>` "
+                        "counted in escape-hatch-budget.json",
                     )
                 )
     return violations
