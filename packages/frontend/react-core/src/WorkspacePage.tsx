@@ -106,9 +106,14 @@ export function CanvasHost({ label, children, sidePanel }: CanvasHostProps) {
           layer is ours alone, absolutely positioned at inset 0, so its size is definite. */}
       <div data-terp="canvas-host-layer">{children}</div>
       {sidePanel && (
-        <aside data-terp="canvas-host-panel" id={sidePanel.id} aria-label={resolve(sidePanel.label)}>
+        <section
+          data-terp="canvas-host-panel"
+          id={sidePanel.id}
+          aria-label={resolve(sidePanel.label)}
+          tabIndex={0}
+        >
           {sidePanel.content}
-        </aside>
+        </section>
       )}
     </section>
   );

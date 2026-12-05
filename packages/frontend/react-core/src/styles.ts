@@ -6470,6 +6470,12 @@ button[data-terp="input"][data-placeholder="true"] {
   box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
 
+/* Keep the keyboard indicator inside the panel, including where the host clips its edge. */
+[data-terp="canvas-host-panel"]:focus-visible {
+  outline: 2px solid var(--color-fg-accent);
+  outline-offset: -2px;
+}
+
 /* The pager's disabled ink, scoped rather than added to the shared iconbutton
    rule above: of the seventeen sites wearing that marker only six can be disabled at
    all — these four and the view-options panel's two reorder arrows, which carry
