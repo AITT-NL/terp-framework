@@ -204,6 +204,33 @@ def test_scaffold_modules_import_and_build_an_app(tmp_path: pathlib.Path) -> Non
             del sys.modules[name]
 
 
+@pytest.mark.parametrize(
+    ("recorded", "chosen", "expression"),
+    [
+        (None, None, "decisions=Decisions.selective()"),  # what a module was before ADR 0233
+        ("declaration-first", None, "decisions=Decisions()"),  # the project's level reaches it
+        ("selective", "declaration-first", "decisions=Decisions()"),  # an explicit choice wins
+        (None, "code-only", "decisions=Decisions.code_only()"),
+    ],
+)
+def test_the_manifest_records_the_modules_decision_level(
+    tmp_path: pathlib.Path, recorded: str | None, chosen: str | None, expression: str
+) -> None:
+    if recorded:
+        (tmp_path / "pyproject.toml").write_text(f'[tool.terp]\ndecisions = "{recorded}"\n')
+    main(["new", "module", "billing", "--root", str(tmp_path), *(["--decisions", chosen] if chosen else [])])
+    manifest = (tmp_path / "app/modules/billing/module.py").read_text()
+    assert expression in manifest and "from terp.core import Decisions, ModuleSpec, Policy" in manifest
+    assert {v.rule for v in check_app(tmp_path, package="app")} == {"tables_have_migrations"}
+
+
+def test_an_unreadable_project_level_refuses_before_writing(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[tool.terp]\ndecisions = "all"\n')
+    with pytest.raises(SystemExit, match=r"cannot scaffold 'billing': \[tool.terp\] decisions is 'all'"):
+        new_module("billing", root=tmp_path)
+    assert not (tmp_path / "app").exists()
+
+
 def test_new_module_refuses_overwrite(tmp_path: pathlib.Path) -> None:
     new_module("invoices", root=tmp_path)
     with pytest.raises(SystemExit):

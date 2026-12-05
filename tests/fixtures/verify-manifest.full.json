@@ -204,6 +204,14 @@
       ]
     },
     {
+      "id": "decisions",
+      "category": "architecture",
+      "command": "terp verify --profile full --only decisions",
+      "scope": [
+        "**"
+      ]
+    },
+    {
       "id": "rule-bounds",
       "category": "architecture",
       "command": "terp verify --only rule-bounds",

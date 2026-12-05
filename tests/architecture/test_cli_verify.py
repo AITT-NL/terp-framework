@@ -196,6 +196,10 @@ def test_the_full_profile_is_the_template_ci_surface() -> None:
         "rules-approvals",
         "rule-bounds",
         "rule-examples",
+        # Does each module's decision set agree with the rules its tables declare, and
+        # does a module the project makes declaration-first declare one? The start holds
+        # the first (ADR 0233); only the project's pyproject.toml can answer the second.
+        "decisions",
         # Is anything the app depends on known to be vulnerable? Release-only until
         # the audit that found it noticed what that meant in practice: a consumer's CI
         # runs THIS profile, so the answer reached nobody until a release someone

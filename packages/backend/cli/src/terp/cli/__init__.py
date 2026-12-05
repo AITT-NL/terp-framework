@@ -36,12 +36,8 @@ from terp.cli.docker import run_docker_dev_command
 from terp.cli.fmt import changed_python_files, run_fmt_command
 from terp.cli.leases import reap_leases_command, render_leases
 from terp.cli.reseal import reseal_command
-from terp.cli.jobs import (
-    render_jobs,
-    run_job_command,
-    run_scheduler_command,
-    run_worker_command,
-)
+from terp.cli.jobs import render_jobs, run_job_command, run_scheduler_command, run_worker_command
+from terp.cli.decisions import add_decisions_parser, add_level_argument
 from terp.cli.openapi import _load_app, export_openapi, run_openapi_command
 from terp.cli.routes import run_routes_command
 from terp.cli.profiles import DEFAULT_PROFILE, profile_names
@@ -3061,6 +3057,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "installed capability offers that this app does not use (default: .)",
     )
     add_schema_parser(inspect_subcommands)
+    add_decisions_parser(inspect_subcommands)
     add_rules_parser(subcommands)
 
     guide_parser = subcommands.add_parser(
@@ -3516,6 +3513,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Permission profile the slots compile to (default: %(default)s; "
         "see 'terp guide access')",
     )
+    add_level_argument(module_parser)
 
     apidocs_parser = subcommands.add_parser(
         "api-docs", help="Generate the public-API reference + .pyi from the live kernel"
@@ -3950,6 +3948,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             )
         )
         return
+    if args.command == "inspect" and (handler := getattr(args, "inspect_handler", None)):
+        raise SystemExit(handler(args))
     if args.command == "inspect" and args.inspect_command == "schema":
         try:
             emit(inspect_schema(app_root=args.app_root, package=args.package, fmt=args.format, compare_rules=args.compare_rules))
@@ -4132,7 +4132,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     if args.command == "new" and args.new_command == "module":
         options = {"root": args.root, "package": args.package, "profile": args.profile}
-        paths = new_module(args.name, frontend=not args.no_frontend, **options)
+        paths = new_module(args.name, frontend=not args.no_frontend, decisions=args.decisions, **options)
         emit(new_module_message(args.name, paths, **options))
         return
     if args.command == "api-docs":
