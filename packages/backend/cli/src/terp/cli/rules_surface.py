@@ -1,4 +1,8 @@
-"""Pin inspected business rules and explain a change to the person who owns it."""
+"""Pin inspected business rules and explain a change to the person who owns it.
+
+The pin also holds each module's decision set (ADR 0234): its level, and each decision a
+declaration-first module names. A change to a set is explained like a change to a rule.
+"""
 
 from __future__ import annotations
 
@@ -15,8 +19,8 @@ from terp_spec import spec_dir
 
 from terp.cli.authz_surface import is_pinned
 from terp.cli.schema import _condition_text, _formula_text, require_loaded_models
-from terp.core.rules import rule_content_hash
-from terp.core.rules_surface import RULES_ARTIFACT
+from terp.core.rules import decision_content_hash, rule_content_hash
+from terp.core.rules_surface import RULES_ARTIFACT, DecisionRecords
 
 #: The record the app also compares the rules it declares with when it starts (ADR 0231).
 ARTIFACT = RULES_ARTIFACT
@@ -51,18 +55,51 @@ def _unique_keys(pairs):
     return result
 
 
-def _read(path):
-    return _index(
-        json.loads(
-            Path(path).read_text(encoding="utf-8"), object_pairs_hook=_unique_keys
-        )
+def _load(path):
+    return json.loads(
+        Path(path).read_text(encoding="utf-8"), object_pairs_hook=_unique_keys
     )
 
 
-def _current(graph):
+def _read(path):
+    return _index(_load(path))
+
+
+def _decisions_of(document, rules):
+    """The decision sets of a valid *document* whose rules are *rules*, held to each other."""
+    modules = {}
+    for module in document.get("modules", ()):
+        if module["name"] in modules:
+            raise ValueError(f"Duplicate decision set of module {module['name']}")
+        modules[module["name"]] = module
+    decisions = {}
+    for decision in document.get("decisions", ()):
+        key, module = decision["id"], decision["module"]
+        if key in decisions:
+            raise ValueError(f"Duplicate decision ID {key}")
+        if modules.get(module, {}).get("level") != "declaration-first":
+            raise ValueError(
+                f"{key} is named by module {module}, which the record does not hold as declaration-first"
+            )
+        if (decision["kind"] == "rule") != (key in rules):
+            raise ValueError(
+                f"{key} is recorded as a {decision['kind']} decision, and the record "
+                f"{'holds no' if decision['kind'] == 'rule' else 'holds a'} rule by that ID"
+            )
+        if decision["kind"] == "custom" and decision["contentHash"] != decision_content_hash(decision):
+            raise ValueError(f"{key} has a content hash that disagrees with its record")
+        decisions[key] = decision
+    return DecisionRecords(modules, decisions)
+
+
+def _current(graph, decided=None):
     require_loaded_models(graph)
     rules = [rule for table in graph["tables"] for rule in table.get("rules", ())]
-    return {"schemaVersion": 1, "rules": sorted(rules, key=lambda rule: rule["id"])}
+    return {
+        "schemaVersion": 1,
+        "rules": sorted(rules, key=lambda rule: rule["id"]),
+        **(decided or {}),
+    }
 
 
 def _body(rule):
@@ -157,27 +194,93 @@ def _changes(previous, current):
     return changes
 
 
-def _review_text(changes):
-    if not changes:
+def _made_in_code(decision):
+    return f"Made by operation {decision['operation']} in {decision['implementation']}."
+
+
+def _explain_decision(old, new):
+    """What the owner of a module reads about one decision of its set."""
+    if new is None:
+        if old["kind"] == "custom":
+            return [
+                f"No longer tracked: a decision of module {old['module']} made in code. "
+                f"Previously: {old['says']}",
+                _made_in_code(old),
+            ]
+        return [f"No longer tracked as a decision of module {old['module']}."]
+    if old is None:
+        if new["kind"] == "custom":
+            return [f"Added, made in code by module {new['module']}: {new['says']}", _made_in_code(new)]
+        return [f"Tracked as a decision of module {new['module']}, made by its declared rule."]
+    if old["kind"] != new["kind"]:
+        if new["kind"] == "custom":
+            return [f"Now made in custom code: {new['says']}", _made_in_code(new)]
+        return [f"Now made by a declared rule, no longer in custom code. Previously: {old['says']}"]
+    labels = (("module", "Module"), ("says", "Owner sentence"), ("operation", "Operation"),
+              ("implementation", "Implementation"))
+    return [f"{label}: {old[key]} → {new[key]}" for key, label in labels if old.get(key) != new.get(key)]
+
+
+def _decision_changes(previous, current):
+    """How two records' decision sets differ: each module's level, then each decision."""
+    modules = [
+        {
+            "name": name,
+            "before": previous.modules.get(name, {}).get("level"),
+            "after": current.modules.get(name, {}).get("level"),
+        }
+        for name in sorted(previous.modules.keys() | current.modules.keys())
+        if previous.modules.get(name) != current.modules.get(name)
+    ]
+    decisions = []
+    for key in sorted(previous.decisions.keys() | current.decisions.keys()):
+        old, new = previous.decisions.get(key), current.decisions.get(key)
+        if old != new:
+            decisions.append({"id": key, "before": old, "after": new, "details": _explain_decision(old, new)})
+    return modules, decisions
+
+
+def _level(level):
+    return level or "no decision set"
+
+
+def _review_text(changes, modules=(), decisions=()):
+    if not (changes or modules or decisions):
         return "The recorded business rules match."
-    lines = ["The owner of each changed rule reviews the following decisions."]
+    lines = []
+    if changes:
+        lines.append("The owner of each changed rule reviews the following decisions.")
     for change in changes:
         lines.append(change["id"])
         lines.extend(f"  {detail}" for detail in change["details"])
+    if modules or decisions:
+        lines.append("The owner of each module reviews these changes to its decision set.")
+    lines.extend(f"Module {m['name']}: {_level(m['before'])} → {_level(m['after'])}" for m in modules)
+    for decision in decisions:
+        lines.append(decision["id"])
+        lines.extend(f"  {detail}" for detail in decision["details"])
     return "\n".join(lines)
 
 
-def render_review(graph, fmt: str, previous_path: str | None) -> str:
-    document = _current(graph)
+def render_review(graph, fmt: str, previous_path: str | None, decided=None) -> str:
+    document = _current(graph, decided)
     current = _index(document)
+    current_sets = _decisions_of(document, current)
     if previous_path is None:
         return json.dumps(document, indent=2, ensure_ascii=False, sort_keys=True)
     if fmt == "surface":
         raise ValueError("--compare-rules accepts --format text or json")
-    changes = _changes(_read(previous_path), current)
+    previous_document = _load(previous_path)
+    previous = _index(previous_document)
+    changes = _changes(previous, current)
+    modules, decisions = _decision_changes(_decisions_of(previous_document, previous), current_sets)
     if fmt == "json":
-        return json.dumps({"rule_changes": changes}, indent=2, ensure_ascii=False)
-    return _review_text(changes)
+        return json.dumps(
+            {"rule_changes": changes, "module_changes": modules, "decision_changes": decisions},
+            indent=2,
+            ensure_ascii=False,
+        )
+    return _review_text(changes, modules, decisions)
 
 
 def _inspect_json(root, *args):
@@ -209,24 +312,27 @@ def holds_modules(root):
     )
 
 
-def live_rules(root):
-    return _index(
-        _inspect_json(
-            root,
-            "from terp.cli import main; main()",
-            "inspect",
-            "schema",
-            "--format",
-            "surface",
-        )
+def live_record(root):
+    """The record ``terp inspect schema --format surface`` writes, from a fresh interpreter."""
+    return _inspect_json(
+        root,
+        "from terp.cli import main; main()",
+        "inspect",
+        "schema",
+        "--format",
+        "surface",
     )
+
+
+def live_rules(root):
+    return _index(live_record(root))
 
 
 def verify_surface(root: Path, note_prefix: str):
     path = root / ARTIFACT
     try:
         try:
-            previous = _read(path)
+            document = _load(path)
         except FileNotFoundError:
             if path.is_symlink():
                 raise ValueError(f"{ARTIFACT} points to a missing file") from None
@@ -241,17 +347,22 @@ def verify_surface(root: Path, note_prefix: str):
                 f"{note_prefix}no {ARTIFACT}; rule drift check skipped.",
                 {"rules_state": "not_pinned"},
             )
-        current = live_rules(root)
+        previous = _index(document)
+        previous_sets = _decisions_of(document, previous)
+        live = live_record(root)
+        current = _index(live)
         changes = _changes(previous, current)
+        modules, decisions = _decision_changes(previous_sets, _decisions_of(live, current))
     except (OSError, ValueError) as exc:
         return 1, f"Could not compare {ARTIFACT}. {exc}", {"rules_state": "unreadable"}
-    if changes:
+    fields = {"rule_changes": changes, "module_changes": modules, "decision_changes": decisions}
+    if changes or modules or decisions:
         return (
             1,
-            _review_text(changes)
+            _review_text(changes, modules, decisions)
             + (
                 "\nCorrect unintended changes in code. For intended changes, review the record with its owner before updating it."
             ),
-            {"rules_state": "changed", "rule_changes": changes},
+            {"rules_state": "changed", **fields},
         )
-    return 0, _review_text(changes), {"rules_state": "matches", "rule_changes": []}
+    return 0, _review_text(changes), {"rules_state": "matches", **fields}

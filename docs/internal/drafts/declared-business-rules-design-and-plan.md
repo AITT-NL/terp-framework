@@ -836,7 +836,8 @@ billing trial to validate the authoring and review workflow before enabling the 
 
 - [x] The module-level declaration of a decision set: `ModuleSpec(decisions=...)`, held by
       `create_app` against the module's rules in every environment (ADR 0233).
-- [ ] Its vocabulary in terp-spec: decisions in the record and an approvals subject for one.
+- [x] Its vocabulary in terp-spec: decisions in the record and an approvals subject for one
+      (terp-spec 0.52.0).
 - [x] Have the module scaffold record the level: `terp new module --decisions`, else the
       project's `[tool.terp] decisions`, else selective. Support explicit selective and
       code-only choices. Show the effective level and where it comes from in
@@ -852,13 +853,15 @@ billing trial to validate the authoring and review workflow before enabling the 
 - [x] Verify that a declaration-first inventory covers every declared rule. Removing the
       quote margin from the inventory while its rule is active must report the missing ID.
 - [x] `terp inspect decisions` for a module that owns no tables.
-- [ ] Decisions in `rules-surface.json` under the same ids as the schema view.
+- [x] Decisions in `rules-surface.json` under the same ids as the schema view, compared by the
+      `rules-surface` check and by the app when it starts (ADR 0234).
 - [x] Custom entries: the named operation and the implementation symbol, shown as described.
 - [ ] Examples run through that operation. An entry reads "described, not verified" until
       confirmed examples pass at the revision under review.
-- [ ] Compare tracked decisions against the base of the change and the last release's record.
+- [x] Compare tracked decisions against the base of the change and the last release's record.
       Exercise a move to custom code under the same ID and a retirement that removes the last
-      decision from review. Check approval of the replacement or retirement respectively.
+      decision from review. Check approval of the replacement or retirement respectively
+      (ADR 0234).
 
 ## 6. Decisions to record
 

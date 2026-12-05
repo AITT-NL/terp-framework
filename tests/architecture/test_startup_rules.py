@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 from decimal import Decimal
@@ -26,7 +27,7 @@ from terp.cli.schema import build_schema_graph
 from terp.cli.verify import run_verify_command
 from terp.core import BaseTable, BootError, ControlPlane, Invariant, Rules, col, create_app
 from terp.core.config import settings
-from terp.core.rules_surface import RULES_ADOPT_HINT, RULES_ARTIFACT, declared_rule_records
+from terp.core.rules_surface import RULES_ADOPT_HINT, RULES_ARTIFACT, declared_rule_records, read_rules_record
 
 #: What the deceptive app reads to tell that it is being inspected. Any signal does: the
 #: command line, an environment variable, a database that is not there.
@@ -164,11 +165,11 @@ def test_a_rule_declared_differently_where_it_runs_passes_the_check_and_then_ref
     refused = _start(tmp_path)
     assert refused.returncode != 0
     assert "BootError" in refused.stderr
-    assert f"this app does not declare the business rules {RULES_ARTIFACT} records: 1 difference(s):" in refused.stderr
+    assert f"this app does not declare the business rules and decisions {RULES_ARTIFACT} records: 1 difference(s):" in refused.stderr
     assert "  - quote.discount-ceiling on quote: declared differently from the record (body)" in refused.stderr
     # It names both ways out, and writing the record again comes only after the owner's review.
     assert RULES_ADOPT_HINT in refused.stderr
-    assert "a rule declared under a condition" in refused.stderr
+    assert "a rule or a decision set declared under a condition" in refused.stderr
     assert refused.stderr.index("the rules' owner's to review") < refused.stderr.index(RULES_ADOPT_HINT)
 
 
@@ -359,6 +360,15 @@ def test_a_record_that_cannot_be_read_refuses(
     assert message.startswith(f"{RULES_ARTIFACT} cannot be read (")
     assert reason in message
     assert "Restore the committed file from version control" in message
+    with pytest.raises(ValueError, match=re.escape(reason)):
+        read_rules_record(project / RULES_ARTIFACT)
+
+
+def test_the_public_reader_keys_the_recorded_rules_by_id(project: pathlib.Path) -> None:
+    """``read_rules_record`` is the start's reading of the rules, offered to a tool that compares."""
+    rules = [{"id": "a.b", "table": "t"}, {"id": "a.c", "table": "t"}]
+    (project / RULES_ARTIFACT).write_text(json.dumps({"schemaVersion": 1, "rules": rules}), encoding="utf-8")
+    assert read_rules_record(project / RULES_ARTIFACT) == {rule["id"]: rule for rule in rules}
 
 
 def test_in_development_an_empty_record_is_the_one_being_written(

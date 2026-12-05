@@ -3952,7 +3952,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         raise SystemExit(handler(args))
     if args.command == "inspect" and args.inspect_command == "schema":
         try:
-            emit(inspect_schema(app_root=args.app_root, package=args.package, fmt=args.format, compare_rules=args.compare_rules))
+            emit(inspect_schema(app_root=args.app_root, package=args.package, fmt=args.format, compare_rules=args.compare_rules, app=args.app))
         except (ValueError, OSError) as exc:
             parser.exit(1, f"{exc}\n")
         return

@@ -30,6 +30,7 @@ from terp.core._rule_expressions import (
 )
 from terp.core._rule_invariants import BoundInvariant, _unchanged, leaves
 from terp.core._rule_records import (
+    decision_content_hash as decision_content_hash,
     example_content_hash as example_content_hash,
     rule_content_hash as rule_content_hash,
     rule_record,

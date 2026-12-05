@@ -23,7 +23,7 @@ import tomllib
 from typing import Any
 
 from terp.cli._output import emit
-from terp.core.decisions import DecisionLevel, decision_problems
+from terp.core.decisions import DecisionLevel, decision_problems, decision_surface
 
 #: Where the project records the level its own modules take when they declare none.
 LEVEL_KEY = "[tool.terp] decisions"
@@ -148,6 +148,31 @@ def render_decisions(view: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def composed_decisions(root: pathlib.Path, app_ref: str) -> dict[str, Any]:
+    """The decision part of ``rules-surface.json``, from the composed app (ADR 0234).
+
+    The record holds the sets of the modules the app composes, which is what ``create_app``
+    compares it with when the app starts. A project whose factory module is not a file under
+    *root* has no app to compose, and its record holds no set. An app that does not compose is
+    a record that cannot be written, never one written without its sets.
+    """
+    from terp.cli._appref import load_app, push_app_root
+
+    module = app_ref.partition(":")[0]
+    source = root.joinpath(*module.split("."))
+    if not (source.with_suffix(".py").is_file() or (source / "__init__.py").is_file()):
+        return {}
+    push_app_root(root)
+    try:
+        specs = load_app(app_ref).state.terp_module_specs
+    except (SystemExit, Exception) as exc:
+        raise ValueError(
+            f"The decision sets cannot be recorded: {app_ref} could not be composed "
+            f"({type(exc).__name__}: {exc})"
+        ) from exc
+    return decision_surface(specs)
+
+
 def add_decisions_parser(inspect_subcommands) -> None:
     parser = inspect_subcommands.add_parser(
         "decisions",
@@ -220,6 +245,7 @@ __all__ = [
     "add_decisions_parser",
     "add_level_argument",
     "app_module_names",
+    "composed_decisions",
     "decisions_view",
     "project_level",
     "render_decisions",

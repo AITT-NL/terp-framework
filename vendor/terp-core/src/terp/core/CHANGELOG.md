@@ -32,6 +32,21 @@ decision, 0001 onwards.
   holds the same in a fresh interpreter. `terp new module` records the level (`--decisions`, else the
   project's, else selective). The example's quotes module names its four rules.
 
+- **The record holds each module's decision set, and its owner accepts each decision made in
+  code (ADR 0234).** `rules-surface.json` gains `modules`, each module that declares a set with
+  its level, and `decisions`, each decision a declaration-first module names: a rule by its id,
+  or a `Custom` entry with its sentence, operation, implementation and a revision of its own.
+  Both are absent where empty, so an app with no set writes the record it wrote before. The
+  `rules-surface` check compares them like rules and tells the module's owner what moved: a
+  level, a decision added or no longer tracked, one moved to custom code under the same id or
+  back to a rule, a new sentence, operation or implementation. The JSON carries
+  `module_changes` and `decision_changes` beside `rule_changes`. Outside `ENVIRONMENT=local`
+  the app does not start when its sets differ from the record, as for its rules (ADR 0231).
+  `rules-approvals` asks for an entry with subject `decision`: `accepted` for each revision of
+  a decision made in code, and `retired` for the last one of a decision that left review since
+  a pin it compares, including a module's last decision. A level has no approval entry: the
+  check names a module whose level moved. The example's record holds the quotes module's set.
+
 ### Upgrade notes
 
 - **`terp verify --profile full` runs `decisions`.** An app whose modules declare no set and
@@ -39,6 +54,16 @@ decision, 0001 onwards.
   `terp new module` now writes `decisions=` into the manifest it scaffolds, selective unless
   `--decisions` or the project's record says otherwise; a module scaffolded before keeps none
   and is treated as it was.
+- **An app whose modules declare a decision set records it before it is deployed.** Write
+  `rules-surface.json` again once the module's owner has reviewed the set
+  (`terp inspect schema --format surface > rules-surface.json`); the owner records their
+  acceptance of each `Custom` entry in `rules-approvals.json`. Outside local, an app whose
+  record holds no set it declares does not start. Writing the record now composes
+  `app.main:build` (`--app` names another factory), and the command fails for an app that does
+  not compose. An app with no set is unaffected.
+- **The framework reads terp-spec 0.52.0.** A tool that reads `rules-surface.json` against an
+  earlier contract refuses a record that holds a set. Move Studio and the runner to 0.52.0
+  before an app records one.
 
 ## 0.50.0 — 2026-12-05
 
