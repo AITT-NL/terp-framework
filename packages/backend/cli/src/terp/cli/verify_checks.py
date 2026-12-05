@@ -79,3 +79,25 @@ RELEASE_RULE_CHECKS = (
         RULES_APPROVALS, command="terp verify --profile release --only rules-approvals"
     ),
 )
+
+#: A change adds no mutant its tests miss, on the Python lines it writes (ADR 0232). It reads
+#: the change from Git and the whole tree it copies, so its scope is everything.
+DIFF_MUTATION = VerifyCheck(
+    id="diff-mutation",
+    category="backend-tests",
+    command="terp verify --profile full --only diff-mutation",
+    scope=("**",),
+    runner="diff-mutation",
+)
+
+
+def run_named_check(check, root, profile, note):
+    """The runners that live beside their checks here rather than in ``verify``."""
+    if check.runner == "diff-mutation":
+        from terp.cli.diff_mutation import run_diff_mutation
+
+        return run_diff_mutation(root)
+    from terp.cli.rules_approvals import run_rule_check
+
+    return run_rule_check(check.id, root, profile, note)
+

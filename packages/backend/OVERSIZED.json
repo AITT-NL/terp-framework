@@ -11,7 +11,7 @@
     "cli/src/terp/cli/envfile.py": 581,
     "cli/src/terp/cli/envseams.py": 760,
     "cli/src/terp/cli/ports.py": 1009,
-    "cli/src/terp/cli/verify.py": 2252,
+    "cli/src/terp/cli/verify.py": 2248,
     "cli/src/terp/cli/version.py": 513,
     "cli/src/terp/cli/workbench.py": 527,
     "core/src/terp/core/_internal/middleware.py": 968,

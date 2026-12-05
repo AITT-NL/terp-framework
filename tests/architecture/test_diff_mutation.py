@@ -1,0 +1,373 @@
+"""``diff-mutation``: a change adds no mutant its tests miss, on the lines it writes (ADR 0232).
+
+The verdicts are held end to end: a scratch Git project, a change on top of its last commit,
+and the real mutmut run by the check. The ways the check refuses to reach a verdict are held one
+by one, because each is a pass it must not give.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import subprocess
+
+import pytest
+
+from terp.cli import diff_mutation
+from terp.cli.diff_mutation import (
+    INSTALL,
+    MutationError,
+    change_base,
+    changed_lines,
+    judge,
+    run_diff_mutation,
+    touched_functions,
+    workspace,
+)
+
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+PYPROJECT = """\
+[project]
+name = "scratch"
+version = "0"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+"""
+
+CALC = """\
+def add(a, b):
+    return a + b
+
+
+def unchecked(a, b):
+    return a * b
+"""
+
+
+def _git(root: pathlib.Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+         "-C", str(root), *args],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+
+
+def _write(root: pathlib.Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+def _project(
+    root: pathlib.Path, files: dict[str, str] | None = None, *, repo: pathlib.Path | None = None
+) -> pathlib.Path:
+    """A committed project: an app with one tested and one untested function."""
+    _write(root, {
+        "pyproject.toml": PYPROJECT,
+        ".gitignore": "secrets.txt\n",
+        "app/__init__.py": "",
+        "app/calc.py": CALC,
+        "tests/test_calc.py": "from app.calc import add\n\n\ndef test_add():\n    assert add(2, 3) == 5\n",
+        **(files or {}),
+    })
+    repo = repo or root
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "base")
+    return root
+
+
+@pytest.fixture(autouse=True)
+def _no_ci_base(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TERP_RULES_BASE_REF", raising=False)
+
+
+def test_a_change_whose_every_mutant_a_test_notices_is_green(tmp_path: pathlib.Path) -> None:
+    """The untested function the base already had is not this change's debt."""
+    root = _project(tmp_path)
+    _write(root, {
+        "app/calc.py": CALC + "\n\ndef over(value, limit):\n    return value > limit\n",
+        "tests/test_over.py": (
+            "from app.calc import over\n\n\ndef test_over():\n"
+            "    assert over(6, 5) and not over(5, 5) and not over(4, 5)\n"
+        ),
+    })
+    code, report, extra = run_diff_mutation(root)
+    assert (code, extra) == (0, {}), report
+    assert "mutant(s) on the lines this change writes in 1 file(s), each detected by a test" in report
+    assert f"change base {_git(root, 'rev-parse', 'HEAD')[:12]}" in report
+    assert "carry no mutant" in report  # the `def` line is written and carries none
+
+
+def test_a_mutant_on_a_changed_line_no_test_notices_is_red_and_shown(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path)
+    _write(root, {
+        # An equivalent mutant: at value == ceiling both return the same number.
+        "app/calc.py": CALC + "\n\ndef capped(value, ceiling):\n    if value > ceiling:\n"
+        "        return ceiling\n    return value\n",
+        "tests/test_capped.py": "from app.calc import capped\n\n\ndef test_capped():\n    assert capped(10, 5) == 5\n",
+        # A file Git does not track yet is written whole, and nothing tests it.
+        "app/fresh.py": "def double(a):\n    return a + a\n",
+    })
+    monkeypatch.setattr(diff_mutation, "_SHOWN", 1)
+    code, report, extra = run_diff_mutation(root)
+    assert (code, extra) == (1, {}), report
+    assert report.startswith("2 of 2 mutant(s) on the lines this change writes went unnoticed")
+    assert "app/calc.py:10: app.calc.x_capped__mutmut_1 survived every test that runs it" in report
+    assert "-    if value > ceiling:\n      +    if value >= ceiling:" in report
+    assert "... and 1 more" in report
+    assert "`# arch-allow-no-mutation-pragmas: <why the two are equivalent>`" in report
+    assert "never an agent's" in report
+    # Run one at a time, the untested file names its own finding.
+    monkeypatch.setattr(diff_mutation, "_SHOWN", 10)
+    code, report, _extra = run_diff_mutation(root)
+    assert "app/fresh.py:2: app.fresh.x_double__mutmut_1 no test runs it" in report
+
+
+def test_a_project_below_its_repository_root_judges_its_own_change(tmp_path: pathlib.Path) -> None:
+    """In a monorepo the paths are the project's: a change there is judged, one beside it is not."""
+    _write(tmp_path, {"app/calc.py": "def beside(a):\n    return a\n"})
+    root = _project(tmp_path / "backend", repo=tmp_path)
+    _write(tmp_path, {"app/calc.py": "def beside(a):\n    return a + 1\n"})
+    _write(root, {"app/calc.py": CALC + "\n\ndef capped(value, ceiling):\n    if value > ceiling:\n"
+                  "        return ceiling\n    return value\n"})
+    assert changed_lines(root, change_base(root), ["app"]) == {"app/calc.py": {9, 10, 11, 12}}
+    code, report, _extra = run_diff_mutation(root)
+    assert code == 1, report
+    assert "app/calc.py:10: app.calc.x_capped__mutmut_1 no test runs it" in report
+
+
+def test_a_change_with_nothing_to_mutate_gives_no_verdict(tmp_path: pathlib.Path) -> None:
+    """Applicable false: an assurance lane composed of it reads not-run, never passed."""
+    root = _project(tmp_path)
+    code, report, extra = run_diff_mutation(root)
+    assert (code, extra) == (0, {"applicable": False})
+    assert report.startswith("note: not applicable: this change writes no Python line under the scanned roots")
+    # A constant, a test, a migration and a conftest are not part of the question.
+    _write(root, {
+        "app/calc.py": "LIMIT = 5\n# The ceiling.\n\n" + CALC,
+        "tests/test_more.py": "def test_more():\n    assert True\n",
+        "app/migrations/versions/a1.py": "def upgrade():\n    return 1\n",
+        "app/conftest.py": "def helper():\n    return 1\n",
+        "app/test_inline.py": "def helper():\n    return 1\n",
+        "app/notes.txt": "not python\n",
+    })
+    code, report, extra = run_diff_mutation(root)
+    assert (code, extra) == (0, {"applicable": False})
+    assert "this change writes 1 changed line(s), none in a function body" in report
+
+
+def test_code_no_test_runs_at_all_is_red(tmp_path: pathlib.Path) -> None:
+    """mutmut stops early when no test runs any function it mutated: every mutant is a finding."""
+    root = _project(tmp_path, {"app/shapes.py": "def area(a, b):\n    return a * b\n"})
+    _write(root, {"app/shapes.py": "def area(a, b):\n    return a * b\n\n\ndef side(a):\n    return a + 1\n"})
+    code, report, _extra = run_diff_mutation(root)
+    assert code == 1, report
+    assert "app/shapes.py:6: app.shapes.x_side__mutmut_1 no test runs it" in report
+
+
+def test_functions_mutmut_makes_no_mutant_of_give_no_verdict(tmp_path: pathlib.Path) -> None:
+    """A decorated function is not mutated; a changed line with no mutant on it is not judged."""
+    root = _project(tmp_path, {
+        "app/shapes.py": "def area(a, b):\n    c = a * b\n    return c\n",
+        "tests/test_shapes.py": "from app.shapes import area\n\n\ndef test_area():\n    assert area(2, 3) == 6\n",
+    })
+    _write(root, {"app/calc.py": "import functools\n\n" + CALC + "\n\n@functools.cache\ndef cached(a):\n    return a + 1\n"})
+    code, report, extra = run_diff_mutation(root)
+    assert (code, extra) == (0, {"applicable": False}), report
+    assert "the 1 function(s) this change writes carry no mutant mutmut makes" in report
+    _git(root, "checkout", "--", "app/calc.py")
+    # The function has a mutant (`a * b`), but not on the line the change wrote.
+    _write(root, {"app/shapes.py": "def area(a, b):\n    c = a * b\n    return (c)\n"})
+    code, report, extra = run_diff_mutation(root)
+    assert (code, extra) == (0, {"applicable": False}), report
+    assert "no mutant mutmut makes touches the 1 changed line(s)" in report
+
+
+def test_a_suite_that_cannot_run_in_the_copy_is_red(tmp_path: pathlib.Path) -> None:
+    root = _project(tmp_path)
+    _write(root, {
+        "secrets.txt": "ignored by Git, so not in the copy\n",
+        "app/calc.py": CALC + "\n\ndef triple(a):\n    return a * 3\n",
+        "tests/test_reads.py": (
+            "import pathlib\n\n\ndef test_reads():\n"
+            "    assert pathlib.Path('secrets.txt').read_text()\n"
+        ),
+    })
+    code, report, _extra = run_diff_mutation(root)
+    assert code == 1
+    assert "mutmut could not run this project's suite in the copy it mutates" in report
+    assert "a test that reads a file Git ignores, or one outside the project, fails there" in report
+
+
+@pytest.mark.parametrize(
+    ("spec", "version", "said"),
+    [
+        (None, None, "mutmut is not installed"),
+        (object(), "3.9.4", "mutmut 3.9.4 is installed"),
+        (object(), "4.0.0", "mutmut 4.0.0 is installed"),
+        (object(), "unknown", "mutmut unknown is installed"),
+    ],
+)
+def test_a_missing_or_unsupported_mutmut_is_red_and_names_the_install(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, spec, version, said
+) -> None:
+    monkeypatch.setattr(diff_mutation.importlib.util, "find_spec", lambda name: spec)
+    monkeypatch.setattr(diff_mutation.importlib.metadata, "version", lambda name: version)
+    code, report, _extra = run_diff_mutation(tmp_path)
+    assert code == 1
+    assert said in report and INSTALL in report
+
+
+@pytest.mark.parametrize(
+    ("setup", "said"),
+    [
+        ("plain directory", "this project is not a Git checkout"),
+        ("own mutmut table", "pyproject.toml declares [tool.mutmut]"),
+        ("unknown base", "Cannot resolve rule comparison ref"),
+        ("missing root", "declares 'control_plane' but"),
+        ("unparsable", "app/broken.py does not parse (line 1)"),
+        ("not utf-8", "app/latin.py cannot be read as UTF-8 text"),
+        ("quoted path", "Git wrote a path this check cannot read"),
+    ],
+)
+def test_a_change_the_check_cannot_read_is_red(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, setup: str, said: str
+) -> None:
+    if setup == "plain directory":
+        root = tmp_path
+    else:
+        root = _project(tmp_path)
+        edit = CALC + "\n\ndef triple(a):\n    return a * 3\n"
+        if setup == "own mutmut table":
+            _write(root, {"pyproject.toml": PYPROJECT + "\n[tool.mutmut]\ndo_not_mutate = ['app/*']\n", "app/calc.py": edit})
+        elif setup == "unknown base":
+            monkeypatch.setenv("TERP_RULES_BASE_REF", "no-such-ref")
+        elif setup == "missing root":
+            _write(root, {"pyproject.toml": PYPROJECT + '\n[tool.terp.arch]\napp_packages = ["control_plane"]\n'})
+        elif setup == "unparsable":
+            _write(root, {"app/broken.py": "def (:\n"})
+        elif setup == "not utf-8":
+            (root / "app" / "latin.py").write_bytes(b"def f():\n    return '\xe9'\n")
+        else:
+            _write(root, {'app/we"ird.py': "def f():\n    return 1\n"})
+            _git(root, "add", "-A")
+    code, report, _extra = run_diff_mutation(root)
+    assert code == 1, report
+    assert report.startswith("diff-mutation cannot judge this change: ")
+    assert said in report
+
+
+def test_the_change_base_is_the_rule_checks_and_the_empty_tree_without_one(tmp_path: pathlib.Path) -> None:
+    unborn = tmp_path / "unborn"
+    unborn.mkdir()
+    _git(unborn, "init", "-q", "-b", "main")
+    assert change_base(unborn) == EMPTY_TREE
+    # One commit on a branch no default-branch name matches: the change is the uncommitted one.
+    trunk = tmp_path / "trunk"
+    trunk.mkdir()
+    _git(trunk, "init", "-q", "-b", "trunk")
+    _write(trunk, {"app/calc.py": CALC})
+    _git(trunk, "add", "-A")
+    _git(trunk, "commit", "-qm", "only")
+    assert change_base(trunk) == _git(trunk, "rev-parse", "HEAD")
+    # A second commit: the change is the last commit, measured from its parent.
+    _write(trunk, {"app/calc.py": CALC + "\n\ndef more(a):\n    return a - 1\n"})
+    _git(trunk, "commit", "-qam", "more")
+    base = change_base(trunk)
+    assert base == _git(trunk, "rev-parse", "HEAD~1")
+    assert changed_lines(trunk, base, ["app"]) == {"app/calc.py": {9, 10}}
+    with pytest.raises(MutationError, match="git diff failed: fatal: bad object"):
+        changed_lines(trunk, "0" * 40, ["app"])
+
+
+def test_without_git_the_check_says_to_install_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(diff_mutation.shutil, "which", lambda name: None)
+    with pytest.raises(MutationError, match="reads the change from Git: install Git"):
+        changed_lines(tmp_path, EMPTY_TREE, ["app"])
+
+
+def test_functions_are_named_as_mutmut_names_them() -> None:
+    source = (
+        "class Outer:\n"
+        "    class Inner:\n"
+        "        async def fetch(self):\n"
+        "            return 1\n"
+        "    def run(self):\n"
+        "        def helper():\n"
+        "            return 2\n"
+        "        return helper()\n"
+        "def top():\n"
+        "    return 3\n"
+    )
+    every = set(range(1, 11))
+    assert touched_functions(source, "app/jobs/__init__.py", every) == {
+        "app.jobs.xǁOuter.Innerǁfetch": range(3, 5),
+        "app.jobs.xǁOuterǁrun": range(5, 9),
+        "app.jobs.x_top": range(9, 11),
+    }
+    assert set(touched_functions(source, "src/lib.py", {7})) == {"lib.xǁOuterǁrun"}
+
+
+def test_judge_reads_every_mutant_on_a_changed_line(tmp_path: pathlib.Path) -> None:
+    """A mutant the run never named is judged too: a missing verdict is not a pass."""
+    meta = tmp_path / "mutants" / "app" / "calc.py.meta"
+    meta.parent.mkdir(parents=True)
+    keys = {
+        "app.calc.x_f__mutmut_1": (1, [2, 4, 2, 9]),
+        "app.calc.x_f__mutmut_2": (0, [3, 4, 3, 9]),
+        "app.calc.x_f__mutmut_3": (36, [3, 10, 4, 2]),
+        "app.calc.x_g__mutmut_1": (None, [6, 4, 6, 9]),
+        "app.calc.x_g__mutmut_2": (99, [6, 10, 6, 12]),
+        "app.calc.x_h__mutmut_1": (0, [12, 4, 12, 9]),
+    }
+    meta.write_text(json.dumps({
+        "exit_code_by_key": {key: code for key, (code, _span) in keys.items()},
+        "source_span_by_key": {key: span for key, (_code, span) in keys.items()},
+    }), encoding="utf-8")
+    judged, unmutated, findings = judge(tmp_path, {"app/calc.py": {2, 3, 4, 6, 7}})
+    assert (judged, unmutated) == (5, 1)
+    assert findings == [
+        ("app/calc.py", 3, "app.calc.x_f__mutmut_2", "survived every test that runs it"),
+        ("app/calc.py", 6, "app.calc.x_g__mutmut_1", "was not run"),
+        ("app/calc.py", 6, "app.calc.x_g__mutmut_2", "ended with exit code 99"),
+    ]
+    meta.write_text("{}", encoding="utf-8")
+    with pytest.raises(MutationError, match="mutmut left no readable record of app/calc.py's mutants"):
+        judge(tmp_path, {"app/calc.py": {2}})
+
+
+def test_the_copy_holds_what_git_would_track_and_terp_s_configuration(tmp_path: pathlib.Path) -> None:
+    root = _project(tmp_path / "project")
+    (root / "pyproject.toml").unlink()
+    (root / "app" / "calc.py").unlink()
+    _write(root, {"mutants/app/stale.py": "x = 1\n", "app/new.py": "y = 2\n"})
+    into = tmp_path / "copy"
+    workspace(root, into, ["app/new.py"])
+    assert not (into / "mutants").exists() and not (into / "app" / "calc.py").exists()
+    assert (into / "app" / "new.py").read_text(encoding="utf-8") == "y = 2\n"
+    written = (into / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'source_paths = ["app/new.py"]' in written
+    assert 'also_copy = [".gitignore", "app", "tests"]' in written
+    assert 'pytest_add_cli_args_test_selection = ["tests"]' in written
+
+
+def test_terp_verify_runs_it_in_the_full_profile(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from terp.cli import main
+
+    root = _project(tmp_path)
+    with pytest.raises(SystemExit) as exited:
+        main(["verify", "--profile", "full", "--only", "diff-mutation", "--root", str(root), "--format", "json"])
+    assert exited.value.code == 0
+    (record,) = json.loads(capsys.readouterr().out)["checks"]
+    assert (record["id"], record["ok"], record["applicable"]) == ("diff-mutation", True, False)

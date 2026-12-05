@@ -169,6 +169,10 @@ def test_the_full_profile_is_the_template_ci_surface() -> None:
         "production-readiness",
         "architecture",
         "backend-tests",
+        # ...and could those tests have failed on the lines this change writes? A change
+        # may not add a mutant no test notices (ADR 0232): coverage says a line ran, this
+        # says a test would see it change.
+        "diff-mutation",
         "appsec-baseline",
         # The app's own declared import contracts. In the profile rather than in a
         # second command, because `terp guide package-boundaries` prescribes them and

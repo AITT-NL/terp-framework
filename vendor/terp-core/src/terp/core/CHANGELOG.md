@@ -49,6 +49,23 @@ decision, 0001 onwards.
   context, so its `error.app` line names it; the response does not. A value its column cannot
   hold is no rule's verdict (ADR 0230 decision 3), and its refusal names no rule.
 
+- **`terp verify --profile full` asks whether a test would notice each line a change writes
+  going wrong (`diff-mutation`, ADR 0232).** Coverage says a line ran, not that any test would
+  fail if it were wrong. The new check copies the working tree into a scratch directory, runs
+  mutmut there on the functions that hold a line the change adds or edits, and judges every
+  mutant on such a line: one a test fails on, that times out or that crashes the test process is
+  detected; one that survives every test that runs it, that no test runs, or that was not run is
+  red, named by file, line and key with its diff and what answers it. The change is the one the
+  business-rule checks read (`TERP_RULES_BASE_REF`, else the merge base with the default
+  branch), and a line it did not write is not its debt. A change that writes no function body,
+  or only decorated functions mutmut does not mutate, gives no verdict. The check runs in `full`
+  and `release` and answers the `test-adequacy` assurance lane, which read not-run until now.
+  A new catalog rule, `no_mutation_pragmas`, refuses mutmut's `# pragma: no mutate` unless a
+  person justifies it with `# arch-allow-no-mutation-pragmas: <why the two are equivalent>`,
+  counted in the escape-hatch budget. `terp guide testing` says how to answer a finding. On the
+  example app a one-line change took 255 seconds where the plain suite takes 126, and found two
+  pagination arguments no test of the tasks list notices being dropped.
+
 ### Changed
 
 - `terp rules mutate` grades a status rule's edits against its update examples in
@@ -92,6 +109,14 @@ decision, 0001 onwards.
   without it the image starts as before, with a warning if the app declares rules.
 - **A release whose image carries the rules record needs a signer of this release or later.**
   An older `terp release sign` refuses `/srv/rules-surface.json` as a file it holds to nothing.
+- **`terp verify --profile full` runs `diff-mutation`, which needs mutmut in the dev group:**
+  `uv add --dev "mutmut>=3.10.0,<4"` (a project generated from this release has it). Without
+  it the check is red and names that command. A change whose changed lines no test notices going
+  wrong is red in CI from this release: write the test the finding names. The check runs the
+  suite in a scratch copy of the project's files Git tracks or would track, so a test that reads
+  a file Git ignores, or one outside the project, fails there; and it refuses a `[tool.mutmut]`
+  table of the app's own. `copier update` renames the template CI step that sets
+  `TERP_RULES_BASE_REF`, which both checks read.
 - **`terp-cap-audit` adds a migration**, a nullable `rules` column on `audit_event`. An app that
   mounts the audit capability runs its migrations on upgrade, as for any release that adds one;
   rows written before it keep `rules` empty. The audit API's `AuditEventRead` gains `rules`, so

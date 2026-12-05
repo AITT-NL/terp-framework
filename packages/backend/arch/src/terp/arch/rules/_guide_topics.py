@@ -56,6 +56,7 @@ GUIDE_TOPIC_BY_RULE: dict[str, str] = {
     "no_blocking_sleep": "jobs",
     "no_print": "service",
     "no_todo_fixme": "module",
+    "no_mutation_pragmas": "testing",
     "no_mutable_default_args": "service",
     "no_empty_tests": "rules",
     "mutations_emit_audit": "service",

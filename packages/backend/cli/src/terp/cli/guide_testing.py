@@ -326,6 +326,31 @@ authenticated its principal can use the same check around a custom service call:
 An actor ID on a queued job alone cannot establish its role. Grant checks read
 the live store on each move, including a second save in the same transaction.
 
+A CHANGE'S TESTS NOTICE ITS LINES BREAKING (`diff-mutation`, ADR 0232). Coverage says a line
+ran, not that any test would fail if it were wrong. `terp verify --profile full` (and the
+release profile) runs mutmut on the functions a change writes: it makes one small fault at a
+time (`>` for `>=`, `-` for `+`, a constant moved by one), runs the tests that reach that
+function, and is red for every fault on a line the change wrote that no test failed on:
+      app/prices.py:12: app.prices.x_capped__mutmut_1 survived every test that runs it
+          -    if value > ceiling:
+          +    if value >= ceiling:
+  The change is the one the business-rule checks read: TERP_RULES_BASE_REF in CI, else the
+  merge base with the default branch. A file Git does not track yet is new in full. Only the
+  lines the change writes are judged, so a weak spot it did not write is not its debt.
+  FIX IT WITH A TEST that tells the two apart -- here, a value equal to the ceiling. If the
+  two cannot be told apart they are two spellings of one thing: write the line once
+  (`min(value, ceiling)`). Only where neither works may a PERSON mark the line
+  `# pragma: no mutate`, with `# arch-allow-no-mutation-pragmas: <why the two are
+  equivalent>` on it or the line above, counted in escape-hatch-budget.json
+  (`no_mutation_pragmas`). Never an agent's call.
+  NOT JUDGED, AND SAID: a decorated function (a route handler), which mutmut does not
+  mutate -- test what it calls, where the logic belongs anyway; a changed line no mutant
+  touches (a declaration, a docstring). A change with neither is "not applicable".
+  mutmut is a dev dependency (`uv add --dev "mutmut>=3.10.0,<4"`). Terp writes the one
+  configuration into a scratch copy of the working tree and runs the suite there, so an
+  app's own [tool.mutmut] is refused, and a test that reads a file Git ignores fails in
+  the copy, as does one that reads outside the project: generate it in a fixture instead.
+
 TWO FIXTURES, ONE SEAM. A seam holds one runtime, so the last install wins - and pytest
 decides "last" from the FIXTURE GRAPH, not from the order of your test's parameters. A tap
 that installs a recording dispatcher after the catalog fixture must DEPEND on it:

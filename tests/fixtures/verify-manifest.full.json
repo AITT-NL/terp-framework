@@ -152,6 +152,14 @@
       ]
     },
     {
+      "id": "diff-mutation",
+      "category": "backend-tests",
+      "command": "terp verify --profile full --only diff-mutation",
+      "scope": [
+        "**"
+      ]
+    },
+    {
       "id": "appsec-baseline",
       "category": "architecture",
       "command": "uv run ruff check .",

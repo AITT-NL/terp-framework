@@ -1,0 +1,22 @@
+{
+  "id": "backend/no_mutation_pragmas",
+  "surface": "backend",
+  "title": "A line is left out of mutation testing only with a counted reason",
+  "intent": "mutmut's `# pragma: no mutate` takes a line out of the diff-mutation check's question, so no mutant is made there and none can survive. That is right for one case only: an equivalent mutant, a change no test can tell apart because the two lines mean the same thing, that no rewrite of the line removes. Anywhere else it silences the check rather than answering it, so it stands only beside a marker that says why the two are equivalent, counted in the escape-hatch budget.",
+  "layer": "static-portable",
+  "enforcement": [
+    {
+      "kind": "build-time",
+      "tool": "terp.arch",
+      "ref": "check_no_mutation_pragmas"
+    }
+  ],
+  "reference": "A comment token holding both `pragma:` and `no mutate` is refused, which is every form mutmut honours: the bare pragma, `block`, and `start` .. `end`. Text inside a string or docstring is not a comment and is not matched.",
+  "opt_out": "# arch-allow-no-mutation-pragmas: <reason>",
+  "runtime": {
+    "applicability": "not-applicable",
+    "rationale": "The pragma is a comment the interpreter discards, read only by the mutation tool when it makes mutants: there is nothing at runtime to observe. The check that would be silenced, diff-mutation, is itself a build-time check."
+  },
+  "guide_topic": "testing",
+  "corpus": true
+}

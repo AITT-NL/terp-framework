@@ -1,0 +1,131 @@
+# 0232 — A change adds no mutant its tests miss, on the lines it writes
+
+- **Status:** Accepted on 2026-12-05, with framework 0.50.0, where it is built. *What is built*
+  names the tests that hold each part. *Not done* names what this decision leaves for later.
+- **Date:** 2026-12-05.
+- **Relates:** [ADR 0230](0230-a-declared-business-rule-holds-every-write-that-touches-it-and-its-owner-accepts-each-revision.md),
+  whose change base this check reads; [ADR 0119](0119-a-module-owes-tests-and-the-standard-recognises-two-places-to-keep-them.md), which asks
+  that tests exist, where this asks what they notice; [ADR 0059](0059-strict-frontend-boundary-and-escape-hatch-budget.md),
+  under which the check blocks or does not run; and [ADR 0103](0103-the-ideology-one-pattern-enforced-escapable-by-proof.md),
+  under which an escape is a person's, never quiet. Supersedes nothing.
+
+## Decision
+
+1. **`terp verify --profile full` and `--profile release` run `diff-mutation`, and it answers
+   the `test-adequacy` lane.** For each Python line a change adds or edits, it asks whether a
+   test would fail if that line were wrong. A mutant (one small change to a line: `<` for `<=`,
+   `and` for `or`, a constant moved by one) that touches a changed line is detected when a test
+   fails on it, it times out, or it crashes the test process. It is red when it survives every
+   test that runs it, when no test runs it, and when it was skipped, caught only by a type check
+   or not run at all: a verdict the check cannot read is not a pass. The red report names each
+   mutant by file, line and key, shows its diff, and says what answers it.
+2. **The change is the one the business-rule checks read.** `TERP_RULES_BASE_REF` in CI (the
+   pull request's base, or the commit before a push), else the merge base with the default
+   branch, else the last commit on it; with no commit, everything. A file Git does not track yet
+   is new in full; a rename counts only its edits; a deleted line leaves nothing to mutate. The
+   scanned roots are the arch gate's (`app` and every declared package root), less tests,
+   migrations and `conftest.py`, and a blank or comment-only line is no part of the question. A
+   line the change did not write is not its debt, so an old weak spot in a function the change
+   touches does not fail it.
+3. **mutmut is the realisation, and Terp writes its one configuration.** The check copies the
+   working tree (the files Git tracks or would track) into a scratch directory, appends a
+   `[tool.mutmut]` table to the copy's `pyproject.toml` that names the changed files and the
+   app's test paths, and runs `mutmut run` there with the project's own interpreter, naming
+   only the functions that hold a changed line. mutmut selects each mutant's tests by which
+   ones ran its function, and stops at the first that fails; the check then reads mutmut's
+   per-mutant record (its source span and exit code) and judges only the mutants on changed
+   lines. An app's own `[tool.mutmut]` is refused, because a second configuration is a second
+   place to take code out of the question. mutmut is a dev dependency, in the template from
+   this release, held to `>=3.10.0,<4`: 3.10 is the first release that records a mutant's
+   source span, and a major release may move it.
+4. **A change with nothing to ask about gives no verdict, and says so.** When it writes no line
+   inside a function body, when the functions it writes carry no mutant mutmut makes (a
+   decorated function, such as a route handler, is not mutated), or when no mutant touches a
+   changed line, the check passes as not applicable, so the lane reads not-run rather than
+   passed. A green report counts the changed lines that carried no mutant.
+5. **mutmut's `# pragma: no mutate` is refused, unless a person says why.** The pragma takes a
+   line out of the question, so a mutant there can never survive. The `no_mutation_pragmas`
+   catalog rule refuses it except beside `# arch-allow-no-mutation-pragmas: <why the two are
+   equivalent>`, counted in the escape-hatch budget. It is for one case: an equivalent mutant
+   (one no test can tell apart, because the two forms mean the same) that no rewrite of the line
+   removes. The report and `terp guide testing` say to write the test first, then to write the
+   line once, and that the marker is a person's decision, never an agent's.
+6. **A check that cannot reach a verdict is red and says what would let it.** mutmut missing or
+   outside the supported range (with the `uv add` line), no Git checkout, a change base Git does
+   not know, a scanned root that is not there, a file that does not parse or is not UTF-8, a
+   path Git quotes, and a suite that cannot run in the copy, with mutmut's own output.
+
+## Context
+
+The spec's `test-adequacy` lane named diff-scoped mutation testing as its reference realisation,
+and `terp verify` emitted the lane as not-run because nothing answered it. Coverage cannot: it
+says a line ran, not that anything would notice it changing, and the framework's 100% line bar
+(ADR 0003) is not offered to applications because the cheapest way to reach a percentage is a
+test that runs a line and checks nothing (the draft plan's §4.1).
+
+The draft plan settled the bar in §4.5: a ratchet, not a percentage. A score over the whole
+codebase lets a new survivor hide behind old kills, and running every mutant on every change
+costs mutants times test time. Judging only the lines a change writes makes the cost follow the
+change and the debt follow its author.
+
+mutmut selects tests by function, not by line, so the line selector is this check's own: it
+names the functions to mutate and judges the mutants whose span touches a changed line. mutmut's
+own Git change detection was not used, because it picks its own base and mutates whole functions;
+`mutate_only_covered_lines` was not used, because it would drop exactly the changed lines no test
+runs, which are the first finding this check exists to make.
+
+The check is build-time only. What it judges is a property of the tests, which the running app
+cannot observe; the `no_mutation_pragmas` catalog entry records that as `not-applicable`
+(ADR 0084).
+
+Measured on a scratch project, a change of one tested function runs in about 3 seconds. On the
+example app, a one-line change to `TaskService.list` ran in 255 seconds, against 126 for the
+plain suite on the same machine (four cores, SQLite). It made 13 mutants on the changed line,
+and two survived: `skip=None` and `limit=None`, because no test of the tasks list notices the
+page's offset or size being dropped. Most of the time is mutmut running the whole selected suite
+once under tracing to learn which tests run which function. The example has no pytest
+configuration of its own (it runs under the framework's), so the measurement passed it the
+framework's options, and deselected the one test that reads the framework's CI files, which a
+copy of the example does not hold.
+
+## What is built
+
+- **The check.** `terp.cli.diff_mutation`, dispatched from `terp verify` as `diff-mutation` in
+  the `full` and `release` profiles and composed into `test-adequacy`. Held end to end, with the
+  real mutmut on a scratch Git project, by `tests/architecture/test_diff_mutation.py`: a green
+  change; a red change with a surviving and an untested mutant; a change no test runs at all; a
+  project below its repository's root; each change with nothing to ask about; a suite that
+  cannot run in the copy; and each way the check refuses to reach a verdict. The profile and
+  lane composition are held in `tests/architecture/test_cli_verify.py`.
+- **The rule.** `no_mutation_pragmas` in `terp.arch.rules.hygiene`, with its catalog entry,
+  corpus and rule page, held by `test_no_mutation_pragmas` in
+  `tests/architecture/test_arch_harness.py` and the catalog and corpus tests.
+- **The template.** mutmut in the dev group, and the CI step that sets the change base named for
+  both checks that read it.
+- **The guide.** `terp guide testing` says what a finding means and how to answer it.
+
+## Not done
+
+- **TypeScript.** The frontend's half (Stryker, the same line selector) is the next part of this
+  decision's plan, and until it lands `test-adequacy` is answered for Python only.
+- **No result is kept between runs.** mutmut caches verdicts by function hash in its `mutants/`
+  directory, which the scratch copy discards, so every run pays the tracing run again. Keeping
+  it is safe only once the cache is keyed on everything a verdict depends on, the tests included.
+- **The framework does not run the check on itself yet,** per change or as a periodic full run
+  whose score may only rise.
+- **A decorated function's body is not mutated.** That is mutmut's limit, and it is said, never
+  passed over; the guide says to keep logic in what a route handler calls.
+- **No run-time budget is set for `full`.** The measurements above are the first evidence.
+
+## Alternatives
+
+- **A mutation score per application.** A new survivor hides behind old kills, and a score
+  invites the cheapest tests that move it.
+- **Mutate every function a change touches and judge them whole.** An old survivor in a long
+  function would fail the change that edited one line of it.
+- **Let an app configure mutmut.** A second configuration is a second place to exclude code from
+  the question, and the pragma, counted, is the one way to do that.
+- **Allow the pragma with a reason in the comment alone.** A reason no budget counts is a quiet
+  escape, and an agent can write one.
+- **Run in `quick`.** That profile is the per-edit static checks; this one runs the suite at
+  least twice.
