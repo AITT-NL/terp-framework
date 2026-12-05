@@ -115,7 +115,7 @@ jobs:
 {%- endif %}
       # The merge bar. platform-install runs first and refuses a mixed install before the
       # rest of the run spends time proving things about a combination never released.
-      # The change base is what the business-rule checks and diff-mutation (ADR 0232) both
+      # The change base is what the business-rule checks and the mutation checks (ADR 0232)
       # judge this change against; the checkout above keeps the history that needs.
       - name: Identify the change base the business-rule and mutation checks read
         run: |

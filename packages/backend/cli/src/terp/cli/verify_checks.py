@@ -25,7 +25,8 @@ class VerifyCheck:
     # | "platform-install" | "env-seams" | "api-client" | "package-boundaries"
     # | "dependency-hygiene" | "workbench" | "deployment" | "locks" | "generated"
     # | "deploy-safety" | "api-contract" | "dependency-audit-npm"
-    # | "production-readiness" | "conformance"
+    # | "production-readiness" | "conformance" | "rules" | "authz-surface"
+    # | "diff-mutation" | "frontend-diff-mutation"
     runner: str = "subprocess"
 
 
@@ -90,6 +91,19 @@ DIFF_MUTATION = VerifyCheck(
     runner="diff-mutation",
 )
 
+#: The same question of the TypeScript lines a change writes under ``frontend/src``, with
+#: Stryker; it needs the frontend's install, so its scope is the frontend and the Git change.
+FRONTEND_DIFF_MUTATION = VerifyCheck(
+    id="frontend-diff-mutation",
+    category="frontend-tests",
+    command="terp verify --profile full --only frontend-diff-mutation",
+    scope=("**",),
+    runner="frontend-diff-mutation",
+)
+
+#: Both halves, in the order a profile runs them.
+DIFF_MUTATIONS = (DIFF_MUTATION, FRONTEND_DIFF_MUTATION)
+
 
 def run_named_check(check, root, profile, note):
     """The runners that live beside their checks here rather than in ``verify``."""
@@ -97,6 +111,10 @@ def run_named_check(check, root, profile, note):
         from terp.cli.diff_mutation import run_diff_mutation
 
         return run_diff_mutation(root)
+    if check.runner == "frontend-diff-mutation":
+        from terp.cli.diff_mutation_frontend import run_frontend_diff_mutation
+
+        return run_frontend_diff_mutation(root)
     from terp.cli.rules_approvals import run_rule_check
 
     return run_rule_check(check.id, root, profile, note)

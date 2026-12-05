@@ -597,10 +597,14 @@ The owner confirmed these outcomes for ordinary service code and declared rules.
 - [x] Diff-scoped mutation for Python (mutmut): changed lines only (ADR 0232). mutmut selects
       tests by function and stops at the first failure; the changed-line selector is the check's
       own. Results are not yet cached between runs (ADR 0232, *Not done*).
-- [ ] The same for TypeScript (Stryker), with the same changed-line selector.
+- [x] The same for TypeScript (Stryker), with the same written lines (`frontend-diff-mutation`,
+      ADR 0232 decision 8). Stryker takes the lines as `mutate` ranges and makes only the
+      mutants wholly within them, where Python judges a mutant that touches one.
 - [x] Guidance to refactor an equivalent mutant away first, and the suppression that remains
-      counted in the escape-hatch budget (`no_mutation_pragmas`, `terp guide testing`).
-- [x] `diff-mutation` composes the `test-adequacy` lane in `full` and `release`.
+      counted in the escape-hatch budget (`no_mutation_pragmas`, the frontend's
+      `no-mutation-pragmas`, `terp guide testing`).
+- [x] `diff-mutation` and `frontend-diff-mutation` compose the `test-adequacy` lane in `full`
+      and `release`.
 - [ ] Measure run times on the framework; `apps/example` is measured in ADR 0232.
 - [ ] A periodic full run of the framework, its score ratcheted.
 

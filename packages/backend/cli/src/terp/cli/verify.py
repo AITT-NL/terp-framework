@@ -51,7 +51,7 @@ import textwrap
 import tomllib
 from dataclasses import dataclass
 
-from terp.cli.verify_checks import AUTHZ_SURFACE, DIFF_MUTATION, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
+from terp.cli.verify_checks import AUTHZ_SURFACE, DIFF_MUTATIONS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
 from terp.cli.authz_surface import pinned_problem, verdict as _authz_verdict
 from terp.cli.dependency_audit import NPM_SCOPE
 from terp.cli.dependency_scan import dependency_checks
@@ -651,7 +651,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PACKAGE_BOUNDARIES,
         _DEPENDENCY_HYGIENE,
         _BACKEND_TESTS,
-        DIFF_MUTATION,
+        *DIFF_MUTATIONS,
         _APPSEC_BASELINE,
         AUTHZ_SURFACE,
         *RULE_CHECKS,
@@ -678,7 +678,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PACKAGE_BOUNDARIES,
         _DEPENDENCY_HYGIENE,
         _BACKEND_TESTS,
-        DIFF_MUTATION,
+        *DIFF_MUTATIONS,
         _APPSEC_BASELINE,
         AUTHZ_SURFACE,
         *RELEASE_RULE_CHECKS,
@@ -709,8 +709,8 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
 #:
 #: ``test-adequacy`` asks whether the suite could have failed. Coverage reports
 #: which lines ran, not whether anything would notice them changing; the
-#: ``diff-mutation`` check asks that of the lines a change writes (ADR 0232). A
-#: change that writes no line it can ask about gives no verdict: not-run.
+#: ``diff-mutation`` checks ask that of the lines a change writes (ADR 0232), one
+#: per language; a change that writes no line either can ask about gives no verdict.
 #:
 #: ``a11y`` asks whether the rendered UI is usable by someone who is not using a
 #: mouse and a pair of eyes. That is a question about pixels and a live
@@ -737,7 +737,7 @@ ASSURANCE_LANES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("secret-scanning", "required", ("secret-scanning",)),
     ("a11y", "recommended", ()),
     ("blackbox-conformance", "recommended", ("conformance",)),
-    ("test-adequacy", "recommended", ("diff-mutation",)),
+    ("test-adequacy", "recommended", ("diff-mutation", "frontend-diff-mutation")),
 )
 
 
@@ -2181,7 +2181,7 @@ def run_verify_command(
             exit_code, output = _run_production_readiness(project_root)
         elif check.runner == "authz-surface":
             exit_code, output, extra = _authz_verdict(project_root, _DEFAULT_APP_REF, NOTE_PREFIX)
-        elif check.runner == "rules" or check.runner == "diff-mutation":
+        elif check.runner == "rules" or check.runner == "diff-mutation" or check.runner == "frontend-diff-mutation":
             exit_code, output, extra = run_named_check(check, project_root, profile, NOTE_PREFIX)
         elif check.runner == "api-contract":
             from terp.cli.api_contract_check import run_api_contract_check

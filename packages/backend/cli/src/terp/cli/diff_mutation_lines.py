@@ -15,7 +15,7 @@ import pathlib
 import re
 import shutil
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
@@ -82,11 +82,13 @@ def _in_scope(path: str, roots: Iterable[str]) -> bool:
     )
 
 
-def changed_lines(root: pathlib.Path, base: str, roots: Iterable[str]) -> dict[str, set[int]]:
-    """Each in-scope Python file the change writes, with the lines of code it adds or edits.
+def written_lines(
+    root: pathlib.Path, base: str, roots: Iterable[str], in_scope: Callable[[str, list[str]], bool]
+) -> dict[str, set[int]]:
+    """Each in-scope file the change writes, with every line it adds or edits.
 
     A file Git does not track yet is written whole. A renamed file counts only its edits, and a
-    line the change deletes leaves nothing behind to mutate.
+    line the change deletes leaves nothing behind to mutate. *in_scope* says which paths count.
     """
     roots = list(roots)
     # --relative: paths from the project, not the repository, so an app below its
@@ -108,21 +110,33 @@ def changed_lines(root: pathlib.Path, base: str, roots: Iterable[str]) -> dict[s
             path = line[len("+++ b/"):].removesuffix("\t")
         elif hunk := _HUNK.match(line):
             header = False
-            if path and _in_scope(path, roots):
+            if path and in_scope(path, roots):
                 start, count = int(hunk.group(1)), int(hunk.group(2) or 1)
                 found.setdefault(path, set()).update(range(start, start + count))
     untracked = _git(root, "ls-files", "-z", "--others", "--exclude-standard", "--", *roots)
     for path in untracked.split("\0"):
-        if _in_scope(path, roots):
+        if in_scope(path, roots):
             found[path] = set(range(1, len(_source(root, path).splitlines()) + 1))
-    # A blank or comment-only line can carry no mutant, so it is no part of the question.
-    written: dict[str, set[int]] = {}
-    for path, lines in found.items():
+    return found
+
+
+def code_lines(
+    root: pathlib.Path, written: dict[str, set[int]], comment: Callable[[str], bool]
+) -> dict[str, set[int]]:
+    """The written lines that hold code: a blank or comment-only line can carry no mutant."""
+    code: dict[str, set[int]] = {}
+    for path, lines in written.items():
         text = _source(root, path).splitlines()
-        code = {n for n in lines if n <= len(text) and text[n - 1].strip()[:1] not in ("", "#")}
-        if code:
-            written[path] = code
-    return written
+        kept = {n for n in lines if n <= len(text) and text[n - 1].strip() and not comment(text[n - 1])}
+        if kept:
+            code[path] = kept
+    return code
+
+
+def changed_lines(root: pathlib.Path, base: str, roots: Iterable[str]) -> dict[str, set[int]]:
+    """Each in-scope Python file the change writes, with the lines of code it adds or edits."""
+    written = written_lines(root, base, roots, _in_scope)
+    return code_lines(root, written, lambda line: line.strip().startswith("#"))
 
 
 def _module(path: str) -> str:
@@ -219,4 +233,12 @@ def touched_functions(
 
 
 
-__all__ = ["MutationError", "change_base", "changed_lines", "scanned_roots", "touched_functions"]
+__all__ = [
+    "MutationError",
+    "change_base",
+    "changed_lines",
+    "code_lines",
+    "scanned_roots",
+    "touched_functions",
+    "written_lines",
+]

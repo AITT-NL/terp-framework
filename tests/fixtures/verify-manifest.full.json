@@ -160,6 +160,14 @@
       ]
     },
     {
+      "id": "frontend-diff-mutation",
+      "category": "frontend-tests",
+      "command": "terp verify --profile full --only frontend-diff-mutation",
+      "scope": [
+        "**"
+      ]
+    },
+    {
       "id": "appsec-baseline",
       "category": "architecture",
       "command": "uv run ruff check .",

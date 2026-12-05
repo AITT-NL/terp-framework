@@ -1,0 +1,22 @@
+{
+  "id": "frontend/no-mutation-pragmas",
+  "surface": "frontend",
+  "title": "A line is left out of mutation testing only with a counted reason",
+  "intent": "Stryker's `// Stryker disable` comment takes lines out of the frontend-diff-mutation check's question, so the mutants there are ignored and none can survive. That is right for one case only: an equivalent mutant, a change no test can tell apart because the two lines mean the same thing, that no rewrite of the line removes. Anywhere else it silences the check rather than answering it, so it stands only beside a marker that says why the two are equivalent, counted in the escape-hatch budget. The backend twin is `backend/no_mutation_pragmas`, over mutmut's pragma.",
+  "layer": "static-portable",
+  "enforcement": [
+    {
+      "kind": "build-time",
+      "tool": "@terpjs/eslint-boundaries",
+      "ref": "terp/no-mutation-pragmas",
+      "reported_as": "terp/no-mutation-pragmas"
+    }
+  ],
+  "reference": "A comment token holding `Stryker disable`, matched without regard to case, is refused on each line that holds it: `disable next-line` and `disable all`, for any mutators, in a line or a block comment. `// Stryker restore` is left alone, since it only ends a disable. Text inside a string or a template literal is not a comment and is not matched.",
+  "opt_out": "// terp-allow-no-mutation-pragmas: <reason>",
+  "runtime": {
+    "applicability": "not-applicable",
+    "rationale": "The comment is discarded by the compiler and read only by the mutation tool when it makes mutants: there is nothing at runtime to observe. The check that would be silenced, frontend-diff-mutation, is itself a build-time check."
+  },
+  "corpus": true
+}

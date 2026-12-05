@@ -70,6 +70,27 @@
    path Git quotes, and a suite that cannot run in the copy, with mutmut's own output and the
    three ways a test fails there: it reads a file Git ignores, one outside the project, or the
    app's own source.
+8. **The frontend's half is `frontend-diff-mutation`, in the same profiles and the same lane,
+   and Stryker is its realisation.** It asks the same question of the lines a change adds or
+   edits under `frontend/src`, with the same change base: script files (`.ts`, `.tsx`, `.js`,
+   `.jsx` and their module forms), less tests (`*.test.*`, `*.spec.*`, `__tests__/`),
+   declaration files, what Git ignores (the generated client) and comment-only lines. Terp
+   writes the one configuration into a scratch directory (the vitest runner, per-test coverage,
+   a JSON report) and hands Stryker each run of written lines as a `mutate` range; an app's own
+   Stryker configuration file is refused. Stryker makes a mutant only when it lies wholly within
+   a range, so here a mutant that spans a written line and one the change did not write is not
+   made, where in Python it is judged when it touches a written line: a block-statement mutant
+   of a whole function is not this change's question when the change edited one line of it.
+   Killed, timed out and a run-time error are detected; surviving every covering test, no
+   covering test, a type-check-only catch and not run are red, with file, line, mutator and diff.
+   Stryker's `// Stryker disable` comment takes a mutant out (Stryker reports it ignored): the
+   report counts each one, and the frontend lint rule `no-mutation-pragmas` refuses the comment
+   except beside `// terp-allow-no-mutation-pragmas: <why the two are equivalent>`, counted in
+   the frontend's escape-hatch budget, as decision 6 does for Python. `@stryker-mutator/core` and
+   `@stryker-mutator/vitest-runner` are frontend dev dependencies in the template, at `^10.1.1`:
+   another major, or either one missing, is refused with the install line. With no `frontend/`
+   (an API-only app) the check is not applicable, and so it is when the change writes no
+   frontend code or no mutant lies within what it writes.
 
 ## Context
 
@@ -95,6 +116,12 @@ one, or nested, is not asked about. Counting it would make every route handler a
 answer but the pragma, and a handler is where the framework asks for little logic. Naming it in
 every report keeps it visible to the reviewer of the change, and the plain way to have it judged,
 moving the logic into a function the handler calls, is the one the guide teaches.
+
+Stryker, unlike mutmut, takes line ranges (decision 8), so the frontend's half needs no
+selector of its own beyond the written lines. The ranges are given as Stryker's patterns, which
+read glob characters even in a file name such as a router's `[id].tsx`; Stryker turns a
+backslash into a slash, so none can be escaped, and each such character is matched by `?`
+instead, which names the same file.
 
 The check is build-time only. What it judges is a property of the tests, which the running app
 cannot observe; the `no_mutation_pragmas` catalog entry records that as `not-applicable`
@@ -124,20 +151,29 @@ copy of the example does not hold.
   held against mutmut's own `mutate_file_contents`. The profile and the `test-adequacy` lane
   (its composition and its emitted status) are held in `tests/architecture/test_cli_verify.py`.
   The template-acceptance job runs the check on every render, over a change of its own.
+- **The frontend's half.** `terp.cli.diff_mutation_frontend`, dispatched as
+  `frontend-diff-mutation` in the same profiles and lane, with the written-line selector shared
+  through `terp.cli.diff_mutation_lines`. Held by `tests/architecture/test_diff_mutation_frontend.py`
+  against reports the real Stryker 10.1.1 wrote (`tests/fixtures/stryker/`): a green change, a
+  red one with its diffs, the ranges handed to Stryker (only the written lines, and a file name
+  Stryker would read as a glob), an excused mutant, each way there is nothing to judge, and each
+  refusal. The template-acceptance job runs it with the real Stryker on every render that has a
+  frontend: a tested function is green, an untested one beside it is red and named.
+- **The frontend rule.** `no-mutation-pragmas` in `@terpjs/eslint-boundaries`, with its catalog
+  entry, corpus and rule page, held by the frontend catalog and corpus tests.
 - **The rule.** `no_mutation_pragmas` in `terp.arch.rules.hygiene`, with its catalog entry,
   corpus and rule page, held by `test_no_mutation_pragmas` in
   `tests/architecture/test_arch_harness.py` and the catalog and corpus tests.
-- **The template.** mutmut in the dev group, the CI step that sets the change base named for
-  both checks that read it, and the check in the agent rulebook's list of what a test failure
-  cannot explain.
+- **The template.** mutmut in the dev group, Stryker and its vitest runner in the frontend's
+  dev dependencies, the CI step that sets the change base named for the checks that read it,
+  and both checks in the agent rulebook's list of what a test failure cannot explain.
 - **The guide.** `terp guide testing` says what a finding means and how to answer it.
 
 ## Not done
 
-- **TypeScript.** The frontend's half (Stryker, the same line selector) is the next part of this
-  decision's plan, and until it lands `test-adequacy` is answered for Python only.
 - **No result is kept between runs.** mutmut caches verdicts by function hash in its `mutants/`
-  directory, which the scratch copy discards, so every run pays the tracing run again. Keeping
+  directory, which the scratch copy discards, so every run pays the tracing run again; Stryker's
+  incremental mode is off for the same reason. Keeping
   it is safe only once the cache is keyed on everything a verdict depends on, the tests included.
 - **The framework does not run the check on itself yet,** per change or as a periodic full run
   whose score may only rise.

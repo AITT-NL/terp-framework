@@ -1226,6 +1226,49 @@ const noFrameworkMarkers = {
   },
 };
 
+// Stryker's own comment (`// Stryker disable next-line <mutators>: <reason>`, `disable all`, or a
+// block of them) takes lines out of frontend-diff-mutation's question (ADR 0232), so a mutant
+// there can never survive. Read from real comment tokens, as the markers are, so the words in a
+// string are not a comment; matched without regard to case, a little wider than Stryker's own.
+const STRYKER_DISABLE = /stryker\s+disable/i;
+
+const noMutationPragmas = {
+  meta: {
+    type: "problem",
+    docs: { description: "Refuse Stryker's disable comment unless a person says why." },
+    schema: [],
+  },
+  create(context) {
+    return {
+      Program() {
+        for (const comment of context.sourceCode.getAllComments()) {
+          String(comment.value)
+            .split(/\r?\n/)
+            .forEach((text, offset) => {
+              if (!STRYKER_DISABLE.test(text)) {
+                return;
+              }
+              context.report({
+                loc: {
+                  line: comment.loc.start.line + offset,
+                  column: offset === 0 ? comment.loc.start.column : 0,
+                },
+                message:
+                  "A Stryker disable comment takes these lines out of the frontend-diff-mutation " +
+                  "check's question, so a mutant there can never survive. Write the test that " +
+                  "tells the two apart, or write the line once so the two are not two ways of " +
+                  "saying one thing. Only where neither is possible may a person keep it, with " +
+                  "`// terp-allow-no-mutation-pragmas: <why the two are equivalent>` on its line " +
+                  "or the line above, counted in escape-hatch-budget.json (terp guide testing). " +
+                  "Never an agent's call.",
+              });
+            });
+        }
+      },
+    };
+  },
+};
+
 const terpPlugin = {
   rules: {
     "locale-catalogs-complete": localeCatalogsComplete,
@@ -1236,6 +1279,7 @@ const terpPlugin = {
     "no-dom-html-injection": noDomHtmlInjection,
     "no-eval": noEval,
     "no-framework-markers": noFrameworkMarkers,
+    "no-mutation-pragmas": noMutationPragmas,
     "no-untranslated-ui": noUntranslatedUi,
     "no-unsafe-href": noUnsafeHref,
     "no-unsafe-target-blank": noUnsafeTargetBlank,
@@ -1738,6 +1782,7 @@ export function terpBoundaries() {
         "terp/no-cross-module-imports": "error",
         "terp/no-dom-html-injection": "error",
         "terp/no-eval": "error",
+        "terp/no-mutation-pragmas": "error",
         "terp/no-unsafe-href": "error",
         "terp/no-unsafe-target-blank": "error",
         ...(BOUNDARY_SPEC.restrictLocalDateTimeInput

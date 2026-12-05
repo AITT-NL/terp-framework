@@ -355,6 +355,17 @@ function, and is red for every fault on a line the change wrote that no test fai
   The copy's changed files hold every mutant, so a test that reads the app's source as text
   fails there too. A test module that imports terp.arch is left out of the run for that
   reason, and the report says so; `terp check` holds the gate on the real source.
+  THE FRONTEND HALF (`frontend-diff-mutation`) asks the same of the lines a change writes
+  under frontend/src (tests, `.d.ts` files and what Git ignores aside), with Stryker and its
+  vitest runner, which the template's frontend devDependencies carry
+  (`npm --prefix frontend install --save-dev "@stryker-mutator/core@^10.1.1"
+  "@stryker-mutator/vitest-runner@^10.1.1"` for an older app). Stryker makes the mutants
+  that lie wholly within the written lines, so one that spans a line the change did not
+  write is not asked about. Terp writes its configuration, so a frontend/stryker.config.*
+  of the app's own is refused. The answer is the same: the test first, then the line
+  written once. Only a person may add `// Stryker disable next-line <mutator>: <why>`, with
+  `// terp-allow-no-mutation-pragmas: <why the two are equivalent>` on the line above it,
+  counted in frontend/escape-hatch-budget.json (`frontend/no-mutation-pragmas`).
 
 TWO FIXTURES, ONE SEAM. A seam holds one runtime, so the last install wins - and pytest
 decides "last" from the FIXTURE GRAPH, not from the order of your test's parameters. A tap

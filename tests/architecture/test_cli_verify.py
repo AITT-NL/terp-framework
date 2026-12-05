@@ -171,8 +171,10 @@ def test_the_full_profile_is_the_template_ci_surface() -> None:
         "backend-tests",
         # ...and could those tests have failed on the lines this change writes? A change
         # may not add a mutant no test notices (ADR 0232): coverage says a line ran, this
-        # says a test would see it change.
+        # says a test would see it change. Its TypeScript half asks the same of the
+        # frontend's lines, with Stryker.
         "diff-mutation",
+        "frontend-diff-mutation",
         "appsec-baseline",
         # The app's own declared import contracts. In the profile rather than in a
         # second command, because `terp guide package-boundaries` prescribes them and
@@ -2273,8 +2275,9 @@ def test_assurance_lanes_compose_only_release_profile_checks() -> None:
     assert composed["terp-standard"] and composed["appsec-baseline"]
     assert composed["dependency-audit"]
     assert composed["a11y"] == ()
-    # test-adequacy is answered by the mutation check on the lines a change writes (ADR 0232).
-    assert composed["test-adequacy"] == ("diff-mutation",)
+    # test-adequacy is answered by the mutation checks on the lines a change writes (ADR 0232),
+    # one per language.
+    assert composed["test-adequacy"] == ("diff-mutation", "frontend-diff-mutation")
 
 
 def _release_stub_profile(ok_ids: set[str], fail_ids: set[str]) -> tuple[VerifyCheck, ...]:
@@ -2327,7 +2330,11 @@ def test_assurance_emission_claims_on_required_lanes_only(
     ]
     assert lanes["blackbox-conformance"]["status"] == "failed"
     assert lanes["a11y"] == {"id": "a11y", "status": "not-run", "checks": []}
-    assert lanes["test-adequacy"] == {"id": "test-adequacy", "status": "passed", "checks": ["diff-mutation"]}
+    assert lanes["test-adequacy"] == {
+        "id": "test-adequacy",
+        "status": "passed",
+        "checks": ["diff-mutation", "frontend-diff-mutation"],
+    }
 
 
 def test_assurance_emission_fails_the_claim_on_a_red_required_lane(
