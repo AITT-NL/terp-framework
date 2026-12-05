@@ -2955,6 +2955,39 @@ html:has([data-terp="page-sequence"]) {
   height: 100%;
 }
 
+/* Keep the drawing mounted as its panel opens. Base the breakpoint on the host's available
+   width, which can be much smaller than the viewport inside a shell with navigation. */
+[data-terp="canvas-host"]:has(> [data-terp="canvas-host-panel"]) {
+  container-type: inline-size;
+}
+[data-terp="canvas-host-layer"]:has(+ [data-terp="canvas-host-panel"]) {
+  inset-inline-end: min(24rem, 42%);
+}
+[data-terp="canvas-host-panel"] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: min(24rem, 42%);
+  box-sizing: border-box;
+  background: var(--color-bg-surface);
+  border-inline-start: 1px solid var(--color-neutral-200);
+  padding: var(--space-3);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+@container (max-width: 40rem) {
+  [data-terp="canvas-host-panel"] {
+    inset-block-start: 52%;
+    inline-size: 100%;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--color-neutral-200);
+  }
+  [data-terp="canvas-host-layer"]:has(+ [data-terp="canvas-host-panel"]) {
+    inset-inline-end: 0;
+    inset-block-end: 48%;
+  }
+}
+
 /* The sign-in screen ------------------------------------------------------- */
 /* The one screen an unauthenticated user sees, and the only full-viewport page in
    the package: a 100vh grid centring one card. The reset layer's box-sizing note

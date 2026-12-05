@@ -47,6 +47,21 @@ describe("WorkspacePage (ADR 0179)", () => {
 });
 
 describe("CanvasHost", () => {
+  it("toggles a named panel without remounting the drawing", () => {
+    const drawing = <svg data-testid="drawing" />;
+    const panel = { label: "Properties", id: "properties", content: <p>Width</p> };
+    const { rerender } = render(<CanvasHost label="Drawing">{drawing}</CanvasHost>);
+    const initial = screen.getByTestId("drawing");
+    rerender(<CanvasHost label="Drawing" sidePanel={panel}>{drawing}</CanvasHost>);
+    const aside = screen.getByRole("complementary", { name: "Properties" });
+    expect(aside.id).toBe("properties");
+    expect(aside.contains(screen.getByText("Width"))).toBe(true);
+    expect(screen.getByTestId("drawing")).toBe(initial);
+    rerender(<CanvasHost label="Drawing" sidePanel={null}>{drawing}</CanvasHost>);
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(screen.getByTestId("drawing")).toBe(initial);
+  });
+
   it("is a named region carrying the canvas", () => {
     render(
       <CanvasHost label={{ id: "network.canvas", message: "Network diagram" }}>

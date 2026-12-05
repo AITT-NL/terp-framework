@@ -12,6 +12,14 @@ decision, 0001 onwards.
 
 ## 0.50.0 — unreleased
 
+### Added
+
+- `ConversationComposer` in `@terpjs/react-core` provides controlled multiline
+  message entry with send, stop and error feedback. The caller supplies its run handlers.
+- `CanvasHost` accepts a named `sidePanel` for contextual controls. A workspace can toggle
+  the panel from its actions while preserving its drawing and keeping long panel content
+  inside the viewport.
+
 ### Security
 
 - **An app compares the business rules it declares with `rules-surface.json` before it serves
