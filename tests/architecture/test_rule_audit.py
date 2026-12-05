@@ -1,9 +1,10 @@
 """A write's audit record names the revision of each declared rule that judged it, and a
-refusal's log line the revision of each rule that refused it (ADR 0230).
+refusal's log line the revision of each rule whose verdict it is (ADR 0230).
 
-The revision is the rule's content hash, the one its owner accepted and the release's
-``rules-surface.json`` holds, so a stored row can be traced to the limit that held it on the
-day it was written, after the limit has moved.
+The revision is the content hash of the rule that ran, the hash ``rules-surface.json``
+records and ``rules-approvals.json`` accepts or retires, so a stored row can be traced to the
+limit that held it on the day it was written, after the limit has moved. The audit record
+attests what ran; whether its owner accepted it is the release check's to hold.
 """
 
 from __future__ import annotations
@@ -134,8 +135,11 @@ def test_each_audit_record_names_the_rules_that_judged_its_write_at_their_revisi
         # Two invariants refusing one write are both named.
         (ValidationFailedError, {"discount_pct": Decimal("-1"), "material_cost": Decimal("5")},
          (COVERED, FLOOR)),
-        (ValidationFailedError, {"revenue": Decimal("1.005")}, (MARGIN,)),
         (ConflictError, {"status": "ordered"}, (FLOW,)),
+        # A value its column cannot hold is no rule's verdict (ADR 0230 decision 3), for an
+        # input a calculation reads and for one an invariant reads alike.
+        (ValidationFailedError, {"revenue": Decimal("1.005")}, ()),
+        (ValidationFailedError, {"discount_pct": Decimal("1.001")}, ()),
     ],
 )
 def test_a_refusal_carries_the_revision_that_refused_it_to_its_log_line_and_writes_no_record(
@@ -145,12 +149,16 @@ def test_a_refusal_carries_the_revision_that_refused_it_to_its_log_line_and_writ
     trail()
     with pytest.raises(error) as caught:
         _edit(engine, quote_id, **changes)
-    assert caught.value.log_context == {"rules": revisions(*refused)}
+    named = {"rules": revisions(*refused)} if refused else {}
+    assert caught.value.log_context == named
+    # The response's details say whose verdict each refusal is, as the log does.
+    expected = set(refused) or {ValidationFailedError.code}
+    assert {detail.code for detail in caught.value.details} == expected
     assert trail() == []
     with _captured() as lines:
         request_log.log_app_error(caught.value)
     (line,) = [line for line in lines if line.get("event") == "error.app"]
-    assert line["context"] == {"rules": revisions(*refused)}
+    assert line.get("context", {}) == named
     # The revision is the log's, never the response's.
     assert not any(REVISION[rule_id] in str(caught.value.details) for rule_id in refused)
 

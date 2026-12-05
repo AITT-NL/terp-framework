@@ -38,14 +38,16 @@ decision, 0001 onwards.
 
 - **A write's audit record names the declared business rules that judged it, each at its
   revision (ADR 0230).** `AuditRecord.rules` maps each rule's id to the content hash of the
-  revision that held the write, the hash its owner accepted and the release's
-  `rules-surface.json` holds, so a stored row can be traced to the limit in force on the day it
-  was written after that limit has moved. A new row is judged by every rule its table declares;
-  an update by the rules whose columns, calculated output or status it changes, and an edit no
-  rule reads names none. The durable audit sink stores the map in a new nullable `rules` column
-  of `audit_event`, the audit API serves it on each event, and the log-only sink writes it as
-  `audit_rules`. A refusal carries the revision of each rule that refused in its log context,
-  so its `error.app` line names it; the response does not.
+  revision that ran, the hash `rules-surface.json` records and `rules-approvals.json` accepts
+  or retires, so a stored row can be traced to the limit in force on the day it was written
+  after that limit has moved. The record attests what ran, not that its owner accepted it: the
+  release check holds that. A new row is judged by every rule its table declares; an update by
+  the rules whose columns, calculated output or status it changes, and an edit no rule reads
+  names none. The durable audit sink stores the map in a new nullable `rules` column of
+  `audit_event`, the audit API serves it on each event, and the log-only sink writes it as
+  `audit_rules`. A refusal carries the revision of each rule whose verdict it is in its log
+  context, so its `error.app` line names it; the response does not. A value its column cannot
+  hold is no rule's verdict (ADR 0230 decision 3), and its refusal names no rule.
 
 ### Changed
 

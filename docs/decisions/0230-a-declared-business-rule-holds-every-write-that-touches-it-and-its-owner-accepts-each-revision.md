@@ -149,11 +149,14 @@ says, and one where the release gate did:
 - **The audit record names the rules that judged its write (0.50.0).** Each binding reports
   whether it judged the write: a new row, or a change to a column it reads, to its calculated
   output or to its status. `validate_row_rules` returns those rules' ids with the content hashes
-  of their revisions, and `_save` hands them to `emit_audit` as `AuditRecord.rules`. A refusal
-  carries the refusing revisions in its log context, which its `error.app` line writes and its
-  response never does. The durable sink stores them in `audit_event.rules`, a nullable column
-  its own migration adds without recreating the append-only table. Held by
-  `tests/architecture/test_rule_audit.py`, on SQLite and on PostgreSQL.
+  of the revisions that ran, and `_save` hands them to `emit_audit` as `AuditRecord.rules`. The
+  record attests what ran; whether its owner accepted that revision is the release check's to
+  hold. A refusal carries the revision of each rule whose verdict it is in its log context,
+  which its `error.app` line writes and its response never does; a value its column cannot
+  hold is no rule's verdict (decision 3), and names none. The durable sink stores them in
+  `audit_event.rules`, a nullable column its own migration adds without recreating the
+  append-only table. Held by `tests/architecture/test_rule_audit.py`, on SQLite and on
+  PostgreSQL.
 
 ## Not done
 

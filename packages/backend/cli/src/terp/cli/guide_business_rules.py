@@ -303,11 +303,13 @@ a model the app imports only after it starts, shows up here. An app that declare
 rules and carries no record starts with a warning, never as a checked one.
 
 Each audit record names the rules that judged its write, by id, with the contentHash
-of the revision that held it: every rule of a new row, and on an update the rules
-whose columns, calculated output or status it changed. The audit API serves them as
-"rules" on each event, so a stored value can be traced to the limit in force when it
-was written. A refusal's log line names the revision of each rule that refused it,
-under "context"; its response does not.
+of the revision that ran: every rule of a new row, and on an update the rules whose
+columns, calculated output or status it changed. The audit API serves them as "rules"
+on each event, so a stored value can be traced to the limit in force when it was
+written. The record says what ran, not that its owner accepted it; the release check
+holds that. A refusal's log line names the revision of each rule whose verdict it is,
+under "context"; its response does not. A value its column cannot hold is no rule's
+verdict, and its refusal names none.
 
 Measure the examples for a changed rule
 

@@ -395,7 +395,9 @@ def validate_row_rules(session: Session, entity: object) -> dict[str, str]:
 
     A rule judges a write that creates the row or changes what the rule reads, calculates or
     moves (ADR 0230), and those revisions are what the write's audit record carries. A refusal
-    carries the revision of each rule that refused in its log context, never in its response.
+    carries the revision of each rule whose verdict it is in its log context, never in its
+    response. A value its column cannot hold is no rule's verdict (ADR 0230 decision 3), so its
+    refusal names no rule.
     """
     bindings = _bound.get(type(entity))
     if not bindings:
@@ -411,15 +413,18 @@ def validate_row_rules(session: Session, entity: object) -> dict[str, str]:
             try:
                 outcome = binding.apply(session, state)
             except AppError as exc:
+                # Only a status rule raises, and only its own verdict: a move it refuses.
                 exc.log_context["rules"] = {rule_id: revisions[rule_id]}
                 raise
             if isinstance(outcome, ErrorDetail):
-                refused[rule_id] = revisions[rule_id]
                 if isinstance(binding.rule, Derived):
-                    raise ValidationFailedError(details=[outcome], log_context={"rules": refused})
+                    # A calculation refuses only what a column cannot hold: no rule's verdict.
+                    raise ValidationFailedError(details=[outcome])
+                if outcome.code == rule_id:
+                    refused[rule_id] = revisions[rule_id]
                 details.append(outcome)
             elif outcome:
                 judged[rule_id] = revisions[rule_id]
     if details:
-        raise ValidationFailedError(details=details, log_context={"rules": refused})
+        raise ValidationFailedError(details=details, log_context={"rules": refused} if refused else None)
     return judged

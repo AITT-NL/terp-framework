@@ -98,8 +98,9 @@ class AuditRecord:
     request-scoped context, so a module never assembles one by hand.
 
     *rules* names the declared business rules that judged the write, each by id with the
-    content hash of its revision (ADR 0230): the revision its owner accepted, which the
-    release's ``rules-surface.json`` holds. It is ``None`` for a write no rule judged.
+    content hash of the revision that ran (ADR 0230): the hash ``rules-surface.json`` records
+    and ``rules-approvals.json`` accepts or retires. It attests what ran, not that an owner
+    accepted it; the release check holds that. It is ``None`` for a write no rule judged.
     """
 
     action: AuditAction
