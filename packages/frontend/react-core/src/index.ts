@@ -88,6 +88,8 @@ export type {
   SplitPaneRole,
   SplitListWidth,
 } from "./SplitPage";
+export { ConversationComposer } from "./ConversationComposer";
+export type { ConversationComposerProps } from "./ConversationComposer";
 export { CanvasHost, WorkspacePage } from "./WorkspacePage";
 export type { CanvasHostProps, WorkspacePageProps } from "./WorkspacePage";
 export { HubPage, HubCard } from "./HubPage";

@@ -1,9 +1,8 @@
 # 0192 — A conversation is a capability, its stream is an AG-UI profile in the spec, and the assistant is the app's
 
-- **Status:** Proposed (awaiting review). Nothing is built in this repository yet. The event
-  vocabulary is proposed for terp-spec 0.41.0 (`conversation-events.schema.json` with
-  `conversation-events.fixtures.json`), which is not released yet; until it is pinned here,
-  this record is the design the capability is built to.
+- **Status:** Proposed. The framework pins terp-spec 0.51.0, which ships the event schema and
+  fixtures. The optional frontend composer is a first UI part. The routed capability and
+  assistant adapters remain proposed.
 - **Date:** 2026-11-02. 0182 and 0183 are reserved for other records; 0184 to 0191 are taken.
 - **Relates:** reads [ADR 0111](0111-flexibility-is-bounded-by-legibility-not-by-capability.md)
   §4 (the framework owns the socket, not the plug) and decision 5 (a contract two programs
@@ -280,11 +279,11 @@ container holds is the app's to compose.
 - **A screen that is the conversation alone** composes the plain `Page`, whose body ADR 0079
   leaves unconstrained as the home for a bespoke screen.
 
-Not the `WorkspacePage`. ADR 0179 admits one `CanvasHost` there, beside the framework states
-and a `ConfirmDialog`, because a second block would have to share a height nobody declared, and
-this record does not amend it. A transcript is read along a line and grows with what is said,
-so it scrolls with its page as any body does; if a conversation turns out to need the height
-the shell leaves, that is an amendment to ADR 0179, argued on its own. The client's state
+- **A conversation about a drawing** can occupy the optional named panel inside its
+  `CanvasHost` (ADR 0179). The workspace still has one canvas host. The page actions can
+  toggle the panel, and its transcript can scroll independently of the drawing.
+
+The client's state
 machine is a logic-only core with no React and no `@terpjs/*` import, held there by a test, so
 it can leave as a package the day something outside Terp asks for it, and not before.
 react-core's `Markdown` gains GFM tables and a settled/tail split so a streaming message
@@ -390,3 +389,18 @@ input's parity test against the vendored AG-UI input schema, the egress transpor
 beside `send_pinned`'s, the realtime replay tests, a layout-contract test that each placement
 in decision 8 passes the `standard` contract unchanged in both halves, and the logic core's
 import test are each written with the code they hold.
+
+### Provider packaging for the first implementation
+
+The reusable UI parts can land independently. The next backend slice should exercise a
+complete owner-scoped turn with a test assistant, including cancellation, persistence,
+and a reconnect that replays events. This gives an adapter author an executable contract.
+
+An adapter owns provider credentials, protocol translation and the connection to any tool
+servers selected by the app. A template can demonstrate wiring these together through
+the public ports. Its generated code should call a versioned adapter, so fixes to
+authentication and cancellation can reach existing consumers as dependency updates.
+
+The application owns the tool catalogue and validates each edit under its acting user's
+ordinary authorization and concurrency rules. A workbench login grants no implicit access
+to another application. A separately running assistant client can call the same tools.
