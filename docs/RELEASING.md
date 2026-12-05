@@ -278,4 +278,6 @@ one. (`terp-spec` 0.21.0 is the worked example of the alternative.)
 
 Bump **every** backend `pyproject.toml`, every frontend `package.json`, the template
 pins, and `CHANGELOG.md` in one commit — the gate enforces the lockstep. Then tag
-`v<new-version>`.
+`v<new-version>`. Leave the contracts' pins (`terp-spec==`, `@terpjs/spec`) alone even where
+they read like the old version: they follow `packages/spec/VERSION`, not the lockstep (ADR 0235),
+and `test_every_spec_pin_names_the_contracts_version` refuses one moved with it.

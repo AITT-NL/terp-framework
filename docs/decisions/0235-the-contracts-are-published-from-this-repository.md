@@ -35,7 +35,10 @@ by a test instead of by a repository boundary:
 4. **The framework reads the copy in the tree.** `terp-spec` is a uv workspace member and
    `@terpjs/spec` an npm workspace member. Every pin of either in this repository names
    `packages/spec/VERSION`, and the lockfiles resolve it from the workspace. A contract change and
-   the code that writes or reads it land in one pull request.
+   the code that writes or reads it land in one pull request. That pull request merges before its
+   release exists, since the tag must point at merged history, so every job that installs the
+   framework the way an app does builds the contracts from the tree beside the framework's own
+   wheels: template acceptance, the example's images, the signer image and the release lane.
 5. **A framework release ships only against a published contracts release.** `terp-cli` depends
    on `terp-spec` at run time, so an app installs it. The lockstep release's `verify` job runs
    `tools/check_spec_published.py`, which refuses the tag unless both registries carry the pinned

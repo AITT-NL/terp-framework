@@ -160,7 +160,13 @@ def framework_wheels(version: str, out: pathlib.Path, scratch: pathlib.Path) -> 
         _copy_package(package, copy)
         manifest = copy / "pyproject.toml"
         text = manifest.read_text(encoding="utf-8")
-        rewritten = text.replace(f'version = "{current}"', f'version = "{version}"').replace(f"=={current}", f"=={version}")
+        # Every lockstep pin, and never the contracts' (ADR 0235): their version is their own,
+        # and a `terp-spec==` that matched the lockstep one would otherwise move with it.
+        rewritten = re.sub(
+            rf"(?<!terp-spec)=={re.escape(current)}(?![0-9])",
+            f"=={version}",
+            text.replace(f'version = "{current}"', f'version = "{version}"'),
+        )
         assert rewritten != text, f"{package} carries no lockstep version {current}"
         manifest.write_text(rewritten, encoding="utf-8")
         name = tomllib.loads(rewritten)["project"]["name"]
@@ -169,6 +175,21 @@ def framework_wheels(version: str, out: pathlib.Path, scratch: pathlib.Path) -> 
         (wheel,) = set(out.glob("*.whl")) - before
         built[name] = wheel
     return built
+
+
+def contracts_wheel(out: pathlib.Path) -> pathlib.Path:
+    """The contracts terp-cli pins, built from this tree at their own version (ADR 0235).
+
+    Not a lockstep distribution, so built once and never rewritten: both framework releases the
+    lane builds pin the one ``VERSION`` the tree carries. A pull request that moves it merges
+    before that release can be published, so the lane's index serves it beside the framework.
+    """
+    out.mkdir(parents=True, exist_ok=True)
+    before = set(out.glob("*.whl"))
+    # By its name as a workspace member, never a path into it (ADR 0082).
+    run(["uv", "build", "--wheel", "--quiet", "--package", "terp-spec", "--out-dir", str(out)], cwd=REPO_ROOT)
+    (wheel,) = set(out.glob("*.whl")) - before
+    return wheel
 
 
 def npm_tarballs(out: pathlib.Path) -> dict[str, pathlib.Path]:
@@ -748,6 +769,7 @@ __all__ = [
     "REGISTRY_IMAGE",
     "REQUIRE_ENV",
     "Services",
+    "contracts_wheel",
     "framework_wheels",
     "lockstep_version",
     "missing_tools",

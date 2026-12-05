@@ -19,9 +19,12 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
 WORKDIR /build
 COPY packages/ packages/
 
-# Build every backend distribution into /build/dist (sdist skipped: wheels only).
+# Build every backend distribution into /build/dist (sdist skipped: wheels only), and the
+# contracts terp-cli reads (ADR 0235), which `--find-links` then resolves like the rest: the
+# version terp-cli pins may be one no index carries yet.
 RUN set -eux; \
     for pkg in \
+        packages/spec \
         packages/backend/core \
         packages/backend/arch \
         packages/backend/migrations \

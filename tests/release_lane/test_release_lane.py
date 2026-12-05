@@ -211,7 +211,8 @@ def lane(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Lane]:
         wheels = {version: rl.framework_wheels(version, work / "wheels" / version, work / "src") for version in (FIRST, SECOND)}
         tarballs = rl.npm_tarballs(work / "npm")
         all_wheels = [wheel for built in wheels.values() for wheel in built.values()]
-        rl.write_index(work / "index", all_wheels, list(tarballs.values()))
+        contracts = rl.contracts_wheel(work / "wheels" / "contracts")
+        rl.write_index(work / "index", [*all_wheels, contracts], list(tarballs.values()))
         services = rl.start_services(work / "index")
         signer = rl.signer_image(work)
         (work / "keys").mkdir()

@@ -546,10 +546,12 @@ jobs:
       - name: Set up Python
         run: uv python install 3.13
 
+      # The contracts terp-cli pins are staged with the framework (ADR 0235): a pull request that
+      # moves them merges before their release can be published, so the index may not carry them.
       - name: Stage local wheels for every terp distribution
         run: |
           set -eux
-          for pkg in packages/backend/core packages/backend/arch packages/backend/migrations \
+          for pkg in packages/spec packages/backend/core packages/backend/arch packages/backend/migrations \
                      packages/backend/cli packages/backend/capabilities/*/; do
             uv build --wheel --out-dir /tmp/terp-wheels "$pkg"
           done

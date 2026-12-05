@@ -49,7 +49,10 @@ def test_the_context_pins_every_wheel_this_run_built_and_the_lock_s_hashes(tmp_p
         f"terp-cli @ file:///wheels/terp_cli-0.34.0-py3-none-any.whl "
         f"--hash=sha256:{hashlib.sha256(b'cli').hexdigest()}"
     ) in requirements
-    assert len([line for line in requirements if line.startswith("terp-")]) == len(signer_context.PACKAGES)
+    # The framework's packages and the contracts terp-cli reads (ADR 0235), which uv export
+    # leaves out as a workspace member: without them the image's `terp` does not start.
+    assert len([line for line in requirements if line.startswith("terp-")]) == len(signer_context.PACKAGES) + 1
+    assert any(line.startswith("terp-spec @ file:///wheels/terp_spec-") for line in requirements)
     assert all(" @ file:///wheels/" in line for line in requirements if line.startswith("terp-"))
     assert calls[-1] == list(signer_context.EXPORT)
     assert {"Dockerfile", "terp-arch-releases.json", "requirements.txt", "wheels"} == {
@@ -90,10 +93,13 @@ def test_a_release_s_context_takes_the_wheels_it_published_and_its_release_table
     dist = _released(tmp_path)
     table = _table(tmp_path, {"0.47.0": {"wheel": "terp_arch-0.47.0-py3-none-any.whl", "sha256": "a" * 64}})
     signer_context.write_context(tmp_path / "ctx", run=_runner(calls), wheels_from=dist, table=table)
-    assert calls == [list(signer_context.EXPORT)], "nothing is built again: the release's own wheels are taken"
+    # Nothing of the framework is built again: the release's own wheels are taken. The contracts
+    # are built from the commit, since no lockstep release publishes a wheel of them (ADR 0235).
+    contracts = ["uv", "build", "--wheel", "--out-dir", str(tmp_path / "ctx" / "wheels"), signer_context.CONTRACTS]
+    assert calls == [contracts, list(signer_context.EXPORT)]
     copied = sorted(path.name for path in (tmp_path / "ctx" / "wheels").iterdir())
-    assert copied == sorted(path.name for path in signer_context.released_wheels(dist))
-    assert len(copied) == len(signer_context.PACKAGES) and "terp_cap_audit-0.1.0-py3-none-any.whl" not in copied
+    assert copied == sorted([*(path.name for path in signer_context.released_wheels(dist)), "terp_spec-0.34.0-py3-none-any.whl"])
+    assert "terp_cap_audit-0.1.0-py3-none-any.whl" not in copied
     requirements = (tmp_path / "ctx" / "requirements.txt").read_text(encoding="utf-8")
     cli = next(path for path in dist.glob("terp_cli-*.whl"))
     assert f"terp-cli @ file:///wheels/{cli.name} --hash=sha256:{hashlib.sha256(cli.read_bytes()).hexdigest()}" in requirements

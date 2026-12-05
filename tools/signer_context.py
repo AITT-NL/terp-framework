@@ -18,6 +18,11 @@ The release pipeline publishes the image (ADR 0228 decision 6), and builds it fr
 release published rather than from a second build: ``--wheels`` takes the framework's wheels
 from the release's own distributions, the bytes the index now serves, and ``--table`` puts the
 release table ``tools/signer_release_table.py`` wrote in place of the empty one committed here.
+
+The contracts ``terp-cli`` reads at run time (``terp-spec``, ADR 0235) are built from this commit
+either way. They are a workspace member, so ``uv export`` leaves them out with the framework's
+own, and no lockstep release publishes them beside its wheels: they have a release of their own,
+at the ``VERSION`` the release has already found published (``tools/check_spec_published.py``).
 """
 
 from __future__ import annotations
@@ -43,6 +48,10 @@ PACKAGES = (
     "packages/backend/cli",
     "packages/backend/capabilities/egress",
 )
+
+#: The contracts terp-cli reads (ADR 0235): built from this commit even for a release, which
+#: publishes no wheel of them.
+CONTRACTS = "packages/spec"
 
 #: Everything terp-cli[release] needs from the index, with its hashes and no framework package.
 EXPORT = (
@@ -126,7 +135,8 @@ def write_context(
     table: pathlib.Path | None = None,
 ) -> None:
     """Write the build context into *destination*: the framework's wheels, built here or taken
-    from *wheels_from*, and the release table, the committed empty one or *table*."""
+    from *wheels_from*, the contracts' wheel, built here, and the release table, the committed
+    empty one or *table*."""
     if destination.exists():
         raise SystemExit(f"{destination} exists; the context is written into a new directory")
     if table is not None:
@@ -140,6 +150,7 @@ def write_context(
     else:
         for wheel in taken:
             shutil.copyfile(wheel, wheels / wheel.name)
+    run(("uv", "build", "--wheel", "--out-dir", str(wheels), CONTRACTS))
     exported = run(EXPORT).strip()
     if "--hash=sha256:" not in exported:
         raise SystemExit("uv export answered no hashes; the signer installs nothing unhashed")

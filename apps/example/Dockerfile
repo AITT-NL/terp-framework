@@ -17,8 +17,11 @@ WORKDIR /workspace
 
 # Install the framework packages editable (so `docker compose watch` picks up source edits
 # under uvicorn --reload without a rebuild) plus the ASGI server and the Postgres driver.
+# The contracts terp-cli reads come from the tree too (ADR 0235): the version it pins may be
+# one no index carries yet.
 COPY packages/ packages/
 RUN uv pip install --system --no-cache \
+    -e packages/spec \
     -e packages/backend/core \
     -e packages/backend/arch \
     -e packages/backend/migrations \
