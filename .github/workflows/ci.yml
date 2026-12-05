@@ -572,7 +572,9 @@ jobs:
 
       # diff-mutation (ADR 0232) as a generated app's CI runs it: the render's whole suite in
       # mutmut's copy, its architecture-gate module left out, over a change planted here. A
-      # function its test pins is green; an untested one beside it is red and named.
+      # function its test pins is green; an untested one beside it is red and named. The Git
+      # history it needs is its own and goes when it ends, so the render a later step makes a
+      # history of is the one it would have had.
       - name: Run diff-mutation over a planted change
         working-directory: /tmp/acceptance-app
         env:
@@ -598,6 +600,7 @@ jobs:
           fi
           grep -F "app.limits.x_floor__mutmut_1 no test runs it" /tmp/diff-mutation-red.txt
           git clean -fdq app tests
+          rm -rf .git
 
       # The render, booted as every deploy runs it: ENVIRONMENT=production, a generated
       # SECRET_KEY, the database brought to every head first, the lifespan started and
@@ -802,7 +805,7 @@ jobs:
       # frontend-diff-mutation (ADR 0232) as a generated app's CI runs it: Stryker and its vitest
       # runner from the template's own devDependencies, Terp's configuration, over a change
       # planted here. A function its test pins is green; an untested one beside it is red, and
-      # its mutant is named. The git checkout is the one the diff-mutation step made.
+      # its mutant is named. Like that step, it makes its own Git history and removes it.
       - name: Run frontend-diff-mutation over a planted change
         if: matrix.variant != 'api-only'
         working-directory: /tmp/acceptance-app
@@ -810,10 +813,11 @@ jobs:
           UV_FIND_LINKS: /tmp/terp-wheels
         run: |
           set -euo pipefail
-          # The change is measured from the last commit: take in what the steps since the
-          # diff-mutation step wrote (the hub variant's grown module), so only the plant is judged.
+          # The change is measured from this commit, which takes in what earlier steps wrote (the
+          # hub variant's grown module), so only the plant is judged.
+          git init -q -b main
           git add -A
-          git -c user.name=acceptance -c user.email=acceptance@example.invalid commit -qm grown --allow-empty
+          git -c user.name=acceptance -c user.email=acceptance@example.invalid commit -qm grown
           mkdir -p frontend/src/modules/limits
           printf '%s\n' 'export function capped(value: number, ceiling: number): number {' \
             '  return Math.min(value, ceiling);' '}' > frontend/src/modules/limits/limits.ts
@@ -831,7 +835,7 @@ jobs:
           fi
           grep -F "frontend/src/modules/limits/limits.ts:6: MethodExpression no test covers it" \
             /tmp/frontend-diff-mutation-red.txt
-          rm -rf frontend/src/modules/limits
+          rm -rf frontend/src/modules/limits .git
 
       # The generated workbench publishes its host ports through REQUIRED variables
       # (ADR 0134), and the generated CI's conformance job had never assigned them, so
