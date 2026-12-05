@@ -276,6 +276,68 @@ def test_a_dockerfile_that_does_not_copy_the_record_builds_an_image_without_it(
     assert _findings(tree, faithful(tree)) == []
 
 
+# --------------------------------------------------------------------------- #
+# the record the app compares its business rules with when it starts (ADR 0231)
+# --------------------------------------------------------------------------- #
+RULES_RECORD = b'{"rules": [], "schemaVersion": 1}\n'
+COPIES_RULES_RECORD = b"COPY --chmod=0444 rules-surface.jso[n] ./\n"
+
+
+def _rules_recorded(tmp_path: pathlib.Path, files: dict[str, bytes] | None = None) -> Tree:
+    """The app with its record of the business rules it declares, which the render copies."""
+    root = tmp_path / "rules-recorded"
+    committed_app(root, (files or app_files()) | {"rules-surface.json": RULES_RECORD})
+    return Tree.read(root, git(root, "rev-parse", "HEAD"))
+
+
+def _rules_shipped(tree: Tree, record: bytes = RULES_RECORD) -> dict:
+    answer = faithful(tree)
+    answer["nodes"]["srv/rules-surface.json"] = _file(record)
+    return answer
+
+
+def test_the_rules_record_an_image_starts_against_is_the_tree_s(tmp_path: pathlib.Path) -> None:
+    """The second file of /srv that is neither source nor environment, held as the first is."""
+    tree = _rules_recorded(tmp_path)
+    assert COPIES_RULES_RECORD in tree.bytes("Dockerfile.prod"), "the render copies the record"
+    assert _findings(tree, _rules_shipped(tree)) == []
+
+
+def test_a_rules_record_that_is_not_the_tree_s_is_a_finding(tmp_path: pathlib.Path) -> None:
+    """The app would hold the rules it declares to a record their owner never saw."""
+    tree = _rules_recorded(tmp_path)
+    assert _findings(tree, _rules_shipped(tree, b'{"rules": [{"id": "a.b"}], "schemaVersion": 1}\n')) == [
+        "/srv/rules-surface.json is not the tree's rules-surface.json"
+    ]
+
+
+def test_a_rules_record_the_tree_does_not_hold_is_a_finding(tree: Tree) -> None:
+    found = _change(tree, lambda a: a["nodes"].update({"srv/rules-surface.json": _file(RULES_RECORD)}))
+    assert found == ["/srv/rules-surface.json is not the tree's rules-surface.json"]
+
+
+def test_a_rules_record_kept_out_of_the_image_its_dockerfile_copies_it_into_is_a_finding(
+    tmp_path: pathlib.Path,
+) -> None:
+    tree = _rules_recorded(tmp_path)
+    assert _findings(tree, faithful(tree)) == [
+        "rules-surface.json is in the tree, Dockerfile.prod copies it, and it is not in the "
+        "image, so the app would start without comparing the business rules it declares with "
+        "it: keep the record in the build context (.dockerignore)"
+    ]
+
+
+def test_a_dockerfile_that_does_not_copy_the_rules_record_builds_an_image_without_it(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A Dockerfile rendered before this record was shipped, or an app's own: no finding."""
+    files = app_files()
+    assert COPIES_RULES_RECORD in files["Dockerfile.prod"]
+    files["Dockerfile.prod"] = files["Dockerfile.prod"].replace(COPIES_RULES_RECORD, b"")
+    tree = _rules_recorded(tmp_path, files)
+    assert _findings(tree, faithful(tree)) == []
+
+
 def _planted(path: str, node: Node | None = None):  # type: ignore[no-untyped-def]
     return lambda a: a["nodes"].update({path: (node or Node("file", "5" * 64, 1)).as_data()})
 

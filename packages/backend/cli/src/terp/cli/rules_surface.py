@@ -16,8 +16,10 @@ from terp_spec import spec_dir
 from terp.cli.authz_surface import is_pinned
 from terp.cli.schema import _condition_text, _formula_text, require_loaded_models
 from terp.core.rules import rule_content_hash
+from terp.core.rules_surface import RULES_ARTIFACT
 
-ARTIFACT = "rules-surface.json"
+#: The record the app also compares the rules it declares with when it starts (ADR 0231).
+ARTIFACT = RULES_ARTIFACT
 
 
 @cache

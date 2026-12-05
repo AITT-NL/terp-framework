@@ -667,10 +667,12 @@ This phase establishes the transaction guarantees used by declared rules.
       evaluation at `_save` against the validated snapshot, with an invariant judged only when
       the row is new or its columns change; boot
       validation of numeric declarations and derived columns in input schemas. Exercise the
-      value bounds on API and custom service writes, and compare with `rules-surface.json` at
-      startup. Compare the bound expression, dependencies and approval hash for the same
-      declaration written inline and through a helper. Bind the helper to a second table
-      with different input column names and verify its own bindings in inspect.
+      value bounds on API and custom service writes. Compare the bound expression,
+      dependencies and approval hash for the same declaration written inline and through a
+      helper. Bind the helper to a second table with different input column names and verify
+      its own bindings in inspect. Built: the comparison with `rules-surface.json` at startup
+      (ADR 0231, 0.50.0). Production refusing at startup a revision its owner has not accepted
+      waits on the owner's acceptance of the example app's rules (ADR 0231, *Not done*).
 - [x] Draft-only archive and compound row conditions. Declare
       `col("deleted_at").is_null() | col("status").equals("draft")`. Soft-deleting a
       historical draft at 30% stamps the row and preserves the discount. An approved
@@ -880,20 +882,26 @@ billing trial to validate the authoring and review workflow before enabling the 
 
 ## 8. Open questions
 
-- The API shape: a `ClassVar` on the model, or a declaration beside the `ModuleSpec`. The decision
-  set of phase 5 needs a module-level home either way, because a module can own decisions and no
+- The module-level home of the decision set of phase 5, because a module can own decisions and no
   tables.
-- The default rounding mode of `round`. The place count is settled: it is the column's
-  `decimal_places` (§3.3).
 - Whether recomputing rows after a formula change gets a data-migration template.
   `terp rules check-data` reports the rows (§3.8).
-- Whether an unapproved rule blocks a merge (`full`) or only a release. §3.4 proposes only a
-  release.
 - Whether the commit backstop compares every column an application can set or a cheaper digest,
   and what it costs on a unit of work that writes many rows. Use the observer to measure application compatibility before upgrading.
-- Whether a comparison with a null operand passes, as a SQL `CHECK` does, or refuses. With the
-  null test in the grammar, a rule can say which it means.
 - The run-time budget for `diff-mutation` in `full`, and whether rule mutation is cheap enough for
   `quick`.
 - For aggregates later: what evidence justifies them, and how an OCC conflict on the parent row is
   handled.
+
+Settled, and where:
+
+- **The API shape** for a table's rules is a `ClassVar` on the model, `rules: ClassVar[Rules] =
+  Rules(...)` (ADR 0230 decision 1).
+- **Rounding has no default mode.** `.rounded(mode=...)` and `round_to_column(..., mode=...)` take
+  it as a required keyword, and inspection records it; the place count is the column's
+  `decimal_places` (§3.3).
+- **An unapproved rule blocks a release, not a merge.** `rules-approvals` is a note in `full` and
+  red in `release` (ADR 0230 decision 5).
+- **A comparison never meets a null operand.** A comparison binds only a non-nullable column, and
+  the mapper refuses one on a nullable column; a rule over a nullable input says what a null means
+  with `is_null()`.

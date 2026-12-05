@@ -416,6 +416,34 @@ def test_both_prod_images_carry_the_record_and_the_smoke_holds_the_comparison() 
     assert f'grep -F "{SURFACE_ARTIFACT} matches the routes this app serves"' in step["run"]
 
 
+def test_both_prod_images_carry_the_rules_record_and_the_smoke_holds_the_comparison() -> None:
+    """ADR 0231: the app compares the business rules it declares with their record too.
+
+    The template's image copies that record with a pattern, as an app that declares no rules
+    has none; the example declares rules, has the record, and copies it by name. The smoke
+    lane holds the start to what the api logged, as it does for the routes.
+    """
+    from terp.core.rules_surface import RULES_ARTIFACT
+
+    assert (_REPO_ROOT / "apps" / "example" / RULES_ARTIFACT).is_file()
+    example = _PROD_DOCKERFILE.read_text(encoding="utf-8")
+    assert f"COPY --chmod=0444 apps/example/{RULES_ARTIFACT} ./" in example
+    template = _TEMPLATE_PROD_DOCKERFILE.read_text(encoding="utf-8")
+    assert "COPY --chmod=0444 rules-surface.jso[n] ./" in template
+    for text in (example, template):
+        assert text.index("WORKDIR /srv") < text.index(RULES_ARTIFACT[:-1]), (
+            "the record lands in /srv, the directory every process of the image starts in"
+        )
+
+    workflow = yaml.safe_load(_PROD_SMOKE_WORKFLOW.read_text(encoding="utf-8"))
+    (step,) = [
+        step for step in workflow["jobs"]["prod-smoke"]["steps"]
+        if step.get("name") == "The api compared the business rules it declares with their record"
+    ]
+    assert f"test -f /srv/{RULES_ARTIFACT}" in step["run"]
+    assert f'grep -F "{RULES_ARTIFACT} matches the business rules this app declares"' in step["run"]
+
+
 def test_example_and_template_prod_profiles_share_a_topology() -> None:
     """Template parity: a generated repo deploys exactly like the dogfood app."""
     example = _prod_compose()["services"]

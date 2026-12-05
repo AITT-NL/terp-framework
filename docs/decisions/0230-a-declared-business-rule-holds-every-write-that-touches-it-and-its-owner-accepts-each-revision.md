@@ -147,9 +147,10 @@ says, and one where the release gate did:
 
 ## Not done
 
-- **The deployed rules are not yet compared with their record at start.** ADR 0212 does that
-  for routes. Until it is built for rules, the release check is the only reader of
-  `rules-surface.json`.
+- **The deployed rules are compared with their record at start since 0.50.0**
+  ([ADR 0231](0231-a-deployed-app-declares-the-business-rules-its-record-holds-or-it-does-not-start.md)),
+  as ADR 0212 compares the routes. Production does not yet refuse a revision its owner has not
+  accepted; ADR 0231's *Not done* says what that waits on.
 - **Commit validation still only logs outside local development and tests.** That is the
   second of the three steps in the design. Decision 4 does not wait for the third: a nested
   refusal is refused everywhere already.

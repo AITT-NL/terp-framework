@@ -12,6 +12,28 @@ decision, 0001 onwards.
 
 ## 0.50.0 — unreleased
 
+### Security
+
+- **An app compares the business rules it declares with `rules-surface.json` before it serves
+  (ADR 0231).** The `rules-surface` and `rules-approvals` checks judge an app's rules by
+  importing its models in a process of their own, so a rule declared under a condition could
+  show them the rule its owner accepted and enforce another where the app runs: a ceiling read
+  from an environment variable, or a model imported only on a path the inspection never takes.
+  `create_app` now reduces the rules its process declares with the inspection's own reduction
+  and compares them with the record in the working directory. Outside `ENVIRONMENT=local` any
+  difference is a `BootError` that names the first five, gravest first: a recorded rule the
+  process does not declare, a rule declared differently (with the parts of its record that
+  moved), a declared rule the record does not hold. So is a record that cannot be read. In
+  local development the same difference is a warning. An app with no record is not compared;
+  outside local, one that declares rules says so in a warning.
+
+  The production image the deployment generator writes copies the record to `/srv`, and
+  `terp release sign` holds that file to the tree's, as it holds `authz-surface.json`. The
+  comparison costs 0.24 ms on the example app (four rules).
+
+  Production does not yet refuse a rule revision its owner has not accepted: the release
+  check holds that, and an environment deployed below the release gate is not held to it.
+
 ### Changed
 
 - `terp rules mutate` grades a status rule's edits against its update examples in
@@ -42,6 +64,19 @@ decision, 0001 onwards.
   because the requirement makes the package a direct dependency, and releases below 1.45.2
   carry two trace-context parsing advisories (GHSA-xcq7-p3pf-p88h, GHSA-mf5v-w3w3-f6cg). There
   is no ceiling, so later security fixes reach apps.
+
+### Upgrade notes
+
+- **A deployed app that declares business rules and whose `rules-surface.json` does not match
+  them no longer starts,** once its image carries the record. Write the record in the same
+  change as the rules, after their owner has reviewed it, which `terp verify` already
+  requires: `terp inspect schema --format surface > rules-surface.json`.
+- **`Dockerfile.prod` changed, so `terp verify` reports it as not the render** until it is
+  rendered again (`terp deployment render`, or `copier update`). An app that keeps a Dockerfile
+  of its own adds `COPY rules-surface.json ./` after its source roots to get the comparison;
+  without it the image starts as before, with a warning if the app declares rules.
+- **A release whose image carries the rules record needs a signer of this release or later.**
+  An older `terp release sign` refuses `/srv/rules-surface.json` as a file it holds to nothing.
 
 ## 0.49.0 — 2026-12-04
 

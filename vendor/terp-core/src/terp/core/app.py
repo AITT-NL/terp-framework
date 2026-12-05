@@ -97,6 +97,7 @@ from terp.core._boot_refusals import BootError, Refusals
 from terp.core._declared_operations import _apply_declared_operations, _iter_api_routes, _validate_hand_written_summaries
 from terp.core._requires_graph import _find_requires_cycle
 from terp.core.authz_surface import startup_refusal
+from terp.core.rules_surface import startup_rules_refusal
 from terp.core.boot_checks import boot_check_refusal
 from terp.core.composition_freeze import freeze_app_route_registration
 from terp.core._root_signpost import mount_root_signpost
@@ -2106,9 +2107,11 @@ def create_app(
     app.state.terp_module_specs = tuple(collected)
     app.state.terp_control_plane = resolved_plane
     freeze_app_route_registration(app)
-    # Last: its routes against its record (ADR 0212), then its image's needs (ADR 0218).
+    # Last: its routes against their record (ADR 0212), its business rules against theirs
+    # (ADR 0231), then its image's needs (ADR 0218).
     local = settings.ENVIRONMENT == "local"
     refusal = startup_refusal(app, resolved_plane, collected, local=local)
+    refusal = refusal or startup_rules_refusal(local=local)
     refusal = refusal or boot_check_refusal(local=local)
     if refusal is not None:
         raise BootError(refusal)
