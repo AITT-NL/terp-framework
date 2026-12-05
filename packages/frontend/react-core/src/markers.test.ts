@@ -89,6 +89,7 @@ const MARKERS = [
   "calendar-weekday",
   "canvas-host",
   "canvas-host-layer",
+  "canvas-host-panel",
   "card",
   "card-actions",
   "card-description",

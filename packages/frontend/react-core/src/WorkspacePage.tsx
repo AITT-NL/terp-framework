@@ -63,6 +63,13 @@ export interface CanvasHostProps {
    */
   label: UiText;
   /**
+   * Optional named panel at the inline end of the drawing. The caller owns its contents
+   * and visibility, so the toggle can live in the page actions. Supplying an id lets the
+   * toggle reference the panel with aria-controls. Setting sidePanel to null closes it.
+   * On a narrow host the panel sits below the drawing so both remain reachable.
+   */
+  sidePanel?: { label: UiText; id?: string; content: ReactNode } | null;
+  /**
    * The canvas itself: ONE `<svg>` the app draws, or the root of ONE canvas component.
    *
    * The host lays an inner layer over its whole box, absolutely at inset 0, so the layer has a
@@ -89,7 +96,7 @@ export interface CanvasHostProps {
  * drawn around the canvas would be clipped with it, so the host draws the framework's focus
  * ring on itself while the canvas has keyboard focus. It renders no inline style.
  */
-export function CanvasHost({ label, children }: CanvasHostProps) {
+export function CanvasHost({ label, children, sidePanel }: CanvasHostProps) {
   const resolve = useUiText();
   return (
     <section data-terp="canvas-host" aria-label={resolve(label)}>
@@ -98,6 +105,16 @@ export function CanvasHost({ label, children }: CanvasHostProps) {
           library's root is positioned by the library's own sheet rather than by ours. The
           layer is ours alone, absolutely positioned at inset 0, so its size is definite. */}
       <div data-terp="canvas-host-layer">{children}</div>
+      {sidePanel && (
+        <section
+          data-terp="canvas-host-panel"
+          id={sidePanel.id}
+          aria-label={resolve(sidePanel.label)}
+          tabIndex={0}
+        >
+          {sidePanel.content}
+        </section>
+      )}
     </section>
   );
 }
