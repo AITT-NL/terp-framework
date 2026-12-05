@@ -291,6 +291,17 @@ Never rewrite either file just to clear a failing check.
 
     uv run terp verify --profile release --only rules-approvals --format json
 
+The deployed app reads rules-surface.json too. When it starts, it compares the rules
+its process declares with the record in its working directory (ADR 0231). The image
+the deployment generator renders copies the record to /srv; an app with a Dockerfile
+of its own adds COPY rules-surface.json ./ after its source roots. Outside
+ENVIRONMENT=local a difference refuses the start and names each rule that differs:
+"in the record, and not declared here", "declared differently from the record" with
+the parts that moved, or "declared here, and not in the record". In local
+development the same difference is a warning. A rule declared under a condition, or
+a model the app imports only after it starts, shows up here. An app that declares
+rules and carries no record starts with a warning, never as a checked one.
+
 Measure the examples for a changed rule
 
     uv run terp rules mutate --rule quotes.margin --format json

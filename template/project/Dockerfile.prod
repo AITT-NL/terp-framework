@@ -107,6 +107,10 @@ COPY control_plane control_plane
 # with it before it serves, and does not start on a difference (ADR 0212). The brackets
 # make it a pattern, so an app that has not adopted the record copies nothing.
 COPY --chmod=0444 authz-surface.jso[n] ./
+# The record of the business rules the app declares, beside it for the same reason: the
+# app compares the rules it declares with it and does not start on a difference (ADR
+# 0231). An app that declares no rules has none, and copies nothing.
+COPY --chmod=0444 rules-surface.jso[n] ./
 # The two source roots are what the processes import the app from, so they are compiled
 # the same way. A package the wheel installs beside them (a companion's) compiles when it
 # is first imported.

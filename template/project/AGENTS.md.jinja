@@ -142,7 +142,9 @@ or `python` will not resolve.
 - Compare changes with the business owner before updating `rules-surface.json`. Never
   regenerate the pin or write an approval to clear a check. Only the business owner
   records acceptance or retirement of the exact revision in `rules-approvals.json`.
-  Require owner review of that file in repository settings.
+  Require owner review of that file in repository settings. The deployed app compares the
+  rules it declares with `rules-surface.json` when it starts, and does not start on a
+  difference (ADR 0231).
 
 ## Runtime environment variables
 

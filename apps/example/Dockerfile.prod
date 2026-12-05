@@ -74,6 +74,8 @@ COPY apps/example/control_plane control_plane
 # The record of who can reach what, beside them: the app compares the routes it composed
 # with it before it serves, and does not start on a difference (ADR 0212).
 COPY --chmod=0444 apps/example/authz-surface.json ./
+# The record of the business rules it declares, for the same reason (ADR 0231).
+COPY --chmod=0444 apps/example/rules-surface.json ./
 
 # Drop privileges; the runtime never writes to the image filesystem (read-only-FS safe).
 # `var/files`, the files capability's default storage root, is a mount point and not image
