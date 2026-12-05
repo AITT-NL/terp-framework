@@ -30,7 +30,7 @@ describe("ConversationComposer", () => {
     expect(button.disabled).toBe(true);
     fireEvent.submit(button.form!);
     rerender(<ConversationComposer {...props} draft="Next" sendDisabled
-      stop={{ label: "Stop", onStop }} error="Please try again" />);
+      stop={{ label: "Stop", onStop }} errorMessage="Please try again" />);
     expect(button.disabled).toBe(true);
     fireEvent.submit(button.form!);
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));

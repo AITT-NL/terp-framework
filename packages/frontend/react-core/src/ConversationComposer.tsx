@@ -17,7 +17,7 @@ export interface ConversationComposerProps {
   sendDisabled?: boolean;
   /** Supply only while a run can be stopped. */
   stop?: { label: UiText; onStop: () => void; disabled?: boolean };
-  error?: UiText;
+  errorMessage?: UiText;
 }
 
 /**
@@ -25,7 +25,7 @@ export interface ConversationComposerProps {
  * after accepting a message and supplies the transport, pending state and retry feedback.
  */
 export function ConversationComposer({
-  draft, onDraftChange, onSend, messageLabel, sendLabel, sendDisabled, stop, error,
+  draft, onDraftChange, onSend, messageLabel, sendLabel, sendDisabled, stop, errorMessage,
 }: ConversationComposerProps) {
   const resolve = useUiText();
   const canSend = !sendDisabled && draft.trim().length > 0;
@@ -37,7 +37,7 @@ export function ConversationComposer({
   return (
     <form onSubmit={submit}>
       <Stack gap={2}>
-        <Field label={messageLabel} error={error === undefined ? undefined : resolve(error)}>
+        <Field label={messageLabel} error={errorMessage === undefined ? undefined : resolve(errorMessage)}>
           <Textarea rows={3} value={draft} onChange={event => onDraftChange(event.target.value)} />
         </Field>
         <Stack direction="row" gap={2} wrap>
