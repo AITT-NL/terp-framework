@@ -70,11 +70,22 @@ RULE_BOUNDS = VerifyCheck(
     runner="rules",
 )
 
+#: Each module's decision set against the rules its tables declare, and the project's default
+#: level against the app's own modules (ADR 0233). It composes the app, as the access check does.
+DECISIONS = VerifyCheck(
+    id="decisions",
+    category="architecture",
+    command="terp verify --profile full --only decisions",
+    scope=("**",),
+    runner="rules",
+)
+
 QUICK_RULE_CHECKS = (RULE_BOUNDS, RULE_EXAMPLES)
-RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS, *QUICK_RULE_CHECKS)
+RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS, DECISIONS, *QUICK_RULE_CHECKS)
 
 RELEASE_RULE_CHECKS = (
     RULES_SURFACE,
+    DECISIONS,
     *QUICK_RULE_CHECKS,
     replace(
         RULES_APPROVALS, command="terp verify --profile release --only rules-approvals"
@@ -115,6 +126,10 @@ def run_named_check(check, root, profile, note):
         from terp.cli.diff_mutation_frontend import run_frontend_diff_mutation
 
         return run_frontend_diff_mutation(root)
+    if check.id == "decisions":
+        from terp.cli.decisions import verify_decisions
+
+        return verify_decisions(root, note)
     from terp.cli.rules_approvals import run_rule_check
 
     return run_rule_check(check.id, root, profile, note)

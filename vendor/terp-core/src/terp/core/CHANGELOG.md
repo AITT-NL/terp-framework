@@ -98,6 +98,24 @@ decision, 0001 onwards.
   `frontend/escape-hatch-budget.json`, and refuses a disable that holds past its next line with
   no marker that excuses it; the check counts each mutant such a comment excuses.
 
+- **A module names the business decisions its owner reviews (ADR 0233).** `ModuleSpec` gains
+  `decisions=`, at one of three levels. `Decisions("quotes.margin", Custom(...))` is
+  declaration-first: it names each decision, a rule its tables declare by id and one made in
+  Python as `Custom(id, says=, operation=, implementation=)`, which names the route's
+  `OperationDefinition` and the function that decides. Every rule its tables declare is among
+  them, and `Decisions()` is a module that makes none yet. `Decisions.selective()` claims
+  nothing about what its rules leave out, and `Decisions.code_only()` declares no rule. The set
+  is the module's, because a module can make decisions and own no tables. `create_app` refuses,
+  in every environment, a set that names a rule no table declares or one on another module's
+  table, leaves out a rule of a declaration-first module, gives a `Custom` entry a rule's id or
+  an operation no route of its module declares, or names an id another module names, and a
+  code-only module whose tables declare a rule. `[tool.terp] decisions` in `pyproject.toml`
+  gives the level of the app's own modules that declare none. `terp inspect decisions` shows
+  each module's level, where it comes from, and each decision, *enforced* for a rule and
+  *described* for code, and the `decisions` check of `terp verify`, in `full` and `release`,
+  holds the same in a fresh interpreter. `terp new module` records the level (`--decisions`, else the
+  project's, else selective). The example's quotes module names its four rules.
+
 ### Changed
 
 - `terp rules mutate` grades a status rule's edits against its update examples in
@@ -168,6 +186,11 @@ decision, 0001 onwards.
   mounts the audit capability runs its migrations on upgrade, as for any release that adds one;
   rows written before it keep `rules` empty. The audit API's `AuditEventRead` gains `rules`, so
   `openapi.json` changes: run `terp openapi` and regenerate the client typed from it.
+- **`terp verify --profile full` runs `decisions`.** An app whose modules declare no set and
+  whose `pyproject.toml` records no `[tool.terp] decisions` gets a note and nothing else.
+  `terp new module` now writes `decisions=` into the manifest it scaffolds, selective unless
+  `--decisions` or the project's record says otherwise; a module scaffolded before keeps none
+  and is treated as it was.
 
 ## 0.49.0 — 2026-12-04
 

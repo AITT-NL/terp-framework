@@ -84,11 +84,8 @@ from terp.core._internal.idempotency_replay import prepare_idempotency_route, re
 
 from terp.core._internal.session_guard import read_only_request
 from terp.core.module_spec import ModuleSpec, Policy, decide
-from terp.core.request_authorization import (
-    _AUTHORIZATION_SCOPE_KEY,
-    RequestAuthorization,
-    declared_rank_only,
-)
+from terp.core.request_authorization import _AUTHORIZATION_SCOPE_KEY, RequestAuthorization, declared_rank_only
+from terp.core.decisions import decision_set_refusal
 from terp.core.passwords import configure_password_policy
 from terp.core.operations import OperationCatalog, OperationCoverage
 from terp.core.route_timestamps import module_timestamps_refusal, request_timestamps_refusal
@@ -1927,6 +1924,7 @@ def create_app(
         check(_validate_permission_enforcement, collected, permission_enforcer)
         owners, transition_refusal = transition_owners(collected, permission_enforcer)
         refusals.add(transition_refusal)
+        refusals.add(decision_set_refusal(collected))
         check(_validate_subscriptions_have_handlers, collected)
         check(_validate_no_inert_declarations, collected)
         check(_validate_token_revocation, principal_provider, require_token_revocation)

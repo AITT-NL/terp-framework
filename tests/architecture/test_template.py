@@ -166,6 +166,7 @@ def test_a_new_app_pins_who_can_reach_what() -> None:
     assert not (_PROJECT / "authz-surface.json").exists()
     agents = " ".join((_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8").split())
     assert "Never write it again to turn `uv run terp verify` green" in agents
+    assert "that is the owner's call, never a way to clear a refusal" in agents
     acceptance = (_TEMPLATE.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert write in acceptance
     # Held to the check's own command, not to a copy of it: `authz-surface` is a check of

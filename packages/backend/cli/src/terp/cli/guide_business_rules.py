@@ -101,6 +101,41 @@ Wire the grant and the API
   the read DTO. Use the existing service and versioned updates. For new or
   changed columns follow `uv run terp guide migrations`.
 
+Name the module's decisions
+
+A module's manifest says how much of its business logic its rules cover (ADR 0233).
+`terp new module` writes the level: --decisions when given, else the project's
+[tool.terp] decisions in pyproject.toml, else selective.
+
+- decisions=Decisions("quotes.discount-ceiling", "quotes.draft-archive",
+  "quotes.margin", "quotes.status-flow") is declaration-first. It names each
+  business decision the owner reviews, and every rule the module's tables declare
+  is among them. Decisions() is a module that makes none yet.
+- decisions=Decisions.selective() mixes rules and code and claims nothing about
+  what the rules leave out.
+- decisions=Decisions.code_only() declares no rule, so its tables declare none.
+
+Name a decision made in Python with Custom, beside the rule ids:
+
+    FREIGHT = Custom("quotes.freight-estimate", says="Freight follows the carrier schedule.",
+                     operation=ESTIMATE_FREIGHT, implementation=freight_for)
+
+operation is the OperationDefinition the route that makes the decision declares,
+and implementation the module-level function or method that makes it. A rule is
+enforced; a Custom entry is described, because the framework does not read the
+code its sentence describes. One id names one decision.
+
+    uv run terp inspect decisions
+
+shows each module's level, where it comes from, and each decision. The app refuses
+to start, in every environment, when a set names a rule no table declares or one on
+a table another module writes, leaves out a rule of a declaration-first module, or
+gives a Custom entry a rule's id or an operation none of the module's routes declare.
+`uv run terp verify --profile full --only decisions` holds the same, and refuses a
+module that takes declaration-first from [tool.terp] decisions and declares no set.
+The project's level reaches each module a <package>/modules/<name>/module.py defines.
+A level never turns a rule off: a module moving to code only retires its rules first.
+
 Exercise the decision
 
 Run the module's pytest cases through the normal write API. Try 25.00% and

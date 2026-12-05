@@ -29,6 +29,7 @@ from enum import IntEnum
 
 from fastapi import APIRouter
 
+from terp.core.decisions import Decisions
 from terp.core.events import EventDefinition
 from terp.core.jobs import JobDefinition
 from terp.core.security import RateLimit
@@ -435,10 +436,14 @@ class ModuleSpec:
     #: ``SecurityConfig.rate_limit_overrides`` is: every other field on this frozen
     #: dataclass is hashable and a dict field would quietly take that away.
     rate_limit: tuple[tuple[str, RateLimit], ...] = ()
+    #: The business decisions the module's owner reviews, and its level (ADR 0233).
+    decisions: Decisions | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.rate_limit, Mapping):
             object.__setattr__(self, "rate_limit", tuple(self.rate_limit.items()))
+        if self.decisions is not None and not isinstance(self.decisions, Decisions):
+            raise TypeError("ModuleSpec.decisions takes Decisions(...), Decisions.selective() or Decisions.code_only()")
         if not self.name or not self.name.isidentifier():
             raise ValueError(
                 f"ModuleSpec.name must be a valid identifier, got {self.name!r}"

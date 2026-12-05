@@ -20,8 +20,10 @@ import keyword
 import pathlib
 from collections.abc import Sequence
 
+from terp.cli.decisions import project_level
 from terp.cli.profiles import DEFAULT_PROFILE, ModuleProfile, get_profile
 from terp.cli.scaffold_frontend import frontend_files
+from terp.core.decisions import DecisionLevel
 
 
 def _singular(name: str) -> str:
@@ -175,9 +177,30 @@ def delete_{singular}(item_id: uuid.UUID, session: SessionDep) -> None:
 '''
 
 
-def _module_py(name: str, package: str, profile: ModuleProfile) -> str:
+#: What the manifest says at each level (ADR 0233), and the comment that teaches it.
+_DECISIONS = {
+    DecisionLevel.DECLARATION_FIRST: (
+        "Decisions()",
+        "Declaration-first (`terp guide business-rules`): name each business decision its\n"
+        "    # owner reviews, a rule its table declares by its id and one made in code as Custom(...).",
+    ),
+    DecisionLevel.SELECTIVE: (
+        "Decisions.selective()",
+        "Selective (`terp guide business-rules`): declared rules and code, with no claim that\n"
+        "    # the rules are all of its logic. Decisions(...) names each decision instead.",
+    ),
+    DecisionLevel.CODE_ONLY: (
+        "Decisions.code_only()",
+        "Code-only (`terp guide business-rules`): its business logic is reviewed in its code,\n"
+        "    # and its tables declare no rule.",
+    ),
+}
+
+
+def _module_py(name: str, package: str, profile: ModuleProfile, level: DecisionLevel) -> str:
     model = _model_name(name)
-    core_imports = ", ".join(sorted(profile.policy_imports))
+    core_imports = ", ".join(sorted((*profile.policy_imports, "Decisions")))
+    expression, comment = _DECISIONS[level]
     return f'''\
 """``{name}`` manifest — the entire public surface; profile ``{profile.name}``."""
 
@@ -193,6 +216,8 @@ module = ModuleSpec(
     router=router,
     policy={profile.policy_expr},
     services=({model}Service,),
+    # {comment}
+    decisions={expression},
 )
 '''
 
@@ -233,7 +258,7 @@ def _test_py(model: str, name: str, package: str) -> str:
     return _TEST_PY.format(model=model, name=name, package=package)
 
 
-def _files(name: str, package: str, profile: ModuleProfile) -> dict[str, str]:
+def _files(name: str, package: str, profile: ModuleProfile, level: DecisionLevel) -> dict[str, str]:
     model = _model_name(name)
     return {
         "__init__.py": "",
@@ -241,7 +266,7 @@ def _files(name: str, package: str, profile: ModuleProfile) -> dict[str, str]:
         "schemas.py": _schemas_py(model),
         "service.py": _service_py(model, name, package, profile),
         "router.py": _router_py(model, name, package),
-        "module.py": _module_py(name, package, profile),
+        "module.py": _module_py(name, package, profile, level),
     }
 
 
@@ -266,8 +291,13 @@ def new_module(
     package: str = "app",
     frontend: bool = True,
     profile: str = DEFAULT_PROFILE,
+    decisions: str | None = None,
 ) -> list[pathlib.Path]:
     """Scaffold the canonical ``<package>/modules/<name>/`` module under *root*.
+
+    The manifest records the module's decision level (ADR 0233): *decisions* where it is
+    given, else the project's ``[tool.terp] decisions``, else selective, the level a module
+    had before decision sets existed.
 
     When *frontend* is true and a ``frontend/src/modules`` app exists under *root*, the
     matching frontend slot (``module.tsx``, the ``title.ts`` its navigation entry and page
@@ -282,6 +312,10 @@ def new_module(
     name = _validate_name(name)
     module_profile = get_profile(profile)
     root_path = pathlib.Path(root)
+    try:
+        level = DecisionLevel(decisions) if decisions else project_level(root_path) or DecisionLevel.SELECTIVE
+    except ValueError as exc:
+        raise SystemExit(f"cannot scaffold {name!r}: {exc}") from None
     if not package.isidentifier() or keyword.iskeyword(package):
         raise SystemExit(f"invalid package {package!r}: use a top-level Python import package such as app")
     destination = root_path / package / "modules" / name
@@ -298,7 +332,7 @@ def new_module(
 
     destination.mkdir(parents=True)
     created: list[pathlib.Path] = []
-    for filename, content in _files(name, package, module_profile).items():
+    for filename, content in _files(name, package, module_profile, level).items():
         path = destination / filename
         path.write_text(content, encoding="utf-8")
         created.append(path)

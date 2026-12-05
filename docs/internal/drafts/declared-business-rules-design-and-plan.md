@@ -834,20 +834,28 @@ The [backend adoption proposal](backend-adoption-and-custom-code.md) makes decla
 the default once modules can record, inspect and verify their business decisions. Use the
 billing trial to validate the authoring and review workflow before enabling the default.
 
-- [ ] The module-level declaration of a decision set, and its vocabulary in terp-spec.
-- [ ] Have the project template record the declaration-first default. Have the module
-      scaffold create the decision inventory and record its level. Support explicit selective
-      and code-only choices. Show the effective level in `terp inspect`.
-- [ ] Verify the default for a fresh project and for a module added to an older project.
-      Exercise a hand-written module inheriting a new project's default, a module with an
-      explicit override, and an existing module upgraded without adoption metadata.
-- [ ] Verify that a declaration-first inventory covers every declared rule. Removing the
+- [x] The module-level declaration of a decision set: `ModuleSpec(decisions=...)`, held by
+      `create_app` against the module's rules in every environment (ADR 0233).
+- [ ] Its vocabulary in terp-spec: decisions in the record and an approvals subject for one.
+- [x] Have the module scaffold record the level: `terp new module --decisions`, else the
+      project's `[tool.terp] decisions`, else selective. Support explicit selective and
+      code-only choices. Show the effective level and where it comes from in
+      `terp inspect decisions`.
+- [ ] Have the project template record the declaration-first default, after the trial in the
+      [adoption proposal](backend-adoption-and-custom-code.md#implementation-verification)
+      (ADR 0233 decision 9).
+- [x] Verify the level for a module added to a project that records none, one the project's
+      record reaches, and one with an explicit override, each composed and checked in a fresh
+      interpreter; and a project that records declaration-first with a module that declares no
+      set, which `terp verify --profile full --only decisions` refuses.
+- [ ] The same for a fresh project, once the template records the default.
+- [x] Verify that a declaration-first inventory covers every declared rule. Removing the
       quote margin from the inventory while its rule is active must report the missing ID.
-- [ ] `terp inspect` for a module that owns no tables, and decisions in `rules-surface.json`
-      under the same ids as the schema view.
-- [ ] Custom entries: the named operation, the implementation symbol, and examples run through
-      that operation. An entry reads "described, not verified" until confirmed examples pass at
-      the revision under review.
+- [x] `terp inspect decisions` for a module that owns no tables.
+- [ ] Decisions in `rules-surface.json` under the same ids as the schema view.
+- [x] Custom entries: the named operation and the implementation symbol, shown as described.
+- [ ] Examples run through that operation. An entry reads "described, not verified" until
+      confirmed examples pass at the revision under review.
 - [ ] Compare tracked decisions against the base of the change and the last release's record.
       Exercise a move to custom code under the same ID and a retirement that removes the last
       decision from review. Check approval of the replacement or retirement respectively.
@@ -892,8 +900,6 @@ billing trial to validate the authoring and review workflow before enabling the 
 
 ## 8. Open questions
 
-- The module-level home of the decision set of phase 5, because a module can own decisions and no
-  tables.
 - Whether recomputing rows after a formula change gets a data-migration template.
   `terp rules check-data` reports the rows (§3.8).
 - Whether the commit backstop compares every column an application can set or a cheaper digest,
@@ -915,3 +921,5 @@ Settled, and where:
 - **A comparison never meets a null operand.** A comparison binds only a non-nullable column, and
   the mapper refuses one on a nullable column; a rule over a nullable input says what a null means
   with `is_null()`.
+- **A module's decision set lives on its `ModuleSpec`** (`decisions=`), because a module can own
+  decisions and no tables (ADR 0233 decision 1).

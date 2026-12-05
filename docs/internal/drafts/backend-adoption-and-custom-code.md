@@ -51,8 +51,8 @@ illustrative reading of the proposed `terp inspect` output for that module.
 | Freight estimate | Custom Python | “Freight depends on the carrier schedule.” The view points to the service method and a worked example the owner can review. The algorithm lives in that method. |
 
 The module declares its decision set in code, under stable, unique IDs. The declaration is
-module-level, because a module can own decisions and no tables. Its exact shape is an open
-question in the business-rules draft. A declared entry refers to the executable rule by ID. A
+module-level, because a module can own decisions and no tables: `ModuleSpec(decisions=...)`
+([ADR 0233](../../decisions/0233-a-module-names-the-business-decisions-its-owner-reviews.md)). A declared entry refers to the executable rule by ID. A
 custom entry names the public operation that uses it, the implementation symbol, and the worked
 examples that support its description. A rename preserves the decision ID. Duplicate IDs, two
 implementations claiming the same decision, and unresolved references are verification errors.
