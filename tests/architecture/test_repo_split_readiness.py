@@ -1,7 +1,7 @@
-"""Repo-split integrity: the units stay decoupled (ADR 0082, ADR 0234).
+"""Repo-split integrity: the units stay decoupled (ADR 0082, ADR 0235).
 
 This repository is the framework (``packages/`` + ``tests/`` + ``apps/`` +
-``template/``), its rule catalog and corpus (ADR 0203), and, since ADR 0234, the
+``template/``), its rule catalog and corpus (ADR 0203), and, since ADR 0235, the
 contracts more than one program reads, at ``packages/spec/``. The contracts are
 still a unit of their own: the ``terp-spec`` / ``@terpjs/spec`` packages, with
 their own version and their own ``spec-v*`` release, read by Studio and the runner
@@ -95,9 +95,9 @@ _OUTWARD = re.compile(r"\.parents\[[2-9]\]|\.parent\.parent\.parent|[\"']\.\./")
 
 
 def test_the_contracts_live_in_one_place() -> None:
-    """The contracts are the workspace member at packages/spec (ADR 0234), and only that."""
+    """The contracts are the workspace member at packages/spec (ADR 0235), and only that."""
     assert not (_REPO_ROOT / "spec").exists(), (
-        "the contracts live at packages/spec (ADR 0234) — a second spec/ directory "
+        "the contracts live at packages/spec (ADR 0235) — a second spec/ directory "
         "would be a copy nobody publishes"
     )
     import terp_spec
@@ -113,7 +113,7 @@ def test_the_contracts_package_stays_layer_neutral() -> None:
     """No framework import, no dependency, nothing outside its own directory.
 
     Studio and the runner read these contracts without the framework (ADR 0203,
-    ADR 0234). Living in this repository makes a ``from terp...`` one keystroke
+    ADR 0235). Living in this repository makes a ``from terp...`` one keystroke
     away, so the boundary that a separate repository used to give is held here.
     """
     sources = sorted(p for p in _SPEC_ROOT.rglob("*.py") if "__pycache__" not in p.parts)
@@ -225,7 +225,7 @@ def _js_spec_pin() -> str:
 
 
 def test_every_spec_pin_names_the_contracts_version() -> None:
-    """Every manifest names the contracts' own VERSION (ADR 0234).
+    """Every manifest names the contracts' own VERSION (ADR 0235).
 
     A pin that names another release would resolve that release from a registry
     instead of the workspace, silently, and the framework would check against
@@ -237,7 +237,7 @@ def test_every_spec_pin_names_the_contracts_version() -> None:
     skewed = {label: pin for label, pin in pins.items() if pin != version}
     assert skewed == {}, (
         f"these pins do not name packages/spec/VERSION ({version}): {skewed} — move every "
-        "pin with the contracts, in the same change (ADR 0234)"
+        "pin with the contracts, in the same change (ADR 0235)"
     )
 
 
@@ -252,7 +252,7 @@ def test_spec_lockfiles_resolve_the_workspace_member() -> None:
         f"{version} — run `uv lock`"
     )
     assert entries[0].get("source") == {"editable": "packages/spec"}, (
-        "terp-spec must resolve from the workspace member at packages/spec (ADR 0234): "
+        "terp-spec must resolve from the workspace member at packages/spec (ADR 0235): "
         f"{entries[0].get('source')!r}"
     )
     npm_lock = json.loads(
@@ -261,7 +261,7 @@ def test_spec_lockfiles_resolve_the_workspace_member() -> None:
     node = npm_lock.get("packages", {}).get("node_modules/@terpjs/spec")
     assert node == {"resolved": "packages/spec", "link": True}, (
         "package-lock.json must link @terpjs/spec to the workspace member at "
-        f"packages/spec (ADR 0234), got {node!r} — run `npm install`"
+        f"packages/spec (ADR 0235), got {node!r} — run `npm install`"
     )
     member = npm_lock.get("packages", {}).get("packages/spec", {})
     assert member.get("name") == "@terpjs/spec" and member.get("version") == version, (

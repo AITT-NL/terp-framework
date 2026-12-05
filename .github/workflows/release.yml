@@ -124,7 +124,7 @@ jobs:
         if: github.event_name == 'push'
         run: uv run python tools/check_pypi_projects.py
       - name: The pinned contracts release is published
-        # The contracts are released by their own `spec-v*` tag (ADR 0234), and the framework
+        # The contracts are released by their own `spec-v*` tag (ADR 0235), and the framework
         # reads them from the workspace, so nothing before this step needs that release. An app
         # does: terp-cli depends on terp-spec at run time. On both events, because a backfilled
         # terp-cli would be just as uninstallable.

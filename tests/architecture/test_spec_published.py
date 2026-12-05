@@ -1,7 +1,7 @@
 """The platform release refuses a contracts release neither registry carries yet.
 
 ``tools/check_spec_published.py`` exists because the contracts live in this
-repository (ADR 0234): the framework reads them from the workspace, so nothing in
+repository (ADR 0235): the framework reads them from the workspace, so nothing in
 development needs the published release, while ``terp-cli`` depends on it at run
 time and an app installs that. A platform release cut before ``spec-vX.Y.Z``
 would publish distributions nobody can install.

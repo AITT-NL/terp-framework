@@ -1,6 +1,6 @@
 name: spec-release
 
-# The contracts' release (ADR 0234): a `spec-vX.Y.Z` tag publishes `terp-spec` on PyPI and
+# The contracts' release (ADR 0235): a `spec-vX.Y.Z` tag publishes `terp-spec` on PyPI and
 # `@terpjs/spec` on npm from packages/spec/, then a GitHub Release. The contracts keep their own
 # version, outside the lockstep, so they keep their own tag: the platform's `v*` release never
 # builds or publishes them, and this workflow never publishes anything else.
@@ -12,7 +12,7 @@ name: spec-release
 # published, both legs are idempotent, and a Release only announces what both registries carry.
 #
 # Publishing uses Trusted Publishing (OIDC). Both registries name this repository, this workflow
-# file and the `release` environment as the contracts' publisher (ADR 0234, Consequences).
+# file and the `release` environment as the contracts' publisher (ADR 0235, Consequences).
 #
 # tests/architecture/test_spec_release_workflow.py holds this file to that contract.
 

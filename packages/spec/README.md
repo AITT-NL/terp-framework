@@ -8,7 +8,7 @@ every reader runs. The package is deliberately self-contained (no `terp.*`
 imports, plain JSON) and consumed as a **package**, never a repo path (ADR 0082).
 
 It lives in [terp-framework](https://github.com/AITT-NL/terp-framework) at
-`packages/spec/` (framework ADR 0234), beside the framework's architecture rule
+`packages/spec/` (framework ADR 0235), beside the framework's architecture rule
 catalog, its corpus, the refused surface, the rule pages and the runtime security
 cases, which are the framework's own (framework ADR 0203): the backend half ships
 with `terp-arch`, the frontend half with `@terpjs/eslint-boundaries`. Terp is a
@@ -28,7 +28,7 @@ The directory doubles as two thin distributions over one data set:
 - **`@terpjs/spec`** (npm, `package.json`): data only; consumers resolve the root
   via `require.resolve("@terpjs/spec/package.json")`.
 
-Both are **published by their own tag** (ADR 0086, framework ADR 0234): a
+Both are **published by their own tag** (ADR 0086, framework ADR 0235): a
 `spec-vX.Y.Z` tag runs the framework's `spec-release.yml`, which publishes
 `terp-spec` on PyPI and `@terpjs/spec` on npm via Trusted Publishing (OIDC), so a
 reader pins an ordinary version. Both manifests carry `VERSION`, which is

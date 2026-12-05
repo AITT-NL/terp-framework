@@ -34,7 +34,7 @@ decision, 0001 onwards.
 
 ### Changed
 
-- **The contracts are published from this repository (ADR 0234).** `terp-spec` and
+- **The contracts are published from this repository (ADR 0235).** `terp-spec` and
   `@terpjs/spec` moved here from their own repository to `packages/spec/`, as uv and npm
   workspace members. They keep their names, their own version and changelog, their isolation
   (no `terp` import, no dependency, held by `test_repo_split_readiness`) and their release, now

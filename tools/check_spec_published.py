@@ -1,7 +1,7 @@
 """Refuse a platform release whose contracts release is not on both registries.
 
 The contracts live in this repository at ``packages/spec/`` and are released by
-their own ``spec-vX.Y.Z`` tag (ADR 0234). The framework reads them from the
+their own ``spec-vX.Y.Z`` tag (ADR 0235). The framework reads them from the
 workspace, so nothing in development needs the published release, and that is
 exactly why a release could go out without it: ``terp-cli`` depends on
 ``terp-spec==X.Y.Z`` at run time, and an app that installs a ``terp-cli`` whose
@@ -65,7 +65,7 @@ def _refusal(version: str, missing: list[str]) -> str:
             f"{' or '.join(missing)}.",
             "terp-cli depends on it at run time, so an app could not install this release.",
             "",
-            "Release the contracts first (ADR 0234, docs/RELEASING.md):",
+            "Release the contracts first (ADR 0235, docs/RELEASING.md):",
             f"  1. git tag spec-v{version} <a commit on main whose packages/spec/VERSION is {version}>",
             f"  2. git push origin spec-v{version}, and let spec-release.yml publish both registries.",
             "  3. Re-run this release.",

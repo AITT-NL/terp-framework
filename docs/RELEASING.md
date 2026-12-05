@@ -83,7 +83,7 @@ cases in `tests/runtime_security/`. **A rule lands in one pull request in this r
 with its catalog entry, its corpus cases and its regenerated rule page
 (`python tools/generate_rule_docs.py`), and no contracts release is involved.
 
-### The contracts: `terp-spec` / `@terpjs/spec` (ADR 0234)
+### The contracts: `terp-spec` / `@terpjs/spec` (ADR 0235)
 
 The contracts more than one program reads live in `packages/spec/`: the deployment, workbench
 and layout declarations, the resolved deployment, the check-report and findings formats, the
@@ -156,7 +156,7 @@ absence, and an absence is what a skip-guarded parity test reads as a pass — t
 Create an environment named `release` (Settings → Environments). Both publish jobs run
 in it; the PyPI trusted publishers above bind to it. Configure **Deployment branches and
 tags** as **Selected branches and tags**, allowing only the default branch (`main`),
-release tags (`v*`) and the contracts' release tags (`spec-v*`, ADR 0234). Require reviewers: a tag release and a manual per-package publish
+release tags (`v*`) and the contracts' release tags (`spec-v*`, ADR 0235). Require reviewers: a tag release and a manual per-package publish
 both cross a registry trust boundary and should have an explicit approval gate. Disable
 administrator bypass. Prefer an independent organization-member reviewer with
 self-review prevention; GitHub does not accept an external collaborator for that role.

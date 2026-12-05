@@ -1,4 +1,4 @@
-# 0234 — The contracts are published from this repository
+# 0235 — The contracts are published from this repository
 
 - **Status:** Accepted on 2026-12-05 by the owner. Reverses one point of
   [ADR 0203](0203-the-rules-belong-to-the-framework-and-only-the-contracts-are-neutral.md): the

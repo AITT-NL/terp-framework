@@ -89,7 +89,7 @@ jobs:
           TERP_REQUIRE_DOCKER_ENGINE: "1"  # as in the gate
         run: uv run --python 3.13 pytest
 
-  # The contracts at packages/spec are a package of their own (ADR 0234): their suite
+  # The contracts at packages/spec are a package of their own (ADR 0235): their suite
   # runs standalone, with pytest alone and outside the workspace, exactly as their
   # release runs it. The framework gate above only proves the framework's readers.
   contracts:

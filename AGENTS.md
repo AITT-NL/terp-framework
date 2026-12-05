@@ -7,7 +7,7 @@ working in this repository. Read this before any non‑trivial change.
 
 `terp-framework` and `terp-spec` are public on GitHub, and every backend
 distribution, frontend package and the contracts package (`packages/spec/`, which came
-here from `terp-spec`, ADR 0234) publishes to PyPI and npm.
+here from `terp-spec`, ADR 0235) publishes to PyPI and npm.
 
 **Never name a downstream application, its owner, or its client in anything that
 lands here.** Not in code, comments, identifiers, tests, docs, ADRs, the
@@ -300,7 +300,7 @@ a precise check deliberately does not catch). `test_rule_catalog` / `test_rule_c
 The runtime security cases live in `tests/runtime_security/`, beside the tests that run them.
 
 The contracts more than one program reads live in `packages/spec/`
-([ADR 0234](docs/decisions/0234-the-contracts-are-published-from-this-repository.md)): the
+([ADR 0235](docs/decisions/0235-the-contracts-are-published-from-this-repository.md)): the
 deployment, workbench and layout declarations, the resolved deployment, the check-report and
 findings formats, the assurance profile, the dependency audit, the business-rule records and the
 conversation stream. They are still a package of their own (`terp-spec` / `@terpjs/spec`), with

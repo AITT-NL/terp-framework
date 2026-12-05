@@ -9,7 +9,7 @@
 # deliberately independent of the framework's lockstep release version. The
 # rule catalog and its corpus are the framework's own and ship with its
 # checkers (terp-framework ADR 0203). The package lives in terp-framework at
-# packages/spec/ and is released by its own `spec-vX.Y.Z` tag (ADR 0234).
+# packages/spec/ and is released by its own `spec-vX.Y.Z` tag (ADR 0235).
 #
 # Layer-neutral by design: no dependencies, no terp.* imports (the same
 # isolation discipline as Studio and the runner keep).

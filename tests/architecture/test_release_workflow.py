@@ -110,7 +110,7 @@ def test_the_pypi_project_preflight_runs_before_any_upload_and_only_on_a_tag() -
 
 def test_a_release_ships_only_against_a_published_contracts_release() -> None:
     """``terp-cli`` depends on ``terp-spec`` at run time and the contracts are released by
-    their own tag (ADR 0234), so the platform release asks both registries for the pinned
+    their own tag (ADR 0235), so the platform release asks both registries for the pinned
     release before anything is uploaded, on a tag and on a dispatch alike."""
     verify = _workflow()["jobs"]["verify"]
     check = _step(verify, "The pinned contracts release is published")
@@ -121,7 +121,7 @@ def test_a_release_ships_only_against_a_published_contracts_release() -> None:
 
 
 def test_the_lockstep_release_never_publishes_the_contracts() -> None:
-    """The contracts keep their own version and their own ``spec-v*`` release (ADR 0234).
+    """The contracts keep their own version and their own ``spec-v*`` release (ADR 0235).
 
     Built or published from a ``v*`` tag, they would go out under a version nobody
     reviewed as a contracts release, from a workflow their trusted publisher does not

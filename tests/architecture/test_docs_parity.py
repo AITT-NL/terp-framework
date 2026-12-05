@@ -161,10 +161,10 @@ _REFERENCE_ALLOWLIST: dict[str, str] = {
     # when the rules moved into this repository (ADR 0203), and older notes still cite them.
     "test_no_rule_awaits_a_spec_release": "removed by ADR 0203; cited by older release notes",
     "test_spec_corpus": "renamed test_rule_corpus by ADR 0203; cited by older release notes",
-    # The contracts became a workspace member (ADR 0234), so the lockfiles no longer resolve a
+    # The contracts became a workspace member (ADR 0235), so the lockfiles no longer resolve a
     # published release: they link `packages/spec`, which the renamed test holds.
     "test_spec_lockfiles_resolved_the_pinned_release": (
-        "renamed test_spec_lockfiles_resolve_the_workspace_member by ADR 0234; "
+        "renamed test_spec_lockfiles_resolve_the_workspace_member by ADR 0235; "
         "cited by older release notes"
     ),
 }

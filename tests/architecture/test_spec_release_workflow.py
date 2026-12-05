@@ -1,6 +1,6 @@
 """The contracts' release workflow keeps the fail-closed contract it had in its own repository.
 
-The contracts moved here at ``packages/spec/`` (ADR 0234) with their own version and their
+The contracts moved here at ``packages/spec/`` (ADR 0235) with their own version and their
 own tag. ``.github/workflows/spec-release.yml`` turns a ``spec-vX.Y.Z`` tag into ``terp-spec``
 on PyPI, ``@terpjs/spec`` on npm and a GitHub Release. What the terp-spec repository's
 ``test_release_workflow`` and ``test_supply_chain`` held there is held here: the tag equals
@@ -28,7 +28,7 @@ _VERIFIED = "${{ needs.verify.outputs.verified_sha }}"
 
 
 def _workflow() -> dict:
-    assert _WORKFLOW.is_file(), f"{_WORKFLOW} is missing: the contracts have no release (ADR 0234)"
+    assert _WORKFLOW.is_file(), f"{_WORKFLOW} is missing: the contracts have no release (ADR 0235)"
     return yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))
 
 
@@ -114,7 +114,7 @@ def test_the_pypi_token_never_meets_repository_code() -> None:
     assert _needs(publish) == {"verify", "build-pypi"}
     assert publish["permissions"] == {"contents": "read", "id-token": "write"}
     assert publish["environment"] == "release", (
-        "part of the OIDC identity the trusted publisher names (ADR 0234, Consequences)"
+        "part of the OIDC identity the trusted publisher names (ADR 0235, Consequences)"
     )
     uses = [step.get("uses", "") for step in publish["steps"]]
     assert all(step.get("run") is None for step in publish["steps"]), "no shell with the token"
