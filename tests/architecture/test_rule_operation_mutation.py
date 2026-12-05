@@ -88,14 +88,14 @@ def test_worker_tracks_only_the_expected_case_revision_and_operation(
                 next(hook)
 
     def run_edit():
-        assert other.apply(None, state) is None
-        assert binding.apply(None, SimpleNamespace(has_identity=False)) is None
+        assert other.apply(None, state) is True  # a declared move judges the write
+        assert binding.apply(None, SimpleNamespace(has_identity=False)) is True
         with pytest.raises(ConflictError):
             binding.apply(None, state)
 
     call_with(probe, run_edit)
     assert probe.changed == probe.exercised == {item.nodeid}
-    assert binding.apply(None, state) is None  # restored after this item
+    assert binding.apply(None, state) is True  # restored after this item
     original = worker.OperationProbe(dict(probe_request, body=None))
     original.pytest_collection_modifyitems(config, items)
     call_with(original, lambda: binding.apply(None, state))

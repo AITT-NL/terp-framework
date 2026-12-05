@@ -138,20 +138,21 @@ class BoundTransitions:
             },
         )
 
-    def apply(self, session: Session, state: InstanceState) -> ErrorDetail | None:
+    def apply(self, session: Session, state: InstanceState) -> ErrorDetail | bool:
+        """A refusal, or whether this rule judged the write: a new row, or a move."""
         rule = self.rule
         previous, current = commit_validation.rule_input(session, state, rule.column)
         detail = ErrorDetail(code=rule.id, loc=rule.column, msg=rule.says)
         if previous is NO_VALUE and not state.has_identity:
-            return None if type(current) is str and current == rule.initial else detail
+            return True if type(current) is str and current == rule.initial else detail
         if type(previous) is str and type(current) is str:
             if current == previous:
-                return None
+                return False
             if (previous, current) in rule.moves:
                 permission = rule.moves[previous, current]
                 if permission is not None and not allows_transition(
                     session, state.class_, permission
                 ):
                     raise PermissionDeniedError(details=[detail])
-                return None
+                return True
         raise ConflictError(details=[detail])

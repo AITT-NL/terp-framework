@@ -2,7 +2,9 @@
 
 - **Status:** Accepted on 2026-12-04, with framework 0.49.0, where it is built. *What is built*
   names the tests that hold each part. *Not done* names what the design asks for and this
-  release does not yet do.
+  release does not yet do. Framework 0.50.0 builds two items of that list: the comparison at
+  start ([ADR 0231](0231-a-deployed-app-declares-the-business-rules-its-record-holds-or-it-does-not-start.md))
+  and the rule revisions in the audit record.
 - **Date:** 2026-12-04.
 - **Relates:** the write unit of
   [ADR 0038](0038-base-service-commit-ownership.md), which decision 4 tightens; the guarded write
@@ -144,6 +146,17 @@ says, and one where the release gate did:
   held by `tests/architecture/test_rules_surface_review.py` and
   `tests/architecture/test_rule_approvals.py`. That includes
   `test_rules_declared_with_no_record_wait_for_the_owner_and_hold_a_release`.
+- **The audit record names the rules that judged its write (0.50.0).** Each binding reports
+  whether it judged the write: a new row, or a change to a column it reads, to its calculated
+  output or to its status. `validate_row_rules` returns those rules' ids with the content hashes
+  of the revisions that ran, and `_save` hands them to `emit_audit` as `AuditRecord.rules`. The
+  record attests what ran; whether its owner accepted that revision is the release check's to
+  hold. A refusal carries the revision of each rule whose verdict it is in its log context,
+  which its `error.app` line writes and its response never does; a value its column cannot
+  hold is no rule's verdict (decision 3), and names none. The durable sink stores them in
+  `audit_event.rules`, a nullable column its own migration adds without recreating the
+  append-only table. Held by `tests/architecture/test_rule_audit.py`, on SQLite and on
+  PostgreSQL.
 
 ## Not done
 
@@ -154,7 +167,6 @@ says, and one where the release gate did:
 - **Commit validation still only logs outside local development and tests.** That is the
   second of the three steps in the design. Decision 4 does not wait for the third: a nested
   refusal is refused everywhere already.
-- **The audit record does not yet carry the hashes of the rules that decided a write.**
 - **`no_manual_derived_writes`, the build-time half against assigning a calculated column by
   hand, is not in the catalog.** A hand-written value is put back or recomputed at runtime
   (decision 2), so it is never stored. Whether the rule joins the catalog waits for evidence

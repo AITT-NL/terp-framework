@@ -478,6 +478,20 @@
             ],
             "title": "Request Id"
           },
+          "rules": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules"
+          },
           "target_id": {
             "title": "Target Id",
             "type": "string"
@@ -495,6 +509,7 @@
           "actor_id",
           "request_id",
           "payload",
+          "rules",
           "created_at"
         ],
         "title": "AuditEventRead",

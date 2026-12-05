@@ -1062,6 +1062,10 @@ export interface components {
             } | null;
             /** Request Id */
             request_id: string | null;
+            /** Rules */
+            rules: {
+                [key: string]: string;
+            } | null;
             /** Target Id */
             target_id: string;
             /** Target Type */

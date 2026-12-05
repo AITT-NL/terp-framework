@@ -96,6 +96,11 @@ class AuditRecord:
 
     Built centrally by :func:`emit_audit` from the write chokepoint and the
     request-scoped context, so a module never assembles one by hand.
+
+    *rules* names the declared business rules that judged the write, each by id with the
+    content hash of the revision that ran (ADR 0230): the hash ``rules-surface.json`` records
+    and ``rules-approvals.json`` accepts or retires. It attests what ran, not that an owner
+    accepted it; the release check holds that. It is ``None`` for a write no rule judged.
     """
 
     action: AuditAction
@@ -104,6 +109,7 @@ class AuditRecord:
     actor_id: uuid.UUID | None = None
     request_id: str | None = None
     payload: Mapping[str, Any] | None = None
+    rules: Mapping[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -225,6 +231,7 @@ def _log_sink(session: Session, record: AuditRecord, policy: AuditPolicy) -> Non
             "audit_actor_id": str(record.actor_id) if record.actor_id else None,
             "audit_request_id": record.request_id,
             "audit_payload": record.payload,
+            "audit_rules": record.rules,
         },
     )
 
@@ -284,13 +291,15 @@ def emit_audit(
     target_type: str,
     target_id: str,
     payload: Mapping[str, Any] | None = None,
+    rules: Mapping[str, str] | None = None,
 ) -> None:
     """Emit one audit record for a mutation through the active sink (fail-closed).
 
     Called from the single ``BaseService`` write chokepoint, so every audited
     mutation produces a record with **zero** module wiring. The actor and request
     id are read from the request-scoped context; the payload is centrally redacted
-    before it ever reaches the sink or the logs. Does nothing when the active
+    before it ever reaches the sink or the logs. *rules* is what
+    :func:`~terp.core.rules.validate_row_rules` returned for the row. Does nothing when the active
     :class:`AuditPolicy` is disabled (an explicit opt-out). A sink that raises
     propagates — the business transaction it rides is aborted rather than committed
     without its trail.
@@ -304,6 +313,7 @@ def emit_audit(
         actor_id=audit_actor_ctx.get(),
         request_id=get_request_id(),
         payload=_active_policy.redact(payload),
+        rules=dict(rules) if rules else None,
     )
     _active_sink(session, record, _active_policy)
 

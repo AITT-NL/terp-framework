@@ -15,7 +15,7 @@ from sqlalchemy.orm.attributes import NO_VALUE, flag_modified
 from sqlmodel import Session
 
 from terp.core._commit_validation import commit_validation
-from terp.core.errors import ErrorDetail, ValidationFailedError
+from terp.core.errors import AppError, ErrorDetail, ValidationFailedError
 from terp.core._rule_expressions import (
     ColumnRef,
     Condition,
@@ -196,7 +196,9 @@ class _BoundDerived:
             )
         return result
 
-    def apply(self, session: Session, state: InstanceState) -> ErrorDetail | None:
+    def apply(self, session: Session, state: InstanceState) -> ErrorDetail | bool:
+        """A refusal, or whether this rule judged the write: it calculates its output on a new
+        row and on one whose inputs moved, and otherwise the stored output stands."""
         rule = self.rule
         if state.has_identity and all(
             _unchanged(*commit_validation.rule_input(session, state, field)) for field in self.inputs
@@ -206,12 +208,12 @@ class _BoundDerived:
             stored, written = commit_validation.rule_input(session, state, rule.target)
             if stored is not NO_VALUE and not _unchanged(stored, written):
                 self._assign(session, state, stored)
-            return None
+            return False
         result = self.calculate(lambda field: commit_validation.rule_input(session, state, field)[1])
         if isinstance(result, ErrorDetail):
             return result
         self._assign(session, state, result)
-        return None
+        return True
 
     def _assign(self, session: Session, state: InstanceState, value: Decimal) -> None:
         target = self.rule.target
@@ -228,6 +230,9 @@ type _BoundRule = _BoundDerived | BoundInvariant | BoundTransitions
 
 
 _bound: WeakKeyDictionary[type, tuple[_BoundRule, ...]] = WeakKeyDictionary()
+#: Each bound rule's content hash by id: the revision an owner accepts, and the one a write's
+#: audit record and a refusal's log line name.
+_revisions: WeakKeyDictionary[type, dict[str, str]] = WeakKeyDictionary()
 
 
 def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
@@ -328,6 +333,7 @@ def _register_rules(mapper: Mapper, model: type) -> None:
         model, {field for b in bound for field in b.tracked_fields}
     )
     _bound[model] = bound
+    _revisions[model] = {binding.rule.id: binding.record()["contentHash"] for binding in bound}
 
 
 def transition_permissions(model: type):
@@ -384,17 +390,41 @@ def validate_service_inputs(service: type, base: type) -> None:
         validate_rule_inputs(model, *_service_schemas(service, base, {}))
 
 
-def validate_row_rules(session: Session, entity: object) -> None:
+def validate_row_rules(session: Session, entity: object) -> dict[str, str]:
+    """Hold *entity* to its table's rules: the revision of each rule that judged it, by id.
+
+    A rule judges a write that creates the row or changes what the rule reads, calculates or
+    moves (ADR 0230), and those revisions are what the write's audit record carries. A refusal
+    carries the revision of each rule whose verdict it is in its log context, never in its
+    response. A value its column cannot hold is no rule's verdict (ADR 0230 decision 3), so its
+    refusal names no rule.
+    """
     bindings = _bound.get(type(entity))
     if not bindings:
-        return
+        return {}
+    revisions = _revisions[type(entity)]
     state = inspect(entity)
+    judged: dict[str, str] = {}
+    refused: dict[str, str] = {}
     details = []
     with session.no_autoflush:
         for binding in bindings:
-            if detail := binding.apply(session, state):
+            rule_id = binding.rule.id
+            try:
+                outcome = binding.apply(session, state)
+            except AppError as exc:
+                # Only a status rule raises, and only its own verdict: a move it refuses.
+                exc.log_context["rules"] = {rule_id: revisions[rule_id]}
+                raise
+            if isinstance(outcome, ErrorDetail):
                 if isinstance(binding.rule, Derived):
-                    raise ValidationFailedError(details=[detail])
-                details.append(detail)
+                    # A calculation refuses only what a column cannot hold: no rule's verdict.
+                    raise ValidationFailedError(details=[outcome])
+                if outcome.code == rule_id:
+                    refused[rule_id] = revisions[rule_id]
+                details.append(outcome)
+            elif outcome:
+                judged[rule_id] = revisions[rule_id]
     if details:
-        raise ValidationFailedError(details=details)
+        raise ValidationFailedError(details=details, log_context={"rules": refused} if refused else None)
+    return judged
