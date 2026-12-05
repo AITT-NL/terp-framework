@@ -96,8 +96,8 @@ class Custom:
 
     def record(self) -> dict[str, Any]:
         """The entry as a reader sees it, with the place its code is written."""
-        function = getattr(self.implementation, "__func__", self.implementation)
-        code = function.__code__
+        # Where the code is written: a decorated function's own lines, not its wrapper's.
+        code = inspect.unwrap(getattr(self.implementation, "__func__", self.implementation)).__code__
         return {
             "id": self.id,
             "kind": "custom",
@@ -273,7 +273,8 @@ def decision_set_refusal(specs: Sequence[Any]) -> str | None:
 
     The runtime half of ADR 0233, run by ``create_app`` over the modules it composes. A
     module that declares no set is not asked about here; the project's default level is
-    held by ``terp verify --only decisions``, which knows which modules are the app's own.
+    held by ``terp verify --profile full --only decisions``, which knows which modules are the
+    app's own.
     """
     problems = decision_problems(specs)
     if not problems:

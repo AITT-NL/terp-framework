@@ -106,8 +106,8 @@ decision, 0001 onwards.
   code-only module whose tables declare a rule. `[tool.terp] decisions` in `pyproject.toml`
   gives the level of the app's own modules that declare none. `terp inspect decisions` shows
   each module's level, where it comes from, and each decision, *enforced* for a rule and
-  *described* for code, and `terp verify --only decisions`, in `full` and `release`, holds the
-  same in a fresh interpreter. `terp new module` records the level (`--decisions`, else the
+  *described* for code, and the `decisions` check of `terp verify`, in `full` and `release`,
+  holds the same in a fresh interpreter. `terp new module` records the level (`--decisions`, else the
   project's, else selective). The example's quotes module names its four rules.
 
 ### Changed

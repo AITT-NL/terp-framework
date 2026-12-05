@@ -131,9 +131,10 @@ shows each module's level, where it comes from, and each decision. The app refus
 to start, in every environment, when a set names a rule no table declares or one on
 a table another module writes, leaves out a rule of a declaration-first module, or
 gives a Custom entry a rule's id or an operation none of the module's routes declare.
-`uv run terp verify --only decisions` holds the same, and refuses a module that takes
-declaration-first from [tool.terp] decisions and declares no set. A level never turns
-a rule off: a module moving to code only retires its rules first.
+`uv run terp verify --profile full --only decisions` holds the same, and refuses a
+module that takes declaration-first from [tool.terp] decisions and declares no set.
+The project's level reaches each module a <package>/modules/<name>/module.py defines.
+A level never turns a rule off: a module moving to code only retires its rules first.
 
 Exercise the decision
 

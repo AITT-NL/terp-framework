@@ -847,7 +847,7 @@ billing trial to validate the authoring and review workflow before enabling the 
 - [x] Verify the level for a module added to a project that records none, one the project's
       record reaches, and one with an explicit override, each composed and checked in a fresh
       interpreter; and a project that records declaration-first with a module that declares no
-      set, which `terp verify --only decisions` refuses.
+      set, which `terp verify --profile full --only decisions` refuses.
 - [ ] The same for a fresh project, once the template records the default.
 - [x] Verify that a declaration-first inventory covers every declared rule. Removing the
       quote margin from the inventory while its rule is active must report the missing ID.

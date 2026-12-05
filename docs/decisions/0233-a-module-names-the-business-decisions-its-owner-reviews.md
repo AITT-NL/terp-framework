@@ -52,8 +52,9 @@
    declarations in the same source, which no environment makes agree.
 5. **The project records the level its own modules take when they declare none.**
    `[tool.terp] decisions` in `pyproject.toml` holds one of the three level names. It reaches
-   each of the app's own modules, a `<package>/modules/<name>/module.py` under the project, that
-   declares no set. A module that inherits declaration-first and declares no set is a problem to
+   each of the app's own modules that declares no set: each `ModuleSpec` a
+   `<package>/modules/<name>/module.py` under the project defines, by the spec's name, which its
+   directory need not share. A module that inherits declaration-first and declares no set is a problem to
    fix: it names its decisions, `Decisions()` while it makes none, or chooses another level.
    Only the CLI reads the record. The runtime half of the control is decision 4, which holds
    every set a module declares; the inheritance is held at build time, because a running app
@@ -64,9 +65,10 @@
    it. A selective module lists its rules under a line saying the view makes no claim that they
    are its whole logic. `--format json` gives the same as data. It exits 1 on any problem, a
    refused composition and an unreadable record included.
-7. **`terp verify --only decisions` holds the same in `full` and `release`.** It runs the
-   inspection in a fresh interpreter and is red on any problem. Where no module states a level and
-   the project records none, it is a note.
+7. **The `decisions` check of `terp verify` holds the same, in `full` and `release`.** It runs
+   the inspection in a fresh interpreter and is red on any problem. Where no module states a
+   level and the project records none, it is a note. On its own it is
+   `terp verify --profile full --only decisions`.
 8. **`terp new module` records the level in the manifest it writes.** `--decisions <level>`
    chooses it; without it the project's record does; without either the module is selective,
    what a module was before this decision. A declaration-first module starts with `Decisions()`,

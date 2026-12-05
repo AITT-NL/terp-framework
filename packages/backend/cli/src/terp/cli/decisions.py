@@ -7,7 +7,7 @@ decision with how far it can be trusted: a declared rule is *enforced*, because 
 framework evaluates the expression the owner reads; a custom entry is *described*, its
 sentence its author's account of code the view does not read.
 
-``terp verify --only decisions`` asks the same question in a fresh interpreter, and is red
+``terp verify --profile full --only decisions`` asks the same question in a fresh interpreter, and is red
 for every problem: the runtime's own (``create_app`` refuses a set that disagrees with its
 module's rules) and the one only the project can answer, an app module that inherits
 declaration-first and declares no set.
@@ -48,8 +48,20 @@ def project_level(root: pathlib.Path) -> DecisionLevel | None:
 
 
 def app_module_names(root: pathlib.Path) -> set[str]:
-    """The app's own modules: each ``<package>/modules/<name>/module.py`` under the project."""
-    return {path.parent.name for path in root.glob("*/modules/*/module.py")}
+    """The app's own modules: each ``ModuleSpec`` a loaded ``<package>/modules/<name>/module.py`` holds.
+
+    By the spec's name, which its directory need not share. A file the composed app never
+    imported names no module it mounts.
+    """
+    from terp.core.module_spec import ModuleSpec
+
+    manifests = {path.resolve() for path in root.glob("*/modules/*/module.py")}
+    names: set[str] = set()
+    for loaded in list(sys.modules.values()):
+        source = getattr(loaded, "__file__", None)
+        if source and pathlib.Path(source).resolve() in manifests:
+            names.update(value.name for value in vars(loaded).values() if isinstance(value, ModuleSpec))
+    return names
 
 
 def _relative(source: str, root: pathlib.Path) -> str:
@@ -177,7 +189,7 @@ def run_inspect_decisions(args) -> int:
 
 
 def verify_decisions(root: pathlib.Path, note_prefix: str, app_ref: str = "app.main:build"):
-    """``terp verify --only decisions``: the view, asked in a fresh interpreter."""
+    """``terp verify --profile full --only decisions``: the view, asked in a fresh interpreter."""
     done = subprocess.run(  # noqa: S603 - fixed interpreter and internal command; root sets only cwd
         [sys.executable, "-P", "-c", "from terp.cli import main; main()",
          "inspect", "decisions", "--app", app_ref, "--format", "json"],

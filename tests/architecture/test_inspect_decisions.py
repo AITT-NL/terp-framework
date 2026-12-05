@@ -1,5 +1,6 @@
-"""`terp inspect decisions` and `terp verify --only decisions` show and hold each module's set (ADR 0233)."""
+"""`terp inspect decisions` and the `decisions` check of `terp verify` show and hold each module's set (ADR 0233)."""
 
+import importlib
 import json
 import shutil
 import subprocess
@@ -11,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from terp.cli import main
-from terp.cli.decisions import app_module_names, project_level, run_inspect_decisions, verify_decisions
+from terp.cli.decisions import _relative, app_module_names, project_level, run_inspect_decisions, verify_decisions
 from terp.cli.verify_checks import DECISIONS, RELEASE_RULE_CHECKS, RULE_CHECKS, run_named_check
 from terp.core.decisions import DecisionLevel
 
@@ -20,13 +21,24 @@ APP = "decision_fixture_app.main:build"
 NOTE = "note: "
 
 
+def _forget(package: str) -> None:
+    for name in [name for name in sys.modules if name == package or name.startswith(f"{package}.")]:
+        del sys.modules[name]
+
+
 @pytest.fixture
 def project(tmp_path, monkeypatch):
-    """A copy of the fixture project, its package importable here, and sys.path restored."""
+    """A copy of the fixture project, imported from this copy, and sys.path restored.
+
+    The app's own modules are found by the file each was loaded from, so a copy another
+    test imported would not be this project's.
+    """
     root = tmp_path / "project"
     shutil.copytree(FIXTURE, root)
     monkeypatch.setattr(sys, "path", [str(root), *sys.path])
-    return root
+    _forget("decision_fixture_app")
+    yield root
+    _forget("decision_fixture_app")
 
 
 def _level(root: Path, value: str) -> None:
@@ -42,7 +54,8 @@ def inspect(root: Path, capsys, fmt="json", app=APP):
 def test_each_module_shows_its_level_and_how_far_each_decision_is_trusted(project, capsys):
     code, view = inspect(project, capsys)
     assert code == 0 and view["default"] is None and view["problems"] == []
-    orders, pricing = view["modules"]  # the mounted `status` module is not the app's own
+    # The mounted `status` module is not the app's own, and `price_list` is, from modules/pricing/.
+    orders, pricing = view["modules"]
     assert (orders["name"], orders["level"], orders["levelFrom"]) == ("orders", "declaration-first", "module")
     assert [(e["id"], e["trust"]) for e in orders["decisions"]] == [
         ("orders.discount-ceiling", "enforced"),
@@ -62,7 +75,7 @@ def test_each_module_shows_its_level_and_how_far_each_decision_is_trusted(projec
     assert "orders.margin  enforced, a rule on fixture_order: Margin is revenue less cost." in text
     assert "orders.freight-estimate  described, custom code: Freight is twice the weight." in text
     assert "made by operation orders.estimate, in decision_fixture_app.modules.orders.module:freight_for" in text
-    assert "pricing: selective (no level declared, and none in [tool.terp] decisions)" in text
+    assert "price_list: selective (no level declared, and none in [tool.terp] decisions)" in text
     assert "  no business decision" in text and "Problems:" not in text
 
 
@@ -72,12 +85,12 @@ def test_the_projects_level_reaches_a_module_that_declares_none(project, capsys)
     assert code == 1 and view["default"] == "declaration-first"
     assert view["modules"][1]["levelFrom"] == "project"
     (problem,) = view["problems"]
-    assert "module 'pricing' is declaration-first by the project's default" in problem
+    assert "module 'price_list' is declaration-first by the project's default" in problem
     _level(project, "code-only")
     code, view = inspect(project, capsys)
     assert code == 0 and view["modules"][1]["level"] == "code-only"
     code, text = inspect(project, capsys, fmt="text")
-    assert "pricing: code-only (the project's default, [tool.terp] decisions)" in text
+    assert "price_list: code-only (the project's default, [tool.terp] decisions)" in text
 
 
 def test_a_selective_module_lists_its_rules_without_claiming_them_whole(project, capsys, monkeypatch):
@@ -115,12 +128,24 @@ def test_the_level_and_the_modules_are_read_from_the_project(tmp_path):
     (tmp_path / "pyproject.toml").write_text("[tool.terp\n", encoding="utf-8")
     with pytest.raises(ValueError, match="cannot be read as TOML"):
         project_level(tmp_path)
-    for name, holds in (("a", True), ("b", False)):
-        folder = tmp_path / "app/modules" / name
-        folder.mkdir(parents=True)
-        if holds:
-            (folder / "module.py").write_text("", encoding="utf-8")
-    assert app_module_names(tmp_path) == {"a"}
+
+
+
+def test_the_apps_own_modules_are_the_specs_its_loaded_manifests_define(tmp_path, monkeypatch):
+    package = tmp_path / "decision_names_app"
+    for folder, manifest in (("ledger", "module = ModuleSpec(name='books')\n"), ("unused", "")):
+        (package / "modules" / folder).mkdir(parents=True)
+        (package / "modules" / folder / "module.py").write_text(
+            f"from terp.core import ModuleSpec\n\n{manifest}", encoding="utf-8"
+        )
+    (package / "modules" / "notes").mkdir()  # a folder with no manifest
+    monkeypatch.setattr(sys, "path", [str(tmp_path), *sys.path])
+    try:
+        assert app_module_names(tmp_path) == set()  # nothing loaded yet
+        importlib.import_module("decision_names_app.modules.ledger.module")
+        assert app_module_names(tmp_path) == {"books"}
+    finally:
+        _forget("decision_names_app")
 
 
 def test_the_cli_dispatches_the_inspection(project, capsys, monkeypatch):
@@ -141,7 +166,7 @@ def test_verify_holds_the_sets_in_a_fresh_interpreter(project):
     _level(project, "declaration-first")
     code, output, _ = verify_decisions(project, NOTE, app_ref=APP)
     assert code == 1 and output.startswith("1 problem(s) with the app's decision sets:")
-    assert "module 'pricing' is declaration-first by the project's default" in output
+    assert "module 'price_list' is declaration-first by the project's default" in output
     code, output, _ = verify_decisions(project, NOTE, app_ref="decision_fixture_app.main:missing")
     assert code == 1 and output.startswith("The app's decision sets could not be inspected:")
 
@@ -218,6 +243,15 @@ def test_the_guide_teaches_the_levels_and_the_inspection():
     from terp.cli import guide
 
     text = guide("business-rules")
+    # The check's own command, not a copy of it: `--only decisions` under the default quick
+    # profile is refused before anything runs.
     for taught in ("Decisions()", "Decisions.selective()", "Decisions.code_only()", "Custom(",
-                   "uv run terp inspect decisions", "uv run terp verify --only decisions"):
-        assert taught in text
+                   "uv run terp inspect decisions", f"uv run {DECISIONS.command}"):
+        assert taught in " ".join(text.split())
+
+
+def test_a_decision_made_outside_the_project_keeps_its_whole_path(tmp_path):
+    inside = tmp_path / "app/modules/orders/freight.py"
+    assert _relative(f"{inside}:12", tmp_path) == "app/modules/orders/freight.py:12"
+    elsewhere = tmp_path.parent / "site-packages/carrier_rates/schedule.py"
+    assert _relative(f"{elsewhere}:3", tmp_path) == f"{elsewhere}:3"

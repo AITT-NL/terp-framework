@@ -1,5 +1,7 @@
 """A module's decision set says what its owner reviews, and the boot holds it to its rules (ADR 0233)."""
 
+import functools
+import inspect
 import types
 from dataclasses import replace
 from decimal import Decimal
@@ -218,6 +220,19 @@ def test_the_set_refuses_what_it_cannot_name():
         ModuleSpec(name="orders", decisions=("orders.margin",))
 
 
+def _logged(function):
+    @functools.wraps(function)
+    def wrapper(*args, **kwargs):
+        return function(*args, **kwargs)
+
+    return wrapper
+
+
+@_logged
+def handling_for(weight: int) -> int:
+    return weight + 1
+
+
 class Rates:
     @staticmethod
     def flat() -> int:
@@ -238,6 +253,10 @@ def test_the_implementation_is_named_where_it_is_written():
     renamed.__qualname__ = "no_such_function"
     copied = types.FunctionType(freight_for.__code__, globals(), "freight_for")
     assert implementation_ref(renamed) is None and implementation_ref(copied) is None
+    handling = Custom("orders.handling", says="Handling adds one.", operation=ESTIMATE, implementation=handling_for)
+    assert handling.record()["implementation"] == f"{module}:handling_for"
+    written = inspect.unwrap(handling_for).__code__.co_firstlineno
+    assert handling.record()["source"].endswith(f"test_decision_sets.py:{written}")
     record = FREIGHT.record()
     assert record["implementation"] == f"{module}:freight_for"
     assert record["operation"] == "orders.estimate" and record["kind"] == "custom"
