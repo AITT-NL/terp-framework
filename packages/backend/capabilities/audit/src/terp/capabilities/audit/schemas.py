@@ -17,6 +17,9 @@ class AuditEventRead(BaseSchema):
     actor_id: uuid.UUID | None
     request_id: str | None
     payload: dict[str, Any] | None
+    #: The declared business rules that judged the write, by id, each with the content hash of
+    #: the revision that held (ADR 0230). ``None`` when no rule judged it.
+    rules: dict[str, str] | None
     created_at: datetime.datetime
 
 

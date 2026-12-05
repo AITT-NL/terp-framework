@@ -43,6 +43,9 @@ class AuditEvent(UUIDPrimaryKeyMixin, SQLModel, table=True):  # arch-allow-table
     actor_id: uuid.UUID | None = Field(default=None, index=True)
     request_id: str | None = Field(default=None, max_length=64, index=True)
     payload: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
+    # The declared business rules that judged the write, each id with its revision's content
+    # hash (ADR 0230): which revision of a limit held a row on the day it was written.
+    rules: dict[str, str] | None = Field(default=None, sa_column=Column(JSON))
     created_at: datetime = Field(
         default_factory=_utc_now,
         sa_type=UtcDateTime(),  # type: ignore[call-overload]

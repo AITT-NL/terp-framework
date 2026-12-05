@@ -483,7 +483,8 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
             raise PermissionDeniedError()
 
     def _save(self, session: Session, entity: ModelT, action: AuditAction) -> ModelT:
-        """Persist *entity*, emitting its audit record inside the same transaction.
+        """Persist *entity*, emitting its audit record inside the same transaction, with the
+        revision of each declared business rule that judged the write (ADR 0230).
 
         The single write chokepoint: ``create`` / ``update`` and any bespoke
         service method that mutates a row route through here so the audit trail is
@@ -545,14 +546,12 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                 session.add(entity)
                 if state is not None and state.persistent:
                     _preserve_json_types(state)
-                validate_row_rules(session, entity)
+                judged = validate_row_rules(session, entity)
                 record_write(session, entity, "save")
                 held |= _personal_in_flight(session, entity)
                 emit_audit(
-                    session,
-                    action=action,
-                    target_type=type(entity).__name__,
-                    target_id=str(entity.id),
+                    session, action=action, rules=judged,
+                    target_type=type(entity).__name__, target_id=str(entity.id),
                 )
                 with forbid_session_writes():
                     self._after_write(session, entity, action)

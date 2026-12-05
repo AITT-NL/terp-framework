@@ -34,6 +34,19 @@ decision, 0001 onwards.
   Production does not yet refuse a rule revision its owner has not accepted: the release
   check holds that, and an environment deployed below the release gate is not held to it.
 
+### Added
+
+- **A write's audit record names the declared business rules that judged it, each at its
+  revision (ADR 0230).** `AuditRecord.rules` maps each rule's id to the content hash of the
+  revision that held the write, the hash its owner accepted and the release's
+  `rules-surface.json` holds, so a stored row can be traced to the limit in force on the day it
+  was written after that limit has moved. A new row is judged by every rule its table declares;
+  an update by the rules whose columns, calculated output or status it changes, and an edit no
+  rule reads names none. The durable audit sink stores the map in a new nullable `rules` column
+  of `audit_event`, the audit API serves it on each event, and the log-only sink writes it as
+  `audit_rules`. A refusal carries the revision of each rule that refused in its log context,
+  so its `error.app` line names it; the response does not.
+
 ### Changed
 
 - `terp rules mutate` grades a status rule's edits against its update examples in
@@ -77,6 +90,10 @@ decision, 0001 onwards.
   without it the image starts as before, with a warning if the app declares rules.
 - **A release whose image carries the rules record needs a signer of this release or later.**
   An older `terp release sign` refuses `/srv/rules-surface.json` as a file it holds to nothing.
+- **`terp-cap-audit` adds a migration**, a nullable `rules` column on `audit_event`. An app that
+  mounts the audit capability runs its migrations on upgrade, as for any release that adds one;
+  rows written before it keep `rules` empty. The audit API's `AuditEventRead` gains `rules`, so
+  `openapi.json` changes: run `terp openapi` and regenerate the client typed from it.
 
 ## 0.49.0 — 2026-12-04
 
