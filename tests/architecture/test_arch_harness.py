@@ -2798,6 +2798,20 @@ def test_no_mutation_pragmas(tmp_path: pathlib.Path) -> None:
     _write(app, "modules/prices/service.py", "x = 1  # pragma: no cover\n")
     assert check_no_mutation_pragmas(app) == []
 
+    # Through the harness: a marker excuses the line form, and never a region form, which
+    # would excuse every line in it, later changes' lines included, for one counted marker.
+    marked = "    # arch-allow-no-mutation-pragmas: equivalent at the boundary\n"
+    for pragma in ("# pragma: no mutate", "# pragma: no mutate: equivalent"):
+        _write(app, "modules/prices/service.py", f"def capped(v, c):\n{marked}    return v > c  {pragma}\n")
+        assert "no_mutation_pragmas" not in _rule_names(check_app(app)), pragma
+    for region in ("block", "start", "end", "block, start"):
+        _write(app, "modules/prices/service.py",
+               f"def capped(v, c):\n{marked}    return v > c  # pragma: no mutate {region}\n")
+        found = [v for v in check_app(app) if v.rule == "no_mutation_pragmas"]
+        assert [(v.line, v.waivable) for v in found] == [(3, False)], region
+        assert f"`# pragma: no mutate {region.split(',')[0]}`" in found[0].message
+        assert "no marker can count it" in found[0].message
+
 
 def test_no_mutable_default_args(tmp_path: pathlib.Path) -> None:
     app = tmp_path / "app"

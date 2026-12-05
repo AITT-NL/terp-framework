@@ -12,7 +12,7 @@ Stryker's `// Stryker disable` comment takes lines out of the frontend-diff-muta
 
 ## How Terp realises this
 
-A comment token holding `Stryker disable`, matched without regard to case, is refused on each line that holds it: `disable next-line` and `disable all`, for any mutators, in a line or a block comment. `// Stryker restore` is left alone, since it only ends a disable. Text inside a string or a template literal is not a comment and is not matched.
+A comment token holding `Stryker disable`, matched without regard to case, is refused on each line that holds it: `disable next-line` and `disable all`, for any mutators, in a line or a block comment. Only `Stryker disable next-line <mutators>`, which takes one line out, may stand beside the marker; any other disable holds until a `restore` or the end of the file, lines later changes write included, where a marker is counted once, so no marker excuses it. `// Stryker restore` is left alone, since it only ends a disable. Text inside a string or a template literal is not a comment and is not matched.
 
 ## If you really need an exception
 

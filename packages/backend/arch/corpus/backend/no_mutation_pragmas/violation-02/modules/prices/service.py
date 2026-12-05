@@ -1,4 +1,4 @@
-"""The block and the start .. end forms take a whole run of lines out, so they count too."""
+"""The block and the start .. end forms take a whole run of lines out, and no marker excuses them."""
 
 
 def banded(value: int) -> str:

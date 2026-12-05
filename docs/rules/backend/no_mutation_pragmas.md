@@ -12,7 +12,7 @@ mutmut's `# pragma: no mutate` takes a line out of the diff-mutation check's que
 
 ## How Terp realises this
 
-A comment token holding both `pragma:` and `no mutate` is refused, which is every form mutmut honours: the bare pragma, `block`, and `start` .. `end`. Text inside a string or docstring is not a comment and is not matched.
+A comment token holding both `pragma:` and `no mutate` is refused, which is every form mutmut honours: the bare pragma, `block`, and `start` .. `end`. The bare pragma, alone or with a reason after a colon, may stand beside the marker. `block` (a statement and all it holds) and `start` .. `end` (a run of lines) take a region out, lines later changes write included, where a marker is counted once, so no marker excuses them. Text inside a string or docstring is not a comment and is not matched.
 
 ## If you really need an exception
 

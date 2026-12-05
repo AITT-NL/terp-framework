@@ -52,6 +52,7 @@ from terp.cli.diff_mutation_lines import (
     change_base,
     changed_lines,
     scanned_roots,
+    test_paths,
     touched_functions,
 )
 
@@ -133,7 +134,7 @@ def workspace(root: pathlib.Path, into: pathlib.Path, files: Iterable[str]) -> l
             "the question. Remove the table; the one way to leave a line out is `# pragma: no "
             "mutate` with a reason (`terp guide testing`)"
         )
-    testpaths = declared.get("tool", {}).get("pytest", {}).get("ini_options", {}).get("testpaths") or ["tests"]
+    testpaths = test_paths(root)
     static = sorted(
         path.relative_to(into).as_posix()
         for top in testpaths

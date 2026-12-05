@@ -804,8 +804,9 @@ jobs:
 
       # frontend-diff-mutation (ADR 0232) as a generated app's CI runs it: Stryker and its vitest
       # runner from the template's own devDependencies, Terp's configuration, over a change
-      # planted here. A function its test pins is green; an untested one beside it is red, and
-      # its mutant is named. Like that step, it makes its own Git history and removes it.
+      # planted here. A function its test pins is green, in a file whose name Stryker would read
+      # as a glob and on a line a comment opens; a new file no test imports is red, and its
+      # mutant is named. Like the step above, it makes its own Git history and removes it.
       - name: Run frontend-diff-mutation over a planted change
         if: matrix.variant != 'api-only'
         working-directory: /tmp/acceptance-app
@@ -820,20 +821,28 @@ jobs:
           git -c user.name=acceptance -c user.email=acceptance@example.invalid commit -qm grown
           mkdir -p frontend/src/modules/limits
           printf '%s\n' 'export function capped(value: number, ceiling: number): number {' \
-            '  return Math.min(value, ceiling);' '}' > frontend/src/modules/limits/limits.ts
-          printf '%s\n' 'import { expect, it } from "vitest";' 'import { capped } from "./limits";' '' \
+            '  /* the lower of the two */ return Math.min(value, ceiling);' '}' \
+            > 'frontend/src/modules/limits/[id].ts'
+          printf '%s\n' 'import { expect, it } from "vitest";' 'import { capped } from "./[id]";' '' \
             'it("caps a value over the ceiling and keeps one under it", () => {' \
             '  expect(capped(7, 5)).toBe(5);' '  expect(capped(3, 5)).toBe(3);' '});' \
             > frontend/src/modules/limits/limits.test.ts
-          uv run terp verify --profile full --only frontend-diff-mutation
-          printf '%s\n' '' 'export function floor(value: number, least: number): number {' \
-            '  return Math.max(value, least);' '}' >> frontend/src/modules/limits/limits.ts
+          # A green check prints no report, so its verdict is read from the JSON envelope: proof
+          # the bracketed file was judged, not passed over.
+          uv run terp verify --profile full --only frontend-diff-mutation --format json \
+            > /tmp/frontend-diff-mutation-green.json \
+            || { cat /tmp/frontend-diff-mutation-green.json; exit 1; }
+          grep -F "2 mutant(s) on the lines this change writes in 1 frontend file(s), each detected" \
+            /tmp/frontend-diff-mutation-green.json
+          printf '%s\n' 'export function floor(value: number, least: number): number {' \
+            '  return Math.max(value, least);' '}' > frontend/src/modules/limits/floor.ts
+          # `terp verify` writes a check's report to stderr.
           if uv run terp verify --profile full --only frontend-diff-mutation > /tmp/frontend-diff-mutation-red.txt 2>&1; then
             cat /tmp/frontend-diff-mutation-red.txt
-            echo "an untested function passed frontend-diff-mutation" >&2
+            echo "a file no test imports passed frontend-diff-mutation" >&2
             exit 1
           fi
-          grep -F "frontend/src/modules/limits/limits.ts:6: MethodExpression no test covers it" \
+          grep -F "frontend/src/modules/limits/floor.ts:2: MethodExpression no test covers it" \
             /tmp/frontend-diff-mutation-red.txt
           rm -rf frontend/src/modules/limits .git
 

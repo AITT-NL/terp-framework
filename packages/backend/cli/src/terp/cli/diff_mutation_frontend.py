@@ -1,18 +1,22 @@
 """``frontend-diff-mutation``: the TypeScript half of diff-mutation (ADR 0232).
 
 The question is the Python half's: would a test fail if a line this change writes were wrong?
-It is asked of the lines a change adds or edits under ``frontend/src`` (tests, declaration files
-and what Git ignores, such as the generated client, aside), with the change base every check
-that judges a change reads.
+It is asked of the lines a change adds or edits under ``frontend/src`` (tests as the template's
+vitest collects them, ``*.test.ts`` and ``*.test.tsx``, declaration files and what Git ignores,
+such as the generated client, aside), with the change base every check that judges a change
+reads.
 
 Stryker is the realisation, and Terp writes its one configuration: the check refuses an app's
 own Stryker configuration file, writes its own into a scratch directory, and runs the frontend's
 installed Stryker with the vitest runner from ``frontend/``. The changed lines are Stryker's own
-``mutate`` ranges, one per run of written lines, so Stryker makes exactly the mutants that lie
+``mutate`` ranges, one per run of written lines, each naming its file by its absolute path with
+every glob character written as a class of one, so Stryker makes exactly the mutants that lie
 within the lines this change writes; a mutant that spans a written line and one the change did
 not write is not made, because it would judge a line that is not this change's debt. Stryker
-copies the project into a sandbox in that scratch directory and selects, for each mutant, the
-tests that cover it. The check then reads Stryker's JSON report and judges each mutant:
+copies the project into a sandbox in that scratch directory, runs the whole suite once (not only
+the tests vitest finds related to the changed files, so a file no test imports is still asked
+about) and selects, for each mutant, the tests that cover it. The check then reads Stryker's
+JSON report and judges each mutant:
 
 - killed by a test, timed out, or an error in the test run it caused: detected;
 - survived every test that covers it, or covered by no test: red;
@@ -20,11 +24,14 @@ tests that cover it. The check then reads Stryker's JSON report and judges each 
   ``no-mutation-pragmas`` frontend rule lets that comment stand only beside a counted marker;
 - anything else (caught only by a type check, never run): red, because a verdict this check
   cannot read is not a pass.
+
+When the frontend has no test at all, nothing can detect a mutant, and that is red too.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -62,32 +69,72 @@ _STATUS = {
 #: How many findings are shown with their diff; the rest are counted.
 _SHOWN = 10
 
-#: The source files Stryker mutates, less what is not the app's own code to judge.
+#: The source files Stryker mutates, less what is not the app's own code to judge: declaration
+#: files, which hold no code, and tests, named as the template's vitest.config.ts collects them.
+#: A file named otherwise is code to judge, wherever it sits, so no name takes code out.
 _SCRIPT = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
-_NOT_JUDGED = re.compile(r"\.d\.[mc]?ts$|\.(test|spec)\.[^.]+$")
+_NOT_JUDGED = re.compile(r"\.d\.[mc]?ts$|\.test\.tsx?$")
 
-#: The files Stryker reads its configuration from by itself, which would be a second
-#: configuration beside the one this check writes.
-_OWN_CONFIG = re.compile(r"^(stryker\.conf(ig)?\.[a-z]+|\.strykerrc(\.[a-z]+)?)$")
+#: The files Stryker reads its configuration from by itself (``{,.}stryker{.conf,.config}.*``),
+#: which would be a second configuration beside the one this check writes.
+_OWN_CONFIG = re.compile(r"^\.?stryker\.conf(ig)?\.[A-Za-z0-9]+$")
 
-#: The characters a ``mutate`` pattern reads as a glob. Stryker normalises a backslash to a
-#: slash, so none can be escaped; each is matched by ``?``, any one character, instead.
-_GLOB = re.compile(r"[*?\[\]{}()!+@]")
+#: The characters minimatch reads as a glob in a ``mutate`` pattern, and Stryker refuses a glob
+#: beside a line range. Stryker turns a backslash into a slash, so none can be escaped; each is
+#: written as a class of one (``[[]``), which minimatch reads as that character alone. ``!``,
+#: ``+`` and ``@`` are a glob only before a ``(``, which is written so. A brace cannot be: minimatch
+#: expands ``{a,b}`` before it reads a class, so a path that holds one is refused.
+_GLOB = re.compile(r"[*?\[\]()]")
+
+#: What Stryker says when the suite it was to run holds no test.
+_NO_TESTS = "No tests were executed"
 
 
 def _in_scope(path: str, roots: list[str]) -> bool:
-    parts = path.split("/")
+    name = path.rpartition("/")[2]
     return (
         any(path.startswith(f"{root}/") for root in roots)
-        and parts[-1].endswith(_SCRIPT)
-        and not _NOT_JUDGED.search(parts[-1])
-        and "__tests__" not in parts[:-1]
+        and name.endswith(_SCRIPT)
+        and not _NOT_JUDGED.search(name)
     )
 
 
 def _comment(line: str) -> bool:
+    """Whether *line* is only comment, read without the file around it, so never a guess.
+
+    A line that may hold code is not a comment here: a ``*`` that opens a line may continue a
+    doc comment or multiply. It decides only how many written lines are said to carry no
+    mutant; what Stryker is handed is every written line.
+    """
     text = line.strip()
-    return text.startswith(("//", "/*", "*/")) or text == "*" or text.startswith("* ")
+    if text.startswith("*/"):
+        text = text[2:].lstrip()
+    while text:
+        if text.startswith("//"):
+            return True
+        if not text.startswith("/*"):
+            return False
+        end = text.find("*/", 2)
+        if end < 0:
+            return True
+        text = text[end + 2 :].lstrip()
+    return True
+
+
+def _pattern(frontend: pathlib.Path, path: str, first: int, last: int) -> str:
+    """Stryker's ``mutate`` entry for lines *first*..*last* of *path*, and only that file.
+
+    Stryker matches a pattern against each file's absolute path, so the frontend's own
+    directory is part of the pattern, and is written as Stryker reads it: its real path.
+    """
+    where = f"{os.path.realpath(frontend)}/{path.removeprefix('frontend/')}".replace("\\", "/")
+    if "{" in where or "}" in where:
+        raise MutationError(
+            f"{where} holds a brace, which Stryker reads as a set of alternatives it cannot pair "
+            "with the lines to mutate, so no mutant of it could be made: rename the file, or "
+            "check the project out in a directory whose path holds no brace"
+        )
+    return f"{_GLOB.sub(lambda char: f'[{char.group()}]', where)}:{first}-{last}"
 
 
 def _ranges(lines: set[int]) -> list[tuple[int, int]]:
@@ -129,7 +176,9 @@ def _config(where: pathlib.Path, mutate: list[str]) -> pathlib.Path:
     config = {
         "testRunner": "vitest",
         "plugins": ["@stryker-mutator/vitest-runner"],
-        "vitest": {"configFile": "vitest.config.ts"},
+        # The whole suite, not only the tests vitest finds related to the mutated files: a file
+        # no test imports is still asked about, and its mutants are found uncovered.
+        "vitest": {"configFile": "vitest.config.ts", "related": False},
         "coverageAnalysis": "perTest",
         "mutate": mutate,
         "reporters": ["json"],
@@ -172,7 +221,7 @@ def judge(
         path = f"frontend/{name}"
         lines = written.get(path)
         if lines is None:
-            continue  # a file a glob-escaped pattern matched besides the one it was for
+            continue  # Stryker was handed only written files; a report holds only those
         for mutant in sorted(record.get("mutants", []), key=lambda m: (m["location"]["start"]["line"], m["id"])):
             first, last = mutant["location"]["start"]["line"], mutant["location"]["end"]["line"]
             if not set(range(first, last + 1)) <= lines:
@@ -185,6 +234,9 @@ def judge(
             judged += 1
             if status not in _DETECTED:
                 said = _STATUS.get(status, f"was {status}")
+                if status == "Survived" and not mutant.get("coveredBy") and not mutant.get("static"):
+                    # A file no test loads: every test ran, and none reached the mutant.
+                    said = _STATUS["NoCoverage"]
                 findings.append((path, first, f"{mutant.get('mutatorName')} {said}",
                                  _shown(record.get("source", ""), mutant)))
     return judged, excused, touched, findings
@@ -224,14 +276,17 @@ def run_frontend_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, 
         except ValueError as exc:  # it writes its own remedy
             return 1, f"frontend-diff-mutation cannot judge this change: {exc}", {}
         written = written_lines(root, base, ["frontend/src"], _in_scope)
-        code = code_lines(root, written, _comment)
-        if not code:
+        # Every file with a written line that is not blank goes to Stryker, comments and all:
+        # a comment holds no mutant, and only Stryker can say where code begins.
+        handed = code_lines(root, written, lambda _line: False)
+        if not handed:
             return 0, _unasked(
-                f"this change writes no line of code under frontend/src (change base {base[:12]})"
+                f"this change writes no line under frontend/src (change base {base[:12]})"
             ), {"applicable": False}
-        written = {path: lines for path, lines in written.items() if path in code}
+        code = code_lines(root, written, _comment)
+        written = {path: lines for path, lines in written.items() if path in handed}
         mutate = [
-            f"{_GLOB.sub('?', path.removeprefix('frontend/'))}:{first}-{last}"
+            _pattern(frontend, path, first, last)
             for path, lines in sorted(written.items())
             for first, last in _ranges(lines)
         ]
@@ -242,6 +297,16 @@ def run_frontend_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, 
                 cwd=frontend, capture_output=True, text=True, encoding="utf-8", errors="replace",
                 check=False,
             )
+            if ran.returncode != 0 and _NO_TESTS in ran.stdout + ran.stderr:
+                lines = sum(map(len, handed.values()))
+                return 1, (
+                    f"No test of this frontend ran, so no mutant on the {lines} line(s) this "
+                    f"change writes in {len(handed)} frontend file(s) can be detected (change base "
+                    f"{base[:12]}): Stryker ran vitest with vitest.config.ts, and it found no test. "
+                    "Write a test that imports what the change writes and asserts what it does, "
+                    "in a `*.test.ts` or `*.test.tsx` file under frontend/src, where the "
+                    "template's vitest.config.ts collects them (`terp guide testing`)."
+                ), {}
             try:
                 report = json.loads((where / "mutation.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
@@ -256,7 +321,7 @@ def run_frontend_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, 
         judged, excused, touched, findings = judge(report, written)
     except MutationError as exc:
         return 1, f"frontend-diff-mutation cannot judge this change: {exc}", {}
-    lines = sum(map(len, code.values()))
+    lines = sum(map(len, handed.values()))
     if not judged:
         return 0, _unasked(
             f"no mutant Stryker makes lies within the {lines} changed line(s) under frontend/src "
@@ -271,7 +336,7 @@ def run_frontend_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, 
         unasked += f"; {excused} excused by a counted `// Stryker disable` comment"
     if not findings:
         return 0, (
-            f"{judged} mutant(s) on the lines this change writes in {len(code)} frontend file(s), "
+            f"{judged} mutant(s) on the lines this change writes in {len(handed)} frontend file(s), "
             f"each detected by a test (change base {base[:12]}, {elapsed}{unasked})"
         ), {}
     shown = [f"  {path}:{line}: {name}\n{diff}" for path, line, name, diff in findings[:_SHOWN]]

@@ -45,7 +45,7 @@ if report:
     pathlib.Path(seen["jsonReporter"]["fileName"]).write_text(
         pathlib.Path(report).read_text(encoding="utf-8"), encoding="utf-8"
     )
-print("stryker stand-in ran")
+print(os.environ.get("FAKE_STRYKER_SAY", "stryker stand-in ran"))
 sys.exit(int(os.environ.get("FAKE_STRYKER_EXIT", "0")))
 """
 
@@ -69,6 +69,17 @@ def _source(report: str) -> str:
     """The source the real Stryker mutated for *report*, which the change writes."""
     files = json.loads((FIXTURES / f"{report}.json").read_text(encoding="utf-8"))["files"]
     return files["src/modules/pricing/limits.ts"]["source"]
+
+
+def _at(root: pathlib.Path, path: str, lines: str) -> str:
+    """The ``mutate`` entry Terp hands Stryker for *path* (``src/...``) in *root*'s frontend."""
+    return f"{os.path.realpath(root / 'frontend')}/{path}:{lines}"
+
+
+def _empty_report(tmp_path: pathlib.Path) -> pathlib.Path:
+    empty = tmp_path / "empty.json"
+    empty.write_text('{"schemaVersion": "1.0", "files": {}}', encoding="utf-8")  # as Stryker writes it
+    return empty
 
 
 def _project(root: pathlib.Path, *, core: str = "10.1.1", runner: str = "10.1.1") -> pathlib.Path:
@@ -98,7 +109,11 @@ class _Stryker:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, seen: pathlib.Path) -> None:
         self._monkeypatch, self._seen = monkeypatch, seen
 
-    def __call__(self, report: str | pathlib.Path | None = None, *, exit_code: int = 0) -> None:
+    def __call__(self, report: str | pathlib.Path | None = None, *, exit_code: int = 0, say: str | None = None) -> None:
+        if say is None:
+            self._monkeypatch.delenv("FAKE_STRYKER_SAY", raising=False)
+        else:
+            self._monkeypatch.setenv("FAKE_STRYKER_SAY", say)
         if report is None:
             self._monkeypatch.delenv("FAKE_STRYKER_REPORT", raising=False)
         else:
@@ -142,11 +157,20 @@ def test_a_change_whose_every_mutant_a_test_notices_is_green(tmp_path: pathlib.P
     assert seen["command"] == "run"
     assert seen["cwd"] == str(root / "frontend")
     assert seen["script"] == str(root / "frontend/node_modules/@stryker-mutator/core/bin/stryker.js")
-    assert seen["config"]["mutate"] == ["src/modules/pricing/limits.ts:1-3"]
-    assert seen["config"]["testRunner"] == "vitest"
-    assert seen["config"]["plugins"] == ["@stryker-mutator/vitest-runner"]
-    assert seen["config"]["reporters"] == ["json"]
-    assert not seen["config"]["jsonReporter"]["fileName"].startswith(str(root))
+    config = seen["config"]
+    assert config["mutate"] == [_at(root, "src/modules/pricing/limits.ts", "1-3")]
+    assert config["testRunner"] == "vitest"
+    assert config["plugins"] == ["@stryker-mutator/vitest-runner"]
+    # The whole suite runs, so a file no test imports is asked about too.
+    assert config["vitest"] == {"configFile": "vitest.config.ts", "related": False}
+    # Each mutant's own tests, a fresh run every time, and the verdict read from the report.
+    assert (config["coverageAnalysis"], config["incremental"]) == ("perTest", False)
+    assert config["reporters"] == ["json"]
+    assert config["thresholds"] == {"high": 100, "low": 100, "break": None}
+    # The sandbox and the report live outside the project, and go when the check ends.
+    for written in (config["jsonReporter"]["fileName"], config["tempDirName"]):
+        assert not written.startswith(str(root)) and not pathlib.Path(written).exists()
+    assert config["cleanTempDir"] is True
 
 
 def test_a_mutant_on_a_written_line_no_test_notices_is_red_and_shown(tmp_path: pathlib.Path, stryker: _Stryker) -> None:
@@ -175,6 +199,8 @@ def test_only_the_lines_the_change_writes_are_handed_to_stryker(tmp_path: pathli
     _write(root, {
         LIMITS: edited.replace("return Math.max(value, least);", "return Math.max(least, value);"),
         "frontend/src/modules/pricing/[id].tsx": "export const id = 1;\n\n// a note\nexport const two = 2;\n",
+        "frontend/src/(group)/page.ts": "  /* clamp */ return value > ceiling;\n",
+        "frontend/src/modules/pricing/helpers.spec.ts": "export const judged = 1;\n",
         "frontend/src/modules/pricing/limits.test.ts": "export const notJudged = 1;\n",
         "frontend/src/types.d.ts": "declare const x: number;\n",
     })
@@ -182,18 +208,46 @@ def test_only_the_lines_the_change_writes_are_handed_to_stryker(tmp_path: pathli
     _git(root, "commit", "-qm", "edit")
     stryker("unnoticed")
     code, report, _extra = run_frontend_diff_mutation(root)
-    # One range per run of written lines, a glob character matched by `?`, tests and
-    # declarations never asked about.
+    # One range per run of written lines, by absolute path, each glob character a class of one
+    # (a pattern Stryker accepts beside a range), the tests vitest collects and declarations
+    # never asked about, and a line a comment opens still handed over.
     assert stryker.seen()["config"]["mutate"] == [
-        "src/modules/pricing/?id?.tsx:1-4",
-        "src/modules/pricing/limits.ts:3-3",
-        "src/modules/pricing/limits.ts:9-9",
+        _at(root, "src/[(]group[)]/page.ts", "1-1"),
+        _at(root, "src/modules/pricing/[[]id[]].tsx", "1-4"),
+        _at(root, "src/modules/pricing/helpers.spec.ts", "1-1"),
+        _at(root, "src/modules/pricing/limits.ts", "3-3"),
+        _at(root, "src/modules/pricing/limits.ts", "9-9"),
     ]
     # The report's mutants on other lines of limits.ts are not this change's to answer for.
     assert code == 1
     assert report.startswith("1 of 1 mutant(s)")
     assert f"{LIMITS}:9: MethodExpression no test covers it" in report
-    assert "3 changed line(s) carry no mutant" in report
+    assert "5 changed line(s) carry no mutant" in report
+
+
+def test_a_glob_character_in_the_checkout_s_own_path_is_written_literally(
+    tmp_path: pathlib.Path, stryker: _Stryker
+) -> None:
+    root = _project(tmp_path / "work[1](copy)" / "app")
+    _write(root, {LIMITS: _source("killed")})
+    stryker("killed")
+    code, report, _extra = run_frontend_diff_mutation(root)
+    assert code == 0, report
+    escaped = os.path.realpath(tmp_path).replace("[", "\0").replace("]", "[]]").replace("\0", "[[]")
+    assert stryker.seen()["config"]["mutate"] == [
+        f"{escaped}/work[[]1[]][(]copy[)]/app/frontend/src/modules/pricing/limits.ts:1-3"
+    ]
+
+
+def test_a_brace_in_a_written_path_is_refused_with_its_cause(tmp_path: pathlib.Path, stryker: _Stryker) -> None:
+    root = _project(tmp_path / "app")
+    _write(root, {"frontend/src/{a,b}.ts": "export const a = 1;\n"})
+    code, report, _extra = run_frontend_diff_mutation(root)
+    assert code == 1
+    assert report.startswith("frontend-diff-mutation cannot judge this change: ")
+    assert "src/{a,b}.ts holds a brace, which Stryker reads as a set of alternatives" in report
+    assert "rename the file" in report
+    assert not stryker.ran()
 
 
 def test_a_counted_disable_comment_excuses_its_mutants_and_is_said(tmp_path: pathlib.Path, stryker: _Stryker) -> None:
@@ -210,19 +264,38 @@ def test_a_change_with_nothing_to_mutate_gives_no_verdict(tmp_path: pathlib.Path
     root = _project(tmp_path / "app")
     code, report, extra = run_frontend_diff_mutation(root)
     assert (code, extra) == (0, {"applicable": False})
-    assert report.startswith("note: not applicable: this change writes no line of code under frontend/src")
+    assert report.startswith("note: not applicable: this change writes no line under frontend/src")
     assert not stryker.ran()
-    _write(root, {"frontend/src/notes.ts": "// only a comment\n\n/* and a block */\n"})
+    _write(root, {"frontend/src/blank.ts": "\n\n"})
     code, report, extra = run_frontend_diff_mutation(root)
     assert (code, extra) == (0, {"applicable": False})
     assert not stryker.ran()
-    _write(root, {LIMITS: _source("killed")})
-    empty = tmp_path / "empty.json"
-    empty.write_text('{"schemaVersion": "1.0", "files": {}}', encoding="utf-8")  # as Stryker writes it
-    stryker(empty)
+    # Comments go to Stryker as written; only Stryker says where code begins, and it makes none.
+    _write(root, {"frontend/src/notes.ts": "// only a comment\n\n/* and a block */\n"})
+    stryker(_empty_report(tmp_path))
     code, report, extra = run_frontend_diff_mutation(root)
     assert (code, extra) == (0, {"applicable": False}), report
-    assert report.startswith("note: not applicable: no mutant Stryker makes lies within the 3 changed line(s)")
+    assert stryker.seen()["config"]["mutate"] == [_at(root, "src/notes.ts", "1-3")]
+    assert report.startswith("note: not applicable: no mutant Stryker makes lies within the 2 changed line(s)")
+    _write(root, {LIMITS: _source("killed")})
+    code, report, extra = run_frontend_diff_mutation(root)
+    assert (code, extra) == (0, {"applicable": False}), report
+    assert report.startswith("note: not applicable: no mutant Stryker makes lies within the 5 changed line(s)")
+
+
+def test_a_frontend_with_no_test_at_all_is_red_and_says_what_to_write(
+    tmp_path: pathlib.Path, stryker: _Stryker
+) -> None:
+    root = _project(tmp_path / "app")
+    _write(root, {LIMITS: _source("killed")})
+    stryker(None, exit_code=1, say="ERROR Stryker No tests were executed. Stryker will exit prematurely.")
+    code, report, extra = run_frontend_diff_mutation(root)
+    assert (code, extra) == (1, {})
+    assert report.startswith(
+        "No test of this frontend ran, so no mutant on the 3 line(s) this change writes in 1 frontend "
+        "file(s) can be detected"
+    )
+    assert "in a `*.test.ts` or `*.test.tsx` file under frontend/src" in report
 
 
 def test_a_change_whose_every_mutant_is_excused_gives_no_verdict_and_says_so(
@@ -286,11 +359,15 @@ def test_the_check_refuses_to_reach_a_verdict_it_cannot_read(
     refused("stryker stand-in ran")
     stryker(None)
     refused("Stryker could not run this frontend's suite")
-    # A configuration of the app's own.
+    # A configuration of the app's own, under any name Stryker reads one from.
     stryker("killed")
-    _write(root, {"frontend/stryker.config.mjs": "export default {};\n"})
-    refused("frontend/stryker.config.mjs configures Stryker, and Terp writes the one configuration")
-    (root / "frontend/stryker.config.mjs").unlink()
+    for own in ("stryker.config.mjs", ".stryker.conf.json", "stryker.conf.js", ".stryker.config.cjs"):
+        _write(root, {f"frontend/{own}": "{}\n"})
+        refused(f"frontend/{own} configures Stryker, and Terp writes the one configuration")
+        (root / f"frontend/{own}").unlink()
+    _write(root, {"frontend/.strykerrc": "{}\n"})  # a name Stryker never reads
+    assert run_frontend_diff_mutation(root)[0] == 0
+    (root / "frontend/.strykerrc").unlink()
     # A change base Git does not know.
     monkeypatch.setenv("TERP_RULES_BASE_REF", "no-such-ref")
     refused("Cannot resolve rule comparison ref")
@@ -343,8 +420,11 @@ def test_judge_reads_only_the_mutants_wholly_on_written_lines() -> None:
         ("frontend/src/lib/format.ts", True),
         ("frontend/src/lib/legacy.mjs", True),
         ("frontend/src/modules/a/List.test.tsx", False),
-        ("frontend/src/lib/format.spec.ts", False),
-        ("frontend/src/lib/__tests__/format.ts", False),
+        ("frontend/src/lib/format.test.ts", False),
+        # Only where the template's vitest collects tests: any other name is code to judge.
+        ("frontend/src/lib/format.spec.ts", True),
+        ("frontend/src/lib/__tests__/format.ts", True),
+        ("frontend/src/lib/format.test.js", True),
         ("frontend/src/routes.gen.d.ts", False),
         ("frontend/src/house-style.css", False),
         ("frontend/vite.config.ts", False),
@@ -356,11 +436,37 @@ def test_the_frontend_source_judged_is_the_app_s_own(path: str, judged: bool) ->
 
 @pytest.mark.parametrize(
     ("line", "comment"),
-    [("// a note", True), ("/* a block", True), ("*/", True), (" * a doc line", True), ("*", True),
+    [("// a note", True), ("/* a block", True), ("*/", True), ("/* a */", True), ("/* a */ // b", True),
+     ("  /* clamp */ return value > ceiling;", False), ("*/ return a > b;", False),
+     ("/** @type {number} */ (x > 0 ? a : b);", False), (" * a doc line", False), ("*", False),
      ("*gen() {", False), ("return a * b;", False), ("x = 1; // trailing", False)],
 )
-def test_a_comment_only_line_carries_no_mutant(line: str, comment: bool) -> None:
+def test_a_line_is_only_comment_when_nothing_else_can_be_on_it(line: str, comment: bool) -> None:
+    """It only counts the lines said to carry no mutant, so where in doubt a line is code."""
     assert _comment(line) is comment
+
+
+def test_judge_reads_every_status_stryker_gives() -> None:
+    def mutant(ident: str, status: str, **more: object) -> dict:
+        return {"id": ident, "mutatorName": "EqualityOperator", "replacement": "a >= b", "status": status,
+                "location": {"start": {"line": 1, "column": 8}, "end": {"line": 1, "column": 13}}, **more}
+
+    mutants = [
+        mutant("1", "Killed"), mutant("2", "Timeout"), mutant("3", "RuntimeError"),
+        mutant("4", "Survived", coveredBy=["t1"]), mutant("5", "Survived"), mutant("6", "Survived", static=True),
+        mutant("7", "NoCoverage"), mutant("8", "CompileError"), mutant("9", "Pending"), mutant("10", "Ignored"),
+    ]
+    report = {"files": {"src/a.ts": {"source": "return a > b;\n", "mutants": mutants}}}
+    judged, excused, touched, findings = judge(report, {"frontend/src/a.ts": {1}})
+    assert (judged, excused, touched) == (9, 1, {("frontend/src/a.ts", 1)})
+    assert [name.removeprefix("EqualityOperator ") for _path, _line, name, _shown in findings] == [
+        "survived every test that covers it",
+        "no test covers it",  # every test ran and none reached it: a file no test loads
+        "survived every test that covers it",  # module-level code every test loads
+        "no test covers it",
+        "was caught only by a type check",
+        "was not run",
+    ]
 
 
 def test_terp_verify_runs_it_in_the_full_profile(tmp_path: pathlib.Path) -> None:

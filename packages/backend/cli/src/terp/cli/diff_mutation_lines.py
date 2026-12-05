@@ -15,6 +15,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import tomllib
 from collections.abc import Callable, Iterable
 
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
@@ -70,15 +71,33 @@ def scanned_roots(root: pathlib.Path) -> list[str]:
     return ["app", *(scan.path.relative_to(root).as_posix() for scan in declared)]
 
 
-def _in_scope(path: str, roots: Iterable[str]) -> bool:
-    parts = path.split("/")
+def test_paths(root: pathlib.Path) -> list[str]:
+    """Where pytest collects this project's tests: ``[tool.pytest.ini_options] testpaths``."""
+    manifest = root / "pyproject.toml"
+    try:
+        declared = tomllib.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
+        raise MutationError("pyproject.toml cannot be read as TOML") from exc
+    paths = declared.get("tool", {}).get("pytest", {}).get("ini_options", {}).get("testpaths")
+    return [str(path).strip("/") for path in paths] if paths else ["tests"]
+
+
+def _under(path: str, roots: Iterable[str]) -> bool:
+    # A declared root may be nested (`services/worker`), so it is a path prefix.
+    return any(path.startswith(f"{root.rstrip('/')}/") for root in roots)
+
+
+def _in_scope(path: str, roots: Iterable[str], tests: Iterable[str] = ("tests",)) -> bool:
+    """A Python file under a scanned root, less the tests pytest collects and the migrations.
+
+    A test is a file where pytest collects tests, not a file named like one: a module elsewhere
+    is code to judge whatever its name, so no name takes code out of the question.
+    """
     return (
         path.endswith(".py")
-        # A declared root may be nested (`services/worker`), so it is a path prefix.
-        and any(path.startswith(f"{root.rstrip('/')}/") for root in roots)
-        and not {"tests", "migrations"} & set(parts[:-1])
-        and parts[-1] != "conftest.py"
-        and not parts[-1].startswith("test_")
+        and _under(path, roots)
+        and not _under(path, tests)
+        and "migrations" not in path.split("/")[:-1]
     )
 
 
@@ -135,7 +154,8 @@ def code_lines(
 
 def changed_lines(root: pathlib.Path, base: str, roots: Iterable[str]) -> dict[str, set[int]]:
     """Each in-scope Python file the change writes, with the lines of code it adds or edits."""
-    written = written_lines(root, base, roots, _in_scope)
+    tests = test_paths(root)
+    written = written_lines(root, base, roots, lambda path, scanned: _in_scope(path, scanned, tests))
     return code_lines(root, written, lambda line: line.strip().startswith("#"))
 
 
@@ -239,6 +259,7 @@ __all__ = [
     "changed_lines",
     "code_lines",
     "scanned_roots",
+    "test_paths",
     "touched_functions",
     "written_lines",
 ]

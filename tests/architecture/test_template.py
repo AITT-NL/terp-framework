@@ -1877,7 +1877,8 @@ def test_the_agent_rulebook_and_readme_carry_the_generated_upgrade() -> None:
     rulebook = (_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8")
     assert "Seven of the profile's checks ask questions the test suite cannot" in rulebook
     assert "- `diff-mutation` — would a test notice each line this change writes going wrong?" in rulebook
-    assert "`frontend-diff-mutation` asks the same of the\n  lines a change writes under `frontend/src`" in rulebook
+    assert "`frontend-diff-mutation` asks the same of the lines a change writes under `frontend/src`" in rulebook
+    assert "`// Stryker disable next-line` comment stands only beside a\n  counted" in rulebook
     assert "- `generated` — are the production build files the framework's render?" in rulebook
     recipe = rulebook.index("the upgrade is `copier update`, then the install")
     assert recipe < rulebook.index("**`uv run terp deployment render`**", recipe)

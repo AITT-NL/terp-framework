@@ -201,18 +201,36 @@ def test_a_change_with_nothing_to_mutate_gives_no_verdict(tmp_path: pathlib.Path
     code, report, extra = run_diff_mutation(root)
     assert (code, extra) == (0, {"applicable": False})
     assert report.startswith("note: not applicable: this change writes no Python line under the scanned roots")
-    # A constant, a test, a migration and a conftest are not part of the question.
+    # A constant, a test and a migration are not part of the question.
     _write(root, {
         "app/calc.py": "LIMIT = 5\n# The ceiling.\n\n" + CALC,
         "tests/test_more.py": "def test_more():\n    assert True\n",
         "app/migrations/versions/a1.py": "def upgrade():\n    return 1\n",
-        "app/conftest.py": "def helper():\n    return 1\n",
-        "app/test_inline.py": "def helper():\n    return 1\n",
         "app/notes.txt": "not python\n",
     })
     code, report, extra = run_diff_mutation(root)
     assert (code, extra) == (0, {"applicable": False})
     assert "this change writes 1 changed line(s), none in a function mutmut mutates" in report
+
+
+def test_a_test_is_where_pytest_collects_one_not_a_name(tmp_path: pathlib.Path) -> None:
+    """A module named like a test is code to judge unless pytest collects tests where it sits."""
+    root = _project(tmp_path)
+    helper = "def helper():\n    return 1\n"
+    _write(root, {
+        "pyproject.toml": PYPROJECT.replace('testpaths = ["tests"]', 'testpaths = ["tests", "app/checks/"]'),
+        "app/test_inline.py": helper,
+        "app/conftest.py": helper,
+        "app/tests/helpers.py": helper,
+        "app/checks/test_x.py": "def test_x():\n    assert True\n",
+        "app/checks/conftest.py": helper,
+    })
+    assert sorted(changed_lines(root, change_base(root), ["app"])) == [
+        "app/conftest.py", "app/test_inline.py", "app/tests/helpers.py",
+    ]
+    (root / "pyproject.toml").write_text("[tool.pytest\n", encoding="utf-8")
+    with pytest.raises(MutationError, match="pyproject.toml cannot be read as TOML"):
+        changed_lines(root, change_base(root), ["app"])
 
 
 def test_code_no_test_runs_at_all_is_red(tmp_path: pathlib.Path) -> None:

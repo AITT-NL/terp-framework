@@ -290,6 +290,7 @@ class ArchViolation:
     path: str
     line: int
     message: str
+    waivable: bool = True  # False: no marker excuses it, though its rule has one for others
 
     def __str__(self) -> str:
         return f"{self.path}:{self.line}: [{self.rule}] {self.message}"
@@ -710,17 +711,16 @@ def _apply_suppressions(
 ) -> list[ArchViolation]:
     """Drop violations suppressed by a justified ``arch-allow-<rule>`` marker.
 
-    The marker sits on the violating line or the line immediately above it (the
-    escape-hatch contract's two sanctioned positions). A marker that names the
-    violated rule but carries no justification does **not** suppress
-    (fail-closed); it is re-reported under ``ungoverned_escape_hatch`` — the
-    catalogued fail-closed governance condition — so the only fix is to add a
-    reason, never to silently opt out. A rule in *unwaivable* has no marker at all: its
-    violations are never suppressed, whatever sits above them.
+    The marker sits on the violating line or the line immediately above it (the escape-hatch
+    contract's two sanctioned positions). A marker that names the violated rule but carries no
+    justification does **not** suppress (fail-closed); it is re-reported under
+    ``ungoverned_escape_hatch`` — the catalogued fail-closed governance condition — so the only
+    fix is to add a reason, never to silently opt out. A rule in *unwaivable* has no marker at
+    all: its violations, and any one not *waivable*, are never suppressed, whatever sits above.
     """
     result: list[ArchViolation] = []
     for violation in violations:
-        if violation.rule in unwaivable:
+        if violation.rule in unwaivable or not violation.waivable:
             result.append(violation)
             continue
         per_line = markers.get(violation.path, {})

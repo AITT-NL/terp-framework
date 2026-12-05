@@ -253,11 +253,11 @@ reddens for a reason no test failure will explain:
   runs mutmut on the functions the change writes and is red for every mutant on a
   changed line that no test fails on, naming the line and showing the mutant. Write the
   test that tells the two apart. `# pragma: no mutate` is a person's decision, never
-  yours: it stands only beside a counted `# arch-allow-no-mutation-pragmas` marker
-  (`uv run terp guide testing`).{% if frontend %} `frontend-diff-mutation` asks the same of the
-  lines a change writes under `frontend/src`, with Stryker, and Stryker's
-  `// Stryker disable` comment stands only beside a counted
-  `// terp-allow-no-mutation-pragmas` marker.{% endif %}
+  yours: it stands only beside a counted `# arch-allow-no-mutation-pragmas` marker, and
+  its `block`, `start` and `end` forms not at all (`uv run terp guide testing`).{% if frontend %}
+  `frontend-diff-mutation` asks the same of the lines a change writes under `frontend/src`,
+  with Stryker, and Stryker's `// Stryker disable next-line` comment stands only beside a
+  counted `// terp-allow-no-mutation-pragmas` marker, and a wider disable not at all.{% endif %}
 
 {% if frontend -%}
 A frontend module that fails typecheck breaks the app at runtime (a blank page —
