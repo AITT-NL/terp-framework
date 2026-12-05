@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://terp.dev/spec/rules-examples.schema.json",
+  "title": "Business-rule examples",
+  "description": "Independent inputs and expected outcomes. Confirmation is resolved against the example revision in the approval record.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "examples"],
+  "properties": {
+    "schemaVersion": {"type": "integer", "const": 1},
+    "examples": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "ruleId", "contentHash", "operation", "changes", "grants", "expected"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*(?![\\s\\S])"},
+          "ruleId": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*(?![\\s\\S])"},
+          "contentHash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])"},
+          "operation": {"enum": ["create", "update", "archive"]},
+          "before": {"$ref": "#/$defs/row"},
+          "changes": {"$ref": "#/$defs/row"},
+          "grants": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
+            },
+            "uniqueItems": true
+          },
+          "expected": {"$ref": "#/$defs/expected"}
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {"operation": {"enum": ["update", "archive"]}},
+              "required": ["operation"]
+            },
+            "then": {"required": ["before"]}
+          },
+          {
+            "if": {"properties": {"operation": {"enum": ["create"]}}, "required": ["operation"]},
+            "then": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "ruleId", "contentHash", "operation", "changes", "grants", "expected"],
+              "properties": {
+                "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*(?![\\s\\S])"},
+                "ruleId": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*(?![\\s\\S])"},
+                "contentHash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])"},
+                "operation": {"enum": ["create", "update", "archive"]},
+                "changes": {"$ref": "#/$defs/row"},
+                "grants": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
+                  },
+                  "uniqueItems": true
+                },
+                "expected": {"$ref": "#/$defs/expected"}
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]": {
+          "if": {"type": "string"},
+          "then": {"type": "string"},
+          "else": {
+            "if": {"type": "integer"},
+            "then": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+            "else": {"enum": [true, false, null]}
+          }
+        }
+      }
+    },
+    "expected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome"],
+      "properties": {
+        "outcome": {"enum": ["accepted", "refused"]},
+        "values": {"$ref": "#/$defs/row"},
+        "reason": {"enum": ["validation_failed", "conflict", "permission_denied"]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"outcome": {"enum": ["accepted"]}}, "required": ["outcome"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["outcome"],
+            "properties": {"outcome": {"const": "accepted"}, "values": {"$ref": "#/$defs/row"}}
+          }
+        },
+        {
+          "if": {"properties": {"outcome": {"enum": ["refused"]}}, "required": ["outcome"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["outcome", "reason"],
+            "properties": {
+              "outcome": {"const": "refused"},
+              "reason": {"enum": ["validation_failed", "conflict", "permission_denied"]}
+            }
+          }
+        }
+      ]
+    }
+  }
+}

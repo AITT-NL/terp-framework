@@ -3,6 +3,7 @@
 
 [tool.uv.workspace]
 members = [
+    "packages/spec",
     "packages/backend/core",
     "packages/backend/arch",
     "packages/backend/cli",
@@ -61,8 +62,10 @@ terp-cap-sync = { workspace = true }
 terp-cap-tenancy = { workspace = true }
 terp-cap-users = { workspace = true }
 terp-cap-webhooks = { workspace = true }
-# The Terp Standard is a published distribution (ADR 0086), so it needs no
-# [tool.uv.sources] entry at all — the version pin in the dev group is the pin.
+# The contracts live here at packages/spec (ADR 0234) and resolve from the workspace
+# like every other member. They keep their own version and their own `spec-v*` release;
+# every pin of terp-spec names packages/spec/VERSION (test_repo_split_readiness).
+terp-spec = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -91,12 +94,12 @@ dev = [
     # Validates every log line a production app writes against the terp-log/1 schema
     # (terp.core's log-record.schema.json, ADR 0188) with a full draft 2020-12 validator.
     "jsonschema>=4.26.0",
-    # The contracts package (ADR 0082, ADR 0203): the tests locate the declaration
-    # schemas, the check-report and findings formats and the assurance profile
-    # through terp_spec.spec_dir(), never a repo path. The rules live in this
-    # repository. Pinned to one exact release (ADR 0086) so the Python and npm pins
-    # can be compared.
-    "terp-spec==0.51.0",
+    # The contracts package (ADR 0082, ADR 0203, ADR 0234): the tests locate the
+    # declaration schemas, the check-report and findings formats and the assurance
+    # profile through terp_spec.spec_dir(), never a repo path. It is the workspace
+    # member at packages/spec, pinned to its VERSION so the Python and npm pins can be
+    # compared, and released by its own tag before a framework release ships on it.
+    "terp-spec==0.52.0",
     # The diff-mutation check (ADR 0232) drives mutmut and reads its per-mutant record;
     # its tests run the real mutmut on scratch projects. 3.10 is what it is tested against.
     "mutmut>=3.10.0,<4",

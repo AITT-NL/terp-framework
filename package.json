@@ -5,6 +5,7 @@
   "description": "Terp — Trusted Enterprise Reinforced Platform (JS workspace root).",
   "license": "Apache-2.0",
   "workspaces": [
+    "packages/spec",
     "packages/frontend/*",
     "apps/example/frontend",
     "apps/workbench"

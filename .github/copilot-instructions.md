@@ -6,7 +6,8 @@ maintained core, the opt‑in capabilities, and the enforcement harness.
 ## These repositories are public
 
 `terp-framework` and `terp-spec` are public on GitHub, and every backend
-distribution and frontend package publishes to PyPI and npm.
+distribution, frontend package and the contracts package (`packages/spec/`, which came
+here from `terp-spec`, ADR 0234) publishes to PyPI and npm.
 
 **Never name a downstream application, its owner, or its client** in code,
 comments, identifiers, tests, docs, ADRs, the CHANGELOG, a commit subject or
@@ -100,9 +101,10 @@ backend catalog in `packages/backend/arch/src/terp/arch/catalog/`, the frontend 
 in `packages/frontend/eslint-boundaries/catalog/`, each corpus beside its package. A
 new rule ships its check, its catalog entry, its corpus cases and its regenerated rule
 page (`python tools/generate_rule_docs.py`) in one pull request. The contracts more
-than one program reads stay in [AITT-NL/terp-spec](https://github.com/AITT-NL/terp-spec),
-consumed as a package (`terp-spec` / `@terpjs/spec`, published from the spec repo per
-ADR 0086 and pinned here), never a repo-relative path (ADR 0082).
+than one program reads live in `packages/spec/` (ADR 0234): a package of their own
+(`terp-spec` / `@terpjs/spec`, own `VERSION`, released by a `spec-vX.Y.Z` tag), with no
+`terp` import and no dependency, consumed as a package, never a repo-relative path
+(ADR 0082). A contract and its framework reader land in one pull request.
 Run the gate with `uv run coverage run -m pytest` followed by `uv run coverage
 report` — both, since the 100% bar is a separate control and a plain `pytest`
 run passes without it. Never `pytest --cov` (see `pyproject.toml` for why).

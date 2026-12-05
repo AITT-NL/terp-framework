@@ -32,6 +32,16 @@ decision, 0001 onwards.
   holds the same in a fresh interpreter. `terp new module` records the level (`--decisions`, else the
   project's, else selective). The example's quotes module names its four rules.
 
+### Changed
+
+- **The contracts are published from this repository (ADR 0234).** `terp-spec` and
+  `@terpjs/spec` moved here from their own repository to `packages/spec/`, as uv and npm
+  workspace members. They keep their names, their own version and changelog, their isolation
+  (no `terp` import, no dependency, held by `test_repo_split_readiness`) and their release, now
+  a `spec-vX.Y.Z` tag that `spec-release.yml` publishes. A contract and the framework code that
+  reads or writes it land in one pull request. This release reads terp-spec 0.52.0, whose
+  rules surface can carry each module's decision set.
+
 ### Upgrade notes
 
 - **`terp verify --profile full` runs `decisions`.** An app whose modules declare no set and
@@ -39,6 +49,10 @@ decision, 0001 onwards.
   `terp new module` now writes `decisions=` into the manifest it scaffolds, selective unless
   `--decisions` or the project's record says otherwise; a module scaffolded before keeps none
   and is treated as it was.
+- **A release ships only against a published contracts release.** `terp-cli` depends on
+  `terp-spec` at run time, so the release's `verify` job refuses a tag whose pinned
+  `terp-spec` is not on PyPI and npm (`tools/check_spec_published.py`). Release the contracts
+  first: `docs/RELEASING.md`, "The contracts".
 
 ## 0.50.0 — 2026-12-05
 

@@ -1,21 +1,24 @@
-"""Repo-split integrity: the three repositories stay decoupled (ADR 0082).
+"""Repo-split integrity: the units stay decoupled (ADR 0082, ADR 0234).
 
-The split is DONE: this repository is the framework (``packages/`` +
-``tests/`` + ``apps/`` + ``template/``) and, since ADR 0203, its rule catalog and
-corpus; the contracts more than one program reads live in
-`AITT-NL/terp-spec <https://github.com/AITT-NL/terp-spec>`_ (consumed as the
-published ``terp-spec`` / ``@terpjs/spec`` packages, pinned by release) and
-Terp Studio in its own private repository. This guard fails the build the
-moment code re-couples them:
+This repository is the framework (``packages/`` + ``tests/`` + ``apps/`` +
+``template/``), its rule catalog and corpus (ADR 0203), and, since ADR 0234, the
+contracts more than one program reads, at ``packages/spec/``. The contracts are
+still a unit of their own: the ``terp-spec`` / ``@terpjs/spec`` packages, with
+their own version and their own ``spec-v*`` release, read by Studio and the runner
+without the framework. Terp Studio lives in its own private repository. This
+guard fails the build the moment code re-couples them:
 
-* nothing in the framework locates the spec by repo-relative path — the only
+* nothing in the framework locates the contracts by repo-relative path — the only
   seam is the ``terp_spec`` accessor / ``@terpjs/spec`` package resolution;
-* nothing in the framework references ``studio/`` at all;
-* the split units never silently return as directories or workspace members;
-* the two spec pins (``terp-spec`` in pyproject.toml, ``@terpjs/spec`` in the
-  eslint-boundaries package) name the **same** ``X.Y.Z`` release, and the
-  lockfiles resolved that same release from the public registries — "bump
-  both pins together" is a failing test, not a convention.
+* the contracts package imports nothing from the framework, depends on nothing,
+  and reaches nothing outside its own directory;
+* nothing in the framework references ``studio/`` at all, and Studio never
+  returns as a directory or a workspace member;
+* every pin of the contracts (``terp-spec`` in the dev group and in ``terp-cli``,
+  ``@terpjs/spec`` in the eslint-boundaries package) names the **same** ``X.Y.Z``,
+  the contracts' own ``VERSION``, and both lockfiles resolve it from the
+  workspace — "bump the pins with the contracts" is a failing test, not a
+  convention.
 """
 
 from __future__ import annotations
@@ -84,26 +87,64 @@ def test_the_framework_never_references_studio() -> None:
     )
 
 
-def test_the_spec_unit_stays_layer_neutral() -> None:
-    """The spec is consumed from its own repository (pinned in
-    ``[tool.uv.sources]``), never re-vendored here — and the installed
-    accessor stays dependency-free and framework-import-free."""
+_SPEC_ROOT = _REPO_ROOT / "packages" / "spec"
+_FRAMEWORK_IMPORT = re.compile(r"^\s*(?:from|import)\s+terp(?:\.|\s|$)", re.MULTILINE)
+#: A reach out of the package's own directory: a parent two or more levels up, or a
+#: relative step out of it.
+_OUTWARD = re.compile(r"\.parents\[[2-9]\]|\.parent\.parent\.parent|[\"']\.\./")
+
+
+def test_the_contracts_live_in_one_place() -> None:
+    """The contracts are the workspace member at packages/spec (ADR 0234), and only that."""
     assert not (_REPO_ROOT / "spec").exists(), (
-        "the contracts live in AITT-NL/terp-spec — bump the pinned release instead of "
-        "re-vendoring spec/ into the framework repository (the rules live in packages/)"
+        "the contracts live at packages/spec (ADR 0234) — a second spec/ directory "
+        "would be a copy nobody publishes"
     )
     import terp_spec
 
-    accessor = pathlib.Path(terp_spec.__file__).read_text(encoding="utf-8")
-    assert "import terp." not in accessor and "from terp." not in accessor, (
-        "terp_spec must not import the framework"
+    assert pathlib.Path(terp_spec.__file__).resolve().parent.parent == _SPEC_ROOT, (
+        "terp_spec must resolve to the workspace member at packages/spec, not to an "
+        f"installed release: {terp_spec.__file__} — run `uv sync`"
     )
-    root_pyproject = (_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "terp-spec" not in root_pyproject.split("[tool.uv.sources]", 1)[-1].split(
-        "[dependency-groups]", 1
-    )[0], (
-        "terp-spec is a published distribution (ADR 0086) — it resolves from PyPI, "
-        "so it must NOT carry a [tool.uv.sources] override"
+    assert terp_spec.spec_dir() == _SPEC_ROOT
+
+
+def test_the_contracts_package_stays_layer_neutral() -> None:
+    """No framework import, no dependency, nothing outside its own directory.
+
+    Studio and the runner read these contracts without the framework (ADR 0203,
+    ADR 0234). Living in this repository makes a ``from terp...`` one keystroke
+    away, so the boundary that a separate repository used to give is held here.
+    """
+    sources = sorted(p for p in _SPEC_ROOT.rglob("*.py") if "__pycache__" not in p.parts)
+    assert sources, "found no Python source under packages/spec — the scan would prove nothing"
+    importing = [
+        str(p.relative_to(_REPO_ROOT)) for p in sources
+        if _FRAMEWORK_IMPORT.search(p.read_text(encoding="utf-8"))
+    ]
+    assert importing == [], f"the contracts package must not import the framework: {importing}"
+    reaching = [
+        str(p.relative_to(_REPO_ROOT)) for p in sources
+        if _OUTWARD.search(p.read_text(encoding="utf-8"))
+    ]
+    assert reaching == [], (
+        "the contracts package reads only its own directory, so it builds and its suite "
+        f"runs from packages/spec alone: {reaching}"
+    )
+    project = tomllib.loads((_SPEC_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert project["project"]["dependencies"] == [], (
+        "terp-spec is data and a dependency-free accessor — it declares no dependency"
+    )
+    manifest = json.loads((_SPEC_ROOT / "package.json").read_text(encoding="utf-8"))
+    declared = [
+        key for key in (
+            "dependencies", "devDependencies", "peerDependencies", "optionalDependencies",
+            "scripts",
+        ) if manifest.get(key)
+    ]
+    assert declared == [], (
+        "@terpjs/spec is data only: no dependencies, and no scripts that would run on "
+        f"install or publish — {declared}"
     )
 
 
@@ -119,31 +160,40 @@ def test_studio_is_not_a_workspace_member() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# The spec pin: one published release, named identically by both ecosystems
+# The contracts' pins: one release, the contracts' own VERSION, in every manifest
 # --------------------------------------------------------------------------- #
 
 _RELEASE = re.compile(r"\d+\.\d+\.\d+")
 
 
-def _python_spec_pin() -> str:
-    """The ``terp-spec`` release from the structured pyproject manifest."""
-    pyproject = tomllib.loads(
-        (_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    )
-    requirements = [
-        requirement
-        for requirement in pyproject["dependency-groups"]["dev"]
-        if isinstance(requirement, str) and requirement.startswith("terp-spec")
-    ]
-    assert len(requirements) == 1, (
-        f"the dev group must declare terp-spec exactly once, got {requirements}"
-    )
-    match = re.fullmatch(r"terp-spec==(\d+\.\d+\.\d+)", requirements[0])
-    assert match, (
-        "terp-spec must pin one exact published release (terp-spec==X.Y.Z, "
-        f"ADR 0086), got {requirements[0]!r}"
-    )
-    return match.group(1)
+def _contracts_version() -> str:
+    import terp_spec
+
+    return terp_spec.spec_version()
+
+
+def _python_spec_pins() -> dict[str, str]:
+    """The ``terp-spec`` release each Python manifest that depends on it names."""
+    pins = {}
+    for label, path, requirements in (
+        ("the dev group", _REPO_ROOT / "pyproject.toml",
+         lambda doc: doc["dependency-groups"]["dev"]),
+        ("terp-cli", _REPO_ROOT / "packages" / "backend" / "cli" / "pyproject.toml",
+         lambda doc: doc["project"]["dependencies"]),
+    ):
+        named = [
+            requirement
+            for requirement in requirements(tomllib.loads(path.read_text(encoding="utf-8")))
+            if isinstance(requirement, str) and requirement.startswith("terp-spec")
+        ]
+        assert len(named) == 1, f"{label} must declare terp-spec exactly once, got {named}"
+        match = re.fullmatch(r"terp-spec==(\d+\.\d+\.\d+)", named[0])
+        assert match, (
+            f"{label} must pin one exact release (terp-spec==X.Y.Z, ADR 0086), "
+            f"got {named[0]!r}"
+        )
+        pins[label] = match.group(1)
+    return pins
 
 
 def _js_spec_pin() -> str:
@@ -168,58 +218,53 @@ def _js_spec_pin() -> str:
     )
     (value,) = values
     assert _RELEASE.fullmatch(value), (
-        "@terpjs/spec must pin one exact published release (X.Y.Z, ADR 0086), "
+        "@terpjs/spec must pin one exact release (X.Y.Z, ADR 0086), "
         f"got {value!r} — a range would let the two ecosystems drift apart"
     )
     return value
 
 
-def test_spec_pins_agree_across_both_manifests() -> None:
-    """The one rule ADR 0082 leaves to discipline — "bump both pins
-    together" — enforced: the Python and npm manifests must name the exact
-    same spec release."""
-    py_pin, js_pin = _python_spec_pin(), _js_spec_pin()
-    assert py_pin == js_pin, (
-        f"spec pin skew: pyproject.toml pins terp-spec {py_pin} but "
-        f"eslint-boundaries pins @terpjs/spec {js_pin} — bump both pins "
-        "together (ADR 0082)"
+def test_every_spec_pin_names_the_contracts_version() -> None:
+    """Every manifest names the contracts' own VERSION (ADR 0234).
+
+    A pin that names another release would resolve that release from a registry
+    instead of the workspace, silently, and the framework would check against
+    contracts nobody in this repository is reading. ``terp-cli`` matters most: an app
+    installs it, and with it the release it names.
+    """
+    version = _contracts_version()
+    pins = {**_python_spec_pins(), "@terpjs/spec in eslint-boundaries": _js_spec_pin()}
+    skewed = {label: pin for label, pin in pins.items() if pin != version}
+    assert skewed == {}, (
+        f"these pins do not name packages/spec/VERSION ({version}): {skewed} — move every "
+        "pin with the contracts, in the same change (ADR 0234)"
     )
 
 
-def test_spec_lockfiles_resolved_the_pinned_release() -> None:
-    """Both lockfiles carry the pinned release, resolved from the public
-    registry — so a manifest bump without a re-lock, or a lockfile drifting
-    to another version, fails here instead of at install time."""
-    pin = _python_spec_pin()
+def test_spec_lockfiles_resolve_the_workspace_member() -> None:
+    """Both lockfiles resolve the contracts from packages/spec, never a registry copy."""
+    version = _contracts_version()
     lock = tomllib.loads((_REPO_ROOT / "uv.lock").read_text(encoding="utf-8"))
     entries = [p for p in lock.get("package", []) if p.get("name") == "terp-spec"]
     assert entries, "uv.lock carries no terp-spec entry — run `uv lock`"
-    assert entries[0].get("version") == pin, (
-        f"uv.lock resolved terp-spec {entries[0].get('version')!r}, not the "
-        f"pinned {pin} — run `uv lock`"
+    assert entries[0].get("version") == version, (
+        f"uv.lock resolved terp-spec {entries[0].get('version')!r}, not packages/spec's "
+        f"{version} — run `uv lock`"
     )
-    assert "registry" in entries[0].get("source", {}), (
-        "terp-spec must resolve from a package registry (ADR 0086), not a git "
-        f"checkout: {entries[0].get('source')!r}"
+    assert entries[0].get("source") == {"editable": "packages/spec"}, (
+        "terp-spec must resolve from the workspace member at packages/spec (ADR 0234): "
+        f"{entries[0].get('source')!r}"
     )
     npm_lock = json.loads(
         (_REPO_ROOT / "package-lock.json").read_text(encoding="utf-8")
     )
     node = npm_lock.get("packages", {}).get("node_modules/@terpjs/spec")
-    assert node is not None, (
-        "package-lock.json carries no @terpjs/spec entry at its root (node_modules/@terpjs/spec) "
-        "— run `npm install`, and if it places the release under the workspace instead, move "
-        "that entry to the root key"
+    assert node == {"resolved": "packages/spec", "link": True}, (
+        "package-lock.json must link @terpjs/spec to the workspace member at "
+        f"packages/spec (ADR 0234), got {node!r} — run `npm install`"
     )
-    assert node.get("version") == pin, (
-        f"package-lock.json resolved @terpjs/spec {node.get('version')!r}, not "
-        f"the pinned {pin} — run `npm install` after bumping the pin"
-    )
-    assert node.get("resolved", "").startswith("https://registry.npmjs.org/"), (
-        "@terpjs/spec must resolve from the npm registry (ADR 0086): "
-        f"{node.get('resolved')!r}"
-    )
-    assert node.get("integrity"), (
-        "package-lock.json's @terpjs/spec entry records no integrity hash — "
-        "a registry install without one cannot be verified"
+    member = npm_lock.get("packages", {}).get("packages/spec", {})
+    assert member.get("name") == "@terpjs/spec" and member.get("version") == version, (
+        f"package-lock.json records packages/spec as {member!r}, not @terpjs/spec "
+        f"{version} — run `npm install`"
     )

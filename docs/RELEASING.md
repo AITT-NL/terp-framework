@@ -77,33 +77,60 @@ GitHub Release (those legs stay tag-only). Use the same entry point later to **b
 a single distribution whose upload failed mid-release
 (`gh workflow run release.yml -f package=packages/backend/capabilities/<name>`).
 
-`terp-spec` / `@terpjs/spec` are **not** published from this repository — AITT-NL/terp-spec
-publishes them to PyPI and npm from its own release workflow (ADR 0086). Since ADR 0203 the
-rules live here: the backend catalog in `terp-arch`, the frontend catalog in
-`@terpjs/eslint-boundaries`, their corpora beside those packages, and the runtime security
+Since ADR 0203 the rules live here: the backend catalog in `terp-arch`, the frontend catalog
+in `@terpjs/eslint-boundaries`, their corpora beside those packages, and the runtime security
 cases in `tests/runtime_security/`. **A rule lands in one pull request in this repository**,
 with its catalog entry, its corpus cases and its regenerated rule page
-(`python tools/generate_rule_docs.py`), and no spec release is involved.
+(`python tools/generate_rule_docs.py`), and no contracts release is involved.
 
-What the framework still takes from terp-spec are the contracts more than one program reads:
-the deployment, workbench and layout declarations, the resolved deployment, the check-report
-and findings formats, the assurance profile, the dependency audit and risk acceptance, and the
-conversation stream. Adopting a new contracts release means moving **seven** declarations
-together, which is what ADR 0082 asks: the two pins (`pyproject.toml`'s dev group and
+### The contracts: `terp-spec` / `@terpjs/spec` (ADR 0234)
+
+The contracts more than one program reads live in `packages/spec/`: the deployment, workbench
+and layout declarations, the resolved deployment, the check-report and findings formats, the
+assurance profile, the dependency audit and risk acceptance, the business-rule records and the
+conversation stream. They keep their own version (`packages/spec/VERSION`, with its own
+`CHANGELOG.md`) and their own release, and the lockstep `v*` release never builds or publishes
+them. Up to 0.52.0 they were released from AITT-NL/terp-spec.
+
+**Changing a contract** is one pull request with the framework code that writes or reads it.
+Bump `packages/spec/VERSION` and add its `CHANGELOG.md` entry (pre-1.0: a changed or added
+contract bumps the minor, prose the patch), then move **eight** declarations with it: the three
+pins (`pyproject.toml`'s dev group, `packages/backend/cli/pyproject.toml`, and
 `packages/frontend/eslint-boundaries/package.json`), the two constants that name the
 check-report format the toolchain writes (`terp.arch.SPEC_VERSION` and the ESLint adapter's
 `SPEC_VERSION` in `packages/frontend/eslint-boundaries/src/spec.js`), and the `SPEC_RELEASE` of
 the three mirrored contracts (`terp.arch.deployment`, `terp.arch.workbench` and
-`terp.arch.deployment.resolved_check`, the resolved deployment's), which moves with the pin
+`terp.arch.deployment.resolved_check`, the resolved deployment's), which moves with the version
 even when the release leaves their files as they were; copy over any file it changed. Then
-re-lock `package-lock.json` (`uv.lock` is not tracked) and keep `@terpjs/spec` at the root of
-it: re-locking can place the new release under the workspace instead, and the readiness test
-reads the root entry. `test_repo_split_readiness.py`, `test_check_json.py` and the three mirror
-tests fail the build if any of them skew.
+re-lock (`uv lock`, and `npm install` for `package-lock.json`, which links `@terpjs/spec` to the
+workspace). `test_repo_split_readiness.py`, `test_check_json.py` and the three mirror tests fail
+the build if any of them skew. The `SPEC_RELEASE` an app's release records is the one a runner
+keys on, so the runner must carry a contracts release before an app pinning a framework that
+names it is deployed.
 
-The assurance profile and the two dependency contracts have no copy here. `terp-cli` cannot
-import a development dependency, so `terp.cli.dependency_risk` reads a dependency audit and a
-risk acceptance with the schemas' patterns, fields and limits restated. `test_dependency_risk.py`
+**Releasing the contracts** comes before the framework release that pins them: `terp-cli`
+depends on `terp-spec` at run time, and the platform release's `verify` job refuses a tag whose
+pinned contracts release is not on PyPI and npm (`tools/check_spec_published.py`). From a
+commit on `main` whose `packages/spec/VERSION` is `X.Y.Z`:
+
+```bash
+git tag spec-vX.Y.Z <commit> && git push origin spec-vX.Y.Z
+```
+
+`spec-release.yml` then holds the tag to `VERSION` and to merged history, runs the contracts'
+suite at that commit, publishes PyPI before npm (both idempotent, so a failed run is re-run as
+is), and makes a GitHub Release from the CHANGELOG section that never takes the platform's
+"latest". One-time setup, by the owner, before the first `spec-v*` tag:
+
+- **PyPI**: on the `terp-spec` project's publishing settings, add a trusted publisher: owner
+  `AITT-NL`, repository `terp-framework`, workflow `spec-release.yml`, environment `release`.
+- **npm**: set `@terpjs/spec`'s trusted publisher to the same identity.
+- **GitHub**: allow `spec-v*` tags in the `release` environment's deployment rule (below).
+- **Required checks**: add the `contracts` job of `ci.yml` to `main`'s branch protection.
+
+The assurance profile and the two dependency contracts have no byte copy in `terp-arch`.
+`terp.cli.dependency_risk` reads a dependency audit and a risk acceptance with the schemas'
+patterns, fields and limits restated. `test_dependency_risk.py`
 holds those constants to the pinned release and runs its fixtures through the reader. It also
 breaks the pinned schemas one change at a time at every field of a valid document, and requires
 the reader to refuse each document the schema refuses. `test_dependency_scan.py` validates what
@@ -119,17 +146,17 @@ installed release. A lane realised here first goes in `_AWAITING_SPEC_RELEASE` i
 `tests/architecture/test_cli_verify.py`, and comes out when the pin reaches the release that
 declares it; `test_no_lane_awaits_a_spec_release_it_already_had` fails on a name left behind.
 
-**Check what the spec release actually ships, not what its changelog says it ships.** A
-schema declared in the spec repository but missing from its packaging manifests installs as
-an absence, and an absence is what a skip-guarded parity test reads as a pass — terp-spec
+**Check what the contracts release actually ships, not what its changelog says it ships.** A
+schema declared in `packages/spec/` but missing from its packaging manifests installs as an
+absence, and an absence is what a skip-guarded parity test reads as a pass — terp-spec
 0.26.0 shipped exactly that way and needed 0.26.1 to carry the file it announced.
 
 ### GitHub — the `release` environment
 
 Create an environment named `release` (Settings → Environments). Both publish jobs run
 in it; the PyPI trusted publishers above bind to it. Configure **Deployment branches and
-tags** as **Selected branches and tags**, allowing only the default branch (`main`) and
-release tags (`v*`). Require reviewers: a tag release and a manual per-package publish
+tags** as **Selected branches and tags**, allowing only the default branch (`main`),
+release tags (`v*`) and the contracts' release tags (`spec-v*`, ADR 0234). Require reviewers: a tag release and a manual per-package publish
 both cross a registry trust boundary and should have an explicit approval gate. Disable
 administrator bypass. Prefer an independent organization-member reviewer with
 self-review prevention; GitHub does not accept an external collaborator for that role.

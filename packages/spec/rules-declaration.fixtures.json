@@ -1,0 +1,625 @@
+[
+  {
+    "name": "three bound quote rules",
+    "valid": true,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.discount-ceiling",
+          "table": "quote",
+          "kind": "invariant",
+          "says": "A discount above 25% is refused.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "condition": {
+              "op": "<=",
+              "left": {"op": "col", "name": "discount_pct"},
+              "right": {"op": "decimal", "value": "25"}
+            }
+          },
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148"
+        },
+        {
+          "id": "quote.flow",
+          "table": "quote",
+          "kind": "transitions",
+          "says": "A quote is approved before it is ordered.",
+          "semanticsVersion": 1,
+          "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "column": "status",
+            "initial": "draft",
+            "moves": [
+              {"from": "approved", "to": "draft", "permission": "quotes.approve"},
+              {"from": "approved", "to": "ordered", "permission": "quotes.place"},
+              {"from": "draft", "to": "approved", "permission": "quotes.approve"}
+            ]
+          },
+          "contentHash": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"
+        },
+        {
+          "id": "quote.margin",
+          "table": "quote",
+          "kind": "derived",
+          "says": "The margin is revenue less material and labour costs.",
+          "semanticsVersion": 1,
+          "columns": {
+            "revenue": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+            "material_cost": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+            "labour_cost": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+            "margin": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["labour_cost", "material_cost", "revenue"],
+          "writes": ["margin"],
+          "dependencies": {},
+          "body": {
+            "target": "margin",
+            "formula": {
+              "op": "-",
+              "left": {
+                "op": "-",
+                "left": {"op": "col", "name": "revenue"},
+                "right": {"op": "col", "name": "material_cost"}
+              },
+              "right": {"op": "col", "name": "labour_cost"}
+            }
+          },
+          "contentHash": "sha256:1d7204428c1d6d60bb9dc96ec9ae91bfa73a447fecc13e4bd6ba493caea5e55b"
+        }
+      ]
+    }
+  },
+  {
+    "name": "invariant depends on the bound margin revision",
+    "valid": true,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.margin",
+          "table": "quote",
+          "kind": "derived",
+          "says": "The margin is revenue less material and labour costs.",
+          "semanticsVersion": 1,
+          "columns": {
+            "revenue": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+            "material_cost": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+            "labour_cost": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+            "margin": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["labour_cost", "material_cost", "revenue"],
+          "writes": ["margin"],
+          "dependencies": {},
+          "body": {
+            "target": "margin",
+            "formula": {
+              "op": "-",
+              "left": {
+                "op": "-",
+                "left": {"op": "col", "name": "revenue"},
+                "right": {"op": "col", "name": "material_cost"}
+              },
+              "right": {"op": "col", "name": "labour_cost"}
+            }
+          },
+          "contentHash": "sha256:1d7204428c1d6d60bb9dc96ec9ae91bfa73a447fecc13e4bd6ba493caea5e55b"
+        },
+        {
+          "id": "quote.nonnegative-margin",
+          "table": "quote",
+          "kind": "invariant",
+          "says": "The margin covers the costs.",
+          "semanticsVersion": 1,
+          "columns": {
+            "margin": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["margin"],
+          "writes": [],
+          "dependencies": {
+            "quote.margin": "sha256:1d7204428c1d6d60bb9dc96ec9ae91bfa73a447fecc13e4bd6ba493caea5e55b"
+          },
+          "body": {
+            "condition": {
+              "op": ">=",
+              "left": {"op": "col", "name": "margin"},
+              "right": {"op": "decimal", "value": "0"}
+            }
+          },
+          "contentHash": "sha256:9b942abab1aa550799233adf31697a3d5b101b5de86249034d8f9d10e6eb0bf9"
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicitly rounded derived result and a nullable guarded input",
+    "valid": true,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.rounded-tax",
+          "table": "quote",
+          "kind": "derived",
+          "says": "Round tax to cents.",
+          "semanticsVersion": 1,
+          "columns": {
+            "revenue": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+            "tax": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["revenue"],
+          "writes": ["tax"],
+          "dependencies": {},
+          "body": {
+            "target": "tax",
+            "formula": {
+              "op": "round",
+              "arg": {
+                "op": "*",
+                "left": {"op": "col", "name": "revenue"},
+                "right": {"op": "decimal", "value": "0.075"}
+              },
+              "places": 2,
+              "mode": "half_even"
+            }
+          },
+          "contentHash": "sha256:c705d1196014d7e0fb36de421efa5285439c9e486302ab94200312a4c2a01b2d"
+        },
+        {
+          "id": "quote.reason",
+          "table": "quote",
+          "kind": "invariant",
+          "says": "A cancelled quote states its reason.",
+          "semanticsVersion": 1,
+          "columns": {
+            "reason": {"type": "text", "nullable": true, "personal": true},
+            "status": {"type": "text", "nullable": false, "personal": false}
+          },
+          "reads": ["reason", "status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "condition": {
+              "op": "or",
+              "left": {
+                "op": "!=",
+                "left": {"op": "col", "name": "status"},
+                "right": {"op": "text", "value": "cancelled"}
+              },
+              "right": {"op": "not", "arg": {"op": "is_null", "arg": {"op": "col", "name": "reason"}}}
+            }
+          },
+          "contentHash": "sha256:4ace23f2d019c2da9401954b9cbd11c4e9332b0c6adcf6a61879f1d671f1a7bb"
+        },
+        {
+          "id": "quote.simple-flow",
+          "table": "quote",
+          "kind": "transitions",
+          "says": "Drafts can be closed.",
+          "semanticsVersion": 1,
+          "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {"column": "status", "initial": "draft", "moves": [{"from": "draft", "to": "closed"}]},
+          "contentHash": "sha256:61f7acd56cefe926a5693169a6050457f496e6fba0e454fd501ae7ec89718505"
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown nested operator",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.discount-ceiling",
+          "table": "quote",
+          "kind": "invariant",
+          "says": "A discount above 25% is refused.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "condition": {
+              "op": "<=",
+              "left": {"op": "col", "name": "discount_pct"},
+              "right": {"op": "lookup", "value": "25"}
+            }
+          },
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148"
+        }
+      ]
+    },
+    "errorContains": "op"
+  },
+  {
+    "name": "missing comparison operand",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.discount-ceiling",
+          "table": "quote",
+          "kind": "invariant",
+          "says": "A discount above 25% is refused.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct"],
+          "writes": [],
+          "dependencies": {},
+          "body": {"condition": {"op": "<=", "left": {"op": "col", "name": "discount_pct"}}},
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148"
+        }
+      ]
+    },
+    "errorContains": "right"
+  },
+  {
+    "name": "decimal literal with a binary JSON number",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.discount-ceiling",
+          "table": "quote",
+          "kind": "invariant",
+          "says": "A discount above 25% is refused.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "condition": {
+              "op": "<=",
+              "left": {"op": "col", "name": "discount_pct"},
+              "right": {"op": "decimal", "value": 25.01}
+            }
+          },
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148"
+        }
+      ]
+    },
+    "errorContains": "value"
+  },
+  {
+    "name": "over-wide decimal input",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.discount-ceiling",
+          "table": "quote",
+          "kind": "invariant",
+          "says": "A discount above 25% is refused.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 16, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "condition": {
+              "op": "<=",
+              "left": {"op": "col", "name": "discount_pct"},
+              "right": {"op": "decimal", "value": "25"}
+            }
+          },
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148"
+        }
+      ]
+    },
+    "errorContains": "precision"
+  },
+  {
+    "name": "invariant claims a write",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.discount-ceiling",
+          "table": "quote",
+          "kind": "invariant",
+          "says": "A discount above 25% is refused.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct"],
+          "writes": ["discount_pct"],
+          "dependencies": {},
+          "body": {
+            "condition": {
+              "op": "<=",
+              "left": {"op": "col", "name": "discount_pct"},
+              "right": {"op": "decimal", "value": "25"}
+            }
+          },
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148"
+        }
+      ]
+    },
+    "errorContains": "writes"
+  },
+  {
+    "name": "transition omits initial state",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.flow",
+          "table": "quote",
+          "kind": "transitions",
+          "says": "A quote is approved before it is ordered.",
+          "semanticsVersion": 1,
+          "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {"column": "status", "moves": []},
+          "contentHash": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"
+        }
+      ]
+    },
+    "errorContains": "initial"
+  },
+  {
+    "name": "unrecognised rounding mode",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.margin",
+          "table": "quote",
+          "kind": "derived",
+          "says": "The margin is revenue less material and labour costs.",
+          "semanticsVersion": 1,
+          "columns": {
+            "revenue": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+            "material_cost": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+            "labour_cost": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+            "margin": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["labour_cost", "material_cost", "revenue"],
+          "writes": ["margin"],
+          "dependencies": {},
+          "body": {
+            "target": "margin",
+            "formula": {"op": "round", "arg": {"op": "col", "name": "revenue"}, "places": 2, "mode": "auto"}
+          },
+          "contentHash": "sha256:1d7204428c1d6d60bb9dc96ec9ae91bfa73a447fecc13e4bd6ba493caea5e55b"
+        }
+      ]
+    },
+    "errorContains": "mode"
+  },
+  {
+    "name": "a declaration-first module names a declared rule and a decision made in code",
+    "valid": true,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.discount-ceiling",
+          "table": "quote",
+          "kind": "invariant",
+          "says": "A discount above 25% is refused.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "condition": {"op": "<=", "left": {"op": "col", "name": "discount_pct"}, "right": {"op": "decimal", "value": "25"}}
+          },
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148"
+        }
+      ],
+      "modules": [
+        {"name": "pricing", "level": "selective"},
+        {"name": "quotes", "level": "declaration-first"}
+      ],
+      "decisions": [
+        {"id": "quote.discount-ceiling", "module": "quotes", "kind": "rule"},
+        {
+          "id": "quote.freight-estimate",
+          "module": "quotes",
+          "kind": "custom",
+          "says": "Freight follows the carrier's published schedule.",
+          "operation": "quotes.estimate-freight",
+          "implementation": "app.modules.quotes.freight:freight_for",
+          "contentHash": "sha256:849f9c99e2b0d372cf842fa684558c58b6d931c7c385c143dbe1352582b4cdc2"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a decision made in code names the function that makes it",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.discount-ceiling",
+          "table": "quote",
+          "kind": "invariant",
+          "says": "A discount above 25% is refused.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "condition": {"op": "<=", "left": {"op": "col", "name": "discount_pct"}, "right": {"op": "decimal", "value": "25"}}
+          },
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148"
+        }
+      ],
+      "modules": [
+        {"name": "pricing", "level": "selective"},
+        {"name": "quotes", "level": "declaration-first"}
+      ],
+      "decisions": [
+        {"id": "quote.discount-ceiling", "module": "quotes", "kind": "rule"},
+        {
+          "id": "quote.freight-estimate",
+          "module": "quotes",
+          "kind": "custom",
+          "says": "Freight follows the carrier's published schedule.",
+          "operation": "quotes.estimate-freight",
+          "contentHash": "sha256:849f9c99e2b0d372cf842fa684558c58b6d931c7c385c143dbe1352582b4cdc2"
+        }
+      ]
+    },
+    "errorContains": "implementation"
+  },
+  {
+    "name": "an implementation is a module and a qualified name",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.discount-ceiling",
+          "table": "quote",
+          "kind": "invariant",
+          "says": "A discount above 25% is refused.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "condition": {"op": "<=", "left": {"op": "col", "name": "discount_pct"}, "right": {"op": "decimal", "value": "25"}}
+          },
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148"
+        }
+      ],
+      "modules": [
+        {"name": "pricing", "level": "selective"},
+        {"name": "quotes", "level": "declaration-first"}
+      ],
+      "decisions": [
+        {"id": "quote.discount-ceiling", "module": "quotes", "kind": "rule"},
+        {
+          "id": "quote.freight-estimate",
+          "module": "quotes",
+          "kind": "custom",
+          "says": "Freight follows the carrier's published schedule.",
+          "operation": "quotes.estimate-freight",
+          "implementation": "freight_for",
+          "contentHash": "sha256:849f9c99e2b0d372cf842fa684558c58b6d931c7c385c143dbe1352582b4cdc2"
+        }
+      ]
+    },
+    "errorContains": "implementation"
+  },
+  {
+    "name": "a rule entry's sentence and revision are the rule's own",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.discount-ceiling",
+          "table": "quote",
+          "kind": "invariant",
+          "says": "A discount above 25% is refused.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "condition": {"op": "<=", "left": {"op": "col", "name": "discount_pct"}, "right": {"op": "decimal", "value": "25"}}
+          },
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148"
+        }
+      ],
+      "modules": [
+        {"name": "pricing", "level": "selective"},
+        {"name": "quotes", "level": "declaration-first"}
+      ],
+      "decisions": [
+        {"id": "quote.discount-ceiling", "module": "quotes", "kind": "rule", "says": "A discount above 25% is refused."},
+        {
+          "id": "quote.freight-estimate",
+          "module": "quotes",
+          "kind": "custom",
+          "says": "Freight follows the carrier's published schedule.",
+          "operation": "quotes.estimate-freight",
+          "implementation": "app.modules.quotes.freight:freight_for",
+          "contentHash": "sha256:849f9c99e2b0d372cf842fa684558c58b6d931c7c385c143dbe1352582b4cdc2"
+        }
+      ]
+    },
+    "errorContains": "says"
+  },
+  {
+    "name": "a module's level is one of the three",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.discount-ceiling",
+          "table": "quote",
+          "kind": "invariant",
+          "says": "A discount above 25% is refused.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "condition": {"op": "<=", "left": {"op": "col", "name": "discount_pct"}, "right": {"op": "decimal", "value": "25"}}
+          },
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148"
+        }
+      ],
+      "modules": [
+        {"name": "quotes", "level": "everything"}
+      ],
+      "decisions": [
+        {"id": "quote.discount-ceiling", "module": "quotes", "kind": "rule"}
+      ]
+    },
+    "errorContains": "level"
+  }
+]

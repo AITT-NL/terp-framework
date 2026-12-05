@@ -123,6 +123,12 @@ jobs:
         # would wall off the escape hatch the refusal tells you to use.
         if: github.event_name == 'push'
         run: uv run python tools/check_pypi_projects.py
+      - name: The pinned contracts release is published
+        # The contracts are released by their own `spec-v*` tag (ADR 0234), and the framework
+        # reads them from the workspace, so nothing before this step needs that release. An app
+        # does: terp-cli depends on terp-spec at run time. On both events, because a backfilled
+        # terp-cli would be just as uninstallable.
+        run: uv run python tools/check_spec_published.py
 
       - name: Run the gate
         # See ci.yml: coverage starts before pytest loads its entry-point plugins, and a

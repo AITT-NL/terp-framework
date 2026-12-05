@@ -108,6 +108,33 @@ def test_the_pypi_project_preflight_runs_before_any_upload_and_only_on_a_tag() -
     assert names.index("Every distribution has a PyPI project") < names.index("Run the gate")
 
 
+def test_a_release_ships_only_against_a_published_contracts_release() -> None:
+    """``terp-cli`` depends on ``terp-spec`` at run time and the contracts are released by
+    their own tag (ADR 0234), so the platform release asks both registries for the pinned
+    release before anything is uploaded, on a tag and on a dispatch alike."""
+    verify = _workflow()["jobs"]["verify"]
+    check = _step(verify, "The pinned contracts release is published")
+    assert "if" not in check, "a backfilled terp-cli needs the published contracts as much"
+    assert "tools/check_spec_published.py" in check["run"]
+    names = [step.get("name") for step in verify["steps"]]
+    assert names.index("The pinned contracts release is published") < names.index("Run the gate")
+
+
+def test_the_lockstep_release_never_publishes_the_contracts() -> None:
+    """The contracts keep their own version and their own ``spec-v*`` release (ADR 0234).
+
+    Built or published from a ``v*`` tag, they would go out under a version nobody
+    reviewed as a contracts release, from a workflow their trusted publisher does not
+    name, and the registry would refuse it halfway through a platform release.
+    """
+    jobs = _workflow()["jobs"]
+    build = _step(jobs["build-pypi"], "Build wheels + sdists for every backend distribution")
+    assert "packages/spec" not in build["run"] and "--all-packages" not in build["run"]
+    npm = _step(jobs["publish-npm"], "Publish the frontend packages (public, via Trusted Publishing)")
+    assert "@terpjs/spec" not in npm["run"]
+    assert "packages/spec" not in _backend_package_paths()
+
+
 def test_manual_publish_is_default_branch_only() -> None:
     """The trusted-publishing identity does not pin the selected Git ref, so the
     workflow must refuse dispatches from anything except the repository default."""

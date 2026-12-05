@@ -1,0 +1,217 @@
+name: spec-release
+
+# The contracts' release (ADR 0234): a `spec-vX.Y.Z` tag publishes `terp-spec` on PyPI and
+# `@terpjs/spec` on npm from packages/spec/, then a GitHub Release. The contracts keep their own
+# version, outside the lockstep, so they keep their own tag: the platform's `v*` release never
+# builds or publishes them, and this workflow never publishes anything else.
+#
+# Fail closed at every step, as the contracts' release was in its own repository (ADR 0082,
+# ADR 0086): the tag must equal packages/spec/VERSION, the tagged commit must be reachable from
+# the default branch, the contracts' own suite must pass at that commit, the publish jobs and the
+# release are bound to the verified commit, PyPI publishes before npm so a version is never half
+# published, both legs are idempotent, and a Release only announces what both registries carry.
+#
+# Publishing uses Trusted Publishing (OIDC). Both registries name this repository, this workflow
+# file and the `release` environment as the contracts' publisher (ADR 0234, Consequences).
+#
+# tests/architecture/test_spec_release_workflow.py holds this file to that contract.
+
+on:
+  push:
+    tags: ["spec-v*"]
+
+permissions:
+  contents: read
+
+# One run per tag ref: a retrigger or a racing duplicate never interleaves with an in-flight
+# verification or release of the same tag.
+concurrency:
+  group: spec-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      # The commit the checks below verified. Every later job binds to THIS sha, so a tag
+      # force-moved mid-workflow cannot bring an unverified commit into the release.
+      verified_sha: ${{ steps.provenance.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history: the ancestry check below proves the tagged commit is reachable from
+          # the default branch, which a shallow clone cannot.
+          fetch-depth: 0
+      - name: Tag matches the contracts' VERSION
+        run: |
+          version="${GITHUB_REF_NAME#spec-v}"
+          checked_in="$(tr -d '[:space:]' < packages/spec/VERSION)"
+          [ "$version" = "$checked_in" ] \
+            || { echo "tag $GITHUB_REF_NAME != packages/spec/VERSION ($checked_in)"; exit 1; }
+      - name: Tagged commit is reachable from the default branch
+        id: provenance
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # No resolvable default branch, no dereferenceable tag, or no ancestry: no release.
+          [ -n "$DEFAULT_BRANCH" ] \
+            || { echo "could not resolve the repository default branch"; exit 1; }
+          git fetch --no-tags origin \
+            "refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"
+          tagged="$(git rev-parse "refs/tags/${GITHUB_REF_NAME}^{commit}")" \
+            || { echo "cannot dereference tag $GITHUB_REF_NAME to a commit"; exit 1; }
+          git merge-base --is-ancestor "$tagged" "refs/remotes/origin/${DEFAULT_BRANCH}" \
+            || { echo "tag $GITHUB_REF_NAME ($tagged) is not reachable from" \
+                      "'${DEFAULT_BRANCH}' - release tags must point at reviewed," \
+                      "merged history"; exit 1; }
+          echo "sha=$tagged" >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          # A release restores no cache: ci.yml runs on a pull request and writes these scopes
+          # (zizmor: cache-poisoning).
+          enable-cache: false
+      - name: The contracts are self-consistent at the tagged commit
+        # Standalone, as the contracts' suite always was: pytest alone, no workspace.
+        working-directory: packages/spec
+        run: uv run --isolated --no-project --python 3.12 --with pytest python -m pytest
+
+  # Building runs a build backend resolved from the index, so it stays outside the job that
+  # holds an OIDC token. The built files are the only input that crosses into the release
+  # environment, as in release.yml.
+  build-pypi:
+    needs: [verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.verify.outputs.verified_sha }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      - name: Build the sdist + wheel of terp-spec
+        run: uv build --out-dir dist packages/spec
+      - name: Upload the distributions for the isolated publisher
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spec-distributions
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Pre-built bytes only: no checkout, no build and no repository code runs with the token.
+  publish-pypi:
+    needs: [verify, build-pypi]
+    runs-on: ubuntu-latest
+    # Part of the OIDC identity the trusted publisher verifies (repository + workflow file +
+    # environment): a publish from anywhere else is refused by the registry itself.
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # PyPI Trusted Publishing (OIDC), no API token stored
+    steps:
+      - name: Download the verified distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spec-distributions
+          path: dist/
+      - name: Publish terp-spec to PyPI (trusted publishing)
+        # The same pin as release.yml: keep it moving with the build backend, whose metadata
+        # version floats forward while this action's bundled twine is frozen at the digest.
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist
+          skip-existing: true
+
+  publish-npm:
+    # After PyPI, never beside it. Both registries are immutable, so a version only one of them
+    # took can never be completed or withdrawn. PyPI is the half that can fail on an artifact
+    # (npm publishes checked-in data), so it goes first and its failure leaves nothing published.
+    needs: [verify, publish-pypi]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # npm Trusted Publishing (OIDC) + provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.verify.outputs.verified_sha }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        # zizmor: ignore[cache-poisoning] this SHA caches only when a `cache:` input asks for it,
+        # and this step does not.
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+      # Trusted Publishing needs npm >= 11.5.1, newer than Node 22 ships. Pinned, as in
+      # release.yml: this is the tool that holds the publishing credential.
+      - run: npm install -g npm@12.0.2  # zizmor: ignore[adhoc-packages] the publishing tool is pinned
+      - name: Publish @terpjs/spec (public, via Trusted Publishing)
+        # Data only: no dependencies and no build step, so nothing is installed first.
+        working-directory: packages/spec
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#spec-v}"
+          if [ "$(npm view "@terpjs/spec@$version" version 2>/dev/null || true)" = "$version" ]; then
+            echo "@terpjs/spec@$version already on the registry - skipping"
+            exit 0
+          fi
+          npm publish --access public --provenance
+
+  github-release:
+    # A Release announces a published version: it requires both registries, so it never points
+    # at a version nobody can install.
+    needs: [verify, publish-pypi, publish-npm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.verify.outputs.verified_sha }}
+      - name: The tag still points at the verified commit
+        env:
+          VERIFIED_SHA: ${{ needs.verify.outputs.verified_sha }}
+        run: |
+          # Re-resolve the tag from the REMOTE at release time: a tag deleted or force-moved
+          # between verification and release is refused, never released.
+          [ -n "$VERIFIED_SHA" ] \
+            || { echo "no verified sha handed over from the verify job"; exit 1; }
+          git fetch --no-tags origin "refs/tags/${GITHUB_REF_NAME}" \
+            || { echo "tag $GITHUB_REF_NAME no longer exists on origin"; exit 1; }
+          current="$(git rev-parse 'FETCH_HEAD^{commit}')"
+          [ "$current" = "$VERIFIED_SHA" ] \
+            || { echo "tag $GITHUB_REF_NAME moved after verification" \
+                      "($current != verified $VERIFIED_SHA) - refusing to release"; exit 1; }
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The authored notes, sliced from the contracts' own CHANGELOG, as release.yml does for
+          # the platform. Never --latest: the platform's release stays the repository's latest.
+          version="${GITHUB_REF_NAME#spec-v}"
+          awk -v version="$version" '
+            $0 == "## " version || index($0, "## " version " ") == 1 { inside = 1; next }
+            inside && /^## [0-9]+\.[0-9]+\.[0-9]+/ { exit }
+            inside { print }
+          ' packages/spec/CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "::error::packages/spec/CHANGELOG.md has no '## $version' section -" \
+                 "refusing to publish a release whose notes nobody wrote"
+            exit 1
+          fi
+          # A Release made with the tag through the Releases page already exists: it is given
+          # the authored notes rather than created again, which GitHub refuses (422).
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" \
+               --jq .id >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --latest=false \
+              --title "terp-spec $version" --notes-file release-notes.md
+            echo "::notice::the Release for $GITHUB_REF_NAME already existed; its title and" \
+                 "notes are now the contracts' CHANGELOG section"
+            exit 0
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false \
+            --title "terp-spec $version" --notes-file release-notes.md
