@@ -23,6 +23,25 @@ decision, 0001 onwards.
   would answer, and `--operation-test` still settles it through the app's own tests. A
   move example the declaration contradicts is now listed in `baselineDisagreements`.
 
+### Fixed
+
+- **terp-core refuses opentelemetry-api 1.46.0, on which an app answers every request with a
+  500.** opentelemetry-api 1.46.0, published at 17:20 UTC on 4 December 2026, made every
+  argument of `get_logger` after the name keyword-only. Every fastapi from 0.162 to 0.165.1
+  passes the version and the logger provider by position (`fastapi/telemetry/_asgi.py`), and
+  the same release moved the default logger provider that fastapi reads as "nothing
+  configured", so every request makes that call. An app on the pair answers every request, its
+  health check included, with a 500 `TypeError`. opentelemetry-api 1.46.1, published at 21:25
+  UTC the same day, takes the arguments by position again.
+
+  An app on any Terp release whose lock was resolved between those two times holds 1.46.0 and
+  answers 500. `uv lock --upgrade-package opentelemetry-api` moves it to 1.46.1, which works;
+  that needs no Terp upgrade. From this release terp-core requires
+  `opentelemetry-api>=1.45.2,!=1.46.0`, so a lock on it cannot pick 1.46.0. The floor is there
+  because the requirement makes the package a direct dependency, and releases below 1.45.2
+  carry two trace-context parsing advisories (GHSA-xcq7-p3pf-p88h, GHSA-mf5v-w3w3-f6cg). There
+  is no ceiling, so later security fixes reach apps.
+
 ## 0.49.0 — 2026-12-04
 
 ### Upgrade notes

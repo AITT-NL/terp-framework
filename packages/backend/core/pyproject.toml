@@ -10,6 +10,15 @@ requires-python = ">=3.13"
 license = "Apache-2.0"
 dependencies = [
     "fastapi>=0.162",
+    # opentelemetry-api 1.46.0 made get_logger's arguments after the name keyword-only, and
+    # fastapi 0.162 to 0.165.1 passes them by position (fastapi/telemetry/_asgi.py), so an
+    # app on that pair answers every request with a 500. 1.46.1 takes them by position again.
+    # Naming the package makes it a direct dependency, and releases below 1.45.2 carry
+    # GHSA-xcq7-p3pf-p88h (CVE-2026-114603) and GHSA-mf5v-w3w3-f6cg (CVE-2026-126360): hence
+    # the floor. No ceiling, so security fixes reach apps. The exclusion can go once the
+    # fastapi floor above names a release that passes keywords, or once the floor here is
+    # past 1.46.0. tests/architecture/test_core_requirements.py holds this line.
+    "opentelemetry-api>=1.45.2,!=1.46.0",
     "starlette>=1.3.1",
     "sqlmodel>=0.0.22",
     # 2.7 is the first with `NoDecode`, which the comma-separated key lists rely on.
