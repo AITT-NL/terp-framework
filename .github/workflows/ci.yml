@@ -590,7 +590,8 @@ jobs:
           uv run terp verify --profile full --only diff-mutation
           printf '%s\n' '' '' 'def floor(value: int, least: int) -> int:' \
             '    return max(value, least)' >> app/limits.py
-          if uv run terp verify --profile full --only diff-mutation > /tmp/diff-mutation-red.txt; then
+          # `terp verify` writes a check's report to stderr.
+          if uv run terp verify --profile full --only diff-mutation > /tmp/diff-mutation-red.txt 2>&1; then
             cat /tmp/diff-mutation-red.txt
             echo "an untested function passed diff-mutation" >&2
             exit 1
