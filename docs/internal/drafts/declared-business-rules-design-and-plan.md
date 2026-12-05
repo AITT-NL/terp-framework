@@ -398,19 +398,21 @@ The fields arrive with their reader (ADR 0122 §3). A workbench such as Terp Stu
 Who decides, when the owner is not a user of the repository, is the workbench's to settle, and
 Terp Studio settles it in its ADRs 0115, 0116 and 0117. The owner is the person the workbench
 knows as the project's owner. The workbench keeps each decision in its own record, bound to the
-exact rule or example revision, never to a tree, and audits who decided and who asked. At its own
-step it writes the entry in `rules-approvals.json`, with `approvedBy` naming the owner as its
-audit does. It first restores the file to the app branch's copy, so an entry an agent wrote
-does not survive and an agent cannot approve its own change. A proposed example is confirmed by
-answering it: the workbench shows the input without the outcome, and the same answer confirms
-it. A different answer confirms nothing, and goes to the agent as what the owner wants.
+exact rule or example revision, never to a tree, and audits who decided (and, for a rule, who
+asked). At its own step it writes the entry in `rules-approvals.json`, with `approvedBy` naming
+the owner as its audit does. It first restores the file to the app branch's copy, so an entry an
+agent wrote does not survive and an agent cannot approve its own change. A proposed example is
+confirmed by answering it: the workbench shows the input without the outcome, and the same
+answer confirms it. A different answer confirms nothing, and goes to the agent as what the owner
+wants.
 
 A surviving mutant is asked as the question its distinguishing input poses, in the owner's
 words. A condition asks whether a row with these values may exist. A formula asks which value
-the column should get for these inputs. A move asks whether someone holding the permission may
-make that step. The answer goes to the agent as the instruction to add a proposed example with
-that input and outcome. The workbench writes no example itself, because an example is the app's
-test data. The new example comes back as a question, and the owner confirms it like any other.
+the column should get for these inputs. A move asks whether someone holding the permission it
+names may make that step, or, for a move that names none, whether anyone who may change the row
+may. The answer goes to the agent as the instruction to add a proposed example with that input
+and outcome. The workbench writes no example itself, because an example is the app's test data.
+The new example comes back as a question, and the owner confirms it like any other.
 
 ### 3.8 Stored rows are checked against the rules, on demand
 
