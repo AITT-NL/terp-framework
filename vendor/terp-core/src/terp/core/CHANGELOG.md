@@ -12,6 +12,18 @@ decision, 0001 onwards.
 
 ## 0.50.0 — unreleased
 
+### Changed
+
+- `terp rules mutate` grades a status rule's edits against its update examples in
+  memory, where the declaration alone decides the step. An example that makes a move
+  detects its removal, one refused for lack of the permission detects the dropped grant,
+  and one that refuses the very step an edit adds, as undeclared, detects that addition.
+  An example refused while its writer holds the grant met the permission's role floor
+  and settles nothing. A move edit no example tells apart stays `operation_required`,
+  with the question an example would answer, and `--operation-test` still settles it
+  through the app's own tests. A move example the declaration contradicts is now listed
+  in `baselineDisagreements`.
+
 ### Fixed
 
 - **terp-core refuses opentelemetry-api 1.46.0, on which an app answers every request with a

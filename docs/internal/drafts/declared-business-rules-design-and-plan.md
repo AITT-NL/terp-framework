@@ -1,6 +1,8 @@
 # Declared business rules, and the tests held to them — design notes and the sequenced plan
 
-> The declared-rules design is awaiting an ADR. This document also tracks implementation.
+> [ADR 0230](../../decisions/0230-a-declared-business-rule-holds-every-write-that-touches-it-and-its-owner-accepts-each-revision.md)
+> records the declared-rules design as framework 0.49.0 builds it. This document also tracks
+> implementation.
 >
 > Phase 2a includes the pytest observer, staged ORM commit validation defaults and quote persistence checks.
 >
@@ -393,6 +395,25 @@ The fields arrive with their reader (ADR 0122 §3). A workbench such as Terp Stu
 - shows a refusal as its owner sentence, not its rule id;
 - shows the owner a distinguishing example when a surviving rule mutant (§4.4) has one.
 
+Who decides, when the owner is not a user of the repository, is the workbench's to settle, and
+Terp Studio settles it in its ADRs 0115, 0116 and 0117. The owner is the person the workbench
+knows as the project's owner. The workbench keeps each decision in its own record, bound to the
+exact rule or example revision, never to a tree, and audits who decided (and, for a rule, who
+asked). At its own step it writes the entry in `rules-approvals.json`, with `approvedBy` naming
+the owner as its audit does. It first restores the file to the app branch's copy, so an entry an
+agent wrote does not survive and an agent cannot approve its own change. A proposed example is
+confirmed by answering it: the workbench shows the input without the outcome, and the same
+answer confirms it. A different answer confirms nothing, and goes to the agent as what the owner
+wants.
+
+A surviving mutant is asked as the question its distinguishing input poses, in the owner's
+words. A condition asks whether a row with these values may exist. A formula asks which value
+the column should get for these inputs. A move asks whether someone holding the permission it
+names may make that step, or, for a move that names none, whether anyone who may change the row
+may. The answer goes to the agent as the instruction to add a proposed example with that input
+and outcome. The workbench writes no example itself, because an example is the app's test data.
+The new example comes back as a question, and the owner confirms it like any other.
+
 ### 3.8 Stored rows are checked against the rules, on demand
 
 Rules hold a write. They say nothing about rows written before a rule existed, by a migration, or
@@ -504,7 +525,9 @@ pilot, try a small, deterministic set of edits to the declaration.
 - each declared move removed, one undeclared move added, and each required permission dropped.
 
 For pure expressions, run the independent examples against the changed expression in memory.
-Use operation-level tests when the observable result depends on permissions or persisted state.
+A declared move is decided by its step and the writer's grants, so its edits are graded against
+the rule's update examples in memory too. Use operation-level tests when the observable result
+depends on a permission's role floor or on persisted state.
 Compare the additional faults found, elapsed time and review effort with the baseline checks.
 An edit that survives on a rule whose examples the coverage check called complete is a gap in
 the coverage list, and the list is what gets fixed.
@@ -777,15 +800,21 @@ This phase establishes the transaction guarantees used by declared rules.
       decision to the recorded write and reports moves without a matching test as unresolved.
 - [x] During rule approval review, name previously confirmed examples that also changed
       or disappeared relative to an earlier pinned rule revision.
+- [x] Grade each move edit against the rule's update examples in memory where the
+      declaration alone decides the step. An example refused while its writer holds the
+      grant met the role floor and settles nothing. A move edit no example tells apart is
+      `operation_required`, with the question its example would answer.
 
 ### Phase 4 — the workbench (lands in terp-studio)
 
-- [ ] Rules on the data-model view: formula, owner sentence, state diagram.
-- [ ] A changed `rules-surface.json` shown as plain-language changes for the owner to approve,
-      and the approval written as an entry in `rules-approvals.json`.
-- [ ] Examples shown as confirmed, proposed or failing for the revision under review, and the
-      owner asked for the outcome of a proposed input.
-- [ ] Refusals shown as their owner sentence; surviving rule mutants shown as questions.
+- [x] Rules on the data-model view: formula, owner sentence, state diagram (Terp Studio
+      ADR 0115).
+- [x] A changed `rules-surface.json` shown as plain-language changes for the owner to approve,
+      and the approval written as an entry in `rules-approvals.json` (Terp Studio ADR 0116).
+- [x] Examples shown as confirmed, proposed or failing for the revision under review, and the
+      owner asked for the outcome of a proposed input (Terp Studio ADR 0117).
+- [x] Refusals shown as their owner sentence; surviving rule mutants shown as questions
+      (Terp Studio ADR 0117).
 
 ### Phase 5 — the decision set (the adoption proposal's third level)
 
@@ -858,8 +887,6 @@ billing trial to validate the authoring and review workflow before enabling the 
   `decimal_places` (§3.3).
 - Whether recomputing rows after a formula change gets a data-migration template.
   `terp rules check-data` reports the rows (§3.8).
-- Who may confirm an example or approve a rule when the owner is not a user of the repository,
-  and how a workbench phrases a surviving mutant as a question.
 - Whether an unapproved rule blocks a merge (`full`) or only a release. §3.4 proposes only a
   release.
 - Whether the commit backstop compares every column an application can set or a cheaper digest,

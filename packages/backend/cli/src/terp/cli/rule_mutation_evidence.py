@@ -10,6 +10,10 @@ from terp.cli.rule_decimal_examples import decimal_column
 from terp.cli.rule_mutants import formula_value
 from terp.core._rule_expressions import Comparison
 from terp.core._rule_invariants import _matches, leaves
+from terp.core._rule_transitions import _state_name
+
+#: What an example of a move can state that the declaration alone decides.
+_MOVE_OUTCOMES = ("accepted", "conflict", "permission_denied")
 
 
 def pure_cases(rule, checked, plan, editable, soft_delete):
@@ -58,6 +62,30 @@ def pure_cases(rule, checked, plan, editable, soft_delete):
                 continue
             observation = outcome["outcome"] == "accepted"
             agrees = _matches(_condition(rule["body"]["condition"]), row) == observation
+        elif rule["kind"] == "transitions" and example["operation"] == "update":
+            field = rule["body"]["column"]
+            start, end = before.get(field), changes.get(field)
+            observation = outcome.get("reason", outcome["outcome"])
+            if (
+                field not in editable
+                or start is None
+                or not _state_name(end)
+                or start == end
+                or observation not in _MOVE_OUTCOMES
+                or (observation == "accepted" and expected.get(field, end) != end)
+            ):
+                continue
+            row = {"from": start, "to": end, "grants": frozenset(example["grants"])}
+            decided = move_outcome(rule["body"], row)
+            if (
+                decided == "accepted"
+                and observation == "permission_denied"
+                and _permission(rule["body"], start, end) is not None
+            ):
+                # A permission's role floor can refuse a writer who holds its grant. The
+                # declaration alone cannot decide that case, so it is no oracle here.
+                continue
+            agrees = decided == observation
         else:
             continue
         if agrees:
@@ -67,7 +95,36 @@ def pure_cases(rule, checked, plan, editable, soft_delete):
     return cases, disagreements
 
 
+def _permission(body, start, end):
+    return next(
+        (
+            m.get("permission")
+            for m in body["moves"]
+            if (m["from"], m["to"]) == (start, end)
+        ),
+        None,
+    )
+
+
+def move_outcome(body, row):
+    """Decide one step of a status as far as the declaration decides it.
+
+    An undeclared step conflicts. A step whose permission the writer lacks is
+    permission_denied. Any other step is accepted. A role floor can still refuse
+    a writer who holds the grant; only an operation test observes that case.
+    """
+    edge = (row["from"], row["to"])
+    if not any((m["from"], m["to"]) == edge for m in body["moves"]):
+        return "conflict"
+    permission = _permission(body, *edge)
+    if permission is not None and permission not in row["grants"]:
+        return "permission_denied"
+    return "accepted"
+
+
 def result(rule, body, row):
+    if "moves" in body:
+        return move_outcome(body, row)
     if "condition" in body:
         return _matches(_condition(body["condition"]), row)
     field = body["target"]

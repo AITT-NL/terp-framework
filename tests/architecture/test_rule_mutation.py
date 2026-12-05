@@ -276,3 +276,106 @@ def test_rounding_equivalents_and_bounded_formula_search():
         )
         == 6
     )
+
+
+def test_moves_are_graded_against_update_examples_in_memory():
+    flow = records()["quote.simple-flow"]
+    body = {
+        **flow["body"],
+        "moves": [
+            {"from": "draft", "to": "sent", "permission": "q.send"},
+            {"from": "sent", "to": "closed"},
+        ],
+    }
+    rule = {**flow, "body": body}
+
+    def move(name, start, end, reason=None, grants=(), values=None, op="update"):
+        expected = (
+            {"outcome": "accepted"}
+            if reason is None
+            else {"outcome": "refused", "reason": reason}
+        )
+        example = dict(
+            id=name,
+            ruleId=rule["id"],
+            operation=op,
+            grants=list(grants),
+            status="confirmed",
+            expected=expected,
+        )
+        written = {"status": end} if values is None else values
+        return example, ({"status": start}, {"status": end}, written)
+
+    sent = move("sent", "draft", "sent", grants=["q.send"])
+    unsent = move("unsent", "draft", "sent", "permission_denied")
+    closed = move("closed", "sent", "closed")
+    reopened = move("reopened", "closed", "draft", "conflict")
+    checked = [
+        sent,
+        unsent,
+        closed,
+        reopened,
+        # A role floor can refuse a writer who holds the grant: no oracle here.
+        move("floor", "draft", "sent", "permission_denied", grants=["q.send"]),
+        # The declaration accepts this step, so the example disagrees with it.
+        move("wrong", "sent", "closed", "conflict"),
+        # No permission guards this step, so no role floor can explain a refusal.
+        move("unguarded", "sent", "closed", "permission_denied"),
+        move("written-elsewhere", "sent", "closed", values={"status": "draft"}),
+        move("validation", "sent", "closed", "validation_failed"),
+        move("self", "sent", "sent"),
+        move("blank", "sent", "  ", "conflict"),
+        move("unknown-start", None, "sent"),
+        move("create", "draft", "sent", op="create"),
+    ]
+    cases, disagreements = pure_cases(rule, checked, None, {"status"}, False)
+    assert [e["id"] for e, _, _ in cases] == ["sent", "unsent", "closed", "reopened"]
+    assert disagreements == ["wrong", "unguarded"]
+    assert pure_cases(rule, checked, None, set(), False) == ([], [])
+    rows = {r["edit"]: r for r in pilot._grade(rule, cases, None, [], {}, {"status"})}
+    assert {name: r["state"] for name, r in rows.items()} == {
+        "moves.0.remove": "detected",
+        "moves.0.drop-grant": "detected",
+        "moves.1.remove": "detected",
+        "moves.add": "detected",
+    }
+    assert rows["moves.0.remove"]["confirmed"] == ["sent", "unsent"]
+    assert rows["moves.0.drop-grant"]["confirmed"] == ["unsent"]
+    assert rows["moves.1.remove"]["confirmed"] == ["closed"]
+    assert rows["moves.add"]["confirmed"] == ["reopened"]
+    # Without the refused example, nothing tells a dropped grant apart: it stays
+    # an operation question, phrased for the owner.
+    rows = pilot._grade(rule, cases[:1], None, [], {}, {"status"})
+    (dropped,) = [r for r in rows if r["edit"] == "moves.0.drop-grant"]
+    assert dropped["state"] == "operation_required"
+    assert dropped["review"]["grants"] == []
+
+
+def test_measure_settles_a_move_an_example_answers(tmp_path, monkeypatch):
+    def move(name, start, end, reason=None):
+        expected = (
+            {"outcome": "accepted"}
+            if reason is None
+            else {"outcome": "refused", "reason": reason}
+        )
+        return dict(
+            id=name,
+            ruleId="quote.simple-flow",
+            operation="update",
+            before={"status": start},
+            changes={"status": end},
+            grants=[],
+            status="proposed",
+            expected=expected,
+        )
+
+    examples = [move("close", "draft", "closed")]
+    monkeypatch.setattr(pilot, "read_examples", lambda *a: examples)
+    (report,) = pilot.measure(tmp_path, ["quote.simple-flow"])["rules"]
+    assert report["pureExamples"] == ["close"]
+    states = {r["edit"]: r["state"] for r in report["mutations"]}
+    assert states == {"moves.0.remove": "detected", "moves.add": "operation_required"}
+    examples.append(move("reopen", "closed", "draft", "conflict"))
+    report = pilot.measure(tmp_path, ["quote.simple-flow"])
+    assert report["counts"] == {"detected": 2}
+    assert report["rules"][0]["mutations"][1]["proposed"] == ["reopen"]
