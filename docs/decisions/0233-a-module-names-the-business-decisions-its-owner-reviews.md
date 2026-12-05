@@ -1,6 +1,6 @@
 # 0233 — A module names the business decisions its owner reviews
 
-- **Status:** Accepted on 2026-12-05, with framework 0.50.0, where it is built. *What is built*
+- **Status:** Accepted on 2026-12-05, built for the release after framework 0.50.0. *What is built*
   names the tests that hold each part. *Not done* names what this decision leaves for later.
 - **Date:** 2026-12-05.
 - **Relates:** [ADR 0230](0230-a-declared-business-rule-holds-every-write-that-touches-it-and-its-owner-accepts-each-revision.md),
