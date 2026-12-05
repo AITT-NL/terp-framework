@@ -119,12 +119,9 @@ The check at start costs 0.34 ms on the example app (15 modules, four rules).
 
 ## Not done
 
-- **The set is not yet in the record.** `rules-surface.json` does not carry decisions, the start
-  does not compare them, and `rules-approvals.json` has no subject for one. The change
-  comparison the adoption proposal asks for, a decision moved to code under the same id or
-  removed from review against the base of the change and the last release, waits on that
-  record. Its shape is a contract change: the rules declaration schema in terp-spec admits no
-  property it does not name, so a terp-spec release comes first.
+- **The set in the record** is [ADR 0234](0234-a-modules-decision-set-is-in-the-reviewed-record-and-its-owner-accepts-each-decision-made-in-code.md):
+  `rules-surface.json` carries each set, the start compares it, and the owner accepts each
+  decision made in code and retires one that leaves review.
 - **No custom entry is *verified for this revision*.** That needs examples a person confirmed,
   run through the named operation at the revision under review.
 - **The declaration-first default** (decision 9), after the trial.

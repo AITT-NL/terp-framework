@@ -53,6 +53,11 @@ def rule_content_hash(record: dict) -> str:
     return _revision_hash("rule", record)
 
 
+def decision_content_hash(record: dict) -> str:
+    """Identify a decision made in code from its record: a change inside its code leaves it."""
+    return _revision_hash("decision", record)
+
+
 def example_content_hash(record: dict) -> str:
     """Identify an example independently of its rule revision or grant ordering."""
     record = {**record, "grants": sorted(set(record["grants"]))}

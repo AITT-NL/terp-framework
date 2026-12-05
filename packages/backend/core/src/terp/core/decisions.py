@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from terp.core._rule_records import validate_metadata
+from terp.core._rule_records import decision_content_hash, validate_metadata
 from terp.core.operations import OperationDefinition
 
 _ID = re.compile(r"[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*")
@@ -106,6 +106,22 @@ class Custom:
             "implementation": implementation_ref(self.implementation),
             "source": f"{code.co_filename}:{code.co_firstlineno}",
         }
+
+    def surface_record(self, module: str) -> dict[str, Any]:
+        """The entry as ``rules-surface.json`` records it, with a revision of its own (ADR 0234).
+
+        No source line: moving the code within its file leaves the revision as it was, and so
+        does a change inside the code. A new sentence, operation or implementation is a new one.
+        """
+        record = {
+            "id": self.id,
+            "module": module,
+            "kind": "custom",
+            "says": self.says,
+            "operation": self.operation.id,
+            "implementation": implementation_ref(self.implementation),
+        }
+        return {**record, "contentHash": decision_content_hash(record)}
 
 
 @dataclass(frozen=True, init=False)
@@ -268,6 +284,35 @@ def decision_problems(
     return problems
 
 
+def decision_surface(specs: Sequence[Any]) -> dict[str, list[dict[str, Any]]]:
+    """The modules' decision sets as ``rules-surface.json`` records them (ADR 0234).
+
+    ``modules`` names each module that declares a set, with its level, and ``decisions`` each
+    entry a declaration-first module names: a declared rule by its id, whose revision is the
+    rule's, or a :class:`Custom` entry with a revision of its own. A key is absent where it
+    would be empty, so the record of an app with no decision set is what it was before them.
+    """
+    modules: list[dict[str, Any]] = []
+    decisions: list[dict[str, Any]] = []
+    for spec in specs:
+        if getattr(spec, "decisions", None) is None:
+            continue
+        modules.append({"name": spec.name, "level": spec.decisions.level.value})
+        # Only a declaration-first set has entries: the other two levels are made empty.
+        decisions.extend(
+            {"id": entry, "module": spec.name, "kind": "rule"}
+            if isinstance(entry, str)
+            else entry.surface_record(spec.name)
+            for entry in spec.decisions.entries
+        )
+    surface: dict[str, list[dict[str, Any]]] = {}
+    if modules:
+        surface["modules"] = sorted(modules, key=lambda module: module["name"])
+    if decisions:
+        surface["decisions"] = sorted(decisions, key=lambda decision: decision["id"])
+    return surface
+
+
 def decision_set_refusal(specs: Sequence[Any]) -> str | None:
     """Why these modules may not be composed, or ``None``: each set says what its module does.
 
@@ -294,5 +339,6 @@ __all__ = [
     "Decisions",
     "decision_problems",
     "decision_set_refusal",
+    "decision_surface",
     "implementation_ref",
 ]

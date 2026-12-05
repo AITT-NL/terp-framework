@@ -2108,7 +2108,7 @@ def create_app(
     # Last: its routes and rules against their records (ADR 0212, 0231), its image (ADR 0218).
     local = settings.ENVIRONMENT == "local"
     refusal = startup_refusal(app, resolved_plane, collected, local=local)
-    if (refusal := refusal or startup_rules_refusal(local=local) or boot_check_refusal(local=local)) is not None:
+    if (refusal := refusal or startup_rules_refusal(local=local, specs=collected) or boot_check_refusal(local=local)) is not None:
         raise BootError(refusal)
     return app
 

@@ -136,6 +136,17 @@ module that takes declaration-first from [tool.terp] decisions and declares no s
 The project's level reaches each module a <package>/modules/<name>/module.py defines.
 A level never turns a rule off: a module moving to code only retires its rules first.
 
+rules-surface.json records the sets too (ADR 0234): each module that declares one,
+with its level, and each decision a declaration-first module names. Writing the
+record composes app.main:build to read them (--app names another factory). The
+rules-surface check and the app's start compare them like rules, and the review
+names what moved: a new sentence, a decision now made in custom code, one no longer
+tracked, a module at another level. A Custom entry has a revision of its own, so
+rules-approvals asks its owner to accept it, with subject "decision", and to retire
+the last revision of one that leaves review or moves to a declared rule. No entry
+approves a level: the owner reviews a move in the record, and the approvals check
+names it.
+
 Exercise the decision
 
 Run the module's pytest cases through the normal write API. Try 25.00% and
