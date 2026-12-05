@@ -196,6 +196,8 @@ const VIOLATION_SNIPPETS = {
   "frontend/no-dom-html-injection": "export const W = (el, html) => { el.innerHTML = html; };",
   "frontend/no-eval": "export const run = (code) => eval(code);",
   "frontend/no-framework-markers": 'export const W = () => <div data-terp="card" />;',
+  "frontend/no-mutation-pragmas":
+    "// Stryker disable next-line all: two spellings of one thing\nexport const top = (v, c) => Math.min(v, c);",
   "frontend/no-raw-clipboard": "export const copy = (text) => navigator.clipboard.writeText(text);",
   "frontend/no-raw-random-uuid": "export const newId = () => crypto.randomUUID();",
   "frontend/no-unsafe-href":

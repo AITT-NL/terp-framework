@@ -72,6 +72,7 @@ from terp.arch import (
     check_no_mutable_default_args,
     check_no_print,
     check_no_star_imports,
+    check_no_mutation_pragmas,
     check_no_todo_fixme,
     check_no_dependency_overrides,
     check_no_raw_app_routes,
@@ -2782,6 +2783,20 @@ def test_no_todo_fixme(tmp_path: pathlib.Path) -> None:
     # A marker-shaped word inside a string is not a comment: no false positive.
     _write(app, "modules/notes/service.py", "label = 'TODO list feature'\n")
     assert check_no_todo_fixme(app) == []
+
+
+def test_no_mutation_pragmas(tmp_path: pathlib.Path) -> None:
+    app = tmp_path / "app"
+    for pragma in ("# pragma: no mutate", "# pragma: no mutate start", "#pragma:no mutate"):
+        _write(app, "modules/prices/service.py", f"def capped(v, c):\n    return v > c  {pragma}\n")
+        assert _rule_names(check_no_mutation_pragmas(app)) == {"no_mutation_pragmas"}, pragma
+
+    # The pragma's text in a string or a docstring is not a pragma: no false positive.
+    _write(app, "modules/prices/service.py", 'NOTE = "# pragma: no mutate"\n')
+    assert check_no_mutation_pragmas(app) == []
+    # A coverage pragma is a different tool's, and not this rule's to count.
+    _write(app, "modules/prices/service.py", "x = 1  # pragma: no cover\n")
+    assert check_no_mutation_pragmas(app) == []
 
 
 def test_no_mutable_default_args(tmp_path: pathlib.Path) -> None:

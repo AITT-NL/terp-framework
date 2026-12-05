@@ -49,6 +49,41 @@ decision, 0001 onwards.
   context, so its `error.app` line names it; the response does not. A value its column cannot
   hold is no rule's verdict (ADR 0230 decision 3), and its refusal names no rule.
 
+- **`terp verify --profile full` asks whether a test would notice each line a change writes
+  going wrong (`diff-mutation`, ADR 0232).** Coverage says a line ran, not that any test would
+  fail if it were wrong. The new check copies the working tree into a scratch directory, runs
+  mutmut there on the functions that hold a line the change adds or edits, and judges every
+  mutant on such a line: one a test fails on, that times out or that crashes the test process is
+  detected; one that survives every test that runs it, that no test runs, or that was not run is
+  red, named by file, line and key with its diff and what answers it. The change is the one the
+  business-rule checks read (`TERP_RULES_BASE_REF`, else the merge base with the default
+  branch), and a line it did not write is not its debt. A function mutmut makes no mutant of (a
+  decorated one, a method of a nested class, one defined under an `if`, a `try`, a `with` or a
+  loop) is named in every report and not judged, and a change with nothing else to ask about
+  gives no verdict. A test module that imports `terp.arch` is left out of the mutation run,
+  because the gate would read mutmut's rewritten copy, and the report says how many were. The
+  check runs in `full` and `release` and answers the `test-adequacy` assurance lane, which read
+  not-run until now.
+  A new catalog rule, `no_mutation_pragmas`, refuses mutmut's `# pragma: no mutate` unless a
+  person justifies it with `# arch-allow-no-mutation-pragmas: <why the two are equivalent>`,
+  counted in the escape-hatch budget. `terp guide testing` says how to answer a finding. On the
+  example app a one-line change took 255 seconds where the plain suite takes 126, and found two
+  pagination arguments no test of the tasks list notices being dropped.
+
+- **The same question for the frontend: `frontend-diff-mutation` (ADR 0232 decision 8).** It
+  runs Stryker with the vitest runner over the lines a change adds or edits under
+  `frontend/src` (tests, declaration files and what Git ignores aside), in the same profiles,
+  with the same change base, and answers the same lane. Terp writes the one Stryker
+  configuration and hands Stryker each run of written lines as a `mutate` range, so only a
+  mutant that lies wholly within the change's own lines is made; an app's own Stryker
+  configuration file is refused. A mutant a test kills, that times out or that errors the run is
+  detected; one that survives, that no test covers, that only a type check catches or that was
+  not run is red, named by file, line and mutator with its diff. An app with no `frontend/` is
+  not asked. A new frontend lint rule, `no-mutation-pragmas`, refuses Stryker's
+  `// Stryker disable` comment unless a person justifies it with
+  `// terp-allow-no-mutation-pragmas: <why the two are equivalent>`, counted in
+  `frontend/escape-hatch-budget.json`; the check counts each mutant such a comment excuses.
+
 ### Changed
 
 - `terp rules mutate` grades a status rule's edits against its update examples in
@@ -92,6 +127,23 @@ decision, 0001 onwards.
   without it the image starts as before, with a warning if the app declares rules.
 - **A release whose image carries the rules record needs a signer of this release or later.**
   An older `terp release sign` refuses `/srv/rules-surface.json` as a file it holds to nothing.
+- **`terp verify --profile full` runs `diff-mutation`, which needs mutmut in the dev group:**
+  `uv add --dev "mutmut>=3.10.0,<4"` (a project generated from this release has it). Without
+  it the check is red and names that command. A change whose changed lines no test notices going
+  wrong is red in CI from this release: write the test the finding names. The check runs the
+  suite in a scratch copy of the project's files Git tracks or would track, so a test that reads
+  a file Git ignores, or one outside the project, fails there; and it refuses a `[tool.mutmut]`
+  table of the app's own. `copier update` renames the template CI step that sets
+  `TERP_RULES_BASE_REF`, which both checks read.
+- **An app with a frontend also runs `frontend-diff-mutation`, which needs Stryker in the
+  frontend's dev dependencies:** `npm --prefix frontend install --save-dev
+  "@stryker-mutator/core@^10.1.1" "@stryker-mutator/vitest-runner@^10.1.1"` (a project
+  generated from this release has both). Without them the check is red and names that command.
+  A change whose frontend lines no test notices going wrong is red in CI from this release, and
+  a `stryker.config.*` or `.strykerrc*` of the app's own is refused. The new frontend lint rule
+  `no-mutation-pragmas` is on in `npm run lint`; an app with no `// Stryker disable` comment
+  has nothing to change. The template's frontend also overrides `qs` to `^6.17.1`, because the
+  version Stryker's dependencies resolve carries moderate advisories that `npm audit` reports.
 - **`terp-cap-audit` adds a migration**, a nullable `rules` column on `audit_event`. An app that
   mounts the audit capability runs its migrations on upgrade, as for any release that adds one;
   rows written before it keep `rules` empty. The audit API's `AuditEventRead` gains `rules`, so

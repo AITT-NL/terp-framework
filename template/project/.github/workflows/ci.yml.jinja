@@ -115,7 +115,9 @@ jobs:
 {%- endif %}
       # The merge bar. platform-install runs first and refuses a mixed install before the
       # rest of the run spends time proving things about a combination never released.
-      - name: Identify the change base for business-rule review
+      # The change base is what the business-rule checks and the mutation checks (ADR 0232)
+      # judge this change against; the checkout above keeps the history that needs.
+      - name: Identify the change base the business-rule and mutation checks read
         run: |
           base="$(jq -er '.pull_request.base.sha // .before' "$GITHUB_EVENT_PATH")"
           [[ "$base" =~ ^[0-9a-f]{40,64}$ ]]

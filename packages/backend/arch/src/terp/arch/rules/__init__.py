@@ -49,7 +49,7 @@ from terp.arch.rules.authz import (
     check_policy_refs_resolve,
     check_public_modules_are_read_only,
 )
-from terp.arch.rules.budget import check_escape_hatch_budget
+from terp.arch.rules.budget import check_escape_hatch_budget, ungoverned_marker_violations
 from terp.arch.rules.composition import check_module_list_is_unconditional
 from terp.arch.rules.deployment import (
     check_deployment_declaration_is_readable,
@@ -70,6 +70,7 @@ from terp.arch.rules.hygiene import (
     check_no_empty_tests,
     check_no_eval_or_exec,
     check_no_mutable_default_args,
+    check_no_mutation_pragmas,
     check_no_print,
     check_no_star_imports,
     check_no_todo_fixme,
@@ -209,6 +210,7 @@ RULE_ROOT_KINDS: dict[str, frozenset[RootKind]] = {
     "schedules_declare_misfire": EVERY_ROOT,
     "no_print": EVERY_ROOT,
     "no_todo_fixme": EVERY_ROOT,
+    "no_mutation_pragmas": EVERY_ROOT,
     "no_mutable_default_args": EVERY_ROOT,
     "no_naive_datetime": EVERY_ROOT,
     "no_oversized_python_files": EVERY_ROOT,
@@ -366,6 +368,7 @@ _ALL_RULES: tuple[Callable[..., list[ArchViolation]], ...] = (
     check_no_blocking_sleep,
     check_no_print,
     check_no_todo_fixme,
+    check_no_mutation_pragmas,
     check_no_mutable_default_args,
     check_no_empty_tests,
     check_mutations_emit_audit,
@@ -505,39 +508,6 @@ def assert_app_clean(
         )
 
 
-def ungoverned_marker_violations(
-    app_root: str | pathlib.Path | ScanRoot,
-    *more_roots: str | pathlib.Path | ScanRoot,
-    package: str = "app",
-) -> list[ArchViolation]:
-    """The fail-closed ungoverned-opt-out condition, as structured violations.
-
-    :func:`assert_app_clean` refuses (with a plain ``AssertionError``) to honour any
-    ``# arch-allow-*`` marker when no escape-hatch budget governs it. This is the
-    same condition projected as :class:`ArchViolation` values (rule
-    ``ungoverned_escape_hatch``, one per marker line), so a structured renderer
-    (``terp check --format json``) reports it in-band instead of crashing. Every
-    scanned root contributes its markers, for the same reason the budget is shared.
-    """
-    roots = _scan_roots((app_root, *more_roots), package=package)
-    violations = [
-        ArchViolation(
-            rule="ungoverned_escape_hatch",
-            path=path,
-            line=line,
-            message=(
-                "'# arch-allow-*' opt-out marker is not governed by an escape-hatch "
-                "budget; pass --budget escape-hatch-budget.json (a checked-in ratchet) "
-                "or remove the marker"
-            ),
-        )
-        for root in roots
-        for path, per_line in _scan_allow_markers(root.path).items()
-        for line in sorted(per_line)
-    ]
-    return sorted(violations, key=lambda violation: (violation.path, violation.line))
-
-
 __all__ = [
     "APP_ROOT_ONLY",
     "EVERY_ROOT",
@@ -603,6 +573,7 @@ __all__ = [
     "check_no_print",
     "check_no_star_imports",
     "check_no_todo_fixme",
+    "check_no_mutation_pragmas",
     "check_no_dependency_overrides",
     "check_no_raw_app_routes",
     "check_module_list_is_unconditional",

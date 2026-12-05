@@ -21,6 +21,7 @@ from terp.arch.rules._support import (
     _file_comments,
     _rel,
     _rule_token,
+    _scan_allow_markers,
 )
 
 if TYPE_CHECKING:  # circular at runtime: the registry package imports this module
@@ -240,3 +241,38 @@ def check_escape_hatch_budget(
                 )
             )
     return violations + located
+
+
+def ungoverned_marker_violations(
+    app_root: str | pathlib.Path | ScanRoot,
+    *more_roots: str | pathlib.Path | ScanRoot,
+    package: str = "app",
+) -> list[ArchViolation]:
+    """The fail-closed ungoverned-opt-out condition, as structured violations.
+
+    :func:`assert_app_clean` refuses (with a plain ``AssertionError``) to honour any
+    ``# arch-allow-*`` marker when no escape-hatch budget governs it. This is the
+    same condition projected as :class:`ArchViolation` values (rule
+    ``ungoverned_escape_hatch``, one per marker line), so a structured renderer
+    (``terp check --format json``) reports it in-band instead of crashing. Every
+    scanned root contributes its markers, for the same reason the budget is shared.
+    """
+    from terp.arch.rules import _scan_roots
+
+    roots = _scan_roots((app_root, *more_roots), package=package)
+    violations = [
+        ArchViolation(
+            rule="ungoverned_escape_hatch",
+            path=path,
+            line=line,
+            message=(
+                "'# arch-allow-*' opt-out marker is not governed by an escape-hatch "
+                "budget; pass --budget escape-hatch-budget.json (a checked-in ratchet) "
+                "or remove the marker"
+            ),
+        )
+        for root in roots
+        for path, per_line in _scan_allow_markers(root.path).items()
+        for line in sorted(per_line)
+    ]
+    return sorted(violations, key=lambda violation: (violation.path, violation.line))
