@@ -663,16 +663,22 @@ This phase establishes the transaction guarantees used by declared rules.
       automatically. Trusted service and worker entry points can bind an authenticated
       principal to their session with `bind_transition_principal`. The quote tests
       verify HTTP 403, rollback of nested saves, and the published flow revision.
-- [ ] terp-core: finish the condition expressions, including the null test;
+- [x] terp-core: finish the condition expressions, including the null test;
       evaluation at `_save` against the validated snapshot, with an invariant judged only when
       the row is new or its columns change; boot
       validation of numeric declarations and derived columns in input schemas. Exercise the
       value bounds on API and custom service writes. Compare the bound expression,
       dependencies and approval hash for the same declaration written inline and through a
       helper. Bind the helper to a second table with different input column names and verify
-      its own bindings in inspect. Built: the comparison with `rules-surface.json` at startup
-      (ADR 0231, 0.50.0). Production refusing at startup a revision its owner has not accepted
-      waits on the owner's acceptance of the example app's rules (ADR 0231, *Not done*).
+      its own bindings in inspect. A limit that does not fit its column, a formula whose scale
+      its output cannot hold and a write schema that exposes a calculated column are refused
+      when the model is mapped or the service is defined. The invariant and calculation tests
+      compare inline and helper declarations, and the margin helper is bound to a second table
+      that inspection shows with its own columns.
+- [x] Compare the rules an app declares with `rules-surface.json` when it starts, and refuse a
+      difference outside local development (ADR 0231, 0.50.0).
+- [ ] Refuse at startup, in production, a rule revision its owner has not accepted. This waits
+      on the owner's acceptance of the example app's rules (ADR 0231, *Not done*).
 - [x] Draft-only archive and compound row conditions. Declare
       `col("deleted_at").is_null() | col("status").equals("draft")`. Soft-deleting a
       historical draft at 30% stamps the row and preserves the discount. An approved

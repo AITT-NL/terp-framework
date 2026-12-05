@@ -434,6 +434,43 @@ def test_rules_held_in_any_shape_but_rules_refuse_to_bind_and_a_rules_column_is_
     mapped(lambda self: [])
 
 
+def test_a_helper_binds_like_its_inline_formula_and_to_each_table_s_own_columns():
+    """A rule record cannot tell a helper from the expression it returns: the reads, the
+    dependencies and the hash an owner accepts are the same. Bound to another table, the same
+    helper reads that table's own columns, and inspection shows each binding as its own."""
+
+    def mapped(expr):
+        return _map(
+            [
+                Derived("net", "result", expr, "Net."),
+                Invariant("covered", col("result") >= 0, "Covers costs."),
+            ],
+            a=Numeric(8, 2),
+            b=Numeric(8, 2),
+            c=Numeric(8, 2),
+            result=Numeric(8, 2),
+        )
+
+    inline = declared_rules(mapped(col("a") - col("b") - col("c")))
+    helper = declared_rules(mapped(net_margin(col("a"), col("b"), col("c"))))
+    assert inline == helper
+    covered, net = helper
+    assert covered["dependencies"] == {"net": net["contentHash"]}
+
+    margin = {rule["id"]: rule for rule in declared_rules(RuleQuote)}["quote.margin"]
+    remaining = {rule["id"]: rule for rule in declared_rules(Balance)}["balance.net"]
+    assert margin["reads"] == ["labour_cost", "material_cost", "revenue"]
+    assert remaining["reads"] == ["credit", "fee", "gross"]
+    assert margin["contentHash"] != remaining["contentHash"]
+    shown = render_schema_graph(
+        build_schema_graph(
+            [], mappers=[inspect(RuleQuote), inspect(Balance)], metadata_tables=[]
+        )
+    )
+    assert "margin = revenue - material_cost - labour_cost" in shown
+    assert "remaining = gross - fee - credit" in shown
+
+
 def test_one_missing_operand_changes_both_rule_revisions_and_grouping_is_visible():
     def mapped(expr):
         return _map(

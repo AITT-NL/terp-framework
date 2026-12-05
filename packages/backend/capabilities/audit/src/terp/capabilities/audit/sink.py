@@ -42,6 +42,7 @@ def _persist_audit(session: Session, record: AuditRecord, policy: AuditPolicy) -
         actor_id=record.actor_id,
         request_id=_clip(record.request_id, 64),
         payload=dict(record.payload) if record.payload else None,
+        rules=dict(record.rules) if record.rules else None,
     )
     session.add(event)  # arch-allow-mutations-emit-audit: this IS the durable audit sink, the base of the write stack — it cannot route through BaseService
     record_write(session, event, "append")

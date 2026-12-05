@@ -8,7 +8,7 @@ from terp.core._rule_expressions import DecimalColumn
 from terp.core._rule_invariants import BoundInvariant
 from terp.core._rule_transitions import BoundTransitions
 from terp.core.errors import ErrorDetail
-from terp.core.rules import _bound, _BoundDerived
+from terp.core.rules import _bound, _BoundDerived, _revisions
 
 
 class StoredRulePlan:
@@ -17,10 +17,7 @@ class StoredRulePlan:
     def __init__(self, model):
         mapper = inspect(model)
         self._bindings = _bound.get(model, ())
-        self.revisions = {
-            binding.rule.id: binding.record()["contentHash"]
-            for binding in self._bindings
-        }
+        self.revisions = dict(_revisions.get(model, {}))
         self.columns = {
             field: mapper.columns[field]
             for binding in self._bindings

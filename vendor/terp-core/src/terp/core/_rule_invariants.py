@@ -230,7 +230,9 @@ class BoundInvariant:
             body={"condition": _record(self.rule.condition, self.columns)},
         )
 
-    def apply(self, session: Session, state: InstanceState) -> ErrorDetail | None:
+    def apply(self, session: Session, state: InstanceState) -> ErrorDetail | bool:
+        """A refusal, or whether this rule judged the write: only one that changes a column
+        it reads is judged by it (ADR 0230)."""
         inputs = {
             field: commit_validation.rule_input(session, state, field)
             for field in self.columns
@@ -241,8 +243,9 @@ class BoundInvariant:
             if not _unchanged(previous, value)
         ]
         if not changed:
-            return None
-        return self.check({field: value for field, (_, value) in inputs.items()}, changed[0])
+            return False
+        refusal = self.check({field: value for field, (_, value) in inputs.items()}, changed[0])
+        return True if refusal is None else refusal
 
     def check(self, row, location: str) -> ErrorDetail | None:
         values = {}
