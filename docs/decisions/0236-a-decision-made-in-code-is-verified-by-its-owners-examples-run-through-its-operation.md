@@ -50,7 +50,7 @@
    *unchecked*, never as passed. What counts is what ran: `run_decision_example` records the
    revision of the fields it ran, so a test that replaced the expectation, built the example
    by hand or edited it in place ran another revision than its marker names, and is
-   unchecked too. It runs a copy of the example taken on entry, so nothing the test does
+   unchecked too when it passes (and failed when it fails, never answered otherwise). It runs a copy of the example taken on entry, so nothing the test does
    while it runs (in `grant`, or in a route) changes what is checked. A test that fails is
    recorded as **answered otherwise** when the decision's call, in the test's own call
    phase, answered other than its owner expects for the revision its marker names; any other

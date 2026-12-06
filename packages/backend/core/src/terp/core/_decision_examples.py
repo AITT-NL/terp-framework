@@ -324,7 +324,7 @@ def run_decision_example(app: Any, client: Any, example: DecisionExample, *,
 
     What counts for the example is what ran: an example whose fields a test replaced, or one
     it built by hand, is another revision than the one its owner confirmed, and its test is
-    recorded as unchecked however it ends. The run is of a copy taken on entry, so nothing the
+    never recorded as passed: unchecked when it passes, failed when it fails. The run is of a copy taken on entry, so nothing the
     test does while it runs (in *grant*, or in a route) changes what is held.
     """
     example = copy.deepcopy(example)
