@@ -1,0 +1,418 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://terp.dev/spec/rules-declaration.schema.json",
+  "title": "Bound business rules",
+  "description": "The application rule surface projected by inspect. Each revision binds a rule to the columns and types of one table. Where a module declares a decision set, the surface also names its level and each decision its owner reviews.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "rules"],
+  "properties": {
+    "schemaVersion": {"type": "integer", "const": 1},
+    "rules": {"type": "array", "items": {"$ref": "#/$defs/rule"}},
+    "modules": {
+      "description": "Each module that declares a decision set, with its level, in ascending name order. Absent where none declares one.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/module"},
+      "uniqueItems": true
+    },
+    "decisions": {
+      "description": "Each decision a declaration-first module names, in ascending id order. A rule entry names a rule in `rules`, whose revision is its own. A custom entry describes a decision made in code and has a revision of its own. Absent where no module names one.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/decision"},
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "table",
+        "kind",
+        "says",
+        "semanticsVersion",
+        "columns",
+        "reads",
+        "writes",
+        "dependencies",
+        "body",
+        "contentHash"
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/ruleId"},
+        "table": {
+          "type": "string",
+          "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
+        },
+        "kind": {"enum": ["invariant", "derived", "transitions"]},
+        "says": {
+          "type": "string",
+          "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
+        },
+        "source": {
+          "type": "string",
+          "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
+        },
+        "semanticsVersion": {"type": "integer", "const": 1},
+        "columns": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]": {"$ref": "#/$defs/columnType"}
+          }
+        },
+        "reads": {"type": "array", "items": {"$ref": "#/$defs/columnName"}, "uniqueItems": true},
+        "writes": {"type": "array", "items": {"$ref": "#/$defs/columnName"}, "uniqueItems": true},
+        "dependencies": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*(?![\\s\\S])": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])"}
+          }
+        },
+        "body": {"type": "object"},
+        "contentHash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"enum": ["invariant"]}}, "required": ["kind"]},
+          "then": {
+            "properties": {
+              "body": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["condition"],
+                "properties": {"condition": {"$ref": "#/$defs/expression"}}
+              },
+              "writes": {"maxItems": 0}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"enum": ["derived"]}}, "required": ["kind"]},
+          "then": {
+            "properties": {
+              "body": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["target", "formula"],
+                "properties": {
+                  "target": {"$ref": "#/$defs/columnName"},
+                  "formula": {"$ref": "#/$defs/expression"}
+                }
+              },
+              "writes": {"minItems": 1, "maxItems": 1}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"enum": ["transitions"]}}, "required": ["kind"]},
+          "then": {
+            "properties": {
+              "body": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["column", "initial", "moves"],
+                "properties": {
+                  "column": {"$ref": "#/$defs/columnName"},
+                  "initial": {
+                    "type": "string",
+                    "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
+                  },
+                  "moves": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["from", "to"],
+                      "properties": {
+                        "from": {
+                          "type": "string",
+                          "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
+                        },
+                        "to": {
+                          "type": "string",
+                          "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
+                        },
+                        "permission": {
+                          "type": "string",
+                          "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
+                        }
+                      }
+                    },
+                    "uniqueItems": true
+                  }
+                }
+              },
+              "reads": {"minItems": 1, "maxItems": 1},
+              "writes": {"maxItems": 0}
+            }
+          }
+        }
+      ]
+    },
+    "columnName": {
+      "type": "string",
+      "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
+    },
+    "ruleId": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*(?![\\s\\S])"},
+    "moduleName": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])"},
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "level"],
+      "properties": {
+        "name": {"$ref": "#/$defs/moduleName"},
+        "level": {"enum": ["declaration-first", "selective", "code-only"]}
+      }
+    },
+    "decision": {
+      "type": "object",
+      "required": ["id", "module", "kind"],
+      "properties": {"kind": {"enum": ["rule", "custom"]}},
+      "if": {"properties": {"kind": {"enum": ["custom"]}}, "required": ["kind"]},
+      "then": {"$ref": "#/$defs/customDecision"},
+      "else": {"$ref": "#/$defs/ruleDecision"}
+    },
+    "ruleDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "module", "kind"],
+      "properties": {
+        "id": {"$ref": "#/$defs/ruleId"},
+        "module": {"$ref": "#/$defs/moduleName"},
+        "kind": {"enum": ["rule"]}
+      }
+    },
+    "customDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "module", "kind", "says", "operation", "implementation", "contentHash"],
+      "properties": {
+        "id": {"$ref": "#/$defs/ruleId"},
+        "module": {"$ref": "#/$defs/moduleName"},
+        "kind": {"enum": ["custom"]},
+        "says": {
+          "type": "string",
+          "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
+        },
+        "operation": {"type": "string", "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*(?![\\s\\S])"},
+        "implementation": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*(?![\\s\\S])"
+        },
+        "contentHash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])"}
+      }
+    },
+    "columnType": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "nullable", "personal"],
+      "properties": {
+        "type": {"enum": ["text", "integer", "decimal", "boolean", "date", "datetime"]},
+        "nullable": {"type": "boolean"},
+        "personal": {"type": "boolean"},
+        "precision": {"type": "integer", "minimum": 1, "maximum": 15},
+        "scale": {"type": "integer", "minimum": 0, "maximum": 15}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"type": {"enum": ["decimal"]}}, "required": ["type"]},
+          "then": {"required": ["precision", "scale"]}
+        },
+        {
+          "if": {
+            "properties": {"type": {"enum": ["text", "integer", "boolean", "date", "datetime"]}},
+            "required": ["type"]
+          },
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "nullable", "personal"],
+            "properties": {
+              "type": {"enum": ["text", "integer", "decimal", "boolean", "date", "datetime"]},
+              "nullable": {"type": "boolean"},
+              "personal": {"type": "boolean"}
+            }
+          }
+        }
+      ]
+    },
+    "expression": {
+      "type": "object",
+      "required": ["op"],
+      "properties": {
+        "op": {
+          "enum": [
+            "col",
+            "decimal",
+            "integer",
+            "text",
+            "boolean",
+            "date",
+            "datetime",
+            "null",
+            "not",
+            "is_null",
+            "+",
+            "-",
+            "*",
+            "/",
+            "==",
+            "!=",
+            "<",
+            "<=",
+            ">",
+            ">=",
+            "and",
+            "or",
+            "min",
+            "max",
+            "round"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"op": {"enum": ["col"]}}, "required": ["op"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "name"],
+            "properties": {"op": {"enum": ["col"]}, "name": {"$ref": "#/$defs/columnName"}}
+          }
+        },
+        {
+          "if": {"properties": {"op": {"enum": ["decimal"]}}, "required": ["op"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "value"],
+            "properties": {
+              "op": {"enum": ["decimal"]},
+              "value": {
+                "type": "string",
+                "pattern": "^(0|-?([1-9][0-9]*(\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9]))(?![\\s\\S])"
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"op": {"enum": ["integer"]}}, "required": ["op"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "value"],
+            "properties": {
+              "op": {"enum": ["integer"]},
+              "value": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"op": {"enum": ["text"]}}, "required": ["op"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "value"],
+            "properties": {"op": {"enum": ["text"]}, "value": {"type": "string"}}
+          }
+        },
+        {
+          "if": {"properties": {"op": {"enum": ["boolean"]}}, "required": ["op"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "value"],
+            "properties": {"op": {"enum": ["boolean"]}, "value": {"type": "boolean"}}
+          }
+        },
+        {
+          "if": {"properties": {"op": {"enum": ["date"]}}, "required": ["op"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "value"],
+            "properties": {
+              "op": {"enum": ["date"]},
+              "value": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(?![\\s\\S])"
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"op": {"enum": ["datetime"]}}, "required": ["op"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "value"],
+            "properties": {
+              "op": {"enum": ["datetime"]},
+              "value": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,6})?Z(?![\\s\\S])"
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"op": {"enum": ["null"]}}, "required": ["op"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op"],
+            "properties": {"op": {"enum": ["null"]}}
+          }
+        },
+        {
+          "if": {"properties": {"op": {"enum": ["not", "is_null"]}}, "required": ["op"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "arg"],
+            "properties": {"op": {"enum": ["not", "is_null"]}, "arg": {"$ref": "#/$defs/expression"}}
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": ["+", "-", "*", "/", "==", "!=", "<", "<=", ">", ">=", "and", "or", "min", "max"]
+              }
+            },
+            "required": ["op"]
+          },
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "left", "right"],
+            "properties": {
+              "op": {
+                "enum": ["+", "-", "*", "/", "==", "!=", "<", "<=", ">", ">=", "and", "or", "min", "max"]
+              },
+              "left": {"$ref": "#/$defs/expression"},
+              "right": {"$ref": "#/$defs/expression"}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"op": {"enum": ["round"]}}, "required": ["op"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "arg", "places", "mode"],
+            "properties": {
+              "op": {"enum": ["round"]},
+              "arg": {"$ref": "#/$defs/expression"},
+              "places": {"type": "integer", "minimum": 0, "maximum": 15},
+              "mode": {"enum": ["half_even", "half_up", "half_down", "up", "down", "ceiling", "floor"]}
+            }
+          }
+        }
+      ]
+    }
+  }
+}

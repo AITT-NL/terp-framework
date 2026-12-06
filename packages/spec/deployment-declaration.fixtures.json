@@ -1,0 +1,181 @@
+{
+  "_comment": "The shared fixtures for deployment-declaration.schema.json, so every reader of a deployment declaration runs the same ones. 'refusals' names, for each violation case of the three deployment rules in the corpus, the field the refusal is about and the values that field allows: a reader's test asserts its message names both, which is how 'rejected with the field and the allowed values' becomes checkable rather than a habit. A field is a path into deployment.json ('$' is the document), or, where 'in' is given, into that file: a profile, pyproject.toml or the template's answers file, and for a build file or an ignore file '$' is the whole file. The render rule's cases cannot carry the expected render, because a stack's generator renders its own bytes and they move with every framework release's base-image digests, so its violations are red whatever the render is and its compliant cases are the states it is silent in. A violation case's deployment.json need not be strict JSON: a case whose field is '$' holds a file a lenient parser reads and a reader refuses whole, a key written twice in one object or a number that is no JSON number (NaN, an infinity), or objects and arrays nested more than 64 deep (the document itself is the first), which a reader counts in the bytes before it parses them so the refusal never depends on where a parser's own stack ends, so a reader's test hands the reader the file's bytes and never a document some other parser already read. A key in a field that is no plain name is written as JSON in brackets, cut at 64 characters. A case that names a system package ships the table it resolves against as system-package-table.json, as a case that names a datastore kind ships datastore-table.json. 'trees' are the cases the corpus cannot carry, because a wheel or a tarball carries no symbolic link and a corpus case is not a version-control work tree: each describes a tree that a reader's own test builds on disk - writing 'files', creating each of 'links' as a symbolic link to its relative target, and making the tree root a work tree when 'workTree' is set - and then runs the rule over 'projectRoot'. 'resolve' lists the paths the declaration leads a reader to, each relative to its 'base', and where each lands against the checkout: the root of the work tree that holds the project, or the project root itself when it lies in none. Every name, host and image here is invented.",
+  "refusals": {
+    "backend/deployment_declaration_is_readable": {
+      "violation-01": { "field": "$", "allowed": "one JSON object" },
+      "violation-02": { "field": "$", "allowed": "one JSON object, not an array" },
+      "violation-03": { "field": "$.units[0].image", "allowed": "a unit's keys: backup, command, dependsOn, env, healthPath, id, instances, kind, livenessPath, migrations, role, size, stateful, version - there is no image key: name a datastore by kind and version, or build the unit from the checkout" },
+      "violation-04": { "field": "$.units[0].statefull", "allowed": "a unit's keys, among them stateful" },
+      "violation-05": { "field": "$.environments", "allowed": "the top-level keys: build, compose, externalDatabase, rollback, schemaVersion, sizes, units, volumes - an environment is the deploying tool's record, not this file" },
+      "violation-06": { "field": "$.schemaVersion", "allowed": "1" },
+      "violation-07": { "field": "$.schemaVersion", "allowed": "1" },
+      "violation-08": { "field": "$.build", "allowed": "generated or own" },
+      "violation-09": { "field": "$.build", "allowed": "beside unmanaged, only reason and schemaVersion" },
+      "violation-10": { "field": "$.reason", "allowed": "a sentence saying why a tool cannot drive this deploy" },
+      "violation-11": { "field": "$.reason", "allowed": "a sentence that is not blank" },
+      "violation-12": { "field": "$.build", "allowed": "generated or own" },
+      "violation-13": { "field": "$.units[1].command", "allowed": "an argument list of strings, never a shell string" },
+      "violation-14": { "field": "$.units[1].command[1]", "allowed": "text without control characters" },
+      "violation-15": { "field": "$.reason", "allowed": "text without control characters" },
+      "violation-16": { "field": "$.reason", "allowed": "at most 500 characters" },
+      "violation-17": { "field": "$.units[2].instances", "allowed": "many or one" },
+      "violation-18": { "field": "$.units[2].size", "allowed": "a key of sizes: small" },
+      "violation-19": { "field": "$.units[0].backup", "allowed": "a policy with every and keep - client is valid only on externalDatabase" },
+      "violation-20": { "field": "$.units[0].backup.every", "allowed": "an ISO 8601 duration, such as P1D or PT6H" },
+      "violation-21": { "field": "$.rollback.strategy", "allowed": "redeploy-previous-release" },
+      "violation-22": { "field": "$.units[0].version", "allowed": "the datastore version, declared with its kind: 17 for postgres" },
+      "violation-23": { "field": "$.units[0].version", "allowed": "a version the datastore table carries for postgres: 17" },
+      "violation-24": { "field": "$.units[4].id", "allowed": "an id no other unit has" },
+      "violation-25": { "field": "$.compose.file", "allowed": "a path relative to the project root, with forward slashes" },
+      "violation-26": { "field": "$.compose.file", "allowed": "a path that resolves inside the checkout" },
+      "violation-27": { "field": "$.compose.file", "allowed": "a deployment profile, never the development one (docker-compose.yml)" },
+      "violation-28": { "field": "$.compose.overrides[0]", "allowed": "a deployment profile, never the development one the development declaration names (compose.dev.yml)" },
+      "violation-29": { "field": "$.units[0].stateful", "allowed": "true - a backup policy sits only on a unit declared stateful" },
+      "violation-30": { "field": "$.approvals", "allowed": "nothing - approvals is deploy policy: it belongs to the deploying tool's environment policy, not to this file" },
+      "violation-31": { "field": "$.publishers", "allowed": "nothing - publishers is deploy policy: it belongs to the deploying tool's environment policy, not to this file" },
+      "violation-32": { "field": "$.units[3].access", "allowed": "nothing - access is deploy policy: it belongs to the deploying tool's environment policy, not to this file" },
+      "violation-33": { "field": "$.gatePolicy", "allowed": "nothing - gatePolicy is deploy policy: it belongs to the deploying tool's environment policy, not to this file" },
+      "violation-34": { "field": "$.requiredApprovals", "allowed": "nothing - requiredApprovals is deploy policy: it belongs to the deploying tool's environment policy, not to this file" },
+      "violation-35": { "in": "docker-compose.prod.yml", "field": "services.api.build.context", "allowed": "a build context that resolves inside the checkout" },
+      "violation-36": { "field": "$.externalDatabase.backup", "allowed": "client" },
+      "violation-37": { "field": "$.sizes.small.cpu", "allowed": "a number of cores above 0" },
+      "violation-38": { "field": "$.units[2].env[0]", "allowed": "an upper-case variable name, as the variable manifest declares one" },
+      "violation-39": { "field": "$.units", "allowed": "at least one unit" },
+      "violation-40": { "field": "$.unmanaged", "allowed": "true, or leave the key out" },
+      "violation-41": { "field": "$.generator", "allowed": "nothing beside build own - generator is valid only beside build generated" },
+      "violation-42": { "field": "$.generator.systemPackages[0]", "allowed": "a package of the system-package table: none - this table carries no package" },
+      "violation-43": { "field": "$.generator.systemPackages[0]", "allowed": "a package name: lower-case letters, digits, + . and -, beginning with a letter or a digit" },
+      "violation-44": { "field": "$.volumes[0].mount.path", "allowed": "a path inside var/, relative to where the image runs the app, such as var/files" },
+      "violation-45": { "field": "$.volumes[0].mount.path", "allowed": "a path inside var/ with no segment that begins with a dot" },
+      "violation-46": { "field": "$.volumes[0].mount.units[1]", "allowed": "a declared unit's id: api, db, migrate, web" },
+      "violation-47": { "field": "$.volumes[0].mount", "allowed": "a mount: in the generated state the generator renders where each volume goes" },
+      "violation-48": { "field": "$.generator.recipes.site", "allowed": "a declared web unit's id: web" },
+      "violation-49": { "field": "$.generator.recipes.api", "allowed": "a declared web unit's id: web" },
+      "violation-50": { "field": "$.generator.recipes.web", "allowed": "static-site" },
+      "violation-51": { "field": "$.generator.recipes.-web", "allowed": "a declared web unit's id: web" },
+      "violation-52": { "field": "$.generator.recipes[\"public site\"]", "allowed": "a declared web unit's id: web" },
+      "violation-53": { "field": "$", "allowed": "one JSON object, each key once" },
+      "violation-54": { "field": "$", "allowed": "one JSON object, each number finite" },
+      "violation-55": { "field": "$.units[4].healthPath", "allowed": "/healthz, or no healthPath" },
+      "violation-56": { "field": "$", "allowed": "one JSON object, nested at most 64 deep" }
+    },
+    "backend/deployment_declaration_tells_the_truth": {
+      "violation-01": { "field": "$.units[4].id", "allowed": "a service of the profile: api, db, migrate, web" },
+      "violation-02": { "field": "$.compose.file", "allowed": "a profile file that exists, whose services the units are" },
+      "violation-03": { "field": "$.volumes[0].id", "allowed": "a named volume of the profile: db-data" },
+      "violation-04": { "field": "$.units[2].env[0]", "allowed": "a name the profile passes to api" },
+      "violation-05": { "field": "$.units[2].env[0]", "allowed": "a name routed to a file api loads - the manifest routes this one to .app.worker.env" },
+      "violation-06": { "field": "$.units[2].command", "allowed": "the profile's command for worker: terp jobs worker" },
+      "violation-07": { "field": "$.units[2].dependsOn", "allowed": "the profile's start order for api, restricted to declared units: db, migrate" },
+      "violation-08": { "field": "$.units[0].kind", "allowed": "a profile image that is the datastore table's digest for postgres 17" },
+      "violation-09": { "field": "$.units[0].kind", "allowed": "a profile image that is the datastore table's digest for postgres 17, from the table's own registry" },
+      "violation-10": { "field": "$.units[0].kind", "allowed": "a profile image that is the datastore table's digest for postgres 17" },
+      "violation-11": { "field": "$.units[2].id", "allowed": "an image some profile service builds from the checkout" },
+      "violation-12": { "field": "$.externalDatabase", "allowed": "a resolved profile that runs no database service" },
+      "violation-13": { "field": "$.externalDatabase", "allowed": "a resolved profile that runs no database service" },
+      "violation-14": { "field": "$.units[3].healthPath", "allowed": "a role that resolves it: api, database, one-shot, scheduler, store, web or worker" },
+      "violation-15": { "field": "$.units[2].command", "allowed": "the resolved profile's command for worker: terp jobs worker --once" },
+      "violation-16": { "field": "$.volumes[0].mount.units", "allowed": "the declared units whose services mount files-data at var/files: api" },
+      "violation-17": { "field": "$.volumes[0].mount.path", "allowed": "where the profile mounts files-data: var/files" }
+    },
+    "backend/deployment_generated_files_match_their_render": {
+      "violation-01": { "in": "Dockerfile.prod", "field": "$", "allowed": "the render of deployment.json - render again and commit it, never edit the file" },
+      "violation-02": { "in": "frontend/Dockerfile.prod", "field": "$", "allowed": "no file - no web unit is declared, so the render has no frontend/Dockerfile.prod" },
+      "violation-03": { "in": ".dockerignore", "field": "$", "allowed": "patterns that leave .env, .app.env and each backend unit's .app.<id>.env out of the build context" },
+      "violation-04": { "in": "pyproject.toml", "field": "project.name", "allowed": "a name compose and Docker accept as a project and an image repository name: lower-case letters and digits, joined by -, _ or __" },
+      "violation-05": { "in": ".copier-answers.yml", "field": "deploy_build", "allowed": "generated, the build deployment.json declares" },
+      "violation-06": { "field": "$.units[2].dependsOn", "allowed": "a start order without a cycle" },
+      "violation-07": { "field": "$.units[3].command", "allowed": "an argument list - the generator has no command of its own for role virus-scanner" },
+      "violation-08": { "field": "$.units[4].role", "allowed": "one web unit without a recipe, beside at most one static-site unit - or build own" },
+      "violation-09": { "field": "$.generator.recipes.docs", "allowed": "one static-site unit, beside at most one web unit without a recipe - or build own" },
+      "violation-10": { "field": "$.generator.recipes.site", "allowed": "a static-site unit beside a locked site: site/package-lock.json - or build own" }
+    }
+  },
+  "trees": [
+    {
+      "id": "profile-through-a-link-that-leaves",
+      "rule": "backend/deployment_declaration_is_readable",
+      "expect": "violation",
+      "field": "$.compose.file",
+      "projectRoot": "app",
+      "files": {
+        "app/deployment.json": "{\n  \"schemaVersion\": 1,\n  \"build\": \"own\",\n  \"compose\": { \"file\": \"deploy/compose.yml\" },\n  \"units\": [{ \"id\": \"api\", \"role\": \"api\" }]\n}\n",
+        "elsewhere/compose.yml": "services:\n  api:\n    build: .\n"
+      },
+      "links": { "app/deploy": "../elsewhere" },
+      "resolve": [
+        { "base": "app", "path": "deploy/compose.yml", "lands": "outside" }
+      ]
+    },
+    {
+      "id": "build-context-through-a-link-that-leaves",
+      "rule": "backend/deployment_declaration_is_readable",
+      "expect": "violation",
+      "in": "docker-compose.prod.yml",
+      "field": "services.api.build.context",
+      "projectRoot": "app",
+      "files": {
+        "app/deployment.json": "{\n  \"schemaVersion\": 1,\n  \"build\": \"own\",\n  \"compose\": { \"file\": \"docker-compose.prod.yml\" },\n  \"units\": [{ \"id\": \"api\", \"role\": \"api\" }]\n}\n",
+        "app/docker-compose.prod.yml": "services:\n  api:\n    build:\n      context: src\n",
+        "elsewhere/src/Dockerfile": "FROM scratch\n"
+      },
+      "links": { "app/src": "../elsewhere/src" },
+      "resolve": [
+        { "base": "app", "path": "docker-compose.prod.yml", "lands": "inside" },
+        { "base": "app", "path": "src", "lands": "outside" }
+      ]
+    },
+    {
+      "id": "a-link-that-stays-inside",
+      "rule": "backend/deployment_declaration_is_readable",
+      "expect": "compliant",
+      "projectRoot": "app",
+      "files": {
+        "app/deployment.json": "{\n  \"schemaVersion\": 1,\n  \"build\": \"own\",\n  \"compose\": { \"file\": \"current/compose.yml\" },\n  \"units\": [{ \"id\": \"api\", \"role\": \"api\" }]\n}\n",
+        "app/releases/r1/compose.yml": "services:\n  api:\n    build: .\n",
+        "app/releases/r1/Dockerfile": "FROM scratch\n"
+      },
+      "links": { "app/current": "releases/r1" },
+      "resolve": [
+        { "base": "app", "path": "current/compose.yml", "lands": "inside" },
+        { "base": "app/current", "path": ".", "lands": "inside" }
+      ]
+    },
+    {
+      "id": "a-subdirectory-deployable-builds-from-the-work-tree-root",
+      "rule": "backend/deployment_declaration_is_readable",
+      "expect": "compliant",
+      "projectRoot": "apps/demo",
+      "workTree": ".",
+      "files": {
+        "apps/demo/deployment.json": "{\n  \"schemaVersion\": 1,\n  \"build\": \"own\",\n  \"compose\": { \"file\": \"docker-compose.prod.yml\" },\n  \"units\": [{ \"id\": \"api\", \"role\": \"api\" }]\n}\n",
+        "apps/demo/docker-compose.prod.yml": "services:\n  api:\n    build:\n      context: ../..\n      dockerfile: apps/demo/Dockerfile.prod\n",
+        "apps/demo/Dockerfile.prod": "FROM scratch\n"
+      },
+      "links": {},
+      "resolve": [
+        { "base": "apps/demo", "path": "docker-compose.prod.yml", "lands": "inside" },
+        { "base": "apps/demo", "path": "../..", "lands": "inside" },
+        { "base": ".", "path": "apps/demo/Dockerfile.prod", "lands": "inside" }
+      ]
+    },
+    {
+      "id": "the-same-climb-with-no-work-tree",
+      "rule": "backend/deployment_declaration_is_readable",
+      "expect": "violation",
+      "in": "docker-compose.prod.yml",
+      "field": "services.api.build.context",
+      "projectRoot": "apps/demo",
+      "files": {
+        "apps/demo/deployment.json": "{\n  \"schemaVersion\": 1,\n  \"build\": \"own\",\n  \"compose\": { \"file\": \"docker-compose.prod.yml\" },\n  \"units\": [{ \"id\": \"api\", \"role\": \"api\" }]\n}\n",
+        "apps/demo/docker-compose.prod.yml": "services:\n  api:\n    build:\n      context: ../..\n      dockerfile: apps/demo/Dockerfile.prod\n",
+        "apps/demo/Dockerfile.prod": "FROM scratch\n"
+      },
+      "links": {},
+      "resolve": [
+        { "base": "apps/demo", "path": "docker-compose.prod.yml", "lands": "inside" },
+        { "base": "apps/demo", "path": "../..", "lands": "outside" }
+      ]
+    }
+  ]
+}

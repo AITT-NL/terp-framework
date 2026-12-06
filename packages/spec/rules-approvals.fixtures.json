@@ -1,0 +1,159 @@
+[
+  {
+    "name": "approve a rule and independently confirm an example",
+    "valid": true,
+    "document": {
+      "schemaVersion": 1,
+      "approvals": [
+        {
+          "subject": "rule",
+          "id": "quote.discount-ceiling",
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148",
+          "outcome": "accepted",
+          "approvedBy": "Example reviewer",
+          "approvedAt": "2026-01-12T12:00:00Z"
+        },
+        {
+          "subject": "example",
+          "id": "quote.discount-at-limit",
+          "contentHash": "sha256:ccb7c442f00605b5b44539eba2ba535ac0c481707e5f6d5f8a1bc9347528d816",
+          "outcome": "confirmed",
+          "approvedBy": "Example reviewer",
+          "approvedAt": "2026-01-12T12:00:00Z"
+        }
+      ]
+    }
+  },
+  {
+    "name": "retire the previous rule revision",
+    "valid": true,
+    "document": {
+      "schemaVersion": 1,
+      "approvals": [
+        {
+          "subject": "rule",
+          "id": "quote.discount-ceiling",
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148",
+          "outcome": "retired",
+          "approvedBy": "Example reviewer",
+          "approvedAt": "2026-01-12T12:00:00Z"
+        }
+      ]
+    }
+  },
+  {
+    "name": "accept a decision made in code, then retire it",
+    "valid": true,
+    "document": {
+      "schemaVersion": 1,
+      "approvals": [
+        {
+          "subject": "decision",
+          "id": "quote.freight-estimate",
+          "contentHash": "sha256:849f9c99e2b0d372cf842fa684558c58b6d931c7c385c143dbe1352582b4cdc2",
+          "outcome": "accepted",
+          "approvedBy": "Example reviewer",
+          "approvedAt": "2026-01-12T12:00:00Z"
+        },
+        {
+          "subject": "decision",
+          "id": "quote.freight-estimate",
+          "contentHash": "sha256:849f9c99e2b0d372cf842fa684558c58b6d931c7c385c143dbe1352582b4cdc2",
+          "outcome": "retired",
+          "approvedBy": "Example reviewer",
+          "approvedAt": "2026-02-02T09:30:00Z"
+        }
+      ]
+    }
+  },
+  {
+    "name": "retirement cannot confirm an example",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "approvals": [
+        {
+          "subject": "example",
+          "id": "quote.discount-at-limit",
+          "contentHash": "sha256:ccb7c442f00605b5b44539eba2ba535ac0c481707e5f6d5f8a1bc9347528d816",
+          "outcome": "retired",
+          "approvedBy": "Example reviewer",
+          "approvedAt": "2026-01-12T12:00:00Z"
+        }
+      ]
+    },
+    "errorContains": "outcome"
+  },
+  {
+    "name": "a decision made in code is accepted, never confirmed",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "approvals": [
+        {
+          "subject": "decision",
+          "id": "quote.freight-estimate",
+          "contentHash": "sha256:849f9c99e2b0d372cf842fa684558c58b6d931c7c385c143dbe1352582b4cdc2",
+          "outcome": "confirmed",
+          "approvedBy": "Example reviewer",
+          "approvedAt": "2026-01-12T12:00:00Z"
+        }
+      ]
+    },
+    "errorContains": "outcome"
+  },
+  {
+    "name": "blank approver",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "approvals": [
+        {
+          "subject": "rule",
+          "id": "quote.discount-ceiling",
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148",
+          "outcome": "accepted",
+          "approvedBy": "  ",
+          "approvedAt": "2026-01-12T12:00:00Z"
+        }
+      ]
+    },
+    "errorContains": "approvedBy"
+  },
+  {
+    "name": "digest must be exact",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "approvals": [
+        {
+          "subject": "rule",
+          "id": "quote.discount-ceiling",
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148\n",
+          "outcome": "accepted",
+          "approvedBy": "Example reviewer",
+          "approvedAt": "2026-01-12T12:00:00Z"
+        }
+      ]
+    },
+    "errorContains": "contentHash"
+  },
+  {
+    "name": "timestamp must name a UTC instant",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "approvals": [
+        {
+          "subject": "rule",
+          "id": "quote.discount-ceiling",
+          "contentHash": "sha256:fb6ef313c2e0a5557a6158f453f18e01955ce2f1f257f421001c79bc6d80b148",
+          "outcome": "accepted",
+          "approvedBy": "Example reviewer",
+          "approvedAt": "2026-01-12"
+        }
+      ]
+    },
+    "errorContains": "approvedAt"
+  }
+]

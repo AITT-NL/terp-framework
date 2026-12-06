@@ -1,0 +1,214 @@
+[
+  {
+    "name": "quote outcomes supplied independently",
+    "valid": true,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.discount-at-limit",
+          "ruleId": "quote.discount-ceiling",
+          "operation": "create",
+          "changes": {"discount_pct": "25.00"},
+          "grants": [],
+          "expected": {"outcome": "accepted"},
+          "contentHash": "sha256:ccb7c442f00605b5b44539eba2ba535ac0c481707e5f6d5f8a1bc9347528d816"
+        },
+        {
+          "id": "quote.discount-over-limit",
+          "ruleId": "quote.discount-ceiling",
+          "operation": "create",
+          "changes": {"discount_pct": "25.01"},
+          "grants": [],
+          "expected": {"outcome": "refused", "reason": "validation_failed"},
+          "contentHash": "sha256:36d921f470f080329a9b2605f9ff23e726a9ee8e9c9d25bbe7de5d3ab1bd9ac7"
+        },
+        {
+          "id": "quote.old-discount-unrelated",
+          "ruleId": "quote.discount-ceiling",
+          "operation": "update",
+          "changes": {"description": "Revised terms"},
+          "grants": [],
+          "expected": {"outcome": "accepted"},
+          "before": {"discount_pct": "30.00", "description": "Original terms"},
+          "contentHash": "sha256:e9556a8b0c3e061e3daf2d79d30b52e1b67d253d05727e88bae838af8c264126"
+        },
+        {
+          "id": "quote.old-discount-corrected",
+          "ruleId": "quote.discount-ceiling",
+          "operation": "update",
+          "changes": {"discount_pct": "25.00"},
+          "grants": [],
+          "expected": {"outcome": "accepted"},
+          "before": {"discount_pct": "30.00"},
+          "contentHash": "sha256:5efdb5432cdd0ef19fa70f307bc4b546fef9b18e72d97ef937901e25e078cf39"
+        },
+        {
+          "id": "quote.old-discount-still-high",
+          "ruleId": "quote.discount-ceiling",
+          "operation": "update",
+          "changes": {"discount_pct": "29.00"},
+          "grants": [],
+          "expected": {"outcome": "refused", "reason": "validation_failed"},
+          "before": {"discount_pct": "30.00"},
+          "contentHash": "sha256:f13327a36e587f57b3caea644679e3f4d6bb21b25159da59b5aedac3e0654ca5"
+        },
+        {
+          "id": "quote.margin-calculation",
+          "ruleId": "quote.margin",
+          "operation": "create",
+          "changes": {"revenue": "100.00", "material_cost": "37.40", "labour_cost": "22.50"},
+          "grants": [],
+          "expected": {"outcome": "accepted", "values": {"margin": "40.10"}},
+          "contentHash": "sha256:8cc29352bd9c649b4d91f2a27ed7552439aee727f634e8320fbe7ea1ab66a239"
+        },
+        {
+          "id": "quote.order-from-draft",
+          "ruleId": "quote.flow",
+          "operation": "update",
+          "changes": {"status": "ordered"},
+          "grants": ["quotes.place"],
+          "expected": {"outcome": "refused", "reason": "conflict"},
+          "before": {"status": "draft"},
+          "contentHash": "sha256:9f870b4cd3cd03d536a53a3e18e025c4305b0e14c58bfe0546d836b38ccd39bd"
+        },
+        {
+          "id": "quote.order-without-grant",
+          "ruleId": "quote.flow",
+          "operation": "update",
+          "changes": {"status": "ordered"},
+          "grants": [],
+          "expected": {"outcome": "refused", "reason": "permission_denied"},
+          "before": {"status": "approved"},
+          "contentHash": "sha256:3dc2aa6bb30a2a651d814d796ece60f5e7fe00cd6f4077dfa43e247e8c08265d"
+        },
+        {
+          "id": "quote.order-with-grant",
+          "ruleId": "quote.flow",
+          "operation": "update",
+          "changes": {"status": "ordered"},
+          "grants": ["quotes.place"],
+          "expected": {"outcome": "accepted"},
+          "before": {"status": "approved"},
+          "contentHash": "sha256:0965b0cd9e758c984c56932e19c36df593439fa0ab5b647f8c791aa9263d24a0"
+        }
+      ]
+    }
+  },
+  {
+    "name": "update without previous row",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.discount-at-limit",
+          "ruleId": "quote.discount-ceiling",
+          "operation": "update",
+          "changes": {"discount_pct": "25.00"},
+          "grants": [],
+          "expected": {"outcome": "accepted"},
+          "contentHash": "sha256:ccb7c442f00605b5b44539eba2ba535ac0c481707e5f6d5f8a1bc9347528d816"
+        }
+      ]
+    },
+    "errorContains": "before"
+  },
+  {
+    "name": "create with previous row",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.discount-at-limit",
+          "ruleId": "quote.discount-ceiling",
+          "operation": "create",
+          "changes": {"discount_pct": "25.00"},
+          "grants": [],
+          "expected": {"outcome": "accepted"},
+          "contentHash": "sha256:ccb7c442f00605b5b44539eba2ba535ac0c481707e5f6d5f8a1bc9347528d816",
+          "before": {}
+        }
+      ]
+    },
+    "errorContains": "before"
+  },
+  {
+    "name": "refusal without its category",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.discount-over-limit",
+          "ruleId": "quote.discount-ceiling",
+          "operation": "create",
+          "changes": {"discount_pct": "25.01"},
+          "grants": [],
+          "expected": {"outcome": "refused"},
+          "contentHash": "sha256:36d921f470f080329a9b2605f9ff23e726a9ee8e9c9d25bbe7de5d3ab1bd9ac7"
+        }
+      ]
+    },
+    "errorContains": "reason"
+  },
+  {
+    "name": "example embeds its own confirmation",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.discount-at-limit",
+          "ruleId": "quote.discount-ceiling",
+          "operation": "create",
+          "changes": {"discount_pct": "25.00"},
+          "grants": [],
+          "expected": {"outcome": "accepted"},
+          "contentHash": "sha256:ccb7c442f00605b5b44539eba2ba535ac0c481707e5f6d5f8a1bc9347528d816",
+          "status": "confirmed"
+        }
+      ]
+    },
+    "errorContains": "status"
+  },
+  {
+    "name": "accepted outcome carries a refusal",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.discount-at-limit",
+          "ruleId": "quote.discount-ceiling",
+          "operation": "create",
+          "changes": {"discount_pct": "25.00"},
+          "grants": [],
+          "expected": {"outcome": "accepted", "reason": "conflict"},
+          "contentHash": "sha256:ccb7c442f00605b5b44539eba2ba535ac0c481707e5f6d5f8a1bc9347528d816"
+        }
+      ]
+    },
+    "errorContains": "reason"
+  },
+  {
+    "name": "inexact decimal input",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.discount-over-limit",
+          "ruleId": "quote.discount-ceiling",
+          "operation": "create",
+          "changes": {"discount_pct": 25.01},
+          "grants": [],
+          "expected": {"outcome": "refused", "reason": "validation_failed"},
+          "contentHash": "sha256:36d921f470f080329a9b2605f9ff23e726a9ee8e9c9d25bbe7de5d3ab1bd9ac7"
+        }
+      ]
+    },
+    "errorContains": "discount_pct"
+  }
+]

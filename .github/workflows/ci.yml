@@ -89,6 +89,25 @@ jobs:
           TERP_REQUIRE_DOCKER_ENGINE: "1"  # as in the gate
         run: uv run --python 3.13 pytest
 
+  # The contracts at packages/spec are a package of their own (ADR 0235): their suite
+  # runs standalone, with pytest alone and outside the workspace, exactly as their
+  # release runs it. The framework gate above only proves the framework's readers.
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: The contracts are self-consistent
+        working-directory: packages/spec
+        run: uv run --isolated --no-project --python 3.12 --with pytest python -m pytest
+
   # A clean newest resolution does not make the oldest versions we allow safe.
   # Exercise the security boundaries and audit that exact minimum runtime tree.
   minimum-runtime-security:
@@ -527,10 +546,12 @@ jobs:
       - name: Set up Python
         run: uv python install 3.13
 
+      # The contracts terp-cli pins are staged with the framework (ADR 0235): a pull request that
+      # moves them merges before their release can be published, so the index may not carry them.
       - name: Stage local wheels for every terp distribution
         run: |
           set -eux
-          for pkg in packages/backend/core packages/backend/arch packages/backend/migrations \
+          for pkg in packages/spec packages/backend/core packages/backend/arch packages/backend/migrations \
                      packages/backend/cli packages/backend/capabilities/*/; do
             uv build --wheel --out-dir /tmp/terp-wheels "$pkg"
           done

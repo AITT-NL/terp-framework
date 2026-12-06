@@ -6,7 +6,8 @@ working in this repository. Read this before any non‑trivial change.
 ## These repositories are public
 
 `terp-framework` and `terp-spec` are public on GitHub, and every backend
-distribution and frontend package publishes to PyPI and npm.
+distribution, frontend package and the contracts package (`packages/spec/`, which came
+here from `terp-spec`, ADR 0235) publishes to PyPI and npm.
 
 **Never name a downstream application, its owner, or its client in anything that
 lands here.** Not in code, comments, identifiers, tests, docs, ADRs, the
@@ -282,7 +283,7 @@ in [packages/frontend/react-core/README.md](packages/frontend/react-core/README.
   client that reads published content through the app's API at build time, and ADR 0197
   defines the socket it plugs into.
 
-## The rule catalog, and the contracts in terp-spec
+## The rule catalog, and the contracts in `packages/spec`
 
 The rules live here, beside the checkers that enforce them
 ([ADR 0203](docs/decisions/0203-the-rules-belong-to-the-framework-and-only-the-contracts-are-neutral.md)),
@@ -298,15 +299,22 @@ a precise check deliberately does not catch). `test_rule_catalog` / `test_rule_c
 `corpus.test.js` hold the catalog to the checks, and `test_rule_standard` holds it to itself.
 The runtime security cases live in `tests/runtime_security/`, beside the tests that run them.
 
-What stays in [AITT-NL/terp-spec](https://github.com/AITT-NL/terp-spec) are the contracts more
-than one program reads: the deployment, workbench and layout declarations, the check-report and
-findings formats, the assurance profile and the conversation stream. They are consumed as a
-**package**, never a repo-relative path (ADR 0082): Python via `terp_spec.spec_dir()` (the
-`terp-spec` distribution on PyPI), JS via `@terpjs/spec` resolution (pinned in
-`packages/frontend/eslint-boundaries`). Both registries are fed by terp-spec's own release
-workflow (ADR 0086). Bump both pins together to adopt a new contracts release;
-`test_repo_split_readiness` fails the build if the framework re-couples to `spec/` or `studio/`
-by path.
+The contracts more than one program reads live in `packages/spec/`
+([ADR 0235](docs/decisions/0235-the-contracts-are-published-from-this-repository.md)): the
+deployment, workbench and layout declarations, the resolved deployment, the check-report and
+findings formats, the assurance profile, the dependency audit, the business-rule records and the
+conversation stream. They are still a package of their own (`terp-spec` / `@terpjs/spec`), with
+their own `VERSION` and `CHANGELOG.md`, released by a `spec-vX.Y.Z` tag
+(`.github/workflows/spec-release.yml`) and read by Studio and the runner without the framework.
+So: nothing under `packages/spec/` imports `terp`, declares a dependency or reads outside its
+directory, and the framework reaches the contracts only as a **package**, never a repo-relative
+path (ADR 0082): Python via `terp_spec.spec_dir()`, JS via `@terpjs/spec` resolution. Both are
+workspace members. **A contract and the framework code that writes or reads it land in one pull
+request**: bump `packages/spec/VERSION` with its CHANGELOG entry and every pin with it (the
+pins, `SPEC_VERSION`, `SPEC_RELEASE`; `docs/RELEASING.md` lists them). The contracts' own suite
+runs standalone (`cd packages/spec && python -m pytest`). A platform release refuses a pinned
+contracts release that is not yet on PyPI and npm. `test_repo_split_readiness` fails the build
+on any of it, and on a path into `studio/`.
 
 ## Run the gate
 

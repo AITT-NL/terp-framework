@@ -1,0 +1,66 @@
+# terp-spec — the contracts Terp's programs read, as an installable distribution
+# (ADR 0082).
+#
+# The package is DATA: the schemas more than one program reads (the deployment,
+# workbench and layout declarations, the resolved deployment, the finding and
+# check-report formats, the assurance profile and the conversation stream) and
+# their fixtures. Consumers depend on it as a declared dependency instead of a
+# repo-relative path. The version IS the contracts version (VERSION),
+# deliberately independent of the framework's lockstep release version. The
+# rule catalog and its corpus are the framework's own and ship with its
+# checkers (terp-framework ADR 0203). The package lives in terp-framework at
+# packages/spec/ and is released by its own `spec-vX.Y.Z` tag (ADR 0235).
+#
+# Layer-neutral by design: no dependencies, no terp.* imports (the same
+# isolation discipline as Studio and the runner keep).
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "terp-spec"
+version = "0.52.0"
+description = "The contracts Terp's programs read: the deployment, workbench and layout declarations, the resolved deployment, the finding and check-report formats, the assurance profile and the conversation stream."
+requires-python = ">=3.10"
+license = "Apache-2.0"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+# The accessor package plus the data itself: a built wheel carries the data
+# inside `terp_spec/`, while an editable/workspace install reads it from the
+# directory the package sits in — `terp_spec.spec_dir()` handles both layouts.
+[tool.hatch.build.targets.wheel]
+packages = ["terp_spec"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"VERSION" = "terp_spec/VERSION"
+"findings.schema.json" = "terp_spec/findings.schema.json"
+"app-check-report.schema.json" = "terp_spec/app-check-report.schema.json"
+"assurance-profile.schema.json" = "terp_spec/assurance-profile.schema.json"
+"assurance-profile.fixtures.json" = "terp_spec/assurance-profile.fixtures.json"
+"layout-declaration.schema.json" = "terp_spec/layout-declaration.schema.json"
+"deployment-declaration.schema.json" = "terp_spec/deployment-declaration.schema.json"
+"deployment-declaration.fixtures.json" = "terp_spec/deployment-declaration.fixtures.json"
+"resolved-deployment.schema.json" = "terp_spec/resolved-deployment.schema.json"
+"resolved-deployment.fixtures.json" = "terp_spec/resolved-deployment.fixtures.json"
+"workbench-declaration.schema.json" = "terp_spec/workbench-declaration.schema.json"
+"workbench-declaration.fixtures.json" = "terp_spec/workbench-declaration.fixtures.json"
+"conversation-events.schema.json" = "terp_spec/conversation-events.schema.json"
+"conversation-events.fixtures.json" = "terp_spec/conversation-events.fixtures.json"
+"dependency-audit.schema.json" = "terp_spec/dependency-audit.schema.json"
+"dependency-audit.fixtures.json" = "terp_spec/dependency-audit.fixtures.json"
+"dependency-risk-acceptance.schema.json" = "terp_spec/dependency-risk-acceptance.schema.json"
+"dependency-risk-acceptance.fixtures.json" = "terp_spec/dependency-risk-acceptance.fixtures.json"
+"rules-approvals.fixtures.json" = "terp_spec/rules-approvals.fixtures.json"
+"rules-approvals.schema.json" = "terp_spec/rules-approvals.schema.json"
+"rules-declaration.fixtures.json" = "terp_spec/rules-declaration.fixtures.json"
+"rules-declaration.schema.json" = "terp_spec/rules-declaration.schema.json"
+"rules-examples.fixtures.json" = "terp_spec/rules-examples.fixtures.json"
+"rules-examples.schema.json" = "terp_spec/rules-examples.schema.json"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
