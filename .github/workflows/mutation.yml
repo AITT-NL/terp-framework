@@ -1,0 +1,98 @@
+name: mutation
+
+# The framework's full mutation run (ADR 0232 decision 10). A change to an app is asked about
+# the lines it writes (`diff-mutation`); the framework's own suite is asked about every line,
+# here, weekly, because a full run costs hours that no single pull request should pay. Each
+# package runs in shards (`tools/framework_mutation.py`), and the last job holds the mutants
+# no test detects, per package, to `tools/mutation-record.json`: more is red and names the
+# functions that hold them, and the record only shrinks.
+#
+# It runs without a PostgreSQL server: the tests that need one skip, on every run alike, so the
+# counts compare from one run to the next.
+
+on:
+  schedule:
+    - cron: "17 2 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: core, shard: 0 }
+          - { package: core, shard: 1 }
+          - { package: arch, shard: 0 }
+          - { package: arch, shard: 1 }
+          - { package: cli, shard: 0 }
+          - { package: cli, shard: 1 }
+          - { package: cli, shard: 2 }
+          - { package: cli, shard: 3 }
+          - { package: migrations, shard: 0 }
+          - { package: capabilities, shard: 0 }
+          - { package: capabilities, shard: 1 }
+    env:
+      UV_PYTHON: "3.15"
+      PACKAGE: ${{ matrix.package }}
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.15
+
+      # The step stops before the job does, so a shard that outgrows its time still uploads
+      # what it found, and the record job names it as unfinished.
+      - name: Run the shard
+        timeout-minutes: 330
+        run: uv run python tools/framework_mutation.py run --package "$PACKAGE" --shard "$SHARD" --work .mutation
+
+      - name: Keep the shard's results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-${{ matrix.package }}-${{ matrix.shard }}
+          path: .mutation/results-*.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+  record:
+    needs: shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Gather the shards' results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-*
+          path: .mutation
+          merge-multiple: true
+
+      - name: Hold each package to its record
+        run: uv run python tools/framework_mutation.py check --results .mutation

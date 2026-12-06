@@ -52,6 +52,9 @@ apps/example/_frontend_tpl_check/
 # `.app.env.example` stays tracked -- it does not end in `.env`, so neither line
 # claims it.
 .app.*.env
+# `tools/framework_mutation.py`'s work: a copy of the repository per shard, and the
+# results each wrote (ADR 0232 decision 10). Rebuilt on every run.
+.mutation/
 # `terp smoke`'s throwaway database. Left in place deliberately after a failure — it is
 # the state the chain died on — so it must not show up as an untracked file.
 .terp-smoke.db

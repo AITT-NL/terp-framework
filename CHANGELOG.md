@@ -87,6 +87,11 @@ decision, 0001 onwards.
   `previousExample`, as a replaced or removed one already was. Before, a change could move a
   rule and drop the confirmation of the example that held it, and its owner was not told.
 
+- **The framework holds its own tests to a weekly full mutation run (ADR 0232 decision 10).**
+  `.github/workflows/mutation.yml` runs mutmut over every package in shards
+  (`tools/framework_mutation.py`) and holds each package's count of mutants no test detects to
+  `tools/mutation-record.json`, which only shrinks. Nothing an app installs changes.
+
 ### Upgrade notes
 
 - **`terp verify --profile full` runs `decisions`.** An app whose modules declare no set and
