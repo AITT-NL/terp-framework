@@ -47,6 +47,27 @@ decision, 0001 onwards.
   a pin it compares, including a module's last decision. A level has no approval entry: the
   check names a module whose level moved. The example's record holds the quotes module's set.
 
+- **A decision made in code is verified by its owner's examples, run through its operation
+  (ADR 0236).** A decision example in `rules-examples.json` names a `Custom` entry by
+  `decisionId` and says what to call: the request's path parameters, query and JSON body, the
+  `given` steps that set it up through their own operations (a path parameter can name a field
+  of an earlier step's answer), the caller's `grants`, and the answer its owner expects,
+  `accepted` with `values` or `refused` with the error code. It is hashed and confirmed like a
+  rule example, in one id space with them. `terp.core.testing` gains `decision_examples()`, the
+  parameters of the test that runs them, and `run_decision_example(app, client, example,
+  grant=...)`, which calls the one route of the composed app that declares each operation and
+  holds the answer. The `decision-examples` check of `terp verify`, in `full` and `release`,
+  runs exactly those tests and shows each `Custom` entry as *verified*, when it has a confirmed
+  example and each one passed in this run, or *described*. It is red on a confirmed example
+  that fails, is skipped, does not run, or whose test passed without `run_decision_example`
+  checking the answer, and on an example that names no decision of the app or changed since its
+  revision. A proposed example runs and is its owner's question. The check's
+  `decision_examples_state` field names the outcome (`not_applicable`, `unreadable`, `failing`,
+  `described`, `verified`), and `decision_states` each entry's state and examples. Editing a
+  confirmed example leaves its revision proposed and its decision described, so
+  `rules-approvals` names each decision example confirmed at a pin it compares whose revision
+  the tree no longer holds, in `decision_evidence_changes`, for its owner to read.
+
 ### Changed
 
 - **The contracts are published from this repository (ADR 0235).** `terp-spec` and
@@ -54,8 +75,8 @@ decision, 0001 onwards.
   workspace members. They keep their names, their own version and changelog, their isolation
   (no `terp` import, no dependency, held by `test_repo_split_readiness`) and their release, now
   a `spec-vX.Y.Z` tag that `spec-release.yml` publishes. A contract and the framework code that
-  reads or writes it land in one pull request. This release reads terp-spec 0.52.0, whose
-  rules surface can carry each module's decision set.
+  reads or writes it land in one pull request. This release reads terp-spec 0.53.0, whose
+  rules surface can carry each module's decision set and whose examples can name one.
 
 ### Upgrade notes
 
@@ -78,6 +99,13 @@ decision, 0001 onwards.
 - **A record that holds a set is read by terp-spec 0.52.0 and later.** A tool that reads
   `rules-surface.json` against an earlier contract refuses it. Terp Studio and the runner read
   0.52.0.
+- **A decision made in code stays described until its owner's examples verify it.** Nothing
+  is red until an example names one: the `decision-examples` check notes an app with no
+  `Custom` entry, and shows each entry with no confirmed example as described. To verify one,
+  add its examples to `rules-examples.json`, parametrize one test with `decision_examples()`
+  that calls `run_decision_example`, and ask its owner to confirm each
+  (`terp guide business-rules`). A file that holds a decision example is read by terp-spec
+  0.53.0 and later; a tool that reads it against an earlier contract refuses it.
 
 ## 0.50.0 — 2026-12-05
 

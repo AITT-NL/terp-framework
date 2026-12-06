@@ -34,34 +34,34 @@ def digest_of(subject, record):
 
 def test_quote_fixture_revisions_and_approvals_agree():
     revisions = {}
-    for subject, file, field in [
-        ("rule", "rules-declaration", "rules"), ("example", "rules-examples", "examples")
-    ]:
-        for case in load(f"{file}.fixtures.json"):
-            if not case["valid"]:
-                continue
-            seen = set()
-            records = case["document"][field]
-            for record in records:
-                digest = record["contentHash"]
-                assert digest == digest_of(subject, record)
-                assert record["id"] not in seen
-                seen.add(record["id"])
-                revisions[subject, record["id"]] = digest
-                if subject == "example":
-                    assert ("rule", record["ruleId"]) in revisions
-            if subject == "rule":
-                bound = {r["id"]: r["contentHash"] for r in records}
-                for record in records:
-                    for dep, digest in record["dependencies"].items():
-                        assert bound[dep] == digest
-
     for case in load("rules-declaration.fixtures.json"):
-        if case["valid"]:
-            for record in case["document"].get("decisions", []):
-                if record["kind"] == "custom":
-                    assert record["contentHash"] == digest_of("decision", record)
-                    revisions["decision", record["id"]] = record["contentHash"]
+        if not case["valid"]:
+            continue
+        records = case["document"]["rules"]
+        for record in records:
+            assert record["contentHash"] == digest_of("rule", record)
+            revisions["rule", record["id"]] = record["contentHash"]
+        bound = {r["id"]: r["contentHash"] for r in records}
+        for record in records:
+            for dep, digest in record["dependencies"].items():
+                assert bound[dep] == digest
+        for record in case["document"].get("decisions", []):
+            if record["kind"] == "custom":
+                assert record["contentHash"] == digest_of("decision", record)
+                revisions["decision", record["id"]] = record["contentHash"]
+
+    for case in load("rules-examples.fixtures.json"):
+        if not case["valid"]:
+            continue
+        seen = set()
+        for record in case["document"]["examples"]:
+            assert record["contentHash"] == digest_of("example", record)
+            assert record["id"] not in seen
+            seen.add(record["id"])
+            revisions["example", record["id"]] = record["contentHash"]
+            # An example names a declared rule, or a decision made in code, of the same app.
+            named = ("decision", record["decisionId"]) if "decisionId" in record else ("rule", record["ruleId"])
+            assert named in revisions, record["id"]
 
     for case in load("rules-approvals.fixtures.json"):
         if case["valid"]:

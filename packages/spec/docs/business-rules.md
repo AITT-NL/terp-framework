@@ -7,7 +7,7 @@ decides, which examples have been confirmed and who approved the current revisio
 | Application file | Schema | Contents |
 | --- | --- | --- |
 | `rules-surface.json` | `rules-declaration.schema.json` | The rules that the application composed, and each module's decision set |
-| `rules-examples.json` | `rules-examples.schema.json` | Independent inputs and expected outcomes |
+| `rules-examples.json` | `rules-examples.schema.json` | Independent inputs and expected outcomes, for a rule or a decision made in code |
 | `rules-approvals.json` | `rules-approvals.schema.json` | Decisions about specific rule, custom decision and example revisions |
 
 All three files carry integer `schemaVersion` 1. Each schema has a companion
@@ -85,12 +85,29 @@ not declare, or leaves out one they do. A selective or code-only module names no
 
 ## Reading an example or approval
 
-An example identifies its rule and operation. `before` supplies relevant prior
+A rule example identifies its rule and operation. `before` supplies relevant prior
 column values for updates and archives. `changes` supplies the input patch,
 preserving the distinction between an omitted field and an explicit null.
 Decimal inputs and expected decimal outputs use strings and can retain column
 scale. Grants name the permissions available for the operation. Accepted examples
 may name expected output values. A refusal names its category.
+
+A decision example names a decision made in code by `decisionId`, and no rule. It
+describes a call through the operation that makes the decision, never around it:
+`request` holds the call's `path` parameters, `query` and JSON `body`, each where the
+call has one. `given` lists the calls that run first, each through the operation it
+names; each must be accepted. A path parameter can name a field of an earlier given
+step's answer as `{"given": <position>, "field": <name>}`. `grants` name the
+permissions of the caller for every call. An accepted outcome answers with a success
+status, and the answer's JSON object holds each of `values`; a refused one answers
+with the error envelope whose `code` is `reason`. The call cannot reach state no
+operation of the application writes, so a decision whose case needs such a state is
+shown without an example.
+
+A decision made in code is *described*: its sentence is its author's account. It is
+*verified* for the revision under review only where a run of the application at that
+revision found each of its confirmed examples answered as expected, and it has at
+least one. That is a property of a run, never of the record: no file holds it.
 
 A new example is proposed. A matching example approval with outcome `confirmed`
 establishes its confirmed status. A rule approval records `accepted` for the

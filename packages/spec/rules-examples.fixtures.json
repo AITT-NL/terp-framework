@@ -91,6 +91,32 @@
           "expected": {"outcome": "accepted"},
           "before": {"status": "approved"},
           "contentHash": "sha256:0965b0cd9e758c984c56932e19c36df593439fa0ab5b647f8c791aa9263d24a0"
+        },
+        {
+          "id": "quote.freight-for-ten-kilos",
+          "decisionId": "quote.freight-estimate",
+          "request": {"query": {"weight": 10}},
+          "grants": [],
+          "expected": {"outcome": "accepted", "values": {"freight": 20}},
+          "contentHash": "sha256:f3390c2fdfb78d3276843d409893f0c5ab8cf482930a9c28125ddb1ccbfca803"
+        },
+        {
+          "id": "quote.freight-of-a-stored-quote",
+          "decisionId": "quote.freight-estimate",
+          "given": [{"operation": "quotes.create", "request": {"body": {"weight": 4}}}],
+          "request": {"path": {"quote_id": {"given": 0, "field": "id"}}},
+          "grants": ["quotes.estimate"],
+          "expected": {"outcome": "accepted", "values": {"freight": 8}},
+          "contentHash": "sha256:3773a37695538c23a4ca9864dba145619fcb1246b5ec58b377d7c8ae3d1ee2d8"
+        },
+        {
+          "id": "quote.no-freight-for-an-ordered-quote",
+          "decisionId": "quote.freight-estimate",
+          "given": [{"operation": "quotes.create", "request": {"body": {"weight": 4}}}, {"operation": "quotes.order", "request": {"path": {"quote_id": {"given": 0, "field": "id"}}}}],
+          "request": {"path": {"quote_id": {"given": 0, "field": "id"}}},
+          "grants": ["quotes.estimate", "quotes.place"],
+          "expected": {"outcome": "refused", "reason": "quote_ordered"},
+          "contentHash": "sha256:90f342cefc55cfc858d60fbb4bf16f43b559bea22b6956ae4014ed161958f4f8"
         }
       ]
     }
@@ -210,5 +236,139 @@
       ]
     },
     "errorContains": "discount_pct"
+  },
+  {
+    "name": "a decision example calls its operation, it does not name a write",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.freight-of-a-stored-quote",
+          "decisionId": "quote.freight-estimate",
+          "given": [{"operation": "quotes.create", "request": {"body": {"weight": 4}}}],
+          "request": {"path": {"quote_id": {"given": 0, "field": "id"}}},
+          "grants": ["quotes.estimate"],
+          "expected": {"outcome": "accepted", "values": {"freight": 8}},
+          "contentHash": "sha256:3773a37695538c23a4ca9864dba145619fcb1246b5ec58b377d7c8ae3d1ee2d8",
+          "operation": "update"
+        }
+      ]
+    },
+    "errorContains": "operation"
+  },
+  {
+    "name": "a decision example names a decision, not a rule as well",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.freight-of-a-stored-quote",
+          "decisionId": "quote.freight-estimate",
+          "given": [{"operation": "quotes.create", "request": {"body": {"weight": 4}}}],
+          "request": {"path": {"quote_id": {"given": 0, "field": "id"}}},
+          "grants": ["quotes.estimate"],
+          "expected": {"outcome": "accepted", "values": {"freight": 8}},
+          "contentHash": "sha256:3773a37695538c23a4ca9864dba145619fcb1246b5ec58b377d7c8ae3d1ee2d8",
+          "ruleId": "quote.discount-ceiling"
+        }
+      ]
+    },
+    "errorContains": "ruleId"
+  },
+  {
+    "name": "a decision example's refusal names its code",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.freight-of-a-stored-quote",
+          "decisionId": "quote.freight-estimate",
+          "given": [{"operation": "quotes.create", "request": {"body": {"weight": 4}}}],
+          "request": {"path": {"quote_id": {"given": 0, "field": "id"}}},
+          "grants": ["quotes.estimate"],
+          "expected": {"outcome": "refused"},
+          "contentHash": "sha256:3773a37695538c23a4ca9864dba145619fcb1246b5ec58b377d7c8ae3d1ee2d8"
+        }
+      ]
+    },
+    "errorContains": "reason"
+  },
+  {
+    "name": "an error code is a lowercase token",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.freight-of-a-stored-quote",
+          "decisionId": "quote.freight-estimate",
+          "given": [{"operation": "quotes.create", "request": {"body": {"weight": 4}}}],
+          "request": {"path": {"quote_id": {"given": 0, "field": "id"}}},
+          "grants": ["quotes.estimate"],
+          "expected": {"outcome": "refused", "reason": "Quote ordered"},
+          "contentHash": "sha256:3773a37695538c23a4ca9864dba145619fcb1246b5ec58b377d7c8ae3d1ee2d8"
+        }
+      ]
+    },
+    "errorContains": "reason"
+  },
+  {
+    "name": "an answer field names the given step and its field",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.freight-of-a-stored-quote",
+          "decisionId": "quote.freight-estimate",
+          "given": [{"operation": "quotes.create", "request": {"body": {"weight": 4}}}],
+          "request": {"path": {"quote_id": {"given": 0}}},
+          "grants": ["quotes.estimate"],
+          "expected": {"outcome": "accepted", "values": {"freight": 8}},
+          "contentHash": "sha256:3773a37695538c23a4ca9864dba145619fcb1246b5ec58b377d7c8ae3d1ee2d8"
+        }
+      ]
+    },
+    "errorContains": "field"
+  },
+  {
+    "name": "a given step names the operation it calls",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.freight-of-a-stored-quote",
+          "decisionId": "quote.freight-estimate",
+          "given": [{"request": {"body": {"weight": 4}}}],
+          "request": {"path": {"quote_id": {"given": 0, "field": "id"}}},
+          "grants": ["quotes.estimate"],
+          "expected": {"outcome": "accepted", "values": {"freight": 8}},
+          "contentHash": "sha256:3773a37695538c23a4ca9864dba145619fcb1246b5ec58b377d7c8ae3d1ee2d8"
+        }
+      ]
+    },
+    "errorContains": "operation"
+  },
+  {
+    "name": "a decision example says what it calls",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.freight-of-a-stored-quote",
+          "decisionId": "quote.freight-estimate",
+          "given": [{"operation": "quotes.create", "request": {"body": {"weight": 4}}}],
+          "grants": ["quotes.estimate"],
+          "expected": {"outcome": "accepted", "values": {"freight": 8}},
+          "contentHash": "sha256:3773a37695538c23a4ca9864dba145619fcb1246b5ec58b377d7c8ae3d1ee2d8"
+        }
+      ]
+    },
+    "errorContains": "request"
   }
 ]

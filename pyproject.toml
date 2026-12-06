@@ -99,7 +99,7 @@ dev = [
     # profile through terp_spec.spec_dir(), never a repo path. It is the workspace
     # member at packages/spec, pinned to its VERSION so the Python and npm pins can be
     # compared, and released by its own tag before a framework release ships on it.
-    "terp-spec==0.52.0",
+    "terp-spec==0.53.0",
     # The diff-mutation check (ADR 0232) drives mutmut and reads its per-mutant record;
     # its tests run the real mutmut on scratch projects. 3.10 is what it is tested against.
     "mutmut>=3.10.0,<4",

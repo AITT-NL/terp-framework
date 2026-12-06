@@ -80,12 +80,23 @@ DECISIONS = VerifyCheck(
     runner="rules",
 )
 
+#: Which decisions made in code their confirmed examples verify at this revision (ADR 0236). It
+#: composes the app and runs the tests marked ``terp_decision_example``.
+DECISION_EXAMPLES = VerifyCheck(
+    id="decision-examples",
+    category="backend-tests",
+    command="terp verify --profile full --only decision-examples",
+    scope=("**",),
+    runner="rules",
+)
+
 QUICK_RULE_CHECKS = (RULE_BOUNDS, RULE_EXAMPLES)
-RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS, DECISIONS, *QUICK_RULE_CHECKS)
+RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS, DECISIONS, DECISION_EXAMPLES, *QUICK_RULE_CHECKS)
 
 RELEASE_RULE_CHECKS = (
     RULES_SURFACE,
     DECISIONS,
+    DECISION_EXAMPLES,
     *QUICK_RULE_CHECKS,
     replace(
         RULES_APPROVALS, command="terp verify --profile release --only rules-approvals"
@@ -130,6 +141,10 @@ def run_named_check(check, root, profile, note):
         from terp.cli.decisions import verify_decisions
 
         return verify_decisions(root, note)
+    if check.id == "decision-examples":
+        from terp.cli.decision_examples import verify_decision_examples
+
+        return verify_decision_examples(root, note)
     from terp.cli.rules_approvals import run_rule_check
 
     return run_rule_check(check.id, root, profile, note)

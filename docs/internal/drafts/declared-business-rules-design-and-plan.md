@@ -856,8 +856,8 @@ billing trial to validate the authoring and review workflow before enabling the 
 - [x] Decisions in `rules-surface.json` under the same ids as the schema view, compared by the
       `rules-surface` check and by the app when it starts (ADR 0234).
 - [x] Custom entries: the named operation and the implementation symbol, shown as described.
-- [ ] Examples run through that operation. An entry reads "described, not verified" until
-      confirmed examples pass at the revision under review.
+- [x] Examples run through that operation. An entry reads "described, not verified" until
+      confirmed examples pass at the revision under review (ADR 0236).
 - [x] Compare tracked decisions against the base of the change and the last release's record.
       Exercise a move to custom code under the same ID and a retirement that removes the last
       decision from review. Check approval of the replacement or retirement respectively

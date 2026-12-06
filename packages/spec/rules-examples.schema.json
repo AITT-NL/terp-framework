@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://terp.dev/spec/rules-examples.schema.json",
   "title": "Business-rule examples",
-  "description": "Independent inputs and expected outcomes. Confirmation is resolved against the example revision in the approval record.",
+  "description": "Independent inputs and expected outcomes. A rule example names a declared rule; a decision example names a decision made in code and the call of its operation. Confirmation is resolved against the example revision in the approval record.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "examples"],
@@ -11,63 +11,127 @@
     "examples": {
       "type": "array",
       "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["id", "ruleId", "contentHash", "operation", "changes", "grants", "expected"],
-        "properties": {
-          "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*(?![\\s\\S])"},
-          "ruleId": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*(?![\\s\\S])"},
-          "contentHash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])"},
-          "operation": {"enum": ["create", "update", "archive"]},
-          "before": {"$ref": "#/$defs/row"},
-          "changes": {"$ref": "#/$defs/row"},
-          "grants": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
-            },
-            "uniqueItems": true
-          },
-          "expected": {"$ref": "#/$defs/expected"}
-        },
-        "allOf": [
-          {
-            "if": {
-              "properties": {"operation": {"enum": ["update", "archive"]}},
-              "required": ["operation"]
-            },
-            "then": {"required": ["before"]}
-          },
-          {
-            "if": {"properties": {"operation": {"enum": ["create"]}}, "required": ["operation"]},
-            "then": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["id", "ruleId", "contentHash", "operation", "changes", "grants", "expected"],
-              "properties": {
-                "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*(?![\\s\\S])"},
-                "ruleId": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*(?![\\s\\S])"},
-                "contentHash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])"},
-                "operation": {"enum": ["create", "update", "archive"]},
-                "changes": {"$ref": "#/$defs/row"},
-                "grants": {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
-                  },
-                  "uniqueItems": true
-                },
-                "expected": {"$ref": "#/$defs/expected"}
-              }
-            }
-          }
-        ]
+        "if": {"required": ["decisionId"]},
+        "then": {"$ref": "#/$defs/decisionExample"},
+        "else": {"$ref": "#/$defs/ruleExample"}
       }
     }
   },
   "$defs": {
+    "ruleExample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "ruleId", "contentHash", "operation", "changes", "grants", "expected"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "ruleId": {"$ref": "#/$defs/id"},
+        "contentHash": {"$ref": "#/$defs/contentHash"},
+        "operation": {"enum": ["create", "update", "archive"]},
+        "before": {"$ref": "#/$defs/row"},
+        "changes": {"$ref": "#/$defs/row"},
+        "grants": {"$ref": "#/$defs/grants"},
+        "expected": {"$ref": "#/$defs/expected"}
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {"operation": {"enum": ["update", "archive"]}},
+            "required": ["operation"]
+          },
+          "then": {"required": ["before"]}
+        },
+        {
+          "if": {"properties": {"operation": {"enum": ["create"]}}, "required": ["operation"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "ruleId", "contentHash", "operation", "changes", "grants", "expected"],
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "ruleId": {"$ref": "#/$defs/id"},
+              "contentHash": {"$ref": "#/$defs/contentHash"},
+              "operation": {"enum": ["create", "update", "archive"]},
+              "changes": {"$ref": "#/$defs/row"},
+              "grants": {"$ref": "#/$defs/grants"},
+              "expected": {"$ref": "#/$defs/expected"}
+            }
+          }
+        }
+      ]
+    },
+    "decisionExample": {
+      "description": "A call of the operation that makes a decision in code, and the answer its owner expects. The steps in given run first, each through its own operation, and each must be accepted.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "decisionId", "contentHash", "request", "grants", "expected"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "decisionId": {"$ref": "#/$defs/id"},
+        "contentHash": {"$ref": "#/$defs/contentHash"},
+        "given": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operation", "request"],
+            "properties": {
+              "operation": {"$ref": "#/$defs/operation"},
+              "request": {"$ref": "#/$defs/request"}
+            }
+          }
+        },
+        "request": {"$ref": "#/$defs/request"},
+        "grants": {"$ref": "#/$defs/grants"},
+        "expected": {"$ref": "#/$defs/decisionExpected"}
+      }
+    },
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*(?![\\s\\S])"},
+    "contentHash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])"},
+    "operation": {"type": "string", "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*(?![\\s\\S])"},
+    "grants": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
+      },
+      "uniqueItems": true
+    },
+    "request": {
+      "description": "One call: the route's path parameters, its query and its JSON body, each where the call has one. A path parameter may name a field of an earlier given step's answer.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])": {
+              "if": {"type": "object"},
+              "then": {"$ref": "#/$defs/answerField"},
+              "else": {
+                "if": {"type": "integer"},
+                "then": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+                "else": {"type": "string", "minLength": 1}
+              }
+            }
+          }
+        },
+        "query": {"$ref": "#/$defs/row"},
+        "body": {"type": "object"}
+      }
+    },
+    "answerField": {
+      "description": "A field of the JSON object an earlier given step answered, by the step's position.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["given", "field"],
+      "properties": {
+        "given": {"type": "integer", "minimum": 0, "maximum": 19},
+        "field": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])"}
+      }
+    },
     "row": {
       "type": "object",
       "additionalProperties": false,
@@ -115,6 +179,38 @@
           }
         }
       ]
-    }
+    },
+    "decisionExpected": {
+      "description": "Accepted: the call answers with a success status, and its JSON object holds each of values. Refused: it answers with the error envelope whose code is reason.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome"],
+      "properties": {
+        "outcome": {"enum": ["accepted", "refused"]},
+        "values": {"$ref": "#/$defs/row"},
+        "reason": {"$ref": "#/$defs/errorCode"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"outcome": {"enum": ["accepted"]}}, "required": ["outcome"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["outcome"],
+            "properties": {"outcome": {"const": "accepted"}, "values": {"$ref": "#/$defs/row"}}
+          }
+        },
+        {
+          "if": {"properties": {"outcome": {"enum": ["refused"]}}, "required": ["outcome"]},
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["outcome", "reason"],
+            "properties": {"outcome": {"const": "refused"}, "reason": {"$ref": "#/$defs/errorCode"}}
+          }
+        }
+      ]
+    },
+    "errorCode": {"type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9_]*(?![\\s\\S])"}
   }
 }

@@ -213,17 +213,31 @@ def run_inspect_decisions(args) -> int:
     return 1 if view["problems"] else 0
 
 
+def run_python(root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """This interpreter run on *args* at *root*, in a process of its own, its output captured.
+
+    The app's imports and state never reach the process that asks; ``terp verify`` reads only
+    what the child prints or writes.
+    """
+    return subprocess.run(  # noqa: S603 - fixed interpreter and internal command; root sets only cwd
+        [sys.executable, *args], cwd=root, text=True, capture_output=True, check=False,
+    )
+
+
+def inspect_in_fresh_interpreter(root: pathlib.Path, app_ref: str) -> tuple[dict[str, Any] | None, str]:
+    """The view of the app at *root*, composed in a process of its own, or what it printed."""
+    done = run_python(root, "-P", "-c", "from terp.cli import main; main()",
+                      "inspect", "decisions", "--app", app_ref, "--format", "json")
+    try:
+        return json.loads(done.stdout), ""
+    except json.JSONDecodeError:
+        return None, (done.stderr or done.stdout).strip()[-4000:]
+
+
 def verify_decisions(root: pathlib.Path, note_prefix: str, app_ref: str = "app.main:build"):
     """``terp verify --profile full --only decisions``: the view, asked in a fresh interpreter."""
-    done = subprocess.run(  # noqa: S603 - fixed interpreter and internal command; root sets only cwd
-        [sys.executable, "-P", "-c", "from terp.cli import main; main()",
-         "inspect", "decisions", "--app", app_ref, "--format", "json"],
-        cwd=root, text=True, capture_output=True, check=False,
-    )
-    try:
-        view = json.loads(done.stdout)
-    except json.JSONDecodeError:
-        tail = (done.stderr or done.stdout).strip()[-4000:]
+    view, tail = inspect_in_fresh_interpreter(root, app_ref)
+    if view is None:
         return 1, f"The app's decision sets could not be inspected:\n{tail}", {}
     if view["problems"]:
         listed = "\n".join(f"  - {problem}" for problem in view["problems"])
@@ -247,8 +261,10 @@ __all__ = [
     "app_module_names",
     "composed_decisions",
     "decisions_view",
+    "inspect_in_fresh_interpreter",
     "project_level",
     "render_decisions",
     "run_inspect_decisions",
+    "run_python",
     "verify_decisions",
 ]

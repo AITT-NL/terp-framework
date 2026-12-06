@@ -24,10 +24,15 @@ from .test_rule_approvals import commit, init, refresh
 from .test_rules_surface_review import cli, write_model
 
 
-def fixtures():
+def published():
     return json.loads((spec_dir() / "rules-examples.fixtures.json").read_text())[0][
         "document"
     ]["examples"]
+
+
+def fixtures():
+    """The published rule examples; the decision examples beside them are ADR 0236's."""
+    return [example for example in published() if "ruleId" in example]
 
 
 def write(root, rows):
@@ -146,9 +151,8 @@ def test_inspect_and_quick_verify_follow_exact_example_revisions(
 
 
 def test_published_example_digests_and_confirmation_subject(tmp_path):
-    rows = fixtures()
-    assert all(r["contentHash"] == example_content_hash(r) for r in rows)
-    row = rows[-1]
+    assert all(r["contentHash"] == example_content_hash(r) for r in published())
+    row = fixtures()[-1]
     row["grants"] = ["z", "a", "z"]
     row["expected"] = {"outcome": "accepted", "values": {"count": 1.0}}
     row["before"] = {"count": -0.0}

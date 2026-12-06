@@ -147,6 +147,38 @@ the last revision of one that leaves review or moves to a declared rule. No entr
 approves a level: the owner reviews a move in the record, and the approvals check
 names it.
 
+Verify a decision made in code
+
+A Custom entry stays described until its owner's examples pass through its
+operation (ADR 0236). A decision example in rules-examples.json names it by
+decisionId and says what to call: the request's path parameters, query and JSON
+body, the given steps that set it up through their own operations, and the answer
+its owner expects, accepted with values its JSON holds or refused with its code:
+
+    {"id": "quotes.freight-of-ten", "decisionId": "quotes.freight-estimate",
+     "request": {"query": {"weight": 10}}, "grants": [],
+     "expected": {"outcome": "accepted", "values": {"freight": 20}}}
+
+A path parameter can name a field of an earlier given step's answer, as
+{"given": 0, "field": "id"}. Compute its contentHash with example_content_hash, as
+for a rule example below; only its owner confirms it, with subject "example". One
+test runs them all, through the routes the app composes, never around them:
+
+    from terp.core.testing import decision_examples, run_decision_example
+
+    @pytest.mark.parametrize("example", decision_examples())
+    def test_decision_example(example, ...):
+        run_decision_example(app, client, example, grant=...)
+
+grant gives the client's caller one permission; an example that grants none needs
+none. `uv run terp verify --profile full --only decision-examples` runs exactly
+these tests and shows each Custom entry as verified, when it has a confirmed
+example and each one passed at this revision, or as described. A confirmed example
+that fails, is skipped, or whose test passed without run_decision_example checking
+the answer is red; a proposed one runs, and is its owner's question. A failing
+confirmed example is the code's to fix: an edited one is a new revision its owner has
+not confirmed, and rules-approvals names it for them.
+
 Exercise the decision
 
 Run the module's pytest cases through the normal write API. Try 25.00% and

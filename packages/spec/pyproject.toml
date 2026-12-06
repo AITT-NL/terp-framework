@@ -20,7 +20,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "terp-spec"
-version = "0.52.0"
+version = "0.53.0"
 description = "The contracts Terp's programs read: the deployment, workbench and layout declarations, the resolved deployment, the finding and check-report formats, the assurance profile and the conversation stream."
 requires-python = ">=3.10"
 license = "Apache-2.0"
