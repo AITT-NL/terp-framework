@@ -1,7 +1,8 @@
 """Identify evidence its owner confirmed that a change replaced.
 
-For a rule, a change to both a pinned rule and an example confirmed for it: the rule's own
-revision is the control, so evidence that changes beside an unchanged rule is not reported.
+For a rule, a change to both a pinned rule and an example confirmed for it, where the example's
+revision changed, is gone, or is no longer confirmed: the rule's own revision is the control, so
+evidence that changes beside an unchanged rule is not reported.
 For a decision made in code (ADR 0236), an example confirmed at a pin that the tree no longer
 holds confirmed: one whose revision changed or is gone, and one whose confirmation the ledger
 no longer records. Its revision excludes the code, so a change to the code never shows in it,
@@ -92,8 +93,10 @@ def evidence_changes(root, pins, current):
             for e in _confirmed_before(root, commit, changed):
                 if live is None:
                     live = {row["id"]: row for row in read_examples(root, current)}
-                new = live.get(e["id"], {}).get("contentHash")
-                if new != e["contentHash"]:
+                now = live.get(e["id"], {})
+                new = now.get("contentHash")
+                # The same revision on both sides is a confirmation the ledger no longer records.
+                if new != e["contentHash"] or now.get("status") != "confirmed":
                     key = e["ruleId"]
                     findings.append(
                         dict(

@@ -142,3 +142,37 @@ def test_a_decision_example_its_owner_confirmed_is_evidence_whatever_its_revisio
     broken = commit(tmp_path, "An unreadable ledger")
     note, details = evidence_changes(root, {broken: {}}, {})
     assert details["evidence_comparison_error"].count("Invalid rules-approvals.json") == 1
+
+
+def test_a_rule_example_whose_confirmation_is_withdrawn_beside_its_changed_rule_is_named(
+    tmp_path,
+):
+    """The example still holds the revision its owner confirmed, but the ledger no longer
+    records that confirmation: the change both moved the rule and withdrew its evidence."""
+    init(tmp_path)
+    root = tmp_path / "backend"
+    root.mkdir()
+    write_model(root, "25")
+    old = refresh(root)
+    cases = fixtures()[:2]
+    write(root, cases)
+    approvals(root, cases)
+    base = commit(tmp_path, "A rule and two confirmed examples")
+    write_model(root, "26")
+    live = refresh(root)
+    pins, current = {base: {old["id"]: old}}, {live["id"]: live}
+    assert evidence_changes(root, pins, current) == ("", {})
+    approvals(root, cases[1:])
+    note, details = evidence_changes(root, pins, current)
+    assert "previously confirmed evidence changed together" in note
+    assert details["rule_and_evidence_changes"] == [
+        dict(
+            commit=base,
+            ruleId=old["id"],
+            exampleId=cases[0]["id"],
+            previousRule=old["contentHash"],
+            currentRule=live["contentHash"],
+            previousExample=cases[0]["contentHash"],
+            currentExample=cases[0]["contentHash"],
+        )
+    ]

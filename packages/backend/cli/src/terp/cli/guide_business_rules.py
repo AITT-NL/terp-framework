@@ -356,7 +356,8 @@ The comparison describes differences. To fail on drift, use verify.
 
 When a pinned rule and one of its previously confirmed examples change together,
 read rule_and_evidence_changes in the rules-approvals result. It names both
-revisions, including a removed example. Read transition_disagreements in the
+revisions, including a removed example, and an example whose confirmation the
+change withdrew, which keeps its revision. Read transition_disagreements in the
 rule-examples check when a stored move expectation conflicts with the declaration.
 
 Read rules_state and approval_state in the JSON checks. On an app with no

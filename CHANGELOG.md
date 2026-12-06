@@ -80,6 +80,12 @@ decision, 0001 onwards.
   reads or writes it land in one pull request. This release reads terp-spec 0.53.0, whose
   rules surface can carry each module's decision set and whose examples can name one.
 
+- **`rules-approvals` names a rule example whose confirmation a change withdrew.** Beside a
+  pinned rule that changed, a confirmed example that keeps its revision but that the ledger no
+  longer confirms is named in `rule_and_evidence_changes`, its `currentExample` equal to its
+  `previousExample`, as a replaced or removed one already was. Before, a change could move a
+  rule and drop the confirmation of the example that held it, and its owner was not told.
+
 ### Upgrade notes
 
 - **`terp verify --profile full` runs `decisions`.** An app whose modules declare no set and

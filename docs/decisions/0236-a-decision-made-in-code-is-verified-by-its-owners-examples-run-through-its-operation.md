@@ -74,7 +74,7 @@
    (its commit, decision, example and both revisions): one whose revision changed or is gone,
    and one whose confirmation the ledger no longer records, which keeps its revision. It names
    these as it names a rule and its confirmed evidence that changed together. For a rule, the rule's own revision is the control, so
-   only evidence that changes with it is named. A decision's revision excludes its code, so
+   only evidence that changes with it is named, a withdrawn confirmation included. A decision's revision excludes its code, so
    any change to its confirmed evidence is named. It is a note, as for a rule: what the
    owner reads, not a failure.
 
