@@ -139,6 +139,10 @@ def lay_out(root: pathlib.Path, tree: pathlib.Path, files: Iterable[str], *, run
             f"pytest_add_cli_args_test_selection = {json.dumps(list(TESTS))}\n"
             'pytest_add_cli_args = ["-p", "no:cacheprovider"]\n'
             "use_git_change_detection = false\ntrack_dependencies = false\n"
+            # Each run of the suite in a process of its own: a test that declares a table in its
+            # body cannot run twice in one, and mutmut's default runs it for the stats, then for
+            # the clean run, then forks every mutant from that same process.
+            'process_isolation = "forkserver"\n'
         )
 
 

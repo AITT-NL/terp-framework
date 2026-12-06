@@ -85,6 +85,9 @@ def test_the_copy_lays_each_package_out_where_mutmut_imports_from(tmp_path: path
     assert 'source_paths = ["src/terp/core/a.py"]' in config
     assert 'pytest_add_cli_args_test_selection = ["tests", "apps/example/tests"]' in config
     assert '"uv.lock"' in config.partition("also_copy = ")[2].splitlines()[0]
+    # The stats, the clean run and each mutant run the suite in a process none of the others ran
+    # it in: a test that declares a table in its body fails the second time in one.
+    assert 'process_isolation = "forkserver"' in config
 
 
 def test_a_shard_runs_mutmut_in_the_copy_and_writes_what_it_recorded(tmp_path: pathlib.Path, monkeypatch) -> None:

@@ -134,8 +134,12 @@
     what is tracked, so a test that asks Git sees what it would in CI; the lock, which is not
     tracked, is copied beside it untracked, and the contracts package is imported from the
     copy, found where the package itself lies (ADR 0082). A test that starts an interpreter of
-    its own imports the copy's code too, and inherits the mutant under test. A shard has a time of its own, inside
-    its job's: when it runs out, mutmut is told to stop, keeps each verdict it saved, and the
+    its own imports the copy's code too, and inherits the mutant under test. Each run of the
+    suite, the one that finds which tests reach a function, the clean one and each mutant's, is
+    in a process none of the others ran in, forked from one that has only collected the tests:
+    a test that declares a table in its body cannot run twice in one process, and mutmut's
+    default would run every test in the process it then forks each mutant from. A shard has a
+    time of its own, inside its job's: when it runs out, mutmut is told to stop, keeps each verdict it saved, and the
     shard uploads what it found, which the last job names as unfinished.
 
     The counts compare only between runs the same tools measured, because another mutmut can
