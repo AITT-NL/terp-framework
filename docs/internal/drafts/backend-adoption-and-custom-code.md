@@ -181,6 +181,8 @@ with its own costs.
    custom helper, and complete removal of a module's review inventory. Exercise an existing
    code-only app alongside it and complete the exit exercise. Verify the default on a fresh
    project, an explicit lower level, and an upgrade of an existing project. Use the trial to
-   refine diagnostics and decide which example checks should block a release before shipping
-   the declaration-first default in phase 5.
+   refine diagnostics and decide which example checks should block a release. The
+   declaration-first default shipped ahead of it, on the platform's owner's decision of
+   2026-12-06 (ADR 0233 decision 9): the trial measures the review, and can still move the
+   default back.
    [Business-rules implementation plan](declared-business-rules-design-and-plan.md#5-the-plan-in-phases-that-each-end-somewhere-shippable)
