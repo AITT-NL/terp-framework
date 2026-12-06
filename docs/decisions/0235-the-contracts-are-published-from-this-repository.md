@@ -51,11 +51,16 @@ by a test instead of by a repository boundary:
    on `terp-spec` at run time, so an app installs it. The lockstep release's `verify` job runs
    `tools/check_spec_published.py`, which refuses the tag unless both registries carry the pinned
    release, and names the remedy: push `spec-vX.Y.Z` first.
-6. **The isolation is a test.** `tests/architecture/test_repo_split_readiness.py` holds that
-   nothing under `packages/spec/` imports `terp`, declares a dependency or reaches outside its
-   directory, and that the framework reaches the contracts only through `terp_spec.spec_dir()`
-   or `@terpjs/spec` resolution, never a path. The contracts' own suite stays standalone
-   (pytest alone) and runs as its own CI job.
+6. **The isolation is a test, and a job.** `tests/architecture/test_repo_split_readiness.py`
+   holds that nothing under `packages/spec/` imports `terp`, declares a dependency or reaches
+   outside its directory (in its Python, and in the paths its two manifests name), and that the
+   framework reaches the contracts only through `terp_spec.spec_dir()` or `@terpjs/spec`
+   resolution, never a path, whether it spells `packages/spec` as one string or in segments.
+   Those scans know the spellings they were written for, so the `contracts` job of `ci.yml`
+   copies `packages/spec` alone to a directory outside the checkout and there runs the
+   contracts' own suite (pytest alone), `uv build` and `npm pack --dry-run`. A path written to
+   climb from the package into the repository around it, however it is spelled, resolves beside
+   the copy instead, where the repository's files are not, and fails there.
 7. **The terp-spec repository stops at 0.52.0.** That is its last release. Its history is not
    imported: it stays readable in that repository, which is archived. A copy of the history would
    carry whatever an old commit holds into a second public repository, and a later scrub is

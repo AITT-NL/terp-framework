@@ -89,9 +89,9 @@ jobs:
           TERP_REQUIRE_DOCKER_ENGINE: "1"  # as in the gate
         run: uv run --python 3.13 pytest
 
-  # The contracts at packages/spec are a package of their own (ADR 0235): their suite
-  # runs standalone, with pytest alone and outside the workspace, exactly as their
-  # release runs it. The framework gate above only proves the framework's readers.
+  # The contracts at packages/spec are a package of their own (ADR 0235). The framework gate
+  # above only proves the framework's readers; this job asks the package's own questions.
+  # tests/architecture/test_contracts_ci_job.py holds it to them.
   contracts:
     runs-on: ubuntu-latest
     steps:
@@ -104,9 +104,24 @@ jobs:
         with:
           enable-cache: true
 
-      - name: The contracts are self-consistent
-        working-directory: packages/spec
-        run: uv run --isolated --no-project --python 3.12 --with pytest python -m pytest
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - name: The contracts stand alone
+        # In a copy of packages/spec alone, outside the checkout: its suite with pytest alone
+        # and no workspace, as its release runs it, its build and its pack. A path written to
+        # climb from the package into the repository around it resolves beside the copy
+        # instead, where the repository's files are not, so it fails in this step rather than
+        # for a reader that has the package without this repository.
+        run: |
+          set -eu
+          alone="$(mktemp -d "$RUNNER_TEMP/contracts.XXXXXX")/spec"
+          cp -R packages/spec "$alone"
+          cd "$alone"
+          uv run --isolated --no-project --python 3.12 --with pytest python -m pytest
+          uv build
+          npm pack --dry-run
 
       - name: A published contracts version ships the bytes it published
         # Both registries keep a release as it was published, and the contracts' release skips

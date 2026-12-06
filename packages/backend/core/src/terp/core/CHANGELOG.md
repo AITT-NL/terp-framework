@@ -96,6 +96,14 @@ decision, 0001 onwards.
   a shipped schema could change under a published version, and the release skipped it while
   the framework was tested against it. Nothing an app installs changes.
 
+- **The contracts' isolation is held by a job as well as a scan.** The `contracts` job of
+  `ci.yml` runs the contracts' suite, `uv build` and `npm pack --dry-run` in a copy of
+  `packages/spec` alone, outside the checkout, where a path that climbs from the package into
+  the repository around it finds none of the repository's files. `test_repo_split_readiness`
+  now refuses `packages/spec` named as a path, as one string or in segments, and more spellings
+  of a reach out of the package, the paths its manifests name included. Nothing an app installs
+  changes.
+
 - **`rules-approvals` names a rule example whose confirmation a change withdrew.** Beside a
   pinned rule that changed, a confirmed example that keeps its revision but that the ledger no
   longer confirms is named in `rule_and_evidence_changes`, its `currentExample` equal to its
