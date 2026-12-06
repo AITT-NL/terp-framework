@@ -30,7 +30,8 @@ decision, 0001 onwards.
   each module's level, where it comes from, and each decision, *enforced* for a rule and
   *described* for code, and the `decisions` check of `terp verify`, in `full` and `release`,
   holds the same in a fresh interpreter. `terp new module` records the level (`--decisions`, else the
-  project's, else selective). The example's quotes module names its four rules.
+  project's, else declaration-first), and a new project records declaration-first: a new module
+  starts with `Decisions()`, its empty inventory. The example's quotes module names its four rules.
 
 - **The record holds each module's decision set, and its owner accepts each decision made in
   code (ADR 0234).** `rules-surface.json` gains `modules`, each module that declares a set with
@@ -90,9 +91,13 @@ decision, 0001 onwards.
 
 - **`terp verify --profile full` runs `decisions`.** An app whose modules declare no set and
   whose `pyproject.toml` records no `[tool.terp] decisions` gets a note and nothing else.
-  `terp new module` now writes `decisions=` into the manifest it scaffolds, selective unless
-  `--decisions` or the project's record says otherwise; a module scaffolded before keeps none
-  and is treated as it was.
+  A module scaffolded before keeps none and is treated as it was.
+- **`terp new module` writes a declaration-first module unless told otherwise.** The manifest
+  it scaffolds now carries `decisions=Decisions()`, so every rule the module's tables declare
+  must be named there, or the app does not start, and a decision made in Python is named as
+  `Custom(...)`. In a project that records no level, record the one its new modules should
+  have: `[tool.terp]` / `decisions = "selective"` keeps new modules selective, what a module was before;
+  `--decisions` chooses per module.
 - **A release ships only against a published contracts release.** `terp-cli` depends on
   `terp-spec` at run time, so the release's `verify` job refuses a tag whose pinned
   `terp-spec` is not on PyPI and npm (`tools/check_spec_published.py`). Release the contracts

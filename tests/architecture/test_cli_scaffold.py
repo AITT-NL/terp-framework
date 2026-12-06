@@ -207,8 +207,8 @@ def test_scaffold_modules_import_and_build_an_app(tmp_path: pathlib.Path) -> Non
 @pytest.mark.parametrize(
     ("recorded", "chosen", "expression"),
     [
-        (None, None, "decisions=Decisions.selective()"),  # what a module was before ADR 0233
-        ("declaration-first", None, "decisions=Decisions()"),  # the project's level reaches it
+        (None, None, "decisions=Decisions()"),  # the framework's default (ADR 0233 decision 9)
+        ("selective", None, "decisions=Decisions.selective()"),  # the project's level reaches it
         ("selective", "declaration-first", "decisions=Decisions()"),  # an explicit choice wins
         (None, "code-only", "decisions=Decisions.code_only()"),
     ],

@@ -105,7 +105,8 @@ Name the module's decisions
 
 A module's manifest says how much of its business logic its rules cover (ADR 0233).
 `terp new module` writes the level: --decisions when given, else the project's
-[tool.terp] decisions in pyproject.toml, else selective.
+[tool.terp] decisions in pyproject.toml, else declaration-first. A new project
+records declaration-first. Choosing a lower level is the owner's call.
 
 - decisions=Decisions("quotes.discount-ceiling", "quotes.draft-archive",
   "quotes.margin", "quotes.status-flow") is declaration-first. It names each

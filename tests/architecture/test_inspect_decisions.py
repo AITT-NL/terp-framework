@@ -192,8 +192,8 @@ def test_verify_has_nothing_to_hold_where_no_module_states_a_level(tmp_path):
 @pytest.mark.parametrize(
     ("recorded", "chosen", "level", "source"),
     [
-        (None, None, "selective", "module"),  # a module added to a project that records no level
-        ("declaration-first", None, "declaration-first", "module"),  # one the project's level reaches
+        (None, None, "declaration-first", "module"),  # a project that records no level: the default
+        ("selective", None, "selective", "module"),  # one the project's level reaches
         ("declaration-first", "code-only", "code-only", "module"),  # an explicit choice wins
     ],
 )
@@ -255,3 +255,24 @@ def test_a_decision_made_outside_the_project_keeps_its_whole_path(tmp_path):
     assert _relative(f"{inside}:12", tmp_path) == "app/modules/orders/freight.py:12"
     elsewhere = tmp_path.parent / "site-packages/carrier_rates/schedule.py"
     assert _relative(f"{elsewhere}:3", tmp_path) == f"{elsewhere}:3"
+
+
+def test_a_project_the_template_writes_records_declaration_first(tmp_path):
+    """ADR 0233 decision 9: a new project records the default, and its first module follows it.
+
+    The manifest is Jinja, so the one table is read on its own, up to the next table header.
+    Template acceptance renders the project, scaffolds a module there and runs the check."""
+    from terp.cli import new_module
+
+    template = Path(__file__).resolve().parents[2] / "template"
+    lines = (template / "project/pyproject.toml.jinja").read_text(encoding="utf-8").splitlines()
+    start = lines.index("[tool.terp]")
+    end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith("["))
+    (tmp_path / "pyproject.toml").write_text("\n".join(lines[start:end]) + "\n", encoding="utf-8")
+    assert project_level(tmp_path) is DecisionLevel.DECLARATION_FIRST
+    new_module("ledger", root=tmp_path, frontend=False)
+    assert "decisions=Decisions()" in (tmp_path / "app/modules/ledger/module.py").read_text(encoding="utf-8")
+    acceptance = (template.parent / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    grown = acceptance[acceptance.index("uv run terp new module switch"):]
+    assert "grep -Fq 'decisions=Decisions()' app/modules/switch/module.py" in grown
+    assert f"uv run {DECISIONS.command}\n" in grown

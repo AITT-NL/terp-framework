@@ -1,7 +1,8 @@
 # 0233 — A module names the business decisions its owner reviews
 
-- **Status:** Accepted on 2026-12-05, built for the release after framework 0.50.0. *What is built*
-  names the tests that hold each part. *Not done* names what this decision leaves for later.
+- **Status:** Accepted on 2026-12-05, built for the release after framework 0.50.0. Decision 9
+  amended on 2026-12-06: declaration-first is the default. *What is built* names the tests that
+  hold each part. *Not done* names what this decision leaves for later.
 - **Date:** 2026-12-05.
 - **Relates:** [ADR 0230](0230-a-declared-business-rule-holds-every-write-that-touches-it-and-its-owner-accepts-each-revision.md),
   whose declared rules a decision set names; [ADR 0231](0231-a-deployed-app-declares-the-business-rules-its-record-holds-or-it-does-not-start.md),
@@ -73,13 +74,19 @@
    chooses it; without it the project's record does; without either the module is selective,
    what a module was before this decision. A declaration-first module starts with `Decisions()`,
    its empty inventory.
-9. **Declaration-first is not yet the default.** The template records no level, so a new
-   project's modules are selective until it records one. The adoption proposal makes
-   declaration-first the default once a trial has measured what an owner finds in a
-   declaration-first module's review: a moved threshold, a decision moved to code, a decision
-   removed from review. That trial needs an owner who is not told which changes were planted.
-   After it, the template records `decisions = "declaration-first"` and the scaffold's fallback
-   follows it, each a one-line change.
+9. **Declaration-first is the default.** The template records `decisions = "declaration-first"`
+   in `[tool.terp]`, and `terp new module` falls back to it in a project that records no level,
+   so a new module starts with `Decisions()`. A project keeps another level by recording it.
+   Settled on 2026-12-06, when the platform's owner asked for the open decisions to be made for
+   the long term rather than wait on the trial the adoption proposal set before the default.
+   Three things decide it. What the proposal made the default wait for is built: a module
+   records its set, inspection shows it, the record carries it and its owner accepts each
+   decision made in code (ADR 0234), and confirmed examples verify one (ADR 0236). The default
+   reaches only a new project and a new module, and each is one line to change back. And every
+   module a new project writes at a level that claims nothing is one its owner later has to
+   inventory by hand. The trial still runs (*Not done*): what it measures is what an owner finds
+   in a declaration-first module's review, which is evidence about the review, and its result
+   can still move the default back.
 
 ## Context
 
@@ -113,6 +120,11 @@ The check at start costs 0.34 ms on the example app (15 modules, four rules).
   `test_the_manifest_records_the_modules_decision_level` and
   `test_an_unreadable_project_level_refuses_before_writing` in
   `tests/architecture/test_cli_scaffold.py`.
+- **The default.** The template's `[tool.terp] decisions` and the scaffold's fallback, held by
+  `test_a_project_the_template_writes_records_declaration_first` in
+  `tests/architecture/test_inspect_decisions.py`, which reads the template's table, scaffolds a
+  module under it and holds template acceptance to doing the same on a rendered project: its
+  first module records `Decisions()` and `terp verify --profile full --only decisions` holds it.
 - **The example.** `apps/example/app/modules/quotes/module.py` declares its set.
 - **The guide.** `terp guide business-rules` says what each level claims, how to name a
   decision made in code, and what each refusal asks.
@@ -124,7 +136,10 @@ The check at start costs 0.34 ms on the example app (15 modules, four rules).
   decision made in code and retires one that leaves review.
 - **No custom entry is *verified for this revision*.** That needs examples a person confirmed,
   run through the named operation at the revision under review.
-- **The declaration-first default** (decision 9), after the trial.
+- **The trial of decision 9.** An owner who is not told which changes were planted reviews a
+  declaration-first module: a moved threshold, a decision moved to code, a decision removed
+  from review, and a rule approved by its own author. It needs a person, so the platform does
+  not run it; the plan's Phase 2b and Phase 5 items say what it records.
 
 ## Alternatives
 
@@ -140,5 +155,9 @@ The check at start costs 0.34 ms on the example app (15 modules, four rules).
   which an image need not carry, and to know which modules are the app's own.
 - **Hold sets only at build time.** The set and the rules are in the process that serves, so
   the comparison costs nothing there, and an app that never runs `terp verify` is held too.
-- **Make declaration-first the default now.** The proposal sets a trial before the default; a
-  default chosen before the trial would be chosen without the evidence it asks for.
+- **Wait for the trial before the default** (this decision's first form). The trial measures
+  the review, not whether a module should name its decisions, and while it waits every new
+  project writes modules that claim nothing. The default is one line to change back.
+- **Keep the scaffold's fallback selective where a project records no level.** The framework's
+  default would then depend on how old a project is. An older project keeps selective by
+  recording it, which the upgrade notes say.
