@@ -50,7 +50,14 @@
    *unchecked*, never as passed. What counts is what ran: `run_decision_example` records the
    revision of the fields it ran, so a test that replaced the expectation, built the example
    by hand or edited it in place ran another revision than its marker names, and is
-   unchecked too. A custom entry is **verified** when it has a confirmed example
+   unchecked too. It runs a copy of the example taken on entry, so nothing the test does
+   while it runs (in `grant`, or in a route) changes what is checked. A test that fails is
+   recorded as **answered otherwise** when the decision's call, in the test's own call
+   phase, answered other than its owner expects for the revision its marker names; any other
+   failure (a missing grant, a refused given step, an expectation that is neither accepted
+   nor refused, a failure in teardown) is **failed**, the graver of the two. A path value
+   reaches its operation's route only as a value the route's own pattern matches, so a
+   `uuid` parameter given no UUID is refused by name rather than sent to no route. A custom entry is **verified** when it has a confirmed example
    and every confirmed example passed in this run. Otherwise it is **described**. The check is
    red when:
    - a confirmed example failed, ran unchecked, was skipped or did not run;
@@ -59,13 +66,16 @@
    - the examples or the run cannot be read, or the app's decision sets disagree with what it
      declares.
 
-   A proposed example runs and counts for nothing. A failing one is a note for its owner.
+   A proposed example runs and counts for nothing. One whose call answered otherwise is a
+   note for its owner, who decides whether the example or the code is right; one whose test
+   failed is a note that names it as code to write, which asks its owner nothing.
 4. **The check's fields name the outcome as data**, as each rules check does, so a workbench
    never reads it from the prose. `decision_examples_state` is `not_applicable` (no decision
    made in code), `unreadable` (what the check reads cannot be trusted), `failing` (a confirmed
    example did not pass), `described` (an entry has no confirmed example) or `verified` (every
    entry is). `decision_states` lists each custom entry with its module, its state and its
-   examples, each with its status (`confirmed` or `proposed`) and how its test ended.
+   examples, each with its status (`confirmed` or `proposed`) and how its test ended
+   (`failed`, `answered otherwise`, `unchecked`, `skipped` or `passed`, gravest first).
 5. **Evidence its owner confirmed that a change replaced is named for the owner.** A change
    that edits or removes a failing confirmed example, then writes its new hash, leaves the
    check green: the new revision is proposed, and its decision reads described. So

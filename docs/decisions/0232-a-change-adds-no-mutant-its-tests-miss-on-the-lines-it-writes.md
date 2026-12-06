@@ -131,8 +131,21 @@
     run has no PostgreSQL server, so the tests that need one skip on every run alike and the
     counts compare. The copy lays each package's `src/terp` out where mutmut imports mutated
     code from, beside the original layout the tests read files from, and is a Git checkout of
-    what is tracked, so a test that asks Git sees what it would in CI. The first run's counts
-    are recorded by a maintainer, from its results.
+    what is tracked, so a test that asks Git sees what it would in CI; the lock, which is not
+    tracked, is copied beside it untracked, and the contracts package is imported from the
+    copy, found where the package itself lies (ADR 0082). A test that starts an interpreter of
+    its own imports the copy's code too, and inherits the mutant under test. A shard has a time of its own, inside
+    its job's: when it runs out, mutmut is told to stop, keeps each verdict it saved, and the
+    shard uploads what it found, which the last job names as unfinished.
+
+    The counts compare only between runs the same tools measured, because another mutmut can
+    make other mutants of the same line. The record names the mutmut and Python that measured
+    it, each shard names its own, and a run with other tools, or with shards that disagree, is
+    red. `record` then takes a new baseline: the record holds only what the new tools measured,
+    larger counts included, and nothing the old tools measured. That is the one time a count
+    grows, and it follows a change of tools someone made in the lock, in a reviewed change,
+    never a change of tests. The first run's counts are recorded by a maintainer, from its
+    results, as such a baseline.
 
 ## Context
 
@@ -235,10 +248,12 @@ function, so a full run of the framework is hours, and no single change should p
   `tools/mutation-record.json` and `.github/workflows/mutation.yml`, held by
   `tests/architecture/test_framework_mutation.py`: every file of a package in exactly one
   shard, the copy's layout and its mutmut configuration, a shard run and the results it writes
-  (with a stand-in for mutmut), how a recorded exit code is counted, a count above the record
-  red with the functions named, one below it green with the way to lower it, a package with no
-  record and a shard with no verdict red, the record refusing to grow, and the workflow's
-  schedule, matrix (every shard of every package) and record job.
+  (with a stand-in for mutmut), a shard out of time stopped and still written, how a recorded
+  exit code is counted, a count above the record red with the functions named, one below it
+  green with the way to lower it, a package with no record and a shard with no verdict red, the
+  record refusing to grow, other tools red and a new baseline only from them, the command line,
+  and the workflow's schedule, matrix (every shard of every package), the shard's own time
+  inside its step's, and record job.
 
 ## Not done
 

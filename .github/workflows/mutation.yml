@@ -58,11 +58,14 @@ jobs:
       - name: Set up Python
         run: uv python install 3.15
 
-      # The step stops before the job does, so a shard that outgrows its time still uploads
-      # what it found, and the record job names it as unfinished.
+      # The tool tells mutmut to stop after --minutes and writes what it found, well inside the
+      # step's own limit: a shard that outgrows its time still uploads its results, and the
+      # record job names it as unfinished. A step stopped at its limit would write none.
       - name: Run the shard
         timeout-minutes: 330
-        run: uv run python tools/framework_mutation.py run --package "$PACKAGE" --shard "$SHARD" --work .mutation
+        run: >-
+          uv run python tools/framework_mutation.py run --package "$PACKAGE" --shard "$SHARD"
+          --work .mutation --minutes 300
 
       - name: Keep the shard's results
         if: always()

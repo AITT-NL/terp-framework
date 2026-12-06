@@ -359,8 +359,8 @@ programs, so their shapes are published with it.
 
 ### 3.6 A legibility contract, not conformance
 
-New applications and newly scaffolded modules default to declaration-first once phase 5
-ships. Authors declare row-local calculations, invariants and transitions wherever they
+Newly scaffolded modules, in a new application and an older one alike, default to
+declaration-first once phase 5 ships. Authors declare row-local calculations, invariants and transitions wherever they
 fit. Custom decisions have an inventory entry pointing to their implementation. A team may
 explicitly choose selective declarations or code only. An upgrade preserves the behavior of
 existing modules. Every declared rule is enforced, pinned and shown (ADR 0111 §1).
@@ -845,21 +845,23 @@ billing trial to validate the authoring and review workflow before enabling the 
 - [x] Its vocabulary in terp-spec: decisions in the record and an approvals subject for one
       (terp-spec 0.52.0).
 - [x] Have the module scaffold record the level: `terp new module --decisions`, else the
-      project's `[tool.terp] decisions`, else selective. Support explicit selective and
+      project's `[tool.terp] decisions`, else declaration-first. Support explicit selective and
       code-only choices. Show the effective level and where it comes from in
       `terp inspect decisions`.
-- [x] Have the project template record the declaration-first default (ADR 0233 decision 9,
-      amended 2026-12-06). The platform's owner chose it ahead of the trial in the
-      [adoption proposal](backend-adoption-and-custom-code.md#implementation-verification),
-      which still runs and can still move it back; the scaffold's fallback follows it.
+- [x] Make declaration-first the default for every new module (ADR 0233 decision 9, amended
+      2026-12-06), settled ahead of the trial in the
+      [adoption proposal](backend-adoption-and-custom-code.md#implementation-verification)
+      when the platform's owner asked for the open decisions to be made, which still runs and
+      can still move it back. The scaffold falls back to it; the template records no level,
+      because copier would write one into every existing project at its next update.
 - [x] Verify the level for a module added to a project that records none, one the project's
       record reaches, and one with an explicit override, each composed and checked in a fresh
       interpreter; and a project that records declaration-first with a module that declares no
       set, which `terp verify --profile full --only decisions` refuses.
 - [x] The same for a fresh project: template acceptance renders it, scaffolds a module, checks
       that it records `Decisions()` and runs `terp verify --profile full --only decisions`;
-      `test_a_project_the_template_writes_records_declaration_first` holds the template's
-      table, the scaffold under it and that step.
+      `test_a_project_the_template_writes_starts_its_modules_declaration_first` holds the
+      template to recording no level, the scaffold's fallback and that step.
 - [x] Verify that a declaration-first inventory covers every declared rule. Removing the
       quote margin from the inventory while its rule is active must report the missing ID.
 - [x] `terp inspect decisions` for a module that owns no tables.

@@ -2,6 +2,7 @@
 
 import importlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -257,19 +258,21 @@ def test_a_decision_made_outside_the_project_keeps_its_whole_path(tmp_path):
     assert _relative(f"{elsewhere}:3", tmp_path) == f"{elsewhere}:3"
 
 
-def test_a_project_the_template_writes_records_declaration_first(tmp_path):
-    """ADR 0233 decision 9: a new project records the default, and its first module follows it.
+def test_a_project_the_template_writes_starts_its_modules_declaration_first(tmp_path):
+    """ADR 0233 decision 9: the template records no level, and a new module is declaration-first.
 
-    The manifest is Jinja, so the one table is read on its own, up to the next table header.
-    Template acceptance renders the project, scaffolds a module there and runs the check."""
+    A level the template wrote would reach every project that exists at `copier update` too,
+    whose modules that declare none would be held to it: copier tells a file no copy from an
+    update. So the project records none, and the scaffold falls back to declaration-first, in a
+    new project as in an older one. Template acceptance renders the project, scaffolds a module
+    there and runs the check."""
     from terp.cli import new_module
 
     template = Path(__file__).resolve().parents[2] / "template"
-    lines = (template / "project/pyproject.toml.jinja").read_text(encoding="utf-8").splitlines()
-    start = lines.index("[tool.terp]")
-    end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith("["))
-    (tmp_path / "pyproject.toml").write_text("\n".join(lines[start:end]) + "\n", encoding="utf-8")
-    assert project_level(tmp_path) is DecisionLevel.DECLARATION_FIRST
+    manifest = (template / "project/pyproject.toml.jinja").read_text(encoding="utf-8")
+    assert not re.search(r"^\[tool\.terp\]\s*$|^decisions\s*=", manifest, re.MULTILINE)
+    (tmp_path / "pyproject.toml").write_text("[tool.terp.arch]\napp_packages = []\n", encoding="utf-8")
+    assert project_level(tmp_path) is None
     new_module("ledger", root=tmp_path, frontend=False)
     assert "decisions=Decisions()" in (tmp_path / "app/modules/ledger/module.py").read_text(encoding="utf-8")
     acceptance = (template.parent / ".github/workflows/ci.yml").read_text(encoding="utf-8")

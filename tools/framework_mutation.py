@@ -7,13 +7,16 @@ a stable hash of each file's path, so a new file never moves an old one to anoth
 shard runs mutmut over its files with the whole suite selected, and writes what it found.
 ``check`` adds the shards up per package and compares the mutants no test detected with
 ``tools/mutation-record.json``: more is red and names the functions that hold them; fewer says
-how to lower the record, which ``record`` does and never raises.
+how to lower the record, which ``record`` does and never raises. A count is only compared with
+one the same tools measured: the record names the mutmut and Python it was measured with, and a
+run with other tools is red until ``record`` takes a new baseline, the one time it writes a
+count larger than the one it held.
 
 mutmut imports mutated code from ``src/`` (or ``source/``, or the project root) and names each
 mutant from its path, so the run copies each package's ``src/terp`` tree to ``src/terp`` in a
 copy of the repository, beside the original layout the tests read files from.
 
-    python tools/framework_mutation.py run --package core --shard 0 --work .mutation
+    python tools/framework_mutation.py run --package core --shard 0 --work .mutation --minutes 300
     python tools/framework_mutation.py check --results .mutation
     python tools/framework_mutation.py record --results .mutation
 """
@@ -21,6 +24,7 @@ copy of the repository, beside the original layout the tests read files from.
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
 import os
 import pathlib
@@ -48,6 +52,9 @@ PACKAGES: dict[str, tuple[str, int]] = {
 #: Where pytest collects the framework's tests (``[tool.pytest.ini_options] testpaths``).
 TESTS = ("tests", "apps/example/tests")
 
+#: How long mutmut has, after it is told to stop, to stop its workers before it is killed.
+GRACE_MINUTES = 10
+
 
 #: How the tool starts a process: ``subprocess.run``, or a stand-in a test passes.
 Runner = Callable[..., subprocess.CompletedProcess]
@@ -55,6 +62,20 @@ Runner = Callable[..., subprocess.CompletedProcess]
 
 class MutationRunError(RuntimeError):
     """The run could not reach a verdict; its message names the cause."""
+
+
+def tools() -> dict[str, str]:
+    """What measures a run: counts compare only between runs the same tools measured."""
+    return {
+        "mutmut": importlib.metadata.version("mutmut"),
+        "python": f"{sys.version_info.major}.{sys.version_info.minor}",
+    }
+
+
+def _said(measured_with: dict | None) -> str:
+    if not measured_with:
+        return "tools it does not name"
+    return f"mutmut {measured_with['mutmut']} on Python {measured_with['python']}"
 
 
 def shard_of(path: str, shards: int) -> int:
@@ -103,6 +124,10 @@ def lay_out(root: pathlib.Path, tree: pathlib.Path, files: Iterable[str], *, run
             ["git", "-c", "user.name=mutation run", "-c", "user.email=mutation-run@invalid", *args],
             cwd=tree, check=True, capture_output=True,
         )
+    # The lock is not tracked, and the suite reads it: the copy holds the one the checkout
+    # resolved, untracked there too.
+    if (root / "uv.lock").is_file():
+        shutil.copy2(root / "uv.lock", tree / "uv.lock")
     for source in sorted((tree / "packages/backend").glob("**/src/terp")):
         shutil.copytree(source, tree / "src/terp", dirs_exist_ok=True)
     tops = sorted(entry.name for entry in tree.iterdir() if entry.name not in {"pyproject.toml", "mutants"})
@@ -140,32 +165,69 @@ def results(tree: pathlib.Path) -> dict:
     }
 
 
+def _contracts_in(root: pathlib.Path) -> pathlib.Path:
+    """Where the contracts package lies in the checkout, as the package itself says (ADR 0082)."""
+    import terp_spec
+
+    try:
+        return terp_spec.spec_dir().resolve().relative_to(root.resolve())
+    except ValueError:
+        raise MutationRunError(
+            f"terp_spec is imported from {terp_spec.spec_dir()}, not from this checkout: run the "
+            "tool with the workspace's environment (`uv run`)"
+        ) from None
+
+
 def run_shard(
-    root: pathlib.Path, work: pathlib.Path, package: str, shard: int, children: int, *, run: Runner = subprocess.run
+    root: pathlib.Path,
+    work: pathlib.Path,
+    package: str,
+    shard: int,
+    children: int,
+    *,
+    minutes: int | None = None,
+    run: Runner = subprocess.run,
 ) -> pathlib.Path:
-    """Run one shard and write its results to ``<work>/results-<package>-<shard>.json``."""
+    """Run one shard and write its results to ``<work>/results-<package>-<shard>.json``.
+
+    With *minutes*, mutmut is told to stop (SIGINT) once they are up. It stops its workers and
+    keeps every verdict it saved as it went, so a shard out of time still writes what it found:
+    the mutants it did not reach count as not run, and ``check`` names the shard as unfinished.
+    """
     files = shard_files(root, package, shard)
     if not files:
         raise MutationRunError(f"{package} shard {shard} holds no Python file")
     tree = work / f"{package}-{shard}"
     lay_out(root, tree, files, run=run)
-    done = run(
-        [sys.executable, "-m", "mutmut", "run", "--max-children", str(children)],
-        cwd=tree,
-        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
-        check=False,
-    )
+    # mutmut runs the suite in `mutants/`, importing from its `src/` and its root, and a test that
+    # starts an interpreter of its own imports from the path: it names the same two, so the child
+    # runs the copy's code, and the mutant under test, which it inherits. The contracts package is
+    # a workspace member imported from where it lies in the checkout, and a test holds it to the
+    # tree the test runs in, so the copy's own goes first. Each exists before the run starts: a
+    # missing directory on the path is remembered as missing.
+    mutants = tree / "mutants"
+    contracts = mutants / _contracts_in(root)
+    paths = [contracts, mutants / "src", mutants]
+    for directory in paths:
+        directory.mkdir(parents=True, exist_ok=True)
+    path = os.pathsep.join([*map(str, paths), *filter(None, [os.environ.get("PYTHONPATH")])])
+    argv = [sys.executable, "-m", "mutmut", "run", "--max-children", str(children)]
+    if minutes is not None:
+        argv = ["timeout", "--signal=INT", f"--kill-after={GRACE_MINUTES}m", f"{minutes}m", *argv]
+    done = run(argv, cwd=tree, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": path}, check=False)
     found = results(tree)
-    found.update(package=package, shard=shard, exitCode=done.returncode)
+    found.update(package=package, shard=shard, exitCode=done.returncode, tools=tools())
     out = work / f"results-{package}-{shard}.json"
     out.write_text(json.dumps(found, indent=2) + "\n", encoding="utf-8")
     return out
 
 
-def _measured(results_dir: pathlib.Path) -> tuple[dict[str, dict], list[str]]:
-    """Each package's totals over its shards, and what keeps a package from a verdict."""
+def _measured(results_dir: pathlib.Path) -> tuple[dict[str, dict], list[str], list[dict | None]]:
+    """Each package's totals over its shards, what keeps a package from a verdict, and each set
+    of tools a shard names."""
     totals: dict[str, dict] = {}
-    problems = []
+    problems: list[str] = []
+    seen: list[dict | None] = []
     for package, (_, shards) in PACKAGES.items():
         total = {"mutants": 0, "detected": 0, "undetected": Counter()}
         for shard in range(shards):
@@ -174,6 +236,8 @@ def _measured(results_dir: pathlib.Path) -> tuple[dict[str, dict], list[str]]:
                 problems.append(f"{package} shard {shard} wrote no results: its run did not finish")
                 continue
             found = json.loads(path.read_text(encoding="utf-8"))
+            if found.get("tools") not in seen:
+                seen.append(found.get("tools"))
             if found["exitCode"] != 0 or found["notRun"] or not found["mutants"]:
                 problems.append(
                     f"{package} shard {shard} did not finish: mutmut exited {found['exitCode']} "
@@ -184,28 +248,47 @@ def _measured(results_dir: pathlib.Path) -> tuple[dict[str, dict], list[str]]:
             total["detected"] += found["detected"]
             total["undetected"].update(found["undetected"])
         totals[package] = total
-    return totals, problems
+    return totals, problems, seen
 
 
-def _read_record(path: pathlib.Path) -> dict[str, int]:
+def _read_record(path: pathlib.Path) -> tuple[dict | None, dict[str, int]]:
+    """The tools the record was measured with, and its count for each package."""
     if not path.is_file():
-        return {}
-    return {name: entry["undetected"] for name, entry in json.loads(path.read_text(encoding="utf-8"))["packages"].items()}
+        return None, {}
+    document = json.loads(path.read_text(encoding="utf-8"))
+    return document.get("tools"), {name: entry["undetected"] for name, entry in document["packages"].items()}
+
+
+def _mixed(seen: list[dict | None]) -> str:
+    return f"the shards ran with different tools ({'; '.join(map(_said, seen))}): run them again together"
 
 
 def check(results_dir: pathlib.Path, record: pathlib.Path = RECORD) -> tuple[int, str]:
-    """Red where a package has more undetected mutants than its record, or none, or no verdict."""
-    totals, problems = _measured(results_dir)
-    recorded = _read_record(record)
+    """Red where a package has more undetected mutants than its record, or none, or no verdict,
+    and where the run's tools are not the ones the record was measured with."""
+    totals, problems, seen = _measured(results_dir)
+    held_tools, recorded = _read_record(record)
     lines, red = [], bool(problems)
     lines += [f"red: {problem}" for problem in problems]
+    if len(seen) > 1:
+        return 1, "\n".join([*lines, f"red: {_mixed(seen)}"])
+    other_tools = bool(recorded) and seen != [held_tools]
+    if other_tools:
+        red = True
+        lines.append(
+            f"red: this run was measured with {_said(seen[0] if seen else None)}, the record with "
+            f"{_said(held_tools)}: their counts do not compare. Take a new baseline with "
+            "`python tools/framework_mutation.py record`"
+        )
     for package, total in totals.items():
         if any(line.startswith(f"red: {package} ") for line in lines):
             continue
         now = sum(total["undetected"].values())
         held = recorded.get(package)
         summary = f"{package}: {now} of {total['mutants']} mutants no test detects"
-        if held is None:
+        if other_tools:
+            lines.append(summary)
+        elif held is None:
             red = True
             lines.append(f"red: {summary}, and the record holds none: record it with `python tools/framework_mutation.py record`")
         elif now > held:
@@ -223,10 +306,24 @@ def check(results_dir: pathlib.Path, record: pathlib.Path = RECORD) -> tuple[int
 
 
 def record(results_dir: pathlib.Path, path: pathlib.Path = RECORD) -> tuple[int, str]:
-    """Write each finished package's count where the record holds none or a larger one."""
-    totals, problems = _measured(results_dir)
-    recorded = _read_record(path)
+    """Write each finished package's count where the record holds none or a larger one.
+
+    A run with other tools than the record's takes a new baseline: the record then holds only
+    what those tools measured, larger counts included, and nothing the old tools measured.
+    """
+    totals, problems, seen = _measured(results_dir)
+    if len(seen) > 1:
+        return 1, f"refused: {_mixed(seen)}"
+    held_tools, recorded = _read_record(path)
     finished = {package for package in totals if not any(p.startswith(f"{package} ") for p in problems)}
+    if not finished:
+        return 1, "refused: no package finished, so there is nothing to record"
+    (measured_with,) = seen
+    if measured_with is None:
+        return 1, "refused: the results do not name the tools that measured them"
+    baseline = measured_with != held_tools
+    if baseline:
+        recorded = {}
     raised = [
         package
         for package in sorted(finished)
@@ -236,9 +333,16 @@ def record(results_dir: pathlib.Path, path: pathlib.Path = RECORD) -> tuple[int,
         return 1, f"refused: the record only shrinks, and {', '.join(raised)} measured more than it holds"
     for package in finished:
         recorded[package] = sum(totals[package]["undetected"].values())
-    document = {"schemaVersion": 1, "packages": {name: {"undetected": recorded[name]} for name in sorted(recorded)}}
+    document = {
+        "schemaVersion": 1,
+        "tools": measured_with,
+        "packages": {name: {"undetected": recorded[name]} for name in sorted(recorded)},
+    }
     path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-    return 0, "recorded: " + ", ".join(f"{name} {recorded[name]}" for name in sorted(finished))
+    said = ", ".join(f"{name} {recorded[name]}" for name in sorted(finished))
+    if baseline:
+        return 0, f"recorded a new baseline, measured with {_said(measured_with)}: {said}"
+    return 0, f"recorded: {said}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -249,16 +353,18 @@ def main(argv: list[str] | None = None) -> int:
     one.add_argument("--shard", type=int, default=0)
     one.add_argument("--work", type=pathlib.Path, default=ROOT / ".mutation")
     one.add_argument("--max-children", type=int, default=os.cpu_count() or 1)
+    one.add_argument("--minutes", type=int, help="stop the run after this long and write what it found")
     for name in ("check", "record"):
         command = commands.add_parser(name, help=f"{name} the shards' results against the record")
         command.add_argument("--results", type=pathlib.Path, default=ROOT / ".mutation")
+        command.add_argument("--record", type=pathlib.Path, default=RECORD)
     args = parser.parse_args(argv)
     try:
         if args.command == "run":
             args.work.mkdir(parents=True, exist_ok=True)
-            print(run_shard(ROOT, args.work.resolve(), args.package, args.shard, args.max_children))
+            print(run_shard(ROOT, args.work.resolve(), args.package, args.shard, args.max_children, minutes=args.minutes))
             return 0
-        code, text = (check if args.command == "check" else record)(args.results)
+        code, text = (check if args.command == "check" else record)(args.results, args.record)
     except MutationRunError as exc:
         print(f"red: {exc}", file=sys.stderr)
         return 1

@@ -79,15 +79,6 @@ dev = ["pytest>=8.0", "httpx2>=2.0", "pytest-cov>=5.0", "terp-arch==0.50.0", "te
 # the machine where a transitive dependency happens to be installed and dies on
 # a clean one. Declaring the table is what enables the check; delete it and the
 # check skips with a note.
-# The level of each module's business decisions (ADR 0233) when `terp new module` is not
-# given one: declaration-first. A module names every decision its owner reviews -- each rule
-# its tables declare, and each decision made in Python as `Custom(...)` -- so `terp inspect
-# decisions` can say that list is the module's business logic, and the app does not start
-# while a declared rule is missing from it. A module can still declare
-# `Decisions.selective()` or `Decisions.code_only()`. A lower level takes decisions out of
-# the owner's review, so choosing one is the owner's call (`terp guide business-rules`).
-[tool.terp]
-decisions = "declaration-first"
 
 # Which roots the architecture gate scans, beyond `app/` itself. `control_plane` is
 # declared because it is not an optional extra: it holds this app's permission,

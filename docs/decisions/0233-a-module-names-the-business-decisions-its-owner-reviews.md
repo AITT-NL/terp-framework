@@ -71,18 +71,24 @@
    level and the project records none, it is a note. On its own it is
    `terp verify --profile full --only decisions`.
 8. **`terp new module` records the level in the manifest it writes.** `--decisions <level>`
-   chooses it; without it the project's record does; without either the module is selective,
-   what a module was before this decision. A declaration-first module starts with `Decisions()`,
-   its empty inventory.
-9. **Declaration-first is the default.** The template records `decisions = "declaration-first"`
-   in `[tool.terp]`, and `terp new module` falls back to it in a project that records no level,
-   so a new module starts with `Decisions()`. A project keeps another level by recording it.
+   chooses it; without it the project's record does; without either the module is
+   declaration-first (decision 9). A declaration-first module starts with `Decisions()`, its
+   empty inventory.
+9. **Declaration-first is the default.** `terp new module` falls back to it in a project that
+   records no level, so a new module starts with `Decisions()`, in a new project and an older
+   one alike. A project keeps another level by recording it. The template records no level:
+   copier gives a file no way to tell a new project from an update (`_copier_operation` reaches
+   only exclusions and tasks, and a task would make every copy trust the template to run code),
+   so a level the template wrote would reach every project that exists at its next `copier
+   update`, and hold each of its modules that declares none to it, an inventory and an owner's
+   review that upgrade did not ask for. A module written by hand that declares no level is
+   therefore reported by the `decisions` check rather than held, in a new project too.
    Settled on 2026-12-06, when the platform's owner asked for the open decisions to be made for
    the long term rather than wait on the trial the adoption proposal set before the default.
    Three things decide it. What the proposal made the default wait for is built: a module
    records its set, inspection shows it, the record carries it and its owner accepts each
    decision made in code (ADR 0234), and confirmed examples verify one (ADR 0236). The default
-   reaches only a new project and a new module, and each is one line to change back. And every
+   reaches only a new module, never one that exists, and it is one line to change back. And every
    module a new project writes at a level that claims nothing is one its owner later has to
    inventory by hand. The trial still runs (*Not done*): what it measures is what an owner finds
    in a declaration-first module's review, which is evidence about the review, and its result
@@ -120,11 +126,12 @@ The check at start costs 0.34 ms on the example app (15 modules, four rules).
   `test_the_manifest_records_the_modules_decision_level` and
   `test_an_unreadable_project_level_refuses_before_writing` in
   `tests/architecture/test_cli_scaffold.py`.
-- **The default.** The template's `[tool.terp] decisions` and the scaffold's fallback, held by
-  `test_a_project_the_template_writes_records_declaration_first` in
-  `tests/architecture/test_inspect_decisions.py`, which reads the template's table, scaffolds a
-  module under it and holds template acceptance to doing the same on a rendered project: its
-  first module records `Decisions()` and `terp verify --profile full --only decisions` holds it.
+- **The default.** The scaffold's fallback, held by
+  `test_a_project_the_template_writes_starts_its_modules_declaration_first` in
+  `tests/architecture/test_inspect_decisions.py`, which holds the template to recording no
+  level, scaffolds a module in a project that records none and holds template acceptance to
+  doing the same on a rendered project: its first module records `Decisions()` and
+  `terp verify --profile full --only decisions` holds it.
 - **The example.** `apps/example/app/modules/quotes/module.py` declares its set.
 - **The guide.** `terp guide business-rules` says what each level claims, how to name a
   decision made in code, and what each refusal asks.
@@ -161,3 +168,7 @@ The check at start costs 0.34 ms on the example app (15 modules, four rules).
 - **Keep the scaffold's fallback selective where a project records no level.** The framework's
   default would then depend on how old a project is. An older project keeps selective by
   recording it, which the upgrade notes say.
+- **Have the template record declaration-first** (this decision's second form). It would hold
+  a module written by hand in a new project, but copier writes the same line into every project
+  that exists at its next update, where it holds every module that declares no level. Writing
+  it only on copy takes a copier task, which every copy would then have to trust to run code.

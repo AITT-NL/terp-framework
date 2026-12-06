@@ -78,7 +78,9 @@ def _run(root: pathlib.Path) -> tuple[dict[str, str] | None, str]:
 
 
 def _states(decisions, rows, outcomes):
-    states, problems, notes = [], [], []
+    """Each decision's state, what is red (a confirmed example that did not pass), and the
+    proposed examples that did not pass: ``(states, problems, (to answer, to write))``."""
+    states, problems, answer, write = [], [], [], []
     for key in sorted(decisions):
         examples = []
         for row in (row for row in rows if row["decisionId"] == key):
@@ -87,16 +89,20 @@ def _states(decisions, rows, outcomes):
             if outcome == "passed":
                 continue
             line = f"{row['id']} ({row['status']}, for {key}): {_SAID[outcome]}"
-            (problems if row["status"] == "confirmed" else notes).append(line)
+            if row["status"] == "confirmed":
+                problems.append(line)
+            else:
+                (answer if outcome == "answered otherwise" else write).append(line)
         confirmed = [example for example in examples if example["status"] == "confirmed"]
         verified = bool(confirmed) and all(example["outcome"] == "passed" for example in confirmed)
         states.append({"id": key, "module": decisions[key]["module"],
                        "state": "verified" if verified else "described", "examples": examples})
-    return states, problems, notes
+    return states, problems, (answer, write)
 
 
 _SAID = {
-    "failed": "its test failed",
+    "answered otherwise": "its call answered other than its owner expects",
+    "failed": "its test failed before or after the answer was checked",
     "unchecked": "its test passed without run_decision_example checking the answer",
     "skipped": "its test was skipped",
     "not run": "no test ran it; parametrize a test with decision_examples() and call "
@@ -136,9 +142,9 @@ def verify_decision_examples(root: pathlib.Path, note_prefix: str, app_ref: str 
         if ran is None:
             return 1, f"The decision examples' tests could not be run:\n{tail}", _fields("unreadable")
         outcomes = ran
-    states, problems, notes = _states(decisions, rows, outcomes)
+    states, problems, (answer, write) = _states(decisions, rows, outcomes)
     if problems:
-        listed = "\n".join(f"  - {line}" for line in problems + notes)
+        listed = "\n".join(f"  - {line}" for line in problems + answer + write)
         return 1, f"{len(problems)} confirmed decision example(s) did not pass:\n{listed}", _fields(
             "failing", states)
     verified = [state["id"] for state in states if state["state"] == "verified"]
@@ -148,8 +154,12 @@ def verify_decision_examples(root: pathlib.Path, note_prefix: str, app_ref: str 
                f"examples at this revision")
     if described:
         message += f"; described, with no confirmed example: {', '.join(described)}"
-    if notes:
-        message += "\nProposed examples for their owner to answer:\n" + "\n".join(f"  - {line}" for line in notes)
+    if answer:
+        message += ("\nProposed examples whose call answered otherwise, for their owner to decide "
+                    "whether the example or the code is right:\n" + "\n".join(f"  - {line}" for line in answer))
+    if write:
+        message += ("\nProposed examples whose test is not done, code to write rather than a "
+                    "question for their owner:\n" + "\n".join(f"  - {line}" for line in write))
     return 0, message, fields
 
 

@@ -30,8 +30,10 @@ decision, 0001 onwards.
   each module's level, where it comes from, and each decision, *enforced* for a rule and
   *described* for code, and the `decisions` check of `terp verify`, in `full` and `release`,
   holds the same in a fresh interpreter. `terp new module` records the level (`--decisions`, else the
-  project's, else declaration-first), and a new project records declaration-first: a new module
-  starts with `Decisions()`, its empty inventory. The example's quotes module names its four rules.
+  project's, else declaration-first), so a new module starts with `Decisions()`, its empty
+  inventory, in a new project and an older one alike. The template records no level, so
+  `copier update` writes none into a project that exists, whose modules that declare no level
+  keep the one they had. The example's quotes module names its four rules.
 
 - **The record holds each module's decision set, and its owner accepts each decision made in
   code (ADR 0234).** `rules-surface.json` gains `modules`, each module that declares a set with
@@ -63,7 +65,12 @@ decision, 0001 onwards.
   that fails, is skipped, does not run, or whose test passed without `run_decision_example`
   checking its owner's answer (a test that replaced the expectation ran another revision), and
   on an example that names no decision of the app or changed since its revision. Each path value
-  is percent-encoded, and one that would reach another route is refused by name. A proposed example runs and is its owner's question. The check's
+  is percent-encoded, and one that would reach another route, or that its parameter's own
+  pattern does not take, is refused by name. The run is of the example as the test handed it
+  over, so nothing the test does meanwhile changes what is checked. A proposed example runs:
+  one whose call answered other than its owner expects (*answered otherwise*) is their
+  question, and one whose test failed before or after the answer was checked (*failed*) is code
+  to write, which asks its owner nothing. The check's
   `decision_examples_state` field names the outcome (`not_applicable`, `unreadable`, `failing`,
   `described`, `verified`), and `decision_states` each entry's state and examples. Editing a
   confirmed example leaves its revision proposed and its decision described, so
@@ -90,7 +97,10 @@ decision, 0001 onwards.
 - **The framework holds its own tests to a weekly full mutation run (ADR 0232 decision 10).**
   `.github/workflows/mutation.yml` runs mutmut over every package in shards
   (`tools/framework_mutation.py`) and holds each package's count of mutants no test detects to
-  `tools/mutation-record.json`, which only shrinks. Nothing an app installs changes.
+  `tools/mutation-record.json`, which only shrinks. The record names the mutmut and Python
+  that measured it, and a run with other tools is red until a maintainer takes a new baseline,
+  the one time a count may grow. A shard that runs out of time still writes what it found, and
+  the run names it as unfinished. Nothing an app installs changes.
 
 ### Upgrade notes
 

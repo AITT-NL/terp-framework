@@ -192,7 +192,7 @@ def add_level_argument(module_parser) -> None:
         "--decisions",
         choices=[level.value for level in DecisionLevel],
         help=f"The module's decision level (default: the project's {LEVEL_KEY}, else "
-        "selective; see 'terp guide business-rules')",
+        "declaration-first; see 'terp guide business-rules')",
     )
 
 

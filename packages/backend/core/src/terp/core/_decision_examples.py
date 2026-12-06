@@ -17,8 +17,10 @@ or called it with an expectation of its own, is no evidence about it.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
+import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -41,11 +43,19 @@ _REPORT_FLAG = "--terp-decision-report"
 #: each by its id and the revision of what ran: a test that replaced the expectation ran
 #: another revision than the one its marker names, and checked nothing its owner confirmed.
 _CHECKED: set[tuple[str, str]] = set()
+#: The examples whose decision's call :func:`run_decision_example` found answering other than
+#: its owner expects in the running test, keyed as :data:`_CHECKED` is: the one way a test ends
+#: that is a question for the owner rather than code to write.
+_ANSWERED_OTHERWISE: set[tuple[str, str]] = set()
 #: The keys a decision example holds; any other is refused, as the contract refuses it.
 _KEYS = frozenset({"id", "decisionId", "contentHash", "given", "request", "grants", "expected"})
 #: How a test that ran an example ended, gravest first; an example run by several tests
-#: takes the gravest.
-OUTCOMES = ("failed", "unchecked", "skipped", "passed")
+#: takes the gravest. ``answered otherwise`` is a test that failed because the decision's call
+#: answered other than its owner expects; ``failed`` is any other failure, such as a step that
+#: set the example up being refused, which says nothing about the decision.
+OUTCOMES = ("failed", "answered otherwise", "unchecked", "skipped", "passed")
+#: What an example may expect of its decision's call.
+_EXPECTED = ("accepted", "refused")
 
 
 @dataclass(frozen=True)
@@ -217,8 +227,9 @@ def _segment(name: str, value: Any, convertor: Any, where: str) -> str:
     """*value* as the path parameter *name* holds it, encoded so the call reaches this route.
 
     A value the route would not take whole (a ``/`` outside a ``:path`` parameter, a ``.`` or
-    ``..`` segment, an empty one) is refused: written raw, it sends the call to another route,
-    whose refusal could pass for the decision's.
+    ``..`` segment, an empty one, a value its parameter's pattern does not match, such as a
+    ``uuid`` that is no UUID) is refused: written raw, it sends the call to another route, or to
+    none, whose refusal could pass for the decision's.
     """
     from starlette.convertors import PathConvertor
 
@@ -230,7 +241,8 @@ def _segment(name: str, value: Any, convertor: Any, where: str) -> str:
         except (AssertionError, TypeError, ValueError):
             text = None
     parts = text.split("/") if text is not None and wide else [text]
-    if text is None or any(part in (None, "", ".", "..") or "/" in part for part in parts):
+    if (text is None or re.fullmatch(convertor.regex, text) is None
+            or any(part in (None, "", ".", "..") or "/" in part for part in parts)):
         raise AssertionError(
             f"{where}: the path parameter {name} is {value!r}, which its route does not take as "
             "one value; an example calls the route of its operation and never another"
@@ -289,8 +301,6 @@ def _check(example: DecisionExample, response: Any) -> None:
                 f"{owner} to refuse this call with {expected.get('reason')}, and it answered "
                 f"{status}{_code(answer)}"
             )
-    else:
-        raise AssertionError(f"{owner} to be accepted or refused, and the example says neither")
 
 
 def _revision(example: DecisionExample) -> str:
@@ -314,14 +324,21 @@ def run_decision_example(app: Any, client: Any, example: DecisionExample, *,
 
     What counts for the example is what ran: an example whose fields a test replaced, or one
     it built by hand, is another revision than the one its owner confirmed, and its test is
-    recorded as unchecked however it ends.
+    recorded as unchecked however it ends. The run is of a copy taken on entry, so nothing the
+    test does while it runs (in *grant*, or in a route) changes what is held.
     """
+    example = copy.deepcopy(example)
     if getattr(client, "app", None) is not app:
         raise AssertionError(
             f"{example.id}: client must call app, the composed app whose routes declare the "
             "operations: pass TestClient(app) (terp guide business-rules)"
         )
     ran = _revision(example)
+    if example.expected.get("outcome") not in _EXPECTED:
+        raise AssertionError(
+            f"{example.id}: its owner expects {example.decision_id} to be accepted or refused, and "
+            "the example says neither"
+        )
     if example.grants:
         if grant is None:
             raise AssertionError(
@@ -342,7 +359,11 @@ def run_decision_example(app: Any, client: Any, example: DecisionExample, *,
         answers.append(_answer(response))
     operation = _decision_operation(app, example.decision_id)
     response = _send(app, client, operation, example.request, answers, example.id)
-    _check(example, response)
+    try:
+        _check(example, response)
+    except AssertionError:
+        _ANSWERED_OTHERWISE.add((example.id, ran))
+        raise
     _CHECKED.add((example.id, ran))
     return response
 
@@ -365,6 +386,7 @@ class _DecisionRun:
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> None:
         _CHECKED.clear()
+        _ANSWERED_OTHERWISE.clear()
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_makereport(self, item: pytest.Item, call: pytest.CallInfo[None]) -> Iterator[None]:
@@ -374,7 +396,8 @@ class _DecisionRun:
         if marker is None:
             return
         if report.failed:
-            self._record(item, "failed")
+            answered = tuple(str(arg) for arg in marker.args) in _ANSWERED_OTHERWISE
+            self._record(item, "answered otherwise" if answered and report.when == "call" else "failed")
         elif report.skipped:
             self._record(item, "skipped")
         elif report.when == "call":

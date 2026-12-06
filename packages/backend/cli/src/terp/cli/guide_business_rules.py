@@ -105,8 +105,8 @@ Name the module's decisions
 
 A module's manifest says how much of its business logic its rules cover (ADR 0233).
 `terp new module` writes the level: --decisions when given, else the project's
-[tool.terp] decisions in pyproject.toml, else declaration-first. A new project
-records declaration-first. Choosing a lower level is the owner's call.
+[tool.terp] decisions in pyproject.toml, else declaration-first, in a new project
+and an older one alike. Choosing a lower level is the owner's call.
 
 - decisions=Decisions("quotes.discount-ceiling", "quotes.draft-archive",
   "quotes.margin", "quotes.status-flow") is declaration-first. It names each
@@ -173,14 +173,18 @@ test runs them all, through the routes the app composes, never around them:
 
 client is TestClient(app), and grant gives its caller one permission; an example
 that grants none needs none. Pass the example as given: one whose fields a test
-replaced is not the one its owner confirmed. `uv run terp verify --profile full
---only decision-examples` runs exactly these tests and shows each Custom entry as
-verified, when it has a confirmed example and each one passed at this revision, or as
-described. A confirmed example that fails, is skipped, or whose test passed without
-run_decision_example checking its owner's answer is red; a proposed one runs, and is
-its owner's question. A failing confirmed example is the code's to fix: an edited one
-is a new revision its owner has not confirmed, and rules-approvals names it for them,
-as it names a confirmation the ledger no longer records.
+replaced is not the one its owner confirmed, and the run is of the example as the
+test handed it over. `uv run terp verify --profile full --only decision-examples`
+runs exactly these tests and shows each Custom entry as verified, when it has a
+confirmed example and each one passed at this revision, or as described. A confirmed
+example that fails, is skipped, or whose test passed without run_decision_example
+checking its owner's answer is red. A proposed one runs, and the check tells two
+endings apart: a call that answered other than its owner expects is their question,
+whether the example or the code is right; a test that failed before or after that
+(a missing grant, a refused given step) is code to write. A failing confirmed example
+is the code's to fix: an edited one is a new revision its owner has not confirmed, and
+rules-approvals names it for them, as it names a confirmation the ledger no longer
+records.
 
 Exercise the decision
 

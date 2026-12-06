@@ -134,12 +134,30 @@ def test_a_confirmed_example_that_passes_verifies_its_decision(tmp_path):
     assert fields["decision_examples_state"] == "described"
     assert states(fields) == {
         "quotes.freight": ("verified", [("quotes.freight-of-ten", "confirmed", "passed")]),
-        "quotes.rush": ("described", [("quotes.rush-guess", "proposed", "failed")]),
+        "quotes.rush": ("described", [("quotes.rush-guess", "proposed", "answered otherwise")]),
     }
     assert message.startswith("1 of 2 decision(s) made in code verified by their confirmed examples")
     assert "described, with no confirmed example: quotes.rush" in message
-    # A proposed example that fails is its owner's question, not the check's failure.
-    assert "quotes.rush-guess (proposed, for quotes.rush): its test failed" in message
+    # A proposed example whose call answered otherwise is its owner's question, not the check's failure.
+    assert (
+        "Proposed examples whose call answered otherwise, for their owner to decide whether the example "
+        "or the code is right:\n  - quotes.rush-guess (proposed, for quotes.rush): its call answered other "
+        "than its owner expects"
+    ) in message
+    assert "not done" not in message
+
+
+def test_a_proposed_example_whose_test_is_not_done_is_code_to_write_not_a_question(tmp_path):
+    """Its test failed before the call's answer was checked, so the owner is asked nothing."""
+    body = f"{_RUN} if example.id != 'quotes.rush-guess' else pytest.fail('not written yet')"
+    code, message, fields = verify_decision_examples(write_project(tmp_path, body=body), "note: ")
+    assert code == 0, message
+    assert states(fields)["quotes.rush"] == ("described", [("quotes.rush-guess", "proposed", "failed")])
+    assert (
+        "Proposed examples whose test is not done, code to write rather than a question for their owner:\n"
+        "  - quotes.rush-guess (proposed, for quotes.rush): its test failed before or after the answer was checked"
+    ) in message
+    assert "for their owner to decide" not in message
 
 
 def test_every_decision_verified_is_the_state_the_check_names(tmp_path):
@@ -155,8 +173,9 @@ def test_the_code_changed_under_an_unchanged_revision_is_what_the_run_catches(tm
     code, message, fields = verify_decision_examples(write_project(tmp_path, factor=3), "note: ")
     assert (code, fields["decision_examples_state"]) == (1, "failing")
     assert message.startswith("1 confirmed decision example(s) did not pass:")
-    assert "quotes.freight-of-ten (confirmed, for quotes.freight): its test failed" in message
-    assert states(fields)["quotes.freight"] == ("described", [("quotes.freight-of-ten", "confirmed", "failed")])
+    assert "quotes.freight-of-ten (confirmed, for quotes.freight): its call answered other than its owner expects" in message
+    assert states(fields)["quotes.freight"] == (
+        "described", [("quotes.freight-of-ten", "confirmed", "answered otherwise")])
 
 
 @pytest.mark.parametrize(
