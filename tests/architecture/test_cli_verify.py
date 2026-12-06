@@ -200,6 +200,10 @@ def test_the_full_profile_is_the_template_ci_surface() -> None:
         # does a module the project makes declaration-first declare one? The start holds
         # the first (ADR 0233); only the project's pyproject.toml can answer the second.
         "decisions",
+        # ...and is each decision made in code verified by its owner's confirmed examples,
+        # run through its operation at this revision (ADR 0236)? Only a run can say: the
+        # record's revision of a custom entry excludes the code that makes it.
+        "decision-examples",
         # Is anything the app depends on known to be vulnerable? Release-only until
         # the audit that found it noticed what that meant in practice: a consumer's CI
         # runs THIS profile, so the answer reached nobody until a release someone

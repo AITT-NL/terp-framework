@@ -7,6 +7,18 @@ equal the checked-in `VERSION` — held by `tests/test_changelog.py`. A reader p
 to an earlier version reads this file to see exactly what changed since. Up to
 0.43.0 this package also carried the rule catalog, and the entries below record it.
 
+## 0.53.0
+
+An example can name a decision made in code. A decision example carries `decisionId` where a
+rule example carries `ruleId`, and describes a call of the operation that makes the decision:
+the `request`'s path parameters, query and JSON body, and the `given` steps that run first,
+each through an operation of its own. A path parameter can name a field of an earlier step's
+answer by the step's position. `expected` is `accepted`, with `values` the answer's JSON
+object holds, or `refused`, with `reason` the error envelope's code. It is hashed and
+confirmed with the subject `example`, like a rule example. A file with rule examples only is
+unchanged; a reader that refused an example without `ruleId` reads decision examples from
+this release. [Business-rule contracts](docs/business-rules.md)
+
 ## 0.52.0
 
 The rules surface can carry each module's decision set. `modules` names the modules that

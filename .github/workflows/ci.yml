@@ -89,9 +89,9 @@ jobs:
           TERP_REQUIRE_DOCKER_ENGINE: "1"  # as in the gate
         run: uv run --python 3.13 pytest
 
-  # The contracts at packages/spec are a package of their own (ADR 0235): their suite
-  # runs standalone, with pytest alone and outside the workspace, exactly as their
-  # release runs it. The framework gate above only proves the framework's readers.
+  # The contracts at packages/spec are a package of their own (ADR 0235). The framework gate
+  # above only proves the framework's readers; this job asks the package's own questions.
+  # tests/architecture/test_contracts_ci_job.py holds it to them.
   contracts:
     runs-on: ubuntu-latest
     steps:
@@ -104,9 +104,30 @@ jobs:
         with:
           enable-cache: true
 
-      - name: The contracts are self-consistent
-        working-directory: packages/spec
-        run: uv run --isolated --no-project --python 3.12 --with pytest python -m pytest
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - name: The contracts stand alone
+        # In a copy of packages/spec alone, outside the checkout: its suite with pytest alone
+        # and no workspace, as its release runs it, its build and its pack. A path written to
+        # climb from the package into the repository around it resolves beside the copy
+        # instead, where the repository's files are not, so it fails in this step rather than
+        # for a reader that has the package without this repository.
+        run: |
+          set -eu
+          alone="$(mktemp -d "$RUNNER_TEMP/contracts.XXXXXX")/spec"
+          cp -R packages/spec "$alone"
+          cd "$alone"
+          uv run --isolated --no-project --python 3.12 --with pytest python -m pytest
+          uv build
+          npm pack --dry-run
+
+      - name: A published contracts version ships the bytes it published
+        # Both registries keep a release as it was published, and the contracts' release skips
+        # a version they already carry: a shipped file changed without a new VERSION would
+        # reach no app, while the framework is tested against it.
+        run: uv run python tools/check_spec_shipped.py packages/spec
 
   # A clean newest resolution does not make the oldest versions we allow safe.
   # Exercise the security boundaries and audit that exact minimum runtime tree.
@@ -668,6 +689,9 @@ jobs:
         run: |
           set -eux
           uv run terp new module switch
+          # The project records no level, so its first module is declaration-first (ADR 0233
+          # decision 9): it names its business decisions, none yet, and the check holds the set.
+          grep -Fq 'decisions=Decisions()' app/modules/switch/module.py
           # The module name is also a reserved JavaScript word. Its label belongs
           # to the app, whose source locale is Dutch and whose target here is English.
           sed -i 's/message: "Switch"/message: "Schakelaar"/' frontend/src/modules/switch/title.ts
@@ -692,6 +716,7 @@ jobs:
           # route its record lacks does not start (ADR 0212).
           uv run terp inspect access --app app.main:build --format surface > authz-surface.json
           uv run terp verify --profile full --only authz-surface
+          uv run terp verify --profile full --only decisions
           # deptry, the check `terp verify --profile full` blocks on, over everything the
           # platform has now written into the project: the template's own code, a
           # scaffolded module and a generated revision.

@@ -120,6 +120,22 @@ def test_a_release_ships_only_against_a_published_contracts_release() -> None:
     assert names.index("The pinned contracts release is published") < names.index("Run the gate")
 
 
+def test_a_release_ships_the_contracts_bytes_its_gate_tested() -> None:
+    """The gate tests the framework against the contracts in the tree, and an app installs
+    the published release: ``check_spec_shipped`` holds them to the same bytes, beside the
+    check that the release exists, on both events."""
+    verify = _workflow()["jobs"]["verify"]
+    check = _step(verify, "The pinned contracts release ships the tree's bytes")
+    assert "if" not in check
+    assert check["run"].endswith("python tools/check_spec_shipped.py packages/spec")
+    names = [step.get("name") for step in verify["steps"]]
+    assert (
+        names.index("The pinned contracts release is published")
+        < names.index("The pinned contracts release ships the tree's bytes")
+        < names.index("Run the gate")
+    )
+
+
 def test_the_lockstep_release_never_publishes_the_contracts() -> None:
     """The contracts keep their own version and their own ``spec-v*`` release (ADR 0235).
 

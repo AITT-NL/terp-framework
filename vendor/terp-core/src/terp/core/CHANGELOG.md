@@ -30,7 +30,53 @@ decision, 0001 onwards.
   each module's level, where it comes from, and each decision, *enforced* for a rule and
   *described* for code, and the `decisions` check of `terp verify`, in `full` and `release`,
   holds the same in a fresh interpreter. `terp new module` records the level (`--decisions`, else the
-  project's, else selective). The example's quotes module names its four rules.
+  project's, else declaration-first), so a new module starts with `Decisions()`, its empty
+  inventory, in a new project and an older one alike. The template records no level, so
+  `copier update` writes none into a project that exists, whose modules that declare no level
+  keep the one they had. The example's quotes module names its four rules.
+
+- **The record holds each module's decision set, and its owner accepts each decision made in
+  code (ADR 0234).** `rules-surface.json` gains `modules`, each module that declares a set with
+  its level, and `decisions`, each decision a declaration-first module names: a rule by its id,
+  or a `Custom` entry with its sentence, operation, implementation and a revision of its own.
+  Both are absent where empty, so an app with no set writes the record it wrote before. The
+  `rules-surface` check compares them like rules and tells the module's owner what moved: a
+  level, a decision added or no longer tracked, one moved to custom code under the same id or
+  back to a rule, a new sentence, operation or implementation. The JSON carries
+  `module_changes` and `decision_changes` beside `rule_changes`. Outside `ENVIRONMENT=local`
+  the app does not start when its sets differ from the record, as for its rules (ADR 0231).
+  `rules-approvals` asks for an entry with subject `decision`: `accepted` for each revision of
+  a decision made in code, and `retired` for the last one of a decision that left review since
+  a pin it compares, including a module's last decision. A level has no approval entry: the
+  check names a module whose level moved. The example's record holds the quotes module's set.
+
+- **A decision made in code is verified by its owner's examples, run through its operation
+  (ADR 0236).** A decision example in `rules-examples.json` names a `Custom` entry by
+  `decisionId` and says what to call: the request's path parameters, query and JSON body, the
+  `given` steps that set it up through their own operations (a path parameter can name a field
+  of an earlier step's answer), the caller's `grants`, and the answer its owner expects,
+  `accepted` with `values` or `refused` with the error code. It is hashed and confirmed like a
+  rule example, in one id space with them. `terp.core.testing` gains `decision_examples()`, the
+  parameters of the test that runs them, and `run_decision_example(app, client, example,
+  grant=...)`, which calls the one route of the composed app that declares each operation and
+  holds the answer. The `decision-examples` check of `terp verify`, in `full` and `release`,
+  runs exactly those tests and shows each `Custom` entry as *verified*, when it has a confirmed
+  example and each one passed in this run, or *described*. It is red on a confirmed example
+  that fails, is skipped, does not run, or whose test passed without `run_decision_example`
+  checking its owner's answer (a test that replaced the expectation ran another revision), and
+  on an example that names no decision of the app or changed since its revision. Each path value
+  is percent-encoded, and one that would reach another route, or that its parameter's own
+  pattern does not take, is refused by name. The run is of the example as the test handed it
+  over, so nothing the test does meanwhile changes what is checked. A proposed example runs:
+  one whose call answered other than its owner expects (*answered otherwise*) is their
+  question, and one whose test failed before or after the answer was checked (*failed*) is code
+  to write, which asks its owner nothing. The check's
+  `decision_examples_state` field names the outcome (`not_applicable`, `unreadable`, `failing`,
+  `described`, `verified`), and `decision_states` each entry's state and examples. Editing a
+  confirmed example leaves its revision proposed and its decision described, so
+  `rules-approvals` names each decision example confirmed at a pin it compares that the tree
+  does not hold confirmed, whose revision changed or whose confirmation is gone, in
+  `decision_evidence_changes`, for its owner to read.
 
 ### Changed
 
@@ -39,20 +85,71 @@ decision, 0001 onwards.
   workspace members. They keep their names, their own version and changelog, their isolation
   (no `terp` import, no dependency, held by `test_repo_split_readiness`) and their release, now
   a `spec-vX.Y.Z` tag that `spec-release.yml` publishes. A contract and the framework code that
-  reads or writes it land in one pull request. This release reads terp-spec 0.52.0, whose
-  rules surface can carry each module's decision set.
+  reads or writes it land in one pull request. This release reads terp-spec 0.53.0, whose
+  rules surface can carry each module's decision set and whose examples can name one.
+
+- **A published contracts version ships the bytes it published.** Where PyPI or npm carries
+  `packages/spec/VERSION`, `tools/check_spec_shipped.py` compares every file the wheel and the
+  tarball ship with the tree's, by content, and refuses a difference, naming the files: bump
+  the version instead. It runs in the `contracts` job of `ci.yml`, in `spec-release.yml` before
+  anything is published, and beside `check_spec_published.py` in the platform release. Before,
+  a shipped schema could change under a published version, and the release skipped it while
+  the framework was tested against it. Nothing an app installs changes.
+
+- **The contracts' isolation is held by a job as well as a scan.** The `contracts` job of
+  `ci.yml` runs the contracts' suite, `uv build` and `npm pack --dry-run` in a copy of
+  `packages/spec` alone, outside the checkout, where a path that climbs from the package into
+  the repository around it finds none of the repository's files. `test_repo_split_readiness`
+  now refuses `packages/spec` named as a path, as one string or in segments, and more spellings
+  of a reach out of the package, the paths its manifests name included. Nothing an app installs
+  changes.
+
+- **`rules-approvals` names a rule example whose confirmation a change withdrew.** Beside a
+  pinned rule that changed, a confirmed example that keeps its revision but that the ledger no
+  longer confirms is named in `rule_and_evidence_changes`, its `currentExample` equal to its
+  `previousExample`, as a replaced or removed one already was. Before, a change could move a
+  rule and drop the confirmation of the example that held it, and its owner was not told.
+
+- **The framework holds its own tests to a weekly full mutation run (ADR 0232 decision 10).**
+  `.github/workflows/mutation.yml` runs mutmut over every package in shards
+  (`tools/framework_mutation.py`) and holds each package's count of mutants no test detects to
+  `tools/mutation-record.json`, which only shrinks. The record names the mutmut and Python
+  that measured it, and a run with other tools is red until a maintainer takes a new baseline,
+  the one time a count may grow. A shard that runs out of time still writes what it found, and
+  the run names it as unfinished. Nothing an app installs changes.
 
 ### Upgrade notes
 
 - **`terp verify --profile full` runs `decisions`.** An app whose modules declare no set and
   whose `pyproject.toml` records no `[tool.terp] decisions` gets a note and nothing else.
-  `terp new module` now writes `decisions=` into the manifest it scaffolds, selective unless
-  `--decisions` or the project's record says otherwise; a module scaffolded before keeps none
-  and is treated as it was.
+  A module scaffolded before keeps none and is treated as it was.
+- **`terp new module` writes a declaration-first module unless told otherwise.** The manifest
+  it scaffolds now carries `decisions=Decisions()`, so every rule the module's tables declare
+  must be named there, or the app does not start, and a decision made in Python is named as
+  `Custom(...)`. In a project that records no level, record the one its new modules should
+  have: `[tool.terp]` / `decisions = "selective"` keeps new modules selective, what a module was before;
+  `--decisions` chooses per module.
 - **A release ships only against a published contracts release.** `terp-cli` depends on
   `terp-spec` at run time, so the release's `verify` job refuses a tag whose pinned
   `terp-spec` is not on PyPI and npm (`tools/check_spec_published.py`). Release the contracts
   first: `docs/RELEASING.md`, "The contracts".
+- **An app whose modules declare a decision set records it before it is deployed.** Write
+  `rules-surface.json` again once the module's owner has reviewed the set
+  (`terp inspect schema --format surface > rules-surface.json`); the owner records their
+  acceptance of each `Custom` entry in `rules-approvals.json`. Outside local, an app whose
+  record holds no set it declares does not start. Writing the record now composes
+  `app.main:build` (`--app` names another factory), and the command fails for an app that does
+  not compose. An app with no set is unaffected.
+- **A record that holds a set is read by terp-spec 0.52.0 and later.** A tool that reads
+  `rules-surface.json` against an earlier contract refuses it. Terp Studio and the runner read
+  0.52.0.
+- **A decision made in code stays described until its owner's examples verify it.** Nothing
+  is red until an example names one: the `decision-examples` check notes an app with no
+  `Custom` entry, and shows each entry with no confirmed example as described. To verify one,
+  add its examples to `rules-examples.json`, parametrize one test with `decision_examples()`
+  that calls `run_decision_example`, and ask its owner to confirm each
+  (`terp guide business-rules`). A file that holds a decision example is read by terp-spec
+  0.53.0 and later; a tool that reads it against an earlier contract refuses it.
 
 ## 0.50.0 — 2026-12-05
 

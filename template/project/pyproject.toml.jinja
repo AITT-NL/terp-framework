@@ -79,6 +79,7 @@ dev = ["pytest>=8.0", "httpx2>=2.0", "pytest-cov>=5.0", "terp-arch==0.50.0", "te
 # the machine where a transitive dependency happens to be installed and dies on
 # a clean one. Declaring the table is what enables the check; delete it and the
 # check skips with a note.
+
 # Which roots the architecture gate scans, beyond `app/` itself. `control_plane` is
 # declared because it is not an optional extra: it holds this app's permission,
 # operation, event and job declarations, and a gate that scans only `app/` leaves them

@@ -1,4 +1,9 @@
-"""Read owner decisions and compare the working rules with earlier rule pins."""
+"""Read owner decisions and compare the working rules with earlier rule pins.
+
+A decision a module makes in code (ADR 0234) has a revision of its own, accepted or retired
+like a rule's: the owner accepts each revision the record holds, and retires the last one of a
+decision that left review or moved to a declared rule since a pin it is compared with.
+"""
 
 from __future__ import annotations
 
@@ -12,11 +17,13 @@ from datetime import datetime
 from terp.cli.authz_surface import is_pinned
 from terp.cli.rules_surface import (
     ARTIFACT,
+    _decisions_of,
     _index,
+    _level,
     _unique_keys,
     _validator,
     holds_modules,
-    live_rules,
+    live_record,
     verify_surface,
 )
 
@@ -123,18 +130,38 @@ def _blob(root, commit, name):
 
 
 def _previous(root, refs):
-    pins = {}
+    """Each compared commit's pinned rules, and its pinned decision sets."""
+    pins, sets = {}, {}
     for commit in set(refs.values()):
         try:
             raw = _blob(root, commit, ARTIFACT)
-            pins[commit] = (
-                _index(json.loads(raw, object_pairs_hook=_unique_keys))
+            document = (
+                json.loads(raw, object_pairs_hook=_unique_keys)
                 if raw is not None
-                else {}
+                else {"schemaVersion": 1, "rules": []}
             )
+            pins[commit] = _index(document)
+            sets[commit] = _decisions_of(document, pins[commit])
         except ValueError as exc:
             raise ValueError(f"Cannot read {ARTIFACT} at {commit}: {exc}") from exc
-    return pins
+    return pins, sets
+
+
+def _made_in_code(sets):
+    return {key: d for key, d in sets.decisions.items() if d["kind"] == "custom"}
+
+
+def _level_notes(refs, sets, current):
+    """A module whose level moved since a compared pin: shown, since no entry approves a level."""
+    notes = []
+    for label, commit in sorted((refs or {}).items()):
+        old = sets[commit].modules
+        for name in sorted(old.keys() | current.modules.keys()):
+            before = old.get(name, {}).get("level")
+            after = current.modules.get(name, {}).get("level")
+            if before != after:
+                notes.append(f"Module {name}: {_level(before)} at the {label}, {_level(after)} now.")
+    return notes
 
 
 def _decisions(path):
@@ -161,26 +188,34 @@ def verify_approvals(root, profile, note_prefix):
     release = profile == "release"
     try:
         refs = _baselines(root, release)
-        pins = _previous(root, refs or {})
+        pins, previous_sets = _previous(root, refs or {})
         pin = root / ARTIFACT
         approvals = root / APPROVALS
         decisions = _decisions(approvals)
         # An empty approvals file still opts in. A ledger solely for confirming
         # examples is independent of adoption of the rules pin.
         rule_ledger = approvals.is_file() and (
-            not decisions or any(subject == "rule" for subject, *_ in decisions)
+            not decisions
+            or any(subject in ("rule", "decision") for subject, *_ in decisions)
         )
         adopted = (
             pin.exists()
             or pin.is_symlink()
             or rule_ledger
             or any(pins.values())
+            or any(sets.modules for sets in previous_sets.values())
             or is_pinned(root, "rules-surface")
         )
         # An app that declares rules has adopted them, record or not: first adoption
         # starts with an empty previous set, so every live rule waits for its acceptance.
-        current = live_rules(root) if adopted or holds_modules(root) else {}
-        if not (adopted or current):
+        document = (
+            live_record(root)
+            if adopted or holds_modules(root)
+            else {"schemaVersion": 1, "rules": []}
+        )
+        current = _index(document)
+        current_sets = _decisions_of(document, current)
+        if not (adopted or current or current_sets.modules):
             return (
                 0,
                 f"{note_prefix}business-rule approvals not applicable.",
@@ -188,7 +223,7 @@ def verify_approvals(root, profile, note_prefix):
             )
         if release and refs is None:
             raise ValueError("Release approval comparison needs a Git checkout")
-        if adopted and current and not pin.is_file():
+        if adopted and (current or current_sets.modules) and not pin.is_file():
             raise ValueError(f"Restore {ARTIFACT} for the current declared rules")
         required = {
             (key, rule["contentHash"], "accepted") for key, rule in current.items()
@@ -198,15 +233,29 @@ def verify_approvals(root, profile, note_prefix):
                 (key, old[key]["contentHash"], "retired")
                 for key in old.keys() - current.keys()
             )
-        reviews = [
-            {
-                "id": key,
-                "contentHash": digest,
-                "outcome": outcome,
-                "approvals": decisions.get(("rule", key, digest, outcome), []),
-            }
-            for key, digest, outcome in sorted(required)
-        ]
+        made_in_code = _made_in_code(current_sets)
+        required_decisions = {
+            (key, d["contentHash"], "accepted") for key, d in made_in_code.items()
+        }
+        for old in previous_sets.values():
+            required_decisions.update(
+                (key, d["contentHash"], "retired")
+                for key, d in _made_in_code(old).items()
+                if key not in made_in_code
+            )
+        reviews, decision_reviews = (
+            [
+                {
+                    "id": key,
+                    "contentHash": digest,
+                    "outcome": outcome,
+                    "approvals": decisions.get((subject, key, digest, outcome), []),
+                }
+                for key, digest, outcome in sorted(rows)
+            ]
+            for subject, rows in (("rule", required), ("decision", required_decisions))
+        )
+        levels = _level_notes(refs, previous_sets, current_sets)
     except (ValueError, OSError) as exc:
         return (
             1,
@@ -214,18 +263,29 @@ def verify_approvals(root, profile, note_prefix):
             {"approval_state": "unreadable"},
         )
     missing = [row for row in reviews if not row["approvals"]]
+    missing_decisions = [row for row in decision_reviews if not row["approvals"]]
     result = {
-        "approval_state": "pending" if missing else "approved",
+        "approval_state": "pending" if missing or missing_decisions else "approved",
         "rule_reviews": reviews,
+        "decision_reviews": decision_reviews,
         "compared_commits": refs or {},
     }
     from terp.cli.rule_evidence_changes import evidence_changes
 
     note, evidence = evidence_changes(root, pins, current)
     result.update(evidence)
-    if missing:
+    if levels:
+        note += (
+            "\nA module's level moved, which no approval entry records: its owner reviews it "
+            f"in {ARTIFACT}.\n" + "\n".join(f"  {line}" for line in levels)
+        )
+    if missing or missing_decisions:
         detail = "\n".join(
-            f"  {row['id']}  {row['outcome']}  {row['contentHash']}" for row in missing
+            [f"  {row['id']}  {row['outcome']}  {row['contentHash']}" for row in missing]
+            + [
+                f"  {row['id']}  {row['outcome']}  {row['contentHash']}  (decision made in code)"
+                for row in missing_decisions
+            ]
         )
         first = (
             ""

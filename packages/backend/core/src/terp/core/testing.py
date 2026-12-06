@@ -80,6 +80,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from terp.core.leases import LeaseStore
 
 __all__ = [
+    "DecisionExample",
     "InstallAudit",
     "InstallEvents",
     "InstallLeases",
@@ -88,6 +89,8 @@ __all__ = [
     "TERP_REQUIRE_POSTGRES_LANE_ENV",
     "assert_max_queries",
     "count_queries",
+    "decision_examples",
+    "run_decision_example",
     "seed_checksum",
     "terp_audit",
     "terp_db_url",
@@ -120,7 +123,9 @@ TERP_REQUIRE_POSTGRES_LANE_ENV = "TERP_REQUIRE_POSTGRES_LANE"
 # The query-counting helpers moved to `terp.core._query_count` when this module
 # crossed the 500-line cap; re-exported here because `terp.core.testing` is the
 # import path a test already knows and the split is an internal one.
-from terp.core._testing_writes import add_write_options, pytest_configure as pytest_configure, terp_validate_writes
+from terp.core._testing_writes import add_write_options, pytest_configure as configure_writes, terp_validate_writes
+from terp.core._decision_examples import DecisionExample, add_decision_options, configure_decision_examples
+from terp.core._decision_examples import decision_examples, run_decision_example  # ADR 0236
 from terp.core._query_count import QueryLog, assert_max_queries, count_queries
 
 # The seed checksum lives in its own module for the same reason; it is a test helper
@@ -193,6 +198,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(_STRICT_FLAG, action="store_true", default=False, help=_STRICT_HELP)
     parser.addoption(_REPORT_FLAG, action="store_true", default=False, help=_REPORT_HELP)
     add_write_options(parser)
+    add_decision_options(parser)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Set up write validation and the decision-example record (pytest hook)."""
+    configure_writes(config)
+    configure_decision_examples(config)
 
 
 def _strict(config: pytest.Config) -> bool:

@@ -77,6 +77,11 @@ def add_schema_parser(inspect_subcommands):
         "--compare-rules", metavar="PREVIOUS_SURFACE",
         help="Review the live rules against the named pin in text or JSON.",
     )
+    schema_parser.add_argument(
+        "--app", default="app.main:build",
+        help="The app whose modules' decision sets the surface records, module:attribute "
+        "(default: app.main:build; a project without that file records none)",
+    )
 
 
 def import_declared_models(
@@ -463,6 +468,7 @@ def inspect_schema(
     package: str | None = None,
     fmt: str = "text",
     compare_rules: str | None = None,
+    app: str = "app.main:build",
 ) -> str:
     """Inspect migration-tree models and reconcile them with the project's source."""
     reviewing = fmt == "surface" or compare_rules is not None
@@ -474,9 +480,10 @@ def inspect_schema(
         package = project_package(root)
     graph = project_schema(app_root, package, reviewing=reviewing)
     if reviewing:
+        from terp.cli.decisions import composed_decisions
         from terp.cli.rules_surface import render_review
 
-        return render_review(graph, fmt, compare_rules)
+        return render_review(graph, fmt, compare_rules, composed_decisions(root, app))
     if has_examples:
         ids = {rule["id"] for table in graph["tables"] for rule in table.get("rules", ())}
         graph["rule_examples"] = read_examples(root, ids)

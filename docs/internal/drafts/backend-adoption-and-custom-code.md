@@ -29,11 +29,12 @@ module written in Python in the same application. A declaration takes effect as 
 application adopts it. A module-level setting cannot turn off a rule still attached to a table.
 Moving a module to code only therefore includes retiring or replacing its declarations.
 
-A new project records declaration-first as its application default. A module inherits that
-choice unless it explicitly selects another level. The module scaffold records the chosen
-level and creates the decision inventory when declaration-first applies. In an older project
-with no recorded default, the scaffold also starts new modules declaration-first. Existing
-modules in that project retain their current behavior. A team can migrate them individually.
+The module scaffold starts every new module declaration-first, in a new project and an older
+one alike, unless the project records another level as its application default; a module that
+declares no level inherits a recorded one. The scaffold records the chosen level and creates
+the decision inventory when declaration-first applies. The template records no default: copier
+would write it into every existing project at its next update as well (framework ADR 0233
+decision 9). Existing modules in an older project retain their current behavior. A team can migrate them individually.
 Before changing an existing project's default, record explicit levels for modules that
 should keep their current level.
 The inspection view shows the effective level. Authorization, tenancy, audit and release
@@ -181,6 +182,8 @@ with its own costs.
    custom helper, and complete removal of a module's review inventory. Exercise an existing
    code-only app alongside it and complete the exit exercise. Verify the default on a fresh
    project, an explicit lower level, and an upgrade of an existing project. Use the trial to
-   refine diagnostics and decide which example checks should block a release before shipping
-   the declaration-first default in phase 5.
+   refine diagnostics and decide which example checks should block a release. The
+   declaration-first default shipped ahead of it, on the platform's owner's decision of
+   2026-12-06 (ADR 0233 decision 9): the trial measures the review, and can still move the
+   default back.
    [Business-rules implementation plan](declared-business-rules-design-and-plan.md#5-the-plan-in-phases-that-each-end-somewhere-shippable)

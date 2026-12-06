@@ -35,16 +35,52 @@ _THIS_FILE = pathlib.Path(__file__).resolve()
 _FRAMEWORK_TREES = ("packages", "tests", "apps", "template")
 _SOURCE_SUFFIXES = {".py", ".js", ".ts", ".tsx", ".jinja"}
 
-# A repo-relative escape to the spec: a pathlib join (`/ "spec"`) or a path-API
-# join (`join(..., "spec"...)` / `resolve(..., "spec"...)`). Prose mentions of
-# spec/ paths in comments and docstrings are fine — only path *construction* is.
-_SPEC_PATH_ESCAPES = re.compile(r'/\s*"spec"|\b(?:join|resolve)\([^)\n]*"spec"')
+# A repo-relative path into the contracts. Prose that names their directory in a comment
+# or a docstring is fine, and so is a string a test asserts about a workflow's text; only
+# a path *construction* is refused. Two layouts have held them, and both are caught:
+#
+# * a join onto a segment named spec, the root ``spec/`` of before ADR 0235:
+#   ``/ "spec"``, ``join(..., "spec")``, ``resolve(..., 'spec')``;
+# * packages/spec in segments: ``root / "packages" / "spec"``, ``join(root, "packages", "spec")``;
+# * a path string naming packages/spec, alone or within a longer path:
+#   ``Path("packages/spec/VERSION")``, ``resolve(root, "packages/spec")``,
+#   ``f"{root}/packages/spec"``;
+# * a relative climb to a directory named spec: ``"../../spec/VERSION"``.
+_SPEC_JOIN = re.compile(r"""/\s*["']spec["']|\b(?:join|resolve)\([^)\n]*["']spec["']""")
+_SPEC_SEGMENTS = re.compile(r"""["']packages["']\s*[/,]\s*["']spec["']""")
+_SPEC_PATH_STRING = re.compile(r"""(["'])(?:[^"'\s]*/)?packages/spec(?:/[^"'\s]*)?\1""")
+_SPEC_CLIMB = re.compile(r"""(["'])(?:\.\./)+spec(?:/[^"'\s]*)?\1""")
+#: What follows a path string a test compares with text rather than opens:
+#: ``"packages/spec" not in run``, ``"packages/spec/VERSION" in step``, ``== "..."``.
+_COMPARED_AFTER = re.compile(r"(?:[!=]=|(?:not\s+)?in\b)")
 
 
-def _framework_sources() -> list[pathlib.Path]:
+def _a_string_assertion(text: str, match: re.Match[str]) -> bool:
+    """Whether a path string is the operand of a comparison or a membership test.
+
+    Never after ``/``: ``root / "packages/spec" == other`` builds the path before it
+    compares it.
+    """
+    before, after = text[: match.start()].rstrip(), text[match.end() :].lstrip()
+    if before.endswith("/"):
+        return False
+    return before.endswith(("==", "!=")) or _COMPARED_AFTER.match(after) is not None
+
+
+def _constructs_a_path_into_the_contracts(text: str) -> bool:
+    if _SPEC_JOIN.search(text) or _SPEC_SEGMENTS.search(text):
+        return True
+    return any(
+        not _a_string_assertion(text, match)
+        for pattern in (_SPEC_PATH_STRING, _SPEC_CLIMB)
+        for match in pattern.finditer(text)
+    )
+
+
+def _framework_sources(root: pathlib.Path = _REPO_ROOT) -> list[pathlib.Path]:
     files = []
     for tree in _FRAMEWORK_TREES:
-        for path in (_REPO_ROOT / tree).rglob("*"):
+        for path in (root / tree).rglob("*"):
             if (
                 path.suffix in _SOURCE_SUFFIXES
                 and path.is_file()
@@ -55,16 +91,59 @@ def _framework_sources() -> list[pathlib.Path]:
     return files
 
 
+def _paths_into_the_contracts(root: pathlib.Path = _REPO_ROOT) -> list[str]:
+    """The framework sources under *root* that construct a path into the contracts."""
+    return sorted(
+        path.relative_to(root).as_posix()
+        for path in _framework_sources(root)
+        if _constructs_a_path_into_the_contracts(path.read_text(encoding="utf-8", errors="ignore"))
+    )
+
+
 def test_the_framework_never_reaches_into_spec_by_path() -> None:
-    offenders = [
-        path.relative_to(_REPO_ROOT)
-        for path in _framework_sources()
-        if _SPEC_PATH_ESCAPES.search(path.read_text(encoding="utf-8", errors="ignore"))
-    ]
+    offenders = _paths_into_the_contracts()
     assert offenders == [], (
         "the spec is a dependency (terp-spec / @terpjs/spec), never a repo-relative path "
         f"(ADR 0082) — construct it via terp_spec.spec_dir() or @terpjs/spec: {offenders}"
     )
+
+
+#: Each spelling of a path into the contracts, planted where the scan looks. Every one is
+#: refused; the ones below them are not paths, and the scan must leave them alone.
+_PLANTED_PATHS = {
+    "packages/a/one_string.py": 'VERSION = Path("packages/spec/VERSION").read_text()\n',
+    "packages/a/one_string_join.py": 'os.path.join(root, "packages/spec/findings.schema.json")\n',
+    "packages/a/one_string_slash.py": "schemas = root / 'packages/spec'\n",
+    "packages/a/f_string.py": 'open(f"{root}/packages/spec/VERSION")\n',
+    "packages/a/climbs_through_packages.py": 'here / "../../packages/spec/VERSION"\n',
+    "tests/segmented.py": 'contracts = root / "packages" / "spec"\n',
+    "tests/segmented_join.py": "os.path.join(root, 'packages', 'spec')\n",
+    "tests/segmented_parts.py": 'Path(root, "packages", "spec", "VERSION")\n',
+    "apps/x/segmented_array.js": 'const at = ["packages", "spec"].join(path.sep);\n',
+    "apps/x/resolve.js": 'const spec = path.resolve(root, "packages/spec");\n',
+    "apps/x/segmented_resolve.ts": 'path.resolve(root, "packages", "spec", "VERSION");\n',
+    "template/climb.ts": 'new URL("../../spec/VERSION", import.meta.url);\n',
+    "packages/a/compared_after_building.py": 'assert root / "packages/spec" == there\n',
+    "packages/a/root_spec.py": 'here.parents[3] / "spec"\n',
+    "packages/a/root_spec_join.py": "join(root, 'spec')\n",
+}
+_PLANTED_NOT_PATHS = {
+    "tests/membership.py": 'assert "packages/spec" not in build["run"]\n'
+    'assert "packages/spec/VERSION" in tag\n',
+    "tests/equality.py": 'assert step["working-directory"] == "packages/spec"\n',
+    "tests/prose.py": '"""The contracts live at packages/spec (ADR 0235)."""\n# see `packages/spec`\n',
+    "tests/message.py": 'f"these pins do not name packages/spec/VERSION ({version})"\n',
+    "packages/b/package_resolution.js": 'require.resolve("@terpjs/spec/package.json");\n',
+    "packages/b/accessor.py": "terp_spec.spec_dir() / 'VERSION'\n",
+    "packages/b/near_miss.py": 'root / "packages/specification"\n"packages/spec-x"\n',
+}
+
+
+def test_every_spelling_of_a_path_into_the_contracts_is_refused(tmp_path: pathlib.Path) -> None:
+    for name, text in {**_PLANTED_PATHS, **_PLANTED_NOT_PATHS}.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    assert _paths_into_the_contracts(tmp_path) == sorted(_PLANTED_PATHS)
 
 
 def test_the_framework_never_references_studio() -> None:
@@ -89,9 +168,63 @@ def test_the_framework_never_references_studio() -> None:
 
 _SPEC_ROOT = _REPO_ROOT / "packages" / "spec"
 _FRAMEWORK_IMPORT = re.compile(r"^\s*(?:from|import)\s+terp(?:\.|\s|$)", re.MULTILINE)
-#: A reach out of the package's own directory: a parent two or more levels up, or a
-#: relative step out of it.
-_OUTWARD = re.compile(r"\.parents\[[2-9]\]|\.parent\.parent\.parent|[\"']\.\./")
+
+# A reach out of the package's own directory. This is the fast floor: the `contracts` job
+# of ci.yml is the structural half, and builds, packs and tests a copy of packages/spec
+# alone, outside the checkout, where a climb into the repository around the package finds
+# none of its files (test_contracts_ci_job).
+#
+# In its Python: a parent three or more levels above a file, however the chain is spelled
+# (``.parents[2]``, ``.parents[1].parent``, ``.parent.parent.parent``, or a walk up the
+# ``.parents`` of ``.parent.parent``), a ``..`` segment
+# that opens a path string (``".."``, ``"../x"``, ``f"{here}/../x"``), or three nested
+# ``dirname`` calls. A ``..`` inside a longer string is data (a fixture's ``"var/../etc"``).
+_PARENT_CHAIN = re.compile(r"(?:\.parents?\b(?!\[)|\.parents\[\s*\d+\s*\])+")
+_PARENT_STEP = re.compile(r"\.parent(?:s\[\s*(\d+)\s*\])?")
+_DOT_DOT = re.compile(r"""["']\.\.["'/\\]|\}[/\\]\.\.["'/\\]""")
+_NESTED_DIRNAME = re.compile(r"dirname\(\s*(?:[\w.]+\.)?dirname\(\s*(?:[\w.]+\.)?dirname\(")
+#: The manifests the package is built and packed from.
+_MANIFESTS = {"pyproject.toml": tomllib.loads, "package.json": json.loads}
+
+
+def _reaches_out(text: str) -> bool:
+    """Whether Python source climbs out of the directory of the file that holds it."""
+    if _DOT_DOT.search(text) or _NESTED_DIRNAME.search(text):
+        return True
+    return any(
+        sum(int(index) + 1 if index else 1 for index in _PARENT_STEP.findall(chain.group())) >= 3
+        for chain in _PARENT_CHAIN.finditer(text)
+    )
+
+
+def _strings(value: object) -> list[str]:
+    """Every string a parsed manifest holds, keys included (hatch's force-include is keyed
+    by the source path)."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [found for key, item in value.items() for found in (key, *_strings(item))]
+    if isinstance(value, list):
+        return [found for item in value for found in _strings(item)]
+    return []
+
+
+def _outside(path: str) -> bool:
+    """A path that leaves the directory it is resolved from: a ``..`` segment, or absolute."""
+    return ".." in re.split(r"[/\\]", path) or path.startswith(("/", "\\"))
+
+
+def _reaches_outside_the_package(package: pathlib.Path) -> list[str]:
+    """Each Python source of *package* that climbs out of it, and each manifest path that does."""
+    found = [
+        path.relative_to(package).as_posix()
+        for path in sorted(package.rglob("*.py"))
+        if "__pycache__" not in path.parts and _reaches_out(path.read_text(encoding="utf-8"))
+    ]
+    for name, parse in _MANIFESTS.items():
+        document = parse((package / name).read_text(encoding="utf-8"))
+        found += [f"{name}: {value}" for value in _strings(document) if _outside(value)]
+    return found
 
 
 def test_the_contracts_live_in_one_place() -> None:
@@ -123,13 +256,11 @@ def test_the_contracts_package_stays_layer_neutral() -> None:
         if _FRAMEWORK_IMPORT.search(p.read_text(encoding="utf-8"))
     ]
     assert importing == [], f"the contracts package must not import the framework: {importing}"
-    reaching = [
-        str(p.relative_to(_REPO_ROOT)) for p in sources
-        if _OUTWARD.search(p.read_text(encoding="utf-8"))
-    ]
+    reaching = _reaches_outside_the_package(_SPEC_ROOT)
     assert reaching == [], (
-        "the contracts package reads only its own directory, so it builds and its suite "
-        f"runs from packages/spec alone: {reaching}"
+        "the contracts package reads only its own directory, so it builds, packs and passes "
+        "its suite from a copy of packages/spec alone, as the contracts job of ci.yml runs "
+        f"it: {reaching}"
     )
     project = tomllib.loads((_SPEC_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert project["project"]["dependencies"] == [], (
@@ -146,6 +277,61 @@ def test_the_contracts_package_stays_layer_neutral() -> None:
         "@terpjs/spec is data only: no dependencies, and no scripts that would run on "
         f"install or publish — {declared}"
     )
+
+
+#: Each spelling of a reach out of the package, planted in a package of its own. The
+#: sources after them stay inside it, or carry ``..`` as data, and are not refused.
+_PLANTED_REACHES = {
+    "join_dot_dot.py": 'os.path.join(here, "..", "..")\n',
+    "parent_parent_dot_dot.py": 'Path(__file__).parent.parent / ".."\n',
+    "parents_one_parent.py": "Path(__file__).parents[1].parent / 'README.md'\n",
+    "parent_parents_one.py": "Path(__file__).parent.parents[1]\n",
+    "parents_two.py": "Path(__file__).resolve().parents[2]\n",
+    "parent_thrice.py": "Path(__file__).parent.parent.parent\n",
+    "walks_up.py": "for up in Path(__file__).parent.parent.parents: pass\n",
+    "dot_dot_slash.py": "open('../VERSION')\n",
+    "f_string_dot_dot.py": 'open(f"{here}/../../VERSION")\n',
+    "nested_dirname.py": "os.path.dirname(os.path.dirname(os.path.dirname(__file__)))\n",
+}
+_PLANTED_INSIDE = {
+    "tests/conftest.py": "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))\n",
+    "accessor.py": "package = Path(__file__).resolve().parent\nfor c in (package, package.parent): pass\n",
+    "fixtures.py": 'mounts = ["var/../etc", "/data/../srv/app"]\nlanded in boundary.parents\nsaid = "..."\n',
+}
+_PLANTED_PYPROJECT = """\
+[project]
+name = "terp-spec"
+description = "Data only... read a/b."
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["terp_spec", "../shared"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"VERSION" = "terp_spec/VERSION"
+"../../X" = "terp_spec/X"
+"/etc/hostname" = "terp_spec/hostname"
+"""
+
+
+def test_every_spelling_of_a_reach_out_of_the_package_is_refused(tmp_path: pathlib.Path) -> None:
+    for name, text in {**_PLANTED_REACHES, **_PLANTED_INSIDE}.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(_PLANTED_PYPROJECT, encoding="utf-8")
+    (tmp_path / "package.json").write_text(
+        json.dumps({"name": "@terpjs/spec", "description": "Data only...",
+                    "files": ["VERSION", "../../LICENSE", "docs/../../NOTICE"]}),
+        encoding="utf-8",
+    )
+    assert _reaches_outside_the_package(tmp_path) == [
+        *sorted(_PLANTED_REACHES),
+        "pyproject.toml: ../shared",
+        "pyproject.toml: ../../X",
+        "pyproject.toml: /etc/hostname",
+        "package.json: ../../LICENSE",
+        "package.json: docs/../../NOTICE",
+    ]
 
 
 def test_studio_is_not_a_workspace_member() -> None:

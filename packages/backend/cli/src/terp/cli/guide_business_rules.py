@@ -105,7 +105,8 @@ Name the module's decisions
 
 A module's manifest says how much of its business logic its rules cover (ADR 0233).
 `terp new module` writes the level: --decisions when given, else the project's
-[tool.terp] decisions in pyproject.toml, else selective.
+[tool.terp] decisions in pyproject.toml, else declaration-first, in a new project
+and an older one alike. Choosing a lower level is the owner's call.
 
 - decisions=Decisions("quotes.discount-ceiling", "quotes.draft-archive",
   "quotes.margin", "quotes.status-flow") is declaration-first. It names each
@@ -135,6 +136,55 @@ gives a Custom entry a rule's id or an operation none of the module's routes dec
 module that takes declaration-first from [tool.terp] decisions and declares no set.
 The project's level reaches each module a <package>/modules/<name>/module.py defines.
 A level never turns a rule off: a module moving to code only retires its rules first.
+
+rules-surface.json records the sets too (ADR 0234): each module that declares one,
+with its level, and each decision a declaration-first module names. Writing the
+record composes app.main:build to read them (--app names another factory). The
+rules-surface check and the app's start compare them like rules, and the review
+names what moved: a new sentence, a decision now made in custom code, one no longer
+tracked, a module at another level. A Custom entry has a revision of its own, so
+rules-approvals asks its owner to accept it, with subject "decision", and to retire
+the last revision of one that leaves review or moves to a declared rule. No entry
+approves a level: the owner reviews a move in the record, and the approvals check
+names it.
+
+Verify a decision made in code
+
+A Custom entry stays described until its owner's examples pass through its
+operation (ADR 0236). A decision example in rules-examples.json names it by
+decisionId and says what to call: the request's path parameters, query and JSON
+body, the given steps that set it up through their own operations, and the answer
+its owner expects, accepted with values its JSON holds or refused with its code:
+
+    {"id": "quotes.freight-of-ten", "decisionId": "quotes.freight-estimate",
+     "request": {"query": {"weight": 10}}, "grants": [],
+     "expected": {"outcome": "accepted", "values": {"freight": 20}}}
+
+A path parameter can name a field of an earlier given step's answer, as
+{"given": 0, "field": "id"}. Compute its contentHash with example_content_hash, as
+for a rule example below; only its owner confirms it, with subject "example". One
+test runs them all, through the routes the app composes, never around them:
+
+    from terp.core.testing import decision_examples, run_decision_example
+
+    @pytest.mark.parametrize("example", decision_examples())
+    def test_decision_example(example, ...):
+        run_decision_example(app, client, example, grant=...)
+
+client is TestClient(app), and grant gives its caller one permission; an example
+that grants none needs none. Pass the example as given: one whose fields a test
+replaced is not the one its owner confirmed, and the run is of the example as the
+test handed it over. `uv run terp verify --profile full --only decision-examples`
+runs exactly these tests and shows each Custom entry as verified, when it has a
+confirmed example and each one passed at this revision, or as described. A confirmed
+example that fails, is skipped, or whose test passed without run_decision_example
+checking its owner's answer is red. A proposed one runs, and the check tells two
+endings apart: a call that answered other than its owner expects is their question,
+whether the example or the code is right; a test that failed before or after that
+(a missing grant, a refused given step) is code to write. A failing confirmed example
+is the code's to fix: an edited one is a new revision its owner has not confirmed, and
+rules-approvals names it for them, as it names a confirmation the ledger no longer
+records.
 
 Exercise the decision
 
@@ -311,7 +361,8 @@ The comparison describes differences. To fail on drift, use verify.
 
 When a pinned rule and one of its previously confirmed examples change together,
 read rule_and_evidence_changes in the rules-approvals result. It names both
-revisions, including a removed example. Read transition_disagreements in the
+revisions, including a removed example, and an example whose confirmation the
+change withdrew, which keeps its revision. Read transition_disagreements in the
 rule-examples check when a stored move expectation conflicts with the declaration.
 
 Read rules_state and approval_state in the JSON checks. On an app with no

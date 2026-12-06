@@ -59,15 +59,20 @@ def _integer(token):
 
 
 def read_examples(root, rule_ids):
+    doc = read_document(root)
+    return [] if doc is None else _example_rows(doc, rule_ids, _decisions(root / APPROVALS))
+
+
+def read_document(root):
+    """The project's examples, validated against the contract, or ``None`` where it has none."""
     path = root / EXAMPLES
     try:
         mode = path.lstat().st_mode
     except FileNotFoundError:
-        return []
+        return None
     if not S_ISREG(mode):
         raise ValueError(f"{EXAMPLES} must be a regular file under review")
-    raw = path.read_text(encoding="utf-8")
-    return _example_rows(_parse_examples(raw), rule_ids, _decisions(root / APPROVALS))
+    return _parse_examples(path.read_text(encoding="utf-8"))
 
 
 def _parse_examples(raw):
@@ -83,26 +88,37 @@ def _parse_examples(raw):
 
 
 def _example_rows(doc, rule_ids, decisions):
-    indexed = {}
+    """The rule examples of *doc*; a decision example (ADR 0236) shares only the ids."""
+    rows = []
+    for example in _unique(doc):
+        if "ruleId" not in example:
+            continue
+        if example["ruleId"] not in rule_ids:
+            raise ValueError(f"{EXAMPLES}: {example['id']} names unknown rule {example['ruleId']!r}")
+        rows.append(example_row(example, decisions))
+    return sorted(rows, key=lambda row: row["id"])
+
+
+def example_row(example, decisions):
+    """*example* with its computed revision and the owner confirmations that revision has."""
+    digest = example_content_hash(example)
+    row = dict(example, contentHash=digest)
+    confirmations = []
+    if digest == example["contentHash"]:
+        confirmations = decisions.get(("example", example["id"], digest, "confirmed"), [])
+    else:
+        row["recordedContentHash"] = example["contentHash"]
+    return dict(row, status="confirmed" if confirmations else "proposed", confirmations=confirmations)
+
+
+def _unique(doc):
+    """The examples of *doc* in file order, refusing an id an earlier one of either kind took."""
+    seen = set()
     for example in doc["examples"]:
-        key, rule = example["id"], example["ruleId"]
-        if key in indexed:
-            raise ValueError(f"Duplicate example ID {key!r} in {EXAMPLES}")
-        if rule not in rule_ids:
-            raise ValueError(f"{EXAMPLES}: {key} names unknown rule {rule!r}")
-        digest = example_content_hash(example)
-        row = dict(example, contentHash=digest)
-        confirmations = []
-        if digest == example["contentHash"]:
-            confirmations = decisions.get(("example", key, digest, "confirmed"), [])
-        else:
-            row["recordedContentHash"] = example["contentHash"]
-        indexed[key] = dict(
-            row,
-            status="confirmed" if confirmations else "proposed",
-            confirmations=confirmations,
-        )
-    return [indexed[key] for key in sorted(indexed)]
+        if example["id"] in seen:
+            raise ValueError(f"Duplicate example ID {example['id']!r} in {EXAMPLES}")
+        seen.add(example["id"])
+        yield example
 
 
 def describe_example(row):

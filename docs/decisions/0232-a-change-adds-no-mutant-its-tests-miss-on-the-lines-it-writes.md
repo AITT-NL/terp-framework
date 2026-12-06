@@ -1,7 +1,8 @@
 # 0232 — A change adds no mutant its tests miss, on the lines it writes
 
-- **Status:** Accepted on 2026-12-05, with framework 0.50.0, where it is built. *What is built*
-  names the tests that hold each part. *Not done* names what this decision leaves for later.
+- **Status:** Accepted on 2026-12-05, with framework 0.50.0, where it is built. Decisions 9
+  and 10 added on 2026-12-06. *What is built* names the tests that hold each part. *Not done*
+  names what this decision leaves for later.
 - **Date:** 2026-12-05.
 - **Relates:** [ADR 0230](0230-a-declared-business-rule-holds-every-write-that-touches-it-and-its-owner-accepts-each-revision.md),
   whose change base this check reads; [ADR 0119](0119-a-module-owes-tests-and-the-standard-recognises-two-places-to-keep-them.md), which asks
@@ -108,6 +109,48 @@
    (an API-only app) the check is not applicable, and so it is when the change writes no
    frontend code or no mutant lies within what it writes.
 
+9. **No run-time budget, no mutation in `quick`, and `test-adequacy` stays recommended**
+   (settled 2026-12-06, on the measurements under *Context*). The check takes as long as its
+   tracing run plus the mutants of the written lines; a cap would turn a slow machine red
+   without a verdict, so none is set. `quick` is the per-edit static checks, and this one runs
+   the suite at least twice. The Terp Standard's `test-adequacy` lane stays `recommended`:
+   Terp's own `full` profile already runs and blocks on both checks, and the lane's requirement
+   is a claim to every other implementation of the standard, which cannot reach a verdict
+   outside a Git checkout.
+10. **The framework runs a full mutation run of itself weekly, held to a record that only
+    shrinks** (settled 2026-12-06). `.github/workflows/mutation.yml` runs
+    `tools/framework_mutation.py` over each package (`core`, `arch`, `cli`, `migrations` and
+    the capabilities), split into shards by a stable hash of each file's path so a new file
+    never moves an old one, every shard with the whole suite selected. A last job adds the
+    shards up and holds each package to `tools/mutation-record.json`: more mutants that no test
+    detects than the record holds is red and names the functions that hold most of them; a
+    package with no record, or a shard that did not finish (mutmut failed, or a mutant was not
+    run), is red and says so; fewer passes and says how to lower the record, which `record`
+    does and never raises. The record holds each package's count, not each function's,
+    because a rename would move a function's count to a name the record has never seen. The
+    run has no PostgreSQL server, so the tests that need one skip on every run alike and the
+    counts compare. The copy lays each package's `src/terp` out where mutmut imports mutated
+    code from, beside the original layout the tests read files from, and is a Git checkout of
+    what is tracked, so a test that asks Git sees what it would in CI; the lock, which is not
+    tracked, is copied beside it untracked, and the contracts package is imported from the
+    copy, found where the package itself lies (ADR 0082). A test that starts an interpreter of
+    its own imports the copy's code too, and inherits the mutant under test. Each run of the
+    suite, the one that finds which tests reach a function, the clean one and each mutant's, is
+    in a process none of the others ran in, forked from one that has only collected the tests:
+    a test that declares a table in its body cannot run twice in one process, and mutmut's
+    default would run every test in the process it then forks each mutant from. A shard has a
+    time of its own, inside its job's: when it runs out, mutmut is told to stop, keeps each verdict it saved, and the
+    shard uploads what it found, which the last job names as unfinished.
+
+    The counts compare only between runs the same tools measured, because another mutmut can
+    make other mutants of the same line. The record names the mutmut and Python that measured
+    it, each shard names its own, and a run with other tools, or with shards that disagree, is
+    red. `record` then takes a new baseline: the record holds only what the new tools measured,
+    larger counts included, and nothing the old tools measured. That is the one time a count
+    grows, and it follows a change of tools someone made in the lock, in a reviewed change,
+    never a change of tests. The first run's counts are recorded by a maintainer, from its
+    results, as such a baseline.
+
 ## Context
 
 The spec's `test-adequacy` lane named diff-scoped mutation testing as its reference realisation,
@@ -162,6 +205,14 @@ configuration of its own (it runs under the framework's), so the measurement pas
 framework's options, and deselected the one test that reads the framework's CI files, which a
 copy of the example does not hold.
 
+On the framework itself (measured 2026-12-06, four cores): mutmut makes 100,488 mutants of its
+source, 16,080 in `core`, 17,168 in `arch`, 47,503 in `cli`, 4,260 in `migrations` and 15,477
+across the capabilities. `terp.core.decisions` alone, run against its two test files, made 334
+mutants, killed 253 and left 81 undetected, at 14.7 mutants a second; the whole run took
+48 seconds. A run with the whole suite selected first traces that suite once, which takes the
+gate's own time (about 25 minutes here), and then runs each mutant against the tests of its
+function, so a full run of the framework is hours, and no single change should pay for it.
+
 ## What is built
 
 - **The check.** `terp.cli.diff_mutation`, with its line selector in
@@ -197,6 +248,16 @@ copy of the example does not hold.
   dev dependencies, the CI step that sets the change base named for the checks that read it,
   and both checks in the agent rulebook's list of what a test failure cannot explain.
 - **The guide.** `terp guide testing` says what a finding means and how to answer it.
+- **The framework's full run** (decision 10). `tools/framework_mutation.py`, its record
+  `tools/mutation-record.json` and `.github/workflows/mutation.yml`, held by
+  `tests/architecture/test_framework_mutation.py`: every file of a package in exactly one
+  shard, the copy's layout and its mutmut configuration, a shard run and the results it writes
+  (with a stand-in for mutmut), a shard out of time stopped and still written, how a recorded
+  exit code is counted, a count above the record red with the functions named, one below it
+  green with the way to lower it, a package with no record and a shard with no verdict red, the
+  record refusing to grow, other tools red and a new baseline only from them, the command line,
+  and the workflow's schedule, matrix (every shard of every package), the shard's own time
+  inside its step's, and record job.
 
 ## Not done
 
@@ -204,11 +265,13 @@ copy of the example does not hold.
   directory, which the scratch copy discards, so every run pays the tracing run again; Stryker's
   incremental mode is off for the same reason. Keeping
   it is safe only once the cache is keyed on everything a verdict depends on, the tests included.
-- **The framework does not run the check on itself yet,** per change or as a periodic full run
-  whose score may only rise.
+- **The framework does not run the check per change.** Its weekly full run (decision 10) names
+  any growth within a week; the per-change form waits until mutmut can keep its map of which
+  test runs which function between runs, since today every run traces the whole suite first.
+- **The record is empty until the first full run.** A maintainer records it from that run's
+  results (`python tools/framework_mutation.py record --results <the run's artifacts>`).
 - **What mutmut does not mutate is not judged** (decision 5). That is mutmut's limit; it is said,
   never passed over, and not counted.
-- **No run-time budget is set for `full`.** The measurements above are the first evidence.
 
 ## Alternatives
 
@@ -222,3 +285,12 @@ copy of the example does not hold.
   escape, and an agent can write one.
 - **Run in `quick`.** That profile is the per-edit static checks; this one runs the suite at
   least twice.
+- **Run `diff-mutation` on every framework pull request.** Each run would trace the framework's
+  whole suite before its first mutant (about 25 minutes on four cores), on top of the gate;
+  the weekly run catches the same growth within a week at no cost to a pull request.
+- **Hold each function's survivors in the framework's record.** A rename moves a function's
+  count to a name the record has never seen, so a refactor that changed nothing a test notices
+  would be red.
+- **Fail the weekly run when it finds fewer than the record.** A count measured by tests is not
+  a defect when it improves; the run says how to lower the record instead.
+- **A time budget for `full`.** See decision 9.

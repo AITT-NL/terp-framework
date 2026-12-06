@@ -89,6 +89,22 @@ def test_the_contracts_suite_runs_standalone_at_the_tagged_commit() -> None:
     assert "python -m pytest" in suite["run"]
 
 
+def test_a_published_version_with_other_bytes_is_refused_rather_than_skipped() -> None:
+    """The publish legs skip a version a registry carries, so a re-run completes a failed
+    release. Without this, the same skip would let a tag whose VERSION was published with
+    other bytes release nothing and announce it: verify compares them before anything runs."""
+    verify = _job("verify")
+    check = _step(verify, "A version already published ships the bytes it published")
+    assert check["run"].endswith("python tools/check_spec_shipped.py packages/spec")
+    assert "if" not in check and "continue-on-error" not in check
+    names = [step.get("name") for step in verify["steps"]]
+    assert names.index("Tagged commit is reachable from the default branch") < names.index(
+        "A version already published ships the bytes it published"
+    ), "the comparison reads the verified commit's tree"
+    for name in ("build-pypi", "publish-pypi", "publish-npm", "github-release"):
+        assert "verify" in _needs(_job(name)), f"{name} must wait for the comparison"
+
+
 def test_every_later_job_is_bound_to_the_verified_commit() -> None:
     for name in ("build-pypi", "publish-npm", "github-release"):
         job = _job(name)

@@ -9,7 +9,8 @@ name: spec-release
 # ADR 0086): the tag must equal packages/spec/VERSION, the tagged commit must be reachable from
 # the default branch, the contracts' own suite must pass at that commit, the publish jobs and the
 # release are bound to the verified commit, PyPI publishes before npm so a version is never half
-# published, both legs are idempotent, and a Release only announces what both registries carry.
+# published, both legs are idempotent, a version a registry already carries is refused unless the
+# tree ships its bytes, and a Release only announces what both registries carry.
 #
 # Publishing uses Trusted Publishing (OIDC). Both registries name this repository, this workflow
 # file and the `release` environment as the contracts' publisher (ADR 0235, Consequences).
@@ -75,6 +76,11 @@ jobs:
         # Standalone, as the contracts' suite always was: pytest alone, no workspace.
         working-directory: packages/spec
         run: uv run --isolated --no-project --python 3.12 --with pytest python -m pytest
+      - name: A version already published ships the bytes it published
+        # The publish legs skip a version a registry already carries, which is what lets a
+        # failed run be re-run. It also means a tag whose VERSION was published with other
+        # bytes would publish nothing and announce it. Refused here instead, naming the files.
+        run: uv run python tools/check_spec_shipped.py packages/spec
 
   # Building runs a build backend resolved from the index, so it stays outside the job that
   # holds an OIDC token. The built files are the only input that crosses into the release

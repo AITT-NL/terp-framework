@@ -1,4 +1,32 @@
 {
+  "decisions": [
+    {
+      "id": "quotes.discount-ceiling",
+      "kind": "rule",
+      "module": "quotes"
+    },
+    {
+      "id": "quotes.draft-archive",
+      "kind": "rule",
+      "module": "quotes"
+    },
+    {
+      "id": "quotes.margin",
+      "kind": "rule",
+      "module": "quotes"
+    },
+    {
+      "id": "quotes.status-flow",
+      "kind": "rule",
+      "module": "quotes"
+    }
+  ],
+  "modules": [
+    {
+      "level": "declaration-first",
+      "name": "quotes"
+    }
+  ],
   "rules": [
     {
       "body": {

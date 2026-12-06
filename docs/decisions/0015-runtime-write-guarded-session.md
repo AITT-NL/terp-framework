@@ -140,7 +140,11 @@ An accepted insert may leave a column at its mapped default or an integer primar
 for the database to allocate. An explicit assignment still participates in validation.
 
 The error and warning name the mapped model and changed columns. Values and row
-identifiers stay out of both. Service and job owners roll back a refused unit. A
+identifiers stay out of both. That is why the check compares every column it holds rather
+than a digest of them: a digest would still read each value, and could not say which column
+moved. Measured on SQLite with a twelve-column row per service create, the comparison at
+commit costs 5 to 11 µs a row: 5 ms of a 433 ms unit writing 1,000 rows, 223 ms of 7.2 s
+writing 20,000 (the business-rules plan, §8). Service and job owners roll back a refused unit. A
 caller managing a plain session must roll it back before starting another transaction.
 Statement-based store operations, database referential actions and maintenance
 connections follow their existing contracts. See the [writer inventory](../internal/drafts/commit-validation-writers.md).

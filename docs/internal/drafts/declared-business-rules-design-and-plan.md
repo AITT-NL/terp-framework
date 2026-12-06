@@ -359,8 +359,8 @@ programs, so their shapes are published with it.
 
 ### 3.6 A legibility contract, not conformance
 
-New applications and newly scaffolded modules default to declaration-first once phase 5
-ships. Authors declare row-local calculations, invariants and transitions wherever they
+Newly scaffolded modules, in a new application and an older one alike, default to
+declaration-first once phase 5 ships. Authors declare row-local calculations, invariants and transitions wherever they
 fit. Custom decisions have an inventory entry pointing to their implementation. A team may
 explicitly choose selective declarations or code only. An upgrade preserves the behavior of
 existing modules. Every declared rule is enforced, pinned and shown (ADR 0111 §1).
@@ -432,9 +432,10 @@ never values, and it writes nothing. It has three uses:
 - after a data migration, as the post-migration check of §3.3;
 - after a formula change, to list the rows that still hold the old result.
 
-The command reports and never repairs. Recomputing rows is a data migration the team writes,
-because recomputation can rewrite history, such as the margin of a quote approved last year. Run
-the command against a copy of production before a release that changes a rule.
+The command reports and never repairs. Recomputation can rewrite history, such as the margin of
+a quote approved last year, so which rows take the new formula is the owner's decision, and the
+rewrite is an audited write rather than a statement nobody sees (§8, settled 2026-12-06; to
+build). Run the command against a copy of production before a release that changes a rule.
 
 ## 4. The design: testing strategy
 
@@ -556,8 +557,10 @@ Prefer simplifying an equivalent expression before adding a justified suppressio
 A flag that only changes DDL, such as an index or a delete action, survives every behavioural
 test. A test that inspects the migrated schema kills it.
 
-The framework's own code takes the same per-change ratchet, plus a periodic full run whose score
-may only rise.
+The framework's own code takes a weekly full run instead, held per package to a record of the
+mutants no test detects, which only shrinks (ADR 0232 decision 10). The per-change form would
+trace the framework's whole suite on every pull request; the weekly run names any growth, and
+the functions that hold it, within a week.
 
 ### 4.6 Coverage: a report and a floor, never a target
 
@@ -605,8 +608,11 @@ The owner confirmed these outcomes for ordinary service code and declared rules.
       `no-mutation-pragmas`, `terp guide testing`).
 - [x] `diff-mutation` and `frontend-diff-mutation` compose the `test-adequacy` lane in `full`
       and `release`.
-- [ ] Measure run times on the framework; `apps/example` is measured in ADR 0232.
-- [ ] A periodic full run of the framework, its score ratcheted.
+- [x] Measure run times on the framework (ADR 0232, *Context*): 100,488 mutants across its
+      packages, and a full run is hours, so it runs weekly rather than per change.
+- [x] A periodic full run of the framework, its score ratcheted: weekly, in shards, each package
+      held to `tools/mutation-record.json`, which only shrinks (ADR 0232 decision 10). The
+      record is empty until a maintainer records the first run.
 
 ### Phase 2a — the write path holds every row it commits
 
@@ -836,29 +842,38 @@ billing trial to validate the authoring and review workflow before enabling the 
 
 - [x] The module-level declaration of a decision set: `ModuleSpec(decisions=...)`, held by
       `create_app` against the module's rules in every environment (ADR 0233).
-- [ ] Its vocabulary in terp-spec: decisions in the record and an approvals subject for one.
+- [x] Its vocabulary in terp-spec: decisions in the record and an approvals subject for one
+      (terp-spec 0.52.0).
 - [x] Have the module scaffold record the level: `terp new module --decisions`, else the
-      project's `[tool.terp] decisions`, else selective. Support explicit selective and
+      project's `[tool.terp] decisions`, else declaration-first. Support explicit selective and
       code-only choices. Show the effective level and where it comes from in
       `terp inspect decisions`.
-- [ ] Have the project template record the declaration-first default, after the trial in the
+- [x] Make declaration-first the default for every new module (ADR 0233 decision 9, amended
+      2026-12-06), settled ahead of the trial in the
       [adoption proposal](backend-adoption-and-custom-code.md#implementation-verification)
-      (ADR 0233 decision 9).
+      when the platform's owner asked for the open decisions to be made, which still runs and
+      can still move it back. The scaffold falls back to it; the template records no level,
+      because copier would write one into every existing project at its next update.
 - [x] Verify the level for a module added to a project that records none, one the project's
       record reaches, and one with an explicit override, each composed and checked in a fresh
       interpreter; and a project that records declaration-first with a module that declares no
       set, which `terp verify --profile full --only decisions` refuses.
-- [ ] The same for a fresh project, once the template records the default.
+- [x] The same for a fresh project: template acceptance renders it, scaffolds a module, checks
+      that it records `Decisions()` and runs `terp verify --profile full --only decisions`;
+      `test_a_project_the_template_writes_starts_its_modules_declaration_first` holds the
+      template to recording no level, the scaffold's fallback and that step.
 - [x] Verify that a declaration-first inventory covers every declared rule. Removing the
       quote margin from the inventory while its rule is active must report the missing ID.
 - [x] `terp inspect decisions` for a module that owns no tables.
-- [ ] Decisions in `rules-surface.json` under the same ids as the schema view.
+- [x] Decisions in `rules-surface.json` under the same ids as the schema view, compared by the
+      `rules-surface` check and by the app when it starts (ADR 0234).
 - [x] Custom entries: the named operation and the implementation symbol, shown as described.
-- [ ] Examples run through that operation. An entry reads "described, not verified" until
-      confirmed examples pass at the revision under review.
-- [ ] Compare tracked decisions against the base of the change and the last release's record.
+- [x] Examples run through that operation. An entry reads "described, not verified" until
+      confirmed examples pass at the revision under review (ADR 0236).
+- [x] Compare tracked decisions against the base of the change and the last release's record.
       Exercise a move to custom code under the same ID and a retirement that removes the last
-      decision from review. Check approval of the replacement or retirement respectively.
+      decision from review. Check approval of the replacement or retirement respectively
+      (ADR 0234).
 
 ## 6. Decisions to record
 
@@ -876,7 +891,10 @@ billing trial to validate the authoring and review workflow before enabling the 
   justify a blocking check.
 - Whether `no_manual_derived_writes` enters the catalog, on ADR 0122 evidence only.
 - A spec release for `rules-declaration.schema.json`; later, on run-time evidence, whether
-  `test-adequacy` becomes required.
+  `test-adequacy` becomes required. Settled 2026-12-06: it stays recommended (ADR 0232
+  decision 9). Terp's own `full` profile already runs and blocks on it; the lane's requirement
+  is a claim to every other implementation of the standard, and one that cannot reach a verdict
+  outside a Git checkout.
 
 ## 7. Deliberately not in scope
 
@@ -900,14 +918,7 @@ billing trial to validate the authoring and review workflow before enabling the 
 
 ## 8. Open questions
 
-- Whether recomputing rows after a formula change gets a data-migration template.
-  `terp rules check-data` reports the rows (§3.8).
-- Whether the commit backstop compares every column an application can set or a cheaper digest,
-  and what it costs on a unit of work that writes many rows. Use the observer to measure application compatibility before upgrading.
-- The run-time budget for `diff-mutation` in `full`, and whether rule mutation is cheap enough for
-  `quick`.
-- For aggregates later: what evidence justifies them, and how an OCC conflict on the parent row is
-  handled.
+None open. The four that were are settled below, on 2026-12-06.
 
 Settled, and where:
 
@@ -923,3 +934,32 @@ Settled, and where:
   with `is_null()`.
 - **A module's decision set lives on its `ModuleSpec`** (`decisions=`), because a module can own
   decisions and no tables (ADR 0233 decision 1).
+- **Recomputing rows after a formula change gets no data-migration template.** Rewriting a
+  stored result rewrites history, and a template would make "every row" the default answer to a
+  question only the owner can answer per row. The sanctioned path, still to build, is an
+  audited write: a service call that recomputes one row's derived outputs under the current
+  formula through `_save`, so the audit trail records the old and new value, the version moves,
+  and the row's other rules hold or refuse it. A job runs it over the rows `terp rules
+  check-data` lists and the owner chose, and `check-data` before and after is the evidence.
+  A formula is never stated a second time in SQL, which would drift from the declaration and
+  round differently on the two dialects (§7).
+- **The commit backstop compares every column, not a digest.** Measured on SQLite, one unit of
+  work writing a twelve-column row per service create: the comparison at commit took 5 ms for
+  1,000 rows (1.0% of the unit), 25 ms for 5,000 (1.3%) and 223 ms for 20,000 (3.1%). A digest
+  must still read every value to hash it, so it saves no time; it saves only the snapshot's
+  memory, which the session's identity map already matches row for row; and it could no longer
+  name the column that moved, which is what the refusal tells its reader (ADR 0015).
+- **`diff-mutation` has no run-time budget, and no mutation runs in `quick`** (ADR 0232
+  decision 9). A time cap would turn a slow machine red without a verdict; the measured cost is
+  in ADR 0232. Rule mutation is cheap — `terp rules mutate --all` grades the example's four
+  rules, eighteen edits, in 2.0 s in memory, and 22.9 s replaying the quote's operation
+  examples — but it stays an on-demand measure, as Phase 3 decided: the `rule-examples` check
+  in `quick` already asks for the examples mutation would find missing, and Studio runs mutation
+  for its doubt cases (Studio ADR 0117).
+- **Aggregates wait for evidence, and the conflict is the parent's.** What justifies them: two
+  applications with an invariant over a parent's rows (lines totalling within a credit limit)
+  that a per-row rule plus a service check cannot hold under concurrent writes. When built, the
+  aggregate is declared on the parent, every write of a child moves the parent's version in the
+  same unit of work, and so two concurrent child writes meet the parent's optimistic-concurrency
+  check: one commits and the other receives the ordinary conflict and retries against the new
+  total. No lock and no new refusal.

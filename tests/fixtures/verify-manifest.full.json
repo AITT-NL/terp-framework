@@ -212,6 +212,14 @@
       ]
     },
     {
+      "id": "decision-examples",
+      "category": "backend-tests",
+      "command": "terp verify --profile full --only decision-examples",
+      "scope": [
+        "**"
+      ]
+    },
+    {
       "id": "rule-bounds",
       "category": "architecture",
       "command": "terp verify --only rule-bounds",

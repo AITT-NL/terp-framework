@@ -296,8 +296,8 @@ def new_module(
     """Scaffold the canonical ``<package>/modules/<name>/`` module under *root*.
 
     The manifest records the module's decision level (ADR 0233): *decisions* where it is
-    given, else the project's ``[tool.terp] decisions``, else selective, the level a module
-    had before decision sets existed.
+    given, else the project's ``[tool.terp] decisions``, else declaration-first, the
+    framework's default (ADR 0233 decision 9).
 
     When *frontend* is true and a ``frontend/src/modules`` app exists under *root*, the
     matching frontend slot (``module.tsx``, the ``title.ts`` its navigation entry and page
@@ -313,7 +313,7 @@ def new_module(
     module_profile = get_profile(profile)
     root_path = pathlib.Path(root)
     try:
-        level = DecisionLevel(decisions) if decisions else project_level(root_path) or DecisionLevel.SELECTIVE
+        level = DecisionLevel(decisions) if decisions else project_level(root_path) or DecisionLevel.DECLARATION_FIRST
     except ValueError as exc:
         raise SystemExit(f"cannot scaffold {name!r}: {exc}") from None
     if not package.isidentifier() or keyword.iskeyword(package):

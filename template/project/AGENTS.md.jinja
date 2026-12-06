@@ -148,9 +148,11 @@ or `python` will not resolve.
 - A module's manifest says which business decisions its owner reviews (`decisions=` on its
   `ModuleSpec`, ADR 0233): `Decisions(...)` names each rule its tables declare and each
   decision made in code as `Custom(...)`, while `Decisions.selective()` and
-  `Decisions.code_only()` claim less. `uv run terp inspect decisions` shows them. Taking a
-  decision out of a set, or lowering a module's level, takes it out of the owner's review:
-  that is the owner's call, never a way to clear a refusal.
+  `Decisions.code_only()` claim less. `uv run terp new module` writes `Decisions()`, unless
+  `[tool.terp] decisions` in `pyproject.toml` records another level: when you declare a rule
+  or make a business decision in Python, name it there in the same change. `uv run terp inspect decisions` shows them. Taking a decision out of a
+  set, or lowering a module's level, takes it out of the owner's review: that is the owner's
+  call, never a way to clear a refusal.
 
 ## Runtime environment variables
 

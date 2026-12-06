@@ -23,7 +23,7 @@ import tomllib
 from typing import Any
 
 from terp.cli._output import emit
-from terp.core.decisions import DecisionLevel, decision_problems
+from terp.core.decisions import DecisionLevel, decision_problems, decision_surface
 
 #: Where the project records the level its own modules take when they declare none.
 LEVEL_KEY = "[tool.terp] decisions"
@@ -148,6 +148,31 @@ def render_decisions(view: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def composed_decisions(root: pathlib.Path, app_ref: str) -> dict[str, Any]:
+    """The decision part of ``rules-surface.json``, from the composed app (ADR 0234).
+
+    The record holds the sets of the modules the app composes, which is what ``create_app``
+    compares it with when the app starts. A project whose factory module is not a file under
+    *root* has no app to compose, and its record holds no set. An app that does not compose is
+    a record that cannot be written, never one written without its sets.
+    """
+    from terp.cli._appref import load_app, push_app_root
+
+    module = app_ref.partition(":")[0]
+    source = root.joinpath(*module.split("."))
+    if not (source.with_suffix(".py").is_file() or (source / "__init__.py").is_file()):
+        return {}
+    push_app_root(root)
+    try:
+        specs = load_app(app_ref).state.terp_module_specs
+    except (SystemExit, Exception) as exc:
+        raise ValueError(
+            f"The decision sets cannot be recorded: {app_ref} could not be composed "
+            f"({type(exc).__name__}: {exc})"
+        ) from exc
+    return decision_surface(specs)
+
+
 def add_decisions_parser(inspect_subcommands) -> None:
     parser = inspect_subcommands.add_parser(
         "decisions",
@@ -167,7 +192,7 @@ def add_level_argument(module_parser) -> None:
         "--decisions",
         choices=[level.value for level in DecisionLevel],
         help=f"The module's decision level (default: the project's {LEVEL_KEY}, else "
-        "selective; see 'terp guide business-rules')",
+        "declaration-first; see 'terp guide business-rules')",
     )
 
 
@@ -188,17 +213,31 @@ def run_inspect_decisions(args) -> int:
     return 1 if view["problems"] else 0
 
 
+def run_python(root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """This interpreter run on *args* at *root*, in a process of its own, its output captured.
+
+    The app's imports and state never reach the process that asks; ``terp verify`` reads only
+    what the child prints or writes.
+    """
+    return subprocess.run(  # noqa: S603 - fixed interpreter and internal command; root sets only cwd
+        [sys.executable, *args], cwd=root, text=True, capture_output=True, check=False,
+    )
+
+
+def inspect_in_fresh_interpreter(root: pathlib.Path, app_ref: str) -> tuple[dict[str, Any] | None, str]:
+    """The view of the app at *root*, composed in a process of its own, or what it printed."""
+    done = run_python(root, "-P", "-c", "from terp.cli import main; main()",
+                      "inspect", "decisions", "--app", app_ref, "--format", "json")
+    try:
+        return json.loads(done.stdout), ""
+    except json.JSONDecodeError:
+        return None, (done.stderr or done.stdout).strip()[-4000:]
+
+
 def verify_decisions(root: pathlib.Path, note_prefix: str, app_ref: str = "app.main:build"):
     """``terp verify --profile full --only decisions``: the view, asked in a fresh interpreter."""
-    done = subprocess.run(  # noqa: S603 - fixed interpreter and internal command; root sets only cwd
-        [sys.executable, "-P", "-c", "from terp.cli import main; main()",
-         "inspect", "decisions", "--app", app_ref, "--format", "json"],
-        cwd=root, text=True, capture_output=True, check=False,
-    )
-    try:
-        view = json.loads(done.stdout)
-    except json.JSONDecodeError:
-        tail = (done.stderr or done.stdout).strip()[-4000:]
+    view, tail = inspect_in_fresh_interpreter(root, app_ref)
+    if view is None:
         return 1, f"The app's decision sets could not be inspected:\n{tail}", {}
     if view["problems"]:
         listed = "\n".join(f"  - {problem}" for problem in view["problems"])
@@ -220,9 +259,12 @@ __all__ = [
     "add_decisions_parser",
     "add_level_argument",
     "app_module_names",
+    "composed_decisions",
     "decisions_view",
+    "inspect_in_fresh_interpreter",
     "project_level",
     "render_decisions",
     "run_inspect_decisions",
+    "run_python",
     "verify_decisions",
 ]

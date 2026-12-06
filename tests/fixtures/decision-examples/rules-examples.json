@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "examples": [
+    {
+      "id": "quotes.freight-of-ten",
+      "decisionId": "quotes.freight",
+      "request": {
+        "query": {
+          "weight": 10
+        }
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "freight": 20,
+          "light": false
+        }
+      },
+      "contentHash": "sha256:e8c80878173f8aabc2ec88158a24ece7c10e9f1bec5ead1d625ada5f9ccf8ed6"
+    },
+    {
+      "id": "quotes.freight-of-a-stored-quote",
+      "decisionId": "quotes.stored-freight",
+      "given": [
+        {
+          "operation": "quotes.create",
+          "request": {
+            "body": {
+              "weight": 4
+            }
+          }
+        }
+      ],
+      "request": {
+        "path": {
+          "quote_id": {
+            "given": 0,
+            "field": "id"
+          }
+        }
+      },
+      "grants": [],
+      "expected": {
+        "outcome": "accepted",
+        "values": {
+          "freight": 8
+        }
+      },
+      "contentHash": "sha256:a73360d9b37f55deaff7ad3bac11f55c6003f1d764dea6b6800ccda4eb224f8c"
+    },
+    {
+      "id": "quotes.no-freight-for-an-ordered-quote",
+      "decisionId": "quotes.stored-freight",
+      "given": [
+        {
+          "operation": "quotes.create",
+          "request": {
+            "body": {
+              "weight": 4
+            }
+          }
+        },
+        {
+          "operation": "quotes.order",
+          "request": {
+            "path": {
+              "quote_id": {
+                "given": 0,
+                "field": "id"
+              }
+            }
+          }
+        }
+      ],
+      "request": {
+        "path": {
+          "quote_id": {
+            "given": 0,
+            "field": "id"
+          }
+        }
+      },
+      "grants": [
+        "quotes.place"
+      ],
+      "expected": {
+        "outcome": "refused",
+        "reason": "quote_ordered"
+      },
+      "contentHash": "sha256:001dae274571b1d0bdd8bd258e6bb6f5ced3539724f763b09f6de66785e50293"
+    }
+  ]
+}
