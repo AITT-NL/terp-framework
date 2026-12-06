@@ -129,6 +129,10 @@ jobs:
         # does: terp-cli depends on terp-spec at run time. On both events, because a backfilled
         # terp-cli would be just as uninstallable.
         run: uv run python tools/check_spec_published.py
+      - name: The pinned contracts release ships the tree's bytes
+        # The gate below tests the framework against the contracts in the tree, and an app
+        # installs the published release: under one version they must be the same bytes.
+        run: uv run python tools/check_spec_shipped.py packages/spec
 
       - name: Run the gate
         # See ci.yml: coverage starts before pytest loads its entry-point plugins, and a

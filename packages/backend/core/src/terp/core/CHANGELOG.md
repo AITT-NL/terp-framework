@@ -88,6 +88,14 @@ decision, 0001 onwards.
   reads or writes it land in one pull request. This release reads terp-spec 0.53.0, whose
   rules surface can carry each module's decision set and whose examples can name one.
 
+- **A published contracts version ships the bytes it published.** Where PyPI or npm carries
+  `packages/spec/VERSION`, `tools/check_spec_shipped.py` compares every file the wheel and the
+  tarball ship with the tree's, by content, and refuses a difference, naming the files: bump
+  the version instead. It runs in the `contracts` job of `ci.yml`, in `spec-release.yml` before
+  anything is published, and beside `check_spec_published.py` in the platform release. Before,
+  a shipped schema could change under a published version, and the release skipped it while
+  the framework was tested against it. Nothing an app installs changes.
+
 - **`rules-approvals` names a rule example whose confirmation a change withdrew.** Beside a
   pinned rule that changed, a confirmed example that keeps its revision but that the ledger no
   longer confirms is named in `rule_and_evidence_changes`, its `currentExample` equal to its

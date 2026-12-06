@@ -32,6 +32,14 @@ by a test instead of by a repository boundary:
    the tag must equal `VERSION` and point at merged history, the contracts' suite runs at that
    commit, PyPI publishes before npm, both legs are idempotent, and a GitHub Release follows the
    registries. The lockstep `v*` release never builds or publishes the contracts.
+   **A published version is immutable in the tree too.** Both registries keep a release as it
+   was published, and an idempotent leg skips a version a registry already carries, so a shipped
+   file changed under an unchanged `VERSION` would reach no app. Where a registry carries
+   `packages/spec/VERSION`, `tools/check_spec_shipped.py` compares every file the wheel and the
+   tarball ship with the tree's, by content, and refuses a difference, naming the files and the
+   remedy: a new `VERSION` and its CHANGELOG entry. It runs in the `contracts` job of `ci.yml`,
+   in `spec-release.yml`'s `verify` before anything is published, and in the platform release
+   beside the check of decision 5. A version neither registry carries is not compared.
 4. **The framework reads the copy in the tree.** `terp-spec` is a uv workspace member and
    `@terpjs/spec` an npm workspace member. Every pin of either in this repository names
    `packages/spec/VERSION`, and the lockfiles resolve it from the workspace. A contract change and

@@ -108,6 +108,12 @@ jobs:
         working-directory: packages/spec
         run: uv run --isolated --no-project --python 3.12 --with pytest python -m pytest
 
+      - name: A published contracts version ships the bytes it published
+        # Both registries keep a release as it was published, and the contracts' release skips
+        # a version they already carry: a shipped file changed without a new VERSION would
+        # reach no app, while the framework is tested against it.
+        run: uv run python tools/check_spec_shipped.py packages/spec
+
   # A clean newest resolution does not make the oldest versions we allow safe.
   # Exercise the security boundaries and audit that exact minimum runtime tree.
   minimum-runtime-security:

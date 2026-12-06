@@ -94,11 +94,18 @@ them. Up to 0.52.0 they were released from AITT-NL/terp-spec.
 
 **Changing a contract** is one pull request with the framework code that writes or reads it.
 Bump `packages/spec/VERSION` and add its `CHANGELOG.md` entry (pre-1.0: a changed or added
-contract bumps the minor, prose the patch), then move **eight** declarations with it: the three
-pins (`pyproject.toml`'s dev group, `packages/backend/cli/pyproject.toml`, and
-`packages/frontend/eslint-boundaries/package.json`), the two constants that name the
-check-report format the toolchain writes (`terp.arch.SPEC_VERSION` and the ESLint adapter's
-`SPEC_VERSION` in `packages/frontend/eslint-boundaries/src/spec.js`), and the `SPEC_RELEASE` of
+contract bumps the minor, prose the patch). Once a version is out, a change to a file it ships
+cannot skip that bump: where PyPI or npm carries `packages/spec/VERSION`, every file the wheel
+and the tarball ship must equal that release's, by content (`tools/check_spec_shipped.py`, in
+the `contracts` job of `ci.yml`, in `spec-release.yml` and in the platform release). The
+registries keep the bytes they took and the contracts' release skips a version they carry, so a
+shipped file changed under a published version would reach no app. What no manifest ships is
+not compared: the suite, the changelog, and the README and license npm packs on its own. Then
+move **eight** declarations with the version: the three pins (`pyproject.toml`'s dev group,
+`packages/backend/cli/pyproject.toml`, and `packages/frontend/eslint-boundaries/package.json`),
+the two constants that name the check-report format the toolchain writes
+(`terp.arch.SPEC_VERSION` and the ESLint adapter's `SPEC_VERSION` in
+`packages/frontend/eslint-boundaries/src/spec.js`), and the `SPEC_RELEASE` of
 the three mirrored contracts (`terp.arch.deployment`, `terp.arch.workbench` and
 `terp.arch.deployment.resolved_check`, the resolved deployment's), which moves with the version
 even when the release leaves their files as they were; copy over any file it changed. Then
@@ -118,9 +125,10 @@ git tag spec-vX.Y.Z <commit> && git push origin spec-vX.Y.Z
 ```
 
 `spec-release.yml` then holds the tag to `VERSION` and to merged history, runs the contracts'
-suite at that commit, publishes PyPI before npm (both idempotent, so a failed run is re-run as
-is), and makes a GitHub Release from the CHANGELOG section that never takes the platform's
-"latest". One-time setup, by the owner, before the first `spec-v*` tag:
+suite at that commit, refuses a version a registry already carries with other bytes than the
+tree's, publishes PyPI before npm (both idempotent, so a failed run is re-run as is), and
+makes a GitHub Release from the CHANGELOG section that never takes the platform's "latest".
+One-time setup, by the owner, before the first `spec-v*` tag:
 
 - **PyPI**: on the `terp-spec` project's publishing settings, add a trusted publisher: owner
   `AITT-NL`, repository `terp-framework`, workflow `spec-release.yml`, environment `release`.
