@@ -118,10 +118,19 @@ def test_a_decision_example_its_owner_confirmed_is_evidence_whatever_its_revisio
         ]
     }
     assert note == (
-        "\nEvidence its owner confirmed for a decision made in code changed: quotes.freight and "
-        "quotes.freight-of-ten, quotes.rush and quotes.rush-of-two. A new revision verifies "
-        "nothing until its owner confirms it"
+        "\nEvidence its owner confirmed for a decision made in code changed or lost its "
+        "confirmation: quotes.freight and quotes.freight-of-ten, quotes.rush and "
+        "quotes.rush-of-two. Only what its owner confirms verifies a decision"
     )
+    # A confirmation the ledger no longer records is named, its revision unchanged: without it
+    # the decision reads described and the check stays green, with nobody told.
+    write(root, [TEN, TWO, GUESS])
+    approvals(root, [TWO])
+    withdrawn = evidence_changes(root, {base: {}}, {})[1]["decision_evidence_changes"]
+    assert withdrawn == [dict(commit=base, decisionId="quotes.freight", exampleId=TEN["id"],
+                              previousExample=TEN["contentHash"], currentExample=TEN["contentHash"])]
+    approvals(root, [TEN, TWO])
+    assert evidence_changes(root, {base: {}}, {}) == ("", {})
     (root / "rules-examples.json").unlink()
     gone = evidence_changes(root, {base: {}}, {})[1]["decision_evidence_changes"]
     assert [row["currentExample"] for row in gone] == [None, None]

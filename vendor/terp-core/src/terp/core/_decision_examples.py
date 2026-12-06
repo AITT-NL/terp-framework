@@ -10,8 +10,9 @@ them, and holds the answer to the example's expectation.
 The ``decision-examples`` check of ``terp verify`` runs exactly these tests
 (``-m terp_decision_example``) with ``--terp-decision-report``, and this plugin records, per
 example, the revision that ran and how its test ended. A test that passes without
-:func:`run_decision_example` having checked the answer is recorded as *unchecked*, never as
-passed: a green test that never called the operation is no evidence about it.
+:func:`run_decision_example` having checked the answer of the example as its owner confirmed
+it is recorded as *unchecked*, never as passed: a green test that never called the operation,
+or called it with an expectation of its own, is no evidence about it.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from decimal import Decimal
 from pathlib import Path
 from stat import S_ISREG
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 
@@ -35,8 +37,12 @@ EXAMPLES = "rules-examples.json"
 #: revision; the check selects the tests to run by it.
 MARKER = "terp_decision_example"
 _REPORT_FLAG = "--terp-decision-report"
-#: The examples :func:`run_decision_example` found answered as expected in the running test.
-_CHECKED: set[str] = set()
+#: The examples :func:`run_decision_example` found answered as expected in the running test,
+#: each by its id and the revision of what ran: a test that replaced the expectation ran
+#: another revision than the one its marker names, and checked nothing its owner confirmed.
+_CHECKED: set[tuple[str, str]] = set()
+#: The keys a decision example holds; any other is refused, as the contract refuses it.
+_KEYS = frozenset({"id", "decisionId", "contentHash", "given", "request", "grants", "expected"})
 #: How a test that ran an example ended, gravest first; an example run by several tests
 #: takes the gravest.
 OUTCOMES = ("failed", "unchecked", "skipped", "passed")
@@ -90,6 +96,11 @@ def _example(record: Any) -> DecisionExample:
     if not isinstance(record, dict) or not isinstance(record.get("id"), str):
         raise ValueError(f"{EXAMPLES} holds an example with no id")
     where = f"{EXAMPLES}: {record['id']}"
+    unknown = sorted(set(record) - _KEYS)
+    if unknown:
+        raise ValueError(f"{where} holds {unknown}, which no decision example holds")
+    if record.get("given") == []:
+        raise ValueError(f"{where} gives an empty list of given steps; leave given out instead")
     for key, kind in (("decisionId", str), ("contentHash", str), ("request", dict),
                       ("grants", list), ("expected", dict), ("given", list)):
         if key == "given" and key not in record:
@@ -198,8 +209,33 @@ def _path(served: str, given: Mapping[str, Any], answers: Sequence[Any], where: 
             if not isinstance(answer, Mapping) or field not in answer:
                 raise AssertionError(f"{where}: given step {step} answered no field {field!r}")
             value = answer[field]
-        values[name] = convertors[name].to_string(value)
+        values[name] = _segment(name, value, convertors[name], where)
     return template.format(**values)
+
+
+def _segment(name: str, value: Any, convertor: Any, where: str) -> str:
+    """*value* as the path parameter *name* holds it, encoded so the call reaches this route.
+
+    A value the route would not take whole (a ``/`` outside a ``:path`` parameter, a ``.`` or
+    ``..`` segment, an empty one) is refused: written raw, it sends the call to another route,
+    whose refusal could pass for the decision's.
+    """
+    from starlette.convertors import PathConvertor
+
+    wide = isinstance(convertor, PathConvertor)
+    text = None
+    if isinstance(value, (str, int)) and not isinstance(value, bool):
+        try:
+            text = convertor.to_string(value)
+        except (AssertionError, TypeError, ValueError):
+            text = None
+    parts = text.split("/") if text is not None and wide else [text]
+    if text is None or any(part in (None, "", ".", "..") or "/" in part for part in parts):
+        raise AssertionError(
+            f"{where}: the path parameter {name} is {value!r}, which its route does not take as "
+            "one value; an example calls the route of its operation and never another"
+        )
+    return quote(text, safe="/" if wide else "")
 
 
 def _send(app: Any, client: Any, operation_id: str, request: Mapping[str, Any],
@@ -257,6 +293,15 @@ def _check(example: DecisionExample, response: Any) -> None:
         raise AssertionError(f"{owner} to be accepted or refused, and the example says neither")
 
 
+def _revision(example: DecisionExample) -> str:
+    """The revision of what *example* runs, from the fields that run rather than the one it states."""
+    record = {"id": example.id, "decisionId": example.decision_id, "request": example.request,
+              "grants": list(example.grants), "expected": example.expected}
+    if example.given:
+        record["given"] = list(example.given)
+    return example_content_hash(record)
+
+
 def run_decision_example(app: Any, client: Any, example: DecisionExample, *,
                          grant: Callable[[str], object] | None = None) -> Any:
     """Make *example*'s calls through *app*'s routes with *client*, and hold its answer.
@@ -266,7 +311,17 @@ def run_decision_example(app: Any, client: Any, example: DecisionExample, *,
     declares its operation and must be accepted, and then the example's own call runs
     through the route that declares its decision's operation. The answer must be the one its
     owner expects; an ``AssertionError`` says which call answered what. Returns the response.
+
+    What counts for the example is what ran: an example whose fields a test replaced, or one
+    it built by hand, is another revision than the one its owner confirmed, and its test is
+    recorded as unchecked however it ends.
     """
+    if getattr(client, "app", None) is not app:
+        raise AssertionError(
+            f"{example.id}: client must call app, the composed app whose routes declare the "
+            "operations: pass TestClient(app) (terp guide business-rules)"
+        )
+    ran = _revision(example)
     if example.grants:
         if grant is None:
             raise AssertionError(
@@ -288,7 +343,7 @@ def run_decision_example(app: Any, client: Any, example: DecisionExample, *,
     operation = _decision_operation(app, example.decision_id)
     response = _send(app, client, operation, example.request, answers, example.id)
     _check(example, response)
-    _CHECKED.add(example.id)
+    _CHECKED.add((example.id, ran))
     return response
 
 
@@ -323,7 +378,7 @@ class _DecisionRun:
         elif report.skipped:
             self._record(item, "skipped")
         elif report.when == "call":
-            checked = marker.args and marker.args[0] in _CHECKED
+            checked = tuple(str(arg) for arg in marker.args) in _CHECKED
             self._record(item, "passed" if checked else "unchecked")
 
     def pytest_sessionfinish(self) -> None:

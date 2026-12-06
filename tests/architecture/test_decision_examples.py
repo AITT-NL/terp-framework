@@ -8,7 +8,9 @@ recorded as unchecked.
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -38,8 +40,10 @@ ORDER = OperationDefinition("quotes.order", "Order a quote")
 FREIGHT_OF = OperationDefinition("quotes.freight-of", "The freight of a stored quote")
 TWICE = OperationDefinition("quotes.twice", "Declared by two routes")
 EITHER = OperationDefinition("quotes.either", "Answers two methods")
+FILE = OperationDefinition("quotes.file", "Reads a file by its path")
 QUOTES: dict[str, dict[str, Any]] = {}
 GRANTED: set[str] = set()
+FILES: list[str] = []
 
 
 class QuoteOrdered(AppError):
@@ -121,6 +125,14 @@ def either() -> str:
     return "either"
 
 
+@router.get("/files/{name:path}")
+@operation(FILE)
+@READ
+def read_file(name: str) -> dict[str, Any]:
+    FILES.append(name)
+    return {"name": name}
+
+
 @router.get("/plain")
 @operation(OperationDefinition("quotes.plain", "Answers text"))
 @READ
@@ -131,7 +143,8 @@ def plain() -> str:
 LIGHT = Custom("quotes.freight", says="Freight is twice the weight.", operation=ESTIMATE, implementation=freight_for)
 STORED = Custom("quotes.stored-freight", says="An ordered quote's freight is fixed.", operation=FREIGHT_OF,
                 implementation=stored_freight)
-OPERATIONS = (ESTIMATE, CREATE, ORDER, FREIGHT_OF, TWICE, EITHER, OperationDefinition("quotes.plain", "Answers text"))
+OPERATIONS = (ESTIMATE, CREATE, ORDER, FREIGHT_OF, TWICE, EITHER, FILE,
+              OperationDefinition("quotes.plain", "Answers text"))
 
 
 def build():
@@ -144,6 +157,7 @@ def build():
 def app():
     QUOTES.clear()
     GRANTED.clear()
+    FILES.clear()
     return build()
 
 
@@ -204,6 +218,10 @@ def test_no_file_is_no_example_and_the_default_is_the_working_directory(tmp_path
          ' "expected": {}}]}', "a needs request as a JSON object"),
         ('{"examples": [{"id": "a", "decisionId": "x", "contentHash": "h", "request": {}, "grants": [],'
          ' "expected": {}, "given": {}}]}', "a needs given as a JSON list"),
+        ('{"examples": [{"id": "a", "decisionId": "x", "contentHash": "h", "request": {}, "grants": [],'
+         ' "expected": {}, "given": []}]}', "a gives an empty list of given steps; leave given out"),
+        ('{"examples": [{"id": "a", "decisionId": "x", "contentHash": "h", "request": {}, "grants": [],'
+         ' "expected": {}, "note": "n"}]}', "which no decision example holds"),
     ],
 )
 def test_an_unreadable_file_is_refused_by_name(tmp_path, raw, reason):
@@ -318,12 +336,55 @@ def test_values_need_a_json_object_and_a_refusal_needs_its_envelope(app):
             raise ValueError("no JSON")
 
     plain_app = SimpleNamespace(routes=app.routes, state=app.state)
-    client = SimpleNamespace(request=lambda *args, **kwargs: Answer(status_code=200))
+    client = SimpleNamespace(app=plain_app, request=lambda *args, **kwargs: Answer(status_code=200))
     with pytest.raises(AssertionError, match="the answer is no JSON object"):
         run_decision_example(plain_app, client, example(expected={"outcome": "accepted", "values": {"a": 1}}))
-    refused = SimpleNamespace(request=lambda *args, **kwargs: Answer(status_code=409))
+    refused = SimpleNamespace(app=plain_app, request=lambda *args, **kwargs: Answer(status_code=409))
     with pytest.raises(AssertionError, match=r"refuse this call with quote_ordered, and it answered 409$"):
         run_decision_example(plain_app, refused, example(expected={"outcome": "refused", "reason": "quote_ordered"}))
+
+    class Coded(SimpleNamespace):
+        def json(self):
+            return {"code": "quote_ordered"}
+
+    # A refusal is an error status with the envelope: a success that carries the code is none.
+    succeeded = SimpleNamespace(app=plain_app, request=lambda *args, **kwargs: Coded(status_code=200))
+    with pytest.raises(AssertionError, match=r"with quote_ordered, and it answered 200 \(quote_ordered\)$"):
+        run_decision_example(plain_app, succeeded,
+                             example(expected={"outcome": "refused", "reason": "quote_ordered"}))
+
+
+def test_the_client_calls_the_app_whose_routes_the_example_names(app):
+    with pytest.raises(AssertionError, match=r"quotes.case: client must call app, .* pass TestClient\(app\)"):
+        run_decision_example(app, TestClient(build()), example(request={"query": {"weight": 1}}))
+
+
+def test_a_path_value_reaches_the_route_of_its_operation_whole(app):
+    """Written raw, `#` and `?` end the path and send the call to another route."""
+    odd = "PO#12 ?x=1&50%"
+    QUOTES[odd] = {"id": odd, "weight": 3, "ordered": False}
+    case = example(decisionId="quotes.stored-freight", request={"path": {"quote_id": odd}},
+                   given=[{"operation": "quotes.file", "request": {"path": {"name": "a b/c#d?"}}}],
+                   expected={"outcome": "accepted", "values": {"freight": 6}})
+    run_decision_example(app, TestClient(app), case)
+    assert FILES == ["a b/c#d?"]
+
+
+@pytest.mark.parametrize("value", ["..", ".", "a/b", "", True, None, 1.5])
+def test_a_path_value_its_route_would_not_take_whole_is_refused(app, value):
+    case = example(decisionId="quotes.stored-freight", request={"path": {"quote_id": value}})
+    said = f"quotes.case: the path parameter quote_id is {value!r}, which its route does not take as one value"
+    with pytest.raises(AssertionError, match=re.escape(said)):
+        run_decision_example(app, TestClient(app), case)
+
+
+@pytest.mark.parametrize("name", ["a/../b", "a/./b", "..", "a//b", "/a", "a/", ""])
+def test_a_path_parameter_refuses_a_segment_that_moves_the_call(app, name):
+    case = example(given=[{"operation": "quotes.file", "request": {"path": {"name": name}}}],
+                   request={"query": {"weight": 1}})
+    with pytest.raises(AssertionError, match=re.escape(f"given step 0: the path parameter name is {name!r}")):
+        run_decision_example(app, TestClient(app), case)
+    assert FILES == []
 
 
 def test_a_value_is_the_same_only_as_the_same_json_value():
@@ -351,9 +412,10 @@ def test_the_run_records_how_each_examples_test_ended_gravest_first(tmp_path, ap
     from terp.core import _decision_examples
 
     run = _DecisionRun(tmp_path / "run.json")
-    checked = _item("quotes.light", "sha256:a")
+    light = example(id="quotes.light", request={"query": {"weight": 1}})
+    checked = _item(light.id, light.content_hash)
     run.pytest_runtest_setup(checked)
-    run_decision_example(app, TestClient(app), example(id="quotes.light", request={"query": {"weight": 1}}))
+    run_decision_example(app, TestClient(app), light)
     _report(run, checked, when="setup")
     _report(run, checked)
     _report(run, checked, when="teardown")
@@ -370,7 +432,7 @@ def test_the_run_records_how_each_examples_test_ended_gravest_first(tmp_path, ap
     _report(run, _item("quotes.malformed"))
     run.pytest_sessionfinish()
     assert json.loads((tmp_path / "run.json").read_text(encoding="utf-8")) == {"examples": [
-        {"id": "quotes.light", "contentHash": "sha256:a", "outcome": "passed"},
+        {"id": "quotes.light", "contentHash": light.content_hash, "outcome": "passed"},
         {"id": "quotes.skipped", "contentHash": "sha256:c", "outcome": "skipped"},
         {"id": "quotes.twice", "contentHash": "sha256:d", "outcome": "failed"},
         {"id": "quotes.unchecked", "contentHash": "sha256:b", "outcome": "unchecked"},
@@ -387,3 +449,27 @@ def test_the_marker_is_declared_and_the_record_is_kept_only_when_asked(pytestcon
     monkeypatch.setattr(pytestconfig.option, "terp_decision_report", str(tmp_path / "run.json"))
     configure_decision_examples(pytestconfig)
     assert registered == ["terp-decision-run"]
+
+
+def test_a_test_that_runs_another_expectation_than_its_owners_checked_nothing(tmp_path, app):
+    """ADR 0236: what counts is what ran. Its owner says the freight is 99 and the code answers
+    20; a test that replaces the expectation, builds the example by hand or edits it in place
+    runs another revision than its owner confirmed, and passes having checked nothing."""
+    owners = example(id="quotes.owner-says-99", request={"query": {"weight": 10}},
+                     expected={"outcome": "accepted", "values": {"freight": 99}})
+    by_hand = DecisionExample(id=owners.id, decision_id=owners.decision_id, content_hash=owners.content_hash,
+                              recorded_hash=owners.recorded_hash, given=(), request=owners.request, grants=(),
+                              expected={"outcome": "accepted", "values": {"freight": 20}})
+    edited = example(id="quotes.owner-says-99", request={"query": {"weight": 10}},
+                     expected={"outcome": "accepted", "values": {"freight": 99}})
+    assert edited.content_hash == owners.content_hash
+    edited.expected["values"]["freight"] = 20
+    for ran in (dataclasses.replace(owners, expected={"outcome": "accepted"}), by_hand, edited):
+        run = _DecisionRun(tmp_path / "run.json")
+        item = _item(owners.id, owners.content_hash)
+        run.pytest_runtest_setup(item)
+        run_decision_example(app, TestClient(app), ran)
+        _report(run, item)
+        assert run.outcomes == {(owners.id, owners.content_hash): "unchecked"}
+    with pytest.raises(AssertionError, match=r"expects quotes.freight to answer \{'freight': 99\}"):
+        run_decision_example(app, TestClient(app), owners)

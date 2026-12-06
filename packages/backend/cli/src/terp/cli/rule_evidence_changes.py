@@ -2,9 +2,10 @@
 
 For a rule, a change to both a pinned rule and an example confirmed for it: the rule's own
 revision is the control, so evidence that changes beside an unchanged rule is not reported.
-For a decision made in code (ADR 0236), any change to an example confirmed at a pin: its
-revision excludes the code, so a change to the code never shows in it, and the confirmed
-examples are all that held it.
+For a decision made in code (ADR 0236), an example confirmed at a pin that the tree no longer
+holds confirmed: one whose revision changed or is gone, and one whose confirmation the ledger
+no longer records. Its revision excludes the code, so a change to the code never shows in it,
+and the confirmed examples are all that held it.
 """
 
 from terp.cli.rule_examples import (
@@ -16,7 +17,7 @@ from terp.cli.rule_examples import (
     read_document,
     read_examples,
 )
-from terp.cli.rules_approvals import APPROVALS, _blob, _parse_decisions
+from terp.cli.rules_approvals import APPROVALS, _blob, _decisions, _parse_decisions
 
 
 def _confirmed_before(root, commit, changed):
@@ -40,7 +41,7 @@ def _decision_evidence(doc, decisions):
 
 
 def _decision_changes(root, commit, live):
-    """Each decision example confirmed at *commit* whose revision the tree no longer holds."""
+    """Each decision example confirmed at *commit* that the tree does not hold confirmed."""
     ledger = _blob(root, commit, APPROVALS)
     decisions = _parse_decisions(ledger) if ledger is not None else {}
     raw = _blob(root, commit, EXAMPLES) if any(key[0] == "example" for key in decisions) else None
@@ -48,15 +49,17 @@ def _decision_changes(root, commit, live):
         return []
     changed = []
     for key, row in sorted(_decision_evidence(_parse_examples(raw), decisions).items()):
-        now = live().get(key, {}).get("contentHash")
-        if row["status"] == "confirmed" and now != row["contentHash"]:
+        now = live().get(key, {})
+        held = now.get("contentHash") == row["contentHash"] and now.get("status") == "confirmed"
+        if row["status"] == "confirmed" and not held:
+            # The same revision on both sides is a confirmation the ledger no longer records.
             changed.append(
                 dict(
                     commit=commit,
                     decisionId=row["decisionId"],
                     exampleId=key,
                     previousExample=row["contentHash"],
-                    currentExample=now,
+                    currentExample=now.get("contentHash"),
                 )
             )
     return changed
@@ -69,7 +72,7 @@ def evidence_changes(root, pins, current):
 
     def decision_live():
         if "examples" not in tree:
-            tree["examples"] = _decision_evidence(read_document(root), {})
+            tree["examples"] = _decision_evidence(read_document(root), _decisions(root / APPROVALS))
         return tree["examples"]
 
     for commit in sorted(pins):
@@ -120,9 +123,10 @@ def evidence_changes(root, pins, current):
         details["decision_evidence_changes"] = decision_findings
         pairs = sorted({f"{item['decisionId']} and {item['exampleId']}" for item in decision_findings})
         messages.append(
-            "Evidence its owner confirmed for a decision made in code changed: "
+            "Evidence its owner confirmed for a decision made in code changed or lost its "
+            "confirmation: "
             + ", ".join(pairs)
-            + ". A new revision verifies nothing until its owner confirms it"
+            + ". Only what its owner confirms verifies a decision"
         )
     if errors:
         # Both comparisons read a pin's ledger, so one unreadable ledger is named once.

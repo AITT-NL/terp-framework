@@ -31,9 +31,13 @@
    entry in a module the app composes and calls the one route that declares its operation, at
    the path the app serves it. It refuses by name an operation that no route declares, that
    more than one declares, or whose route answers more than one method. It refuses a path the
-   example fills wrongly. `grant` gives the client's caller one permission. An example that
-   grants none needs none. The answer is held to `expected`, and an `AssertionError` names the
-   call and what it answered.
+   example fills wrongly. Each path value is percent-encoded, and one its route would not take
+   as one value (a `/` outside a `:path` parameter, a `.` or `..` segment, an empty one) is
+   refused by name: written raw, it would send the call to another route, whose refusal could
+   pass for the decision's. `client` must call `app`. `grant` gives the client's caller one
+   permission. An example that grants none needs none. The answer is held to `expected`, and
+   an `AssertionError` names the call and what it answered. A refusal is an error status with
+   the envelope whose `code` is `reason`.
 3. **Verified is what a run at this revision shows.** `decision_examples()` gives the app's
    test its parameters, each marked `terp_decision_example` with its id and revision. The
    `decision-examples` check, in the full and release profiles, does three things:
@@ -43,7 +47,10 @@
      records how each example's test ended.
 
    A test that passes without `run_decision_example` having checked the answer is recorded as
-   *unchecked*, never as passed. A custom entry is **verified** when it has a confirmed example
+   *unchecked*, never as passed. What counts is what ran: `run_decision_example` records the
+   revision of the fields it ran, so a test that replaced the expectation, built the example
+   by hand or edited it in place ran another revision than its marker names, and is
+   unchecked too. A custom entry is **verified** when it has a confirmed example
    and every confirmed example passed in this run. Otherwise it is **described**. The check is
    red when:
    - a confirmed example failed, ran unchecked, was skipped or did not run;
@@ -63,9 +70,10 @@
    that edits or removes a failing confirmed example, then writes its new hash, leaves the
    check green: the new revision is proposed, and its decision reads described. So
    `rules-approvals` compares each decision example confirmed at a pin it compares with the
-   tree, and names each one whose revision is gone in `decision_evidence_changes` (its
-   commit, decision, example and both revisions), as it names a rule and its confirmed
-   evidence that changed together. For a rule, the rule's own revision is the control, so
+   tree, and names each one the tree does not hold confirmed in `decision_evidence_changes`
+   (its commit, decision, example and both revisions): one whose revision changed or is gone,
+   and one whose confirmation the ledger no longer records, which keeps its revision. It names
+   these as it names a rule and its confirmed evidence that changed together. For a rule, the rule's own revision is the control, so
    only evidence that changes with it is named. A decision's revision excludes its code, so
    any change to its confirmed evidence is named. It is a note, as for a rule: what the
    owner reads, not a failure.

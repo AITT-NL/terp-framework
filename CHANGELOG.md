@@ -60,13 +60,15 @@ decision, 0001 onwards.
   runs exactly those tests and shows each `Custom` entry as *verified*, when it has a confirmed
   example and each one passed in this run, or *described*. It is red on a confirmed example
   that fails, is skipped, does not run, or whose test passed without `run_decision_example`
-  checking the answer, and on an example that names no decision of the app or changed since its
-  revision. A proposed example runs and is its owner's question. The check's
+  checking its owner's answer (a test that replaced the expectation ran another revision), and
+  on an example that names no decision of the app or changed since its revision. Each path value
+  is percent-encoded, and one that would reach another route is refused by name. A proposed example runs and is its owner's question. The check's
   `decision_examples_state` field names the outcome (`not_applicable`, `unreadable`, `failing`,
   `described`, `verified`), and `decision_states` each entry's state and examples. Editing a
   confirmed example leaves its revision proposed and its decision described, so
-  `rules-approvals` names each decision example confirmed at a pin it compares whose revision
-  the tree no longer holds, in `decision_evidence_changes`, for its owner to read.
+  `rules-approvals` names each decision example confirmed at a pin it compares that the tree
+  does not hold confirmed, whose revision changed or whose confirmation is gone, in
+  `decision_evidence_changes`, for its owner to read.
 
 ### Changed
 
