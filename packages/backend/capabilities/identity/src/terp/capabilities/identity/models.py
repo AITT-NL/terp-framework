@@ -24,15 +24,20 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import ClassVar
 
 from sqlalchemy import UniqueConstraint
 from sqlmodel import Field
 
-from terp.core import BaseTable, Personal, Roles, UtcDateTime
+from terp.core import BaseTable, Personal, Roles, RowAccess, UtcDateTime
 
 
 class User(BaseTable, table=True):
     __tablename__ = "identity_user"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="the directory of people: sign-in, administration and every reference to a person "
+        "read it"
+    )
 
     email: str = Personal(max_length=320, index=True, unique=True)
     hashed_password: str | None = Field(default=None, max_length=256, nullable=True)
@@ -52,6 +57,9 @@ class RefreshToken(BaseTable, table=True):
     """
 
     __tablename__ = "identity_refresh_token"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="read only by the sign-in flow, by the token presented; never listed to a caller"
+    )
 
     user_id: uuid.UUID = Field(index=True, nullable=False)
     # NULL retains compatibility for pre-epoch families and direct store callers.
@@ -75,6 +83,9 @@ class AccountToken(BaseTable, table=True):
     """
 
     __tablename__ = "identity_account_token"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="read only by the account flows, by the token presented; never listed to a caller"
+    )
 
     purpose: str = Field(max_length=16, nullable=False)
     token_hash: str = Field(max_length=128, index=True, unique=True, nullable=False)
@@ -102,6 +113,9 @@ class ServiceAccount(BaseTable, table=True):
     """
 
     __tablename__ = "identity_service_account"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="machine accounts are administered together, as the people in the directory are"
+    )
 
     name: str = Field(max_length=128, nullable=False)
     description: str | None = Field(default=None, max_length=512, nullable=True)
@@ -123,6 +137,9 @@ class FederatedIdentity(BaseTable, table=True):
     """
 
     __tablename__ = "identity_federated_identity"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="read only by the sign-in flow, by the provider's subject; never listed to a caller"
+    )
     __table_args__ = (
         UniqueConstraint("issuer", "subject", name="uq_identity_federated_issuer_subject"),
     )

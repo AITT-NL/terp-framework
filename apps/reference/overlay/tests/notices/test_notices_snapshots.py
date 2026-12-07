@@ -85,6 +85,24 @@ def test_an_editor_asks_for_one_now_and_the_worker_takes_it(
     assert len(fake_upstream.targets) == 1
 
 
+def test_a_reader_of_the_snapshots_follows_a_ticks_link_to_its_bytes(
+    application, fake_upstream, storage, drain, client_as, db_engine
+) -> None:
+    _fire_the_schedule(db_engine)
+    assert drain().dispatched == 1
+    viewer = client_as(Roles.VIEWER)
+    [snapshot] = viewer.get("/api/v1/notices/snapshots/").json()["items"]
+    # A tick's file is no reader's own, so the files API does not find it even for an
+    # administrator (ADR 0238); the snapshot's declared reference is the way to its bytes.
+    admin = client_as(Roles.ADMIN)
+    assert admin.get(f"/api/v1/files/{snapshot['file_id']}/content").status_code == 404
+    link = viewer.get(f"/api/v1/notices/snapshots/{snapshot['id']}/link")
+    assert link.status_code == 200, link.text
+    served = viewer.get(link.json()["url"])
+    assert served.status_code == 200, served.text
+    assert served.content == fake_upstream.content
+
+
 def test_a_viewer_cannot_ask_for_a_snapshot(client_as) -> None:
     assert client_as(Roles.VIEWER).post("/api/v1/notices/snapshots/").status_code == 403
 

@@ -30,7 +30,7 @@ from terp.arch.rules._support import (
     _rel,
     _request_body_model_names,
     _response_model_names,
-    _soft_delete_capable_class_names,
+    _class_names_reaching,
     _tuple_annotation_name,
 )
 from terp.arch.rules.migrations import _is_revision_file
@@ -667,7 +667,7 @@ def check_no_unique_columns_on_soft_delete_models(
     on SQLite (dev/test), reinstating the trap — so it stays flagged.
     """
     root = pathlib.Path(app_root)
-    soft_delete_classes = _soft_delete_capable_class_names(root)
+    soft_delete_classes = _class_names_reaching(root, "SoftDeleteMixin")
     violations: list[ArchViolation] = []
     for path in iter_python_files(root):
         if _module_under(path, package) is None:

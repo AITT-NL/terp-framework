@@ -58,6 +58,8 @@ from terp.capabilities.files.links import (
 from terp.capabilities.files.router import _byte_range, _UnsatisfiableRange, module, read_link, router
 from terp.capabilities.files.storage import _skip_to
 
+from .test_files import _holding
+
 _CONTENT = b"0123456789abcdefghijklmnopqrstuvwxyz"
 _PNG = b"\x89PNG\r\n\x1a\n" + _CONTENT
 
@@ -122,10 +124,10 @@ def test_a_link_lives_for_the_default_or_the_asked_time_within_the_bound() -> No
             link_ttl(bad)
 
 
-def test_a_token_opens_to_its_file_and_nothing_else_opens_at_all() -> None:
-    file_id = uuid.uuid4()
+def test_a_token_opens_to_its_file_and_nothing_else_opens_at_all(session: Session, storage_root: Path) -> None:
+    file_id = _store(FileService(), session).id
     later = datetime.now(UTC) + timedelta(minutes=10)
-    token = seal_link(file_id, later, inline=True)
+    token = seal_link(session, file_id, later, inline=True)
     assert token.startswith("enc:v1:")
     assert open_link(token) == (file_id, True)
     assert open_link(token, now=later) is None, "expired on the second it expires"
@@ -244,8 +246,10 @@ class _RecordWithBareColumn(SQLModel):
 def test_link_for_follows_a_declared_reference_and_refuses_a_bare_one(session: Session, storage_root: Path) -> None:
     service = FileService()
     row = _store(service, session)
-    link = service.link_for(session, _RecordWithAttachment(attachment=row.id), "attachment")
+    link = service.link_for(session, _holding(session, row.id), "attachment_file_id")
     assert open_link(link.url.rsplit("/", 1)[1]) == (row.id, False)
+    with pytest.raises(NotFoundError):  # a reference no stored row holds (ADR 0238)
+        service.link_for(session, _RecordWithAttachment(attachment=row.id), "attachment")
     with pytest.raises(UndeclaredFileReferenceError):
         service.link_for(session, _RecordWithBareColumn(attachment=row.id), "attachment")
     with pytest.raises(NotFoundError):
@@ -259,7 +263,7 @@ def test_a_live_token_opens_the_stream_and_a_changed_verdict_closes_it(engine: A
     opened, stream, inline = service.open_link_stream(session, token)
     assert opened.id == row.id and stream.read() == _CONTENT and inline is False
     stream.close()
-    for dead in ("junk", seal_link(row.id, datetime.now(UTC) - timedelta(seconds=1), inline=False)):
+    for dead in ("junk", seal_link(session, row.id, datetime.now(UTC) - timedelta(seconds=1), inline=False)):
         with pytest.raises(NotFoundError):
             service.open_link_stream(session, dead)
     with Session(engine) as plain:
@@ -339,7 +343,7 @@ def test_the_route_refuses_what_it_cannot_honour_and_bounds_what_it_is_asked(eng
     row = _store(FileService(), session)
     client = _client(engine)
     assert client.get(f"{SIGNED_LINK_PATH}/junk").status_code == 404
-    expired = seal_link(row.id, datetime.now(UTC) - timedelta(seconds=1), inline=False)
+    expired = seal_link(session, row.id, datetime.now(UTC) - timedelta(seconds=1), inline=False)
     assert client.get(f"{SIGNED_LINK_PATH}/{expired}").status_code == 404
     assert client.get(f"/api/v1/files/{row.id}/link", params={"ttl_seconds": 90_000}).status_code == 422
     assert client.get(f"/api/v1/files/{row.id}/link", params={"ttl_seconds": 0}).status_code == 422

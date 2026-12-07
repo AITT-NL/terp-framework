@@ -10,14 +10,15 @@ inherit ``BaseTable``, declare DTOs, set ``model`` on a ``BaseService``, keep th
 router thin. There is no magic to remove.
 
 ``--profile`` picks a :mod:`permission profile <terp.cli.profiles>` — a preset that
-only decides which existing primitives the slots compose (``Policy``, model traits,
-service base); the output stays canonical and gate-checked either way.
+only decides which existing primitives the slots compose (``Policy``, model traits, the
+table's ``RowAccess``, service base); the output stays canonical and gate-checked either way.
 """
 
 from __future__ import annotations
 
 import keyword
 import pathlib
+import textwrap
 from collections.abc import Sequence
 
 from terp.cli.decisions import project_level
@@ -53,14 +54,35 @@ def _validate_name(name: str) -> str:
     return name
 
 
+def _row_access_py(profile: ModuleProfile) -> str:
+    """The table's ``row_access`` declaration: the answer its profile means (ADR 0238).
+
+    A profile whose rows have owners declares ``RowAccess.owner()``. One whose rows have
+    none declares ``RowAccess.shared(...)`` with the profile's own sentence for why, written
+    as adjacent literals, so the lines stay short and the reason is still one literal.
+    """
+    if profile.shared_reason is None:
+        return "    row_access: ClassVar[RowAccess] = RowAccess.owner()\n"
+    lines = textwrap.wrap(profile.shared_reason, width=72)
+    pieces = [f'"{line} "' for line in lines[:-1]] + [f'"{lines[-1]}"']
+    reason = "\n        ".join(pieces)
+    return (
+        "    row_access: ClassVar[RowAccess] = RowAccess.shared(\n"
+        f"        reason={reason}\n"
+        "    )\n"
+    )
+
+
 def _models_py(model: str, name: str, profile: ModuleProfile) -> str:
-    core_imports = ", ".join(("BaseTable", *sorted(profile.core_model_mixins)))
+    core_imports = ", ".join(("BaseTable", *sorted((*profile.core_model_mixins, "RowAccess"))))
     extra_imports = "".join(f"{line}\n" for line in profile.model_import_lines)
     bases = ", ".join(("BaseTable", *profile.model_mixins))
     return f'''\
 """``{name}`` table model — composes the kernel ``BaseTable`` (UUID + timestamps + OCC)."""
 
 from __future__ import annotations
+
+from typing import ClassVar
 
 from sqlmodel import Field
 
@@ -71,7 +93,8 @@ class {model}({bases}, table=True):
     """``id`` / ``created_at`` / ``updated_at`` / ``version`` are inherited — never redeclared."""
 
     __tablename__ = "{_singular(name)}"
-
+    # Who sees and changes these rows (`terp guide ownership`): the answer the profile means.
+{_row_access_py(profile)}
     name: str = Field(max_length=200, index=True)
 '''
 

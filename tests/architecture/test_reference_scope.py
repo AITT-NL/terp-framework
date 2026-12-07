@@ -30,14 +30,10 @@ from terp.core import (
     Ref,
     SoftDeleteMixin,
 )
-from terp.core._internal.registry_resets import reset_scope_predicates
 from terp.core._internal.session_guard import WriteGuardedSession
 from terp.core.audit import AuditAction, audit_actor_ctx
 from terp.core.scoping import (
     refuse_out_of_scope_references,
-    register_owner_read_scope,
-    register_scope_predicate,
-    registered_scope_predicates,
 )
 
 from .write_fixtures import seed_row
@@ -466,11 +462,11 @@ def test_a_swallowed_nested_refusal_does_not_reach_the_commit(session: Session) 
 
 
 def test_the_owner_read_scope_holds_a_reference_too(session: Session) -> None:
-    saved = registered_scope_predicates()
+    # _Doc composes OwnedMixin and declares nothing, so the kernel reads it as
+    # RowAccess.owner() (ADR 0238): bob cannot point a note at alice's document.
     alice, bob = uuid.uuid4(), uuid.uuid4()
     token = audit_actor_ctx.set(alice)
     try:
-        register_owner_read_scope()
         doc = _Docs().create(session, _DocCreate(title="a document"))
         assert _Notes().create(session, _NoteCreate(doc_id=doc.id)).doc_id == doc.id
         audit_actor_ctx.set(bob)
@@ -478,9 +474,6 @@ def test_the_owner_read_scope_holds_a_reference_too(session: Session) -> None:
             _Notes().create(session, _NoteCreate(doc_id=doc.id))
     finally:
         audit_actor_ctx.reset(token)
-        reset_scope_predicates()
-        for predicate in saved:
-            register_scope_predicate(predicate)
 
 
 def test_the_request_session_is_held_the_same_way(session: Session) -> None:

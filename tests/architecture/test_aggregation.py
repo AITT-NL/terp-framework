@@ -11,6 +11,7 @@ import datetime as dt
 import uuid
 from collections.abc import Iterator
 from decimal import Decimal
+from typing import ClassVar
 
 import pytest
 from fastapi import APIRouter
@@ -47,7 +48,7 @@ from terp.core import (
     create_app,
     resolve_time_zone,
 )
-from terp.core import aggregation
+from terp.core import RowAccess, aggregation
 from terp.core.aggregation import declaration_refusal, window_bounds, window_steps
 from terp.core.db import get_session
 from terp.core._internal.session_guard import WriteGuardedSession
@@ -63,6 +64,9 @@ def at(*parts: int) -> dt.datetime:
 
 class Sale(SoftDeleteMixin, BaseTable, table=True):
     __tablename__ = "aggregation_sale"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="a test's sales, which every reader the policy admits totals"
+    )
     region: str | None = Field(default=None, max_length=20)
     channel: str = Field(default="web", max_length=20)
     amount: Decimal = Field(default=Decimal("0"), sa_type=Numeric(12, 2))  # type: ignore[call-overload]
@@ -171,6 +175,9 @@ def test_a_count_alone_counts_the_rows_of_a_model_with_no_row_scope() -> None:
     # A count over no dimension projects no column of the model; the FROM must survive.
     class Tally(BaseTable, table=True):
         __tablename__ = "aggregation_tally"
+        row_access: ClassVar[RowAccess] = RowAccess.shared(
+            reason="a test's tallies, read by every caller the policy admits"
+        )
 
     engine = create_engine("sqlite://")
     SQLModel.metadata.create_all(engine, tables=[Tally.__table__])  # type: ignore[attr-defined]

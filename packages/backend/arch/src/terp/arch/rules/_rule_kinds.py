@@ -28,7 +28,11 @@ RULES_ESCAPED_BY_THEIR_DECLARATION: frozenset[str] = PROJECT_ROOT_RULES
 #: Rules with no way out at all, because the way out is the rule's own subject. A revision
 #: marked ``expand_only = True`` that needs an operation off the expand list is a contract
 #: revision, and saying so (``expand_only = False``) costs only restore-free rollback for
-#: its release (ADR 0185). So no ``# arch-allow-*`` marker suppresses one of these, and
-#: the budget refuses a token naming one. Mirrors the Terp Standard's own list (the
-#: catalog entry declares neither ``opt_out`` nor ``escape``).
-RULES_WITHOUT_AN_OPT_OUT: frozenset[str] = frozenset({"expand_revisions_only_expand"})
+#: its release (ADR 0185). A table whose rows every admitted caller may see declares
+#: ``RowAccess.shared(reason=...)``, which the source and the record both show, where a
+#: marker would show neither (ADR 0238). So no ``# arch-allow-*`` marker suppresses one of
+#: these, and the budget refuses a token naming one. Mirrors the Terp Standard's own list
+#: (the catalog entry declares neither ``opt_out`` nor ``escape``).
+RULES_WITHOUT_AN_OPT_OUT: frozenset[str] = frozenset(
+    {"expand_revisions_only_expand", "tables_declare_row_access"}
+)

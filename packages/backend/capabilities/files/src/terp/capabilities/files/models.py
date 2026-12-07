@@ -1,4 +1,4 @@
-"""The ``file_object`` metadata table: an owner-scoped file record.
+"""The ``file_object`` metadata table: an owner-scoped file record, read and written by its owner.
 
 ``File`` is a normal owner-scoped resource (``BaseTable`` + ``OwnedMixin``): its creator
 owns it and only the owner may edit / delete it — the per-row write gate (ADR 0029),
@@ -33,11 +33,11 @@ can never break the INSERT.
 
 from __future__ import annotations
 
-from typing import Final
+from typing import ClassVar, Final
 
 from sqlmodel import Field
 
-from terp.core import BaseTable, OwnedMixin
+from terp.core import BaseTable, OwnedMixin, RowAccess
 
 from terp.capabilities.files.scanning import SCAN_NOT_SCANNED, SCAN_STATE_MAX
 from terp.capabilities.files.storage import STORAGE_PROFILE_MAX
@@ -64,6 +64,7 @@ class File(BaseTable, OwnedMixin, table=True):
     """
 
     __tablename__ = "file_object"
+    row_access: ClassVar[RowAccess] = RowAccess.owner()
 
     filename: str = Field(max_length=FILENAME_MAX, index=True)
     content_type: str = Field(max_length=CONTENT_TYPE_MAX)

@@ -16,6 +16,7 @@ import logging
 import uuid
 from collections.abc import Iterator
 from contextvars import ContextVar
+from typing import ClassVar
 
 import pytest
 from pydantic import ValidationError
@@ -45,6 +46,7 @@ from terp.core import (
     OwnedMixin,
     Policy,
     RetryPolicy,
+    RowAccess,
     ScheduleCatalog,
     ScheduleDefinition,
     SecurityConfig,
@@ -90,16 +92,23 @@ class _JobTenantMixin(SQLModel):
 
 class _JobDoc(BaseTable, ActorStampedMixin, table=True):
     __tablename__ = "_job_doc"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="a test's documents, read and changed by every caller the policy admits"
+    )
     label: str = Field(max_length=50)
 
 
 class _JobTenantDoc(BaseTable, ActorStampedMixin, _JobTenantMixin, table=True):
     __tablename__ = "_job_tenant_doc"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="a test tenant's documents, shared within the tenant"
+    )
     label: str = Field(max_length=50)
 
 
 class _OwnedJobDoc(BaseTable, OwnedMixin, table=True):
     __tablename__ = "_owned_job_doc"
+    row_access: ClassVar[RowAccess] = RowAccess.owner()
     label: str = Field(max_length=50)
 
 

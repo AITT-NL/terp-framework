@@ -10,6 +10,7 @@ from terp.core import (
     BaseTable,
     Derived,
     Invariant,
+    RowAccess,
     Rules,
     SoftDeleteMixin,
     Transitions,
@@ -25,6 +26,10 @@ def net_margin(revenue, material_cost, labour_cost):
 
 class Quote(BaseTable, TenantScopedMixin, SoftDeleteMixin, table=True):
     __tablename__ = "sales_quote"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="a tenant's quotes are its sales team's common work; tenancy keeps other "
+        "tenants out, and the transition permissions decide who places and approves one"
+    )
 
     note: str = Field(default="", max_length=500)
     status: str = Field(default="draft", max_length=16)

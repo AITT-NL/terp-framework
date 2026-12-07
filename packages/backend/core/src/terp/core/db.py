@@ -14,6 +14,7 @@ from typing import Annotated
 from fastapi import Depends
 from sqlmodel import Session
 
+from terp.core.row_access import _serve
 from terp.core._internal.engine import get_engine, maintenance_engine
 from terp.core._internal.session_guard import WriteGuardedSession
 
@@ -26,9 +27,11 @@ def get_session() -> Iterator[Session]:
     refused outside the audited ``BaseService`` chokepoint (``add`` / ``commit`` / a
     DML ``execute`` raise
     :class:`~terp.core._internal.session_guard.UnauditedWriteError`), so a module
-    cannot write past the audit trail. Reads are unaffected.
+    cannot write past the audit trail. It serves a caller, so a read through it in a
+    thread or a fresh context, where no reader is bound, shows no owner row (ADR 0238).
     """
     with WriteGuardedSession(get_engine()) as session:
+        _serve(session)
         yield session
 
 

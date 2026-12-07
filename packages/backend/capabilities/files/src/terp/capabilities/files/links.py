@@ -23,10 +23,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
-from terp.core import SealingDomain
+from sqlmodel import Session, select
+
+from terp.core import NotFoundError, SealingDomain
+from terp.core.scoping import apply_row_scope
 
 from terp.capabilities.files.content_types import one_media_type
-from terp.capabilities.files.models import DEFAULT_FILENAME
+from terp.capabilities.files.models import DEFAULT_FILENAME, File
 
 #: The lifetime a link gets when nothing selects one: long enough for a listening session.
 DEFAULT_LINK_TTL: Final[timedelta] = timedelta(hours=1)
@@ -97,8 +100,20 @@ def content_disposition(filename: str, *, inline: bool = False) -> str:
     return f"{kind}; filename=\"{fallback or DEFAULT_FILENAME}\"; filename*=UTF-8''{encoded}"
 
 
-def seal_link(file_id: uuid.UUID, expires_at: datetime, *, inline: bool) -> str:
-    """The token of an app-signed link: the file id, its expiry and its disposition, sealed."""
+def seal_link(
+    session: Session, file_id: uuid.UUID, expires_at: datetime, *, inline: bool
+) -> str:
+    """The token of an app-signed link: the file id, its expiry and its disposition, sealed.
+
+    Only for a file a read through *session* finds now. The public route serves the file a
+    live token names past the owner filter, because the mint was the authorization (ADR
+    0238), so a mint is made only where the reader may read the row; a file they may not
+    is the same typed 404 the service answers for it.
+    """
+    if session.exec(apply_row_scope(File, select(File.id).where(File.id == file_id))).first() is None:
+        raise NotFoundError(
+            log_context={"file_id": str(file_id), "reason": "link_to_an_unreadable_file"}
+        )
     claims = {"f": file_id.hex, "e": int(expires_at.timestamp()), "i": int(inline)}
     return _domain.seal(json.dumps(claims, separators=(",", ":")))
 

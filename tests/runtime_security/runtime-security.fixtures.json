@@ -545,6 +545,35 @@
       "controls": [
         "Before closing, both clients' credentials are accepted."
       ]
+    },
+    {
+      "id": "rows.owner-private",
+      "capability": "row-access",
+      "rules": [
+        "backend/tables_declare_row_access",
+        "backend/reads_use_base_query"
+      ],
+      "requirement": "A table's declared row access decides which rows each caller reads and changes, through every read path of the running app, not only the write gate.",
+      "setup": [
+        "Serve an owner-private table, an owner table an administrator role may read in full, and a shared table, with rows owned by two people and by the administrator.",
+        "Serve a public module whose route lists the owner table."
+      ],
+      "exercise": [
+        "List, count, read by id, update and delete as each person, then as the administrator.",
+        "Load the owner rows through a shared parent's relationship lazily, in a batch and joined.",
+        "Call the public route anonymously.",
+        "As another administrator, follow a stored row's file reference, then the same reference on a row built in memory and on the stored row changed without saving."
+      ],
+      "expected": [
+        "Each person's list, total, detail and relationship loads hold only their own rows; another person's row is not found, for reading and for changing.",
+        "The administrator reads every row of the table that names its role and changes only its own; on the owner-private table it reads only its own.",
+        "The anonymous caller reads no owner row.",
+        "Another administrator reads none of the uploader's files through the files API, and is served the file the stored row references; the reference on the unsaved rows is not found."
+      ],
+      "controls": [
+        "Every admitted caller reads and changes every row of the shared table.",
+        "The same public route lists a signed-in caller's own rows, so its empty anonymous answer is the filter."
+      ]
     }
   ]
 }

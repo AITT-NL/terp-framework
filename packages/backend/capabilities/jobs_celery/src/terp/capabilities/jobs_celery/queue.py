@@ -30,6 +30,7 @@ from sqlmodel import Session
 
 from terp.core import JobEnvelope, JobQueue, mark_durable_job_queue
 from terp.core.jobs import active_job_catalog
+from terp.core.row_access import _job_actor
 
 from terp.capabilities.jobs_celery._serde import job_envelope_to_kwargs
 
@@ -59,8 +60,11 @@ class CeleryJobQueue(JobQueue):
         whose job a deploy has since removed falls back to the ``"default"`` queue, and the
         worker's :func:`~terp.core._internal.job_runtime.run_job` rejects it fail-closed.
         *session* is unused — Celery delivers over its broker, not the caller's transaction
-        (see the module docstring's transactionality caveat).
+        (see the module docstring's transactionality caveat). An envelope naming an actor
+        other than the one this context reads as is refused (ADR 0238): the worker runs it
+        as that actor, and so reads that actor's rows.
         """
+        _job_actor(envelope.actor_id)
         definition = active_job_catalog().get(envelope.name)
         queue = definition.queue if definition is not None else "default"
         result = self._app.send_task(

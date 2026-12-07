@@ -81,8 +81,9 @@ from terp.core._internal.discovery import iter_capability_specs
 from terp.core._internal.engine import get_engine
 from terp.core._internal.middleware import install_security_middleware
 from terp.core._internal.idempotency_replay import prepare_idempotency_route, replay_response  # arch-allow-no-internal-imports: the kernel composition root installs the replay boundary and preserves its read-only context; app modules must not prepare routes or replace replay state
-
 from terp.core._internal.session_guard import read_only_request
+from terp.core._internal.row_reader import bind_request_reader  # arch-allow-no-internal-imports: the kernel composition root binds each request's reader for the owner read filter; app modules must not bind a reader or its role
+from terp.core.row_access import row_access_refusal
 from terp.core.module_spec import ModuleSpec, Policy, decide
 from terp.core.request_authorization import _AUTHORIZATION_SCOPE_KEY, RequestAuthorization, declared_rank_only
 from terp.core.decisions import decision_set_refusal
@@ -296,22 +297,20 @@ def build_guard(
 def build_audit_actor_binder(
     principal_provider: Callable[..., Principal | None] = get_principal,
 ) -> Callable[..., AsyncIterator[None]]:
-    """Build the dependency that binds the caller into the audit actor context.
+    """Bind the caller as audit actor and as reader of owner rows (ADR 0238), per request.
 
-    ``create_app`` mounts this on every router so an auto-emitted audit record
-    knows *who* acted, resolved through the same principal seam the guard uses —
-    without a module ever threading the actor through its service calls. The
-    binding is request-scoped (set on entry, reset on exit) so it cannot leak
-    across requests that share a worker thread. It is an **async** dependency so
-    the set/reset pair runs in a single context (a threadpooled sync dependency
-    would reset the context var from a different worker context and fail).
+    Mounted on every router, through the principal seam the guard uses, so an audit record
+    knows who acted and the owner read filter whose rows to show. Request-scoped, so neither
+    leaks across requests; **async** so each set/reset pair runs in one context. Kept from
+    app modules (``KERNEL_ONLY_CONTROLS``): it binds whichever principal it is handed.
     """
 
     async def binder(
         principal: Principal | None = Depends(principal_provider),
     ) -> AsyncIterator[None]:
         actor_id = principal.id if principal is not None else None
-        with bind_audit_actor(actor_id):
+        role = principal.role if principal is not None else None
+        with bind_audit_actor(actor_id), bind_request_reader(actor_id, role):
             yield
 
     return binder
@@ -1942,6 +1941,7 @@ def create_app(
         check(_validate_module_rank_resolution, collected, module_rank_resolver)
         check(_validate_permission_labels, resolved_plane)
         check(validate_background_jobs_preserve_ownership, collected)
+        refusals.add(row_access_refusal(collected, resolved_plane.permissions))
         check(_validate_shared_throttle_store, throttle_store, require_shared_throttle_store)
         check(_validate_durable_jobs, job_queue, require_durable_jobs)
         check(_validate_shared_cache_store, cache_store, require_shared_cache_store)
@@ -2118,7 +2118,6 @@ __all__ = [
     "ControlPlane",
     "PermissionEnforcer",
     "Principal",
-    "build_audit_actor_binder",
     "build_guard",
     "build_read_only_request_binder",
     "create_app",

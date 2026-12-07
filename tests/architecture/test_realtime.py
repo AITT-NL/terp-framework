@@ -747,7 +747,7 @@ def test_websocket_awaits_async_handler_under_the_audit_actor() -> None:
     closed: list[object] = []
 
     def session_provider():
-        session = object()
+        session = Session()
         sessions.append(session)
         try:
             yield session
@@ -773,7 +773,7 @@ def test_websocket_sync_handler_gets_a_fresh_closed_session_per_frame() -> None:
     observed: list[object] = []
 
     def session_provider():
-        session = object()
+        session = Session()
         sessions.append(session)
         try:
             yield session
@@ -826,7 +826,7 @@ def test_websocket_handler_session_contract_fails_closed() -> None:
     assert refused.closed == [(1008, "session no longer valid")]
 
     def session_provider():
-        yield object()
+        yield Session()
 
     async def work() -> None:
         await asyncio.sleep(0)
@@ -862,7 +862,7 @@ def test_websocket_supports_an_async_callable_handler() -> None:
     observed: list[uuid.UUID] = []
 
     def session_provider():
-        yield object()
+        yield Session()
 
     class AsyncHandler:
         async def __call__(self, _session, actor: Principal, _message) -> None:
@@ -894,7 +894,7 @@ def test_websocket_async_handler_contract_fails_closed() -> None:
     principal = _principal(EDITOR)
 
     def session_provider():
-        yield object()
+        yield Session()
 
     class BrokenAsyncHandler:
         def __call__(self, _session, _principal, _message) -> None:

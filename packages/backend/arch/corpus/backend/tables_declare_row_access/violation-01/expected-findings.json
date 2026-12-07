@@ -1,0 +1,7 @@
+[
+  {
+    "rule": "backend/tables_declare_row_access",
+    "path": "modules/claims/models.py",
+    "line": 5
+  }
+]

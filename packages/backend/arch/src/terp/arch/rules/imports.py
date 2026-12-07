@@ -10,6 +10,13 @@ import ast
 import pathlib
 
 from terp.arch._ast import _SECURITY_SKIP_DIRS, iter_imports, iter_python_files, parse
+from terp.arch.rules._reach import (
+    CONTROL_REMEDY,
+    KERNEL_ONLY_CONTROLS,
+    PUBLIC_REMEDY,
+    is_internal,
+    reached_by_name,
+)
 from terp.arch.rules._support import (
     ArchViolation,
     _imported_modules,
@@ -21,24 +28,63 @@ from terp.arch.rules.dependencies import declared_dependency_graph
 
 
 def check_no_internal_imports(
-    app_root: str | pathlib.Path, *, package: str = "app"
+    app_root: str | pathlib.Path, *, package: str = "app", defines_controls: bool = False
 ) -> list[ArchViolation]:
-    """Modules may import only the public ``terp.core`` surface, never ``_internal``."""
+    """Modules may import only the public ``terp.core`` surface, never ``_internal``.
+
+    Nor a kernel-only control re-exported by a module that imported it: such a name is
+    refused wherever it is imported from, read as an attribute, or spelled as a string. And
+    the internal namespace is refused however the source names it: imported, imported by a
+    string, or read as an attribute of the framework. The two spelled forms are not asked of
+    a root that *defines_controls*: the framework's own scan of the kernel and of this
+    checker, which define the names. *package* never decides it, since an app names its
+    own directories (``ScanRoot.defines_controls``). Every file is read, ``tests/`` and
+    ``migrations/`` included: both are importable Python, so a reach placed there and
+    re-exported is the same reach.
+    """
     root = pathlib.Path(app_root)
     violations: list[ArchViolation] = []
-    for path in iter_python_files(root):
+    for path in iter_python_files(root, skip_dirs=_SECURITY_SKIP_DIRS):
         tree = parse(path)
         rel = _rel(path, root)
         for module, line in iter_imports(tree):
-            if module == "terp.core._internal" or module.startswith("terp.core._internal."):
+            if is_internal(module):
+                violations.append(
+                    ArchViolation(
+                        "no_internal_imports", rel, line, f"imports {module!r}; {PUBLIC_REMEDY}"
+                    )
+                )
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and not is_internal(node.module or ""):
+                # `from terp.core import _internal` binds the namespace by a name of its own.
+                namespace = [f"{node.module}.{a.name}" for a in node.names if node.level == 0]
+                violations.extend(
+                    ArchViolation(
+                        "no_internal_imports", rel, node.lineno, f"imports {name!r}; {PUBLIC_REMEDY}"
+                    )
+                    for name in namespace
+                    if is_internal(name)
+                )
+                reached = [alias.name for alias in node.names if alias.name in KERNEL_ONLY_CONTROLS]
+            elif isinstance(node, ast.Attribute) and node.attr in KERNEL_ONLY_CONTROLS:
+                reached = [node.attr]
+            else:
+                continue
+            for name in reached:
                 violations.append(
                     ArchViolation(
                         "no_internal_imports",
                         rel,
-                        line,
-                        f"imports {module!r}; use the public terp.core surface instead",
+                        node.lineno,
+                        f"reaches {name!r}, a kernel-only control of the owner read filter "
+                        f"(ADR 0238), through a module that imported it; {CONTROL_REMEDY}",
                     )
                 )
+        if not defines_controls:
+            violations.extend(
+                ArchViolation("no_internal_imports", rel, line, message)
+                for line, message in reached_by_name(tree)
+            )
     return violations
 
 

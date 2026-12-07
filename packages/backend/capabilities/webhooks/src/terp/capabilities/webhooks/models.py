@@ -21,11 +21,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import Final
+from typing import ClassVar, Final
 
 from sqlmodel import Field, SQLModel
 
-from terp.core import BaseTable, OwnedMixin, UtcDateTime, UUIDPrimaryKeyMixin
+from terp.core import BaseTable, OwnedMixin, RowAccess, UtcDateTime, UUIDPrimaryKeyMixin
 
 # Terminal delivery outcomes (a plain str column, never a higher-layer enum — this leaf
 # stays dependency-light, like ``AuditEvent.action`` / ``OutboxMessage.kind``).
@@ -60,6 +60,10 @@ class WebhookSubscription(BaseTable, OwnedMixin, table=True):
     """
 
     __tablename__ = "webhook_subscription"
+    row_access: ClassVar[RowAccess] = RowAccess.owner_writes(
+        reason="a subscription receives the app's events whoever registered it, and "
+        "administrators manage integrations together"
+    )
 
     target_url: str = Field(max_length=_URL_MAX, index=True)
     secret: str = Field(max_length=_SECRET_MAX)
@@ -69,6 +73,9 @@ class WebhookSubscription(BaseTable, OwnedMixin, table=True):
 
 class WebhookDelivery(UUIDPrimaryKeyMixin, SQLModel, table=True):  # arch-allow-table-models-use-base-table: append-only delivery-attempt log (like AuditEvent) — immutable, no updated_at/version by design (see module docstring)
     __tablename__ = "webhook_delivery"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="the delivery history administrators read to diagnose an integration"
+    )
 
     subscription_id: uuid.UUID = Field(index=True)
     event: str = Field(max_length=_EVENT_MAX, index=True)

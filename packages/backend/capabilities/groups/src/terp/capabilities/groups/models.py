@@ -19,15 +19,19 @@ The table names are ``user_group`` / ``user_group_member`` (never bare
 from __future__ import annotations
 
 import uuid
+from typing import ClassVar
 
 from sqlalchemy import UniqueConstraint
 from sqlmodel import Field
 
-from terp.core import BaseTable, OnDelete, Ref
+from terp.core import BaseTable, OnDelete, Ref, RowAccess
 
 
 class Group(BaseTable, table=True):
     __tablename__ = "user_group"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="groups are the app's shared structure for granting access, managed together"
+    )
 
     name: str = Field(max_length=200, unique=True, index=True)
     description: str = Field(default="", max_length=500)
@@ -35,6 +39,9 @@ class Group(BaseTable, table=True):
 
 class GroupMember(BaseTable, table=True):
     __tablename__ = "user_group_member"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="membership is how a group grants access, managed with the group itself"
+    )
     __table_args__ = (
         UniqueConstraint("group_id", "user_id", name="uq_user_group_member_group_user"),
     )

@@ -4,10 +4,13 @@ from __future__ import annotations
 import uuid
 
 import pytest
+from typing import ClassVar
+
 from sqlmodel import Field, Session, select
 
 from terp.core import (
-    BaseSchema, BaseService, BaseTable, BaseUpdateSchema, OwnedMixin, PermissionDeniedError,
+    BaseSchema, BaseService, BaseTable, BaseUpdateSchema, NotFoundError, OwnedMixin,
+    PermissionDeniedError, RowAccess,
 )
 from terp.core.audit import bind_audit_actor
 from terp.core._internal.session_guard import enter_write_unit
@@ -22,6 +25,20 @@ from .write_fixtures import seed_row
 
 class _AttachmentParent(BaseTable, OwnedMixin, table=True):
     __tablename__ = "binding_test_parent"
+    # Every caller reads a parent, so a delegated read is served to a reader who owns neither
+    # the parent nor its file; the write gate still keeps a parent to its owner.
+    row_access: ClassVar[RowAccess] = RowAccess.owner_writes(
+        reason="a test's parents, read by every caller so delegation can be exercised"
+    )
+    attachment_file_id: uuid.UUID | None = FileRef()
+    label: str = Field(max_length=50)
+
+
+class _PrivateParent(BaseTable, OwnedMixin, table=True):
+    """A parent only its owner reads: a reader it is hidden from has delegated nothing."""
+
+    __tablename__ = "binding_test_private_parent"
+    row_access: ClassVar[RowAccess] = RowAccess.owner()
     attachment_file_id: uuid.UUID | None = FileRef()
     label: str = Field(max_length=50)
 
@@ -38,6 +55,10 @@ class _Update(BaseUpdateSchema):
 
 class _Parents(BaseService[_AttachmentParent, _Create, _Update]):
     model = _AttachmentParent
+
+
+class _PrivateParents(BaseService[_PrivateParent, _Create, _Update]):
+    model = _PrivateParent
 
 
 def test_knowing_a_file_uuid_does_not_authorize_creating_a_delegation(
@@ -88,6 +109,33 @@ def test_an_authorized_delegation_does_not_require_the_reader_to_own_the_file(
         loaded, content = FileService().load_for(session, parent, "attachment_file_id")
     assert loaded.id == file_id
     assert content == _CONTENT
+
+
+def test_a_parent_its_reader_cannot_read_delegates_nothing(session: Session, storage_root) -> None:
+    """The reference followed is read under the parent's own scope: holding the object of a
+    parent the reader may not load is not the authorization the delegation rests on."""
+    with bind_audit_actor(uuid.uuid4()):
+        file_id = _store(FileService(), session).id
+        parent = _PrivateParents().create(session, _Create(attachment_file_id=file_id))
+        assert FileService().load_for(session, parent, "attachment_file_id")[0].id == file_id
+    with bind_audit_actor(uuid.uuid4()), pytest.raises(NotFoundError):
+        FileService().load_for(session, parent, "attachment_file_id")
+
+
+def test_the_parent_is_scoped_by_the_read_itself_not_only_by_the_session(
+    session: Session, storage_root
+) -> None:
+    """The stored reference is read under the parent's scope as base_query reads a row, not
+    left to the request session's hook: a session without that hook delegates nothing either."""
+    owner = uuid.uuid4()
+    with bind_audit_actor(owner):
+        file_id = _store(FileService(), session).id
+        parent = _PrivateParents().create(session, _Create(attachment_file_id=file_id))
+    with Session(session.get_bind()) as plain:
+        with bind_audit_actor(owner):
+            assert FileService().load_for(plain, parent, "attachment_file_id")[0].id == file_id
+        with bind_audit_actor(uuid.uuid4()), pytest.raises(NotFoundError):
+            FileService().load_for(plain, parent, "attachment_file_id")
 
 
 @pytest.mark.parametrize("target", ["missing", "out_of_scope"])
