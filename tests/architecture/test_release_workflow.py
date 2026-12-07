@@ -108,6 +108,25 @@ def test_the_pypi_project_preflight_runs_before_any_upload_and_only_on_a_tag() -
     assert names.index("Every distribution has a PyPI project") < names.index("Run the gate")
 
 
+def test_a_template_history_the_push_would_refuse_stops_the_release_before_it_publishes() -> None:
+    """ADR 0237: ``publish-template`` pushes without force, once PyPI holds the version, and a
+    version PyPI holds cannot be tagged again. So ``verify``, which every publish job waits for,
+    asks the template repository first. It reads the release's whole history, because the check
+    walks its first parents, and runs on a tag only, as ``publish-template`` does."""
+    verify = _workflow()["jobs"]["verify"]
+    name = "The template history extends what the template repository holds"
+    step = _step(verify, name)
+
+    assert step["if"] == _PUSH_ONLY
+    assert step["run"] == (
+        'uv run python tools/check_template_history.py --repository "$TEMPLATE_REPOSITORY" --tag "$GITHUB_REF_NAME"'
+    )
+    checkout = next(s for s in verify["steps"] if s.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"] == {"persist-credentials": False, "fetch-depth": 0}
+    names = [s.get("name") for s in verify["steps"]]
+    assert names.index(name) < names.index("Run the gate"), "a release that cannot publish fails in seconds"
+
+
 def test_a_release_ships_only_against_a_published_contracts_release() -> None:
     """``terp-cli`` depends on ``terp-spec`` at run time and the contracts are released by
     their own tag (ADR 0235), so the platform release asks both registries for the pinned
@@ -230,7 +249,10 @@ def test_dispatch_never_cuts_a_platform_release() -> None:
     """A manual single-package publish must NOT publish npm, push images, or
     create a GitHub Release — those legs are tag-only."""
     jobs = _workflow()["jobs"]
-    for name in ("publish-npm", "publish-images", "build-signer", "attest-signer", "tag-signer", "github-release"):
+    for name in (
+        "publish-npm", "publish-images", "build-signer", "attest-signer", "tag-signer",
+        "build-template", "publish-template", "check-template", "github-release",
+    ):
         assert jobs[name].get("if") == _PUSH_ONLY, f"{name} must stay tag-only"
 
 
@@ -244,11 +266,15 @@ def test_tag_release_dependency_graph_stays_fail_closed() -> None:
     assert jobs["build-signer"]["needs"] == "publish-pypi"
     assert jobs["attest-signer"]["needs"] == "build-signer"
     assert set(jobs["tag-signer"]["needs"]) == {"build-signer", "attest-signer"}
+    assert jobs["build-template"]["needs"] == "verify"
+    assert set(jobs["publish-template"]["needs"]) == {"build-template", "publish-pypi"}
+    assert set(jobs["check-template"]["needs"]) == {"publish-template", "publish-npm"}
     assert set(jobs["github-release"]["needs"]) == {
         "publish-pypi",
         "publish-npm",
         "publish-images",
         "tag-signer",
+        "check-template",
     }
 
 
@@ -382,3 +408,76 @@ def test_the_attested_digest_is_the_one_built_and_run_and_only_it_is_tagged() ->
     for job in (build, attest, tag):
         assert "continue-on-error" not in job
         assert all("continue-on-error" not in step for step in job["steps"]), "a refusal is never let through"
+
+
+def test_the_template_is_built_without_a_credential_and_pushed_without_running_code() -> None:
+    """ADR 0237: building runs this repository's script over its whole history, so that job
+    holds no credential and enters no environment. The job that holds the deploy key checks
+    nothing out and runs no repository code: it downloads the built history and pushes it."""
+    jobs = _workflow()["jobs"]
+    build, publish = jobs["build-template"], jobs["publish-template"]
+
+    assert "environment" not in build and "permissions" not in build, "the workflow's read-only token"
+    checkout = next(step for step in build["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"] == {"persist-credentials": False, "fetch-depth": 0}, (
+        "the whole history and every tag, holding no credential"
+    )
+    assert _step(build, "Build the template repository from this release's history")["run"] == (
+        'sh tools/build_template_repo.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/template"'
+    )
+    assert all("secrets." not in str(step) for step in build["steps"])
+    upload = _step(build, "Upload the template repository for the isolated publisher")
+    assert upload["with"]["name"] == "template-repository"
+    assert upload["with"]["if-no-files-found"] == "error"
+
+    assert publish["environment"] == "release", "the deploy key is the release environment's secret"
+    assert publish["permissions"] == {"contents": "read"}
+    uses = [step["uses"].split("@", maxsplit=1)[0] for step in publish["steps"] if "uses" in step]
+    assert uses == ["actions/download-artifact"], "no checkout, no action but the download"
+    download = _step(publish, "Download the built template repository")
+    assert download["with"]["name"] == "template-repository"
+
+
+def test_the_template_push_never_forces_and_lands_whole() -> None:
+    """The synthesized history is deterministic, so a release's push is a fast-forward that
+    leaves every tag already published where it was. A push that would be anything else is
+    refused and named, never forced: an app records a tag and a commit, and a moved one is an
+    app ``copier update`` can no longer follow."""
+    push = _step(_workflow()["jobs"]["publish-template"], "Push it to the template repository, never forcing")
+    run = push["run"]
+    assert push["env"]["DEPLOY_KEY"] == "${{ secrets.TEMPLATE_DEPLOY_KEY }}", "the secret enters through env"
+    assert "${{" not in run, "never interpolate a workflow expression into shell code"
+    assert "set -euo pipefail" in run
+
+    commands = run.replace("\\\n", " ").splitlines()  # one line per command, continuations joined
+    (pushed,) = [line for line in commands if {"git", "push"} <= set(line.split())]
+    words = pushed.split()
+    assert "--atomic" in words
+    assert not [w for w in words if w in ("-f", "--force", "--force-with-lease") or w.startswith(('"+', "+"))], (
+        f"nothing is forced: {pushed}"
+    )
+    assert '"refs/heads/main:refs/heads/main" "refs/tags/*:refs/tags/*"' in pushed
+    assert "git@github.com:$TEMPLATE_REPOSITORY.git" in pushed
+
+    assert push["env"]["GITHUB_HOST_KEY"].startswith("github.com ssh-ed25519 AAAA")
+    assert "StrictHostKeyChecking=yes" in run and "IdentitiesOnly=yes" in run
+    assert "TEMPLATE_DEPLOY_KEY" in run and "docs/RELEASING.md" in run, "each refusal names its remedy"
+
+
+def test_the_published_template_is_checked_before_the_release_is_announced() -> None:
+    """The quickstart runs against what was published, with the workflow's one repository name,
+    once both registries hold the release, and the GitHub Release waits for it."""
+    workflow = _workflow()
+    check = workflow["jobs"]["check-template"]
+    assert workflow["env"]["TEMPLATE_REPOSITORY"] == "AITT-NL/terp-template"
+    step = _step(check, "The published template renders a passing app, and the last release's app updates")
+    assert step["run"] == (
+        'python3 tools/check_published_template.py --repository "$TEMPLATE_REPOSITORY" --tag "$GITHUB_REF_NAME"'
+    )
+    assert "environment" not in check and "permissions" not in check
+    assert all("secrets." not in str(s) for s in check["steps"])
+    uv = next(s for s in check["steps"] if s.get("uses", "").startswith("astral-sh/setup-uv@"))
+    assert uv["with"]["enable-cache"] is False
+    for job in ("build-template", "publish-template", "check-template"):
+        assert "continue-on-error" not in workflow["jobs"][job]
+        assert all("continue-on-error" not in s for s in workflow["jobs"][job]["steps"])

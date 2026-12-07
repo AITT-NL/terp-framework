@@ -41,3 +41,6 @@ tests/architecture/resolved-deployment.fixtures.json text eol=lf
 # template's own build files are by the template's .gitattributes.
 tests/architecture/generator_goldens/** text eol=lf
 apps/reference/overlay/docker-compose.prod.yml text eol=lf
+
+# Shell scripts run under sh on Linux and Git Bash alike; a CRLF checkout breaks them.
+tools/*.sh text eol=lf

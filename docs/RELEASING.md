@@ -161,8 +161,9 @@ absence, and an absence is what a skip-guarded parity test reads as a pass — t
 
 ### GitHub — the `release` environment
 
-Create an environment named `release` (Settings → Environments). Both publish jobs run
-in it; the PyPI trusted publishers above bind to it. Configure **Deployment branches and
+Create an environment named `release` (Settings → Environments). `publish-pypi`,
+`publish-npm` and `publish-template` run in it; the PyPI trusted publishers above bind to it,
+and it holds the template's deploy key (below). Configure **Deployment branches and
 tags** as **Selected branches and tags**, allowing only the default branch (`main`),
 release tags (`v*`) and the contracts' release tags (`spec-v*`, ADR 0235). Require reviewers: a tag release and a manual per-package publish
 both cross a registry trust boundary and should have an explicit approval gate. Disable
@@ -209,6 +210,40 @@ move or delete such a tag can run an edited `release.yml` under that name. So a 
 on this repository must limit creating, updating and deleting `refs/tags/v*` to the release
 managers. Without it, the attestation proves less than an app's workflow relies on.
 
+### The template repository (ADR 0237)
+
+Each release pushes `template/`'s history to `AITT-NL/terp-template`, the repository the
+template's quickstart renders from (`TEMPLATE_REPOSITORY` in `release.yml`). Before the first
+release that does, set it up once. Until the repository exists, `verify` refuses every release
+before anything is published.
+
+1. **Create `AITT-NL/terp-template`, public and empty.** Add no README, licence or
+   `.gitignore`: the first push brings the whole history, and a commit GitHub made is one no
+   release made, which `verify` refuses. Give it a description that
+   says where to change it, for example "The Terp app template, published from terp-framework's
+   `template/` at every release. Change it there." Turn off Issues, Wikis and Projects.
+2. **Make a key pair for it alone:**
+
+   ```bash
+   ssh-keygen -t ed25519 -N "" -C "terp-framework release to terp-template" -f terp-template-deploy
+   ```
+
+3. In terp-template, open **Settings → Deploy keys → Add deploy key**. Paste
+   `terp-template-deploy.pub` and tick **Allow write access**. It is the only key with write
+   access to the repository, and it reaches no other.
+4. In this repository, open **Settings → Environments → `release` → Environment secrets**.
+   Add `TEMPLATE_DEPLOY_KEY` with the contents of `terp-template-deploy` (the private half).
+   Then delete both files. Only `publish-template` reads it, and that job checks nothing out and
+   runs no code of this repository's.
+5. Give terp-template a ruleset that blocks force pushes to `main` and deleting it, and that
+   restricts updating and deleting tags. The release never forces and never moves a tag, so
+   the ruleset costs it nothing. What the ruleset stops is anyone else doing either: an app
+   records a tag and a commit, and a moved one is an app `copier update` can no longer follow.
+
+Without the repository or the secret, a release still publishes PyPI and npm. It then stops at
+`publish-template` with a refusal that names this section, before its GitHub Release. Set both
+up and re-run the failed jobs.
+
 ## Cutting a release
 
 1. Confirm every manifest carries the release version and `CHANGELOG.md` records it —
@@ -227,21 +262,27 @@ managers. Without it, the attestation proves less than an app's workflow relies 
    passing gate are different claims: 0.15.0's first tag failed on six uncovered statements
    with every test green. Nothing published (the publish jobs skip when `verify` fails, so
    the version was not burned), but the tag had to be moved and re-pushed.
-3. Tag and push (do **not** pre-create a GitHub Release in the UI — the workflow
-   creates it after all three publishes succeed):
+3. Tag `main` and push (do **not** pre-create a GitHub Release in the UI — the workflow
+   creates it after all three publishes succeed). A release tagged on a branch that changed
+   `template/` leaves the next release unable to publish its template (ADR 0237):
 
    ```bash
    git tag v0.1.0
    git push origin v0.1.0
    ```
 
-4. Watch the `release` workflow: `verify` (tag ↔ version + the full gate, both stacks)
-   fans out to `build-pypi` and `publish-images`, and `publish-npm` runs **after**
+4. Watch the `release` workflow: `verify` (tag ↔ version, the template history + the full
+   gate, both stacks) fans out to `build-pypi` and `publish-images`, and `publish-npm` runs **after**
    `publish-pypi` rather than beside it — the serialization is deliberate and the reason is
    below. `build-signer` also waits for `publish-pypi`, since it builds the signer image from
    the wheels PyPI now serves, checked against the index, and fills its release table from the
-   index; `attest-signer` then attests the digest it pushed, and `tag-signer` tags it. Then
-   `github-release` publishes the tag's authored notes.
+   index; `attest-signer` then attests the digest it pushed, and `tag-signer` tags it.
+   `build-template` synthesizes the template's history beside the gate, and `publish-template`
+   pushes it to terp-template once PyPI holds the release. It enters the `release` environment
+   together with `publish-npm`, so the two share one approval. `check-template` then runs the
+   template's quickstart against the published repository. It waits for both registries to serve
+   the release, runs the app's own `terp verify --profile full`, and updates the previous
+   release's app to this one. Then `github-release` publishes the tag's authored notes.
    Both publish jobs enter the `release` environment, and the run parks **twice** — once
    before `publish-pypi` and again before `publish-npm`. Expect to approve two deployments
    for one release. GitHub shares an approval between jobs that enter a protected
@@ -281,6 +322,60 @@ number is burned for every published artifact while still being pinnable (each
 distribution in the table above, and each `@terpjs/*` package). PyPI goes
 first because it is the leg that publishes a built artifact and can therefore fail on
 one. (`terp-spec` 0.21.0 is the worked example of the alternative.)
+
+### If verify refuses the template history
+
+On a tag, `verify` reads terp-template before anything is published
+(`tools/check_template_history.py`). When it refuses, nothing has been published, and the version
+can still be tagged again. Its message names one of these causes:
+
+- **It cannot read the repository.** The repository does not exist yet, or it is private. Set it
+  up as in "The template repository", and re-run the workflow.
+- **Its `main` carries no `terp-framework-commit:` trailer.** The repository was created with a
+  README or a licence, so a commit that no release made is on it. Before the first release, delete
+  the repository, create it again empty, and re-run the workflow.
+- **It already holds a newer release.** Publishing an older one would move its `main` back.
+  Release a version newer than the one the message names.
+- **The commit its `main` was built from is not on this release's first-parent line.** The
+  template's history follows the release's first parents. An earlier release was tagged on a
+  branch that changed `template/`, and `main` went on without that branch on its first-parent
+  line. Delete the refused tag, then tag the release again on a commit whose first parents pass
+  through the published release, and move `main` to that commit. A pull request cannot do this:
+  its merge commit puts `main` first again. A release manager pushes it:
+
+  ```bash
+  git push origin :refs/tags/vX.Y.Z   # the refused tag: nothing was published from it
+  git switch --detach vPREV           # the newest release terp-template holds
+  git merge --no-ff -m "Carry vPREV on main's first-parent line" origin/main
+  git push origin HEAD:main           # a fast-forward: the merge descends from main
+  git tag vX.Y.Z && git push origin vX.Y.Z
+  ```
+
+- **It names a commit this checkout does not hold.** `verify`'s checkout lost the whole history.
+  Put `fetch-depth: 0` back.
+
+### If the template push is refused
+
+`publish-template` never forces, and `verify` has already checked that this release's first-parent
+line passes through what terp-template's `main` was built from. So the push is a fast-forward that
+adds commits and tags and moves none, and a refusal means one of these:
+
+- **The key cannot write.** `TEMPLATE_DEPLOY_KEY` is missing, is another key, or its public half
+  was added without write access. Fix it as above, and re-run the job.
+- **The history changed.** `main` in terp-template is not an ancestor of this build, or one of
+  its tags names another commit than this build's tag of the same name. The synthesis in
+  `tools/build_template_repo.sh` changed, or a tag in this repository was moved. Stop: every
+  app made from the template records those commits, and forcing would strand them.
+  `tests/architecture/test_template_repo_build.py` holds the synthesis; find what changed it,
+  and put it back.
+
+A re-run publishes the same history, so a push that already landed answers "Everything
+up-to-date".
+
+`check-template` runs after the push, so the template is already public when it fails. If it says
+a registry does not serve the release yet, re-run it. If the quickstart, the app's gate or the
+update fails, the published release does not do what its README says: fix it in a patch
+release, which publishes on top.
 
 ## Version bumps
 
