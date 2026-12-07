@@ -69,7 +69,7 @@ def node_libc(system: str) -> str | None:
     """This machine's libc flavour as npm names it, or None where npm ignores it.
 
     npm gates Linux binaries on ``libc`` as well as ``os``/``cpu``: a x64 Linux
-    bundler ships a ``-gnu`` *and* a ``-musl`` binding and installs exactly one.
+    bundler ships a ``-gnu`` *and* a ``-musl`` binding, and the machine runs one.
     npm asks its own process which libc it runs on, and so does this: a glibc
     system can hold musl's loader as well (Debian's ``musl`` package puts it in
     ``/lib``) without being a musl machine. Only a process that reports no glibc
@@ -164,8 +164,9 @@ def node_modules_problem(root: pathlib.Path, workspace: str) -> str | None:
     installed package's own manifest records all three gates, ``libc`` included,
     which npm never copies into the lockfile. So the check needs no list of
     native package names to maintain. Two things say a tree is another
-    platform's: a package installed in it whose own gates this machine does not
-    fit, and a package this machine needs that is not there.
+    platform's: a package installed in it for another system or processor, or
+    for another libc where none for this machine's is installed; and a package
+    this machine needs that is not there.
 
     *workspace* is required rather than defaulted to ``frontend``: an implicit
     default is what let every npm check be judged by the frontend tree, and a
@@ -230,20 +231,39 @@ def node_modules_problem(root: pathlib.Path, workspace: str) -> str | None:
         and any(entry.get(gate) for gate in _GATES)
     }
     # A package installed here for another machine is the tree's own record of
-    # where it was installed: npm installs nothing whose gates its machine fails.
-    foreign = [
-        name
+    # where it was installed. Its os and cpu say so outright: the lockfile records
+    # them and npm installs nothing they keep out. Its libc says so only when the
+    # tree holds no package for this machine's libc at all: installing from a
+    # lockfile, which records no libc, npm can give a tree both flavours of a
+    # binding, and the one it does not use is harmless.
+    installed = {
+        name: {**entry, **_installed_gates(directory / name)}
         for name, entry in gated.items()
-        if arch in _NODE_ARCHES
-        and (directory / name).is_dir()
-        and not fits({**entry, **_installed_gates(directory / name)})
+        if arch in _NODE_ARCHES and (directory / name).is_dir()
+    }
+    elsewhere = [
+        name
+        for name, gates in installed.items()
+        if not (_allows(gates.get("os"), system) and _allows(gates.get("cpu"), arch))
     ]
+    other_libc = [
+        name
+        for name, gates in installed.items()
+        if name not in elsewhere and not fits(gates)
+    ]
+    this_libc = [
+        name
+        for name, gates in installed.items()
+        if name not in elsewhere and gates.get("libc") and fits(gates)
+    ]
+    foreign = elsewhere + (other_libc if not this_libc else [])
     # Only packages this platform is *supposed* to have: one gated elsewhere is
     # absent by design rather than by a bad install. On Linux an entry that
-    # records no libc cannot say which flavour it is: npm installs one -gnu or one
-    # -musl binding of each pair and writes neither's libc into the lockfile, so
-    # the flavour this machine is not is always absent. Those entries' absence
-    # counts only when not one of them is here, which no Linux install leaves.
+    # records no libc cannot say which flavour it is: npm writes neither a -gnu
+    # nor a -musl binding's libc into the lockfile, and installs one of them or
+    # both, so the flavour this machine is not may well be absent. Those
+    # entries' absence counts only when not one of them is here, which no Linux
+    # install leaves.
     needed = [name for name, entry in gated.items() if fits(entry)]
     unsure = [
         name for name in needed if libc is not None and not gated[name].get("libc")
