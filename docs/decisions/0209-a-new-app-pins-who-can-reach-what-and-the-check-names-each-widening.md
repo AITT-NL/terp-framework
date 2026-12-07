@@ -16,6 +16,9 @@
 - **Amends:** [ADR 0139](0139-who-can-reach-what-is-pinned-not-merely-reportable.md): its
   opt-in, for an app the template makes, and its consequence that labelling a change would be
   a second authorization model.
+- **Amended by:** [ADR 0230](0230-a-declared-business-rule-holds-every-write-that-touches-it-and-its-owner-accepts-each-revision.md)
+  (framework 0.49.0): `pinned` accepts `rules-surface` too, so an app may refuse a missing
+  record of its business rules the way it refuses a missing record of who can reach what.
 - **Relates:** [ADR 0121](0121-a-module-role-is-an-assignment-not-a-policy.md) decision 4
   (what a rung grants is derived, never declared, and the access graph replays the guard), and
   terp-studio ADR 0097, its half: a change that widens who can reach what waits for the app's
@@ -105,7 +108,8 @@ setting is present is outside the surface unless that setting is present then.
 - The label is conservative. A requirement moved from one permission to another at the same
   floor is a widening, because the people who hold the two may differ.
 - `[tool.terp.verify]` accepts a second key beside `checks`: `pinned`, the checks whose artifact
-  must exist. For now it accepts only `authz-surface`.
+  must exist. When this was decided it accepted only `authz-surface`; ADR 0230 added
+  `rules-surface` (`PINNABLE` in `terp.cli.authz_surface`).
 - An app made before this release adopts as ADR 0139 says, with one command and one commit. It
   adds the `pinned` line if it wants a missing file to be red.
 
