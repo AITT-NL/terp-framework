@@ -40,6 +40,7 @@ from terp.core import (
     route_policy,
 )
 from terp.core._internal.row_reader import bind_request_reader  # arch-allow-no-internal-imports: a redeemed ticket is the transport's authenticated caller, so each message it carries is served as that caller, the way the kernel's request binder serves a request (ADR 0238)
+from terp.core.row_access import _serve
 
 from terp.capabilities.realtime.broker import (
     SubscriptionEnded,
@@ -175,12 +176,11 @@ async def _validate_live_async(ticket: ConnectionTicket) -> bool:
 @contextmanager
 def _message_session(ticket: ConnectionTicket) -> Iterator[Session]:
     sessions = (_message_session_provider or get_session)()
-    session = next(sessions, None)
-    if session is None:
+    if (session := next(sessions, None)) is None:
         raise RuntimeError("realtime message session provider yielded no session")
-    try:  # served as the ticket's principal: its writes' actor, its reads' reader
+    try:  # served as the ticket's principal, whoever opened it: its writes' actor, its reads' reader
         with bind_audit_actor(ticket.principal.id), bind_request_reader(ticket.principal.id, ticket.principal.role):
-            yield session
+            yield _serve(session)
     finally:
         if (close := getattr(sessions, "close", None)) is not None:
             close()

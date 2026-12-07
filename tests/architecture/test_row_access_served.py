@@ -354,3 +354,12 @@ def test_an_owner_table_audience_survives_the_recheck(live: Any) -> None:
     # The transport's route is public: the request binder serves it as nobody.
     with bind_request_reader(None, None):
         assert _validate_live(ticket)
+
+
+def test_a_message_session_an_apps_provider_opens_is_served(live: Any) -> None:
+    """The fixture's provider opens its own sessions, as an app's may: each is served all the same."""
+    _engine, actor, _app, sessions, _closed, _provider = live
+    channel = register_channel(RealtimeChannel("records.served", realtime_tests.Notice, requirement=realtime_tests.READ))
+    with bind_request_reader(None, None):
+        assert _validate_live(ConnectionTicket(actor, channel.name, "sse", audience=str(actor.id)))
+    assert sessions and all(serves_a_caller(session) for session in sessions)

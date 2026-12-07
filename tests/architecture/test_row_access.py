@@ -489,7 +489,7 @@ def test_a_realtime_message_is_served_as_its_tickets_principal() -> None:
     ticket = ConnectionTicket(
         principal=Principal(id=ALICE, role=Roles.ADMIN), channel="board", transport="websocket"
     )
-    configure_realtime(message_session_provider=lambda: iter([object()]))
+    configure_realtime(message_session_provider=lambda: iter([Session()]))
     try:
         with bind_request_reader(None, None), _message_session(ticket):
             assert current_row_reader() == RowReader(ALICE, Role("admin", 30), request=True)

@@ -192,11 +192,13 @@ class _SessionRead:
 _session_read: ContextVar[_SessionRead | None] = ContextVar("terp_owner_read_session", default=None)
 
 
-def _serve(session: object) -> object:
-    """Mark *session* as one the kernel opened to serve a caller, and return it.
+def _serve[S](session: S) -> S:
+    """Mark *session* as one the kernel serves a caller with, and return it.
 
-    ``get_session`` and the job runtime mark theirs. Marking only narrows: a read through a
-    marked session where no reader is bound sees no owner row. Nothing here unmarks one.
+    ``get_session``, the job runtime and the realtime router mark theirs, whatever opened
+    it: a job's or a message's session may come from an app's own factory. Marking only
+    narrows: a read through a marked session where no reader is bound sees no owner row.
+    Nothing here unmarks one.
     """
     serve_session(session)
     return session
