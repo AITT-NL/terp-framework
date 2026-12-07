@@ -144,23 +144,24 @@ decision, 0001 onwards.
 
 - **`terp verify` no longer calls a healthy Linux tree another platform's.** Before an npm
   check runs, `terp verify` reads the tree's lockfile for the native bindings this machine
-  needs. npm records a binding's `os` and `cpu` there but never its `libc`, which only the
-  binding's own manifest declares. So on Linux a bundler's `-gnu` and `-musl` bindings both
-  read as needed, and on a glibc machine the `-musl` ones a fresh `npm install` left out were
-  called missing. The 0.51.0 release's quickstart check went red on exactly that:
-  `terp verify --profile full` on a fresh app, on a glibc runner. Now an absent Linux binding
-  whose lockfile entry names no `libc` counts only when no binding of that kind is installed
-  at all. A package installed in the tree for another system or processor names the tree as
-  another platform's, and so does one whose own manifest names another libc, where the tree
-  holds none for this machine's: installing from a lockfile, npm has no `libc` to choose by
-  and can give a tree both flavours, so a glibc tree with an unused `-musl` binding stays
-  healthy while a glibc tree in a musl container is still caught. The machine's libc is read
-  from the running process first, because a glibc system can hold musl's loader too. Gates
-  are read as npm reads them (`!` negation, a single name, `any`); `armv7l`, `i686`,
-  `ppc64le` and `loongarch64` are named as Node names them, and a 32-bit userland on a 64-bit
-  kernel by its own width. `tests/architecture/test_verify_node_modules.py` holds each, on
-  lockfiles that record no `libc`, as npm writes them; sixteen mutations each turn the test
-  named for it red.
+  needs. npm before 11.11.0 records a binding's `os` and `cpu` there but not its `libc`,
+  which only the binding's own manifest declares. So on Linux a bundler's `-gnu` and
+  `-musl` bindings both read as needed, and on a glibc machine the `-musl` ones a fresh
+  `npm install` left out were called missing. The 0.51.0 release's quickstart check went
+  red on exactly that: `terp verify --profile full` on a fresh app, on a glibc runner. Now
+  an absent Linux binding whose lockfile entry names no `libc` counts only when no binding
+  of that kind is installed at all; an entry that records its `libc`, as npm 11.11.0 and
+  later write it, is judged by it. A package installed in the tree for another system or
+  processor names the tree as another platform's, and so does one whose own manifest names
+  another libc, where the tree holds none for this machine's: installing from a lockfile
+  that records no `libc`, npm can give a tree both flavours, so a glibc tree with an unused
+  `-musl` binding stays healthy while a glibc tree in a musl container is still caught. The
+  machine's libc is read from the running process first, because a glibc system can hold
+  musl's loader too. Gates are read as npm reads them (`!` negation, a single name, `any`);
+  `armv7l`, `i686`, `ppc64le` and `loongarch64` are named as Node names them, and a 32-bit
+  userland on a 64-bit Linux kernel by its own width. `tests/architecture/test_verify_node_modules.py`
+  holds each, on both lockfile shapes; eighteen mutations each turn the test named for it
+  red.
 
 ### Upgrade notes
 

@@ -31,9 +31,11 @@ def _pointer_bits() -> int:
 def node_platform() -> tuple[str, str]:
     """This machine as npm names it — ``process.platform`` / ``process.arch``.
 
-    ``platform.machine`` names the kernel's processor. A 32-bit userland on a 64-bit
-    kernel (32-bit Raspberry Pi OS on a Pi 4) runs a 32-bit Node, which names itself
-    ``arm`` or ``ia32``; there this process's own width decides.
+    On Linux ``platform.machine`` names the kernel's processor. A 32-bit userland on a
+    64-bit kernel (32-bit Raspberry Pi OS on a Pi 4) runs a 32-bit Node, which names
+    itself ``arm`` or ``ia32``; there this process's own width decides. Not on Windows:
+    there a 32-bit Python reports the processor too (``AMD64``), and it often runs
+    beside a 64-bit Node, so its width says nothing about Node's.
     """
     import platform as _platform
 
@@ -53,7 +55,7 @@ def node_platform() -> tuple[str, str]:
         "loongarch64": "loong64",
         "ppc64le": "ppc64",
     }.get(machine, machine)
-    if _pointer_bits() == 32:
+    if system == "linux" and _pointer_bits() == 32:
         arch = {"x64": "ia32", "arm64": "arm"}.get(arch, arch)
     return system, arch
 
@@ -83,10 +85,12 @@ def node_libc(system: str) -> str | None:
 
     npm gates Linux binaries on ``libc`` as well as ``os``/``cpu``: a x64 Linux
     bundler ships a ``-gnu`` *and* a ``-musl`` binding, and the machine runs one.
-    npm asks its own process which libc it runs on, and so does this: a glibc
-    system can hold musl's loader as well (Debian's ``musl`` package puts it in
-    ``/lib``) without being a musl machine. Only a process that reports no glibc
-    is judged by whether musl's loader is there.
+    npm tells them apart by reading ``/usr/bin/ldd``, and asks its own process only
+    where it cannot read that file. This asks its own process first, which agrees
+    with npm wherever Python and Node run on the system's own libc, whose ``ldd``
+    that is. Musl's loader file alone is no answer: a glibc system can hold it as
+    well (Debian's ``musl`` package puts it in ``/lib``) and keeps glibc's ``ldd``.
+    Only a process that reports no glibc is judged by whether musl's loader is there.
     """
     if system != "linux":
         return None
@@ -121,8 +125,8 @@ def _allows(gate: object, current: str) -> bool:
 def _installed_gates(package: pathlib.Path) -> dict[str, object]:
     """The gates the package installed at *package* declares in its own manifest.
 
-    npm does not copy ``libc`` into the lockfile, so for ``libc`` the installed
-    manifest is the only record.
+    npm before 11.11.0 does not copy ``libc`` into the lockfile, so in a lockfile
+    it wrote the installed manifest is the only record of ``libc``.
     """
     try:
         manifest = json.loads((package / "package.json").read_text(encoding="utf-8"))
@@ -173,10 +177,10 @@ def node_modules_problem(root: pathlib.Path, workspace: str) -> str | None:
     that names neither the cause nor the fix. Every Terp failure states the fix, so
     this is detected up front rather than left to the reader to decode.
 
-    The lockfile records each optional package's ``os`` and ``cpu``, and each
-    installed package's own manifest records all three gates, ``libc`` included,
-    which npm never copies into the lockfile. So the check needs no list of
-    native package names to maintain. Two things say a tree is another
+    The lockfile records each optional package's ``os`` and ``cpu``, and from npm
+    11.11.0 its ``libc``; each installed package's own manifest records all three,
+    the only record of ``libc`` where an older npm wrote the lockfile. So the check
+    needs no list of native package names to maintain. Two things say a tree is another
     platform's: a package installed in it for another system or processor, or
     for another libc where none for this machine's is installed; and a package
     this machine needs that is not there.
@@ -247,8 +251,9 @@ def node_modules_problem(root: pathlib.Path, workspace: str) -> str | None:
     # where it was installed. Its os and cpu say so outright: the lockfile records
     # them and npm installs nothing they keep out. Its libc says so only when the
     # tree holds no package for this machine's libc at all: installing from a
-    # lockfile, which records no libc, npm can give a tree both flavours of a
-    # binding, and the one it does not use is harmless.
+    # lockfile that records no libc, as npm before 11.11.0 wrote them, npm can
+    # give a tree both flavours of a binding, and the one it does not use is
+    # harmless.
     installed = {
         name: {**entry, **_installed_gates(directory / name)}
         for name, entry in gated.items()
@@ -272,9 +277,10 @@ def node_modules_problem(root: pathlib.Path, workspace: str) -> str | None:
     foreign = elsewhere + (other_libc if not this_libc else [])
     # Only packages this platform is *supposed* to have: one gated elsewhere is
     # absent by design rather than by a bad install. On Linux an entry that
-    # records no libc cannot say which flavour it is: npm writes neither a -gnu
-    # nor a -musl binding's libc into the lockfile, and installs one of them or
-    # both, so the flavour this machine is not may well be absent. Those
+    # records no libc cannot say which flavour it is: npm before 11.11.0 wrote
+    # neither a -gnu nor a -musl binding's libc into the lockfile, and installs
+    # one of them or both, so the flavour this machine is not may well be absent.
+    # An entry that records its libc, as later npm writes it, is judged by it. Those
     # entries' absence counts only when not one of them is here, which no Linux
     # install leaves. A tree that holds one binding and lacks another is an
     # incomplete install rather than another platform's, and npm's own error
