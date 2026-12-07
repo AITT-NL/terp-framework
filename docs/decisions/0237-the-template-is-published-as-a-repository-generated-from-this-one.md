@@ -121,7 +121,11 @@ very commits Studio's apps recorded, and such an app can move to it with its `_c
 - **Studio's copy of the script goes once its pin passes this release.** Studio builds its own
   template from its pin with a copy of the script that is the same apart from its header
   comment, so the two produce the same hashes. Once Studio pins a release that carries
-  `tools/build_template_repo.sh`, it runs that and drops its copy.
+  `tools/build_template_repo.sh`, it runs that and drops its copy. That release is 0.52.0 or
+  later: 0.51.0's script, like Studio's copy, carries every tag, and `spec-v0.53.0` stands on
+  0.51.0's own commit, so an app rendered from a build pinned there records
+  `_commit: spec-v0.53.0`, a tag the published repository does not hold. 0.52.0's script
+  carries `vX.Y.Z` tags only.
 - **Text that quotes the first fix's quickstart changes.** The public site quotes the checkout
   commands of 0.51.0's first fix, which never shipped in a release. It quotes the published
   source once this release is out.

@@ -104,9 +104,10 @@ for tag in $(git -C "$SRC" tag); do
     # Only a release tag is a template version. Another tag here, such as the
     # contracts' spec-vX.Y.Z (ADR 0235), can stand on a release's own commit, and
     # copier records an app's version with `git describe --tags`, which may name
-    # that tag instead: the app records a `_commit` that is no version, and
-    # `copier update` cannot move it. The pattern is RELEASE_TAG in
-    # tools/check_template_history.py.
+    # that tag instead: the app records a `_commit` that names no release, which
+    # the release's own check refuses, and once the tag leaves this repository
+    # `copier update` cannot find the version the app came from. The pattern is
+    # RELEASE_TAG in tools/check_template_history.py.
     if ! printf '%s\n' "$tag" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+'; then
         echo "build_template_repo: not carrying $tag: it is not a release tag (vX.Y.Z)" >&2
         continue

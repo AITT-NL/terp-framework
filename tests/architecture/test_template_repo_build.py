@@ -2,7 +2,7 @@
 
 ``tools/build_template_repo.sh`` (ADR 0237) synthesizes one commit per framework commit
 that changed ``template/``, walking FIRST parents only, and carries each
-framework tag onto the synthesized commit for its template state. A release
+release tag (``vX.Y.Z``) onto the synthesized commit for its template state. A release
 commit can sit where that walk never goes: a feature branch merges main in, main
 then moves to the branch's tip, and the release commits main held before are
 reachable only through that merge's second parent. The script used to skip
@@ -273,19 +273,24 @@ def test_only_a_release_tag_is_carried_even_beside_one_on_the_same_commit(framew
     commit a platform release is tagged on. Carried, it landed on that release's
     template commit, and copier records an app's version with
     ``git describe --tags``, which named it: the 0.51.0 quickstart app recorded
-    ``_commit: spec-v0.53.0``, a version no ``copier update`` can move from.
+    ``_commit: spec-v0.53.0``, which names no release, and the release's own check
+    refused it. ``copier update`` finds such an app's version only while that tag
+    stands in the template repository.
     """
     src = tmp_path / "framework"
     _git(src, "tag", "spec-v0.9.0", "v0.3.0")  # on the build's own release commit
     _git(src, "tag", "experiment", "v0.1.0")
     _git(src, "tag", "vnext", "v0.1.0")  # starts like a release, and is not one
+    # A release's version, and more after it: a pattern held at its start only takes these.
+    _git(src, "tag", "v0.3.0-rc1", "v0.3.0")
+    _git(src, "tag", "v0.2.0.1", "v0.2.0")
     out = tmp_path / "template-repo"
 
     result = _build(src, out)
 
     assert result.returncode == 0, result.stderr
     assert set(_tags(out)) == {"v0.1.0", "v0.2.0", "v0.3.0"}
-    for tag in ("spec-v0.9.0", "experiment", "vnext"):
+    for tag in ("spec-v0.9.0", "experiment", "vnext", "v0.3.0-rc1", "v0.2.0.1"):
         assert f"not carrying {tag}: it is not a release tag" in result.stderr
     # What copier records for an app rendered from the template repo's HEAD.
     assert _git(out, "describe", "--tags", "--always") == "v0.3.0"
