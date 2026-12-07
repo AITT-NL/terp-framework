@@ -74,22 +74,22 @@ dev = [
     "httpx>=0.29.0",
     # FastAPI's TestClient: starlette imports httpx2 first, and on plain httpx it warns
     # on every run and will stop importing once that fallback is removed.
-    "httpx2>=2.16.2",
+    "httpx2>=2.18.0",
     "pytest-cov>=7.1.0",
     # `terp dev` launches uvicorn; the standard extra supplies WebSocket + reload support.
-    "uvicorn[standard]>=0.54.0",
+    "uvicorn[standard]>=0.55.0",
     # The PostgreSQL conformance lane (ADR 0069): tests skip without a server, so the
     # driver is harmless locally and required in CI.
     "psycopg[binary]>=3.3.9",
     # Parses the Compose workbench file in test_compose_workbench.py (structure guard).
     "pyyaml>=6.0.4",
     # Exercises the terp-core[secrets] sealing cipher (terp.core.secrets, design §5.4).
-    "cryptography>=50.0.2",
+    "cryptography>=51.0.1",
     # The two object-store adapters of terp-cap-files (ADR 0201) are tested against the
     # SDKs' own offline surface: botocore's stubber and the real presigner for S3, the
     # real SAS signer and exception types for Azure Blob. An app installs either through
     # the capability's extra; the suite needs both.
-    "boto3>=1.44.13",
+    "boto3>=1.44.19",
     "azure-storage-blob>=12.31.1",
     # Validates every log line a production app writes against the terp-log/1 schema
     # (terp.core's log-record.schema.json, ADR 0188) with a full draft 2020-12 validator.
