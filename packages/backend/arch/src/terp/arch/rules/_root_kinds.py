@@ -10,7 +10,7 @@ from __future__ import annotations
 import enum
 import pathlib
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 class RootKind(enum.Enum):
@@ -57,14 +57,28 @@ class ScanRoot:
     A bare path passed to those functions is an ``APP`` root taking the call's
     ``package=``, which is what every existing call site means and why it keeps
     meaning it.
+
+    ``defines_controls`` is for the framework's own scan of ``terp.core`` and ``terp.arch``,
+    which define the kernel-only control names (ADR 0237) rather than reach them, so
+    ``no_internal_imports`` does not refuse them for spelling the names. It is a flag rather
+    than a package name because an app names its own directories: ``terp check`` never sets
+    it, and nothing an app declares in ``[tool.terp.arch]`` can.
     """
 
     path: pathlib.Path
     package: str = "app"
     kind: RootKind = RootKind.APP
+    defines_controls: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "path", pathlib.Path(self.path))
+
+    def rule_arguments(self, rule: str) -> dict[str, object]:
+        """The keywords *rule* is called with over this root: the package it is walked as, and
+        for ``no_internal_imports`` whether the root defines the kernel-only controls."""
+        if rule == "no_internal_imports" and self.defines_controls:
+            return {"package": self.package, "defines_controls": True}
+        return {"package": self.package}
 
 
 def _scan_roots(

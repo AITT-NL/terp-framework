@@ -453,7 +453,7 @@ def check_app(
                 if root.kind not in root_kinds_for(name):
                     continue
                 target = root.path.parent if name in PROJECT_ROOT_RULES else root.path
-                raw.extend(rule(target, package=root.package))
+                raw.extend(rule(target, **root.rule_arguments(name)))
             violations.extend(
                 _apply_suppressions(
                     raw, _scan_allow_markers(root.path), unwaivable=RULES_WITHOUT_AN_OPT_OUT

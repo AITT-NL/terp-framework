@@ -47,7 +47,7 @@ import pathlib
 
 import pytest
 
-from terp.arch import assert_app_clean, check_app, check_escape_hatch_budget
+from terp.arch import ScanRoot, assert_app_clean, check_app, check_escape_hatch_budget
 from terp.arch._ast import iter_python_files
 from terp.arch.rules.size import _MAX_FILE_LINES
 
@@ -68,6 +68,9 @@ _PACKAGES = {
 _CLEAN = ("migrations",)
 #: Clean with a checked-in, justified, ratcheted budget.
 _BUDGETED = ("arch",)
+#: The kernel, which holds the kernel-only controls (ADR 0237), and this checker, which keeps a
+#: copy to refuse them by: they define the names, so `no_internal_imports` lets them spell them.
+_DEFINE_CONTROLS = ("core", "arch")
 
 
 def _root(name: str) -> pathlib.Path:
@@ -78,20 +81,24 @@ def _package(name: str) -> str:
     return _PACKAGES[name][1]
 
 
+def _scan(name: str) -> ScanRoot:
+    return ScanRoot(_root(name), package=_package(name), defines_controls=name in _DEFINE_CONTROLS)
+
+
 def _recorded() -> dict[str, dict[str, int]]:
     return json.loads(_UNSCANNED.read_text(encoding="utf-8"))["packages"]
 
 
 @pytest.mark.parametrize("name", _CLEAN)
 def test_clean_framework_package_passes_the_whole_harness(name: str) -> None:
-    assert check_app(_root(name), package=_package(name)) == []
+    assert check_app(_scan(name), package=_package(name)) == []
 
 
 @pytest.mark.parametrize("name", _BUDGETED)
 def test_budgeted_framework_package_passes_with_its_budget(name: str) -> None:
     budget = _BACKEND / name / "escape-hatch-budget.json"
     assert budget.is_file(), f"{name} is missing its escape-hatch budget"
-    assert_app_clean(_root(name), package=_package(name), budget_path=budget)
+    assert_app_clean(_scan(name), package=_package(name), budget_path=budget)
 
 
 def test_every_framework_package_is_either_scanned_or_counted() -> None:
@@ -132,7 +139,7 @@ def test_the_unscanned_record_only_shrinks(name: str) -> None:
     """
     recorded = _recorded()[name]
     actual = collections.Counter(
-        violation.rule for violation in check_app(_root(name), package=_package(name))
+        violation.rule for violation in check_app(_scan(name), package=_package(name))
     )
 
     grown = sorted(

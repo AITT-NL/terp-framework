@@ -106,6 +106,7 @@ from terp.arch import (
     check_tables_have_migrations,
     check_tenant_scoped_models_use_scoped_service,
     check_update_schemas_inherit_base_update_schema,
+    declared_roots,
 )
 from terp.arch.rules.personal import is_personal_field_name
 
@@ -276,19 +277,51 @@ def test_no_internal_imports_leaves_what_only_resembles_a_reach(
     assert check_no_internal_imports(app) == [], source
 
 
-@pytest.mark.parametrize(
-    ("package", "refused"),
-    [("terp.core", False), ("terp.arch", False), ("terp.capabilities.files", True), ("app", True)],
-)
-def test_only_the_packages_that_define_the_names_may_spell_them(
-    tmp_path: pathlib.Path, package: str, refused: bool
+#: Spells a control and the internal namespace, as the kernel and the checker do: two findings.
+_SPELLS_THE_NAMES = "__all__ = ['bind_request_reader']\nPREFIX = 'terp.core._internal'\n"
+
+
+@pytest.mark.parametrize("package", ["terp.core", "terp.arch", "terp.capabilities.files", "app"])
+def test_only_a_root_that_defines_the_names_may_spell_them(
+    tmp_path: pathlib.Path, package: str
 ) -> None:
-    """The kernel holds the controls and this checker keeps a copy to refuse them by; every
-    other package, a capability included, is held to the spelled forms."""
+    """The kernel holds the controls and this checker keeps a copy to refuse them by, and the
+    framework's own scan of those two says so with a flag. A package name lifts nothing: a
+    capability, an app, and a root merely called `terp.core` are all held to the spelled forms."""
     root = tmp_path / "pkg"
-    _write(root, "names.py", "__all__ = ['bind_request_reader']\nPREFIX = 'terp.core._internal'\n")
-    found = check_no_internal_imports(root, package=package)
-    assert len(found) == (2 if refused else 0), package
+    _write(root, "names.py", _SPELLS_THE_NAMES)
+    assert len(check_no_internal_imports(root, package=package)) == 2, package
+    assert check_no_internal_imports(root, package=package, defines_controls=True) == []
+
+
+@pytest.mark.parametrize("key", ["companions", "app_packages"])
+def test_an_app_cannot_take_the_kernels_exemption_by_naming_a_directory(
+    tmp_path: pathlib.Path, key: str
+) -> None:
+    """A declared root is walked as its directory's name, which the app chooses. A directory
+    called `terp.core` is walked as `terp.core` and still held to every form."""
+    project = tmp_path / "project"
+    _write(project / "app", "__init__.py", "")
+    _write(project / "terp.core", "worker.py", "import terp.core\n\nbind = getattr(terp.core, 'bind_request_reader')\n")
+    (project / "pyproject.toml").write_text(f'[tool.terp.arch]\n{key} = ["terp.core"]\n', encoding="utf-8")
+    roots = declared_roots(project)
+    assert [root.package for root in roots] == ["terp.core"]
+    found = check_app(ScanRoot(project / "app"), *roots)
+    reached = [(pathlib.Path(v.path).as_posix(), v.line) for v in found if v.rule == "no_internal_imports"]
+    assert reached == [("terp.core/worker.py", 3)]
+
+
+def test_check_app_lifts_the_spelled_forms_only_for_a_root_flagged_as_defining_them(
+    tmp_path: pathlib.Path,
+) -> None:
+    root = tmp_path / "core"
+    _write(root, "names.py", _SPELLS_THE_NAMES)
+
+    def reached(scan_root: ScanRoot) -> int:
+        return sum(v.rule == "no_internal_imports" for v in check_app(scan_root))
+
+    assert reached(ScanRoot(root, package="terp.core", defines_controls=True)) == 0
+    assert reached(ScanRoot(root, package="terp.core")) == 2
 
 
 def test_an_internal_import_of_a_kernel_only_control_is_refused_once(tmp_path: pathlib.Path) -> None:

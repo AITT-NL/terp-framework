@@ -46,10 +46,6 @@ _CONTROL_REMEDY = (
 _PUBLIC_REMEDY = "use the public terp.core surface instead"
 #: The calls that import a module named by a string.
 _IMPORTERS = frozenset({"import_module", "importlib.import_module", "__import__"})
-#: The packages that define the control names rather than reach them: the kernel, which holds
-#: them and its own internal namespace, and this checker, which keeps a copy to refuse them by.
-#: A package an app's check scans cannot take either name without shadowing the framework.
-_NAME_OWNERS = frozenset({"terp.core", "terp.arch"})
 
 
 def _is_internal(module: str) -> bool:
@@ -133,7 +129,7 @@ def _reached_by_name(tree: ast.Module) -> Iterator[tuple[int, str]]:
 
 
 def check_no_internal_imports(
-    app_root: str | pathlib.Path, *, package: str = "app"
+    app_root: str | pathlib.Path, *, package: str = "app", defines_controls: bool = False
 ) -> list[ArchViolation]:
     """Modules may import only the public ``terp.core`` surface, never ``_internal``.
 
@@ -141,7 +137,9 @@ def check_no_internal_imports(
     refused wherever it is imported from, read as an attribute, or spelled as a string. And
     the internal namespace is refused however the source names it: imported, imported by a
     string, or read as an attribute of the framework. The two spelled forms are not asked of
-    the kernel and of this checker, which define the names (``_NAME_OWNERS``).
+    a root that *defines_controls*: the framework's own scan of the kernel and of this
+    checker, which define the names. *package* never decides it, since an app names its
+    own directories (``ScanRoot.defines_controls``).
     """
     root = pathlib.Path(app_root)
     violations: list[ArchViolation] = []
@@ -172,7 +170,7 @@ def check_no_internal_imports(
                         f"(ADR 0237), through a module that imported it; {_CONTROL_REMEDY}",
                     )
                 )
-        if package not in _NAME_OWNERS:
+        if not defines_controls:
             violations.extend(
                 ArchViolation("no_internal_imports", rel, line, message)
                 for line, message in _reached_by_name(tree)
