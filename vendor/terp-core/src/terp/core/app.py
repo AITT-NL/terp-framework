@@ -297,7 +297,7 @@ def build_guard(
 def build_audit_actor_binder(
     principal_provider: Callable[..., Principal | None] = get_principal,
 ) -> Callable[..., AsyncIterator[None]]:
-    """Bind the caller as audit actor and as reader of owner rows (ADR 0237), per request.
+    """Bind the caller as audit actor and as reader of owner rows (ADR 0238), per request.
 
     Mounted on every router, through the principal seam the guard uses, so an audit record
     knows who acted and the owner read filter whose rows to show. Request-scoped, so neither

@@ -95,7 +95,7 @@ def test_build_access_model_carries_the_pane_surface_and_not_the_audit_extras() 
 
     `build_access_model` answers "who may do what" — the ladder, the permissions with their
     labels, and every module with its policy, its claimed permissions, its access
-    declaration, who sees the rows of each table it serves (ADR 0237) and its endpoints
+    declaration, who sees the rows of each table it serves (ADR 0238) and its endpoints
     with a per-rung outcome. `terp inspect access` composes
     that with what only an audit needs: model traits, registered predicates, kernel and
     schema-hidden routes, undeclared subscribers, and the reconciliation against

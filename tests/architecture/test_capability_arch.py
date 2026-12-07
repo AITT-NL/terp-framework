@@ -37,7 +37,7 @@ _CAPS = _REPO_ROOT / "packages" / "backend" / "capabilities"
 # allowed to hold an HTTP client is inside the thing every other package reaches it
 # through.
 #
-# ``realtime`` left it with ADR 0237: a redeemed ticket is its transport's authenticated
+# ``realtime`` left it with ADR 0238: a redeemed ticket is its transport's authenticated
 # caller, so each message is served as that caller, reader of owner rows included, the one
 # binding the kernel keeps internal.
 _CLEAN_CAPS = ("access", "groups", "users", "eventbus", "oidc")

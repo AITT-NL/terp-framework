@@ -30,7 +30,7 @@ RULES_ESCAPED_BY_THEIR_DECLARATION: frozenset[str] = PROJECT_ROOT_RULES
 #: revision, and saying so (``expand_only = False``) costs only restore-free rollback for
 #: its release (ADR 0185). A table whose rows every admitted caller may see declares
 #: ``RowAccess.shared(reason=...)``, which the source and the record both show, where a
-#: marker would show neither (ADR 0237). So no ``# arch-allow-*`` marker suppresses one of
+#: marker would show neither (ADR 0238). So no ``# arch-allow-*`` marker suppresses one of
 #: these, and the budget refuses a token naming one. Mirrors the Terp Standard's own list
 #: (the catalog entry declares neither ``opt_out`` nor ``escape``).
 RULES_WITHOUT_AN_OPT_OUT: frozenset[str] = frozenset(

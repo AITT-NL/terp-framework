@@ -82,7 +82,7 @@ def apply_row_scope(model: type[SQLModel], query: SelectOfScalar) -> SelectOfSca
     build-time early warning). It is **idempotent** — composing it twice yields the
     same filtered set — so the double application (``base_query`` + session) is safe,
     and it is a no-op for a model with no scope trait. An owner table's rows are narrowed
-    to the ones its reader may see (:func:`~terp.core.row_access.owner_read_scope`, ADR 0237).
+    to the ones its reader may see (:func:`~terp.core.row_access.owner_read_scope`, ADR 0238).
     """
     if issubclass(model, SoftDeleteMixin):
         query = query.where(model.deleted_at.is_(None))  # type: ignore[attr-defined]

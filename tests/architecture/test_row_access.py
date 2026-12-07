@@ -1,4 +1,4 @@
-"""A table says who sees and changes its rows, and the kernel holds reads to it (ADR 0237).
+"""A table says who sees and changes its rows, and the kernel holds reads to it (ADR 0238).
 
 Three things are proven here, each against the kernel alone:
 
@@ -551,7 +551,7 @@ def test_seen_by_must_be_a_role_the_app_registers_by_name_and_rank(ladder) -> No
     assert refusal is not None
     assert "'_AdminSeen' (seen_by=Role(name='admin', rank=30))" in refusal
     assert "does not register by that name and rank" in refusal
-    assert "_Shared" not in refusal and refusal.endswith("(fix recipe: terp guide ownership, ADR 0237)")
+    assert "_Shared" not in refusal and refusal.endswith("(fix recipe: terp guide ownership, ADR 0238)")
     # An undeclared table and a mismatched one are both named, in one refusal.
     both = row_access_refusal(
         [*specs, ModuleSpec(name="b", policy=Policy.default(), services=(_Undeclareds,))],

@@ -55,7 +55,7 @@ def _validate_name(name: str) -> str:
 
 
 def _row_access_py(profile: ModuleProfile) -> str:
-    """The table's ``row_access`` declaration: the answer its profile means (ADR 0237).
+    """The table's ``row_access`` declaration: the answer its profile means (ADR 0238).
 
     A profile whose rows have owners declares ``RowAccess.owner()``. One whose rows have
     none declares ``RowAccess.shared(...)`` with the profile's own sentence for why, written

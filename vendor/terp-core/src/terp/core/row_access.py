@@ -1,4 +1,4 @@
-"""Who sees and changes a table's rows: the declaration, and the read filter it drives (ADR 0237).
+"""Who sees and changes a table's rows: the declaration, and the read filter it drives (ADR 0238).
 
 Endpoint authority answers "may this caller reach this route?". Row access answers the
 question a route cannot: "may this caller see, or change, *this* row?". A table answers it
@@ -52,7 +52,7 @@ SHARED = "shared"
 _FORMS = (
     "RowAccess.owner(), RowAccess.owner_writes(reason=...) or RowAccess.shared(reason=...)"
 )
-_RECIPE = "(fix recipe: terp guide ownership, ADR 0237)"
+_RECIPE = "(fix recipe: terp guide ownership, ADR 0238)"
 
 
 def _reason(reason: object, form: str) -> str:
@@ -67,7 +67,7 @@ def _reason(reason: object, form: str) -> str:
 
 @dataclass(frozen=True, init=False)
 class RowAccess:
-    """A table's answer to "who sees and changes its rows?" (ADR 0237).
+    """A table's answer to "who sees and changes its rows?" (ADR 0238).
 
     Built only through its three forms, so there is one spelling of each answer:
     :meth:`owner`, :meth:`owner_writes` and :meth:`shared`. Declared on the table model as
@@ -176,7 +176,7 @@ def _refuse_a_malformed_declaration(mapper: Mapper[Any], model: type) -> None:
 
 
 def owner_read_scope(model: type, query: SelectOfScalar) -> SelectOfScalar:
-    """Narrow a read of an owner table to the rows its reader may see (ADR 0237 decision 2).
+    """Narrow a read of an owner table to the rows its reader may see (ADR 0238 decision 2).
 
     The reader is the one the kernel bound, never the audit actor, which code may rebind:
 

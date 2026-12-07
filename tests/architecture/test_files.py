@@ -430,7 +430,7 @@ def test_load_for_serves_the_referenced_file(
     assert loaded.id == row.id
     assert data == _CONTENT
     # The reference is the stored row's: the same reference on a row never saved, or a
-    # non-table stand-in, is a file nothing authorized (ADR 0237).
+    # non-table stand-in, is a file nothing authorized (ADR 0238).
     for unstored in (
         _AttachmentHolder(attachment_file_id=row.id),
         _RecordWithAttachment(attachment_file_id=row.id),

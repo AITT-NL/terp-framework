@@ -73,7 +73,7 @@ def request_a_snapshot(session: SessionDep) -> SnapshotRequested:
 @operation(SNAPSHOTS_LINK)
 def link_a_snapshot(snapshot_id: uuid.UUID, session: SessionDep) -> FileLinkRead:
     # The worker stored the bytes as whoever its job ran as, the system actor on a tick, and
-    # a file is its owner's alone (ADR 0237). The link is minted through the snapshot's
+    # a file is its owner's alone (ADR 0238). The link is minted through the snapshot's
     # declared reference instead (ADR 0057), so whoever may read the snapshot reads its bytes.
     link = FileService().link_for(session, _snapshots.get(session, snapshot_id), "file_id")
     return FileLinkRead(url=link.url, expires_at=link.expires_at)

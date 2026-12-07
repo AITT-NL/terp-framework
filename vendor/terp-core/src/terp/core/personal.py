@@ -126,7 +126,7 @@ def personal_fields(model: type[BaseModel] | BaseModel) -> frozenset[str]:
 
 
 def returned_personal_fields(annotation: object) -> tuple[str, ...]:
-    """The personal fields a value of type *annotation* carries, sorted (ADR 0237).
+    """The personal fields a value of type *annotation* carries, sorted (ADR 0238).
 
     What the authority record holds per route, read from its response model: each field a
     model declares personal, through lists, optionals, unions and mappings. A generic envelope

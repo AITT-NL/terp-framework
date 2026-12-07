@@ -339,7 +339,7 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
         in memory, or changed and not saved, names a file nothing authorized. The
         delegation widens access to exactly one already-authorized row's file — never a
         blanket grant. That is why the file's own row is read past the owner filter
-        (ADR 0237): its reader is whoever may read *referencing*, not its uploader.
+        (ADR 0238): its reader is whoever may read *referencing*, not its uploader.
         """
         file_id = stored_file_reference(session, referencing, column)
         with vouched_owner_read(File):
@@ -410,7 +410,7 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
         still be servable, because a scan verdict can change after a link was minted. The
         public route has no caller, which the owner filter answers with no row, so
         :meth:`linked` reads past it: the authorization was the mint, made where the
-        minting caller could read the row, and the expiry bounds it (ADR 0237).
+        minting caller could read the row, and the expiry bounds it (ADR 0238).
         """
         row, inline = self.linked(session, token)
         return row, self.open_content(row), inline

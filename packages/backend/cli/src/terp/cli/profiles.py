@@ -3,7 +3,7 @@
 A profile is a **preset, never a new mechanism**: choosing one only decides which
 existing, enforced primitives the scaffold composes — ``Policy`` for module /
 endpoint access, model traits (``OwnedMixin`` / ``TenantScopedMixin``) and the
-table's ``RowAccess`` declaration (ADR 0237) for the data layer, and the matching
+table's ``RowAccess`` declaration (ADR 0238) for the data layer, and the matching
 service base. The result is ordinary Terp code the
 architecture gate checks like any hand-written module, and the access graph
 (``terp inspect access``) renders exactly what was generated — the profile is
@@ -51,7 +51,7 @@ class ModuleProfile:
     notes: tuple[str, ...] = field(default_factory=tuple)
     #: why every caller the module's policy admits reads every row: the reason the generated
     #: table's ``RowAccess.shared(reason=...)`` gives. ``None`` where the rows have owners,
-    #: and the table declares ``RowAccess.owner()`` (ADR 0237).
+    #: and the table declares ``RowAccess.owner()`` (ADR 0238).
     shared_reason: str | None = None
 
     def __post_init__(self) -> None:
@@ -69,7 +69,7 @@ class ModuleProfile:
         return self.core_model_mixins + self.capability_model_mixins
 
 
-#: What the scaffold says about the row access it wrote (ADR 0237).
+#: What the scaffold says about the row access it wrote (ADR 0238).
 _OWNER_NOTE = (
     "The table declares RowAccess.owner(): a caller reads and changes only their own rows."
     " To let a role read every row, declare RowAccess.owner(seen_by=Roles.ADMIN)"
@@ -109,7 +109,7 @@ PROFILES: dict[str, ModuleProfile] = {
         summary=(
             "The creator owns each row: BaseService stamps owner_id on create and "
             "refuses a non-owner update/delete (OwnedMixin, ADR 0029), and every read "
-            "shows a caller only their own rows (RowAccess.owner(), ADR 0237)."
+            "shows a caller only their own rows (RowAccess.owner(), ADR 0238)."
         ),
         policy_imports=("ModuleSpec", "Policy"),
         policy_expr="Policy.default()",

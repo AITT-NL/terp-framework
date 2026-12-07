@@ -1,4 +1,4 @@
-"""The authority record holds row access and the personal data a route returns (ADR 0237).
+"""The authority record holds row access and the personal data a route returns (ADR 0238).
 
 Who may reach a route was pinned (ADR 0209, 0212); who sees the rows behind it was not. A
 table losing its owners, or a route starting to return an email address, changed who sees what
@@ -241,7 +241,7 @@ _LADDER = [
 
 
 def _surface(rows: dict | None, *endpoints: dict, name: str = "claims") -> dict:
-    """A record by hand; ``rows=None`` leaves the key out, as a record from before 0237 does."""
+    """A record by hand; ``rows=None`` leaves the key out, as a record from before 0238 does."""
     module: dict[str, Any] = {"name": name, "policy": None, "access": None}
     if rows is not None:
         module["rows"] = rows
@@ -326,7 +326,7 @@ def test_a_newly_served_table_widens_unless_only_its_owner_sees_a_row(
     form: tuple, widens: bool
 ) -> None:
     """A new table is compared with the narrowest form: a role that sees every row of it is
-    as much an unreviewed widening as one that shares it (ADR 0237 decision 2)."""
+    as much an unreviewed widening as one that shares it (ADR 0238 decision 2)."""
     entry = _only(_surface({}), _surface(_rows(*form)))
     assert entry["widens"] is widens
     assert entry["change"].startswith("module claims: NEW table 'claim', ")
@@ -336,7 +336,7 @@ def test_a_newly_served_table_widens_unless_only_its_owner_sees_a_row(
 @pytest.mark.parametrize("form", [("owner", None), ("owner", "admin"), ("shared",)])
 def test_a_table_no_longer_served_is_not_proven_narrower(form: tuple) -> None:
     """The record holds what declared services bind: a table a route still reads can leave it
-    while its declaration widens, so leaving is never read as a narrowing (ADR 0237)."""
+    while its declaration widens, so leaving is never read as a narrowing (ADR 0238)."""
     entry = _only(_surface(_rows(*form)), _surface({}))
     assert entry["widens"] is True
     assert entry["change"].startswith("module claims: table 'claim' is no longer served (it was ")
@@ -396,10 +396,10 @@ def test_a_new_route_names_the_personal_fields_it_returns() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# a record written before 0237
+# a record written before 0238
 # --------------------------------------------------------------------------- #
 def _as_old(surface: dict) -> dict:
-    """The same record as a framework before ADR 0237 wrote it: no rows, no personal."""
+    """The same record as a framework before ADR 0238 wrote it: no rows, no personal."""
     old = copy.deepcopy(surface)
     for module in old["modules"]:
         module.pop("rows", None)

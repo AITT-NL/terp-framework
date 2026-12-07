@@ -48,7 +48,7 @@ egress and storage path over HTTP instead of waiting for the hour.
 `GET /api/v1/notices/snapshots/{id}/link` mints a short-lived link to a snapshot's bytes
 through its `FileRef` (`link_for`). A stored file is its owner's alone, and a tick's owner is
 the job's actor, so whoever may read the snapshot reaches its bytes this way and not through
-the files API (ADR 0237).
+the files API (ADR 0238).
 
 Deliberately absent: realtime and Redis, single sign-on, domain events and a frontend
 screen for the module. A capability the platform does not ship yet is not imitated here;

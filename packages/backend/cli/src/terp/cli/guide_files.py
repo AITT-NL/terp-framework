@@ -6,7 +6,7 @@ TOPIC = """\
 File objects (files capability, ADR 0056/0057)
 
 - Upload/download/list/rename/delete ride the admin-only discovered router at
-  /api/v1/files. File declares RowAccess.owner() (ADR 0237): each administrator lists,
+  /api/v1/files. File declares RowAccess.owner() (ADR 0238): each administrator lists,
   reads, renames and deletes their own uploads, enforced centrally. A file served through
   a declared FileRef on a row its caller may read, or through an app-signed link, is
   served to that reader too (terp guide ownership).

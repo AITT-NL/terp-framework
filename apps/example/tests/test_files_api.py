@@ -128,7 +128,7 @@ def test_only_the_owner_may_see_rename_or_delete(client_factory) -> None:
     created = _upload(owner)
     other = _admin(client_factory)
 
-    # `File` is owner-private (ADR 0237): another administrator's upload is not found, for
+    # `File` is owner-private (ADR 0238): another administrator's upload is not found, for
     # reading and for changing, so the route does not even confirm the file exists.
     assert other.get(f"/api/v1/files/{created['id']}").status_code == 404
     assert other.get("/api/v1/files").json()["total"] == 0

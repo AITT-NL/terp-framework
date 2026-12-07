@@ -162,7 +162,7 @@ def test_no_internal_imports(tmp_path: pathlib.Path) -> None:
 def test_no_internal_imports_refuses_a_kernel_only_control_wherever_it_is_reached(
     tmp_path: pathlib.Path, source: str
 ) -> None:
-    """ADR 0237: binding a reader or vouching for a read is the kernel's alone."""
+    """ADR 0238: binding a reader or vouching for a read is the kernel's alone."""
     app = tmp_path / "app"
     _write(app, "modules/notes/service.py", source)
     found = [v for v in check_no_internal_imports(app) if "kernel-only control" in v.message]
@@ -240,7 +240,7 @@ _REACHED_BY_NAME = {
 def test_no_internal_imports_refuses_a_name_spelled_rather_than_imported(
     tmp_path: pathlib.Path, shape: str
 ) -> None:
-    """ADR 0237: a control or the internal namespace named as a string, or reached as an
+    """ADR 0238: a control or the internal namespace named as a string, or reached as an
     attribute of the framework, is the same reach as importing it."""
     app = tmp_path / "app"
     source, words = _REACHED_BY_NAME[shape]
@@ -6888,7 +6888,7 @@ def test_field_rules_read_personal_like_field(tmp_path: pathlib.Path) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# tables_declare_row_access (ADR 0237)
+# tables_declare_row_access (ADR 0238)
 # --------------------------------------------------------------------------- #
 _ROW_ACCESS_HEADER = (
     "from typing import ClassVar\n\n"
@@ -7043,7 +7043,7 @@ def test_tables_declare_row_access_reads_the_table_not_its_base(tmp_path: pathli
 
 
 def test_tables_declare_row_access_has_no_marker(tmp_path: pathlib.Path) -> None:
-    """Its way out is its own subject, `shared(reason=...)`, which the record shows (ADR 0237)."""
+    """Its way out is its own subject, `shared(reason=...)`, which the record shows (ADR 0238)."""
     from terp.arch import RULES_WITHOUT_AN_OPT_OUT
     from terp.arch.rules.budget import _governed_tokens
 

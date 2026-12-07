@@ -23,7 +23,7 @@ from terp.arch.rules.dependencies import declared_dependency_graph
 from terp.arch.rules.patching import _dotted, _File
 
 
-#: Kernel-only controls of the owner read filter (ADR 0237), refused by name wherever a kernel
+#: Kernel-only controls of the owner read filter (ADR 0238), refused by name wherever a kernel
 #: or capability module that imported them would let an app module reach them: a module's
 #: own imports are attributes of it, so ``from terp.capabilities.files.service import
 #: vouched_owner_read`` would otherwise pass. Held equal to
@@ -110,7 +110,7 @@ def _reached_by_name(tree: ast.Module) -> Iterator[tuple[int, str]]:
         if text in KERNEL_ONLY_CONTROLS:
             yield (
                 node.lineno,
-                f"names {text!r}, a kernel-only control of the owner read filter (ADR 0237), "
+                f"names {text!r}, a kernel-only control of the owner read filter (ADR 0238), "
                 f"as a string; {_CONTROL_REMEDY}",
             )
         elif _is_internal(text):
@@ -167,7 +167,7 @@ def check_no_internal_imports(
                         rel,
                         node.lineno,
                         f"reaches {name!r}, a kernel-only control of the owner read filter "
-                        f"(ADR 0237), through a module that imported it; {_CONTROL_REMEDY}",
+                        f"(ADR 0238), through a module that imported it; {_CONTROL_REMEDY}",
                     )
                 )
         if not defines_controls:

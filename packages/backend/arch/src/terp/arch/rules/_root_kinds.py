@@ -59,7 +59,7 @@ class ScanRoot:
     meaning it.
 
     ``defines_controls`` is for the framework's own scan of ``terp.core`` and ``terp.arch``,
-    which define the kernel-only control names (ADR 0237) rather than reach them, so
+    which define the kernel-only control names (ADR 0238) rather than reach them, so
     ``no_internal_imports`` does not refuse them for spelling the names. It is a flag rather
     than a package name because an app names its own directories: ``terp check`` never sets
     it, and nothing an app declares in ``[tool.terp.arch]`` can.

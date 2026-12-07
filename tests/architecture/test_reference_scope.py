@@ -463,7 +463,7 @@ def test_a_swallowed_nested_refusal_does_not_reach_the_commit(session: Session) 
 
 def test_the_owner_read_scope_holds_a_reference_too(session: Session) -> None:
     # _Doc composes OwnedMixin and declares nothing, so the kernel reads it as
-    # RowAccess.owner() (ADR 0237): bob cannot point a note at alice's document.
+    # RowAccess.owner() (ADR 0238): bob cannot point a note at alice's document.
     alice, bob = uuid.uuid4(), uuid.uuid4()
     token = audit_actor_ctx.set(alice)
     try:

@@ -277,7 +277,7 @@ def test_profile_scaffolds_compile_to_the_declared_primitives(
         model_mro = {klass.__name__ for klass in service.model.__mro__}
         assert model_mro & {"OwnedMixin", "TenantScopedMixin"} == mixins
         assert service_base in {klass.__name__ for klass in service.__mro__}
-        # The table says who sees its rows, in the form its profile means (ADR 0237): an
+        # The table says who sees its rows, in the form its profile means (ADR 0238): an
         # owner table reads only the owner's rows, and a shared one says why in a sentence
         # the profile wrote, not a placeholder left for someone to fill in.
         declared = service.model.row_access

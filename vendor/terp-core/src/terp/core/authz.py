@@ -212,13 +212,13 @@ def endpoint_json(
         ],
         # The fields the route's response model declares personal (ADR 0190), read through
         # lists, optionals and pages, so a route that starts returning a person's email is a
-        # change to who sees what (ADR 0237). Empty for a route with no response model.
+        # change to who sees what (ADR 0238). Empty for a route with no response model.
         "personal": list(returned_personal_fields(getattr(route, "response_model", None))),
     }
 
 
 def rows_json(spec: ModuleSpec) -> dict[str, dict[str, object]]:
-    """Who sees and changes the rows of each table *spec*'s declared services bind (ADR 0237).
+    """Who sees and changes the rows of each table *spec*'s declared services bind (ADR 0238).
 
     Keyed by the table's name in the database (``__table__.fullname``): unique across the
     metadata, the same whichever module or class serves it, and unmoved by a rename of the

@@ -14,7 +14,7 @@ decision, 0001 onwards.
 
 ### Security
 
-- **A table with owners no longer shows its rows to every reader (ADR 0237).** `OwnedMixin`
+- **A table with owners no longer shows its rows to every reader (ADR 0238).** `OwnedMixin`
   gated writes only: unless an app called `register_owner_read_scope()`, which no template,
   example or capability did, every caller who cleared a module's read role read every row of
   an owned table. The kernel now filters an owner table's reads itself, in `apply_row_scope`,
@@ -40,7 +40,7 @@ decision, 0001 onwards.
 
 ### Added
 
-- **A table says who sees and changes its rows (ADR 0237).** A table model declares
+- **A table says who sees and changes its rows (ADR 0238).** A table model declares
   `row_access: ClassVar[RowAccess]` in one of three forms. `RowAccess.owner()`: only a row's
   owner sees or changes it; `seen_by=Roles.X` lets that role and every higher rank see every
   row and still change only its own. `RowAccess.owner_writes(reason=...)`: every caller the
@@ -58,7 +58,7 @@ decision, 0001 onwards.
   check, statistics, jobs, realtime and the file a stored reference names are proven by the
   unit tests its row in `docs/security-boundaries.md` lists.
 
-- **`terp check` refuses a table that does not say who sees and changes its rows (ADR 0237).**
+- **`terp check` refuses a table that does not say who sees and changes its rows (ADR 0238).**
   The `tables_declare_row_access` rule is the build-time half of the boot refusal, and it reads
   every table model in app source, served or not. It refuses one that declares no
   `row_access`, one that binds it to anything but a call to `RowAccess.owner`,
@@ -68,7 +68,7 @@ decision, 0001 onwards.
   `RowAccess.shared(reason=...)`, which the source and the record both show. The recipe is
   `terp guide ownership`.
 - **The authority record holds who sees and changes rows, and which routes return personal
-  data (ADR 0237).** Per module, `authz-surface.json` gains `rows`: each table the module's
+  data (ADR 0238).** Per module, `authz-surface.json` gains `rows`: each table the module's
   declared services bind, by its database name, with its `access` (`owner`, `owner_writes` or
   `shared`) and its `seen_by` role, or null. Per endpoint it gains `personal`: the fields its
   response model declares personal, read through lists, optionals, unions, mappings and
@@ -168,7 +168,7 @@ decision, 0001 onwards.
 ### Changed
 
 - **`no_internal_imports` refuses the owner read filter's kernel-only controls by name, and the
-  internal namespace however the source reaches it (ADR 0237).** A module's own imports are
+  internal namespace however the source reaches it (ADR 0238).** A module's own imports are
   attributes of it, so a kernel or capability module that imported `vouched_owner_read` or a
   reader binder would hand it on: importing one of those names from any module, reading it as
   an attribute, or naming it as a string (`getattr`, `vars()`, `__dict__`, `attrgetter`, a
@@ -185,7 +185,7 @@ decision, 0001 onwards.
   the owner read filter as that caller's, `seen_by` included, as an HTTP request's are; it was
   stamped as their write already. The realtime capability takes one justified opt-out for the
   binding the kernel keeps internal.
-- **`terp scaffold` writes the table's row access (ADR 0237).** `owner-private` and
+- **`terp scaffold` writes the table's row access (ADR 0238).** `owner-private` and
   `tenant-owner` declare `RowAccess.owner()`. `shared`, `role-gated` and `tenant-private`
   declare `RowAccess.shared(reason=...)` with a sentence saying who reads and changes the rows
   under that profile, and the profile's message names the form it wrote.

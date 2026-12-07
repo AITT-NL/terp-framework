@@ -68,7 +68,7 @@ _PACKAGES = {
 _CLEAN = ("migrations",)
 #: Clean with a checked-in, justified, ratcheted budget.
 _BUDGETED = ("arch",)
-#: The kernel, which holds the kernel-only controls (ADR 0237), and this checker, which keeps a
+#: The kernel, which holds the kernel-only controls (ADR 0238), and this checker, which keeps a
 #: copy to refuse them by: they define the names, so `no_internal_imports` lets them spell them.
 _DEFINE_CONTROLS = ("core", "arch")
 

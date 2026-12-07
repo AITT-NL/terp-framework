@@ -1,6 +1,6 @@
 """Who is reading, for the owner read filter: bound per request and per job by the kernel.
 
-The owner read filter (:func:`terp.core.row_access.owner_read_scope`, ADR 0237) reads whose
+The owner read filter (:func:`terp.core.row_access.owner_read_scope`, ADR 0238) reads whose
 rows to show from here, not from the audit actor. The audit actor says who a write is stamped
 with, and :func:`terp.core.audit.bind_audit_actor` is public, so code may rebind it; a read
 filter keyed on it would show whoever's rows a module named. A reader is bound only by the

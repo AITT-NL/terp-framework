@@ -20,7 +20,7 @@ Backend commands run through `uv run …` — the `terp` CLI and the project's P
 live in the local `.venv`, not on the global PATH.
 
 **Commit `authz-surface.json`.** It records which role reaches which route (ADR 0209), who
-sees and changes each table's rows, and which routes return personal data (ADR 0237), and
+sees and changes each table's rows, and which routes return personal data (ADR 0238), and
 `uv run terp verify` refuses a change to that the file does not record, naming each one as a
 widening or a narrowing. Write the file again, with the command above, only once a person
 has approved what changed, and in the same change, so the diff shows what they approved.

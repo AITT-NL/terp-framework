@@ -3,7 +3,7 @@
 The ``authz-surface`` check compares an app's composed surface with its committed baseline
 (ADR 0139), and the app compares the two again when it starts (ADR 0212). This module says
 what each difference is, for both: one entry per changed endpoint, module, table's rows
-(ADR 0237), role ladder or permission set, each carrying ``widens``.
+(ADR 0238), role ladder or permission set, each carrying ``widens``.
 
 A change is a narrowing only when the guard's own replayed answers prove that nobody gains
 reach; everything else is a widening, including a difference this module cannot itemise.
@@ -11,7 +11,7 @@ It is set inclusion over the answers ``decide`` already gives, never a judgement
 change is dangerous: that would be a second authorization model, which ADR 0121 exists to
 prevent. A tool can then put the widenings, and only those, in front of a person.
 
-Rows and personal data are set inclusion too, over what the record holds (ADR 0237): the
+Rows and personal data are set inclusion too, over what the record holds (ADR 0238): the
 three row access forms are ordered by who sees and changes a row, ``seen_by`` by the rank it
 admits from, and a route's personal fields by which it returns. A table's change is named
 under its module, and a route's personal fields under its endpoint, so a tool that knows the
@@ -29,7 +29,7 @@ from terp.core.row_access import OWNER, OWNER_WRITES, SHARED
 #: ``unauthenticated``, ``unregistered_role``) refuses, and reaches nobody.
 _REACH = {"public": 3, "allowed": 2, "allowed_in_module": 2, "grant": 1}
 
-#: How far a table's rows reach (ADR 0237): an owner table shows each row to its owner,
+#: How far a table's rows reach (ADR 0238): an owner table shows each row to its owner,
 #: ``owner_writes`` shows every row to every caller the module admits, and ``shared`` lets each
 #: of them change it too. Anything not named here (a table that has not declared, a form this
 #: version does not know) cannot be ranked, so a change to or from it is never proven narrower.
@@ -39,10 +39,10 @@ _UNRANKED = len(_ROWS_REACH)
 #: What a newly served table is compared with: rows only their owner sees, the narrowest form.
 _OWNER_ONLY = {"access": OWNER, "seen_by": None}
 
-#: What a refusal says first about a record written before it held rows (ADR 0237).
+#: What a refusal says first about a record written before it held rows (ADR 0238).
 PREDATES_ROW_ACCESS = (
     "authz-surface.json was written before the record held who sees and changes each "
-    "table's rows and the personal data each route returns (ADR 0237), so what it lacks is "
+    "table's rows and the personal data each route returns (ADR 0238), so what it lacks is "
     "listed below as changes nobody has reviewed. The app's owner reviews them, and the "
     "record is written again in the change that upgrades the framework."
 )
@@ -139,7 +139,7 @@ def _endpoint_change(
         parts.append(f"reachable more widely by {wider}")
     if loses:
         parts.append(f"reachable less widely by {loses}")
-    # A record from before ADR 0237 holds no `personal`: every field the route returns is new.
+    # A record from before ADR 0238 holds no `personal`: every field the route returns is new.
     was_personal, now_personal = set(was.get("personal") or ()), set(now.get("personal") or ())
     if started := sorted(now_personal - was_personal):
         parts.append(
@@ -304,7 +304,7 @@ def _role_rank(name: object, surface: dict[str, Any]) -> int | None:
 
 
 def _row_changes(baseline: dict[str, Any], current: dict[str, Any]) -> list[dict[str, Any]]:
-    """Who sees and changes each served table's rows, compared table by table (ADR 0237).
+    """Who sees and changes each served table's rows, compared table by table (ADR 0238).
 
     A newly served table is compared with rows only their owner sees, so one that is
     ``owner_writes``, ``shared`` or seen by a role is a widening nobody reviewed, as a new
@@ -345,7 +345,7 @@ def _row_changes(baseline: dict[str, Any], current: dict[str, Any]) -> list[dict
 
 
 def predates_row_access(record: dict[str, Any]) -> bool:
-    """Whether *record* was written before it held rows and personal data (ADR 0237)."""
+    """Whether *record* was written before it held rows and personal data (ADR 0238)."""
     return any(
         "rows" not in module
         or any("personal" not in endpoint for endpoint in module.get("endpoints", ()))
@@ -456,13 +456,13 @@ def authority_changes(
     # give, so it is reported whole, and as a widening.
     if not entries and baseline != current:
         if predates_row_access(baseline) and _as_written_now(baseline) == current:
-            # A record from before ADR 0237 whose only difference is the empty `rows` and
+            # A record from before ADR 0238 whose only difference is the empty `rows` and
             # `personal` it lacks. Not a widening, and still a difference, so the app does not
             # start on it outside local until the record is written again.
             return [
                 _entry(
                     "surface",
-                    "the record predates row access and personal data (ADR 0237) and lacks "
+                    "the record predates row access and personal data (ADR 0238) and lacks "
                     "only their empty entries: writing it again adds them and widens nothing",
                     False,
                 )

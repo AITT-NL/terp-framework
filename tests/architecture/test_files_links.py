@@ -248,7 +248,7 @@ def test_link_for_follows_a_declared_reference_and_refuses_a_bare_one(session: S
     row = _store(service, session)
     link = service.link_for(session, _holding(session, row.id), "attachment_file_id")
     assert open_link(link.url.rsplit("/", 1)[1]) == (row.id, False)
-    with pytest.raises(NotFoundError):  # a reference no stored row holds (ADR 0237)
+    with pytest.raises(NotFoundError):  # a reference no stored row holds (ADR 0238)
         service.link_for(session, _RecordWithAttachment(attachment=row.id), "attachment")
     with pytest.raises(UndeclaredFileReferenceError):
         service.link_for(session, _RecordWithBareColumn(attachment=row.id), "attachment")

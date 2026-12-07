@@ -48,7 +48,7 @@ def test_non_owner_cannot_modify_but_can_read(client_factory, editor) -> None:
     # A *different* EDITOR: clears the coarse write policy, but is not the owner.
     intruder = client_factory(Principal(id=uuid.uuid4(), role=Roles.EDITOR))
 
-    # Reads are not owner-gated: Journal declares RowAccess.owner_writes (ADR 0237), and
+    # Reads are not owner-gated: Journal declares RowAccess.owner_writes (ADR 0238), and
     # private visibility is the scope-registry seam (ADR 0017).
     assert intruder.get(f"/api/v1/journals/{journal_id}").status_code == 200
 

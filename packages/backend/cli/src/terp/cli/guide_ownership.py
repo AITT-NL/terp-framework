@@ -1,9 +1,9 @@
-"""The ``terp guide ownership`` topic: who sees and changes a table's rows (ADR 0029, 0237)."""
+"""The ``terp guide ownership`` topic: who sees and changes a table's rows (ADR 0029, 0238)."""
 
 from __future__ import annotations
 
 TOPIC = """\
-Row access and row ownership (RowAccess, OwnedMixin; ADR 0237, 0029)
+Row access and row ownership (RowAccess, OwnedMixin; ADR 0238, 0029)
 
 A Policy decides who reaches a module's routes. It cannot decide which ROWS each of those
 callers then sees and changes, so every table says that itself, beside its columns (the

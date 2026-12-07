@@ -180,7 +180,7 @@ def check(api: str, mailpit: str, *, timeout: float = 90.0) -> list[str]:
     proven.append(f"the worker fetched {snapshot['url']} through the egress policy")
 
     # Through the snapshot, not the files API: the file is whoever the job ran as, and a file
-    # is its owner's alone (ADR 0237); the snapshot's reference is what a reader may follow.
+    # is its owner's alone (ADR 0238); the snapshot's reference is what a reader may follow.
     link = _json("GET", f"{api}/api/v1/notices/snapshots/{snapshot['id']}/link", token=token, expect=200)
     url = link["url"] if urllib.parse.urlsplit(link["url"]).scheme else f"{api}{link['url']}"
     status, content = _request("GET", url)

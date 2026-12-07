@@ -93,7 +93,7 @@ def test_a_reader_of_the_snapshots_follows_a_ticks_link_to_its_bytes(
     viewer = client_as(Roles.VIEWER)
     [snapshot] = viewer.get("/api/v1/notices/snapshots/").json()["items"]
     # A tick's file is no reader's own, so the files API does not find it even for an
-    # administrator (ADR 0237); the snapshot's declared reference is the way to its bytes.
+    # administrator (ADR 0238); the snapshot's declared reference is the way to its bytes.
     admin = client_as(Roles.ADMIN)
     assert admin.get(f"/api/v1/files/{snapshot['file_id']}/content").status_code == 404
     link = viewer.get(f"/api/v1/notices/snapshots/{snapshot['id']}/link")

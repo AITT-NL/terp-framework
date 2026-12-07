@@ -12,7 +12,7 @@ The public surface is the platform's contract: it is documented, versioned, and 
 
 ## How Terp realises this
 
-Import from the terp.core public surface. terp.core._internal is refused however a module names it: imported, imported by a string, or read as an attribute of the framework. So is a kernel-only control of the owner read filter (ADR 0237) that a public module imported: imported from it, read as its attribute, or named as a string.
+Import from the terp.core public surface. terp.core._internal is refused however a module names it: imported, imported by a string, or read as an attribute of the framework. So is a kernel-only control of the owner read filter (ADR 0238) that a public module imported: imported from it, read as its attribute, or named as a string.
 
 ## If you really need an exception
 

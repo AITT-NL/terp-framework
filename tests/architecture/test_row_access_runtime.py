@@ -1,4 +1,4 @@
-"""Runtime security case ``rows.owner-private``: a served app holds reads to row access (ADR 0237).
+"""Runtime security case ``rows.owner-private``: a served app holds reads to row access (ADR 0238).
 
 Over HTTP and real persistence, through the routes ``create_app`` composes: a reader sees and
 changes only their own rows of an owner table through every read path (the list and its total,

@@ -7,7 +7,7 @@ and delete it, a **non-owner** update / delete (hard or soft) fails closed with
 :class:`~terp.core.PermissionDeniedError`, and an unowned row / a non-owned model is
 unrestricted. The owned models here declare ``RowAccess.owner_writes`` so every row stays
 readable and what is tested is the write gate alone; the read filter an owner table gets
-(ADR 0237) is proven in ``test_row_access``. It also covers the capability seam — a registered predicate is composed
+(ADR 0238) is proven in ``test_row_access``. It also covers the capability seam — a registered predicate is composed
 on top of the built-in owner check and can deny a write — and the registry's reset
 seam, exercising the fail-closed / edge paths the end-to-end reference tests do not all
 reach, so the framework holds 100% line coverage.
@@ -269,7 +269,7 @@ def test_non_owner_cannot_soft_delete_but_owner_can(engine: Engine) -> None:
 
 
 def test_an_owner_writes_table_is_read_by_a_non_owner(engine: Engine) -> None:
-    # Object-authz is the *write* gate. A table declared owner_writes (ADR 0237) leaves
+    # Object-authz is the *write* gate. A table declared owner_writes (ADR 0238) leaves
     # reads to the module's policy, so a non-owner still reads an owned row through get/list.
     owner, reader = uuid.uuid4(), uuid.uuid4()
     service = _OADocService()

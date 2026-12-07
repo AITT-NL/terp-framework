@@ -13,7 +13,7 @@ why, and re-checks the scan verdict before it streams; ``GET /{id}/link`` mints 
 under the module's policy, exactly as the download is.
 
 **Reads and writes are both owner-scoped.** ``File`` declares ``RowAccess.owner()``
-(ADR 0237), so the kernel's read filter narrows ``GET /``, ``GET /{id}`` and the download
+(ADR 0238), so the kernel's read filter narrows ``GET /``, ``GET /{id}`` and the download
 to the caller's own files, and ``OwnedMixin``'s write gate keeps rename and delete to
 them: an administrator sees and changes their own uploads, not each other's. Two reads
 cross that line on purpose, each because another decision already authorized it: a file

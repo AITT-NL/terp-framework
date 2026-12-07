@@ -1,4 +1,4 @@
-"""Row-access rules: every table says who sees and changes its rows (ADR 0237).
+"""Row-access rules: every table says who sees and changes its rows (ADR 0238).
 
 The build-time half of the row-access declaration. ``terp.core.RowAccess`` is what the
 kernel's read filter and the authority record read, and ``create_app`` refuses a served

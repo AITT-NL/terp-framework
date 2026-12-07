@@ -11,11 +11,11 @@
       "ref": "check_no_internal_imports"
     }
   ],
-  "reference": "Import from the terp.core public surface. terp.core._internal is refused however a module names it: imported, imported by a string, or read as an attribute of the framework. So is a kernel-only control of the owner read filter (ADR 0237) that a public module imported: imported from it, read as its attribute, or named as a string.",
+  "reference": "Import from the terp.core public surface. terp.core._internal is refused however a module names it: imported, imported by a string, or read as an attribute of the framework. So is a kernel-only control of the owner read filter (ADR 0238) that a public module imported: imported from it, read as its attribute, or named as a string.",
   "opt_out": "# arch-allow-no-internal-imports: <reason>",
   "runtime": {
     "applicability": "not-applicable",
-    "rationale": "Python has no enforced import visibility: at runtime _internal objects are ordinary attributes, reachable through the public modules that legitimately use them. The underscore contract is source-form; the runtime controls live in what _internal implements, not in refusing its import. The owner read filter's kernel-only controls (ADR 0237) are the exception this check carries alone: nothing at runtime tells the kernel's call of a reader binder from an app module's, so the check refuses every spelling of them the source shows, and what the source does not show is recorded as this rule's residuals."
+    "rationale": "Python has no enforced import visibility: at runtime _internal objects are ordinary attributes, reachable through the public modules that legitimately use them. The underscore contract is source-form; the runtime controls live in what _internal implements, not in refusing its import. The owner read filter's kernel-only controls (ADR 0238) are the exception this check carries alone: nothing at runtime tells the kernel's call of a reader binder from an app module's, so the check refuses every spelling of them the source shows, and what the source does not show is recorded as this rule's residuals."
   },
   "guide_topic": "module",
   "corpus": true

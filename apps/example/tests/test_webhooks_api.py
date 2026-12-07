@@ -132,7 +132,7 @@ def test_a_non_owner_admin_cannot_modify_a_subscription(client_factory) -> None:
 
     other = client_factory(Principal(id=uuid.uuid4(), role=Roles.ADMIN))
     # A read is not owner-gated (WebhookSubscription declares RowAccess.owner_writes,
-    # ADR 0237); a write is (the OwnedMixin per-row gate, ADR 0029).
+    # ADR 0238); a write is (the OwnedMixin per-row gate, ADR 0029).
     assert other.get(f"/api/v1/webhooks/subscriptions/{sid}").status_code == 200
     patched = other.patch(
         f"/api/v1/webhooks/subscriptions/{sid}", json={"active": False, "version": 1}

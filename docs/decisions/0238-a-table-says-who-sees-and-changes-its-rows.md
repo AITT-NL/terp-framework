@@ -1,4 +1,4 @@
-# 0237 — A table says who sees and changes its rows
+# 0238 — A table says who sees and changes its rows
 
 - **Status:** Accepted on 2026-12-07 and built in the same change, for 0.51.0. The owner asked
   for the change and delegated its open choices; each is named under *Decision* where it was

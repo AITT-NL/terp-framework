@@ -12,7 +12,7 @@ enforced source of truth:
    and its model traits (``SoftDeleteMixin``, ``OwnedMixin``,
    ``TenantScopedMixin``, ``ActorStampedMixin``) honored centrally by the kernel
    and ``BaseService``, plus the registered scope / object-authz predicates
-   (ADR 0017 / 0029 / 0237).
+   (ADR 0017 / 0029 / 0238).
 
 This module *projects* those sources into one structured report — JSON-first so
 external tooling can visualize the full access graph without
@@ -82,7 +82,7 @@ def _model_json(service: type) -> dict[str, object] | None:
     if tenant_scoped:
         read_scope.append("tenant")
     if access is not None and access.kind == OWNER:
-        # The kernel's own read filter (ADR 0237): a caller reads only the rows it owns,
+        # The kernel's own read filter (ADR 0238): a caller reads only the rows it owns,
         # unless its role ranks at or above the declared `seen_by`.
         read_scope.append(
             "owner" if access.seen_by is None else f"owner (all rows from {access.seen_by.name})"
