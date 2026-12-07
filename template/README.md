@@ -10,12 +10,26 @@ test.
 ## Use it
 
 ```bash
-copier copy gh:AITT-NL/terp-framework/template ./my-app
+git clone --filter=blob:none --no-checkout https://github.com/AITT-NL/terp-framework
+git -C terp-framework checkout "$(git -C terp-framework describe --tags --abbrev=0)"
+uvx copier copy terp-framework/template ./my-app
 cd my-app && uv sync
 npm --prefix frontend install   # frontend deps
-terp check                      # the architecture gate (== CI)
-terp dev                        # run the API + frontend together
+# who can reach which route, pinned: write it once and commit it
+uv run terp inspect access --app app.main:build --format surface > authz-surface.json
+uv run terp check --budget escape-hatch-budget.json   # the architecture gate
+uv run terp dev                 # run the API + frontend together
 ```
+
+Copier reads a template from the root of a repository, and this template is a folder inside
+the framework's, so `copier copy gh:AITT-NL/terp-framework/template` finds no repository. The
+first two lines fetch the framework and check out its newest release (the tag `git describe`
+finds on `main`), and the third renders from that release's `template/` folder. An app
+rendered from a folder records no template version, so `copier update` cannot bring it later
+framework updates. `terp` is installed into the app's own environment by `uv sync`, so it
+runs through `uv run`. The app's CI runs `uv run terp verify --profile full`, which is red
+until `authz-surface.json` is committed; the generated app's own README says what the file
+records and when to write it again.
 
 Inputs (see `copier.yml`): `project_name`, `project_slug`, `layout`, the capability
 toggles, and `deploy_build`, which says who writes the production build files: `own`

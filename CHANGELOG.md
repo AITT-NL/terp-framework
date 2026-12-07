@@ -118,6 +118,23 @@ decision, 0001 onwards.
   the one time a count may grow. A shard that runs out of time still writes what it found, and
   the run names it as unfinished. Nothing an app installs changes.
 
+### Fixed
+
+- **The template's quickstart works.** `template/README.md` opened with `copier copy
+  gh:AITT-NL/terp-framework/template ./my-app`, which copier reads as a repository named
+  `terp-framework/template` and refuses as not found, so a developer without Studio could not
+  start an app at all. The README now fetches the framework, checks out its newest release and
+  renders from that release's `template/` folder, and says what that costs: an app rendered
+  from a folder records no template version, so `copier update` cannot bring it later updates.
+  It also runs `terp` through `uv run` (`uv sync` installs it into the app's `.venv`, not onto
+  `PATH`) and writes `authz-surface.json` before the gate, because the template pins it and the
+  app's first `terp verify --profile full` was red without it. Measured against 0.50.0 on a
+  clean render: the commands reach a green `terp check` and, with the surface committed, a green
+  full profile. `tests/architecture/test_template_quickstart.py` holds the three mistakes; each
+  test was turned red by putting its mistake back. The generated app's README no longer calls
+  `terp check` the same as CI: CI runs it inside `terp verify --profile full`, with the other
+  checks.
+
 ### Upgrade notes
 
 - **`terp verify --profile full` runs `decisions`.** An app whose modules declare no set and
