@@ -108,6 +108,25 @@ def test_the_pypi_project_preflight_runs_before_any_upload_and_only_on_a_tag() -
     assert names.index("Every distribution has a PyPI project") < names.index("Run the gate")
 
 
+def test_a_template_history_the_push_would_refuse_stops_the_release_before_it_publishes() -> None:
+    """ADR 0237: ``publish-template`` pushes without force, once PyPI holds the version, and a
+    version PyPI holds cannot be tagged again. So ``verify``, which every publish job waits for,
+    asks the template repository first. It reads the release's whole history, because the check
+    walks its first parents, and runs on a tag only, as ``publish-template`` does."""
+    verify = _workflow()["jobs"]["verify"]
+    name = "The template history extends what the template repository holds"
+    step = _step(verify, name)
+
+    assert step["if"] == _PUSH_ONLY
+    assert step["run"] == (
+        'uv run python tools/check_template_history.py --repository "$TEMPLATE_REPOSITORY" --tag "$GITHUB_REF_NAME"'
+    )
+    checkout = next(s for s in verify["steps"] if s.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"] == {"persist-credentials": False, "fetch-depth": 0}
+    names = [s.get("name") for s in verify["steps"]]
+    assert names.index(name) < names.index("Run the gate"), "a release that cannot publish fails in seconds"
+
+
 def test_a_release_ships_only_against_a_published_contracts_release() -> None:
     """``terp-cli`` depends on ``terp-spec`` at run time and the contracts are released by
     their own tag (ADR 0235), so the platform release asks both registries for the pinned

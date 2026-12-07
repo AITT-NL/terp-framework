@@ -90,6 +90,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The whole history: the template history check below walks the release's first parents.
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # A release restores no cache. ci.yml and frontend.yml run on a
@@ -128,6 +130,14 @@ jobs:
         # would wall off the escape hatch the refusal tells you to use.
         if: github.event_name == 'push'
         run: uv run python tools/check_pypi_projects.py
+      - name: The template history extends what the template repository holds
+        # publish-template pushes this release's template history without force, once PyPI holds
+        # the version (ADR 0237). If the published main was built from a commit off this
+        # release's first-parent line, GitHub refuses that push, and the version can no longer be
+        # tagged again. Refused here instead, before anything is published. Tag-only, as
+        # publish-template is.
+        if: github.event_name == 'push'
+        run: uv run python tools/check_template_history.py --repository "$TEMPLATE_REPOSITORY" --tag "$GITHUB_REF_NAME"
       - name: The pinned contracts release is published
         # The contracts are released by their own `spec-v*` tag (ADR 0235), and the framework
         # reads them from the workspace, so nothing before this step needs that release. An app
@@ -481,10 +491,12 @@ jobs:
   # the root of a repository, and template/ is a folder in this one, so without it an app could
   # only be rendered from a checkout and could never follow a release with `copier update`.
   # tools/build_template_repo.sh synthesizes the template's history from this repository's: one
-  # commit for each change to template/, and every release's tag on template/ as of that tag. The
-  # synthesis is deterministic, so a later release reproduces the earlier history as a prefix,
-  # and its push is a fast-forward that leaves every tag already there where it was. Anything
-  # else is refused, never forced.
+  # commit for each change to template/ along the release's first-parent line, and every
+  # release's tag on template/ as of that tag. The synthesis is deterministic, so a release whose
+  # first-parent line passes through what was published reproduces that history as a prefix, and
+  # its push is a fast-forward that leaves every tag already there where it was. verify refuses
+  # any other release before anything publishes, and the push refuses anything else, never
+  # forcing.
   #
   # Building runs repository code, so this job holds no credential. The job that holds the
   # deploy key runs none: it downloads the built history and pushes it.
@@ -588,10 +600,10 @@ jobs:
           # No cache, as everywhere in this workflow: a pull request writes the same scopes.
           enable-cache: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        # zizmor: ignore[cache-poisoning] this SHA is v4.4.0, which caches only
-        # when a `cache:` input asks for it — and this step does not.
         with:
           node-version: "22"
+          # v7 caches npm on its own once a package.json names npm as its package manager.
+          package-manager-cache: false
       - name: The published template renders a passing app, and the last release's app updates
         run: python3 tools/check_published_template.py --repository "$TEMPLATE_REPOSITORY" --tag "$GITHUB_REF_NAME"
 

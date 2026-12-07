@@ -214,11 +214,12 @@ managers. Without it, the attestation proves less than an app's workflow relies 
 
 Each release pushes `template/`'s history to `AITT-NL/terp-template`, the repository the
 template's quickstart renders from (`TEMPLATE_REPOSITORY` in `release.yml`). Before the first
-release that does, set it up once:
+release that does, set it up once. Until the repository exists, `verify` refuses every release
+before anything is published.
 
 1. **Create `AITT-NL/terp-template`, public and empty.** Add no README, licence or
-   `.gitignore`: the first push brings the whole history, and a commit GitHub made would make
-   that push a non-fast-forward, which `publish-template` refuses. Give it a description that
+   `.gitignore`: the first push brings the whole history, and a commit GitHub made is one no
+   release made, which `verify` refuses. Give it a description that
    says where to change it, for example "The Terp app template, published from terp-framework's
    `template/` at every release. Change it there." Turn off Issues, Wikis and Projects.
 2. **Make a key pair for it alone:**
@@ -261,16 +262,17 @@ up and re-run the failed jobs.
    passing gate are different claims: 0.15.0's first tag failed on six uncovered statements
    with every test green. Nothing published (the publish jobs skip when `verify` fails, so
    the version was not burned), but the tag had to be moved and re-pushed.
-3. Tag and push (do **not** pre-create a GitHub Release in the UI — the workflow
-   creates it after all three publishes succeed):
+3. Tag `main` and push (do **not** pre-create a GitHub Release in the UI — the workflow
+   creates it after all three publishes succeed). A release tagged on a branch that changed
+   `template/` leaves the next release unable to publish its template (ADR 0237):
 
    ```bash
    git tag v0.1.0
    git push origin v0.1.0
    ```
 
-4. Watch the `release` workflow: `verify` (tag ↔ version + the full gate, both stacks)
-   fans out to `build-pypi` and `publish-images`, and `publish-npm` runs **after**
+4. Watch the `release` workflow: `verify` (tag ↔ version, the template history + the full
+   gate, both stacks) fans out to `build-pypi` and `publish-images`, and `publish-npm` runs **after**
    `publish-pypi` rather than beside it — the serialization is deliberate and the reason is
    below. `build-signer` also waits for `publish-pypi`, since it builds the signer image from
    the wheels PyPI now serves, checked against the index, and fills its release table from the
@@ -321,14 +323,43 @@ distribution in the table above, and each `@terpjs/*` package). PyPI goes
 first because it is the leg that publishes a built artifact and can therefore fail on
 one. (`terp-spec` 0.21.0 is the worked example of the alternative.)
 
+### If verify refuses the template history
+
+On a tag, `verify` reads terp-template before anything is published
+(`tools/check_template_history.py`). When it refuses, nothing has been published, and the version
+can still be tagged again. Its message names one of these causes:
+
+- **It cannot read the repository.** The repository does not exist yet, or it is private. Set it
+  up as in "The template repository", and re-run the workflow.
+- **Its `main` carries no `terp-framework-commit:` trailer.** The repository was created with a
+  README or a licence, so a commit that no release made is on it. Before the first release, delete
+  the repository, create it again empty, and re-run the workflow.
+- **It already holds a newer release.** Publishing an older one would move its `main` back.
+  Release a version newer than the one the message names.
+- **The commit its `main` was built from is not on this release's first-parent line.** The
+  template's history follows the release's first parents. An earlier release was tagged on a
+  branch that changed `template/`, and `main` went on without that branch on its first-parent
+  line. Delete the refused tag, then tag the release again on a commit whose first parents pass
+  through the published release, and move `main` to that commit. A pull request cannot do this:
+  its merge commit puts `main` first again. A release manager pushes it:
+
+  ```bash
+  git push origin :refs/tags/vX.Y.Z   # the refused tag: nothing was published from it
+  git switch --detach vPREV           # the newest release terp-template holds
+  git merge --no-ff -m "Carry vPREV on main's first-parent line" origin/main
+  git push origin HEAD:main           # a fast-forward: the merge descends from main
+  git tag vX.Y.Z && git push origin vX.Y.Z
+  ```
+
+- **It names a commit this checkout does not hold.** `verify`'s checkout lost the whole history.
+  Put `fetch-depth: 0` back.
+
 ### If the template push is refused
 
-`publish-template` never forces. A release's history holds every earlier release's as a prefix,
-so its push is a fast-forward that adds commits and tags and moves none. A refusal means one of
-these:
+`publish-template` never forces, and `verify` has already checked that this release's first-parent
+line passes through what terp-template's `main` was built from. So the push is a fast-forward that
+adds commits and tags and moves none, and a refusal means one of these:
 
-- **The repository is not empty at the first push.** It was created with a README or a licence.
-  Remove that commit so that `main` is empty or absent, and re-run the job.
 - **The key cannot write.** `TEMPLATE_DEPLOY_KEY` is missing, is another key, or its public half
   was added without write access. Fix it as above, and re-run the job.
 - **The history changed.** `main` in terp-template is not an ancestor of this build, or one of

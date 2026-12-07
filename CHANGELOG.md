@@ -84,8 +84,11 @@ decision, 0001 onwards.
   now pushes [terp-template](https://github.com/AITT-NL/terp-template): `template/` at its root,
   one commit for each framework commit that changed it, and every release's tag.
   `tools/build_template_repo.sh` synthesizes that history from this repository's, the same
-  way Studio has built the template it bakes. The synthesis is deterministic, so the push only
-  ever adds: it is never forced, and a tag already published never moves. An app starts with
+  way Studio has built the template it bakes. The synthesis is deterministic and the push only
+  ever adds: it is never forced, and a tag already published never moves. The history follows
+  the release's first parents, so before anything is published `verify` refuses a release whose
+  line does not pass through what the published `main` was built from, while its version can
+  still be tagged again. Releases are tagged on `main`. An app starts with
   `uvx copier copy gh:AITT-NL/terp-template my-app` and follows releases with
   `uvx copier update`. The release's new `check-template` job runs the README's quickstart against
   the published repository and the app's own `terp verify --profile full` in what it renders. It

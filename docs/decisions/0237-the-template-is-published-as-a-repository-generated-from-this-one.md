@@ -23,11 +23,21 @@
      commit's identity, dates and subject and a `terp-framework-commit:` trailer;
    - every release tag, on `template/` as of that tag.
 
-   Every input comes from the framework's history, so the result is deterministic: a later
-   release reproduces the earlier history as its prefix.
+   Every input comes from the framework's history, so the result is deterministic. A release
+   whose first-parent line passes through the commit the published `main` was built from
+   reproduces that history as its prefix. A release whose line does not, does not. That happens
+   when an earlier release was tagged on a branch that changed `template/`, and `main` went on
+   without that branch on its first-parent line. It has happened twice in this repository's
+   history, before v0.10.0 and before v0.19.0.
 3. **The push only adds.** It is atomic and never forced. `main` must fast-forward, and a tag
    already published never moves. Anything else is refused with a message that names
-   `docs/RELEASING.md`, before the release's GitHub Release.
+   `docs/RELEASING.md`, before the release's GitHub Release. A push that is certain to be
+   refused is refused earlier, before anything is published, while the version can still be
+   tagged again. On a tag, `verify`, which every publish job waits for, reads the published
+   repository (`tools/check_template_history.py`) and refuses the release when:
+   - it cannot read the repository;
+   - the repository holds a newer release;
+   - the commit the published `main` was built from is not on this release's first-parent line.
 4. **The credential reaches one repository and meets no repository code.** It is a deploy key
    with write access to terp-template alone, held as `TEMPLATE_DEPLOY_KEY` in the `release`
    environment.
@@ -94,9 +104,14 @@ very commits Studio's apps recorded, and such an app can move to it with its `_c
 
 - **The owner sets terp-template up once before the next release.** The repository must be
   created empty, with its deploy key, the `TEMPLATE_DEPLOY_KEY` secret and a ruleset that keeps
-  `main` and the tags from moving (`docs/RELEASING.md`, "The template repository"). Without them
-  the release publishes PyPI and npm and stops at `publish-template`. Re-running the failed jobs
-  once they exist completes it.
+  `main` and the tags from moving (`docs/RELEASING.md`, "The template repository"). Without the
+  repository, `verify` refuses the release before anything is published. Without the key or the
+  secret, the release publishes PyPI and npm and stops at `publish-template`, and re-running the
+  failed jobs once they exist completes it.
+- **Releases are tagged on `main`.** A release tagged on a branch that changed `template/` leaves
+  the next release off its line, and `verify` refuses that one until it is tagged again on a
+  commit whose first parents pass through it (`docs/RELEASING.md`, "If verify refuses the
+  template history").
 - **The synthesis is a published interface.** A change to how `tools/build_template_repo.sh`
   makes a commit changes every hash and strands every app. `test_template_repo_build.py`
   recomputes the chain with the plumbing it has always used, and the push refuses a history
