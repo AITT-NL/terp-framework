@@ -140,6 +140,25 @@ decision, 0001 onwards.
   per table, by `RowAccess`. The removed filter showed a row with no owner to every caller; the
   kernel's shows it to no actor, only to a `seen_by` caller and to work with no actor.
 
+### Fixed
+
+- **The template repository carries release tags only.** `tools/build_template_repo.sh`
+  carried every framework tag onto the template's history, and since ADR 0235 the contracts'
+  release tags (`spec-vX.Y.Z`) are tagged here too. `spec-v0.53.0` stands on v0.51.0's commit,
+  so it landed on v0.51.0's template commit in `AITT-NL/terp-template`. Copier records an
+  app's version with `git describe --tags`, which named it: the 0.51.0 release's quickstart
+  check rendered an app that recorded `_commit: spec-v0.53.0` rather than the release,
+  refused it, and stopped the release before its GitHub Release. `copier update` finds such
+  an app's version only while that tag stands in the template repository, and it has been
+  removed from there: an app rendered from terp-template while it stood there needs
+  `_commit: v0.51.0` in its `.copier-answers.yml` before its next update. The build now
+  carries `vX.Y.Z` tags only, which is what ADR 0237 says the repository holds, and reports
+  each tag it leaves out. `tests/architecture/test_template_repo_build.py` puts a contracts
+  tag on a release's own commit, beside tags that start like a release and are not one
+  (`vnext`, `v0.3.0-rc1`, `v0.2.0.1`); carrying every tag again, matching the pattern inside
+  a tag name or at its start only, and taking any `v`-prefixed tag for a release each turn
+  it red.
+
 ### Upgrade notes
 
 - **Every table declares who sees and changes its rows.** An app does not start while a table
