@@ -17,10 +17,12 @@ strategies with nothing in common composing on the same kernel seam is the proof
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from sqlmodel import Field, SQLModel
 from sqlmodel.sql.expression import SelectOfScalar
 
-from terp.core import BaseTable, OwnedMixin, current_actor_id, register_scope_predicate
+from terp.core import BaseTable, OwnedMixin, RowAccess, current_actor_id, register_scope_predicate
 
 VISIBILITY_SHARED = "shared"
 VISIBILITY_PRIVATE = "private"
@@ -37,6 +39,10 @@ class Journal(BaseTable, OwnedMixin, table=True):
     """
 
     __tablename__ = "journal"
+    row_access: ClassVar[RowAccess] = RowAccess.owner_writes(
+        reason="a shared entry is read by everyone the policy admits; the visibility "
+        "predicate below keeps a private one to its owner"
+    )
 
     title: str = Field(max_length=200, index=True)
     entry: str = Field(default="", max_length=10_000)

@@ -115,7 +115,7 @@ def test_the_cases_cover_the_security_boundaries_they_claim() -> None:
         "sessions.rotation", "native.browser-refused",
         "accounts.enumeration", "accounts.proof-of-address", "accounts.single-use",
         "accounts.sealed-tokens", "accounts.expiry", "accounts.backoff",
-        "accounts.lowest-rank", "accounts.close",
+        "accounts.lowest-rank", "accounts.close", "rows.owner-private",
     }
 
 

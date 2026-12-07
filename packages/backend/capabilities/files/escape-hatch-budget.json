@@ -1,3 +1,4 @@
 {
+  "arch-allow-no-internal-imports": 1,
   "arch-allow-routes-declare-response-model": 2
 }

@@ -134,6 +134,7 @@ migraties), events en navigatie — zonder centrale registratie of edits aan `ma
 | `TenantScopedMixin` | Membership-isolatie per tenant, op sessieniveau geïnjecteerd |
 | Actor-stamping | `created_by` / `updated_by` automatisch gestempeld vanuit de request-actor |
 | `OwnedMixin` | Per-rij schrijfautorisatie: `owner_id` wordt gestempeld bij create; elke update/delete wordt per rij geautoriseerd (niet-eigenaar ⇒ 403). Handmatige `owner_id`-checks zijn verboden (regel `no_manual_ownership_checks`) |
+| `RowAccess` | Elke tabel zegt wie haar rijen ziet en wijzigt: `owner()` (alleen de eigenaar; `seen_by=` laat een rol alles lezen), `owner_writes(reason=...)` (iedereen leest, de eigenaar wijzigt) of `shared(reason=...)` (iedereen leest en wijzigt). De kernel filtert het lezen van een eigenaartabel; een app start niet met een geserveerde tabel zonder verklaring (regel `tables_declare_row_access`, ADR 0238) |
 | Lifecycle-eventmap | Declaratief events emitteren op create/update/delete |
 
 ### 3.4 Canonieke modulevorm
@@ -169,6 +170,7 @@ build-time **fitness-test** (die de omissie vangt). De test is nooit de enige co
 |---|---|---|
 | **Endpoint** | `Policy` per module; permissies afgedwongen als grant | 0016 |
 | **Rij-lezen (zichtbaarheid)** | Niet-overschrijfbaar scope-predicaat + row-scope-registry; sessie herscoped ook `get`/`scalars`/`scalar` | 0017, 0028 |
+| **Rij-lezen (eigenaarschap)** | `RowAccess` per tabel; de kernel filtert het lezen van een eigenaartabel in dezelfde row-scope | 0238 |
 | **Rij-schrijven (eigenaarschap)** | `OwnedMixin` + object-authz-registry (`register_object_authz_predicate`) | 0029 |
 
 Lees- en schrijfpredicaten zijn bewust gescheiden: het leespredicaat wordt nooit

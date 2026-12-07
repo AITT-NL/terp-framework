@@ -36,6 +36,7 @@ from terp.core.aggregation import (
 from terp.core.aggregation_http import StatisticsQueryDep, group_model
 from terp.core.base_service import BaseService
 from terp.core._transition_authority import bind_transition_principal
+from terp.core.row_access import RowAccess
 from terp.core.rules import Derived, Invariant, Rules, Transitions, col, declared_rules, round_to_column
 from terp.core.decisions import Custom, Decisions
 from terp.core.filtering import FilterField, FilterOp, SortField
@@ -226,7 +227,7 @@ from terp.core.health import (
     register_health_detail,
     register_mandatory_store,
 )
-from terp.core.scoping import ScopePredicate, register_owner_read_scope, register_scope_predicate
+from terp.core.scoping import ScopePredicate, register_scope_predicate
 from terp.core.secrets import (
     SealCheck,
     SealingDomain,
@@ -361,6 +362,7 @@ __all__ = [
     "RetryPolicy",
     "Role",
     "Roles",
+    "RowAccess",
     "Rules",
     "ScheduleCatalog",
     "ScheduleDefinition",
@@ -473,7 +475,6 @@ __all__ = [
     "register_mandatory_store",
     "register_module_rank_projector",
     "register_object_authz_predicate",
-    "register_owner_read_scope",
     "register_permission_projector",
     "register_scope_predicate",
     "release_lease",

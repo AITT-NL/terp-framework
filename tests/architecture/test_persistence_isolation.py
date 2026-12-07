@@ -2,6 +2,7 @@
 
 import uuid
 from collections.abc import Iterator
+from typing import ClassVar
 
 import pytest
 from fastapi import APIRouter
@@ -25,6 +26,7 @@ from terp.core import (
     Principal,
     Ref,
     OnDelete,
+    RowAccess,
     SessionDep,
     SoftDeleteMixin,
     create_app,
@@ -43,6 +45,11 @@ from terp.capabilities.tenancy.middleware import TenantMiddleware
 
 class Doc(BaseTable, OwnedMixin, SoftDeleteMixin, table=True):
     __tablename__ = "isolation_document"
+    # These tests isolate the write gate: a caller reads another owner's row and tries to
+    # change it, so every row stays readable (ADR 0238).
+    row_access: ClassVar[RowAccess] = RowAccess.owner_writes(
+        reason="these tests isolate the write gate, so every row stays readable"
+    )
     label: str = Field(max_length=50)
 
 

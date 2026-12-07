@@ -19,6 +19,7 @@
             "GET"
           ],
           "path": "/api/v1/access/grants",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -32,6 +33,7 @@
             "POST"
           ],
           "path": "/api/v1/access/grants",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -45,6 +47,7 @@
             "DELETE"
           ],
           "path": "/api/v1/access/grants/{grant_id}",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -58,6 +61,7 @@
             "GET"
           ],
           "path": "/api/v1/access/model",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -71,6 +75,7 @@
             "GET"
           ],
           "path": "/api/v1/access/subjects/{subject_id}",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -84,6 +89,7 @@
             "DELETE"
           ],
           "path": "/api/v1/access/subjects/{subject_id}/module-roles/{module}",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -97,6 +103,7 @@
             "PUT"
           ],
           "path": "/api/v1/access/subjects/{subject_id}/module-roles/{module}",
+          "personal": [],
           "requirement": "role:admin"
         }
       ],
@@ -106,7 +113,8 @@
         "public": false,
         "read": "role:admin",
         "write": "role:admin"
-      }
+      },
+      "rows": {}
     },
     {
       "access": {
@@ -126,6 +134,7 @@
             "GET"
           ],
           "path": "/api/v1/audit/",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -139,6 +148,7 @@
             "GET"
           ],
           "path": "/api/v1/audit/activity",
+          "personal": [],
           "requirement": "role:admin"
         }
       ],
@@ -148,7 +158,8 @@
         "public": false,
         "read": "role:admin",
         "write": "role:admin"
-      }
+      },
+      "rows": {}
     },
     {
       "access": null,
@@ -164,6 +175,7 @@
             "POST"
           ],
           "path": "/api/v1/auth/login",
+          "personal": [],
           "requirement": "public"
         },
         {
@@ -177,6 +189,7 @@
             "POST"
           ],
           "path": "/api/v1/auth/logout",
+          "personal": [],
           "requirement": "public"
         },
         {
@@ -190,6 +203,7 @@
             "POST"
           ],
           "path": "/api/v1/auth/native/login",
+          "personal": [],
           "requirement": "public"
         },
         {
@@ -203,6 +217,7 @@
             "POST"
           ],
           "path": "/api/v1/auth/native/logout",
+          "personal": [],
           "requirement": "public"
         },
         {
@@ -216,6 +231,7 @@
             "POST"
           ],
           "path": "/api/v1/auth/native/refresh",
+          "personal": [],
           "requirement": "public"
         },
         {
@@ -229,6 +245,7 @@
             "POST"
           ],
           "path": "/api/v1/auth/refresh",
+          "personal": [],
           "requirement": "public"
         }
       ],
@@ -237,7 +254,8 @@
         "allows_public_writes": true,
         "public": true,
         "public_reason": "authentication endpoints must be reachable without a token"
-      }
+      },
+      "rows": {}
     },
     {
       "access": null,
@@ -253,6 +271,7 @@
             "GET"
           ],
           "path": "/api/v1/files/",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -266,6 +285,7 @@
             "POST"
           ],
           "path": "/api/v1/files/",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -279,6 +299,7 @@
             "GET"
           ],
           "path": "/api/v1/files/link/{token}",
+          "personal": [],
           "requirement": "public"
         },
         {
@@ -292,6 +313,7 @@
             "DELETE"
           ],
           "path": "/api/v1/files/{file_id}",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -305,6 +327,7 @@
             "GET"
           ],
           "path": "/api/v1/files/{file_id}",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -318,6 +341,7 @@
             "PATCH"
           ],
           "path": "/api/v1/files/{file_id}",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -331,6 +355,7 @@
             "GET"
           ],
           "path": "/api/v1/files/{file_id}/content",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -344,6 +369,7 @@
             "GET"
           ],
           "path": "/api/v1/files/{file_id}/link",
+          "personal": [],
           "requirement": "role:admin"
         }
       ],
@@ -353,7 +379,8 @@
         "public": false,
         "read": "role:admin",
         "write": "role:admin"
-      }
+      },
+      "rows": {}
     },
     {
       "access": {
@@ -373,6 +400,7 @@
             "GET"
           ],
           "path": "/api/v1/groups/",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -386,6 +414,7 @@
             "POST"
           ],
           "path": "/api/v1/groups/",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -399,6 +428,7 @@
             "DELETE"
           ],
           "path": "/api/v1/groups/{group_id}",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -412,6 +442,7 @@
             "GET"
           ],
           "path": "/api/v1/groups/{group_id}",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -425,6 +456,7 @@
             "PATCH"
           ],
           "path": "/api/v1/groups/{group_id}",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -438,6 +470,9 @@
             "GET"
           ],
           "path": "/api/v1/groups/{group_id}/members",
+          "personal": [
+            "email"
+          ],
           "requirement": "role:admin"
         },
         {
@@ -451,6 +486,9 @@
             "POST"
           ],
           "path": "/api/v1/groups/{group_id}/members",
+          "personal": [
+            "email"
+          ],
           "requirement": "role:admin"
         },
         {
@@ -464,6 +502,7 @@
             "DELETE"
           ],
           "path": "/api/v1/groups/{group_id}/members/{user_id}",
+          "personal": [],
           "requirement": "role:admin"
         }
       ],
@@ -473,7 +512,8 @@
         "public": false,
         "read": "role:admin",
         "write": "role:admin"
-      }
+      },
+      "rows": {}
     },
     {
       "access": null,
@@ -489,6 +529,7 @@
             "GET"
           ],
           "path": "/api/v1/journals/",
+          "personal": [],
           "requirement": "role:viewer"
         },
         {
@@ -502,6 +543,7 @@
             "POST"
           ],
           "path": "/api/v1/journals/",
+          "personal": [],
           "requirement": "role:editor"
         },
         {
@@ -515,6 +557,7 @@
             "DELETE"
           ],
           "path": "/api/v1/journals/{journal_id}",
+          "personal": [],
           "requirement": "role:editor"
         },
         {
@@ -528,6 +571,7 @@
             "GET"
           ],
           "path": "/api/v1/journals/{journal_id}",
+          "personal": [],
           "requirement": "role:viewer"
         },
         {
@@ -541,6 +585,7 @@
             "PATCH"
           ],
           "path": "/api/v1/journals/{journal_id}",
+          "personal": [],
           "requirement": "role:editor"
         }
       ],
@@ -550,6 +595,12 @@
         "public": false,
         "read": "role:viewer",
         "write": "role:editor"
+      },
+      "rows": {
+        "journal": {
+          "access": "owner_writes",
+          "seen_by": null
+        }
       }
     },
     {
@@ -566,6 +617,9 @@
             "GET"
           ],
           "path": "/api/v1/me/",
+          "personal": [
+            "email"
+          ],
           "requirement": "role:viewer"
         }
       ],
@@ -575,7 +629,8 @@
         "public": false,
         "read": "role:viewer",
         "write": "role:editor"
-      }
+      },
+      "rows": {}
     },
     {
       "access": {
@@ -595,6 +650,7 @@
             "GET"
           ],
           "path": "/api/v1/notes/",
+          "personal": [],
           "requirement": "role:viewer"
         },
         {
@@ -608,6 +664,7 @@
             "POST"
           ],
           "path": "/api/v1/notes/",
+          "personal": [],
           "requirement": "role:editor"
         },
         {
@@ -623,6 +680,7 @@
             "DELETE"
           ],
           "path": "/api/v1/notes/{note_id}",
+          "personal": [],
           "requirement": "role:editor"
         },
         {
@@ -636,6 +694,7 @@
             "GET"
           ],
           "path": "/api/v1/notes/{note_id}",
+          "personal": [],
           "requirement": "role:viewer"
         },
         {
@@ -649,6 +708,7 @@
             "PATCH"
           ],
           "path": "/api/v1/notes/{note_id}",
+          "personal": [],
           "requirement": "role:editor"
         }
       ],
@@ -658,6 +718,12 @@
         "public": false,
         "read": "role:viewer",
         "write": "role:editor"
+      },
+      "rows": {
+        "note": {
+          "access": "shared",
+          "seen_by": null
+        }
       }
     },
     {
@@ -674,6 +740,7 @@
             "GET"
           ],
           "path": "/api/v1/oidc/{provider}/authorize",
+          "personal": [],
           "requirement": "public"
         },
         {
@@ -687,6 +754,7 @@
             "POST"
           ],
           "path": "/api/v1/oidc/{provider}/callback",
+          "personal": [],
           "requirement": "public"
         }
       ],
@@ -695,7 +763,8 @@
         "allows_public_writes": true,
         "public": true,
         "public_reason": "SSO login endpoints must be reachable without a token"
-      }
+      },
+      "rows": {}
     },
     {
       "access": {
@@ -715,6 +784,7 @@
             "GET"
           ],
           "path": "/api/v1/projects/",
+          "personal": [],
           "requirement": "role:viewer"
         },
         {
@@ -728,6 +798,7 @@
             "POST"
           ],
           "path": "/api/v1/projects/",
+          "personal": [],
           "requirement": "role:editor"
         },
         {
@@ -741,6 +812,7 @@
             "DELETE"
           ],
           "path": "/api/v1/projects/{item_id}",
+          "personal": [],
           "requirement": "role:editor"
         },
         {
@@ -754,6 +826,7 @@
             "GET"
           ],
           "path": "/api/v1/projects/{item_id}",
+          "personal": [],
           "requirement": "role:viewer"
         },
         {
@@ -767,6 +840,7 @@
             "PATCH"
           ],
           "path": "/api/v1/projects/{item_id}",
+          "personal": [],
           "requirement": "role:editor"
         }
       ],
@@ -776,6 +850,12 @@
         "public": false,
         "read": "role:viewer",
         "write": "role:editor"
+      },
+      "rows": {
+        "project": {
+          "access": "shared",
+          "seen_by": null
+        }
       }
     },
     {
@@ -792,6 +872,7 @@
             "GET"
           ],
           "path": "/api/v1/quotes/",
+          "personal": [],
           "requirement": "role:viewer"
         },
         {
@@ -805,6 +886,7 @@
             "POST"
           ],
           "path": "/api/v1/quotes/",
+          "personal": [],
           "requirement": "role:editor"
         },
         {
@@ -818,6 +900,7 @@
             "DELETE"
           ],
           "path": "/api/v1/quotes/{item_id}",
+          "personal": [],
           "requirement": "role:editor"
         },
         {
@@ -831,6 +914,7 @@
             "GET"
           ],
           "path": "/api/v1/quotes/{item_id}",
+          "personal": [],
           "requirement": "role:viewer"
         },
         {
@@ -844,6 +928,7 @@
             "PATCH"
           ],
           "path": "/api/v1/quotes/{item_id}",
+          "personal": [],
           "requirement": "role:editor"
         }
       ],
@@ -853,6 +938,12 @@
         "public": false,
         "read": "role:viewer",
         "write": "role:editor"
+      },
+      "rows": {
+        "sales_quote": {
+          "access": "shared",
+          "seen_by": null
+        }
       }
     },
     {
@@ -869,6 +960,7 @@
             "GET"
           ],
           "path": "/api/v1/realtime/sse/{channel_name}",
+          "personal": [],
           "requirement": "public"
         },
         {
@@ -882,6 +974,7 @@
             "POST"
           ],
           "path": "/api/v1/realtime/tickets",
+          "personal": [],
           "requirement": "role:viewer"
         },
         {
@@ -893,6 +986,7 @@
           "extra_permissions": [],
           "methods": [],
           "path": "/api/v1/realtime/ws/{channel_name}",
+          "personal": [],
           "requirement": "public"
         }
       ],
@@ -901,7 +995,8 @@
         "allows_public_writes": true,
         "public": true,
         "public_reason": "realtime handshakes redeem one-use authenticated connection tickets"
-      }
+      },
+      "rows": {}
     },
     {
       "access": null,
@@ -917,6 +1012,7 @@
             "GET"
           ],
           "path": "/api/v1/tasks/",
+          "personal": [],
           "requirement": "role:viewer"
         },
         {
@@ -930,6 +1026,7 @@
             "POST"
           ],
           "path": "/api/v1/tasks/",
+          "personal": [],
           "requirement": "role:editor"
         },
         {
@@ -943,6 +1040,7 @@
             "DELETE"
           ],
           "path": "/api/v1/tasks/{task_id}",
+          "personal": [],
           "requirement": "role:editor"
         },
         {
@@ -956,6 +1054,7 @@
             "GET"
           ],
           "path": "/api/v1/tasks/{task_id}",
+          "personal": [],
           "requirement": "role:viewer"
         },
         {
@@ -969,6 +1068,7 @@
             "PATCH"
           ],
           "path": "/api/v1/tasks/{task_id}",
+          "personal": [],
           "requirement": "role:editor"
         }
       ],
@@ -978,6 +1078,12 @@
         "public": false,
         "read": "role:viewer",
         "write": "role:editor"
+      },
+      "rows": {
+        "task": {
+          "access": "shared",
+          "seen_by": null
+        }
       }
     },
     {
@@ -998,6 +1104,9 @@
             "GET"
           ],
           "path": "/api/v1/users/",
+          "personal": [
+            "email"
+          ],
           "requirement": "role:admin"
         },
         {
@@ -1011,6 +1120,9 @@
             "POST"
           ],
           "path": "/api/v1/users/",
+          "personal": [
+            "email"
+          ],
           "requirement": "role:admin"
         },
         {
@@ -1024,6 +1136,9 @@
             "GET"
           ],
           "path": "/api/v1/users/{user_id}",
+          "personal": [
+            "email"
+          ],
           "requirement": "role:admin"
         },
         {
@@ -1037,6 +1152,9 @@
             "PATCH"
           ],
           "path": "/api/v1/users/{user_id}",
+          "personal": [
+            "email"
+          ],
           "requirement": "role:admin"
         },
         {
@@ -1050,6 +1168,9 @@
             "POST"
           ],
           "path": "/api/v1/users/{user_id}/deactivate",
+          "personal": [
+            "email"
+          ],
           "requirement": "role:admin"
         },
         {
@@ -1063,6 +1184,9 @@
             "POST"
           ],
           "path": "/api/v1/users/{user_id}/reactivate",
+          "personal": [
+            "email"
+          ],
           "requirement": "role:admin"
         },
         {
@@ -1076,6 +1200,9 @@
             "POST"
           ],
           "path": "/api/v1/users/{user_id}/reset-password",
+          "personal": [
+            "email"
+          ],
           "requirement": "role:admin"
         }
       ],
@@ -1085,7 +1212,8 @@
         "public": false,
         "read": "role:admin",
         "write": "role:admin"
-      }
+      },
+      "rows": {}
     },
     {
       "access": null,
@@ -1101,6 +1229,7 @@
             "GET"
           ],
           "path": "/api/v1/webhooks/deliveries",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -1114,6 +1243,7 @@
             "GET"
           ],
           "path": "/api/v1/webhooks/subscriptions",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -1127,6 +1257,7 @@
             "POST"
           ],
           "path": "/api/v1/webhooks/subscriptions",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -1140,6 +1271,7 @@
             "DELETE"
           ],
           "path": "/api/v1/webhooks/subscriptions/{subscription_id}",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -1153,6 +1285,7 @@
             "GET"
           ],
           "path": "/api/v1/webhooks/subscriptions/{subscription_id}",
+          "personal": [],
           "requirement": "role:admin"
         },
         {
@@ -1166,6 +1299,7 @@
             "PATCH"
           ],
           "path": "/api/v1/webhooks/subscriptions/{subscription_id}",
+          "personal": [],
           "requirement": "role:admin"
         }
       ],
@@ -1175,7 +1309,8 @@
         "public": false,
         "read": "role:admin",
         "write": "role:admin"
-      }
+      },
+      "rows": {}
     }
   ],
   "permissions": [

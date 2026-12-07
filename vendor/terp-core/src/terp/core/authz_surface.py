@@ -31,7 +31,7 @@ from fastapi.routing import APIRoute, APIWebSocketRoute, iter_route_contexts
 from starlette.routing import Mount, WebSocketRoute
 
 from terp.core.authz import build_access_model
-from terp.core.authz_changes import authority_changes
+from terp.core.authz_changes import PREDATES_ROW_ACCESS, authority_changes, predates_row_access
 from terp.core.control_plane import ControlPlane
 from terp.core.module_spec import ModuleSpec
 
@@ -64,8 +64,12 @@ def authz_surface(graph: Mapping[str, Any]) -> dict[str, Any]:
     reasons — a model's traits, the reconciliation's ``omitted_routes``, whatever a
     future field adds — and a baseline that churned on those would be regenerated
     reflexively until nobody read the diff. What survives here is what answers "who may
-    reach what": the role ladder, each permission's floor, and per module its policy plus
-    each endpoint's requirement, extra permissions, and per-rung outcome.
+    reach what": the role ladder, each permission's floor, and per module its policy, who
+    sees and changes the rows of each table it serves, and each endpoint's requirement,
+    extra permissions, per-rung outcome and the personal fields it returns (ADR 0238).
+
+    A table's ``reason`` sentence is left out: its wording moves for honest reasons, and
+    the reviewer reads it in the source beside the record's diff.
 
     Sorted at every level, because the baseline is a **diffable** artifact: a set
     rendered in registration order would produce a reviewable diff only by luck.
@@ -85,6 +89,10 @@ def authz_surface(graph: Mapping[str, Any]) -> dict[str, Any]:
             "name": module["name"],
             "policy": module.get("policy"),
             "access": module.get("access"),
+            "rows": {
+                table: {"access": rows["access"], "seen_by": rows["seen_by"]}
+                for table, rows in sorted((module.get("rows") or {}).items())
+            },
             "endpoints": [
                 {
                     "path": endpoint["path"],
@@ -95,6 +103,7 @@ def authz_surface(graph: Mapping[str, Any]) -> dict[str, Any]:
                         rung["role"]: rung["reason"]
                         for rung in endpoint.get("by_role", ())
                     },
+                    "personal": sorted(endpoint.get("personal", ())),
                 }
                 for endpoint in sorted(
                     module.get("endpoints", ()),
@@ -279,8 +288,10 @@ def _problem(
     ordered = [entry for entry in changes if entry["widens"]] + [
         entry for entry in changes if not entry["widens"]
     ]
+    # An app upgrading the framework meets this first, so it is told why before what.
+    lead = f"{PREDATES_ROW_ACCESS}\n" if predates_row_access(record) else ""
     return (
-        f"this app does not serve what {SURFACE_ARTIFACT} records: {len(changes)} "
+        f"{lead}this app does not serve what {SURFACE_ARTIFACT} records: {len(changes)} "
         "difference(s):\n"
         + _listed(
             [f"{'widens' if entry['widens'] else 'narrows'}: {entry['change']}" for entry in ordered]

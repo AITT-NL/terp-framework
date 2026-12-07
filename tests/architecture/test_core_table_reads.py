@@ -41,12 +41,6 @@ from sqlmodel import Field, Relationship, Session, SQLModel, create_engine, sele
 
 from terp.core import BaseTable, OnDelete, OwnedMixin, Ref, SoftDeleteMixin
 from terp.core.audit import audit_actor_ctx
-from terp.core.scoping import (
-    register_owner_read_scope,
-    register_scope_predicate,
-    registered_scope_predicates,
-)
-from terp.core._internal.registry_resets import reset_scope_predicates
 from terp.core._internal.session_guard import UnscopedReadError, WriteGuardedSession
 from terp.capabilities.tenancy import TenantScopedMixin, tenant_context
 
@@ -164,18 +158,6 @@ def engine(terp_db_url: str) -> Iterator[object]:
         yield value
     finally:
         value.dispose()
-
-
-@pytest.fixture
-def owner_scope() -> Iterator[None]:
-    saved = registered_scope_predicates()
-    register_owner_read_scope()
-    try:
-        yield
-    finally:
-        reset_scope_predicates()
-        for predicate in saved:
-            register_scope_predicate(predicate)
 
 
 def _ledger_id(session) -> uuid.UUID:
@@ -427,9 +409,10 @@ def test_a_many_to_many_through_a_row_scoped_link_table_is_refused(engine) -> No
             _ = ledger.tags
 
 
-def test_owner_scope_is_judged_in_the_context_of_the_read(engine, owner_scope) -> None:
+def test_owner_scope_is_judged_in_the_context_of_the_read(engine) -> None:
     # The same Core read, first with no actor, where the owner scope is a no-op and the read
     # passes, then under an actor: a judgement kept from the first would let the second through.
+    # Draft composes OwnedMixin and declares nothing, so it is read as RowAccess.owner().
     core_read = select(func.sum(Draft.__table__.c.amount))  # type: ignore[attr-defined]
     with WriteGuardedSession(engine) as session:
         assert session.exec(core_read).one() == 501

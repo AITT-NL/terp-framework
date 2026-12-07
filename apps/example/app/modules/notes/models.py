@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from sqlmodel import Field
 
-from terp.core import ActorStampedMixin, BaseTable
+from terp.core import ActorStampedMixin, BaseTable, RowAccess
 
 
 class Note(BaseTable, ActorStampedMixin, table=True):
@@ -16,6 +18,9 @@ class Note(BaseTable, ActorStampedMixin, table=True):
     """
 
     __tablename__ = "note"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="the team's notes, read and edited by every member the policy admits"
+    )
 
     title: str = Field(max_length=200, index=True)
     body: str = Field(default="", max_length=10_000)

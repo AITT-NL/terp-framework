@@ -28,6 +28,7 @@ Python rather than mid-transaction on a backend that enforces ``VARCHAR(n)``.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import ClassVar
 
 from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, SQLModel
@@ -36,6 +37,7 @@ from terp.core import (
     LEASE_HOLDER_MAX,
     LEASE_KEY_MAX,
     LEASE_KIND_MAX,
+    RowAccess,
     UtcDateTime,
     UUIDPrimaryKeyMixin,
 )
@@ -48,6 +50,9 @@ def _utc_now() -> datetime:
 
 class ResourceLease(UUIDPrimaryKeyMixin, SQLModel, table=True):  # arch-allow-table-models-use-base-table: lease infra (like OutboxMessage) — the (holder, epoch) fence arbitrates writers, and an OCC version bumped by unrelated updates would invalidate a live lease (see module docstring)
     __tablename__ = "resource_lease"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="lease bookkeeping read by holders and the reaper; it holds no one's data"
+    )
     __table_args__ = (
         UniqueConstraint("resource_kind", "resource_key", name="uq_resource_lease_resource"),
     )

@@ -19,6 +19,7 @@ from terp.arch.rules._support import (
     _MANAGED_ACTOR_COLUMNS,
     _MANAGED_OWNERSHIP_COLUMNS,
     _MANAGED_SCOPE_COLUMNS,
+    _class_names_reaching,
     _is_table_model_class,
     _module_under,
     _rel,
@@ -219,31 +220,16 @@ def check_no_manual_ownership_checks(
     trees = {path: parse(path) for path in iter_python_files(root)}
     violations: list[ArchViolation] = []
 
-    # Every class the tree declares, by NAME, with the base names it composes. Ownership is
-    # then resolved through this graph rather than by looking for `OwnedMixin` in a class's
-    # own bases, which is what the composition twin does with `issubclass` and what this half
-    # used to approximate badly: `class Doc(OwnedRecord)` where `OwnedRecord(OwnedMixin)` read
-    # as unowned, so the clause fired on a model that is owned. Keyed on the bare class name
-    # because an AST cannot resolve an import to a definition — a base named `X` is taken to
-    # be any class named `X` in the scanned tree. That is an approximation in the widening
-    # direction (it can only ever find MORE ownership, never invent a violation), which is the
-    # safe way for a static check to be wrong about a gate whose runtime twin is exact.
-    bases_by_name: dict[str, set[str]] = {}
-    for tree in trees.values():
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ClassDef):
-                bases_by_name.setdefault(node.name, set()).update(
-                    base_name(base) for base in node.bases
-                )
-
-    def composes_ownership(class_name: str, seen: frozenset[str] = frozenset()) -> bool:
-        """Whether *class_name* reaches ``OwnedMixin`` through any chain of bases."""
-        if class_name in seen:
-            return False
-        bases = bases_by_name.get(class_name, set())
-        if "OwnedMixin" in bases:
-            return True
-        return any(composes_ownership(base, seen | {class_name}) for base in bases)
+    # Ownership is resolved through the tree's class graph rather than by looking for
+    # `OwnedMixin` in a class's own bases, which is what the composition twin does with
+    # `issubclass` and what this half used to approximate badly: `class Doc(OwnedRecord)`
+    # where `OwnedRecord(OwnedMixin)` read as unowned, so the clause fired on a model that is
+    # owned. Keyed on the bare class name because an AST cannot resolve an import to a
+    # definition — a base named `X` is taken to be any class named `X` in the scanned tree.
+    # That is an approximation in the widening direction (it can only ever find MORE
+    # ownership, never invent a violation), which is the safe way for a static check to be
+    # wrong about a gate whose runtime twin is exact.
+    owned_classes = _class_names_reaching(root, "OwnedMixin")
 
     owned_models: set[tuple[str, str]] = set()
     service_models: dict[tuple[str, str], tuple[str, str, int]] = {}
@@ -254,7 +240,7 @@ def check_no_manual_ownership_checks(
         for node in ast.walk(tree):
             if not isinstance(node, ast.ClassDef):
                 continue
-            if composes_ownership(node.name):
+            if node.name in owned_classes:
                 owned_models.add((module_name, node.name))
             model = _service_model(node)
             if model is not None:

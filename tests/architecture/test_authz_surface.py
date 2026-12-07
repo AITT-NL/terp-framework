@@ -97,6 +97,7 @@ def test_the_surface_keeps_only_what_is_an_authority_claim() -> None:
     """
     surface = authz_surface(_graph(Policy.default()))
     assert set(surface) == {"authz_surface", "roles", "permissions", "modules"}
+    assert set(_probe_module(surface)) == {"name", "policy", "access", "rows", "endpoints"}
     endpoint = _probe_module(surface)["endpoints"][0]
     assert set(endpoint) == {
         "path",
@@ -104,6 +105,7 @@ def test_the_surface_keeps_only_what_is_an_authority_claim() -> None:
         "requirement",
         "extra_permissions",
         "by_role",
+        "personal",
     }
 
 

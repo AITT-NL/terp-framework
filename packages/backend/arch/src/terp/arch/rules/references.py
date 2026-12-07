@@ -19,8 +19,8 @@ from terp.arch.rules._support import (
     _FIELD_FACTORIES,
     _is_table_model_class,
     _module_under,
+    _class_names_reaching,
     _rel,
-    _soft_delete_capable_class_names,
 )
 
 # Referential actions that cannot fire against a soft-deletable target: that
@@ -116,7 +116,7 @@ def _soft_delete_tables(root: pathlib.Path) -> frozenset[str]:
     model that declares ``deleted_at`` itself behaves identically at the reference
     end, and treating only the mixin as soft-deletable would miss it.
     """
-    capable = _soft_delete_capable_class_names(root)
+    capable = _class_names_reaching(root, "SoftDeleteMixin")
     with_column: set[str] = set()
     for path in iter_python_files(root):
         for node in ast.walk(parse(path)):

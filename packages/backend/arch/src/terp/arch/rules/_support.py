@@ -299,18 +299,18 @@ class ArchViolation:
 # --------------------------------------------------------------------------- #
 # internal helpers
 # --------------------------------------------------------------------------- #
-def _soft_delete_capable_class_names(root: pathlib.Path) -> frozenset[str]:
-    """Class names that compose ``SoftDeleteMixin`` directly or transitively (tree-wide).
+def _class_names_reaching(root: pathlib.Path, trait: str) -> frozenset[str]:
+    """*trait* and the class names that compose it directly or transitively (tree-wide).
 
-    The soft-delete trait is commonly factored into an app-owned base
-    (``class AppTable(BaseTable, SoftDeleteMixin)`` — the pattern ADR 0011
-    recommends), so a table inheriting *that* base is soft-delete too even though
-    ``SoftDeleteMixin`` is absent from its own bases. This walks the whole app
-    tree once, records each class's base names, and computes the taint closure
-    from ``SoftDeleteMixin`` so the guard sees the inherited case as well as the
-    direct one. Name-based, like the sibling rules; a name defined twice merges
-    its bases conservatively (a class is capable if *any* definition composes the
-    trait — fail closed).
+    A trait is commonly factored into an app-owned base (``class AppTable(BaseTable,
+    SoftDeleteMixin)`` — the pattern ADR 0011 recommends), so a table inheriting *that*
+    base composes the trait too even though it is absent from its own bases. This walks
+    the whole tree once, records each class's base names, and computes the closure from
+    *trait*, so a rule sees the inherited case as well as the direct one. The one walk
+    every rule asking "does this class reach a trait" shares (soft delete, ownership).
+    Name-based, like the sibling rules: a base defined outside the tree is not followed,
+    and a name defined twice merges its bases (a class reaches the trait if *any*
+    definition does).
     """
     bases_of: dict[str, set[str]] = {}
     for path in iter_python_files(root):
@@ -319,7 +319,7 @@ def _soft_delete_capable_class_names(root: pathlib.Path) -> frozenset[str]:
                 bases_of.setdefault(node.name, set()).update(
                     base_name(base) for base in node.bases
                 )
-    tainted: set[str] = {"SoftDeleteMixin"}
+    tainted: set[str] = {trait}
     changed = True
     while changed:
         changed = False

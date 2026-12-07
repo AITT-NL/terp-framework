@@ -1,0 +1,7 @@
+[
+  {
+    "rule": "backend/no_internal_imports",
+    "path": "modules/notes/migrations/helpers.py",
+    "line": 1
+  }
+]

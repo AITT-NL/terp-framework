@@ -4,9 +4,10 @@ Drives :class:`~terp.core.BaseService` against synthetic owned models over a rea
 in-memory engine to prove the per-row write gate: an :class:`~terp.core.OwnedMixin`
 row gets ``owner_id`` stamped from the request actor on create, the owner may update
 and delete it, a **non-owner** update / delete (hard or soft) fails closed with
-:class:`~terp.core.PermissionDeniedError`, reads are *not* owner-gated (visibility is
-the separate scope-registry seam), and an unowned row / a non-owned model is
-unrestricted. It also covers the capability seam — a registered predicate is composed
+:class:`~terp.core.PermissionDeniedError`, and an unowned row / a non-owned model is
+unrestricted. The owned models here declare ``RowAccess.owner_writes`` so every row stays
+readable and what is tested is the write gate alone; the read filter an owner table gets
+(ADR 0238) is proven in ``test_row_access``. It also covers the capability seam — a registered predicate is composed
 on top of the built-in owner check and can deny a write — and the registry's reset
 seam, exercising the fail-closed / edge paths the end-to-end reference tests do not all
 reach, so the framework holds 100% line coverage.
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from typing import ClassVar
 
 import pytest
 from sqlalchemy import Engine
@@ -35,6 +37,7 @@ from terp.core import (
     NotFoundError,
     OwnedMixin,
     PermissionDeniedError,
+    RowAccess,
     SoftDeleteMixin,
 )
 from terp.core.audit import bind_audit_actor
@@ -44,7 +47,6 @@ from terp.core.object_authz import (
     registered_object_authz_predicates,
 )
 from terp.core.scoping import (
-    register_owner_read_scope,
     register_scope_predicate,
     registered_scope_predicates,
 )
@@ -54,13 +56,20 @@ from terp.core._internal.registry_resets import (
 )
 
 
+_WRITE_GATE_ONLY = RowAccess.owner_writes(
+    reason="these tests isolate the write gate, so every row stays readable"
+)
+
+
 class _OADoc(BaseTable, OwnedMixin, table=True):
     __tablename__ = "_oa_doc"
+    row_access: ClassVar[RowAccess] = _WRITE_GATE_ONLY
     label: str = Field(max_length=50)
 
 
 class _OASoftDoc(BaseTable, SoftDeleteMixin, OwnedMixin, table=True):
     __tablename__ = "_oa_soft_doc"
+    row_access: ClassVar[RowAccess] = _WRITE_GATE_ONLY
     label: str = Field(max_length=50)
 
 
@@ -259,9 +268,9 @@ def test_non_owner_cannot_soft_delete_but_owner_can(engine: Engine) -> None:
             service.get(session, doc_id)
 
 
-def test_reads_are_not_owner_gated(engine: Engine) -> None:
-    # Object-authz is the *write* gate; read visibility is the scope-registry seam
-    # (ADR 0017). A non-owner can still read an owned row through get/list.
+def test_an_owner_writes_table_is_read_by_a_non_owner(engine: Engine) -> None:
+    # Object-authz is the *write* gate. A table declared owner_writes (ADR 0238) leaves
+    # reads to the module's policy, so a non-owner still reads an owned row through get/list.
     owner, reader = uuid.uuid4(), uuid.uuid4()
     service = _OADocService()
     with Session(engine) as session, bind_audit_actor(owner):
@@ -292,96 +301,3 @@ def test_registered_predicate_gates_writes_through_the_chokepoint(engine: Engine
     with Session(engine) as session, bind_audit_actor(uuid.uuid4()):
         with pytest.raises(PermissionDeniedError):
             service.update(session, plain_id, _DocUpdate(label="y", version=version))
-
-
-# --------------------------------------------------------------------------- #
-# the read half of the trait (opt-in): register_owner_read_scope
-# --------------------------------------------------------------------------- #
-def test_owned_reads_are_unscoped_until_the_seam_is_installed(engine: Engine) -> None:
-    """The gap this closes, asserted first so the opt-in has something to be opposite of.
-
-    ``OwnedMixin`` gates writes and says so; installing the read filter was left to the
-    app, and an exercise left undone reads exactly like a control that is present. A
-    surface described as owner-scoped therefore returned every row to every caller who
-    cleared its role.
-    """
-    mine, theirs = uuid.uuid4(), uuid.uuid4()
-    service = _OADocService()
-    with Session(engine) as session:
-        with bind_audit_actor(theirs):
-            service.create(session, _DocCreate(label="theirs"))
-        with bind_audit_actor(mine):
-            service.create(session, _DocCreate(label="mine"))
-            rows, _total = service.list(session, skip=0, limit=50)
-    assert {row.label for row in rows} == {"mine", "theirs"}
-
-
-def test_the_owner_read_scope_hides_another_actors_rows(engine: Engine) -> None:
-    """Composed with the write gate this is the full property OwnedMixin describes."""
-    register_owner_read_scope()
-    mine, theirs = uuid.uuid4(), uuid.uuid4()
-    service = _OADocService()
-    with Session(engine) as session:
-        with bind_audit_actor(theirs):
-            service.create(session, _DocCreate(label="theirs"))
-        with bind_audit_actor(mine):
-            service.create(session, _DocCreate(label="mine"))
-            rows, _total = service.list(session, skip=0, limit=50)
-            assert {row.label for row in rows} == {"mine"}
-        # And the other actor sees the mirror image, so this is a filter rather than
-        # an ordering accident.
-        with bind_audit_actor(theirs):
-            rows, _total = service.list(session, skip=0, limit=50)
-            assert {row.label for row in rows} == {"theirs"}
-
-
-def test_the_owner_read_scope_leaves_unowned_rows_visible(engine: Engine) -> None:
-    """Matching the write gate, which does not restrict a row with no owner to protect.
-
-    An unowned row is what a job, a migration or a seed writes — there is nobody it
-    could be scoped to, and hiding it would make the rows a system created invisible to
-    every human.
-    """
-    register_owner_read_scope()
-    service = _OADocService()
-    with Session(engine) as session:
-        with bind_audit_actor(None):
-            service.create(session, _DocCreate(label="system"))
-        with bind_audit_actor(uuid.uuid4()):
-            rows, _total = service.list(session, skip=0, limit=50)
-    assert {row.label for row in rows} == {"system"}
-
-
-def test_an_actorless_read_is_not_narrowed_to_nothing(engine: Engine) -> None:
-    """A worker or CLI has no "self" to scope to, so it sees the unscoped set.
-
-    Narrowing to nothing would make background work silently read an empty database —
-    a failure that looks like missing data rather than like a missing actor.
-    """
-    register_owner_read_scope()
-    service = _OADocService()
-    with Session(engine) as session:
-        with bind_audit_actor(uuid.uuid4()):
-            service.create(session, _DocCreate(label="owned"))
-        rows, _total = service.list(session, skip=0, limit=50)
-    assert {row.label for row in rows} == {"owned"}
-
-
-def test_the_owner_read_scope_ignores_a_model_without_the_trait(engine: Engine) -> None:
-    """A predicate must be a no-op for a model it does not govern (the registry contract)."""
-    register_owner_read_scope()
-    service = _OAPlainService()
-    with Session(engine) as session:
-        with bind_audit_actor(uuid.uuid4()):
-            service.create(session, _DocCreate(label="plain"))
-        with bind_audit_actor(uuid.uuid4()):
-            rows, _total = service.list(session, skip=0, limit=50)
-    assert {row.label for row in rows} == {"plain"}
-
-
-def test_installing_the_owner_read_scope_twice_registers_once() -> None:
-    """Idempotent, like every other registration here — a composition root may re-run."""
-    before = len(registered_scope_predicates())
-    register_owner_read_scope()
-    register_owner_read_scope()
-    assert len(registered_scope_predicates()) == before + 1

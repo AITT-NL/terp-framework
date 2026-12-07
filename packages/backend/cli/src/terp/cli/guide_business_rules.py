@@ -13,7 +13,8 @@ Author a rule
 
 From a fresh app, run `uv run terp new module quotes`. The two files below bind
 four rules on one table. When extending an existing model, retain its table
-name, fields, tenant or ownership traits, and existing rules.
+name, fields, tenant or ownership traits, row access (`terp guide ownership`),
+and existing rules.
 
 control_plane/quote_permissions.py
 
@@ -30,7 +31,9 @@ from decimal import Decimal
 from typing import ClassVar
 
 from sqlmodel import Field
-from terp.core import BaseTable, Derived, Invariant, Rules, SoftDeleteMixin, Transitions, col
+from terp.core import (
+    BaseTable, Derived, Invariant, RowAccess, Rules, SoftDeleteMixin, Transitions, col,
+)
 
 from control_plane.quote_permissions import APPROVE
 
@@ -40,6 +43,10 @@ def net_margin(revenue, material, labour):
 
 
 class Quote(BaseTable, SoftDeleteMixin, table=True):
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="quotes are the sales team's common work: everyone the policy admits reads "
+        "and changes them")
+
     name: str = Field(max_length=200, index=True)
     status: str = Field(default="draft", max_length=16)
     discount_pct: Decimal = Field(default=Decimal(0), max_digits=5, decimal_places=2)

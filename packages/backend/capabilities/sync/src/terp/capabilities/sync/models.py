@@ -21,12 +21,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import Final
+from typing import ClassVar, Final
 
 from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, SQLModel
 
-from terp.core import BaseTable, UtcDateTime, UUIDPrimaryKeyMixin
+from terp.core import BaseTable, RowAccess, UtcDateTime, UUIDPrimaryKeyMixin
 
 # Mapping/run status + record-log actions (plain str columns, dependency-light leaves like
 # ``AuditEvent.action`` — never a higher-layer enum on the table).
@@ -75,6 +75,9 @@ class SyncMapping(BaseTable, table=True):
     """
 
     __tablename__ = "sync_mapping"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="an integration's record mappings, which its administrators manage together"
+    )
     __table_args__ = (
         UniqueConstraint(
             "tenant_scope", "entity_type", "local_id", name="uq_sync_mapping_local"
@@ -107,6 +110,9 @@ class SyncRun(BaseTable, table=True):
     """
 
     __tablename__ = "sync_run"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="an integration's run history, which its administrators read together"
+    )
 
     tenant_scope: str = Field(default=_GLOBAL_TENANT_SCOPE, max_length=36, index=True)
     tenant_id: uuid.UUID | None = Field(default=None, index=True)
@@ -133,6 +139,9 @@ class SyncRun(BaseTable, table=True):
 
 class SyncRecordLog(UUIDPrimaryKeyMixin, SQLModel, table=True):  # arch-allow-table-models-use-base-table: append-only per-record log (like AuditEvent) — immutable, no version/updated_at by design (see module docstring)
     __tablename__ = "sync_record_log"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="an integration's per-record history, which its administrators read together"
+    )
 
     run_id: uuid.UUID = Field(index=True)
     tenant_scope: str = Field(default=_GLOBAL_TENANT_SCOPE, max_length=36, index=True)

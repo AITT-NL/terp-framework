@@ -98,7 +98,8 @@ a guard to make a change pass:
    decision, with its rationale in the catalog.
 5. **Own per-row writes with a trait** — never hand-roll an `owner_id` check; compose
    `OwnedMixin` for per-row write authorization (the `no_manual_ownership_checks` rule
-   enforces it). Detail: `terp guide ownership`.
+   enforces it); who reads those rows is the table's `RowAccess` (item 11). Detail:
+   `terp guide ownership`.
 6. **Lease work, never hand-roll custody** — a table must not declare its own
    `locked_by` / `locked_until` / `heartbeat_at` pair (the `no_manual_lease_columns`
    rule refuses it). Take a lease on `LeaseResource.for_row(row)` — or on a
@@ -153,6 +154,17 @@ a guard to make a change pass:
     replaced it. Use the seam the framework gives: a `create_app` parameter, a `ModuleSpec`,
     a registered predicate. The `no_framework_patching` rule refuses the replacement.
     Detail: `terp guide capability`.
+
+11. **Every table says who sees and changes its rows** — declare
+    `row_access: ClassVar[RowAccess]` on the table class itself, in one of three forms:
+    `RowAccess.owner()` (only the owner; `seen_by=Roles.ADMIN` lets a role read every
+    row), `RowAccess.owner_writes(reason="...")` (everyone the policy admits reads, only
+    the owner changes) or `RowAccess.shared(reason="...")` (no row has an owner). The
+    owner forms need `OwnedMixin` and `shared` refuses it; a wider form's reason is a
+    sentence in a string literal, the one a reviewer reads. The
+    `tables_declare_row_access` rule refuses the undeclared form and takes no opt-out
+    marker, and `create_app` refuses to start while a table a mounted module's declared
+    service binds has not declared. Detail: `terp guide ownership`.
 
 ## Frontend conventions
 

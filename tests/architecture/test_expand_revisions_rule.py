@@ -269,7 +269,7 @@ def test_a_key_onto_a_soft_deleted_table_is_refused(tmp_path: pathlib.Path) -> N
 def test_no_marker_excuses_an_off_list_operation(tmp_path: pathlib.Path) -> None:
     """Neither this rule's own token nor ``no_destructive_migrations``' suppresses it."""
     app = tmp_path / "app"
-    assert RULES_WITHOUT_AN_OPT_OUT == {"expand_revisions_only_expand"}
+    assert RULES_WITHOUT_AN_OPT_OUT == {"expand_revisions_only_expand", "tables_declare_row_access"}
     for marker in (
         "# arch-allow-expand-revisions-only-expand: reviewed",
         "# arch-allow-no-destructive-migrations: reviewed",

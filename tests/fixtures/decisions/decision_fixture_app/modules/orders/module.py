@@ -18,6 +18,7 @@ from terp.core import (
     Invariant,
     ModuleSpec,
     Policy,
+    RowAccess,
     Rules,
     col,
 )
@@ -33,6 +34,9 @@ class FixtureBase(BaseTable, registry=registry()):
 
 class FixtureOrder(FixtureBase, table=True):
     __tablename__ = "fixture_order"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="a fixture's orders, read and changed by every caller the policy admits"
+    )
     discount_pct: Decimal = Field(default=Decimal(0), max_digits=5, decimal_places=2)
     revenue: Decimal = Field(default=Decimal(0), max_digits=12, decimal_places=2)
     cost: Decimal = Field(default=Decimal(0), max_digits=12, decimal_places=2)
