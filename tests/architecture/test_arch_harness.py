@@ -327,7 +327,10 @@ def test_no_internal_imports_refuses_a_name_spelled_rather_than_imported(
         "class Holder:\n    _internal = 1\n\n\nHolder()._internal\n",
         "import operator\noperator.attrgetter('owner.name')\n",
         "count = '%s readers' % 'two'\n",
-        "path = '.'.join(['app', 'modules', 'notes'])\n",
+        # A format its operand does not fit is no string at all, and no reach.
+        "count = '%d readers' % ('two',)\n",
+        "share = '100%' % ()\n",
+        "path ='.'.join(['app', 'modules', 'notes'])\n",
         "import terp.core\ngetattr(terp.core, 'BaseService')\n",
         "prefix = 'bind_' + 'request'\n",
     ],
