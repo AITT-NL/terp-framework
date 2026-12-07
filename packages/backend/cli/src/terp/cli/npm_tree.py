@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import struct
 import sys
 
 #: The three gates npm puts on a platform-specific package.
@@ -22,8 +23,18 @@ _GATES = ("os", "cpu", "libc")
 _MUSL_LOADERS = pathlib.Path("/lib")
 
 
+def _pointer_bits() -> int:
+    """The width of this process's own pointers, which a 64-bit kernel does not change."""
+    return struct.calcsize("P") * 8
+
+
 def node_platform() -> tuple[str, str]:
-    """This machine as npm names it — ``process.platform`` / ``process.arch``."""
+    """This machine as npm names it — ``process.platform`` / ``process.arch``.
+
+    ``platform.machine`` names the kernel's processor. A 32-bit userland on a 64-bit
+    kernel (32-bit Raspberry Pi OS on a Pi 4) runs a 32-bit Node, which names itself
+    ``arm`` or ``ia32``; there this process's own width decides.
+    """
     import platform as _platform
 
     system = {"win32": "win32", "darwin": "darwin"}.get(sys.platform, "linux")
@@ -42,6 +53,8 @@ def node_platform() -> tuple[str, str]:
         "loongarch64": "loong64",
         "ppc64le": "ppc64",
     }.get(machine, machine)
+    if _pointer_bits() == 32:
+        arch = {"x64": "ia32", "arm64": "arm"}.get(arch, arch)
     return system, arch
 
 
@@ -108,8 +121,8 @@ def _allows(gate: object, current: str) -> bool:
 def _installed_gates(package: pathlib.Path) -> dict[str, object]:
     """The gates the package installed at *package* declares in its own manifest.
 
-    npm reads ``libc`` from there when it installs and does not copy it into the
-    lockfile, so for ``libc`` the installed manifest is the only record.
+    npm does not copy ``libc`` into the lockfile, so for ``libc`` the installed
+    manifest is the only record.
     """
     try:
         manifest = json.loads((package / "package.json").read_text(encoding="utf-8"))
@@ -263,7 +276,9 @@ def node_modules_problem(root: pathlib.Path, workspace: str) -> str | None:
     # nor a -musl binding's libc into the lockfile, and installs one of them or
     # both, so the flavour this machine is not may well be absent. Those
     # entries' absence counts only when not one of them is here, which no Linux
-    # install leaves.
+    # install leaves. A tree that holds one binding and lacks another is an
+    # incomplete install rather than another platform's, and npm's own error
+    # names the module it lacks.
     needed = [name for name, entry in gated.items() if fits(entry)]
     unsure = [
         name for name in needed if libc is not None and not gated[name].get("libc")
