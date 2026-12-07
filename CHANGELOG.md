@@ -131,7 +131,9 @@ decision, 0001 onwards.
   app's first `terp verify --profile full` was red without it. Measured against 0.50.0 on a
   clean render: the commands reach a green `terp check` and, with the surface committed, a green
   full profile. `tests/architecture/test_template_quickstart.py` holds the three mistakes; each
-  test was turned red by putting its mistake back.
+  test was turned red by putting its mistake back. The generated app's README no longer calls
+  `terp check` the same as CI: CI runs it inside `terp verify --profile full`, with the other
+  checks.
 
 ### Upgrade notes
 
