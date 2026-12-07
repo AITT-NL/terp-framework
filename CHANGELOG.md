@@ -32,7 +32,8 @@ decision, 0001 onwards.
   A file served through a declared `FileRef` on a row its caller may read (`load_for`,
   `link_for`) and the bytes an app-signed link names are served as before: both were
   authorized before the file's row is read, and the kernel reads that one row past the owner
-  filter for them, through a control app modules cannot import or reach by name. The
+  filter for them, through a control `terp check` refuses wherever app source names it:
+  imported, read as an attribute, or spelled as a string. The
   reference followed is the one the row stores, read under that row's own scope: a row built
   in memory, one the caller cannot read, or one whose reference changed and was not saved is
   a 404, where it used to serve whatever file the object named.
@@ -52,8 +53,10 @@ decision, 0001 onwards.
   name and rank. Every table a capability ships declares its row access: `WebhookSubscription` is
   `owner_writes` and the rest besides `File` are `shared`, each with its reason. The example
   and reference apps declare theirs. The runtime security case `rows.owner-private` proves the
-  filter over HTTP, through every read path, for an owner, a `seen_by` role and an anonymous
-  caller (`docs/security-boundaries.md`).
+  filter over HTTP for an owner, a `seen_by` role and an anonymous caller, through a list and
+  its total, a detail read and a write, relationship loads and the files routes. The reference
+  check, statistics, jobs, realtime and the file a stored reference names are proven by the
+  unit tests its row in `docs/security-boundaries.md` lists.
 
 - **`terp check` refuses a table that does not say who sees and changes its rows (ADR 0237).**
   The `tables_declare_row_access` rule is the build-time half of the boot refusal, and it reads
@@ -145,11 +148,15 @@ decision, 0001 onwards.
 
 ### Changed
 
-- **`no_internal_imports` refuses the owner read filter's kernel-only controls by name (ADR
-  0237).** A module's own imports are attributes of it, so a kernel or capability module that
-  imported `vouched_owner_read` or a reader binder would hand it on: importing one of those
-  names from any module, or reaching it as an attribute, is refused like the import of
-  `terp.core._internal` itself.
+- **`no_internal_imports` refuses the owner read filter's kernel-only controls by name, and the
+  internal namespace however the source reaches it (ADR 0237).** A module's own imports are
+  attributes of it, so a kernel or capability module that imported `vouched_owner_read` or a
+  reader binder would hand it on: importing one of those names from any module, reading it as
+  an attribute, or naming it as a string (`getattr`, `vars()`, `__dict__`, `attrgetter`, a
+  string joined with `+`) is refused like the import of `terp.core._internal` itself. So is
+  `terp.core._internal` imported by a string (`import_module`, `__import__`, `sys.modules`) or
+  a relative name, or read as an attribute of the framework. A name computed at run time is
+  beyond what the source shows; the rule's page lists that with its other residuals.
 - **A realtime message is served as its ticket's principal.** The handler's reads are held to
   the owner read filter as that caller's, `seen_by` included, as an HTTP request's are; it was
   stamped as their write already. The realtime capability takes one justified opt-out for the
@@ -246,6 +253,10 @@ decision, 0001 onwards.
   `uv run terp inspect access --app app.main:build --format surface > authz-surface.json`. The
   record's format number stays 1: the keys are additive, so a tool that checks
   `"authz_surface": 1` keeps working.
+- **`terp check` refuses `terp.core._internal` named as a string or read as an attribute.** A
+  module that reached it through `importlib.import_module(...)`, `sys.modules[...]` or
+  `terp.core._internal` reached what an import of it was refused for: import from the public
+  `terp.core` surface instead.
 - **A `# arch-allow-tables-declare-row-access` marker suppresses nothing.** Where `terp check`
   says an owner form's class does not reach `OwnedMixin` but it does, through a base class from
   another package, name `OwnedMixin` among the table's own bases.

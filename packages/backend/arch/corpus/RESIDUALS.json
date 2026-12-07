@@ -40,6 +40,11 @@
       "a change to what the framework reads instead of to its functions (`os.environ['ENVIRONMENT'] = 'local'` before the settings are read, `os.chdir` before the app is composed) is not this rule's subject",
       "a function changed without an assignment the source shows (through `ctypes`, or through the garbage collector's references) is not required to be seen"
     ],
+    "backend/no_internal_imports": [
+      "a control or an internal module named by a string the source does not spell out (built with anything but `+` of literals, read from a file or a setting, or passed in from another module) is not required to be seen",
+      "a framework module bound in another file (`from app.wiring import kernel`, where `kernel` is `terp.core`) is not required to be followed to an `_internal` attribute: the rule reads one file at a time, and follows a name only through plain assignments",
+      "an object reached through the interpreter's state rather than by a name (the garbage collector's references, a context's variables, a function's `__globals__` of a module the file did not name) is not required to be seen"
+    ],
     "backend/no_manual_actor_stamping": [
       "a stamp written through the attribute API (`setattr(row, \"created_by_id\", ...)`) is not required to be seen as an assignment",
       "a comparison expressed as a method call on the column (`.in_(...)`, `.is_(...)`) rather than as an operator is not required to be seen as a comparison"

@@ -19,8 +19,10 @@ decided before the file's row is read, and the reader is not the file's owner in
 These live here, under ``terp.core._internal``, because each is a control whose misuse is
 silent. A module that could bind a reader with a higher role, or vouch for its own read,
 would see every row of every owner table, and every architecture rule would still pass. The
-``no_internal_imports`` rule refuses a module the import, and the names themselves wherever a
-kernel module re-exports them, as it does ``allow_session_writes``.
+``no_internal_imports`` rule refuses a module this namespace however its source reaches it,
+and the names themselves wherever a module that imported them would hand them on: imported,
+read as an attribute, or named as a string. It is a build-time control: nothing at runtime
+tells the kernel's call from an app module's, and a name computed at run time is past it.
 """
 
 from __future__ import annotations

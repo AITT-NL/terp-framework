@@ -130,9 +130,14 @@ those is a 404. Tenancy, soft delete, every scope predicate and the write gate s
 the block.
 
 The binders and the vouched read live in `terp.core._internal`. `no_internal_imports` refuses an
-app module that import, and refuses the control names themselves wherever they are reached: a
-module's own imports are attributes of it, so a kernel or capability module that imported one
-would otherwise hand it on.
+app module that namespace however its source spells it: imported, imported by a string, or read
+as an attribute of the framework. It refuses the control names too, wherever a module that
+imported them would hand them on (a module's own imports are attributes of it): imported from
+that module, read as its attribute, or named as a string, as `getattr(kernel,
+"bind_request_reader")` names one. That is a build-time control and the only one: nothing at
+runtime tells the kernel's call of a binder from an app module's. A name computed at run time,
+or an object found through the interpreter's state, is beyond what the source shows, and the
+rule's recorded residuals say so.
 
 *Delegated choice:* reads by a `seen_by` caller are not written to the audit trail. ADR 0118
 keeps disclosure deliberate per endpoint, because emitting one on every list read would bury the
@@ -283,6 +288,9 @@ authority, which teaches its readers to ignore it. For rows it cannot work at al
 - **Personal fields in dataclass or `TypedDict` response models.** The record reads them from
   pydantic models only.
 - **Withholding a personal field from some readers at runtime** (decision 6).
+- **A runtime refusal of a reader bound outside the kernel** (decision 2). The binders and the
+  vouched read are kept from app modules at build time only, so a name computed at run time
+  gets past them; `no_internal_imports` records that among its residuals.
 - **An external security review** of these seams is still to be done.
 
 ## Alternatives considered

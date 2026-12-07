@@ -172,6 +172,125 @@ def test_no_internal_imports_refuses_a_kernel_only_control_wherever_it_is_reache
     assert check_no_internal_imports(app) == []
 
 
+#: Each way a module names a control or the internal namespace without importing it, and the
+#: words its one finding says.
+_REACHED_BY_NAME = {
+    "getattr with the name": (
+        "import terp.core.app as kernel\ngetattr(kernel, 'bind_request_reader')(None, None)\n",
+        "as a string",
+    ),
+    "the name joined from parts": (
+        "import terp.core.app as kernel\ngetattr(kernel, 'bind_' + 'request_' + 'reader')\n",
+        "as a string",
+    ),
+    "a namespace by key": (
+        "import terp.core.app as kernel\nvars(kernel)['bind_request_reader']\n", "as a string"
+    ),
+    "a module's __dict__ by key": (
+        "from terp.core import row_access\nrow_access.__dict__['current_row_reader']\n",
+        "as a string",
+    ),
+    "an attribute getter": (
+        "import operator\nfrom terp.capabilities.files import service\n"
+        "operator.attrgetter('vouched_owner_read')(service)\n",
+        "as a string",
+    ),
+    "import_module of the internal module": (
+        "import importlib\nimportlib.import_module('terp.core._internal.row_reader')\n",
+        "names the internal module",
+    ),
+    "__import__ of the internal namespace": (
+        "__import__('terp.core._internal')\n", "names the internal module"
+    ),
+    "the module registry by key": (
+        "import sys\nsys.modules['terp.core._internal.row_reader']\n", "names the internal module"
+    ),
+    "a relative import by name": (
+        "from importlib import import_module\nimport_module('._internal.row_reader', 'terp.core')\n",
+        "by a relative name",
+    ),
+    "a relative import with a package keyword": (
+        "import importlib\nimportlib.import_module('._internal', package='terp.core')\n",
+        "by a relative name",
+    ),
+    "an absolute name with a package beside it": (
+        "import importlib\nimportlib.import_module('terp.core._internal.row_reader', 'terp')\n",
+        "names the internal module",
+    ),
+    "the namespace as an attribute": (
+        "import terp.core\nterp.core._internal.row_reader\n", "as an attribute"
+    ),
+    "the namespace through an alias": (
+        "import terp.core as kernel\nreader = kernel._internal\n", "as an attribute"
+    ),
+    "the namespace of an imported package": ("from terp import core\ncore._internal\n", "as an attribute"),
+    "the namespace by getattr": ("import terp.core\ngetattr(terp.core, '_internal')\n", "as an attribute"),
+    "the namespace by key": ("import terp.core\nvars(terp.core)['_internal']\n", "as an attribute"),
+    "the namespace of a module imported by name": (
+        "import importlib\nimportlib.import_module('terp.core')._internal\n", "as an attribute"
+    ),
+    "the namespace through a plain assignment": (
+        "import terp\nkernel = terp.core\nkernel._internal\n", "as an attribute"
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_REACHED_BY_NAME))
+def test_no_internal_imports_refuses_a_name_spelled_rather_than_imported(
+    tmp_path: pathlib.Path, shape: str
+) -> None:
+    """ADR 0237: a control or the internal namespace named as a string, or reached as an
+    attribute of the framework, is the same reach as importing it."""
+    app = tmp_path / "app"
+    source, words = _REACHED_BY_NAME[shape]
+    _write(app, "modules/notes/service.py", source)
+    found = check_no_internal_imports(app)
+    assert len(found) == 1, (shape, [violation.message for violation in found])
+    assert words in found[0].message, shape
+    assert found[0].message.endswith(
+        ("use the public terp.core surface instead", "declared FileRef (load_for, link_for)")
+    ), shape
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "label = 'bind request reader'\n",
+        "import importlib\nimportlib.import_module('terp.core.app')\n",
+        "import importlib\nimportlib.import_module('.models', 'app.modules.notes')\n",
+        "import importlib\nimportlib.import_module('...models', 'app')\n",
+        "import os\nos.path.join('._internal', 'terp.core')\n",
+        "settings = {'_internal': 1}\nsettings['_internal']\n",
+        "note = 'see terp.core._internal_notes'\n",
+        "class Holder:\n    _internal = 1\n\n\nHolder()._internal\n",
+        "import json\ngetattr(json, '_internal', None)\n",
+        "import terp.core\ngetattr(terp.core, 'BaseService')\n",
+        "prefix = 'bind_' + 'request'\n",
+    ],
+)
+def test_no_internal_imports_leaves_what_only_resembles_a_reach(
+    tmp_path: pathlib.Path, source: str
+) -> None:
+    app = tmp_path / "app"
+    _write(app, "modules/notes/service.py", source)
+    assert check_no_internal_imports(app) == [], source
+
+
+@pytest.mark.parametrize(
+    ("package", "refused"),
+    [("terp.core", False), ("terp.arch", False), ("terp.capabilities.files", True), ("app", True)],
+)
+def test_only_the_packages_that_define_the_names_may_spell_them(
+    tmp_path: pathlib.Path, package: str, refused: bool
+) -> None:
+    """The kernel holds the controls and this checker keeps a copy to refuse them by; every
+    other package, a capability included, is held to the spelled forms."""
+    root = tmp_path / "pkg"
+    _write(root, "names.py", "__all__ = ['bind_request_reader']\nPREFIX = 'terp.core._internal'\n")
+    found = check_no_internal_imports(root, package=package)
+    assert len(found) == (2 if refused else 0), package
+
+
 def test_an_internal_import_of_a_kernel_only_control_is_refused_once(tmp_path: pathlib.Path) -> None:
     """Importing a control from `_internal` is one offence: refused as the internal import it
     is, and not a second time by name, so one marker answers one finding."""
