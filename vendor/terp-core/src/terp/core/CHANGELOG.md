@@ -10,7 +10,7 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
-## 0.51.0 — unreleased
+## 0.52.0 — unreleased
 
 ### Security
 
@@ -89,6 +89,127 @@ decision, 0001 onwards.
   and neither is a table leaving the record: a table a route still reads can leave it with its
   service while its declaration widens. `terp inspect access --format json` shows each served
   table's row access and reason, and each route's personal fields.
+
+### Changed
+
+- **`no_internal_imports` refuses the owner read filter's kernel-only controls by name, and the
+  internal namespace however the source reaches it (ADR 0238).** A module's own imports are
+  attributes of it, so a kernel or capability module that imported `vouched_owner_read` or a
+  reader binder would hand it on: importing one of those names from any module, reading it as
+  an attribute, or naming it as a string (`getattr`, `vars()`, `__dict__`, `attrgetter`) is
+  refused like the import of `terp.core._internal` itself, and so is the request binder
+  factory, `build_audit_actor_binder`, which binds whichever principal it is handed. So is
+  `terp.core._internal` imported by a string (`import_module`, `__import__`, `sys.modules`) or
+  a relative name, imported as `from terp.core import _internal`, or read as an attribute of
+  the framework. A string is read as a path: a control or `_internal` as one part of a dotted
+  or `module:attr` string (`pkgutil.resolve_name("terp.core:_internal.row_reader")`,
+  `attrgetter("row_access.current_row_reader")`) is the same reach, and a string put
+  together from literals (`+`, `%`, an f-string, `str.join`) is read whole; text with
+  whitespace in it is prose. The rule reads `tests/` and `migrations/` too: both are
+  importable, so a reach placed there and re-exported is the same reach. A name computed at
+  run time, and a framework module's private helper reached by its underscore name, are
+  beyond what the rule holds; its page lists them with its other residuals. The
+  framework's own scan of `terp.core` and `terp.arch`, which define those names, lifts the
+  spelled forms with a flag on its root, `ScanRoot(..., defines_controls=True)`. A package
+  name lifts nothing, so a directory an app names `terp.core` is held to them. `terp check`,
+  which `terp verify` runs in an app's CI, never sets the flag, and nothing an app declares
+  can.
+- **A realtime message is served as its ticket's principal.** The handler's reads are held to
+  the owner read filter as that caller's, `seen_by` included, as an HTTP request's are; it was
+  stamped as their write already. So is the recheck of a connection's grants and audience at
+  the handshake, on each frame and on each heartbeat: an audience read from an owner table no
+  longer refuses every connection. The router binds it in its own message session, and the
+  realtime capability takes one justified opt-out for the binding the kernel keeps internal.
+- **`terp scaffold` writes the table's row access (ADR 0238).** `owner-private` and
+  `tenant-owner` declare `RowAccess.owner()`. `shared`, `role-gated` and `tenant-private`
+  declare `RowAccess.shared(reason=...)` with a sentence saying who reads and changes the rows
+  under that profile, and the profile's message names the form it wrote.
+- **`terp guide ownership` teaches row access:** the three forms, what the kernel's read filter
+  does in each context, `seen_by`, the controls that hold it, and the removal of
+  `register_owner_read_scope()`. The guide overview gains golden rule 8.
+- **`terp inspect access` reads each table's declaration.** An owner table's read scope lists
+  `owner`, and the `seen_by` role that reads every row. The "writes only" warning is given for
+  an `owner_writes` table rather than every `OwnedMixin` table, and a served table that
+  declares nothing is warned as the one `create_app` refuses. In the authority check, a
+  table's change is reported under the subject `module` and a route's personal fields under
+  `endpoint`, so a tool that reads `authority_changes` needs no new subject.
+
+### Removed
+
+- **`register_owner_read_scope()`.** The owner read filter is the kernel's own and is decided
+  per table, by `RowAccess`. The removed filter showed a row with no owner to every caller; the
+  kernel's shows it to no actor, only to a `seen_by` caller and to work with no actor.
+
+### Upgrade notes
+
+- **Every table declares who sees and changes its rows.** An app does not start while a table
+  its modules' services bind has no `row_access`, and `terp check` names every table model
+  without one. For each, pick the form that is true (`terp guide ownership`): `owner()` for one
+  person's records, `owner_writes(reason=...)` for rows everyone reads and only their author
+  changes, `shared(reason=...)` for a team's common data. A table defined in a test that a
+  test app serves through a declared service needs one too.
+- **An `OwnedMixin` table that declared nothing is now owner-private on read.** A screen that
+  listed every user's rows of such a table lists the caller's own. Declare
+  `RowAccess.owner_writes(reason=...)` where everyone the policy admits should read them, or
+  `RowAccess.owner(seen_by=...)` where one role should. A job reads what its actor owns. Drop
+  any call to `register_owner_read_scope()`: it is gone, and its filter is now the default.
+- **The files capability's administrators see their own uploads.** One that relied on seeing
+  another's file through the list or detail route no longer does; serve it through a declared
+  `FileRef` on a record both may read (`load_for`, `link_for`). A file a job stores is its
+  actor's, so one a scheduled job stores belongs to the system actor, or to nobody where none
+  is configured, and no reader owns it: the reference app's
+  `GET /api/v1/notices/snapshots/{id}/link` is the pattern.
+
+- **`load_for` and `link_for` take a stored row.** The reference they follow is read back
+  from the referencing row as saved, under its own scope. A route that built the row in memory,
+  or changed its reference before saving, gets a 404: save the row first, through its service.
+- **`seen_by` names a role of the app's own ladder.** An app whose permission model gives
+  `admin` another rank than `Roles.ADMIN`'s, or has no `admin`, passes its own role object.
+- **An authority record written before this release has no `rows` and no `personal`.** The
+  check and the startup comparison read the missing keys as empty and open with a sentence
+  saying the record predates row access. Every table the app serves, and every route that
+  returns a personal field, is then listed as an unreviewed change: owner-only tables as
+  narrowings, the rest as widenings. Outside `ENVIRONMENT=local` the app does not start until
+  the record is written again; under local it warns. Declare every table's row access, have
+  the app's owner review the listed changes, and write the record again in the same change:
+  `uv run terp inspect access --app app.main:build --format surface > authz-surface.json`. The
+  record's format number stays 1: the keys are additive, so a tool that checks
+  `"authz_surface": 1` keeps working.
+- **`terp check` refuses `terp.core._internal` named as a string or read as an attribute.** A
+  module that reached it through `importlib.import_module(...)`, `sys.modules[...]`,
+  `from terp.core import _internal` or `terp.core._internal` reached what an import of it was
+  refused for: import from the public `terp.core` surface instead. A string whose dotted or
+  `module:attr` parts include `_internal` or a kernel-only control is refused too, so a key or
+  an attribute name spelled exactly `_internal` is renamed. The rule now reads `tests/` and
+  `migrations/` under the app root as well.
+- **`build_audit_actor_binder` is no longer exported from `terp.core.app`.** It binds whichever
+  principal it is handed, so `terp check` refuses it in app source as it refuses the reader
+  binders. `create_app` mounts it on every router; an app composes nothing with it.
+- **`seal_link` takes the session.** `seal_link(session, file_id, expires_at, inline=...)`
+  seals a link only for a file a read through *session* finds, and is a 404 otherwise.
+  `FileService.link` and `link_for` pass theirs.
+- **`as_ticket_principal` is gone.** The realtime router binds each message's principal in its
+  own message session, for the handler and for every recheck.
+- **A job enqueued under a rebound audit actor is refused.** In a request, a job or a realtime
+  message, `enqueue` inside `bind_audit_actor(other)` raises `PermissionDeniedError`
+  (`job_actor_is_not_the_reader`), and so does an envelope naming another actor handed to a
+  queue directly: a job runs as the caller that enqueues it. Work that must run as another
+  actor is scheduled.
+- **Work handed to a thread reads no owner row through the request's session.** A read through
+  the session a request, a job or a realtime message was served with, made on an executor, a
+  thread pool or in a fresh context, finds no owner row. Read in the request and hand the rows
+  to the work.
+- **`tables_declare_row_access` reads only `terp.core`'s `RowAccess`.** A declaration through a
+  `RowAccess` the file defines, binds again, imports from elsewhere or reaches through another
+  module is refused: import it as `from terp.core import RowAccess`.
+- **A `# arch-allow-tables-declare-row-access` marker suppresses nothing.** Where `terp check`
+  says an owner form's class does not reach `OwnedMixin` but it does, through a base class from
+  another package, name `OwnedMixin` among the table's own bases.
+
+## 0.51.0 — 2026-12-07
+
+### Added
+
 - **A module names the business decisions its owner reviews (ADR 0233).** `ModuleSpec` gains
   `decisions=`, at one of three levels. `Decisions("quotes.margin", Custom(...))` is
   declaration-first: it names each decision, a rule its tables declare by id and one made in
@@ -174,47 +295,6 @@ decision, 0001 onwards.
 
 ### Changed
 
-- **`no_internal_imports` refuses the owner read filter's kernel-only controls by name, and the
-  internal namespace however the source reaches it (ADR 0238).** A module's own imports are
-  attributes of it, so a kernel or capability module that imported `vouched_owner_read` or a
-  reader binder would hand it on: importing one of those names from any module, reading it as
-  an attribute, or naming it as a string (`getattr`, `vars()`, `__dict__`, `attrgetter`) is
-  refused like the import of `terp.core._internal` itself, and so is the request binder
-  factory, `build_audit_actor_binder`, which binds whichever principal it is handed. So is
-  `terp.core._internal` imported by a string (`import_module`, `__import__`, `sys.modules`) or
-  a relative name, imported as `from terp.core import _internal`, or read as an attribute of
-  the framework. A string is read as a path: a control or `_internal` as one part of a dotted
-  or `module:attr` string (`pkgutil.resolve_name("terp.core:_internal.row_reader")`,
-  `attrgetter("row_access.current_row_reader")`) is the same reach, and a string put
-  together from literals (`+`, `%`, an f-string, `str.join`) is read whole; text with
-  whitespace in it is prose. The rule reads `tests/` and `migrations/` too: both are
-  importable, so a reach placed there and re-exported is the same reach. A name computed at
-  run time, and a framework module's private helper reached by its underscore name, are
-  beyond what the rule holds; its page lists them with its other residuals. The
-  framework's own scan of `terp.core` and `terp.arch`, which define those names, lifts the
-  spelled forms with a flag on its root, `ScanRoot(..., defines_controls=True)`. A package
-  name lifts nothing, so a directory an app names `terp.core` is held to them. `terp check`,
-  which `terp verify` runs in an app's CI, never sets the flag, and nothing an app declares
-  can.
-- **A realtime message is served as its ticket's principal.** The handler's reads are held to
-  the owner read filter as that caller's, `seen_by` included, as an HTTP request's are; it was
-  stamped as their write already. So is the recheck of a connection's grants and audience at
-  the handshake, on each frame and on each heartbeat: an audience read from an owner table no
-  longer refuses every connection. The router binds it in its own message session, and the
-  realtime capability takes one justified opt-out for the binding the kernel keeps internal.
-- **`terp scaffold` writes the table's row access (ADR 0238).** `owner-private` and
-  `tenant-owner` declare `RowAccess.owner()`. `shared`, `role-gated` and `tenant-private`
-  declare `RowAccess.shared(reason=...)` with a sentence saying who reads and changes the rows
-  under that profile, and the profile's message names the form it wrote.
-- **`terp guide ownership` teaches row access:** the three forms, what the kernel's read filter
-  does in each context, `seen_by`, the controls that hold it, and the removal of
-  `register_owner_read_scope()`. The guide overview gains golden rule 8.
-- **`terp inspect access` reads each table's declaration.** An owner table's read scope lists
-  `owner`, and the `seen_by` role that reads every row. The "writes only" warning is given for
-  an `owner_writes` table rather than every `OwnedMixin` table, and a served table that
-  declares nothing is warned as the one `create_app` refuses. In the authority check, a
-  table's change is reported under the subject `module` and a route's personal fields under
-  `endpoint`, so a tool that reads `authority_changes` needs no new subject.
 - **The contracts are published from this repository (ADR 0235).** `terp-spec` and
   `@terpjs/spec` moved here from their own repository to `packages/spec/`, as uv and npm
   workspace members. They keep their names, their own version and changelog, their isolation
@@ -253,12 +333,6 @@ decision, 0001 onwards.
   the one time a count may grow. A shard that runs out of time still writes what it found, and
   the run names it as unfinished. Nothing an app installs changes.
 
-### Removed
-
-- **`register_owner_read_scope()`.** The owner read filter is the kernel's own and is decided
-  per table, by `RowAccess`. The removed filter showed a row with no owner to every caller; the
-  kernel's shows it to no actor, only to a `seen_by` caller and to work with no actor.
-
 ### Fixed
 
 - **The template's quickstart works.** `template/README.md` opened with `copier copy
@@ -275,69 +349,6 @@ decision, 0001 onwards.
 
 ### Upgrade notes
 
-- **Every table declares who sees and changes its rows.** An app does not start while a table
-  its modules' services bind has no `row_access`, and `terp check` names every table model
-  without one. For each, pick the form that is true (`terp guide ownership`): `owner()` for one
-  person's records, `owner_writes(reason=...)` for rows everyone reads and only their author
-  changes, `shared(reason=...)` for a team's common data. A table defined in a test that a
-  test app serves through a declared service needs one too.
-- **An `OwnedMixin` table that declared nothing is now owner-private on read.** A screen that
-  listed every user's rows of such a table lists the caller's own. Declare
-  `RowAccess.owner_writes(reason=...)` where everyone the policy admits should read them, or
-  `RowAccess.owner(seen_by=...)` where one role should. A job reads what its actor owns. Drop
-  any call to `register_owner_read_scope()`: it is gone, and its filter is now the default.
-- **The files capability's administrators see their own uploads.** One that relied on seeing
-  another's file through the list or detail route no longer does; serve it through a declared
-  `FileRef` on a record both may read (`load_for`, `link_for`). A file a job stores is its
-  actor's, so one a scheduled job stores belongs to the system actor, or to nobody where none
-  is configured, and no reader owns it: the reference app's
-  `GET /api/v1/notices/snapshots/{id}/link` is the pattern.
-
-- **`load_for` and `link_for` take a stored row.** The reference they follow is read back
-  from the referencing row as saved, under its own scope. A route that built the row in memory,
-  or changed its reference before saving, gets a 404: save the row first, through its service.
-- **`seen_by` names a role of the app's own ladder.** An app whose permission model gives
-  `admin` another rank than `Roles.ADMIN`'s, or has no `admin`, passes its own role object.
-- **An authority record written before this release has no `rows` and no `personal`.** The
-  check and the startup comparison read the missing keys as empty and open with a sentence
-  saying the record predates row access. Every table the app serves, and every route that
-  returns a personal field, is then listed as an unreviewed change: owner-only tables as
-  narrowings, the rest as widenings. Outside `ENVIRONMENT=local` the app does not start until
-  the record is written again; under local it warns. Declare every table's row access, have
-  the app's owner review the listed changes, and write the record again in the same change:
-  `uv run terp inspect access --app app.main:build --format surface > authz-surface.json`. The
-  record's format number stays 1: the keys are additive, so a tool that checks
-  `"authz_surface": 1` keeps working.
-- **`terp check` refuses `terp.core._internal` named as a string or read as an attribute.** A
-  module that reached it through `importlib.import_module(...)`, `sys.modules[...]`,
-  `from terp.core import _internal` or `terp.core._internal` reached what an import of it was
-  refused for: import from the public `terp.core` surface instead. A string whose dotted or
-  `module:attr` parts include `_internal` or a kernel-only control is refused too, so a key or
-  an attribute name spelled exactly `_internal` is renamed. The rule now reads `tests/` and
-  `migrations/` under the app root as well.
-- **`build_audit_actor_binder` is no longer exported from `terp.core.app`.** It binds whichever
-  principal it is handed, so `terp check` refuses it in app source as it refuses the reader
-  binders. `create_app` mounts it on every router; an app composes nothing with it.
-- **`seal_link` takes the session.** `seal_link(session, file_id, expires_at, inline=...)`
-  seals a link only for a file a read through *session* finds, and is a 404 otherwise.
-  `FileService.link` and `link_for` pass theirs.
-- **`as_ticket_principal` is gone.** The realtime router binds each message's principal in its
-  own message session, for the handler and for every recheck.
-- **A job enqueued under a rebound audit actor is refused.** In a request, a job or a realtime
-  message, `enqueue` inside `bind_audit_actor(other)` raises `PermissionDeniedError`
-  (`job_actor_is_not_the_reader`), and so does an envelope naming another actor handed to a
-  queue directly: a job runs as the caller that enqueues it. Work that must run as another
-  actor is scheduled.
-- **Work handed to a thread reads no owner row through the request's session.** A read through
-  the session a request, a job or a realtime message was served with, made on an executor, a
-  thread pool or in a fresh context, finds no owner row. Read in the request and hand the rows
-  to the work.
-- **`tables_declare_row_access` reads only `terp.core`'s `RowAccess`.** A declaration through a
-  `RowAccess` the file defines, binds again, imports from elsewhere or reaches through another
-  module is refused: import it as `from terp.core import RowAccess`.
-- **A `# arch-allow-tables-declare-row-access` marker suppresses nothing.** Where `terp check`
-  says an owner form's class does not reach `OwnedMixin` but it does, through a base class from
-  another package, name `OwnedMixin` among the table's own bases.
 - **`terp verify --profile full` runs `decisions`.** An app whose modules declare no set and
   whose `pyproject.toml` records no `[tool.terp] decisions` gets a note and nothing else.
   A module scaffolded before keeps none and is treated as it was.
