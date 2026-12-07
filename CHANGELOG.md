@@ -10,6 +10,22 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
+## 0.52.0 — unreleased
+
+### Fixed
+
+- **The template repository carries release tags only.** `tools/build_template_repo.sh`
+  carried every framework tag onto the template's history, and since ADR 0235 the contracts'
+  release tags (`spec-vX.Y.Z`) are tagged here too. `spec-v0.53.0` stands on v0.51.0's commit,
+  so it landed on v0.51.0's template commit in `AITT-NL/terp-template`. Copier records an
+  app's version with `git describe --tags`, which named it: the 0.51.0 release's quickstart
+  check rendered an app that recorded `_commit: spec-v0.53.0`, a version `copier update`
+  cannot move from, and stopped the release before its GitHub Release. The build now carries
+  `vX.Y.Z` tags only, which is what ADR 0237 says the repository holds, and reports each tag
+  it leaves out. `tests/architecture/test_template_repo_build.py` puts a contracts tag on a
+  release's own commit; carrying every tag again, matching the pattern inside a tag name, and
+  taking any `v`-prefixed tag for a release each turn it red.
+
 ## 0.51.0 — 2026-12-07
 
 ### Added

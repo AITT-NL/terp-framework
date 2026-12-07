@@ -22,12 +22,12 @@
 # history: copier.yml at its root, ready to be pushed or baked, and used by
 # copier as a VCS-backed template.
 #
-# Every framework tag whose commit has template/, short of the ones newer than
-# the checkout's HEAD, is carried over onto a commit whose tree is template/ as
-# of that tag. A release commit the first-parent walk never visits gets a
+# Every release tag (vX.Y.Z) whose commit has template/, short of the ones newer
+# than the checkout's HEAD, is carried over onto a commit whose tree is template/
+# as of that tag. A release commit the first-parent walk never visits gets a
 # commit of its own beside the chain (see the re-tag step below), and a release
 # tag that cannot be carried fails the build: a missing tag is an app that
-# `copier update` cannot move.
+# `copier update` cannot move. No other tag is carried.
 set -eu
 
 SRC="${1:?usage: build_template_repo.sh <framework-checkout> <output-dir>}"
@@ -72,7 +72,7 @@ done
 
 git -C "$SRC" branch -f template-history "$tip"
 
-# Carry each framework tag onto a synthesized commit that captures template/
+# Carry each release tag onto a synthesized commit that captures template/
 # as of that tag, so `v0.1.0` in the template repo is the template SUBTREE at
 # framework v0.1.0 (copier renders project/) rather than the framework root,
 # and copier's recorded `_commit` stays resolvable for `copier update`. With no
@@ -101,6 +101,16 @@ git -C "$SRC" for-each-ref --format='delete %(refname)' "$carry/" | git -C "$SRC
 head=$(git -C "$SRC" rev-parse HEAD)
 refused=""
 for tag in $(git -C "$SRC" tag); do
+    # Only a release tag is a template version. Another tag here, such as the
+    # contracts' spec-vX.Y.Z (ADR 0235), can stand on a release's own commit, and
+    # copier records an app's version with `git describe --tags`, which may name
+    # that tag instead: the app records a `_commit` that is no version, and
+    # `copier update` cannot move it. The pattern is RELEASE_TAG in
+    # tools/check_template_history.py.
+    if ! printf '%s\n' "$tag" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+'; then
+        echo "build_template_repo: not carrying $tag: it is not a release tag (vX.Y.Z)" >&2
+        continue
+    fi
     # A tag that names no commit, or whose commit has no template/ at all, has
     # no template version to carry.
     tagged=$(git -C "$SRC" rev-parse --verify -q "$tag^{commit}") || continue
@@ -121,13 +131,10 @@ for tag in $(git -C "$SRC" tag); do
     if [ -z "$synth" ]; then
         # A template/ this checkout holds no directory for (a submodule, a file)
         # has no tree to commit. For a release tag that is the very gap this step
-        # closes, so the build is refused below; any other tag is only reported.
+        # closes, so the build is refused below.
         if [ "$(git -C "$SRC" cat-file -t "$want" 2>/dev/null)" != tree ]; then
-            case $tag in
-                v*) refused="$refused $tag"
-                    echo "build_template_repo: cannot carry $tag: template/ at $tagged is not a directory this checkout holds" >&2 ;;
-                *)  echo "build_template_repo: not carrying $tag: template/ at $tagged is not a directory this checkout holds" >&2 ;;
-            esac
+            refused="$refused $tag"
+            echo "build_template_repo: cannot carry $tag: template/ at $tagged is not a directory this checkout holds" >&2
             continue
         fi
         # $map is in chain order, so the last of its framework commits that the

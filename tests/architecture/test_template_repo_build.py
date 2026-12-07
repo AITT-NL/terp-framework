@@ -22,6 +22,7 @@ what the fix promises:
   those hashes, and every later build must resolve them;
 - a tag newer than the build stays out, even one whose release left
   ``template/`` alone;
+- a tag that is not a release stays out, even one on a release's own commit;
 - a release tag that still cannot be carried fails the build and names the tag,
   because a silently missing tag is the defect itself, and so does a template
   repo whose tags are not the ones the build placed.
@@ -265,6 +266,31 @@ def test_a_release_reachable_only_through_a_second_parent_is_carried_beside_the_
     assert tags["v0.3.0"] == chain[-1]
 
 
+def test_only_a_release_tag_is_carried_even_beside_one_on_the_same_commit(framework, tmp_path):
+    """A tag that is not a release names no template version, so it stays out.
+
+    The contracts' release tag (``spec-vX.Y.Z``, ADR 0235) can stand on the very
+    commit a platform release is tagged on. Carried, it landed on that release's
+    template commit, and copier records an app's version with
+    ``git describe --tags``, which named it: the 0.51.0 quickstart app recorded
+    ``_commit: spec-v0.53.0``, a version no ``copier update`` can move from.
+    """
+    src = tmp_path / "framework"
+    _git(src, "tag", "spec-v0.9.0", "v0.3.0")  # on the build's own release commit
+    _git(src, "tag", "experiment", "v0.1.0")
+    _git(src, "tag", "vnext", "v0.1.0")  # starts like a release, and is not one
+    out = tmp_path / "template-repo"
+
+    result = _build(src, out)
+
+    assert result.returncode == 0, result.stderr
+    assert set(_tags(out)) == {"v0.1.0", "v0.2.0", "v0.3.0"}
+    for tag in ("spec-v0.9.0", "experiment", "vnext"):
+        assert f"not carrying {tag}: it is not a release tag" in result.stderr
+    # What copier records for an app rendered from the template repo's HEAD.
+    assert _git(out, "describe", "--tags", "--always") == "v0.3.0"
+
+
 def test_the_chain_and_head_are_what_the_first_parent_walk_has_always_made(framework, tmp_path):
     src = tmp_path / "framework"
     out = tmp_path / "template-repo"
@@ -368,7 +394,7 @@ def test_the_side_commits_are_as_deterministic_as_the_chain(framework, tmp_path)
     ("tag", "refused"),
     [
         ("v0.1.1", True),  # a release: the build stops, naming it
-        ("experiment", False),  # not a release: reported and left out
+        ("experiment", False),  # not a release: never carried, and reported
     ],
 )
 def test_a_tag_whose_template_cannot_be_carried_fails_the_build_when_it_is_a_release(tmp_path, tag, refused):
