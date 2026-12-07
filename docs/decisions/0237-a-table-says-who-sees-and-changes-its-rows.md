@@ -139,6 +139,15 @@ runtime tells the kernel's call of a binder from an app module's. A name compute
 or an object found through the interpreter's state, is beyond what the source shows, and the
 rule's recorded residuals say so.
 
+*Delegated choice:* the kernel and the checker may spell the control names. `terp.core` defines
+them, and `terp.arch` keeps its own copy to refuse them by, since it does not depend on
+`terp-core`. So the framework's own scan of those two packages is not held to the spelled forms.
+That scan says so with a flag on the root it walks (`ScanRoot(..., defines_controls=True)`), never
+with a package name: a root an app declares is named after its directory, so a package name would
+let an app call a directory `terp.core` and take the exemption. `terp check`, which `terp verify`
+runs in an app's CI, never sets the flag, and nothing an app declares can. An app's own test that
+builds a root with the flag quiets that test only, not the gate.
+
 *Delegated choice:* reads by a `seen_by` caller are not written to the audit trail. ADR 0118
 keeps disclosure deliberate per endpoint, because emitting one on every list read would bury the
 reportable events. The role that sees every row is in the record instead (decision 6), where a

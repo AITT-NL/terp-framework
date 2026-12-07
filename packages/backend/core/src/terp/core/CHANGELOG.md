@@ -156,11 +156,12 @@ decision, 0001 onwards.
   string joined with `+`) is refused like the import of `terp.core._internal` itself. So is
   `terp.core._internal` imported by a string (`import_module`, `__import__`, `sys.modules`) or
   a relative name, or read as an attribute of the framework. A name computed at run time is
-  beyond what the source shows; the rule's page lists that with its other residuals. Only the
-  framework's own scan of `terp.core` and `terp.arch`, which define those names, is not held
-  to the spelled forms, through a root flagged `ScanRoot(..., defines_controls=True)`. A
-  package name lifts nothing, so a directory an app names `terp.core` is held to them, and
-  `terp check` never sets the flag.
+  beyond what the source shows; the rule's page lists that with its other residuals. The
+  framework's own scan of `terp.core` and `terp.arch`, which define those names, lifts the
+  spelled forms with a flag on its root, `ScanRoot(..., defines_controls=True)`. A package
+  name lifts nothing, so a directory an app names `terp.core` is held to them. `terp check`,
+  which `terp verify` runs in an app's CI, never sets the flag, and nothing an app declares
+  can.
 - **A realtime message is served as its ticket's principal.** The handler's reads are held to
   the owner read filter as that caller's, `seen_by` included, as an HTTP request's are; it was
   stamped as their write already. The realtime capability takes one justified opt-out for the
