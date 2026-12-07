@@ -58,6 +58,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Where a release publishes the template (ADR 0237). template/README.md's quickstart renders
+  # from it, and tests/architecture/test_template_quickstart.py holds the two to one name.
+  TEMPLATE_REPOSITORY: AITT-NL/terp-template
+
 jobs:
   # The tag only releases what the gate has already proven — BOTH stacks: the
   # Python gate and the frontend checks run here, and every publish job needs
@@ -472,10 +477,128 @@ jobs:
             exit 1
           fi
 
+  # The template, published as a repository of its own (ADR 0237). Copier reads a template from
+  # the root of a repository, and template/ is a folder in this one, so without it an app could
+  # only be rendered from a checkout and could never follow a release with `copier update`.
+  # tools/build_template_repo.sh synthesizes the template's history from this repository's: one
+  # commit for each change to template/, and every release's tag on template/ as of that tag. The
+  # synthesis is deterministic, so a later release reproduces the earlier history as a prefix,
+  # and its push is a fast-forward that leaves every tag already there where it was. Anything
+  # else is refused, never forced.
+  #
+  # Building runs repository code, so this job holds no credential. The job that holds the
+  # deploy key runs none: it downloads the built history and pushes it.
+  build-template:
+    needs: verify
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Every commit and every tag: the template's history is synthesized from all of them.
+          fetch-depth: 0
+      - name: Build the template repository from this release's history
+        run: sh tools/build_template_repo.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/template"
+      - name: The release's tag names this release's template
+        run: |
+          set -euo pipefail
+          built="$(git -C "$RUNNER_TEMP/template" rev-parse --verify "refs/tags/$GITHUB_REF_NAME^{tree}")"
+          want="$(git rev-parse --verify "$GITHUB_REF_NAME:template")"
+          if [ "$built" != "$want" ]; then
+            echo "::error::the built template repository's $GITHUB_REF_NAME is not template/ as of $GITHUB_REF_NAME"
+            exit 1
+          fi
+      - name: Bundle the template repository for the isolated publisher
+        run: |
+          set -euo pipefail
+          mkdir template-bundle
+          git -C "$RUNNER_TEMP/template" bundle create \
+            "$GITHUB_WORKSPACE/template-bundle/template.bundle" refs/heads/template-history --tags
+      - name: Upload the template repository for the isolated publisher
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: template-repository
+          path: template-bundle/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-template:
+    # Beside publish-npm, not after it: both wait for PyPI, so they enter the release environment
+    # together and share one approval, where a job after publish-npm would park the run a third
+    # time. The app the template renders installs this release from both registries, and
+    # check-template waits for both before it renders one.
+    needs: [build-template, publish-pypi]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Download the built template repository
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: template-repository
+          path: template-bundle/
+      - name: Push it to the template repository, never forcing
+        env:
+          DEPLOY_KEY: ${{ secrets.TEMPLATE_DEPLOY_KEY }}
+          # GitHub's published SSH host key (api.github.com/meta), so the deploy key is offered
+          # to GitHub alone.
+          GITHUB_HOST_KEY: github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+        run: |
+          set -euo pipefail
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::error::the release environment has no TEMPLATE_DEPLOY_KEY secret;" \
+                 "docs/RELEASING.md, 'The template repository', says how to make one"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/template-deploy-key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$DEPLOY_KEY" > "$key")
+          printf '%s\n' "$GITHUB_HOST_KEY" > "$RUNNER_TEMP/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+          repo="$RUNNER_TEMP/template.git"
+          git init -q --bare "$repo"
+          git -C "$repo" fetch -q "$GITHUB_WORKSPACE/template-bundle/template.bundle" \
+            "refs/heads/template-history:refs/heads/main" "refs/tags/*:refs/tags/*"
+          # No --force and no "+" on a refspec: main only moves forward, and a tag already there
+          # stays where it is. --atomic: the branch and every tag land together, or none does.
+          if ! git -C "$repo" push --atomic "git@github.com:$TEMPLATE_REPOSITORY.git" \
+               "refs/heads/main:refs/heads/main" "refs/tags/*:refs/tags/*"; then
+            echo "::error::$TEMPLATE_REPOSITORY refused the push, and nothing was forced: its main" \
+                 "must be an ancestor of this build, and none of its tags may move." \
+                 "docs/RELEASING.md, 'If the template push is refused', says how to tell why"
+            exit 1
+          fi
+
+  # What a developer runs, run against what was just published: the README's quickstart renders
+  # this release from the template repository into an app whose own CI passes, and the previous
+  # release's app updates to this one without a conflict. The GitHub Release waits for it.
+  check-template:
+    needs: [publish-template, publish-npm]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          # No cache, as everywhere in this workflow: a pull request writes the same scopes.
+          enable-cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        # zizmor: ignore[cache-poisoning] this SHA is v4.4.0, which caches only
+        # when a `cache:` input asks for it — and this step does not.
+        with:
+          node-version: "22"
+      - name: The published template renders a passing app, and the last release's app updates
+        run: python3 tools/check_published_template.py --repository "$TEMPLATE_REPOSITORY" --tag "$GITHUB_REF_NAME"
+
   # A version tag is a release someone can find: the PyPI/npm/GHCR publishes
   # above plus a GitHub Release entry carrying the authored notes for the tag.
   github-release:
-    needs: [publish-pypi, publish-npm, publish-images, tag-signer]
+    needs: [publish-pypi, publish-npm, publish-images, tag-signer, check-template]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:

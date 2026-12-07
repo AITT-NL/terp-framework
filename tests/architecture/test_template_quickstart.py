@@ -9,20 +9,29 @@ public site copied it. The next two commands were wrong in quieter ways: `terp c
 generated app's own README already ran `terp` through `uv run` and wrote the surface; the
 README one level up, the one people copy from, did neither.
 
-This gate cannot prove the commands work against GitHub: that needs a network and a
-release. It holds the three mistakes that were made, each read from the template itself
-rather than restated here, so a template that stops pinning the surface stops requiring the
-step.
+The release proves the commands against GitHub: `tools/check_published_template.py` runs this
+block against the template repository it has just published (ADR 0237). This gate holds, before
+any release, the mistakes that were made, each read from the template itself rather than
+restated here, so a template that stops pinning the surface stops requiring the step. It also
+holds the block to what that check needs: the repository the release publishes, one
+`copier copy`, and nothing that runs until it is stopped.
 """
 
 from __future__ import annotations
 
 import pathlib
 import re
+import sys
 import tomllib
+
+import yaml
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _TEMPLATE = _REPO_ROOT / "template"
+_RELEASE = _REPO_ROOT / ".github" / "workflows" / "release.yml"
+
+sys.path.insert(0, str(_REPO_ROOT / "tools"))
+import check_published_template as check_tool
 
 
 def _quickstart() -> list[str]:
@@ -92,4 +101,49 @@ def test_a_pinned_authz_surface_is_written_before_the_gate_runs() -> None:
     )
     assert not gate or writes[0] < gate[0], (
         "authz-surface.json is written after the gate runs"
+    )
+
+
+def test_the_copier_source_is_the_repository_the_release_publishes() -> None:
+    """The release pushes the template to one repository and checks the quickstart against it;
+    a quickstart naming any other source is one no release ever proves."""
+    published = yaml.safe_load(_RELEASE.read_text(encoding="utf-8"))["env"]["TEMPLATE_REPOSITORY"]
+    sources = [
+        word
+        for line in _quickstart()
+        if "copier copy" in line
+        for word in line.split()
+        if word.startswith("gh:")
+    ]
+    assert sources == [f"gh:{published}"], (
+        f"the quickstart renders from {sources}, and the release publishes gh:{published}"
+    )
+
+
+def test_the_release_check_runs_this_block_with_one_change() -> None:
+    """The check adds ``--defaults`` to the one ``copier copy`` and changes nothing else, and it
+    runs the update with the copier the block names."""
+    block = check_tool.quickstart((_TEMPLATE / "README.md").read_text(encoding="utf-8"))
+    run = check_tool.with_defaults(block)
+    changed = [(before, after) for before, after in zip(block, run, strict=True) if before != after]
+    assert len(changed) == 1 and "copier copy --defaults gh:" in changed[0][1]
+    assert check_tool.copier_command(block) == ["uvx", "copier"]
+
+
+def test_the_published_repository_carries_the_framework_licence() -> None:
+    """``template/`` is the published repository's root (ADR 0237), and a public repository
+    without a licence is one nobody may use. Copier renders ``project/`` alone, so an app does
+    not receive them."""
+    for name in ("LICENSE", "NOTICE"):
+        published = (_TEMPLATE / name).read_bytes().replace(b"\r\n", b"\n")
+        assert published == (_REPO_ROOT / name).read_bytes().replace(b"\r\n", b"\n"), (
+            f"template/{name} is not the framework's {name}; copy it again"
+        )
+
+
+def test_the_block_starts_nothing_that_runs_until_it_is_stopped() -> None:
+    """The release check runs the block to its end, so a server in it would hang the release:
+    `terp dev` is in the prose after it."""
+    assert not [line for line in _quickstart() if "terp dev" in line], (
+        "move `uv run terp dev` out of the first bash block under '## Use it'"
     )
