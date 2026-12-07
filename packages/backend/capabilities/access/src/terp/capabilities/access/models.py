@@ -23,15 +23,20 @@ and app modules can depend on (never the reverse).
 from __future__ import annotations
 
 import uuid
+from typing import ClassVar
 
 from sqlalchemy import UniqueConstraint
 from sqlmodel import Field
 
-from terp.core import BaseTable
+from terp.core import BaseTable, RowAccess
 
 
 class Grant(BaseTable, table=True):
     __tablename__ = "access_grant"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="the grants are the app's permission model, which its administrators manage "
+        "together"
+    )
     __table_args__ = (
         UniqueConstraint(
             "subject_id", "permission", name="uq_access_grant_subject_permission"
@@ -70,6 +75,9 @@ class ModuleRole(BaseTable, table=True):
     """
 
     __tablename__ = "access_module_role"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="per-module roles are part of the app's permission model, managed together"
+    )
     __table_args__ = (
         UniqueConstraint(
             "subject_id", "module", name="uq_access_module_role_subject_module"

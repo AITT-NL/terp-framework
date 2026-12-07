@@ -83,10 +83,12 @@ _RULES_ESCAPED_BY_THEIR_DECLARATION = {
 }
 
 #: Rules with no way out at all, because the way out is the rule's own subject: a migration
-#: revision that needs an operation off the expand list declares that it is not expand-only.
+#: revision that needs an operation off the expand list declares that it is not expand-only,
+#: and a table whose rows every admitted caller may see declares that it is shared.
 #: Listed by name: an entry cannot grant itself this by omitting `opt_out`.
 _RULES_WITHOUT_A_WAY_OUT = {
     "backend/expand_revisions_only_expand",
+    "backend/tables_declare_row_access",
 }
 
 _OPT_OUT_TEMPLATES = {

@@ -26,6 +26,8 @@ from fastapi.routing import APIRoute, APIWebSocketRoute
 from terp.core.control_plane import ControlPlane
 from terp.core.module_spec import ModuleSpec, Policy, Role, decide, decide_requirement
 from terp.core.permissions import AuthorizationRequirement, Permission
+from terp.core.personal import returned_personal_fields
+from terp.core.row_access import effective_row_access
 from terp.core.routing import (
     MUTATING_METHODS,
     declared_operation,
@@ -208,7 +210,35 @@ def endpoint_json(
         "by_role": [
             _by_role_json(role, policy, probe, extra_requirements) for role in ladder
         ],
+        # The fields the route's response model declares personal (ADR 0190), read through
+        # lists, optionals and pages, so a route that starts returning a person's email is a
+        # change to who sees what (ADR 0237). Empty for a route with no response model.
+        "personal": list(returned_personal_fields(getattr(route, "response_model", None))),
     }
+
+
+def rows_json(spec: ModuleSpec) -> dict[str, dict[str, object]]:
+    """Who sees and changes the rows of each table *spec*'s declared services bind (ADR 0237).
+
+    Keyed by the table's name in the database (``__table__.fullname``): unique across the
+    metadata, the same whichever module or class serves it, and unmoved by a rename of the
+    Python class, which is no authority change. The served edge is the one composition checks
+    (:func:`terp.core.row_access.row_access_refusal`). ``access`` is ``None`` for a table that
+    has not declared, which ``create_app`` refuses. ``reason`` is here for a view to show; the
+    record leaves it out (:func:`terp.core.authz_surface.authz_surface`).
+    """
+    rows: dict[str, dict[str, object]] = {}
+    for service in spec.services:
+        model = getattr(service, "model", None)
+        if not (isinstance(model, type) and hasattr(model, "__table__")):
+            continue
+        access = effective_row_access(model)
+        rows[model.__table__.fullname] = {
+            "access": None if access is None else access.kind,
+            "seen_by": None if access is None or access.seen_by is None else access.seen_by.name,
+            "reason": None if access is None else access.reason,
+        }
+    return rows
 
 
 def module_json(
@@ -217,7 +247,7 @@ def module_json(
     *,
     plane: ControlPlane | None = None,
 ) -> dict[str, object]:
-    """One module's declared authority: its policy, its permissions, and its routes."""
+    """One module's declared authority: its policy, its permissions, its rows and its routes."""
     endpoints: list[dict[str, object]] = []
     if spec.router is not None:
         # Top-level routes only, and a WebSocket route counts — it is guarded by the same
@@ -261,6 +291,7 @@ def module_json(
                 "platform_reason": spec.access.platform_reason,
             }
         ),
+        "rows": rows_json(spec),
         "endpoints": endpoints,
     }
 

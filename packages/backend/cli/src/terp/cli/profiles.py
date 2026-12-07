@@ -2,8 +2,9 @@
 
 A profile is a **preset, never a new mechanism**: choosing one only decides which
 existing, enforced primitives the scaffold composes — ``Policy`` for module /
-endpoint access, model traits (``OwnedMixin`` / ``TenantScopedMixin``) for the
-data layer, and the matching service base. The result is ordinary Terp code the
+endpoint access, model traits (``OwnedMixin`` / ``TenantScopedMixin``) and the
+table's ``RowAccess`` declaration (ADR 0237) for the data layer, and the matching
+service base. The result is ordinary Terp code the
 architecture gate checks like any hand-written module, and the access graph
 (``terp inspect access``) renders exactly what was generated — the profile is
 the UX layer; the typed declarations remain the enforceable contract.
@@ -13,9 +14,9 @@ as answers to "who can see / edit these records?"):
 
 - ``shared``          authenticated app-wide rows; read VIEWER, write EDITOR
 - ``role-gated``      like ``shared`` but mutations require ADMIN
-- ``owner-private``   the creator owns each row; only the owner may update/delete
+- ``owner-private``   the creator owns each row; only the owner sees or changes it
 - ``tenant-private``  rows are isolated per tenant (reads filtered, writes stamped)
-- ``tenant-owner``    tenant isolation + per-row owner write gate
+- ``tenant-owner``    tenant isolation + per-row ownership of reads and writes
 
 Anything richer (a named ``Permission`` grant, a team/ACL predicate) starts from
 one of these and layers the existing seams on top — see ``terp guide access``.
@@ -48,6 +49,19 @@ class ModuleProfile:
     service_import_line: str = "from terp.core import BaseService"
     #: extra scaffold follow-up notes (wiring the profile depends on)
     notes: tuple[str, ...] = field(default_factory=tuple)
+    #: why every caller the module's policy admits reads every row: the reason the generated
+    #: table's ``RowAccess.shared(reason=...)`` gives. ``None`` where the rows have owners,
+    #: and the table declares ``RowAccess.owner()`` (ADR 0237).
+    shared_reason: str | None = None
+
+    def __post_init__(self) -> None:
+        owned = "OwnedMixin" in self.core_model_mixins
+        if owned == (self.shared_reason is not None):
+            raise ValueError(
+                f"profile {self.name!r}: a table with owners declares RowAccess.owner() and "
+                "one without declares RowAccess.shared(reason=...) -- give shared_reason "
+                "exactly when the model composes no OwnedMixin"
+            )
 
     @property
     def model_mixins(self) -> tuple[str, ...]:
@@ -55,32 +69,52 @@ class ModuleProfile:
         return self.core_model_mixins + self.capability_model_mixins
 
 
+#: What the scaffold says about the row access it wrote (ADR 0237).
+_OWNER_NOTE = (
+    "The table declares RowAccess.owner(): a caller reads and changes only their own rows."
+    " To let a role read every row, declare RowAccess.owner(seen_by=Roles.ADMIN)"
+    " (terp guide ownership)."
+)
+_SHARED_NOTE = (
+    "The table declares RowAccess.shared(reason=...), so no row has an owner to keep it to."
+    " If each row is one person's, compose OwnedMixin and declare RowAccess.owner() instead"
+    " (terp guide ownership)."
+)
+
 PROFILES: dict[str, ModuleProfile] = {
     "shared": ModuleProfile(
         name="shared",
         summary="Authenticated shared workspace: read VIEWER, write EDITOR (Policy.default()).",
         policy_imports=("ModuleSpec", "Policy"),
         policy_expr="Policy.default()",
+        notes=(_SHARED_NOTE,),
+        shared_reason=(
+            "scaffolded with the shared profile: every caller the module's policy admits "
+            "reads and changes every row"
+        ),
     ),
     "role-gated": ModuleProfile(
         name="role-gated",
         summary="Reads for every authenticated VIEWER; mutations require ADMIN.",
         policy_imports=("ADMIN", "VIEWER", "ModuleSpec", "Policy"),
         policy_expr="Policy(read=VIEWER, write=ADMIN)",
+        notes=(_SHARED_NOTE,),
+        shared_reason=(
+            "scaffolded with the role-gated profile: the rows have no owner, so every caller "
+            "the module's policy admits reads every row and every ADMIN changes any of them"
+        ),
     ),
     "owner-private": ModuleProfile(
         name="owner-private",
         summary=(
             "The creator owns each row: BaseService stamps owner_id on create and "
-            "refuses a non-owner update/delete (OwnedMixin, ADR 0029)."
+            "refuses a non-owner update/delete (OwnedMixin, ADR 0029), and every read "
+            "shows a caller only their own rows (RowAccess.owner(), ADR 0237)."
         ),
         policy_imports=("ModuleSpec", "Policy"),
         policy_expr="Policy.default()",
         core_model_mixins=("OwnedMixin",),
-        notes=(
-            "OwnedMixin gates writes only; to also hide other owners' rows from reads,"
-            " register a scope predicate (terp guide ownership).",
-        ),
+        notes=(_OWNER_NOTE,),
     ),
     "tenant-private": ModuleProfile(
         name="tenant-private",
@@ -98,13 +132,19 @@ PROFILES: dict[str, ModuleProfile] = {
             "Wire the tenant context at the composition root:"
             " create_app(..., middleware=[Middleware(TenantMiddleware, ...)])"
             " (terp guide tenancy).",
+            _SHARED_NOTE,
+        ),
+        shared_reason=(
+            "scaffolded with the tenant-private profile: tenancy keeps other tenants' rows "
+            "out, and within a tenant every caller the module's policy admits reads and "
+            "changes every row"
         ),
     ),
     "tenant-owner": ModuleProfile(
         name="tenant-owner",
         summary=(
-            "Tenant isolation plus a per-row owner write gate: reads are tenant-"
-            "filtered, and only a row's owner may update/delete it."
+            "Tenant isolation plus per-row ownership: reads are filtered to the tenant "
+            "and to the caller's own rows, and only a row's owner may update/delete it."
         ),
         policy_imports=("ModuleSpec", "Policy"),
         policy_expr="Policy.default()",
@@ -115,8 +155,7 @@ PROFILES: dict[str, ModuleProfile] = {
         service_import_line="from terp.capabilities.tenancy import TenantScopedService",
         notes=(
             "Wire the tenant context at the composition root (terp guide tenancy).",
-            "OwnedMixin gates writes only; register a scope predicate for owner-"
-            "filtered reads (terp guide ownership).",
+            _OWNER_NOTE,
         ),
     ),
 }

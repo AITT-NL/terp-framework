@@ -12,15 +12,13 @@ rate-limited on its own, answers a token it cannot open with a 404 that says not
 why, and re-checks the scan verdict before it streams; ``GET /{id}/link`` mints such a link
 under the module's policy, exactly as the download is.
 
-**Writes are owner-scoped; reads are not**, and the distinction is worth stating because
-this docstring used to open with "owner-scoped" unqualified and mean only the first half.
-``OwnedMixin`` is a write gate by construction — a post-load boolean cannot paginate a
-list — so ``GET /``, ``GET /{id}`` and the download stream return any file to any caller
-who clears ``ADMIN``. For a deployment where that is wrong, one composition-root line
-(:func:`terp.core.register_owner_read_scope`) installs the matching read filter for every
-``OwnedMixin`` model and the two seams compose into "only the owner sees **or** changes
-the row". It is opt-in rather than the default because it narrows what an
-already-authorized caller can see, which is a decision about a product.
+**Reads and writes are both owner-scoped.** ``File`` declares ``RowAccess.owner()``
+(ADR 0237), so the kernel's read filter narrows ``GET /``, ``GET /{id}`` and the download
+to the caller's own files, and ``OwnedMixin``'s write gate keeps rename and delete to
+them: an administrator sees and changes their own uploads, not each other's. Two reads
+cross that line on purpose, each because another decision already authorized it: a file
+served through a declared reference on a row its caller may read (``load_for`` and
+``link_for``, ADR 0057), and the bytes an app-signed link names (ADR 0201).
 
 ``FileRead`` omits the raw ``storage_key``, and no route of the API shows it (a store's own
 signed link carries it as its URL path, ADR 0201); the

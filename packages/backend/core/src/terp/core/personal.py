@@ -45,7 +45,7 @@ import re
 import weakref
 from collections.abc import Iterable, Mapping
 from threading import Lock
-from typing import Any, Final
+from typing import Any, Final, TypeVar, get_args
 
 from pydantic import BaseModel
 from pydantic_core import PydanticUndefined
@@ -123,6 +123,53 @@ def personal_fields(model: type[BaseModel] | BaseModel) -> frozenset[str]:
         )
         _fields_by_class[cls] = names
     return names
+
+
+def returned_personal_fields(annotation: object) -> tuple[str, ...]:
+    """The personal fields a value of type *annotation* carries, sorted (ADR 0237).
+
+    What the authority record holds per route, read from its response model: each field a
+    model declares personal, through lists, optionals, unions and mappings. A generic envelope
+    such as ``Page[T]`` is read through: its items are the route's own rows, so ``Page[UserRead]``
+    returns ``email`` as ``UserRead`` does. A personal field of a nested model is named by its
+    path (``customer.email``), so a second person's address is not hidden behind the first's.
+    """
+    found: set[str] = set()
+    _collect_personal(annotation, "", found, frozenset())
+    return tuple(sorted(found))
+
+
+def _mentions_a_parameter(annotation: object) -> bool:
+    if isinstance(annotation, TypeVar):
+        return True
+    return any(_mentions_a_parameter(arg) for arg in get_args(annotation))
+
+
+def _collect_personal(
+    annotation: object, prefix: str, found: set[str], seen: frozenset[type]
+) -> None:
+    if not (isinstance(annotation, type) and issubclass(annotation, BaseModel)):
+        # A list, a tuple, a mapping, an optional, a union or an `Annotated`: each type it
+        # holds. Anything else (a str, an int, a note in `Annotated`) holds none.
+        for arg in get_args(annotation):
+            _collect_personal(arg, prefix, found, seen)
+        return
+    declared = personal_fields(annotation)
+    if annotation in seen:
+        # A model that holds itself (a tree): its own fields are named at this depth too, and
+        # the walk stops, since every deeper level names the same fields again.
+        found.update(prefix + name for name in declared)
+        return
+    # `Page[UserRead]`'s origin is `Page`, whose `items` is `list[T]`: the parameter's field.
+    envelope = annotation.__pydantic_generic_metadata__["origin"]
+    generic = envelope.model_fields if envelope is not None else {}
+    for name, info in annotation.model_fields.items():
+        if name in declared:
+            found.add(prefix + name)
+            continue
+        parametrised = name in generic and _mentions_a_parameter(generic[name].annotation)
+        inner = prefix if parametrised else f"{prefix}{name}."
+        _collect_personal(info.annotation, inner, found, seen | {annotation})
 
 
 # Every field name some Terp model has declared personal, lower-cased: what lets the log and
@@ -406,6 +453,7 @@ __all__ = [
     "personal_fields",
     "redact_personal",
     "refuse_public_personal_payload",
+    "returned_personal_fields",
     "held_personal_values",
     "withhold_personal_values",
     "withhold_values",

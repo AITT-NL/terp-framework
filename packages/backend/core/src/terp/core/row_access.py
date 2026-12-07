@@ -1,0 +1,243 @@
+"""Who sees and changes a table's rows: the declaration, and the read filter it drives (ADR 0237).
+
+Endpoint authority answers "may this caller reach this route?". Row access answers the
+question a route cannot: "may this caller see, or change, *this* row?". A table answers it
+once, beside its columns, in one of three forms::
+
+    class Claim(BaseTable, OwnedMixin, table=True):
+        row_access: ClassVar[RowAccess] = RowAccess.owner(seen_by=Roles.ADMIN)
+
+    class Notice(BaseTable, OwnedMixin, table=True):
+        row_access: ClassVar[RowAccess] = RowAccess.owner_writes(
+            reason="a notice is posted for everyone to read")
+
+    class Category(BaseTable, table=True):
+        row_access: ClassVar[RowAccess] = RowAccess.shared(
+            reason="the catalogue every signed-in user works from")
+
+The secure answer is the short one; each wider answer says why. ``OwnedMixin`` already gates
+every write of an owned row to its owner (ADR 0029). What this module adds is the read half:
+:func:`owner_read_scope`, which :func:`terp.core.scoping.apply_row_scope` composes beside soft
+delete, so it holds wherever row scope already holds. And it adds the question nobody was
+asked: a served table that has not answered it does not start (:func:`row_access_refusal`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import IntEnum
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import event, false
+from sqlalchemy.orm import Mapper
+
+from terp.core._internal.row_reader import current_request_reader, owner_read_is_vouched  # arch-allow-no-internal-imports: the owner read filter reads the request's reader and a vouched read; binding either is kept from app modules
+from terp.core.base_models import OwnedMixin
+from terp.core.permissions import Role, as_role
+
+if TYPE_CHECKING:
+    from sqlmodel.sql.expression import SelectOfScalar
+
+    from terp.core.module_spec import ModuleSpec
+
+#: Only the owner sees or changes a row; a role named ``seen_by`` also sees every row.
+OWNER = "owner"
+#: Every caller the module's policy admits sees every row; only the owner changes one.
+OWNER_WRITES = "owner_writes"
+#: Every caller the module's policy admits sees and changes every row.
+SHARED = "shared"
+
+_FORMS = (
+    "RowAccess.owner(), RowAccess.owner_writes(reason=...) or RowAccess.shared(reason=...)"
+)
+_RECIPE = "(fix recipe: terp guide ownership, ADR 0237)"
+
+
+def _reason(reason: object, form: str) -> str:
+    """The sentence a wider declaration owes, or a refusal naming what it is for."""
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError(
+            f"RowAccess.{form}(reason=...) needs a sentence saying why every caller the "
+            f"module's policy admits may see these rows {_RECIPE}"
+        )
+    return reason.strip()
+
+
+@dataclass(frozen=True, init=False)
+class RowAccess:
+    """A table's answer to "who sees and changes its rows?" (ADR 0237).
+
+    Built only through its three forms, so there is one spelling of each answer:
+    :meth:`owner`, :meth:`owner_writes` and :meth:`shared`. Declared on the table model as
+    ``row_access: ClassVar[RowAccess] = ...``, the place ``rules: ClassVar[Rules]`` lives.
+    Tenancy and soft delete still apply underneath: row access is decided among the rows
+    they admit.
+    """
+
+    #: :data:`OWNER`, :data:`OWNER_WRITES` or :data:`SHARED`.
+    kind: str
+    #: The role whose holders, and every higher rank, also see every row of an owner table.
+    seen_by: Role | None
+    #: Why every admitted caller may see the rows: the sentence a wider answer owes.
+    reason: str | None
+
+    def __init__(self, *_args: object, **_kwargs: object) -> None:
+        raise TypeError(f"declare row access with {_FORMS} {_RECIPE}")
+
+    @classmethod
+    def _of(cls, kind: str, seen_by: Role | None, reason: str | None) -> RowAccess:
+        access = object.__new__(cls)
+        object.__setattr__(access, "kind", kind)
+        object.__setattr__(access, "seen_by", seen_by)
+        object.__setattr__(access, "reason", reason)
+        return access
+
+    @classmethod
+    def owner(cls, *, seen_by: Role | IntEnum | None = None) -> RowAccess:
+        """Only a row's owner sees or changes it; holders of *seen_by* also see every row.
+
+        *seen_by* lets a role read every row without changing any: the write gate still
+        admits only the owner. It takes a role, not a named permission, because the filter
+        runs while a query is compiled, where the role is already on the caller and a grant
+        would be a second query inside the first.
+        """
+        if seen_by is None:
+            return cls._of(OWNER, None, None)
+        try:
+            role = as_role(seen_by)
+        except (TypeError, ValueError):
+            raise TypeError(
+                f"RowAccess.owner(seen_by=...) takes a role, such as Roles.ADMIN, not "
+                f"{seen_by!r} {_RECIPE}"
+            ) from None
+        return cls._of(OWNER, role, None)
+
+    @classmethod
+    def owner_writes(cls, *, reason: str) -> RowAccess:
+        """Every caller the module's policy admits sees every row; only its owner changes it."""
+        return cls._of(OWNER_WRITES, None, _reason(reason, "owner_writes"))
+
+    @classmethod
+    def shared(cls, *, reason: str) -> RowAccess:
+        """Every caller the module's policy admits sees and changes every row."""
+        return cls._of(SHARED, None, _reason(reason, "shared"))
+
+
+#: What a table that composes ``OwnedMixin`` and declares nothing is read as: its trait says
+#: its rows have owners, and the secure reading of that is the default.
+_OWNED_DEFAULT = RowAccess._of(OWNER, None, None)
+
+
+def declared_row_access(model: type) -> RowAccess | None:
+    """The row access *model* declares, or ``None`` where it has not said."""
+    declared = getattr(model, "row_access", None)
+    return declared if isinstance(declared, RowAccess) else None
+
+
+def effective_row_access(model: type) -> RowAccess | None:
+    """The row access reads of *model* are held to: its declaration, else owner for an owned table."""
+    declared = declared_row_access(model)
+    if declared is not None:
+        return declared
+    return _OWNED_DEFAULT if issubclass(model, OwnedMixin) else None
+
+
+@event.listens_for(Mapper, "after_mapper_constructed")
+def _refuse_a_malformed_declaration(mapper: Mapper[Any], model: type) -> None:
+    """Refuse, when the table is mapped, a declaration its traits contradict.
+
+    An owner form on a table without owners would filter on a column it does not have; a
+    shared one on a table with owners would claim every admitted caller changes rows the
+    write gate keeps to their owner. Either is a declaration that does not say what holds.
+    """
+    declared = getattr(model, "row_access", None)
+    if declared is None:
+        return
+    name = model.__qualname__
+    if not isinstance(declared, RowAccess):
+        raise TypeError(
+            f"{name}.row_access is {declared!r}, which no read is held to; declare it as "
+            f"row_access: ClassVar[RowAccess] = {_FORMS} {_RECIPE}"
+        )
+    owned = issubclass(model, OwnedMixin)
+    if declared.kind != SHARED and not owned:
+        raise TypeError(
+            f"{name} declares RowAccess.{declared.kind}() but its rows have no owner: compose "
+            f"OwnedMixin, or declare RowAccess.shared(reason=...) {_RECIPE}"
+        )
+    if declared.kind == SHARED and owned:
+        raise TypeError(
+            f"{name} composes OwnedMixin, so only a row's owner changes it, but declares "
+            f"RowAccess.shared(): declare RowAccess.owner() or "
+            f"RowAccess.owner_writes(reason=...) {_RECIPE}"
+        )
+
+
+def owner_read_scope(model: type, query: SelectOfScalar) -> SelectOfScalar:
+    """Narrow a read of an owner table to the rows its reader may see (ADR 0237 decision 2).
+
+    * A caller bound (a request's principal, or the actor a job runs as): the rows that
+      caller owns. In a request whose caller ranks at or above ``seen_by``: every row.
+    * A request with no caller (a public module): no row.
+    * No request and no actor (a migration, a command, a script): not narrowed. There is no
+      one to narrow to, and background work that quietly sees an empty database is worse
+      than work that sees what it was written for.
+
+    A row with no owner matches no caller, so only ``seen_by`` and an actor-less context see
+    it. A table whose row access is not :data:`OWNER`, and a read the kernel was told an
+    earlier decision authorized (``vouched_owner_read``, kept internal), are not narrowed.
+    """
+    access = effective_row_access(model)
+    if access is None or access.kind != OWNER or owner_read_is_vouched(model):
+        return query
+    # Imported at call time: `terp.core.audit` reaches row scope through the session guard,
+    # so a module-level import closes a cycle (the same note scoping.py has always carried).
+    from terp.core.audit import audit_actor_ctx  # cycle, see above
+
+    reader = current_request_reader()
+    if (
+        reader is not None
+        and reader.role is not None
+        and access.seen_by is not None
+        and reader.role.rank >= access.seen_by.rank
+    ):
+        return query
+    actor = audit_actor_ctx.get()
+    if actor is None:
+        return query if reader is None else query.where(false())
+    return query.where(model.owner_id == actor)  # type: ignore[attr-defined]
+
+
+def row_access_refusal(specs: Sequence[ModuleSpec]) -> str | None:
+    """Why the composition may not start: a served table that has not said who sees its rows.
+
+    A table is served when a mounted module's declared service binds it, the edge every
+    composition check about a module's data reads. ``None`` when every one has declared.
+    """
+    undeclared: dict[str, str] = {}
+    for spec in specs:
+        for service in spec.services:
+            model = getattr(service, "model", None)
+            if isinstance(model, type) and hasattr(model, "__table__"):
+                if declared_row_access(model) is None:
+                    undeclared.setdefault(model.__name__, spec.name)
+    if not undeclared:
+        return None
+    named = ", ".join(f"{model!r} (module {module!r})" for model, module in sorted(undeclared.items()))
+    return (
+        f"served table(s) {named} do not say who sees and changes their rows; declare "
+        f"row_access: ClassVar[RowAccess] = {_FORMS} on each {_RECIPE}"
+    )
+
+
+__all__ = [
+    "OWNER",
+    "OWNER_WRITES",
+    "SHARED",
+    "RowAccess",
+    "declared_row_access",
+    "effective_row_access",
+    "owner_read_scope",
+    "row_access_refusal",
+]

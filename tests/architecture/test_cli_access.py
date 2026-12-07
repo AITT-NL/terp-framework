@@ -108,8 +108,52 @@ def test_access_graph_data_layer_reports_owner_trait_and_warning() -> None:
     assert model["traits"]["owned"] is True
     assert model["traits"]["tenant_scoped"] is False
     assert "owner" in model["write_authority"]
-    # The honest gap: OwnedMixin is the write gate only — the graph must say so.
+    # The honest gap: journals declares RowAccess.owner_writes, so OwnedMixin is the write
+    # gate only and every admitted caller reads every row — the graph must say so.
     assert any("writes only" in warning for warning in journals["warnings"])
+    assert "owner" not in model["read_scope"]
+
+
+def test_access_graph_data_layer_reads_what_each_table_declared() -> None:
+    """The read scope and the warnings follow the table's own RowAccess, not its traits alone.
+
+    An owner table is read-scoped to its owner (and says which role reads every row), so it
+    carries no "writes only" warning; a table that declares nothing is named as the one
+    create_app refuses. Stand-in models keep the global metadata untouched: the graph reads
+    only the declaration and the table's name.
+    """
+    from types import SimpleNamespace
+
+    from fastapi import APIRouter
+
+    from terp.core import ControlPlane, ModuleSpec, PermissionModel, Policy, Roles, RowAccess
+
+    def _service(name: str, **attrs: object) -> type:
+        table = SimpleNamespace(fullname=name.lower())
+        model = type(name, (), {"__tablename__": name.lower(), "__table__": table, **attrs})
+        return type(f"{name}Service", (), {"model": model})
+
+    spec = ModuleSpec(
+        name="ledger",
+        router=APIRouter(),
+        policy=Policy.default(),
+        services=(
+            _service("Claim", row_access=RowAccess.owner()),
+            _service("Receipt", row_access=RowAccess.owner(seen_by=Roles.ADMIN)),
+            _service("Draft"),
+        ),
+    )
+    (module,) = build_access_graph(ControlPlane(permissions=PermissionModel()), [spec])["modules"]
+    scopes = {model["model"]: model["read_scope"] for model in module["models"]}
+    assert scopes == {
+        "Claim": ["owner"],
+        "Receipt": ["owner (all rows from admin)"],
+        "Draft": [],
+    }
+    assert not any("writes only" in warning for warning in module["warnings"])
+    (undeclared,) = [w for w in module["warnings"] if "declares no row access" in w]
+    assert undeclared.startswith("Draft: ")
+    assert "terp guide ownership" in undeclared
 
 
 def test_access_graph_data_layer_reports_tenant_trait() -> None:

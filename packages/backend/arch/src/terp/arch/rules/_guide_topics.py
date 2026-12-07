@@ -84,6 +84,7 @@ GUIDE_TOPIC_BY_RULE: dict[str, str] = {
     "permission_gated_reads_disclose": "access",
     "references_declare_delete_behaviour": "references",
     "personal_fields_are_declared": "personal-data",
+    "tables_declare_row_access": "ownership",
     "table_models_use_base_table": "module",
     "tables_have_migrations": "migrations",
     "no_manual_table_schema": "migrations",

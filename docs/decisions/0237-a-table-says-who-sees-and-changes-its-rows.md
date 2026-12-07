@@ -1,0 +1,263 @@
+# 0237 — A table says who sees and changes its rows
+
+- **Status:** Accepted on 2026-12-07 and built in the same change, for 0.51.0. The owner asked
+  for the change and delegated its open choices; each is named under *Decision* where it was
+  made, so the record shows what was chosen and why.
+- **Date:** 2026-12-07.
+- **Amends:** [ADR 0029](0029-object-level-ownership-authorization.md) (`OwnedMixin` now also
+  decides what a reader sees), [ADR 0061](0061-visibility-read-scope-second-divergent-consumer.md)
+  (the owner read filter is no longer an app's exercise), [ADR 0212](0212-an-app-compares-the-routes-it-serves-with-its-record-before-it-serves.md)
+  and [ADR 0209](0209-a-new-app-pins-who-can-reach-what-and-the-check-names-each-widening.md)
+  (the authority record now holds row access and the personal data a route returns).
+- **Relates:** [ADR 0017](0017-non-overridable-scope-predicate-and-registry.md) (row scope,
+  which this composes into), [ADR 0109](0109-a-job-reaches-an-unowned-row-across-an-edge-not-a-directory.md)
+  (a system actor is not an ownership bypass), [ADR 0118](0118-the-trail-records-a-disclosure-and-a-read-may-write-that-one-row.md)
+  (why a read by a role that sees every row is not audited automatically),
+  [ADR 0190](0190-a-field-declares-itself-personal.md) (the declaration the record reads for
+  personal data), [ADR 0133](0133-a-reference-declares-what-a-delete-of-its-target-does.md)
+  (the same shape: name the choice, refuse the unnamed form).
+
+---
+
+## Context
+
+Terp's endpoint authority is complete. A module without a `Policy` does not start, a public
+module states why, every allowance in the access graph is `decide`'s own answer, and the
+authority record pins all of it so a widening is a reviewed change (ADR 0209, 0212). Row
+authority, the question "may this caller see or change *this* row", was not held to the same
+standard, in four ways.
+
+1. **A table with owners returned every row to every reader.** `OwnedMixin` gates writes.
+   The read filter, `register_owner_read_scope()`, was one app-wide line, opt-in, and called by
+   no template, example, reference app or capability. So a model that composed `OwnedMixin`
+   returned every row to every caller who cleared its module's read requirement. The files
+   capability described itself as owner-scoped while its list, its detail route and its
+   download returned any file to any caller who cleared `ADMIN`; the CHANGELOG entry that added
+   the filter records it.
+2. **A table without owners was never decided about.** With no ownership trait, every caller
+   the policy admits reads and changes every row. That is often right, for reference data or a
+   team's shared work, and it is wrong for a table of one person's expense claims. Nothing asked
+   anyone which it was.
+3. **The record did not see rows.** The authority record leaves model traits out on purpose, so
+   that it does not change for reasons that are not authority. Ownership *is* authority. A table
+   losing `OwnedMixin`, or a route starting to return an email address, changed who sees what
+   with no line of the record moving, so no reviewer and no owner approval was asked.
+4. **Nothing ran the app as different people.** The gate compares source with rules and the
+   record with a baseline. Neither sends a request as one person and then as another.
+
+The most common data exposure in AI-built applications is exactly this class: rows protected by
+a per-table rule that was left out or written too broadly, so one signed-in user reads every
+other user's records. Terp's architecture already keeps the browser away from the database and
+the authorization check away from app code; what remained was the decision itself.
+
+## Decision
+
+### 1. Every table a module serves declares its row access
+
+A table model carries `row_access: ClassVar[RowAccess]`, the same place `rules: ClassVar[Rules]`
+lives, in one of three forms:
+
+| Declaration | Who sees a row | Who changes a row | Trait |
+|---|---|---|---|
+| `RowAccess.owner()` | its owner | its owner | needs `OwnedMixin` |
+| `RowAccess.owner(seen_by=Roles.ADMIN)` | its owner, and every caller whose role ranks at or above `seen_by` | its owner | needs `OwnedMixin` |
+| `RowAccess.owner_writes(reason="...")` | every caller the module's policy admits | its owner | needs `OwnedMixin` |
+| `RowAccess.shared(reason="...")` | every caller the module's policy admits | every caller the module's policy admits | refuses `OwnedMixin` |
+
+The secure answer is the short one. Each wider answer carries a sentence saying why, and the
+constructor refuses an empty one, as `Policy.public(reason=...)` does. Tenancy and soft delete
+still apply underneath: row access is decided among the rows they admit.
+
+The declaration is checked when the class is mapped. An owner form on a model without
+`OwnedMixin`, `shared` on one with it, `seen_by` that is not a role, or a `row_access` that is
+not a `RowAccess` raises `TypeError` at import, the way a malformed `Rules` does.
+
+*Delegated choice:* `seen_by` takes a role, not a named permission. The read filter runs while a
+query is compiled, where a grant lookup would be a second query inside the first; a role is on
+the principal already. A per-module role (ADR 0121) does not lift a caller either: both only
+narrow what a caller sees, which is the fail-closed direction. A consumer that needs a permission
+names itself first.
+
+### 2. The kernel filters an owner table's reads
+
+The owner read filter is the kernel's own, part of `apply_row_scope` beside soft delete, so it
+applies wherever row scope already applies: `base_query`, every ORM read the request session
+sees (lazy, eager and joined loads included), the refusal of an unscoped Core read, the check
+that a reference points at a row its writer can read (ADR 0178), and a statistic (ADR 0204).
+For a table declared `RowAccess.owner(...)`:
+
+- **A caller is bound** (a request's principal, or a job's originator or system actor): the rows
+  that caller owns. In a request whose principal ranks at or above `seen_by`, every row.
+- **A request with no caller** (a public module): no row.
+- **No request and no actor** (a migration, a CLI command, a script): not narrowed. There is no
+  one to narrow to, and background work that quietly sees an empty database is worse than one
+  that sees what it was written for.
+- **A row with no owner** (`owner_id` is null, written outside any actor): only a caller who
+  clears `seen_by`, and a context with no actor, sees it. It has no owner to show it to. The
+  removed opt-in filter showed such a row to everyone; that was the wider reading.
+
+A model that composes `OwnedMixin` and declares nothing is filtered as `RowAccess.owner()`: the
+trait says its rows have owners, and the secure reading of that is the default. A served model
+is refused at composition anyway (decision 4); this covers a model no declared service binds.
+
+A job runs as its originator or as the system actor, so it sees what that actor owns. That is
+ADR 0109's position applied to reads: a system actor is not an ownership bypass, and cross-owner
+maintenance still has no supported route.
+
+Another owner's row is not found rather than forbidden, for reading and for changing: the write
+gate never sees a row the read filter hid. A row is forbidden only to a caller who can see it,
+which is a `seen_by` caller or an `owner_writes` table.
+
+One read goes past the filter: a read another decision already authorized, for one model, for the
+length of one block. The files capability is its consumer. A file served through a declared
+reference on a row its caller was allowed to load (ADR 0057), and the bytes an app-signed link
+names (ADR 0201), were authorized before the file's row is read, and the reader is not the file's
+owner in either. The control lives in `terp.core._internal`, so `no_internal_imports` refuses an
+app module the import; tenancy, soft delete, every scope predicate and the write gate still apply
+inside it.
+
+*Delegated choice:* reads by a `seen_by` caller are not written to the audit trail. ADR 0118
+keeps disclosure deliberate per endpoint, because emitting one on every list read would bury the
+reportable events. The role that sees every row is in the record instead (decision 6), where a
+reviewer approves it once.
+
+### 3. `register_owner_read_scope()` is removed
+
+It was a second way to the same thing, app-wide where the question is per table. Its reason for
+being opt-in, that administrators expected to see each other's rows would find their screens
+emptied, is answered per table by `seen_by` or by `owner_writes`.
+
+### 4. Composition refuses a served table that has not decided
+
+`create_app` raises `BootError` when a model bound by a mounted module's declared service has no
+`row_access`, naming the model and the three forms. This is the runtime half the build-time rule
+pairs with, in the shape of the background-job ownership check, which reads the same edge.
+
+Every table a capability ships declares its row access, and a framework test holds every one of
+them to it. Capability source is not app source, so the build-time rule does not read it:
+
+- `File` is `RowAccess.owner()`: an uploader sees and changes their own files. The files policy
+  admits only administrators, so `seen_by=Roles.ADMIN` would have changed nothing; administrators
+  no longer see each other's uploads.
+- `WebhookSubscription` is `owner_writes`: an event is delivered to every subscription, whoever
+  registered it, and administrators manage integrations together.
+- The access, audit, groups, identity, leases, MFA, outbox, sync and webhook-delivery tables are
+  `shared`, each with its reason.
+
+*Delegated choice:* the capabilities do not declare their services in this change, so the
+composition refusal does not reach their tables and the record shows no `rows` for them. Declaring
+them is right, and it is a change of its own: a capability with jobs whose service bound a table
+without owners would be refused by the background-job ownership check (ADR 0109), which has to be
+answered for that capability first. The framework test stands in until then.
+
+### 5. A rule refuses the undeclared form
+
+`tables_declare_row_access` reads every table model in app source and refuses one that does not
+declare `row_access` as a call to one of the three forms, a wider form whose `reason` is not a
+non-empty literal, an owner form whose class graph does not reach `OwnedMixin`, and `shared` on
+one that does. It has no opt-out marker: its way out is its own subject, `shared(reason=...)`,
+which is visible in the source and in the record. It joins `RULES_WITHOUT_AN_OPT_OUT`.
+
+The rule reads every table model, served or not, where the boot refusal of decision 4 reads only
+the served ones: a table that is defined is one a later module will serve. It follows a class
+graph through the app's own classes only. A table whose `OwnedMixin` arrives through a base class
+from another package reads as having no owners, and the refusal says so: the author names
+`OwnedMixin` among the table's own bases, which also says it where a reader looks.
+
+### 6. The record holds row access and the personal data a route returns
+
+The authority record (`authz-surface.json`) gains, per module, `rows`: each table its declared
+services bind, keyed by its database name, with its `access` (`owner`, `owner_writes` or
+`shared`) and `seen_by`. Per endpoint it gains `personal`: the names of the fields its response
+model declares personal (ADR 0190), read through lists, optionals, unions, mappings and envelopes
+such as `Page[T]`, a nested model's field named by its path (`customer.email`).
+
+The check names each change the way it names a policy change, under the subjects it already
+has: a table's change under its `module`, a route's personal fields under its `endpoint`.
+
+- **Widens:** an owner table becoming `owner_writes` or `shared`, `owner_writes` becoming
+  `shared`, `seen_by` added or lowered, a newly served table that is not `owner`, a route that
+  starts returning a personal field.
+- **Narrows:** the reverse of each, and a table no longer served. A form or role the check
+  cannot rank is never read as a narrowing.
+
+The reason sentence is not in the record. Its wording moves for honest reasons, and the record
+would churn on it until nobody read the diff; the reviewer reads it in the source beside the
+record's diff.
+
+A record written before this decision has no `rows` and no `personal`. The check reads the
+missing keys as empty and says first that the record predates row access; every served table
+and every route returning a personal field then reads as a change nobody reviewed, so an app
+upgrading the framework writes its record again, in a change its owner sees. Outside
+`ENVIRONMENT=local` the app does not start until it has. The format number stays 1: the keys are
+additive, and a reader that checks it keeps working.
+
+*Delegated choice:* personal data is recorded per route, not withheld per reader. A route that
+returns a person's email to every caller the policy admits is a decision; recording it makes it
+a reviewed one. Withholding a field at serialisation for some readers is a second mechanism with
+no consumer yet.
+
+### 7. The running framework is checked against the declarations
+
+A runtime security case, `rows.owner-private`, joins the cases the framework proves by running
+them (`tests/runtime_security/`). Over HTTP and real persistence, through the routes `create_app`
+composes, a reader sees and changes only their own rows of an owner table, through the list and
+its total, the detail route and a relationship loaded lazily, in a batch and joined; a caller who
+clears `seen_by` sees every row and changes only their own; an anonymous caller of a public module
+sees none; and a `shared` table shows every row to every admitted caller, so a filter that refused
+everything could not pass.
+
+*Delegated choice:* no generic probe is shipped for an app to run against its own routes. The
+kernel already refuses, at composition, a route a module serves outside its guard (ADR 0166). A
+probe driving every route of an arbitrary app as each role would re-prove that through the app's
+own sign-in, rate limits, CSRF and side effects, and would fail for reasons that are not
+authority, which teaches its readers to ignore it. For rows it cannot work at all: see *Not done*.
+
+### 8. What an author meets
+
+- `terp new module --profile ...` writes the declaration each profile means: `owner-private` and
+  `tenant-owner` write `RowAccess.owner()`; `shared`, `role-gated` and `tenant-private` write
+  `RowAccess.shared(reason=...)` with a sentence that states the profile's choice, which the
+  author sharpens. The default profile stays `shared`: the declaration makes that choice visible
+  in the source and the record instead of leaving it implied.
+- `terp guide ownership` explains the three forms, the read filter and `seen_by`, and is the
+  recipe every refusal names.
+- The example app and the reference app declare every table; the template ships none.
+
+## Consequences
+
+- **Upgrading is a change an owner reviews.** Every table declares its row access; an
+  `OwnedMixin` table that declared nothing becomes owner-private on read; the record is written
+  again. Tables defined in an app's tests are held to it too where a test serves them. The
+  CHANGELOG's upgrade notes give the steps.
+- The files capability stops returning other administrators' files. A file served through a
+  declared reference or an app-signed link is served as before.
+- A job sees what its actor owns. A job that read every owner's rows by accident of the old
+  default stops seeing them, which is the point; one that must is a gap to raise, as ADR 0109
+  already says.
+- Row access joins the record, so a widening of rows reaches the same owner approval as a
+  widening of routes.
+
+## Not done
+
+- **A per-app probe of rows or routes** (decision 7). Rows need data, and making valid rows for
+  an arbitrary app's tables is not something a generic probe can do reliably: required fields,
+  references and business rules differ per table. A probe that skipped most tables would read as
+  coverage it is not. Row filtering is proven once, in the framework's runtime case, and held per
+  app by the declaration, the build-time rule, the composition refusal and the record.
+- **Capabilities declaring their services** (decision 4).
+- **`seen_by` by named permission or per-module role** (decision 1).
+- **Withholding a personal field from some readers at runtime** (decision 6).
+- **An external security review** of these seams is still to be done.
+
+## Alternatives considered
+
+- **Make owner-private the default for `OwnedMixin` and stop there.** It fixes the files case
+  and leaves every table without owners undecided, which is the larger half.
+- **Declare row access on the `ModuleSpec`.** The rows are the table's, and the filter applies
+  to the table wherever it is read: a job, another module across a declared edge, a statistic.
+  A declaration on the module would have to be looked up from the table at every read.
+- **Audit every read by a `seen_by` caller.** See decision 2: it buries the trail ADR 0118 keeps
+  usable.
+- **An opt-out marker for the rule.** A marker would be a second way to say `shared`, invisible
+  to the running app and to the record.

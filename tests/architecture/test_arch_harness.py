@@ -96,6 +96,7 @@ from terp.arch import (
     check_declared_read_only_routes_do_not_write,
     check_references_declare_delete_behaviour,
     check_personal_fields_are_declared,
+    check_tables_declare_row_access,
     check_safe_methods_are_read_only,
     check_schemas_exclude_sensitive_fields,
     check_session_imported_from_sqlmodel,
@@ -6691,6 +6692,168 @@ def test_field_rules_read_personal_like_field(tmp_path: pathlib.Path) -> None:
     assert _rule_names(check_references_declare_delete_behaviour(app)) == {
         "references_declare_delete_behaviour"
     }
+
+
+# --------------------------------------------------------------------------- #
+# tables_declare_row_access (ADR 0237)
+# --------------------------------------------------------------------------- #
+_ROW_ACCESS_HEADER = (
+    "from typing import ClassVar\n\n"
+    "from sqlmodel import Field\n"
+    "from terp.core import BaseSchema, BaseTable, OwnedMixin, Roles, RowAccess\n\n\n"
+)
+
+_OWNED = "class Claim(BaseTable, OwnedMixin, table=True):\n"
+_UNOWNED = "class Category(BaseTable, table=True):\n"
+
+#: Each refused shape, and the words its finding must say about it.
+_ROW_ACCESS_REFUSED = {
+    "no declaration": (_OWNED + "    note: str = Field(max_length=50)\n", "does not say who sees"),
+    "an answer bound elsewhere": (
+        "EVERYONE = RowAccess.shared(reason='reference data')\n\n\n"
+        + _UNOWNED + "    row_access: ClassVar[RowAccess] = EVERYONE\n",
+        "something other than a call",
+    ),
+    "an annotation with no value": (
+        _OWNED + "    row_access: ClassVar[RowAccess]\n", "something other than a call"
+    ),
+    "a form the declaration does not have": (
+        _UNOWNED + "    row_access: ClassVar[RowAccess] = RowAccess.everyone()\n",
+        "something other than a call",
+    ),
+    "shared with no reason": (
+        _UNOWNED + "    row_access: ClassVar[RowAccess] = RowAccess.shared()\n", "without a reason"
+    ),
+    "owner_writes with a blank reason": (
+        _OWNED + "    row_access: ClassVar[RowAccess] = RowAccess.owner_writes(reason='  ')\n",
+        "without a reason",
+    ),
+    "a reason held in a name": (
+        "WHY = 'reference data'\n\n\n"
+        + _UNOWNED + "    row_access: ClassVar[RowAccess] = RowAccess.shared(reason=WHY)\n",
+        "without a reason",
+    ),
+    "a reason built at run time": (
+        _OWNED
+        + "    row_access: ClassVar[RowAccess] = RowAccess.owner_writes(reason=f'{__name__}')\n",
+        "without a reason",
+    ),
+    "owner on a table without owners": (
+        _UNOWNED + "    row_access: ClassVar[RowAccess] = RowAccess.owner()\n", "rows have no owner"
+    ),
+    "owner_writes on a table without owners": (
+        _UNOWNED + "    row_access: ClassVar[RowAccess] = RowAccess.owner_writes(reason='posted')\n",
+        "rows have no owner",
+    ),
+    "shared on a table with owners": (
+        _OWNED + "    row_access: ClassVar[RowAccess] = RowAccess.shared(reason='everyone')\n",
+        "composes OwnedMixin",
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_ROW_ACCESS_REFUSED))
+def test_tables_declare_row_access(tmp_path: pathlib.Path, shape: str) -> None:
+    app = tmp_path / "app"
+    body, words = _ROW_ACCESS_REFUSED[shape]
+    _write(app, "modules/claims/models.py", _ROW_ACCESS_HEADER + body)
+    found = check_tables_declare_row_access(app)
+    assert [violation.rule for violation in found] == ["tables_declare_row_access"], shape
+    assert words in found[0].message, shape
+    # Every refusal names the remedy and ends on the recipe that teaches it.
+    assert "RowAccess." in found[0].message
+    assert found[0].message.endswith("(fix recipe: terp guide ownership)"), shape
+
+
+def test_tables_declare_row_access_admits_each_form_as_it_means(tmp_path: pathlib.Path) -> None:
+    app = tmp_path / "app"
+    _write(
+        app,
+        "modules/claims/models.py",
+        _ROW_ACCESS_HEADER
+        + _OWNED + "    row_access: ClassVar[RowAccess] = RowAccess.owner()\n\n\n"
+        "class Receipt(BaseTable, OwnedMixin, table=True):\n"
+        "    row_access: ClassVar[RowAccess] = RowAccess.owner(seen_by=Roles.ADMIN)\n\n\n"
+        "class Notice(BaseTable, OwnedMixin, table=True):\n"
+        # Adjacent literals are one constant: a sentence may run across lines.
+        "    row_access: ClassVar[RowAccess] = RowAccess.owner_writes(\n"
+        "        reason='a notice is posted for everyone '\n"
+        "        'the policy admits to read'\n"
+        "    )\n\n\n"
+        + _UNOWNED + "    row_access = RowAccess.shared(reason='the catalogue everyone works from')\n\n\n"
+        # A schema is not a table, so it declares nothing.
+        "class ClaimRead(BaseSchema):\n    note: str\n",
+    )
+    assert check_tables_declare_row_access(app) == []
+
+
+def test_tables_declare_row_access_follows_the_trait_through_an_app_owned_base(
+    tmp_path: pathlib.Path,
+) -> None:
+    app = tmp_path / "app"
+    _write(
+        app,
+        "core/records.py",
+        "from terp.core import BaseTable, OwnedMixin\n\n\n"
+        "class OwnedRecord(BaseTable, OwnedMixin):\n    pass\n",
+    )
+    notice = (
+        "from typing import ClassVar\n\n"
+        "from terp.core import RowAccess\n\n"
+        "from app.core.records import OwnedRecord\n\n\n"
+        "class Notice(OwnedRecord, table=True):\n"
+        "    row_access: ClassVar[RowAccess] = RowAccess.{form}\n"
+    )
+    _write(app, "modules/notices/models.py", notice.format(form="owner()"))
+    # A same-named table elsewhere, without owners, does not make this one unowned, and
+    # this one does not make that one owned: each is read through its own bases.
+    _write(
+        app,
+        "modules/board/models.py",
+        _ROW_ACCESS_HEADER
+        + "class Notice(BaseTable, table=True):\n"
+        "    row_access: ClassVar[RowAccess] = RowAccess.shared(reason='a public board')\n",
+    )
+    assert check_tables_declare_row_access(app) == []
+    _write(app, "modules/notices/models.py", notice.format(form="shared(reason='a board')"))
+    [violation] = check_tables_declare_row_access(app)
+    assert pathlib.PurePath(violation.path).as_posix() == "app/modules/notices/models.py"
+    assert "composes OwnedMixin" in violation.message
+
+
+def test_tables_declare_row_access_reads_the_table_not_its_base(tmp_path: pathlib.Path) -> None:
+    app = tmp_path / "app"
+    # An answer inherited from a shared base is one nobody gave for this table; and a table
+    # outside `modules/` is a table all the same (ADR 0136).
+    _write(
+        app,
+        "core/models.py",
+        _ROW_ACCESS_HEADER
+        + "class SharedRecord(BaseTable):\n"
+        "    row_access: ClassVar[RowAccess] = RowAccess.shared(reason='reference data')\n\n\n"
+        "class Tag(SharedRecord, table=True):\n    name: str = Field(max_length=50)\n",
+    )
+    [violation] = check_tables_declare_row_access(app)
+    assert pathlib.PurePath(violation.path).as_posix() == "app/core/models.py"
+    assert "'Tag' does not say who sees" in violation.message
+
+
+def test_tables_declare_row_access_has_no_marker(tmp_path: pathlib.Path) -> None:
+    """Its way out is its own subject, `shared(reason=...)`, which the record shows (ADR 0237)."""
+    from terp.arch import RULES_WITHOUT_AN_OPT_OUT
+    from terp.arch.rules.budget import _governed_tokens
+
+    assert "tables_declare_row_access" in RULES_WITHOUT_AN_OPT_OUT
+    assert "arch-allow-tables-declare-row-access" not in _governed_tokens()
+    app = tmp_path / "app"
+    _write(
+        app,
+        "modules/claims/models.py",
+        _ROW_ACCESS_HEADER
+        + "# arch-allow-tables-declare-row-access: reviewed\n"
+        + _OWNED + "    note: str = Field(max_length=50)\n",
+    )
+    assert "tables_declare_row_access" in _rule_names(check_app(app))
 
 
 # --------------------------------------------------------------------------- #

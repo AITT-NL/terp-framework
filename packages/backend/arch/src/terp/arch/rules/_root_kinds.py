@@ -1,14 +1,15 @@
 """What a scanned root is: an app ``create_app`` mounts, or a companion beside it.
 
-The kinds, and the :class:`ScanRoot` that names a directory with one. Which kinds each rule
-is evaluated over stays in the registry (:data:`terp.arch.rules.RULE_ROOT_KINDS`), one row
-per rule beside its import.
+The kinds, the :class:`ScanRoot` that names a directory with one, and the normalisation of a
+call's roots to those. Which kinds each rule is evaluated over stays in the registry
+(:data:`terp.arch.rules.RULE_ROOT_KINDS`), one row per rule beside its import.
 """
 
 from __future__ import annotations
 
 import enum
 import pathlib
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 
@@ -66,4 +67,19 @@ class ScanRoot:
         object.__setattr__(self, "path", pathlib.Path(self.path))
 
 
-__all__ = ["APP_ROOT_ONLY", "EVERY_ROOT", "RootKind", "ScanRoot"]
+def _scan_roots(
+    roots: Iterable[str | pathlib.Path | ScanRoot], *, package: str
+) -> tuple[ScanRoot, ...]:
+    """Normalise a call's roots to :class:`ScanRoot` values, in the order given.
+
+    A bare path becomes an ``APP`` root on the call's *package*, which is what
+    ``check_app("app")`` has always meant. Moved here from the registry, which imports it
+    back, so its importers ask where they always did.
+    """
+    return tuple(
+        root if isinstance(root, ScanRoot) else ScanRoot(pathlib.Path(root), package=package)
+        for root in roots
+    )
+
+
+__all__ =["APP_ROOT_ONLY", "EVERY_ROOT", "RootKind", "ScanRoot"]

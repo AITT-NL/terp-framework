@@ -72,6 +72,10 @@
     "backend/schedules_declare_misfire": [
       "a call that passes keywords with ** is not read as missing misfire=, since the mapping may carry it: the definition itself refuses one that does not, as the control plane is imported",
       "a name bound to ScheduleDefinition by an assignment (Schedule = ScheduleDefinition) rather than an import is not followed: the definition itself refuses a call through it that omits misfire="
+    ],
+    "backend/tables_declare_row_access": [
+      "an ownership trait reached through a base class defined outside the scanned tree (a base another package defines, which itself composes the trait) is not followed, so a shared declaration on such a table is not required to be refused: the declaration itself refuses it as the table is mapped",
+      "a role that reads every row of an owner table (seen_by) is not required to be checked to be a role: the declaration refuses anything else as it is built, when the model is imported"
     ]
   }
 }

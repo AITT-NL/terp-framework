@@ -37,12 +37,12 @@ or neither.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, Final
+from typing import Any, ClassVar, Final
 
 from sqlalchemy import JSON
 from sqlmodel import Column, Field, SQLModel
 
-from terp.core import UtcDateTime, UUIDPrimaryKeyMixin
+from terp.core import RowAccess, UtcDateTime, UUIDPrimaryKeyMixin
 
 # The two kinds of work the outbox carries (a plain str column, never a higher-layer
 # enum — this leaf stays dependency-light, like AuditEvent.action).
@@ -69,6 +69,9 @@ def _utc_now() -> datetime:
 
 class OutboxMessage(UUIDPrimaryKeyMixin, SQLModel, table=True):  # arch-allow-table-models-use-base-table: append-only delivery infra (like AuditEvent) — the lease, not OCC version/updated_at, arbitrates writers (see module docstring)
     __tablename__ = "outbox_message"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="delivery infrastructure read by the outbox worker; it holds no one's data"
+    )
 
     kind: str = Field(max_length=8, index=True)  # KIND_EVENT | KIND_JOB
     name: str = Field(max_length=_NAME_MAX, index=True)
@@ -139,6 +142,9 @@ class ScheduleFire(SQLModel, table=True):  # arch-allow-table-models-use-base-ta
     """
 
     __tablename__ = "outbox_schedule_fire"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="scheduler bookkeeping, one row per schedule; it holds no one's data"
+    )
 
     name: str = Field(primary_key=True, max_length=_NAME_MAX)
     slot: datetime = Field(

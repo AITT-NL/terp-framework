@@ -12,8 +12,64 @@ decision, 0001 onwards.
 
 ## 0.51.0 — unreleased
 
+### Security
+
+- **A table with owners no longer shows its rows to every reader (ADR 0237).** `OwnedMixin`
+  gated writes only: unless an app called `register_owner_read_scope()`, which no template,
+  example or capability did, every caller who cleared a module's read role read every row of
+  an owned table. The kernel now filters an owner table's reads itself, in `apply_row_scope`,
+  so the filter holds wherever row scope holds: `base_query`, every ORM read of the request
+  session including relationship loads, the reference check (ADR 0178) and statistics
+  (ADR 0204). A caller reads the rows they own, and another owner's row is not found, for
+  reading and for changing. A request with no caller reads none. Work with no request and no
+  actor, a migration or a command, is not narrowed; a job reads what its actor owns.
+- **The files capability returned any file to any administrator.** Its list, detail, download
+  and link routes now return the caller's own uploads (`File` declares `RowAccess.owner()`).
+  A file served through a declared `FileRef` on a row its caller may read (`load_for`,
+  `link_for`) and the bytes an app-signed link names are served as before: both were
+  authorized before the file's row is read, and the kernel reads that one row past the owner
+  filter for them, through a control app modules cannot import.
+
 ### Added
 
+- **A table says who sees and changes its rows (ADR 0237).** A table model declares
+  `row_access: ClassVar[RowAccess]` in one of three forms. `RowAccess.owner()`: only a row's
+  owner sees or changes it; `seen_by=Roles.X` lets that role and every higher rank see every
+  row and still change only its own. `RowAccess.owner_writes(reason=...)`: every caller the
+  module's policy admits sees every row, and only its owner changes one.
+  `RowAccess.shared(reason=...)`: every admitted caller sees and changes every row. A wider form
+  refuses an empty reason, an owner form needs `OwnedMixin` and `shared` refuses it, at import.
+  An `OwnedMixin` table that declares nothing is read as `RowAccess.owner()`. `create_app`
+  refuses, in every environment, a table a module's declared service binds that has not
+  declared. Every table a capability ships declares its row access: `WebhookSubscription` is
+  `owner_writes` and the rest besides `File` are `shared`, each with its reason. The example
+  and reference apps declare theirs. The runtime security case `rows.owner-private` proves the
+  filter over HTTP, through every read path, for an owner, a `seen_by` role and an anonymous
+  caller (`docs/security-boundaries.md`).
+
+- **`terp check` refuses a table that does not say who sees and changes its rows (ADR 0237).**
+  The `tables_declare_row_access` rule is the build-time half of the boot refusal, and it reads
+  every table model in app source, served or not. It refuses one that declares no
+  `row_access`, one that binds it to anything but a call to `RowAccess.owner`,
+  `RowAccess.owner_writes` or `RowAccess.shared`, a wider form whose reason is not a non-empty
+  string literal, an owner form on a class whose bases do not reach `OwnedMixin` through the
+  app's own classes, and `shared` on one that does. It takes no opt-out marker: the way out is
+  `RowAccess.shared(reason=...)`, which the source and the record both show. The recipe is
+  `terp guide ownership`.
+- **The authority record holds who sees and changes rows, and which routes return personal
+  data (ADR 0237).** Per module, `authz-surface.json` gains `rows`: each table the module's
+  declared services bind, by its database name, with its `access` (`owner`, `owner_writes` or
+  `shared`) and its `seen_by` role, or null. Per endpoint it gains `personal`: the fields its
+  response model declares personal, read through lists, optionals, unions, mappings and
+  envelopes such as `Page[T]`, a nested model's field named by its path (`customer.email`). A
+  wider form's reason is not recorded; the reviewer reads it in the source. `terp verify --only
+  authz-surface` and the app's startup comparison label each change. A table going from
+  `owner` to `owner_writes` or `shared`, or from `owner_writes` to `shared`, a `seen_by` role
+  added or lowered, a newly served table that is not owner-only, and a route that starts
+  returning a personal field are widenings, for the owner to approve like a policy change. The
+  reverse of each, and a table no longer served, are narrowings, and a form or role the check
+  cannot rank is never read as one. `terp inspect access --format json` shows each served
+  table's row access and reason, and each route's personal fields.
 - **A module names the business decisions its owner reviews (ADR 0233).** `ModuleSpec` gains
   `decisions=`, at one of three levels. `Decisions("quotes.margin", Custom(...))` is
   declaration-first: it names each decision, a rule its tables declare by id and one made in
@@ -80,6 +136,19 @@ decision, 0001 onwards.
 
 ### Changed
 
+- **`terp scaffold` writes the table's row access (ADR 0237).** `owner-private` and
+  `tenant-owner` declare `RowAccess.owner()`. `shared`, `role-gated` and `tenant-private`
+  declare `RowAccess.shared(reason=...)` with a sentence saying who reads and changes the rows
+  under that profile, and the profile's message names the form it wrote.
+- **`terp guide ownership` teaches row access:** the three forms, what the kernel's read filter
+  does in each context, `seen_by`, the controls that hold it, and the removal of
+  `register_owner_read_scope()`. The guide overview gains golden rule 8.
+- **`terp inspect access` reads each table's declaration.** An owner table's read scope lists
+  `owner`, and the `seen_by` role that reads every row. The "writes only" warning is given for
+  an `owner_writes` table rather than every `OwnedMixin` table, and a served table that
+  declares nothing is warned as the one `create_app` refuses. In the authority check, a
+  table's change is reported under the subject `module` and a route's personal fields under
+  `endpoint`, so a tool that reads `authority_changes` needs no new subject.
 - **The contracts are published from this repository (ADR 0235).** `terp-spec` and
   `@terpjs/spec` moved here from their own repository to `packages/spec/`, as uv and npm
   workspace members. They keep their names, their own version and changelog, their isolation
@@ -118,8 +187,42 @@ decision, 0001 onwards.
   the one time a count may grow. A shard that runs out of time still writes what it found, and
   the run names it as unfinished. Nothing an app installs changes.
 
+### Removed
+
+- **`register_owner_read_scope()`.** The owner read filter is the kernel's own and is decided
+  per table, by `RowAccess`. The removed filter showed a row with no owner to every caller; the
+  kernel's shows it to no actor, only to a `seen_by` caller and to work with no actor.
+
 ### Upgrade notes
 
+- **Every table declares who sees and changes its rows.** An app does not start while a table
+  its modules' services bind has no `row_access`, and `terp check` names every table model
+  without one. For each, pick the form that is true (`terp guide ownership`): `owner()` for one
+  person's records, `owner_writes(reason=...)` for rows everyone reads and only their author
+  changes, `shared(reason=...)` for a team's common data. A table defined in a test that a
+  test app serves through a declared service needs one too.
+- **An `OwnedMixin` table that declared nothing is now owner-private on read.** A screen that
+  listed every user's rows of such a table lists the caller's own. Declare
+  `RowAccess.owner_writes(reason=...)` where everyone the policy admits should read them, or
+  `RowAccess.owner(seen_by=...)` where one role should. A job reads what its actor owns. Drop
+  any call to `register_owner_read_scope()`: it is gone, and its filter is now the default.
+- **The files capability's administrators see their own uploads.** One that relied on seeing
+  another's file through the list or detail route no longer does; serve it through a declared
+  `FileRef` on a record both may read.
+
+- **An authority record written before this release has no `rows` and no `personal`.** The
+  check and the startup comparison read the missing keys as empty and open with a sentence
+  saying the record predates row access. Every table the app serves, and every route that
+  returns a personal field, is then listed as an unreviewed change: owner-only tables as
+  narrowings, the rest as widenings. Outside `ENVIRONMENT=local` the app does not start until
+  the record is written again; under local it warns. Declare every table's row access, have
+  the app's owner review the listed changes, and write the record again in the same change:
+  `uv run terp inspect access --app app.main:build --format surface > authz-surface.json`. The
+  record's format number stays 1: the keys are additive, so a tool that checks
+  `"authz_surface": 1` keeps working.
+- **A `# arch-allow-tables-declare-row-access` marker suppresses nothing.** Where `terp check`
+  says an owner form's class does not reach `OwnedMixin` but it does, through a base class from
+  another package, name `OwnedMixin` among the table's own bases.
 - **`terp verify --profile full` runs `decisions`.** An app whose modules declare no set and
   whose `pyproject.toml` records no `[tool.terp] decisions` gets a note and nothing else.
   A module scaffolded before keeps none and is treated as it was.

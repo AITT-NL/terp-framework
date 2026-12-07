@@ -31,11 +31,11 @@ public surface (and the ``terp.arch.rules`` import path) is unchanged.
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 
 from terp.arch._ast import scan_cache
 from terp.arch.rules._guide_topics import GUIDE_TOPIC_BY_RULE, guide_topic_for
-from terp.arch.rules._root_kinds import APP_ROOT_ONLY, EVERY_ROOT, RootKind, ScanRoot
+from terp.arch.rules._root_kinds import APP_ROOT_ONLY, EVERY_ROOT, RootKind, ScanRoot, _scan_roots
 from terp.arch.rules._support import (
     ArchViolation,
     _apply_suppressions,
@@ -154,6 +154,7 @@ from terp.arch.rules.personal import check_personal_fields_are_declared
 from terp.arch.rules.references import (
     check_references_declare_delete_behaviour,
 )
+from terp.arch.rules.row_access import check_tables_declare_row_access
 from terp.arch.rules.dependencies import (
     check_cross_module_imports_use_public_surface,
     check_module_dependency_graph_is_acyclic,
@@ -267,6 +268,7 @@ RULE_ROOT_KINDS: dict[str, frozenset[RootKind]] = {
     "permission_gated_reads_disclose": APP_ROOT_ONLY,
     "references_declare_delete_behaviour": APP_ROOT_ONLY,
     "personal_fields_are_declared": APP_ROOT_ONLY,
+    "tables_declare_row_access": APP_ROOT_ONLY,
     "table_models_use_base_table": APP_ROOT_ONLY,
     "tables_have_migrations": APP_ROOT_ONLY,
     "no_destructive_migrations": APP_ROOT_ONLY,
@@ -311,20 +313,6 @@ def root_kinds_for(rule: str) -> frozenset[RootKind]:
     here for a consumer holding a newer harness than its pinned classification.
     """
     return RULE_ROOT_KINDS.get(rule, EVERY_ROOT)
-
-
-def _scan_roots(
-    roots: Iterable[str | pathlib.Path | ScanRoot], *, package: str
-) -> tuple[ScanRoot, ...]:
-    """Normalise a call's roots to :class:`ScanRoot` values, in the order given.
-
-    A bare path becomes an ``APP`` root on the call's *package*, which is what
-    ``check_app("app")`` has always meant.
-    """
-    return tuple(
-        root if isinstance(root, ScanRoot) else ScanRoot(pathlib.Path(root), package=package)
-        for root in roots
-    )
 
 
 _ALL_RULES: tuple[Callable[..., list[ArchViolation]], ...] = (
@@ -406,6 +394,7 @@ _ALL_RULES: tuple[Callable[..., list[ArchViolation]], ...] = (
     check_no_unique_columns_on_soft_delete_models,
     check_references_declare_delete_behaviour,
     check_personal_fields_are_declared,
+    check_tables_declare_row_access,
     check_canonical_module_shape,
     check_modules_ship_tests,
     check_session_imported_from_sqlmodel,
@@ -603,6 +592,7 @@ __all__ = [
     "check_session_imported_from_sqlmodel",
     "check_table_models_use_base_table",
     "check_no_manual_table_schema",
+    "check_tables_declare_row_access",
     "check_tables_have_migrations",
     "check_tenant_scoped_models_use_scoped_service",
     "destructive_operations",

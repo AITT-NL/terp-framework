@@ -24,11 +24,11 @@ from __future__ import annotations
 
 import datetime
 import uuid
-from typing import Final
+from typing import ClassVar, Final
 
 from sqlmodel import Field
 
-from terp.core import BaseTable, OnDelete, Ref, UtcDateTime
+from terp.core import BaseTable, OnDelete, Ref, RowAccess, UtcDateTime
 
 from terp.capabilities.mfa.recovery import CODE_HASH_LENGTH
 
@@ -47,6 +47,10 @@ class MfaEnrolment(BaseTable, table=True):
     """
 
     __tablename__ = "mfa_enrolment"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="each route reads the caller's own enrolment by their user id, and an "
+        "administrator resets one by id"
+    )
 
     user_id: uuid.UUID = Field(index=True, unique=True)
     secret: str = Field(max_length=SECRET_MAX)
@@ -72,6 +76,9 @@ class MfaRecoveryCode(BaseTable, table=True):
     """One single-use recovery code, stored as a digest and stamped when spent."""
 
     __tablename__ = "mfa_recovery_code"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="read only by the verification flow, for the enrolment being verified"
+    )
 
     enrolment_id: uuid.UUID = Ref("mfa_enrolment.id", on_delete=OnDelete.CASCADE, index=True)
     code_hash: str = Field(max_length=CODE_HASH_LENGTH, index=True)

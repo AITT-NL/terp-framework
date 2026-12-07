@@ -27,6 +27,7 @@ from terp.cli.schema import build_schema_graph, render_schema_graph
 from terp.core import (
     ADMIN,
     EDITOR,
+    RowAccess,
     VIEWER,
     AuditAction,
     BaseSchema,
@@ -65,6 +66,9 @@ class QuoteBase(BaseTable, registry=registry()):
 
 class Quote(QuoteBase, table=True):
     __tablename__ = "quote"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="a test's quotes; the transition permissions decide who moves one"
+    )
     status: str = Field(default="draft", max_length=16)
     note: str = Field(default="", max_length=80)
     rules: ClassVar[Rules] = Rules(

@@ -21,12 +21,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import JSON
 from sqlmodel import Column, Field, SQLModel
 
-from terp.core import UtcDateTime, UUIDPrimaryKeyMixin
+from terp.core import RowAccess, UtcDateTime, UUIDPrimaryKeyMixin
 
 
 def _utc_now() -> datetime:
@@ -36,6 +36,9 @@ def _utc_now() -> datetime:
 
 class AuditEvent(UUIDPrimaryKeyMixin, SQLModel, table=True):  # arch-allow-table-models-use-base-table: append-only audit log has no updated_at/version by design (see module docstring)
     __tablename__ = "audit_event"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="the trail is read only through the audit routes, by the people who review it"
+    )
 
     action: str = Field(max_length=16, index=True)
     target_type: str = Field(max_length=128, index=True)

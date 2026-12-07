@@ -47,6 +47,10 @@ fails closed with precise, fixable messages.
 8. Never hand-roll an `owner_id` check; compose `OwnedMixin` for per-row write
    authorization (the `no_manual_ownership_checks` rule enforces it). See
    `terp guide ownership`.
+9. Every table declares `row_access: ClassVar[RowAccess]`: `RowAccess.owner()`,
+   `.owner_writes(reason="...")` or `.shared(reason="...")` (the
+   `tables_declare_row_access` rule refuses the undeclared form, with no opt-out
+   marker). See `terp guide ownership`.
 
 ## Frontend golden rules
 

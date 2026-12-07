@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from sqlmodel import Field
 
-from terp.core import ActorStampedMixin, BaseTable, SoftDeleteMixin
+from terp.core import ActorStampedMixin, BaseTable, RowAccess, SoftDeleteMixin
 
 
 class Task(BaseTable, SoftDeleteMixin, ActorStampedMixin, table=True):
@@ -18,6 +20,9 @@ class Task(BaseTable, SoftDeleteMixin, ActorStampedMixin, table=True):
     """
 
     __tablename__ = "task"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="the team's task list, which its members work through together"
+    )
 
     title: str = Field(max_length=200, index=True)
     status: str = Field(default="open", max_length=20, index=True)

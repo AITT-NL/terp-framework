@@ -438,10 +438,12 @@ def build():
 
 _UNRULED = """
 from decimal import Decimal
+from typing import ClassVar
 from sqlmodel import Field
-from terp.core import BaseTable
+from terp.core import BaseTable, RowAccess
 class Quote(BaseTable, table=True):
     discount_pct: Decimal = Field(max_digits=5, decimal_places=2)
+    row_access: ClassVar[RowAccess] = RowAccess.shared(reason="a test's quotes, read and changed by every caller")
 """
 
 

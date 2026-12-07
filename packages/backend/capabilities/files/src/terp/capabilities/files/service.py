@@ -55,12 +55,8 @@ from typing import BinaryIO, ClassVar
 
 from sqlmodel import Session, SQLModel
 
-from terp.core import (
-    AuditAction,
-    BaseService,
-    NotFoundError,
-    ValidationFailedError,
-)
+from terp.core import AuditAction, BaseService, NotFoundError, ValidationFailedError
+from terp.core._internal.row_reader import vouched_owner_read  # arch-allow-no-internal-imports: a file served through a declared reference or an app-signed link was authorized before its row is read, and its reader is not its owner; vouching is _internal so app modules cannot read past the owner filter
 
 from terp.capabilities.files.content_types import (
     SNIFF_LEN,
@@ -343,7 +339,8 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
         only through declared references — the runtime half of the
         ``no_raw_file_references`` rule), and an empty reference is a typed 404. The
         delegation widens access to exactly one already-authorized row's file — never a
-        blanket grant.
+        blanket grant. That is why the file's own row is read past the owner filter
+        (ADR 0237): its reader is whoever may read *referencing*, not its uploader.
         """
         if not is_file_reference(type(referencing), column):
             raise UndeclaredFileReferenceError(
@@ -361,7 +358,8 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
                     "column": column,
                 },
             )
-        return self.load(session, file_id)
+        with vouched_owner_read(File):
+            return self.load(session, file_id)
 
     def link(
         self,
@@ -411,7 +409,8 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
         Mirrors :meth:`load_for` (ADR 0057): the caller loaded *referencing* through its own
         service, so that row's policy and scope already decided visibility; this follows the
         row's **declared** reference (fail-closed on a column not declared with ``FileRef``,
-        a typed 404 on an empty one) and mints the link for exactly that one file.
+        a typed 404 on an empty one) and mints the link for exactly that one file, reading
+        its row past the owner filter as :meth:`load_for` does.
         """
         if not is_file_reference(type(referencing), column):
             raise UndeclaredFileReferenceError(
@@ -423,7 +422,8 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
                 "The record references no file.",
                 log_context={"model": type(referencing).__name__, "column": column},
             )
-        return self.link(session, file_id, ttl=ttl, inline=inline)
+        with vouched_owner_read(File):
+            return self.link(session, file_id, ttl=ttl, inline=inline)
 
     def open_link_stream(self, session: Session, token: str) -> tuple[File, BinaryIO, bool]:
         """The row, its stream and whether to show it inline, for a live app-signed *token*.
@@ -432,9 +432,9 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
         expired one are all the same typed 404, which says nothing about which it was. A
         live token goes through :meth:`open_stream` again: the row must still exist and
         still be servable, because a scan verdict can change after a link was minted. The
-        public route runs with no actor, so the owner read scope does not narrow this read
-        (an actor-less read is not narrowed, by that scope's own rule); the authorization
-        was the mint, and the expiry bounds it.
+        public route has no caller, which the owner filter answers with no row, so
+        :meth:`linked` reads past it: the authorization was the mint, made where the
+        minting caller could read the row, and the expiry bounds it (ADR 0237).
         """
         row, inline = self.linked(session, token)
         return row, self.open_content(row), inline
@@ -450,7 +450,8 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
                 "The link is not valid.", log_context={"reason": "link_not_honoured"}
             )
         file_id, inline = opened
-        return self.servable(session, file_id), inline
+        with vouched_owner_read(File):
+            return self.servable(session, file_id), inline
 
     def remove(self, session: Session, file_id: uuid.UUID) -> None:
         """Delete a file: its bytes and its metadata row as one atomic, owner-gated unit.

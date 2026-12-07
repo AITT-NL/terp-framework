@@ -95,7 +95,8 @@ def test_build_access_model_carries_the_pane_surface_and_not_the_audit_extras() 
 
     `build_access_model` answers "who may do what" — the ladder, the permissions with their
     labels, and every module with its policy, its claimed permissions, its access
-    declaration and its endpoints with a per-rung outcome. `terp inspect access` composes
+    declaration, who sees the rows of each table it serves (ADR 0237) and its endpoints
+    with a per-rung outcome. `terp inspect access` composes
     that with what only an audit needs: model traits, registered predicates, kernel and
     schema-hidden routes, undeclared subscribers, and the reconciliation against
     `app.openapi()`.
@@ -132,8 +133,10 @@ def test_build_access_model_carries_the_pane_surface_and_not_the_audit_extras() 
         "policy",
         "permissions",
         "access",
+        "rows",
         "endpoints",
     }
+    assert module["rows"] == {}  # it declares no service, so it serves no table
     assert "models" not in module and "warnings" not in module
     assert module["permissions"] == ["notes.delete"]
     assert module["access"]["assignable"] is True

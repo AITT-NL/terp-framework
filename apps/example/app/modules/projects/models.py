@@ -9,10 +9,12 @@ the registered scope predicate (ADR 0017) — the module writes no
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from sqlmodel import Field
 
 from terp.capabilities.tenancy import TenantScopedMixin
-from terp.core import BaseTable
+from terp.core import BaseTable, RowAccess
 
 
 class Project(BaseTable, TenantScopedMixin, table=True):
@@ -23,5 +25,8 @@ class Project(BaseTable, TenantScopedMixin, table=True):
     """
 
     __tablename__ = "project"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="a tenant's projects are its members' common work; tenancy keeps other tenants out"
+    )
 
     name: str = Field(max_length=200, index=True)

@@ -123,18 +123,22 @@ def test_rename_is_an_occ_metadata_patch(client_factory) -> None:
     assert stale.status_code == 409  # optimistic concurrency
 
 
-def test_only_the_owner_may_rename_or_delete(client_factory) -> None:
+def test_only_the_owner_may_see_rename_or_delete(client_factory) -> None:
     owner = _admin(client_factory)
     created = _upload(owner)
     other = _admin(client_factory)
 
+    # `File` is owner-private (ADR 0237): another administrator's upload is not found, for
+    # reading and for changing, so the route does not even confirm the file exists.
+    assert other.get(f"/api/v1/files/{created['id']}").status_code == 404
+    assert other.get("/api/v1/files").json()["total"] == 0
     denied = other.patch(
         f"/api/v1/files/{created['id']}",
         json={"filename": "seized.txt", "version": created["version"]},
     )
-    assert denied.status_code == 403  # the per-row OwnedMixin write gate
+    assert denied.status_code == 404
 
-    assert other.delete(f"/api/v1/files/{created['id']}").status_code == 403
+    assert other.delete(f"/api/v1/files/{created['id']}").status_code == 404
     assert owner.delete(f"/api/v1/files/{created['id']}").status_code == 204
 
 

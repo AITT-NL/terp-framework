@@ -6,7 +6,10 @@ TOPIC = """\
 File objects (files capability, ADR 0056/0057)
 
 - Upload/download/list/rename/delete ride the admin-only discovered router at
-  /api/v1/files; File composes OwnedMixin, so rename/delete are owner-gated centrally.
+  /api/v1/files. File declares RowAccess.owner() (ADR 0237): each administrator lists,
+  reads, renames and deletes their own uploads, enforced centrally. A file served through
+  a declared FileRef on a row its caller may read, or through an app-signed link, is
+  served to that reader too (terp guide ownership).
 - Bytes live behind the StorageBackend port (put/open/delete, streamed via file-like
   objects, and open_range for a Range request: its default reads forward to the offset, so an
   adapter whose store reads a range overrides it) in a NAMED-PROFILE registry;

@@ -8,10 +8,11 @@ enforced source of truth:
 2. **Endpoint access** — the policy's read/write requirement applied per HTTP
    method by the kernel guard, plus any route-level
    ``require_permission(...)`` dependency the access capability contributes.
-3. **Data visibility / object authority** — model traits (``SoftDeleteMixin``,
-   ``OwnedMixin``, ``TenantScopedMixin``, ``ActorStampedMixin``) honored
-   centrally by ``BaseService`` and the registered scope / object-authz
-   predicates (ADR 0017 / 0029).
+3. **Data visibility / object authority** — each table's declared ``RowAccess``
+   and its model traits (``SoftDeleteMixin``, ``OwnedMixin``,
+   ``TenantScopedMixin``, ``ActorStampedMixin``) honored centrally by the kernel
+   and ``BaseService``, plus the registered scope / object-authz predicates
+   (ADR 0017 / 0029 / 0237).
 
 This module *projects* those sources into one structured report — JSON-first so
 external tooling can visualize the full access graph without
@@ -48,6 +49,12 @@ from terp.core.authz_surface import (
     unplaced_routes,
 )
 from terp.core.object_authz import registered_object_authz_predicates
+from terp.core.row_access import (
+    OWNER,
+    OWNER_WRITES,
+    declared_row_access,
+    effective_row_access,
+)
 from terp.core.scoping import registered_scope_predicates
 
 
@@ -68,11 +75,18 @@ def _model_json(service: type) -> dict[str, object] | None:
     tenant_scoped = "TenantScopedMixin" in _mro_names(model)
     soft_delete = issubclass(model, SoftDeleteMixin)
     owned = issubclass(model, OwnedMixin)
+    access = effective_row_access(model)
     read_scope: list[str] = []
     if soft_delete:
         read_scope.append("soft-delete")
     if tenant_scoped:
         read_scope.append("tenant")
+    if access is not None and access.kind == OWNER:
+        # The kernel's own read filter (ADR 0237): a caller reads only the rows it owns,
+        # unless its role ranks at or above the declared `seen_by`.
+        read_scope.append(
+            "owner" if access.seen_by is None else f"owner (all rows from {access.seen_by.name})"
+        )
     write_authority: list[str] = []
     if owned:
         write_authority.append("owner")
@@ -93,9 +107,7 @@ def _model_json(service: type) -> dict[str, object] | None:
     }
 
 
-def _module_warnings(
-    spec: ModuleSpec, models: Sequence[dict[str, object]]
-) -> list[str]:
+def _module_warnings(spec: ModuleSpec) -> list[str]:
     """Honest gaps the Studio must not paper over (fail-visible, never silent)."""
     warnings: list[str] = []
     if spec.policy is None:
@@ -107,12 +119,21 @@ def _module_warnings(
             "data access not visualizable: ModuleSpec declares no services — "
             "declare services=(YourService, ...) so the data layer appears here"
         )
-    for model in models:
-        traits = model["traits"]
-        if traits["owned"]:  # type: ignore[index]
+    for service in spec.services:
+        model = getattr(service, "model", None)
+        if not (isinstance(model, type) and hasattr(model, "__table__")):
+            continue
+        declared = declared_row_access(model)
+        if declared is None:
             warnings.append(
-                f"{model['model']}: OwnedMixin gates writes only — reads are not "
-                "owner-filtered unless a registered scope predicate narrows them"
+                f"{model.__name__}: declares no row access — create_app refuses to mount this "
+                "module until the table says who sees and changes its rows (terp guide ownership)"
+            )
+        elif declared.kind == OWNER_WRITES:
+            warnings.append(
+                f"{model.__name__}: RowAccess.owner_writes — OwnedMixin gates writes only; every "
+                "caller the policy admits reads every row unless a registered scope predicate "
+                "narrows them"
             )
     return warnings
 
@@ -150,7 +171,7 @@ def build_access_graph(
             if entry is not None
         ]
         module["models"] = models
-        module["warnings"] = _module_warnings(spec, models)
+        module["warnings"] = _module_warnings(spec)
     return {
         **model,
         "scope_predicates": [

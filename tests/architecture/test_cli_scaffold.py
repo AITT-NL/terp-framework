@@ -249,19 +249,19 @@ def test_every_profile_scaffold_passes_the_gate(
 
 
 @pytest.mark.parametrize(
-    ("profile", "mixins", "service_base"),
+    ("profile", "mixins", "service_base", "row_access"),
     [
-        ("shared", set(), "BaseService"),
-        ("role-gated", set(), "BaseService"),
-        ("owner-private", {"OwnedMixin"}, "BaseService"),
-        ("tenant-private", {"TenantScopedMixin"}, "TenantScopedService"),
-        ("tenant-owner", {"OwnedMixin", "TenantScopedMixin"}, "TenantScopedService"),
+        ("shared", set(), "BaseService", "shared"),
+        ("role-gated", set(), "BaseService", "shared"),
+        ("owner-private", {"OwnedMixin"}, "BaseService", "owner"),
+        ("tenant-private", {"TenantScopedMixin"}, "TenantScopedService", "shared"),
+        ("tenant-owner", {"OwnedMixin", "TenantScopedMixin"}, "TenantScopedService", "owner"),
     ],
 )
 def test_profile_scaffolds_compile_to_the_declared_primitives(
-    tmp_path: pathlib.Path, profile: str, mixins: set[str], service_base: str
+    tmp_path: pathlib.Path, profile: str, mixins: set[str], service_base: str, row_access: str
 ) -> None:
-    # Each profile MUST compile to enforced primitives (traits + service base),
+    # Each profile MUST compile to enforced primitives (traits, row access, service base),
     # and mount under create_app — the profile is UX, the primitives the contract.
     # Unique package/module names avoid clashes on sys.path and in table metadata.
     suffix = profile.replace("-", "")
@@ -277,6 +277,16 @@ def test_profile_scaffolds_compile_to_the_declared_primitives(
         model_mro = {klass.__name__ for klass in service.model.__mro__}
         assert model_mro & {"OwnedMixin", "TenantScopedMixin"} == mixins
         assert service_base in {klass.__name__ for klass in service.__mro__}
+        # The table says who sees its rows, in the form its profile means (ADR 0237): an
+        # owner table reads only the owner's rows, and a shared one says why in a sentence
+        # the profile wrote, not a placeholder left for someone to fill in.
+        declared = service.model.row_access
+        assert declared.kind == row_access and declared.seen_by is None
+        if row_access == "shared":
+            assert declared.reason.startswith(f"scaffolded with the {profile} profile: ")
+            assert "every row" in declared.reason
+        else:
+            assert declared.reason is None
     finally:
         sys.path.remove(str(tmp_path))
         for module_name in [m for m in sys.modules if m.startswith(package)]:
@@ -296,6 +306,39 @@ def test_tenant_profile_message_teaches_the_tenancy_wiring(
     message = new_module_message("invoices", paths, profile="tenant-private")
     assert "TenantMiddleware" in message
     assert "terp guide tenancy" in message
+    # The table's reason says what tenancy does for it: one literal, however it is wrapped.
+    models = ast.parse((tmp_path / "app/modules/invoices/models.py").read_text(encoding="utf-8"))
+    (reason,) = [
+        node.value
+        for node in ast.walk(models)
+        if isinstance(node, ast.Constant) and str(node.value).startswith("scaffolded with")
+    ]
+    assert "tenancy keeps other tenants' rows out" in reason
+
+
+@pytest.mark.parametrize("profile", profile_names())
+def test_every_profile_message_says_the_row_access_it_wrote(
+    tmp_path: pathlib.Path, profile: str
+) -> None:
+    # The next-steps note names the answer the table now gives, and where to change it; the
+    # old note told an owner-private author to register a read filter the kernel now applies.
+    paths = new_module("invoices", root=tmp_path, profile=profile)
+    message = new_module_message("invoices", paths, profile=profile)
+    models = (tmp_path / "app" / "modules" / "invoices" / "models.py").read_text(encoding="utf-8")
+    expected = "RowAccess.owner()" if "OwnedMixin" in models else "RowAccess.shared("
+    assert expected in models and expected.rstrip("(") in message
+    assert "terp guide ownership" in message
+    assert "scope predicate" not in message
+
+
+def test_a_profile_cannot_contradict_its_own_traits() -> None:
+    from terp.cli.profiles import ModuleProfile
+
+    with pytest.raises(ValueError, match="shared_reason"):
+        ModuleProfile(name="owned", summary="", policy_imports=(), policy_expr="",
+                      core_model_mixins=("OwnedMixin",), shared_reason="everyone")
+    with pytest.raises(ValueError, match="shared_reason"):
+        ModuleProfile(name="unowned", summary="", policy_imports=(), policy_expr="")
 
 
 def test_unknown_profile_fails_closed(tmp_path: pathlib.Path) -> None:

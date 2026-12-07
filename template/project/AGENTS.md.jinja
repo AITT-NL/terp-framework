@@ -127,7 +127,8 @@ or `python` will not resolve.
 - **`uv run terp new module <name>`** — scaffold the five slots.
   **`uv run terp inspect control-plane`** — your roles, permissions, and per-module
   authority map.
-- **`authz-surface.json`** — which role reaches which route, pinned (ADR 0209). Never write
+- **`authz-surface.json`** — which role reaches which route (ADR 0209), who sees and
+  changes each table's rows, and which routes return personal data (ADR 0237), pinned. Never write
   it again to turn `uv run terp verify` green: a change to who can reach what is a
   person's decision (in Terp Studio, the app's owner approves it), and the file records
   what they approved. A route the check cannot place is code to fix: declare it on the
@@ -349,6 +350,14 @@ Two boundaries are never autonomous agent decisions:
    service; the README's "Releases" section says how to set it up. Never give its jobs a credential they
    do not hold today, never put a private key in a secret, and never add a step that runs
    the app's code to `sign`, the one job that reaches the key.
+15. **Every table says who sees and changes its rows.** Declare
+   `row_access: ClassVar[RowAccess]` on the table class itself: `RowAccess.owner()` when
+   each row is one person's (compose `OwnedMixin`; `seen_by=Roles.ADMIN` lets a role read
+   every row), `RowAccess.owner_writes(reason="...")` when everyone reads and only the
+   owner changes, `RowAccess.shared(reason="...")` when no row has an owner. A wider form's
+   reason is a sentence in a string literal. The gate refuses a table that declares none
+   (`tables_declare_row_access`, no opt-out marker) and `create_app` will not serve it.
+   `terp scaffold` writes the form its profile means. `uv run terp guide ownership`.
 
 {% if frontend -%}
 ## Frontend golden rules

@@ -67,6 +67,7 @@ from terp.cli import (
     guide_layouts,
     guide_maintenance,
     guide_migrations,
+    guide_ownership,
     guide_passwords,
     guide_testing,
     guide_theming,
@@ -971,86 +972,7 @@ Boundaries for a second top-level package (an ungated worker)
   (ADR 0088), so renewal is `create` then `revoke` -- in that order, which is also the
   only order that does not interrupt the integration.
 """,
-    "ownership": """\
-Object-level (per-row) authorization (OwnedMixin)
-
-- A Policy gates a whole route (every editor may edit every row). To restrict a write
-  to the row's OWNER, compose OwnedMixin into the model — never hand-roll an owner_id
-  check (the no_manual_ownership_checks rule forbids it):
-      from terp.core import BaseTable, OwnedMixin
-      class Journal(BaseTable, OwnedMixin, table=True):
-          title: str = Field(max_length=200)
-- BaseService stamps owner_id to the request actor on create, then authorizes every
-  update / delete of that row at the audited chokepoint: a non-owner write fails closed
-  with 403, with no code in your service. owner_id is stripped from inbound payloads, so
-  a client can never seize ownership through the request body.
-- For a richer policy than "owner only" (team membership, a shared-with ACL), register
-  an object-authz predicate — the write-side seam — so a capability contributes per-row
-  authority without the kernel importing it (predicates compose fail-closed, AND):
-      from terp.core import register_object_authz_predicate
-      register_object_authz_predicate(my_predicate)  # (model, entity, actor, action) -> bool
-- Ownership is the WRITE gate only; read visibility is the separate register_scope_predicate
-  seam (ADR 0017) — an OwnedMixin row stays readable by a non-owner unless you also restrict
-  reads. An owner-keyed read filter necessarily references the managed owner_id, so (like the
-  tenancy capability's tenant filter) it belongs in a governed predicate carrying a justified
-  `# arch-allow-no-manual-ownership-checks: <reason>` -- HYPHENS, which is what the
-  suppressor matches; an underscored marker is silently not a marker. A built-in
-  owner-read filter is planned sugar.
-  Endpoint authority (Policy), row-read visibility (register_scope_predicate) and row-write
-  authority (OwnedMixin) are the three composable layers.
-- BACKGROUND JOBS ARE HELD TO THE SAME OWNERSHIP, and this is the clause that surprises
-  people, because it is not about `owner_id` at all. A module that declares
-  `ModuleSpec(jobs=[...])` may not also declare a service binding a model without
-  OwnedMixin: scheduled work runs as the system actor, and a system actor is not an
-  ownership bypass. Two things to know about the shape of it:
-  - The trigger is PER MODULE, not per job. One job anywhere in the module puts every
-    service in that module under the clause, including an operational table no job goes
-    near and no user owns. The fix is per SERVICE CLASS, so it is available, but nothing
-    here is scoped to the job that actually needed the authority.
-  - THE CLAUSE HAS TWO HALVES AND THEY ARE NOT EQUALLY ESCAPABLE. `terp check` runs the
-    build half; `create_app` re-applies the same rule at composition and raises
-    BootError. The build half honours a budgeted `# arch-allow-...` marker. The
-    composition half CANNOT -- by the time a service class object exists, the comment
-    is gone -- so a marker leaves you with a green gate and an app that will not start.
-    Do not reach for the marker here.
-  - The old refusal named a "reviewed maintenance-authority capability". NONE SHIPS, and
-    none is coming as part of this clause; that sentence was not an instruction to go and
-    install something.
-  Two routes out, and for the third case there is currently nothing:
-      1. The rows belong to users        -> compose OwnedMixin on the model.
-      2. The work is lease-shaped        -> register_lease_reaper(kind, reaper), which
-         (reclaiming what a dead              needs no job declaration. Caveat: it fires
-          worker held)                        per LAPSED lease, so rows that were never
-                                              in custody have nothing to lapse -- and it
-                                              only keeps you clear of the clause while the
-                                              module declares no `jobs=[...]` at all.
-      3. Genuine cross-owner maintenance -> NO SUPPORTED ROUTE TODAY. Both halves refuse
-         (a nightly purge, a reindex)         it and no capability grants the authority.
-                                              The one structural answer that satisfies
-                                              both halves is to separate them: declare
-                                              the job on one module and the unowned
-                                              service on another, since each half is
-                                              keyed on the module/spec that declares
-                                              both. That is a real change to your module
-                                              layout, not a formality -- if it does not
-                                              fit your design, this is a platform gap
-                                              worth raising rather than working around.
-  If you take a marker for the OTHER clause of this rule (the `owner_id` reference in a
-  read-visibility predicate, which is a build-only finding and where the marker is the
-  supported answer), two things make it fail in ways that look like something else:
-  - HYPHENS. `# arch-allow-no_manual_ownership_checks` parses as the token
-    `arch-allow-no`, which names no rule, so it suppresses nothing and carries no
-    justification -- the refusal simply stays, with the marker sitting right there.
-  - The reason is required, and so is the budget. A marker with no `: <reason>` is
-    re-reported as `ungoverned_escape_hatch`; ANY marker without a checked-in
-    escape-hatch budget stops the whole run with a governance error before a single
-    rule is listed. Pass `--budget escape-hatch-budget.json` (the profile already
-    does) and commit the file.
-  What the WRITE BOUNDARY would do is a separate question from what composition allows:
-  apply_object_authz does not restrict a row with no ownership trait, so the job body
-  itself would run fine. The clause is a judgement about the DESIGN, enforced before the
-  app serves anything -- not a description of what the write boundary would do.
-""",
+    "ownership": guide_ownership.TOPIC,
     "aggregates": """\
 Aggregates: counts and sums declared on the service, like filters (ADR 0204)
 
@@ -2219,6 +2141,8 @@ Golden rules (the gate enforces these — follow them and it stays green):
   6. Cap every input string: Field(max_length=...).
   7. Import only the terp.core public surface + your declared capabilities — never
      terp.core._internal, never a sibling module.
+  8. Every table says who sees and changes its rows: row_access: ClassVar[RowAccess] =
+     RowAccess.owner(), .owner_writes(reason=...) or .shared(reason=...) (terp guide ownership).
 
 More:  terp guide <topic>   (topics: {_TOPIC_NAMES})
     terp guide <rule>            (the exact rule's remediation and related pattern)
