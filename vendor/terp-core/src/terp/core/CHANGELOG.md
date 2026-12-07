@@ -146,6 +146,25 @@ decision, 0001 onwards.
   does not hold confirmed, whose revision changed or whose confirmation is gone, in
   `decision_evidence_changes`, for its owner to read.
 
+- **The template is published as a repository of its own (ADR 0237).** Copier reads a template
+  from the root of a repository, and `template/` is a folder in this one, so an app could only be
+  rendered from a checkout and `copier update` could never bring it a later release. Each release
+  now pushes [terp-template](https://github.com/AITT-NL/terp-template): `template/` at its root,
+  one commit for each framework commit that changed it, and every release's tag.
+  `tools/build_template_repo.sh` synthesizes that history from this repository's, the same
+  way Studio has built the template it bakes. The synthesis is deterministic and the push only
+  ever adds: it is never forced, and a tag already published never moves. The history follows
+  the release's first parents, so before anything is published `verify` refuses a release whose
+  line does not pass through what the published `main` was built from, while its version can
+  still be tagged again. Releases are tagged on `main`. An app starts with
+  `uvx copier copy gh:AITT-NL/terp-template my-app` and follows releases with
+  `uvx copier update`. The release's new `check-template` job runs the README's quickstart against
+  the published repository and the app's own `terp verify --profile full` in what it renders. It
+  also updates the previous release's app to this one with no conflict, and the GitHub Release
+  waits for it. The template carries the framework's `LICENSE` and `NOTICE`; an app does not
+  receive them. Before the release that first publishes it, the owner creates the empty
+  repository and its deploy key (docs/RELEASING.md).
+
 ### Changed
 
 - **`no_internal_imports` refuses the owner read filter's kernel-only controls by name, and the
@@ -222,6 +241,20 @@ decision, 0001 onwards.
 - **`register_owner_read_scope()`.** The owner read filter is the kernel's own and is decided
   per table, by `RowAccess`. The removed filter showed a row with no owner to every caller; the
   kernel's shows it to no actor, only to a `seen_by` caller and to work with no actor.
+
+### Fixed
+
+- **The template's quickstart works.** `template/README.md` opened with `copier copy
+  gh:AITT-NL/terp-framework/template ./my-app`, which copier reads as a repository named
+  `terp-framework/template` and refuses as not found, so a developer without Studio could not
+  start an app at all. The README now renders from the published template repository (above,
+  ADR 0237). It also runs `terp` through `uv run` (`uv sync` installs it into the app's `.venv`,
+  not onto `PATH`) and writes `authz-surface.json` before the gate, because the template pins it
+  and the app's first `terp verify --profile full` was red without it.
+  `tests/architecture/test_template_quickstart.py` holds the three mistakes; each test was
+  turned red by putting its mistake back. The generated app's README no longer calls
+  `terp check` the same as CI: CI runs it inside `terp verify --profile full`, with the other
+  checks.
 
 ### Upgrade notes
 
