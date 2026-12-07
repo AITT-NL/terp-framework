@@ -20,23 +20,66 @@ from terp.arch.rules._support import (
 from terp.arch.rules.dependencies import declared_dependency_graph
 
 
+#: Kernel-only controls of the owner read filter (ADR 0237), refused by name wherever a kernel
+#: or capability module that imported them would let an app module reach them: a module's
+#: own imports are attributes of it, so ``from terp.capabilities.files.service import
+#: vouched_owner_read`` would otherwise pass. Held equal to
+#: ``terp.core._internal.row_reader.KERNEL_ONLY_CONTROLS`` by the harness's tests.
+KERNEL_ONLY_CONTROLS = frozenset(
+    {
+        "bind_job_reader",
+        "bind_request_reader",
+        "current_row_reader",
+        "owner_read_is_vouched",
+        "vouched_owner_read",
+    }
+)
+
+
+def _is_internal(module: str) -> bool:
+    return module == "terp.core._internal" or module.startswith("terp.core._internal.")
+
+
 def check_no_internal_imports(
     app_root: str | pathlib.Path, *, package: str = "app"
 ) -> list[ArchViolation]:
-    """Modules may import only the public ``terp.core`` surface, never ``_internal``."""
+    """Modules may import only the public ``terp.core`` surface, never ``_internal``.
+
+    Nor a kernel-only control re-exported by a module that imported it: such a name is
+    refused wherever it is imported from or reached as an attribute.
+    """
     root = pathlib.Path(app_root)
     violations: list[ArchViolation] = []
     for path in iter_python_files(root):
         tree = parse(path)
         rel = _rel(path, root)
         for module, line in iter_imports(tree):
-            if module == "terp.core._internal" or module.startswith("terp.core._internal."):
+            if _is_internal(module):
                 violations.append(
                     ArchViolation(
                         "no_internal_imports",
                         rel,
                         line,
                         f"imports {module!r}; use the public terp.core surface instead",
+                    )
+                )
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and not _is_internal(node.module or ""):
+                reached = [alias.name for alias in node.names if alias.name in KERNEL_ONLY_CONTROLS]
+            elif isinstance(node, ast.Attribute) and node.attr in KERNEL_ONLY_CONTROLS:
+                reached = [node.attr]
+            else:
+                continue
+            for name in reached:
+                violations.append(
+                    ArchViolation(
+                        "no_internal_imports",
+                        rel,
+                        node.lineno,
+                        f"reaches {name!r}, a kernel-only control of the owner read filter "
+                        f"(ADR 0237), through a module that imported it; only the kernel binds a "
+                        f"reader or vouches for a read. Load the row through its service, or "
+                        f"serve a file through its declared FileRef (load_for, link_for)",
                     )
                 )
     return violations

@@ -19,5 +19,15 @@ SNAPSHOTS_LIST = OperationDefinition(
 SNAPSHOTS_REQUEST = OperationDefinition(
     id="notices.request_snapshot", label="Ask for a snapshot of the upstream now"
 )
+SNAPSHOTS_LINK = OperationDefinition(
+    id="notices.link_snapshot", label="Get a short-lived link to a snapshot's stored bytes"
+)
 
-APP_OPERATIONS = (NOTICES_LIST, NOTICES_CREATE, NOTICES_GET, SNAPSHOTS_LIST, SNAPSHOTS_REQUEST)
+APP_OPERATIONS = (
+    NOTICES_LIST,
+    NOTICES_CREATE,
+    NOTICES_GET,
+    SNAPSHOTS_LIST,
+    SNAPSHOTS_REQUEST,
+    SNAPSHOTS_LINK,
+)

@@ -1,29 +1,33 @@
-"""Who is reading, for the owner read filter: bound per request by the composition root.
+"""Who is reading, for the owner read filter: bound per request and per job by the kernel.
 
-The owner read filter (:func:`terp.core.row_access.owner_read_scope`, ADR 0237) needs two
-facts the audit actor binding does not carry. One is whether a read happens inside a request
-at all: an anonymous request of a public module sees no owner row, while a migration or a
-command with no actor is not narrowed. The other is the caller's role, which decides whether
-the caller clears a table's ``seen_by``.
+The owner read filter (:func:`terp.core.row_access.owner_read_scope`, ADR 0237) reads whose
+rows to show from here, not from the audit actor. The audit actor says who a write is stamped
+with, and :func:`terp.core.audit.bind_audit_actor` is public, so code may rebind it; a read
+filter keyed on it would show whoever's rows a module named. A reader is bound only by the
+kernel: the request binder in :mod:`terp.core.app` binds the caller and their role, the job
+runtime binds the actor a job runs as, and the realtime capability binds the principal its
+ticket names. Each also says whether a request is being served: an anonymous request of a
+public module sees no owner row, a job with no actor sees the rows nobody owns, and a
+migration or command, where nothing is bound, is not narrowed.
 
 It also holds the one way past that filter: a read another decision has already authorized
 (:func:`vouched_owner_read`). The files capability is its consumer. A file served through a
-declared reference on a row its caller was allowed to load (ADR 0057), and a file served
-through a link the app signed where the download was allowed (ADR 0201), are both decided
-before the file's row is read, and the reader is not the file's owner in either.
+declared reference on a stored row its caller was allowed to load (ADR 0057), and a file
+served through a link the app signed where the download was allowed (ADR 0201), are both
+decided before the file's row is read, and the reader is not the file's owner in either.
 
 These live here, under ``terp.core._internal``, because each is a control whose misuse is
 silent. A module that could bind a reader with a higher role, or vouch for its own read,
 would see every row of every owner table, and every architecture rule would still pass. The
-``no_internal_imports`` rule refuses a module the import, as it does
-``allow_session_writes``; the kernel's request binder in :mod:`terp.core.app` and the files
-capability are the callers outside the kernel's own tests.
+``no_internal_imports`` rule refuses a module the import, and the names themselves wherever a
+kernel module re-exports them, as it does ``allow_session_writes``.
 """
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
@@ -31,33 +35,49 @@ from terp.core.permissions import Role
 
 
 @dataclass(frozen=True)
-class RequestReader:
-    """The caller of the request being served: their role, or ``None`` when anonymous."""
+class RowReader:
+    """Who reads owner rows in this context: a request's caller, or the actor a job runs as."""
 
+    #: The caller's or the actor's id; the rows they own are the rows they read. ``None``:
+    #: an anonymous request, or a job nobody originated and no system actor stands in for.
+    id: uuid.UUID | None
+    #: A request caller's role, which ``seen_by`` is held against. A job has none.
     role: Role | None
+    #: Whether a request is being served. With no id, a request reads no owner row and a
+    #: job reads the rows nobody owns: what an absent actor owns.
+    request: bool
 
 
-_reader: ContextVar[RequestReader | None] = ContextVar("terp_request_reader", default=None)
+_reader: ContextVar[RowReader | None] = ContextVar("terp_row_reader", default=None)
 _vouched: ContextVar[frozenset[type]] = ContextVar("terp_vouched_owner_reads", default=frozenset())
 
 
-def current_request_reader() -> RequestReader | None:
-    """The request's reader, or ``None`` outside a request (a job, a command, a migration)."""
+def current_row_reader() -> RowReader | None:
+    """The bound reader, or ``None`` where nothing is (a migration, a command, a script)."""
     return _reader.get()
 
 
 @contextmanager
-def bind_request_reader(role: Role | None) -> Iterator[None]:
-    """Mark the block as serving a request whose caller holds *role* (``None``: anonymous).
-
-    A set/reset pair, as :func:`terp.core.audit.bind_audit_actor` is, so a binding cannot
-    leak into the next request a worker serves; enter and exit in one context.
-    """
-    token = _reader.set(RequestReader(role))
+def _bound(reader: RowReader) -> Iterator[None]:
+    # A set/reset pair, as `bind_audit_actor` is, so a binding cannot leak into the next
+    # request or job a worker serves; enter and exit in one context.
+    token = _reader.set(reader)
     try:
         yield
     finally:
         _reader.reset(token)
+
+
+def bind_request_reader(
+    caller_id: uuid.UUID | None, role: Role | None
+) -> AbstractContextManager[None]:
+    """Serve the block as a request whose caller is *caller_id* holding *role* (``None``: anonymous)."""
+    return _bound(RowReader(caller_id, role, request=True))
+
+
+def bind_job_reader(actor_id: uuid.UUID | None) -> AbstractContextManager[None]:
+    """Run the block as a job acting as *actor_id*, whatever request enqueued it inline."""
+    return _bound(RowReader(actor_id, None, request=False))
 
 
 def owner_read_is_vouched(model: type) -> bool:
@@ -81,10 +101,24 @@ def vouched_owner_read(model: type) -> Iterator[None]:
         _vouched.reset(token)
 
 
+#: The controls an app module must never reach, by name, wherever a kernel module imported
+#: them: the import rule reads this list (``terp.arch`` keeps its own copy, held equal).
+KERNEL_ONLY_CONTROLS = frozenset(
+    {
+        "bind_job_reader",
+        "bind_request_reader",
+        "current_row_reader",
+        "owner_read_is_vouched",
+        "vouched_owner_read",
+    }
+)
+
 __all__ = [
-    "RequestReader",
+    "KERNEL_ONLY_CONTROLS",
+    "RowReader",
+    "bind_job_reader",
     "bind_request_reader",
-    "current_request_reader",
+    "current_row_reader",
     "owner_read_is_vouched",
     "vouched_owner_read",
 ]

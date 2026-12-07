@@ -82,4 +82,4 @@ def _scan_roots(
     )
 
 
-__all__ =["APP_ROOT_ONLY", "EVERY_ROOT", "RootKind", "ScanRoot"]
+__all__ = ["APP_ROOT_ONLY", "EVERY_ROOT", "RootKind", "ScanRoot"]

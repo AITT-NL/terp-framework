@@ -333,11 +333,15 @@ def test_a_newly_served_table_widens_unless_only_its_owner_sees_a_row(
     assert entry["change"].endswith(" - nothing has reviewed who sees its rows")
 
 
-def test_a_table_no_longer_served_narrows() -> None:
-    entry = _only(_surface(_rows("shared")), _surface({}))
-    assert entry["widens"] is False
-    assert entry["change"] == (
-        "module claims: table 'claim' is no longer served (it was RowAccess.shared(reason=...))"
+@pytest.mark.parametrize("form", [("owner", None), ("owner", "admin"), ("shared",)])
+def test_a_table_no_longer_served_is_not_proven_narrower(form: tuple) -> None:
+    """The record holds what declared services bind: a table a route still reads can leave it
+    while its declaration widens, so leaving is never read as a narrowing (ADR 0237)."""
+    entry = _only(_surface(_rows(*form)), _surface({}))
+    assert entry["widens"] is True
+    assert entry["change"].startswith("module claims: table 'claim' is no longer served (it was ")
+    assert entry["change"].endswith(
+        "); a table a route still reads without a declared service leaves the record too"
     )
 
 
@@ -348,7 +352,7 @@ def test_a_module_that_comes_or_goes_brings_its_tables_with_it() -> None:
     came = _only(empty, _surface(_rows("shared")))
     assert (came["widens"], came["module"]) == (True, "claims")
     went = _only(_surface(_rows("shared")), empty)
-    assert went["widens"] is False
+    assert (went["widens"], went["module"]) == (True, "claims")
 
 
 # --------------------------------------------------------------------------- #

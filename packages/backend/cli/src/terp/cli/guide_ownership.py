@@ -56,21 +56,28 @@ Three controls hold the declaration, and none of them takes an opt-out marker:
 - Importing the model raises TypeError or ValueError for a declaration its traits
   contradict, an empty reason, or a seen_by that is not a role.
 - create_app refuses to boot (BootError) while a table a mounted module's declared service
-  binds has no declaration, naming each table and the three forms.
+  binds has no declaration, naming each table and the three forms, or names in seen_by a
+  role the app's permission model does not register by that name and rank: pass your own
+  ladder's role object where it is not the built-in one.
 
 What the kernel does with an owner table's reads
 - The read filter is the kernel's own, part of row scope beside soft delete, so it holds
   wherever row scope holds: base_query, every ORM read the request session makes (lazy,
   eager and joined loads included), the refusal of an unscoped Core read, the check that a
-  reference points at a row its writer can read, and a statistic. For RowAccess.owner(...):
-  - a caller is bound (a request's principal, or the originator or system actor a job runs
-    as): the rows that caller owns; in a request whose principal ranks at or above
-    seen_by, every row;
-  - a request with no caller (a public module): no row;
-  - no request and no actor (a migration, a CLI command, a script): not narrowed -- there
-    is no one to narrow to;
-  - a row with no owner (owner_id is null): only a seen_by caller, or a context with no
-    actor, sees it.
+  reference points at a row its writer can read, and a statistic. It reads whose rows to
+  show from a reader only the kernel binds, never from the audit actor, so binding another
+  actor with bind_audit_actor changes who a write is stamped with, not what is read.
+  For RowAccess.owner(...):
+  - a request: the rows its caller owns; a caller ranking at or above seen_by, every row;
+    a request with no caller (a public module), no row. A realtime message reads as the
+    principal its ticket names;
+  - a job: the rows its actor (its originator, or the system actor) owns, in a worker or
+    run inline alike; seen_by never lifts a job. A job with no actor at all reads the rows
+    nobody owns;
+  - nothing bound (a migration, a CLI command, a script): the actor it binds, or, with
+    none, not narrowed -- there is no one to narrow to;
+  - a row with no owner (owner_id is null): only a seen_by caller, a job with no actor, or
+    a context nothing is bound for, sees it.
 - seen_by takes a role, not a named permission: the filter runs while a query is
   compiled, where the caller's role is already known. It lets that role, and every higher
   one, READ every row; the write gate still admits only the owner. A read by a seen_by
@@ -79,7 +86,9 @@ What the kernel does with an owner table's reads
 - A model that composes OwnedMixin and declares nothing is read as RowAccess.owner(); a
   served one is refused at boot anyway.
 - A job runs as its originator or as the system actor, so it sees what that actor owns: a
-  system actor is not an ownership bypass for reads either (ADR 0109).
+  system actor is not an ownership bypass for reads either (ADR 0109). A file a scheduled
+  job stores is the system actor's: serve it through the row that references it
+  (FileService().load_for / link_for on the stored row), never through the files API.
 - register_owner_read_scope() IS GONE. It was one app-wide switch for a per-table
   question. Delete the call and declare row_access on each owned table: RowAccess.owner()
   is what it did; owner(seen_by=Roles.ADMIN), or owner_writes(reason=...), is the answer

@@ -76,7 +76,10 @@ not a `RowAccess` raises `TypeError` at import, the way a malformed `Rules` does
 query is compiled, where a grant lookup would be a second query inside the first; a role is on
 the principal already. A per-module role (ADR 0121) does not lift a caller either: both only
 narrow what a caller sees, which is the fail-closed direction. A consumer that needs a permission
-names itself first.
+names itself first. The role must be one the app's permission model registers by that name and
+rank (decision 4): `Roles.ADMIN` carries rank 30 whatever the app's ladder says, and a filter
+opening rows at one rank while every view shows another is the discrepancy a shadowed policy
+role is already refused for.
 
 ### 2. The kernel filters an owner table's reads
 
@@ -84,17 +87,25 @@ The owner read filter is the kernel's own, part of `apply_row_scope` beside soft
 applies wherever row scope already applies: `base_query`, every ORM read the request session
 sees (lazy, eager and joined loads included), the refusal of an unscoped Core read, the check
 that a reference points at a row its writer can read (ADR 0178), and a statistic (ADR 0204).
-For a table declared `RowAccess.owner(...)`:
+The filter reads whose rows to show from a *reader* only the kernel binds, never from the audit
+actor. The audit actor says who a write is stamped with, and `bind_audit_actor` is public; a read
+filter keyed on it would show whoever's rows a module chose to name. The request binder binds the
+caller, the job runtime binds the actor a job runs as, and the realtime capability binds the
+principal a redeemed ticket names. For a table declared `RowAccess.owner(...)`:
 
-- **A caller is bound** (a request's principal, or a job's originator or system actor): the rows
-  that caller owns. In a request whose principal ranks at or above `seen_by`, every row.
-- **A request with no caller** (a public module): no row.
-- **No request and no actor** (a migration, a CLI command, a script): not narrowed. There is no
-  one to narrow to, and background work that quietly sees an empty database is worse than one
-  that sees what it was written for.
+- **A request:** the rows its caller owns; for a caller ranking at or above `seen_by`, every row.
+  A request with no caller (a public module) reads no row.
+- **A job:** the rows its actor owns, its originator or the system actor, in a worker or run
+  inline inside the request that enqueued it alike; `seen_by` never lifts a job. A job with no
+  actor at all reads the rows nobody owns, which is what that absent actor owns. Production
+  refuses to boot without a system actor where background work is declared, so that case is a
+  development one, and it reads neither everything nor nothing.
+- **Nothing bound** (a migration, a CLI command, a script): the rows of the actor it binds, or,
+  with none, not narrowed. There is no one to narrow to, and work that quietly sees an empty
+  database is worse than work that sees what it was written for.
 - **A row with no owner** (`owner_id` is null, written outside any actor): only a caller who
-  clears `seen_by`, and a context with no actor, sees it. It has no owner to show it to. The
-  removed opt-in filter showed such a row to everyone; that was the wider reading.
+  clears `seen_by`, a job with no actor, and a context nothing is bound for, see it. The removed
+  opt-in filter showed such a row to everyone; that was the wider reading.
 
 A model that composes `OwnedMixin` and declares nothing is filtered as `RowAccess.owner()`: the
 trait says its rows have owners, and the secure reading of that is the default. A served model
@@ -112,9 +123,16 @@ One read goes past the filter: a read another decision already authorized, for o
 length of one block. The files capability is its consumer. A file served through a declared
 reference on a row its caller was allowed to load (ADR 0057), and the bytes an app-signed link
 names (ADR 0201), were authorized before the file's row is read, and the reader is not the file's
-owner in either. The control lives in `terp.core._internal`, so `no_internal_imports` refuses an
-app module the import; tenancy, soft delete, every scope predicate and the write gate still apply
-inside it.
+owner in either. A declared reference is followed as the referencing row stores it, read under
+that row's own scope: the stored value is one its writer was authorized to bind, while the object
+a caller hands in may be built in memory, hidden from them, or changed and not saved, and each of
+those is a 404. Tenancy, soft delete, every scope predicate and the write gate still apply inside
+the block.
+
+The binders and the vouched read live in `terp.core._internal`. `no_internal_imports` refuses an
+app module that import, and refuses the control names themselves wherever they are reached: a
+module's own imports are attributes of it, so a kernel or capability module that imported one
+would otherwise hand it on.
 
 *Delegated choice:* reads by a `seen_by` caller are not written to the audit trail. ADR 0118
 keeps disclosure deliberate per endpoint, because emitting one on every list read would bury the
@@ -130,15 +148,19 @@ emptied, is answered per table by `seen_by` or by `owner_writes`.
 ### 4. Composition refuses a served table that has not decided
 
 `create_app` raises `BootError` when a model bound by a mounted module's declared service has no
-`row_access`, naming the model and the three forms. This is the runtime half the build-time rule
-pairs with, in the shape of the background-job ownership check, which reads the same edge.
+`row_access`, naming the model and the three forms, and when one's `seen_by` is not a role the
+app's permission model registers by that name and rank. This is the runtime half the build-time
+rule pairs with, in the shape of the background-job ownership check, which reads the same edge.
 
 Every table a capability ships declares its row access, and a framework test holds every one of
 them to it. Capability source is not app source, so the build-time rule does not read it:
 
 - `File` is `RowAccess.owner()`: an uploader sees and changes their own files. The files policy
   admits only administrators, so `seen_by=Roles.ADMIN` would have changed nothing; administrators
-  no longer see each other's uploads.
+  no longer list, open or download each other's uploads. The audit trail, which every
+  administrator reads, still records each upload's file id and uploader, as it records every
+  write. A file a job stores is its actor's, so one a scheduled job
+  stores is reached through the row that references it, never through the files API.
 - `WebhookSubscription` is `owner_writes`: an event is delivered to every subscription, whoever
   registered it, and administrators manage integrations together.
 - The access, audit, groups, identity, leases, MFA, outbox, sync and webhook-delivery tables are
@@ -178,8 +200,14 @@ has: a table's change under its `module`, a route's personal fields under its `e
 - **Widens:** an owner table becoming `owner_writes` or `shared`, `owner_writes` becoming
   `shared`, `seen_by` added or lowered, a newly served table that is not `owner`, a route that
   starts returning a personal field.
-- **Narrows:** the reverse of each, and a table no longer served. A form or role the check
-  cannot rank is never read as a narrowing.
+- **Narrows:** the reverse of each. A form or role the check cannot rank is never read as a
+  narrowing, and neither is a table leaving the record: the record holds the tables a module's
+  declared services bind, so a table a route still reads can leave it in the same change its
+  declaration widens. Leaving is a change for the owner to approve.
+
+The record therefore covers served tables. A table a module reads without listing a service, or
+reaches only through a relationship, is held by the declaration, the build-time rule and the
+check at mapping, and its declaration's diff is in the source, not in the record.
 
 The reason sentence is not in the record. Its wording moves for honest reasons, and the record
 would churn on it until nobody read the diff; the reviewer reads it in the source beside the
@@ -235,8 +263,10 @@ authority, which teaches its readers to ignore it. For rows it cannot work at al
 - A job sees what its actor owns. A job that read every owner's rows by accident of the old
   default stops seeing them, which is the point; one that must is a gap to raise, as ADR 0109
   already says.
-- Row access joins the record, so a widening of rows reaches the same owner approval as a
-  widening of routes.
+- Row access joins the record, so a widening of a served table's rows reaches the same owner
+  approval as a widening of routes.
+- A request reads as its caller and a job as its actor whatever audit actor code binds, and a job
+  run inline reads what it reads in a worker.
 
 ## Not done
 
@@ -247,6 +277,11 @@ authority, which teaches its readers to ignore it. For rows it cannot work at al
   app by the declaration, the build-time rule, the composition refusal and the record.
 - **Capabilities declaring their services** (decision 4).
 - **`seen_by` by named permission or per-module role** (decision 1).
+- **Holding a declaration changed after its class body.** `Model.row_access = ...` assigned
+  later is seen by neither the build-time rule, which reads the class body, nor the check at
+  mapping, which has run. The record still shows the form the app runs with.
+- **Personal fields in dataclass or `TypedDict` response models.** The record reads them from
+  pydantic models only.
 - **Withholding a personal field from some readers at runtime** (decision 6).
 - **An external security review** of these seams is still to be done.
 

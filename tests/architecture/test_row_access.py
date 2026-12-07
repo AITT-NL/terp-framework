@@ -5,9 +5,11 @@ Three things are proven here, each against the kernel alone:
 * the declaration: its three forms, and the refusals of every form that does not say what
   holds (an empty reason, an owner form on a table without owners, ``shared`` on one with
   them, a ``row_access`` that is not a ``RowAccess``);
-* the read filter an owner table gets, in every context a read happens in: a bound actor,
-  a request's caller who clears ``seen_by`` and one who does not, an anonymous request, and
-  background work with no actor at all; plus the one internal way past it;
+* the read filter an owner table gets, in every context a read happens in: a request's
+  caller who clears ``seen_by`` and one who does not, an anonymous request, a job with an
+  actor and one without, inline in a request or not, and work nothing is bound for; that it
+  reads the reader the kernel bound, never an audit actor code rebinds; and the one internal
+  way past it;
 * the composition refusal of a served table that has not declared.
 
 The same behaviour over HTTP, through every read path of a running app, is the runtime
@@ -45,15 +47,21 @@ from terp.core import (
     create_app,
 )
 from terp.core._boot_refusals import BootError
+from terp.core._internal.job_runtime import run_job
 from terp.core._internal.row_reader import (
+    KERNEL_ONLY_CONTROLS,
+    RowReader,
+    bind_job_reader,
     bind_request_reader,
-    current_request_reader,
+    current_row_reader,
     vouched_owner_read,
 )
 from terp.core._internal.session_guard import WriteGuardedSession
 from terp.core.app import Principal, build_audit_actor_binder
+from terp.core.control_plane import ControlPlane
 from terp.core.audit import bind_audit_actor
-from terp.core.permissions import Role
+from terp.core.jobs import JobCatalog, JobDefinition, JobEnvelope, configure_jobs
+from terp.core.permissions import PermissionModel, Role
 from terp.core.row_access import (
     OWNER,
     OWNER_WRITES,
@@ -269,7 +277,8 @@ def test_what_a_table_is_read_as() -> None:
 # --------------------------------------------------------------------------- #
 # the owner read filter, in each context a read happens in
 # --------------------------------------------------------------------------- #
-def test_a_bound_actor_reads_only_their_own_rows(engine: Engine) -> None:
+def test_a_script_that_binds_an_actor_reads_only_their_own_rows(engine: Engine) -> None:
+    """Nothing bound a reader (no request, no job): the actor a command binds is the reader."""
     _seed(engine, _Privates(), ALICE, BOB)
     with bind_audit_actor(ALICE):
         assert _labels(engine, _Privates()) == {str(ALICE)}
@@ -290,23 +299,49 @@ def test_another_owners_row_is_not_found_rather_than_forbidden(engine: Engine) -
             _Privates().delete(session, row_id)
 
 
-def test_background_work_with_no_actor_is_not_narrowed(engine: Engine) -> None:
+def test_work_nothing_is_bound_for_is_not_narrowed(engine: Engine) -> None:
     _seed(engine, _Privates(), ALICE, BOB, None)
     assert _labels(engine, _Privates()) == {str(ALICE), str(BOB), "nobody"}
+
+
+def test_a_request_reads_as_its_caller_whatever_actor_code_binds(engine: Engine) -> None:
+    """`bind_audit_actor` is public: rebinding it changes who a write is stamped with, never
+    whose rows a request reads."""
+    _seed(engine, _Privates(), ALICE, BOB, None)
+    with bind_request_reader(ALICE, Role("viewer", 10)):
+        for actor in (BOB, None):
+            with bind_audit_actor(actor):
+                assert _labels(engine, _Privates()) == {str(ALICE)}
+
+
+def test_a_job_reads_as_its_actor_whatever_actor_code_binds(engine: Engine) -> None:
+    _seed(engine, _Privates(), ALICE, BOB, None)
+    with bind_job_reader(ALICE):
+        for actor in (BOB, None):
+            with bind_audit_actor(actor):
+                assert _labels(engine, _Privates()) == {str(ALICE)}
+
+
+def test_a_job_with_no_actor_reads_the_rows_nobody_owns(engine: Engine) -> None:
+    """Nobody originated it and no system actor stands in: it reads what that absent actor
+    owns, the rows written with no actor, and nobody's own rows."""
+    _seed(engine, _Privates(), ALICE, BOB, None)
+    with bind_job_reader(None):
+        assert _labels(engine, _Privates()) == {"nobody"}
 
 
 def test_a_row_with_no_owner_is_shown_to_no_actor(engine: Engine) -> None:
     _seed(engine, _Privates(), None)
     with bind_audit_actor(ALICE):
         assert _labels(engine, _Privates()) == set()
-    with bind_request_reader(Role("admin", 30)), bind_audit_actor(ALICE):
+    with bind_request_reader(ALICE, Role("admin", 30)):
         assert _labels(engine, _Privates()) == set()  # no seen_by: an admin is just a reader
 
 
 def test_an_anonymous_request_reads_no_owner_row(engine: Engine) -> None:
     _seed(engine, _Privates(), ALICE, None)
     _seed(engine, _AdminSeens(), ALICE)
-    with bind_request_reader(None):
+    with bind_request_reader(None, None):
         assert _labels(engine, _Privates()) == set()
         assert _labels(engine, _AdminSeens()) == set()
 
@@ -324,7 +359,7 @@ def test_seen_by_opens_every_row_to_that_rank_and_above(engine: Engine, role, se
     for owner, label in ((ALICE, "alice"), (BOB, "bob"), (None, "nobody")):
         with Session(engine) as session, bind_audit_actor(owner):
             _AdminSeens().create(session, _Create(label=label))
-    with bind_request_reader(role), bind_audit_actor(ALICE):
+    with bind_request_reader(ALICE, role):
         assert _labels(engine, _AdminSeens()) == sees
 
 
@@ -332,28 +367,50 @@ def test_seen_by_reads_every_row_and_changes_only_its_own(engine: Engine) -> Non
     with Session(engine) as session, bind_audit_actor(BOB):
         row = _AdminSeens().create(session, _Create(label="bob's"))
         row_id, version = row.id, row.version
-    with Session(engine) as session, bind_request_reader(Role("admin", 30)), bind_audit_actor(ALICE):
+    with Session(engine) as session, bind_request_reader(ALICE, Role("admin", 30)), bind_audit_actor(ALICE):
         assert _AdminSeens().get(session, row_id).label == "bob's"
         with pytest.raises(PermissionDeniedError):
             _AdminSeens().update(session, row_id, _Update(label="alice's now", version=version))
 
 
 def test_seen_by_needs_a_request(engine: Engine) -> None:
-    """A role is a request's fact: a job running as an actor sees that actor's rows."""
+    """A role is a request's fact: a job sees its actor's rows, even run inline in a request
+    whose caller clears `seen_by`."""
     _seed(engine, _AdminSeens(), ALICE, BOB)
-    with bind_audit_actor(ALICE):
+    with bind_request_reader(BOB, Role("admin", 30)), bind_job_reader(ALICE):
         assert _labels(engine, _AdminSeens()) == {str(ALICE)}
+
+
+class _Nothing(BaseSchema):
+    pass
+
+
+def test_run_job_binds_the_actor_it_runs_as_not_the_request_that_ran_it(engine: Engine) -> None:
+    """An inline queue runs a job inside the request that enqueued it; a worker does not. The
+    job reads the same rows either way."""
+    seen: list[RowReader | None] = []
+    job = JobDefinition(
+        name="ra.reader",
+        payload_schema=_Nothing,
+        handler=lambda _ctx, _payload: seen.append(current_row_reader()),
+    )
+    configure_jobs(JobCatalog([job]))
+    envelope = JobEnvelope(name="ra.reader", payload={}, actor_id=ALICE)
+    with bind_request_reader(BOB, Role("admin", 30)):
+        run_job(envelope, session_factory=lambda: Session(engine))
+        assert current_row_reader() == RowReader(BOB, Role("admin", 30), request=True)
+    assert seen == [RowReader(ALICE, None, request=False)]
 
 
 def test_owner_writes_reads_every_row_and_changes_only_its_own(engine: Engine) -> None:
     with Session(engine) as session, bind_audit_actor(BOB):
         row = _OwnerWritesService().create(session, _Create(label="bob's"))
         row_id, version = row.id, row.version
-    with Session(engine) as session, bind_request_reader(Role("viewer", 10)), bind_audit_actor(ALICE):
+    with Session(engine) as session, bind_request_reader(ALICE, Role("viewer", 10)), bind_audit_actor(ALICE):
         assert _OwnerWritesService().get(session, row_id).label == "bob's"
         with pytest.raises(PermissionDeniedError):
             _OwnerWritesService().update(session, row_id, _Update(label="x", version=version))
-    with bind_request_reader(None):
+    with bind_request_reader(None, None):
         assert _labels(engine, _OwnerWritesService()) == {"bob's"}
 
 
@@ -361,14 +418,14 @@ def test_shared_reads_and_changes_every_row(engine: Engine) -> None:
     with Session(engine) as session, bind_audit_actor(BOB):
         row = _Shareds().create(session, _Create(label="bob's"))
         row_id, version = row.id, row.version
-    with Session(engine) as session, bind_request_reader(Role("viewer", 10)), bind_audit_actor(ALICE):
+    with Session(engine) as session, bind_request_reader(ALICE, Role("viewer", 10)), bind_audit_actor(ALICE):
         assert _Shareds().update(session, row_id, _Update(label="ours", version=version)).label == "ours"
 
 
 def test_the_request_session_narrows_a_plain_orm_read(engine: Engine) -> None:
     """Not only base_query: the session's loader criteria hold a select that bypasses it."""
     _seed(engine, _Privates(), ALICE, BOB)
-    with WriteGuardedSession(engine) as session, bind_audit_actor(ALICE):
+    with WriteGuardedSession(engine) as session, bind_request_reader(ALICE, Role("viewer", 10)):
         assert {row.label for row in session.exec(select(_Private)).all()} == {str(ALICE)}
 
 
@@ -378,7 +435,7 @@ def test_the_request_session_narrows_a_plain_orm_read(engine: Engine) -> None:
 def test_a_vouched_read_sees_past_the_owner_filter_for_that_model_only(engine: Engine) -> None:
     _seed(engine, _Privates(), BOB)
     _seed(engine, _AdminSeens(), BOB)
-    with bind_request_reader(None):
+    with bind_request_reader(None, None):
         with vouched_owner_read(_Private):
             assert _labels(engine, _Privates()) == {str(BOB)}
             assert _labels(engine, _AdminSeens()) == set()  # vouching names one model
@@ -405,17 +462,41 @@ def test_a_vouched_read_changes_nothing(engine: Engine) -> None:
 def test_every_request_binds_its_reader_and_unbinds_it(principal, role) -> None:
     binder = build_audit_actor_binder()
 
-    async def serve() -> object:
+    async def serve() -> tuple[object, object]:
         dependency = binder(principal)
         await dependency.__anext__()
-        seen = current_request_reader()
+        seen = current_row_reader()
         with pytest.raises(StopAsyncIteration):
             await dependency.__anext__()
-        return seen
+        # Asked here, in the context the binder ran in: `asyncio.run` gives `serve` a copy,
+        # so asking after it returns would hold even for a binder that never unbound.
+        return seen, current_row_reader()
 
-    seen = asyncio.run(serve())
-    assert seen is not None and seen.role == role
-    assert current_request_reader() is None
+    seen, after = asyncio.run(serve())
+    caller = principal.id if principal is not None else None
+    assert seen == RowReader(caller, role, request=True)
+    assert after is None
+
+
+def test_a_realtime_message_is_served_as_its_tickets_principal() -> None:
+    """A redeemed ticket is the transport's authenticated caller: its messages read as that
+    caller, `seen_by` included, and write as them, as a request does."""
+    from terp.capabilities.realtime.tickets import ConnectionTicket, as_ticket_principal
+    from terp.core.audit import audit_actor_ctx
+
+    ticket = ConnectionTicket(
+        principal=Principal(id=ALICE, role=Roles.ADMIN), channel="board", transport="websocket"
+    )
+    with bind_request_reader(None, None), as_ticket_principal(ticket):
+        assert current_row_reader() == RowReader(ALICE, Role("admin", 30), request=True)
+        assert audit_actor_ctx.get() == ALICE
+    assert current_row_reader() is None and audit_actor_ctx.get() is None
+
+
+def test_the_import_rule_and_the_kernel_name_the_same_controls() -> None:
+    from terp.arch.rules.imports import KERNEL_ONLY_CONTROLS as RULE_COPY
+
+    assert RULE_COPY == KERNEL_ONLY_CONTROLS
 
 
 # --------------------------------------------------------------------------- #
@@ -449,6 +530,34 @@ def test_a_served_table_that_has_not_decided_is_named() -> None:
 def test_every_served_table_declared_is_no_refusal() -> None:
     specs = [ModuleSpec(name="a", policy=Policy.default(), services=(_Shareds, _AdminSeens))]
     assert row_access_refusal(specs) is None
+    assert row_access_refusal(specs, PermissionModel()) is None
+
+
+@pytest.mark.parametrize(
+    "ladder",
+    [
+        # `admin` is the top rung, but at 40: `Roles.ADMIN` carries 30, a rung members hold.
+        (Role("viewer", 10), Role("member", 30), Role("admin", 40)),
+        # No `admin` at all.
+        (Role("viewer", 10), Role("editor", 20), Role("owner", 30)),
+    ],
+)
+def test_seen_by_must_be_a_role_the_app_registers_by_name_and_rank(ladder) -> None:
+    """The filter opens rows at the rank `seen_by` carries; every view shows the rank the
+    app's ladder gives that name. A mismatch is a privilege discrepancy, refused at boot as
+    a policy citing a shadowed role is."""
+    specs = [ModuleSpec(name="a", policy=Policy.default(), services=(_AdminSeens, _Shareds))]
+    refusal = row_access_refusal(specs, PermissionModel(roles=ladder))
+    assert refusal is not None
+    assert "'_AdminSeen' (seen_by=Role(name='admin', rank=30))" in refusal
+    assert "does not register by that name and rank" in refusal
+    assert "_Shared" not in refusal and refusal.endswith("(fix recipe: terp guide ownership, ADR 0237)")
+    # An undeclared table and a mismatched one are both named, in one refusal.
+    both = row_access_refusal(
+        [*specs, ModuleSpec(name="b", policy=Policy.default(), services=(_Undeclareds,))],
+        PermissionModel(roles=ladder),
+    )
+    assert both is not None and "'_Undeclared' (module 'b')" in both and "'_AdminSeen'" in both
 
 
 _CAPABILITY_MODELS = (
@@ -481,3 +590,13 @@ def test_create_app_refuses_a_served_table_that_has_not_decided() -> None:
     with pytest.raises(BootError, match=r"'_Private' \(module 'drafts'\) do not say who sees"):
         create_app([undecided])
     create_app([ModuleSpec(name="drafts", policy=Policy.default(), services=(_AdminSeens,))])
+
+
+def test_create_app_holds_seen_by_to_the_apps_own_ladder() -> None:
+    """The boot refusal reads the control plane's permission model, not the built-in ladder:
+    `Roles.ADMIN` boots against the default model and is refused where `admin` ranks 40."""
+    ladder = PermissionModel(roles=(Role("viewer", 10), Role("member", 30), Role("admin", 40)))
+    spec = ModuleSpec(name="drafts", policy=Policy.public(reason="probe"), services=(_AdminSeens,))
+    with pytest.raises(BootError, match=r"'_AdminSeen' \(seen_by=Role\(name='admin', rank=30\)\)"):
+        create_app([spec], control_plane=ControlPlane(permissions=ladder))
+    create_app([spec])

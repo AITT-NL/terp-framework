@@ -308,7 +308,9 @@ def _row_changes(baseline: dict[str, Any], current: dict[str, Any]) -> list[dict
 
     A newly served table is compared with rows only their owner sees, so one that is
     ``owner_writes``, ``shared`` or seen by a role is a widening nobody reviewed, as a new
-    endpoint is. A table no longer served narrows. A module of a record written before tables
+    endpoint is. A table no longer served is not proven narrower: the record holds the tables a
+    module's declared services bind, so a table can leave it while a route still reads it, under
+    a declaration that widened in the same change. A module of a record written before tables
     declared row access holds no ``rows``, and each of its tables is listed as not recorded.
     """
     before = {module["name"]: module for module in baseline.get("modules", ())}
@@ -322,8 +324,11 @@ def _row_changes(baseline: dict[str, Any], current: dict[str, Any]) -> list[dict
             if was == now:
                 continue
             if now is None:
-                change = f"table {table!r} is no longer served (it was {_rows_form(was)})"
-                widens = False
+                change = (
+                    f"table {table!r} is no longer served (it was {_rows_form(was)}); a table a "
+                    "route still reads without a declared service leaves the record too"
+                )
+                widens = True
             elif was is None:
                 change = (
                     f"table {table!r}, {_rows_form(now)}, is not in the record, which predates "

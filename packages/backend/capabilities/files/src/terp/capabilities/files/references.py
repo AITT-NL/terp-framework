@@ -32,12 +32,13 @@ never) silently *widen* who may reach a file.
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from sqlalchemy import event, inspect as sa_inspect
 from sqlmodel import Field, Session, SQLModel, select
 
-from terp.core import AppError, AuditAction, PermissionDeniedError
+from terp.core import AppError, AuditAction, NotFoundError, PermissionDeniedError
 from terp.core.audit import audit_actor_ctx
 from terp.core.object_authz import apply_object_authz
 from terp.core.scoping import apply_row_scope
@@ -131,4 +132,37 @@ def _authorize_file_bindings(session: Session, _flush_context: object) -> None:
 event.listen(Session, "after_flush", _authorize_file_bindings)
 
 
-__all__ = ["FileRef", "UndeclaredFileReferenceError", "is_file_reference"]
+def stored_file_reference(session: Session, referencing: SQLModel, column: str) -> uuid.UUID:
+    """The file *referencing*.*column* names as stored, read under that row's own scope.
+
+    A delegated read follows a reference somebody was authorized to bind (the flush check
+    above), so the file it serves is the one the stored row names, not whatever the object
+    handed in holds. A row built in memory, one the caller's scope does not show, and one
+    whose reference changed without being saved name a file nothing authorized: each is a
+    404, as an empty reference is. A column not declared with :func:`FileRef` is refused.
+    """
+    model = type(referencing)
+    context = {"model": model.__name__, "column": column}
+    if not is_file_reference(model, column):
+        raise UndeclaredFileReferenceError(log_context=context)
+    file_id = getattr(referencing, column)
+    state = sa_inspect(referencing, raiseerr=False)
+    stored = None
+    if file_id is not None and state is not None and state.identity is not None:
+        keys = sa_inspect(model).primary_key
+        query = select(getattr(model, column)).where(
+            *(key == value for key, value in zip(keys, state.identity, strict=True))
+        )
+        with session.no_autoflush:  # the stored value, not a pending change flushed first
+            stored = session.exec(apply_row_scope(model, query)).first()
+    if stored is None or stored != file_id:
+        raise NotFoundError("The record references no file.", log_context=context)
+    return file_id
+
+
+__all__ = [
+    "FileRef",
+    "UndeclaredFileReferenceError",
+    "is_file_reference",
+    "stored_file_reference",
+]

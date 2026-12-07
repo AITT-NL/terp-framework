@@ -309,7 +309,7 @@ def build_audit_actor_binder(
     ) -> AsyncIterator[None]:
         actor_id = principal.id if principal is not None else None
         role = principal.role if principal is not None else None
-        with bind_audit_actor(actor_id), bind_request_reader(role):
+        with bind_audit_actor(actor_id), bind_request_reader(actor_id, role):
             yield
 
     return binder
@@ -1940,7 +1940,7 @@ def create_app(
         check(_validate_module_rank_resolution, collected, module_rank_resolver)
         check(_validate_permission_labels, resolved_plane)
         check(validate_background_jobs_preserve_ownership, collected)
-        refusals.add(row_access_refusal(collected))
+        refusals.add(row_access_refusal(collected, resolved_plane.permissions))
         check(_validate_shared_throttle_store, throttle_store, require_shared_throttle_store)
         check(_validate_durable_jobs, job_queue, require_durable_jobs)
         check(_validate_shared_cache_store, cache_store, require_shared_cache_store)

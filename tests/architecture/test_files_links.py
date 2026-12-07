@@ -58,6 +58,8 @@ from terp.capabilities.files.links import (
 from terp.capabilities.files.router import _byte_range, _UnsatisfiableRange, module, read_link, router
 from terp.capabilities.files.storage import _skip_to
 
+from .test_files import _holding
+
 _CONTENT = b"0123456789abcdefghijklmnopqrstuvwxyz"
 _PNG = b"\x89PNG\r\n\x1a\n" + _CONTENT
 
@@ -244,8 +246,10 @@ class _RecordWithBareColumn(SQLModel):
 def test_link_for_follows_a_declared_reference_and_refuses_a_bare_one(session: Session, storage_root: Path) -> None:
     service = FileService()
     row = _store(service, session)
-    link = service.link_for(session, _RecordWithAttachment(attachment=row.id), "attachment")
+    link = service.link_for(session, _holding(session, row.id), "attachment_file_id")
     assert open_link(link.url.rsplit("/", 1)[1]) == (row.id, False)
+    with pytest.raises(NotFoundError):  # a reference no stored row holds (ADR 0237)
+        service.link_for(session, _RecordWithAttachment(attachment=row.id), "attachment")
     with pytest.raises(UndeclaredFileReferenceError):
         service.link_for(session, _RecordWithBareColumn(attachment=row.id), "attachment")
     with pytest.raises(NotFoundError):

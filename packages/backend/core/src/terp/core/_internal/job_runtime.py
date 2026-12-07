@@ -50,6 +50,7 @@ from terp.core._internal.session_guard import (
     forbid_session_writes,
     fresh_write_scope,
 )
+from terp.core._internal.row_reader import bind_job_reader  # arch-allow-no-internal-imports: the job runtime binds the actor a job runs as as the reader of owner rows (ADR 0237), so a job enqueued inline does not read as the request that enqueued it
 
 _logger = logging.getLogger(__name__)
 _AFTER_JOB_TRANSACTION = "terp_after_job_transaction"
@@ -115,7 +116,8 @@ def run_job(
     Looks the job up in the **active catalog by name** (a :class:`JobError` if it is not
     registered — a stale envelope after a deploy must not silently no-op), rebuilds the
     payload from the canonical schema, then opens a session and re-binds the envelope's
-    actor (falling back to the configured system actor), request id, and tenant before
+    actor (falling back to the configured system actor), as audit actor and as the reader
+    of owner rows (ADR 0237), request id, and tenant before
     handing a :class:`JobContext` to the handler. The session is opened from
     *session_factory* (tests inject a synthetic engine); a missing one defaults to the
     write-guarded process session. The session is closed on exit, so an exception from
@@ -138,6 +140,7 @@ def run_job(
     with factory() as session:
         with (
             bind_audit_actor(actor_id),
+            bind_job_reader(actor_id),
             _bind_request_id(envelope.request_id),
             fresh_write_scope(),
             tenant_binder(envelope.tenant_id)

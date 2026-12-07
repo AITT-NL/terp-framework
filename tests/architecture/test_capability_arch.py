@@ -36,7 +36,11 @@ _CAPS = _REPO_ROOT / "packages" / "backend" / "capabilities"
 # and always will — it *is* the seam the rule names, and the one place the platform is
 # allowed to hold an HTTP client is inside the thing every other package reaches it
 # through.
-_CLEAN_CAPS = ("access", "groups", "users", "eventbus", "realtime", "oidc")
+#
+# ``realtime`` left it with ADR 0237: a redeemed ticket is its transport's authenticated
+# caller, so each message is served as that caller, reader of owner rows included, the one
+# binding the kernel keeps internal.
+_CLEAN_CAPS = ("access", "groups", "users", "eventbus", "oidc")
 # Capabilities whose only violations are governed framework-primitive opt-outs.
 _BUDGETED_CAPS = (
     "auth",
@@ -55,6 +59,7 @@ _BUDGETED_CAPS = (
     "scheduler_celery_beat",
     "sync",
     "redis",
+    "realtime",
 )
 
 

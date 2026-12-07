@@ -81,10 +81,7 @@ from terp.capabilities.files.links import (
     seal_link,
 )
 from terp.capabilities.files.models import File
-from terp.capabilities.files.references import (
-    UndeclaredFileReferenceError,
-    is_file_reference,
-)
+from terp.capabilities.files.references import stored_file_reference
 from terp.capabilities.files.scanning import ScanSubject, ensure_servable, scan
 from terp.capabilities.files.schemas import FileCreate, FileUpdate
 from terp.capabilities.files.storage import (
@@ -333,31 +330,18 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
         The serve-through delegation read: the caller loaded *referencing* through its
         **own** service (so that row's policy + row scope + per-row gate already decided
         visibility), and this helper follows the row's **declared** reference to the
-        bytes. Fail-closed twice: a *column* not declared with
+        bytes. Fail-closed: a *column* not declared with
         :func:`~terp.capabilities.files.FileRef` raises
         :class:`~terp.capabilities.files.UndeclaredFileReferenceError` (delegation flows
         only through declared references — the runtime half of the
-        ``no_raw_file_references`` rule), and an empty reference is a typed 404. The
+        ``no_raw_file_references`` rule), and an empty reference is a typed 404. So is a
+        reference that is not the stored row's (``stored_file_reference``): a row built
+        in memory, or changed and not saved, names a file nothing authorized. The
         delegation widens access to exactly one already-authorized row's file — never a
         blanket grant. That is why the file's own row is read past the owner filter
         (ADR 0237): its reader is whoever may read *referencing*, not its uploader.
         """
-        if not is_file_reference(type(referencing), column):
-            raise UndeclaredFileReferenceError(
-                log_context={
-                    "model": type(referencing).__name__,
-                    "column": column,
-                }
-            )
-        file_id = getattr(referencing, column)
-        if file_id is None:
-            raise NotFoundError(
-                "The record references no file.",
-                log_context={
-                    "model": type(referencing).__name__,
-                    "column": column,
-                },
-            )
+        file_id = stored_file_reference(session, referencing, column)
         with vouched_owner_read(File):
             return self.load(session, file_id)
 
@@ -408,20 +392,12 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
 
         Mirrors :meth:`load_for` (ADR 0057): the caller loaded *referencing* through its own
         service, so that row's policy and scope already decided visibility; this follows the
-        row's **declared** reference (fail-closed on a column not declared with ``FileRef``,
-        a typed 404 on an empty one) and mints the link for exactly that one file, reading
-        its row past the owner filter as :meth:`load_for` does.
+        row's **declared** reference as stored (fail-closed on a column not declared with
+        ``FileRef``, a typed 404 on an empty one or one the stored row does not hold) and
+        mints the link for exactly that one file, reading its row past the owner filter as
+        :meth:`load_for` does.
         """
-        if not is_file_reference(type(referencing), column):
-            raise UndeclaredFileReferenceError(
-                log_context={"model": type(referencing).__name__, "column": column}
-            )
-        file_id = getattr(referencing, column)
-        if file_id is None:
-            raise NotFoundError(
-                "The record references no file.",
-                log_context={"model": type(referencing).__name__, "column": column},
-            )
+        file_id = stored_file_reference(session, referencing, column)
         with vouched_owner_read(File):
             return self.link(session, file_id, ttl=ttl, inline=inline)
 

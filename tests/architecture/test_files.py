@@ -14,14 +14,22 @@ import io
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, ClassVar
 
 import pytest
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 from starlette.requests import Request
 
-from terp.core import NotFoundError, ValidationFailedError
+from terp.core import (
+    BaseSchema,
+    BaseService,
+    BaseTable,
+    BaseUpdateSchema,
+    NotFoundError,
+    RowAccess,
+    ValidationFailedError,
+)
 from terp.core._internal.session_guard import WriteGuardedSession
 
 from terp.capabilities.files import (
@@ -385,6 +393,27 @@ class _RecordWithBareColumn(SQLModel):
     attachment_file_id: uuid.UUID | None = None
 
 
+class _AttachmentHolder(BaseTable, table=True):
+    """A stored referencing row: a delegated read follows the reference the row holds."""
+
+    __tablename__ = "files_test_attachment_holder"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(reason="a test's records, read by every caller")
+    attachment_file_id: uuid.UUID | None = FileRef()
+
+
+class _HolderCreate(BaseSchema):
+    attachment_file_id: uuid.UUID | None = None
+
+
+class _Holders(BaseService[_AttachmentHolder, _HolderCreate, BaseUpdateSchema]):
+    model = _AttachmentHolder
+
+
+def _holding(session: Session, file_id: uuid.UUID) -> _AttachmentHolder:
+    """A stored row that references *file_id*, as another module's service returns it."""
+    return _Holders().create(session, _HolderCreate(attachment_file_id=file_id))
+
+
 def test_fileref_marks_the_column_as_a_declared_reference() -> None:
     assert is_file_reference(_RecordWithAttachment, "attachment_file_id")
     assert not is_file_reference(_RecordWithBareColumn, "attachment_file_id")
@@ -396,10 +425,18 @@ def test_load_for_serves_the_referenced_file(
 ) -> None:
     service = FileService()
     row = _store(service, session)
-    record = _RecordWithAttachment(attachment_file_id=row.id)
+    record = _holding(session, row.id)
     loaded, data = service.load_for(session, record, "attachment_file_id")
     assert loaded.id == row.id
     assert data == _CONTENT
+    # The reference is the stored row's: the same reference on a row never saved, or a
+    # non-table stand-in, is a file nothing authorized (ADR 0237).
+    for unstored in (
+        _AttachmentHolder(attachment_file_id=row.id),
+        _RecordWithAttachment(attachment_file_id=row.id),
+    ):
+        with pytest.raises(NotFoundError):
+            service.load_for(session, unstored, "attachment_file_id")
 
 
 def test_load_for_fails_closed_on_an_undeclared_reference(
@@ -493,7 +530,7 @@ def test_the_quarantine_gate_also_closes_the_serve_through_read(
     register_file_scanner(lambda _subject: SCAN_REJECTED)
     service = FileService()
     row = _store(service, session)
-    record = _RecordWithAttachment(attachment_file_id=row.id)
+    record = _holding(session, row.id)
 
     with pytest.raises(FileQuarantinedError):
         service.load_for(session, record, "attachment_file_id")

@@ -31,7 +31,6 @@ from terp.core import (
     Roles,
     Principal,
     SessionDep,
-    bind_audit_actor,
     get_principal,
     decide_requirement,
     get_session,
@@ -50,7 +49,7 @@ from terp.capabilities.realtime.operations import (
     REALTIME_SUBSCRIBE_SSE,
     REALTIME_SUBSCRIBE_WEBSOCKET,
 )
-from terp.capabilities.realtime.tickets import ConnectionTicket, get_ticket_store
+from terp.capabilities.realtime.tickets import ConnectionTicket, as_ticket_principal, get_ticket_store
 from terp.capabilities.realtime.transport import (
     RealtimeUnavailableError,
     _settle_websocket_tasks,
@@ -197,7 +196,7 @@ def _run_sync_handler(
     ticket: ConnectionTicket,
     message: BaseModel,
 ) -> None:
-    with _message_session() as session, bind_audit_actor(ticket.principal.id):
+    with _message_session() as session, as_ticket_principal(ticket):
         result = handler(session, ticket.principal, message)
         if isawaitable(result):
             close = getattr(result, "close", None)
@@ -216,7 +215,7 @@ async def _run_inbound_handler(
     if not _handler_is_async(handler):
         await asyncio.to_thread(_run_sync_handler, handler, ticket, message)
         return
-    with _message_session() as session, bind_audit_actor(ticket.principal.id):
+    with _message_session() as session, as_ticket_principal(ticket):
         result = handler(session, ticket.principal, message)
         if not isawaitable(result):
             raise TypeError("realtime async handler returned a non-awaitable")

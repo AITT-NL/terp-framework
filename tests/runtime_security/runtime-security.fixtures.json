@@ -561,12 +561,14 @@
       "exercise": [
         "List, count, read by id, update and delete as each person, then as the administrator.",
         "Load the owner rows through a shared parent's relationship lazily, in a batch and joined.",
-        "Call the public route anonymously."
+        "Call the public route anonymously.",
+        "As another administrator, follow a stored row's file reference, then the same reference on a row built in memory and on the stored row changed without saving."
       ],
       "expected": [
         "Each person's list, total, detail and relationship loads hold only their own rows; another person's row is not found, for reading and for changing.",
         "The administrator reads every row of the table that names its role and changes only its own; on the owner-private table it reads only its own.",
-        "The anonymous caller reads no owner row."
+        "The anonymous caller reads no owner row.",
+        "Another administrator reads none of the uploader's files through the files API, and is served the file the stored row references; the reference on the unsaved rows is not found."
       ],
       "controls": [
         "Every admitted caller reads and changes every row of the shared table.",

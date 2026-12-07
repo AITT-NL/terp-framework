@@ -12,7 +12,8 @@ real services of a running stack, which is what a lane that deploys the app has 
    notice's own transaction, the worker drained the outbox, the relay delivered it;
 3. ask for a snapshot, and wait for the worker to store it -- one egress call to the
    declared host, its bytes in the files volume, a row that points at them;
-4. read those bytes back through the files capability and compare them with the row.
+4. read those bytes back through the link the snapshot's file reference mints, and compare
+   them with the row.
 
 ``--workbench`` is the whole procedure for this checkout, so no lane has to restate it: it
 starts the development stack (``docker compose up`` of :data:`WORKBENCH_SERVICES`, then
@@ -178,7 +179,11 @@ def check(api: str, mailpit: str, *, timeout: float = 90.0) -> list[str]:
         raise StackCheckFailed(f"the snapshot came back without a stored 200: {snapshot}")
     proven.append(f"the worker fetched {snapshot['url']} through the egress policy")
 
-    status, content = _request("GET", f"{api}/api/v1/files/{snapshot['file_id']}/content", token=token)
+    # Through the snapshot, not the files API: the file is whoever the job ran as, and a file
+    # is its owner's alone (ADR 0237); the snapshot's reference is what a reader may follow.
+    link = _json("GET", f"{api}/api/v1/notices/snapshots/{snapshot['id']}/link", token=token, expect=200)
+    url = link["url"] if urllib.parse.urlsplit(link["url"]).scheme else f"{api}{link['url']}"
+    status, content = _request("GET", url)
     if status != 200 or len(content) != snapshot["size"]:
         raise StackCheckFailed(
             f"the stored snapshot read back {status} with {len(content)} bytes, "

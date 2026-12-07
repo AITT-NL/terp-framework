@@ -145,6 +145,47 @@ def test_no_internal_imports(tmp_path: pathlib.Path) -> None:
     assert check_no_internal_imports(app) == []
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        # A module's own imports are attributes of it: re-exported, the control is one import away.
+        "from terp.capabilities.files.service import vouched_owner_read\n",
+        "from terp.core.app import bind_request_reader as bind\n",
+        "from terp.capabilities.realtime.tickets import bind_request_reader\n",
+        "from terp.core._internal import job_runtime\njob_runtime.bind_job_reader(None)\n",
+        "import terp.capabilities.files.service as files\nwith files.vouched_owner_read(object):\n    pass\n",
+        "from terp.core import row_access\nrow_access.current_row_reader()\n",
+        "from terp.core import row_access\nrow_access.owner_read_is_vouched(object)\n",
+    ],
+)
+def test_no_internal_imports_refuses_a_kernel_only_control_wherever_it_is_reached(
+    tmp_path: pathlib.Path, source: str
+) -> None:
+    """ADR 0237: binding a reader or vouching for a read is the kernel's alone."""
+    app = tmp_path / "app"
+    _write(app, "modules/notes/service.py", source)
+    found = [v for v in check_no_internal_imports(app) if "kernel-only control" in v.message]
+    assert len(found) == 1, source
+    assert "only the kernel binds a reader or vouches for a read" in found[0].message
+    # A name that only resembles one is not refused.
+    _write(app, "modules/notes/service.py", "from app.readers import bind_reader\nbind_reader()\n")
+    assert check_no_internal_imports(app) == []
+
+
+def test_an_internal_import_of_a_kernel_only_control_is_refused_once(tmp_path: pathlib.Path) -> None:
+    """Importing a control from `_internal` is one offence: refused as the internal import it
+    is, and not a second time by name, so one marker answers one finding."""
+    app = tmp_path / "app"
+    _write(
+        app,
+        "modules/notes/service.py",
+        "from terp.core._internal.row_reader import vouched_owner_read\n",
+    )
+    found = check_no_internal_imports(app)
+    assert len(found) == 1
+    assert "kernel-only control" not in found[0].message
+
+
 def test_no_cross_module_imports(tmp_path: pathlib.Path) -> None:
     app = tmp_path / "app"
     _write(app, "modules/a/service.py", "from app.modules.b.models import Thing\n")
@@ -6719,6 +6760,17 @@ _ROW_ACCESS_REFUSED = {
     ),
     "a form the declaration does not have": (
         _UNOWNED + "    row_access: ClassVar[RowAccess] = RowAccess.everyone()\n",
+        "something other than a call",
+    ),
+    "a form's name called on another class": (
+        _UNOWNED + "    row_access: ClassVar[RowAccess] = Everyone.shared(reason='reference data')\n",
+        "something other than a call",
+    ),
+    # The last binding is the one the class keeps when its body runs.
+    "an answer bound again to something else": (
+        _UNOWNED
+        + "    row_access: ClassVar[RowAccess] = RowAccess.shared(reason='reference data')\n"
+        + "    row_access = None\n",
         "something other than a call",
     ),
     "shared with no reason": (

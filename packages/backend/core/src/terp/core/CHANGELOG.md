@@ -21,14 +21,21 @@ decision, 0001 onwards.
   so the filter holds wherever row scope holds: `base_query`, every ORM read of the request
   session including relationship loads, the reference check (ADR 0178) and statistics
   (ADR 0204). A caller reads the rows they own, and another owner's row is not found, for
-  reading and for changing. A request with no caller reads none. Work with no request and no
-  actor, a migration or a command, is not narrowed; a job reads what its actor owns.
+  reading and for changing. A request with no caller reads none. A job reads what its actor
+  owns, in a worker or inline in the request that enqueued it alike, and a job with no actor
+  reads the rows nobody owns. Work nothing is bound for, a migration or a command, reads as
+  the actor it binds, or is not narrowed. Whose rows to show is read from a reader only the
+  kernel binds, the request's caller or the job's actor, never from the audit actor, which
+  `bind_audit_actor` lets code rebind.
 - **The files capability returned any file to any administrator.** Its list, detail, download
   and link routes now return the caller's own uploads (`File` declares `RowAccess.owner()`).
   A file served through a declared `FileRef` on a row its caller may read (`load_for`,
   `link_for`) and the bytes an app-signed link names are served as before: both were
   authorized before the file's row is read, and the kernel reads that one row past the owner
-  filter for them, through a control app modules cannot import.
+  filter for them, through a control app modules cannot import or reach by name. The
+  reference followed is the one the row stores, read under that row's own scope: a row built
+  in memory, one the caller cannot read, or one whose reference changed and was not saved is
+  a 404, where it used to serve whatever file the object named.
 
 ### Added
 
@@ -41,7 +48,8 @@ decision, 0001 onwards.
   refuses an empty reason, an owner form needs `OwnedMixin` and `shared` refuses it, at import.
   An `OwnedMixin` table that declares nothing is read as `RowAccess.owner()`. `create_app`
   refuses, in every environment, a table a module's declared service binds that has not
-  declared. Every table a capability ships declares its row access: `WebhookSubscription` is
+  declared, or whose `seen_by` is not a role the app's permission model registers by that
+  name and rank. Every table a capability ships declares its row access: `WebhookSubscription` is
   `owner_writes` and the rest besides `File` are `shared`, each with its reason. The example
   and reference apps declare theirs. The runtime security case `rows.owner-private` proves the
   filter over HTTP, through every read path, for an owner, a `seen_by` role and an anonymous
@@ -67,8 +75,9 @@ decision, 0001 onwards.
   `owner` to `owner_writes` or `shared`, or from `owner_writes` to `shared`, a `seen_by` role
   added or lowered, a newly served table that is not owner-only, and a route that starts
   returning a personal field are widenings, for the owner to approve like a policy change. The
-  reverse of each, and a table no longer served, are narrowings, and a form or role the check
-  cannot rank is never read as one. `terp inspect access --format json` shows each served
+  reverse of each is a narrowing. A form or role the check cannot rank is never read as one,
+  and neither is a table leaving the record: a table a route still reads can leave it with its
+  service while its declaration widens. `terp inspect access --format json` shows each served
   table's row access and reason, and each route's personal fields.
 - **A module names the business decisions its owner reviews (ADR 0233).** `ModuleSpec` gains
   `decisions=`, at one of three levels. `Decisions("quotes.margin", Custom(...))` is
@@ -136,6 +145,15 @@ decision, 0001 onwards.
 
 ### Changed
 
+- **`no_internal_imports` refuses the owner read filter's kernel-only controls by name (ADR
+  0237).** A module's own imports are attributes of it, so a kernel or capability module that
+  imported `vouched_owner_read` or a reader binder would hand it on: importing one of those
+  names from any module, or reaching it as an attribute, is refused like the import of
+  `terp.core._internal` itself.
+- **A realtime message is served as its ticket's principal.** The handler's reads are held to
+  the owner read filter as that caller's, `seen_by` included, as an HTTP request's are; it was
+  stamped as their write already. The realtime capability takes one justified opt-out for the
+  binding the kernel keeps internal.
 - **`terp scaffold` writes the table's row access (ADR 0237).** `owner-private` and
   `tenant-owner` declare `RowAccess.owner()`. `shared`, `role-gated` and `tenant-private`
   declare `RowAccess.shared(reason=...)` with a sentence saying who reads and changes the rows
@@ -208,8 +226,16 @@ decision, 0001 onwards.
   any call to `register_owner_read_scope()`: it is gone, and its filter is now the default.
 - **The files capability's administrators see their own uploads.** One that relied on seeing
   another's file through the list or detail route no longer does; serve it through a declared
-  `FileRef` on a record both may read.
+  `FileRef` on a record both may read (`load_for`, `link_for`). A file a job stores is its
+  actor's, so one a scheduled job stores belongs to the system actor, or to nobody where none
+  is configured, and no reader owns it: the reference app's
+  `GET /api/v1/notices/snapshots/{id}/link` is the pattern.
 
+- **`load_for` and `link_for` take a stored row.** The reference they follow is read back
+  from the referencing row as saved, under its own scope. A route that built the row in memory,
+  or changed its reference before saving, gets a 404: save the row first, through its service.
+- **`seen_by` names a role of the app's own ladder.** An app whose permission model gives
+  `admin` another rank than `Roles.ADMIN`'s, or has no `admin`, passes its own role object.
 - **An authority record written before this release has no `rows` and no `personal`.** The
   check and the startup comparison read the missing keys as empty and open with a sentence
   saying the record predates row access. Every table the app serves, and every route that

@@ -27,6 +27,7 @@ from terp.core import (
     BaseUpdateSchema,
     ControlPlane,
     ModuleSpec,
+    NotFoundError,
     OnDelete,
     OperationCatalog,
     OwnedMixin,
@@ -47,13 +48,21 @@ from terp.core._internal.session_guard import WriteGuardedSession
 from terp.core.audit import bind_audit_actor
 from terp.core.db import get_session
 from terp.core.permissions import Role
-from terp.capabilities.files import FILES_OPERATIONS, FileService
+from terp.capabilities.files import FILES_OPERATIONS, FileRef, FileService
 from terp.capabilities.files.links import open_link
 from terp.capabilities.files.router import module as files_module
 
-from .test_files_links import _CONTENT, _RecordWithAttachment
+from .test_files_links import _CONTENT
 from .test_files_links import _no_scanner as _no_scanner  # noqa: F401 - an autouse fixture
 from .test_files_links import storage_root as storage_root  # noqa: F401 - a fixture
+
+
+class Receipt(BaseTable, table=True):
+    """A record a file is attached to through its declared reference (ADR 0057)."""
+
+    __tablename__ = "_rt_receipt"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(reason="a test's receipts, read by every caller")
+    attachment: uuid.UUID | None = FileRef()
 
 
 class Claim(BaseTable, OwnedMixin, table=True):
@@ -105,6 +114,14 @@ class FolderView(BaseSchema):
 
 class Folders(BaseService[Folder, Create, Update]):
     model = Folder
+
+
+class ReceiptCreate(BaseSchema):
+    attachment: uuid.UUID
+
+
+class Receipts(BaseService[Receipt, ReceiptCreate, Update]):
+    model = Receipt
 
 
 class Claims(BaseService[Claim, ClaimCreate, Update]):
@@ -326,10 +343,24 @@ def test_case_rows_owner_private_files(engine, storage_root) -> None:
     served = client.get(minted.json()["url"])
     assert served.status_code == 200 and served.content == _CONTENT
 
-    with (
-        WriteGuardedSession(engine) as session,
-        bind_request_reader(Role("admin", 30)),
-        bind_audit_actor(other),
-    ):
-        link = FileService().link_for(session, _RecordWithAttachment(attachment=row.id), "attachment")
-    assert open_link(link.url.rsplit("/", 1)[1]) == (row.id, False)
+    # A declared reference on a stored row the reader may load serves the file it names.
+    third = uuid.uuid4()
+    with WriteGuardedSession(engine) as session, bind_audit_actor(uploader):
+        receipt_id = Receipts().create(session, ReceiptCreate(attachment=row.id)).id
+    with WriteGuardedSession(engine) as session, bind_audit_actor(third):
+        someone_elses = FileService().store(
+            session, filename="b.txt", content_type="text/plain", source=io.BytesIO(_CONTENT)
+        )
+    with WriteGuardedSession(engine) as session, bind_request_reader(other, Role("admin", 30)):
+        stored = session.get(Receipt, receipt_id)
+        link = FileService().link_for(session, stored, "attachment")
+        assert open_link(link.url.rsplit("/", 1)[1]) == (row.id, False)
+        assert FileService().load_for(session, stored, "attachment")[1] == _CONTENT
+        # The reference followed is the stored one. A row built in memory, and a stored row
+        # whose reference was changed and not saved, each name a file nothing authorized.
+        for forged in (Receipt(attachment=someone_elses.id), stored):
+            forged.attachment = someone_elses.id
+            with pytest.raises(NotFoundError):
+                FileService().link_for(session, forged, "attachment")
+            with pytest.raises(NotFoundError):
+                FileService().load_for(session, forged, "attachment")

@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import event, false
 from sqlalchemy.orm import Mapper
 
-from terp.core._internal.row_reader import current_request_reader, owner_read_is_vouched  # arch-allow-no-internal-imports: the owner read filter reads the request's reader and a vouched read; binding either is kept from app modules
+from terp.core._internal.row_reader import current_row_reader, owner_read_is_vouched  # arch-allow-no-internal-imports: the owner read filter reads the bound reader and a vouched read; binding either is kept from app modules
 from terp.core.base_models import OwnedMixin
 from terp.core.permissions import Role, as_role
 
@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from sqlmodel.sql.expression import SelectOfScalar
 
     from terp.core.module_spec import ModuleSpec
+    from terp.core.permissions import PermissionModel
 
 #: Only the owner sees or changes a row; a role named ``seen_by`` also sees every row.
 OWNER = "owner"
@@ -177,58 +178,87 @@ def _refuse_a_malformed_declaration(mapper: Mapper[Any], model: type) -> None:
 def owner_read_scope(model: type, query: SelectOfScalar) -> SelectOfScalar:
     """Narrow a read of an owner table to the rows its reader may see (ADR 0237 decision 2).
 
-    * A caller bound (a request's principal, or the actor a job runs as): the rows that
-      caller owns. In a request whose caller ranks at or above ``seen_by``: every row.
-    * A request with no caller (a public module): no row.
-    * No request and no actor (a migration, a command, a script): not narrowed. There is no
-      one to narrow to, and background work that quietly sees an empty database is worse
-      than work that sees what it was written for.
+    The reader is the one the kernel bound, never the audit actor, which code may rebind:
 
-    A row with no owner matches no caller, so only ``seen_by`` and an actor-less context see
-    it. A table whose row access is not :data:`OWNER`, and a read the kernel was told an
-    earlier decision authorized (``vouched_owner_read``, kept internal), are not narrowed.
+    * A request's caller: the rows they own. A caller ranking at or above ``seen_by``: every
+      row. A request with no caller (a public module): no row.
+    * A job: the rows its actor owns, whether it runs in a worker or inline in a request.
+      A job with no actor (nobody originated it and no system actor stands in) reads the
+      rows nobody owns, which is what an absent actor owns.
+    * Nothing bound (a migration, a command, a script): the rows of the actor it binds, or,
+      with no actor either, not narrowed. There is no one to narrow to, and work that
+      quietly sees an empty database is worse than work that sees what it was written for.
+
+    A row with no owner matches no caller, so only ``seen_by``, an actor-less job and an
+    unbound context see it. A table whose row access is not :data:`OWNER`, and a read the
+    kernel was told an earlier decision authorized (``vouched_owner_read``, kept internal),
+    are not narrowed.
     """
     access = effective_row_access(model)
     if access is None or access.kind != OWNER or owner_read_is_vouched(model):
         return query
-    # Imported at call time: `terp.core.audit` reaches row scope through the session guard,
-    # so a module-level import closes a cycle (the same note scoping.py has always carried).
-    from terp.core.audit import audit_actor_ctx  # cycle, see above
+    owner = model.owner_id  # type: ignore[attr-defined]
+    reader = current_row_reader()
+    if reader is None:
+        # Imported at call time: `terp.core.audit` reaches row scope through the session
+        # guard, so a module-level import closes a cycle (as scoping.py has always noted).
+        from terp.core.audit import audit_actor_ctx  # cycle, see above
 
-    reader = current_request_reader()
+        actor = audit_actor_ctx.get()
+        return query if actor is None else query.where(owner == actor)
     if (
-        reader is not None
-        and reader.role is not None
+        reader.role is not None
         and access.seen_by is not None
         and reader.role.rank >= access.seen_by.rank
     ):
         return query
-    actor = audit_actor_ctx.get()
-    if actor is None:
-        return query if reader is None else query.where(false())
-    return query.where(model.owner_id == actor)  # type: ignore[attr-defined]
+    if reader.id is not None:
+        return query.where(owner == reader.id)
+    return query.where(false()) if reader.request else query.where(owner.is_(None))
 
 
-def row_access_refusal(specs: Sequence[ModuleSpec]) -> str | None:
+def row_access_refusal(
+    specs: Sequence[ModuleSpec], permissions: PermissionModel | None = None
+) -> str | None:
     """Why the composition may not start: a served table that has not said who sees its rows.
 
     A table is served when a mounted module's declared service binds it, the edge every
-    composition check about a module's data reads. ``None`` when every one has declared.
+    composition check about a module's data reads. One whose ``seen_by`` names a role the
+    app's *permissions* do not register by that name and rank is refused too: the filter
+    would open its rows at the rank the declaration carries while every view, the authority
+    record included, shows the rank the app declared. ``None`` when every one holds.
     """
     undeclared: dict[str, str] = {}
+    unregistered: dict[str, str] = {}
     for spec in specs:
         for service in spec.services:
             model = getattr(service, "model", None)
-            if isinstance(model, type) and hasattr(model, "__table__"):
-                if declared_row_access(model) is None:
-                    undeclared.setdefault(model.__name__, spec.name)
-    if not undeclared:
-        return None
-    named = ", ".join(f"{model!r} (module {module!r})" for model, module in sorted(undeclared.items()))
-    return (
-        f"served table(s) {named} do not say who sees and changes their rows; declare "
-        f"row_access: ClassVar[RowAccess] = {_FORMS} on each {_RECIPE}"
-    )
+            if not (isinstance(model, type) and hasattr(model, "__table__")):
+                continue
+            declared = declared_row_access(model)
+            if declared is None:
+                undeclared.setdefault(model.__name__, spec.name)
+            elif (
+                declared.seen_by is not None
+                and permissions is not None
+                and not permissions.has_role(declared.seen_by)
+            ):
+                unregistered.setdefault(model.__name__, repr(declared.seen_by))
+    problems = []
+    if undeclared:
+        named = ", ".join(f"{model!r} (module {module!r})" for model, module in sorted(undeclared.items()))
+        problems.append(
+            f"served table(s) {named} do not say who sees and changes their rows; declare "
+            f"row_access: ClassVar[RowAccess] = {_FORMS} on each {_RECIPE}"
+        )
+    if unregistered:
+        named = ", ".join(f"{model!r} (seen_by={role})" for model, role in sorted(unregistered.items()))
+        problems.append(
+            f"served table(s) {named} open every row to a role the app's permission model "
+            f"does not register by that name and rank; pass seen_by the role the permission "
+            f"model declares {_RECIPE}"
+        )
+    return "; ".join(problems) or None
 
 
 __all__ = [
