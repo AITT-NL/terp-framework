@@ -481,15 +481,21 @@ def test_every_request_binds_its_reader_and_unbinds_it(principal, role) -> None:
 def test_a_realtime_message_is_served_as_its_tickets_principal() -> None:
     """A redeemed ticket is the transport's authenticated caller: its messages read as that
     caller, `seen_by` included, and write as them, as a request does."""
-    from terp.capabilities.realtime.tickets import ConnectionTicket, as_ticket_principal
+    from terp.capabilities.realtime import configure_realtime, reset_realtime_configuration
+    from terp.capabilities.realtime.router import _message_session
+    from terp.capabilities.realtime.tickets import ConnectionTicket
     from terp.core.audit import audit_actor_ctx
 
     ticket = ConnectionTicket(
         principal=Principal(id=ALICE, role=Roles.ADMIN), channel="board", transport="websocket"
     )
-    with bind_request_reader(None, None), as_ticket_principal(ticket):
-        assert current_row_reader() == RowReader(ALICE, Role("admin", 30), request=True)
-        assert audit_actor_ctx.get() == ALICE
+    configure_realtime(message_session_provider=lambda: iter([object()]))
+    try:
+        with bind_request_reader(None, None), _message_session(ticket):
+            assert current_row_reader() == RowReader(ALICE, Role("admin", 30), request=True)
+            assert audit_actor_ctx.get() == ALICE
+    finally:
+        reset_realtime_configuration()
     assert current_row_reader() is None and audit_actor_ctx.get() is None
 
 
@@ -567,9 +573,9 @@ _CAPABILITY_MODELS = (
 
 
 def test_every_table_a_capability_ships_has_decided() -> None:
-    """The framework's own half of the rule an app is held to: capability source is not app
-    source, so the build-time rule does not read it, and most capabilities serve their tables
-    without declaring a service, so the composition refusal does not reach them either."""
+    """The runtime half for what ships: most capabilities serve their tables without declaring
+    a service, so the composition refusal does not reach them. The framework's own scan of
+    each capability runs the build-time rule over its source as well."""
     for name in _CAPABILITY_MODELS:
         importlib.import_module(f"terp.capabilities.{name}.models")
     shipped = [

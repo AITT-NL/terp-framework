@@ -41,7 +41,7 @@ from sqlmodel.sql.expression import SelectOfScalar
 
 from terp.core.base_models import SoftDeleteMixin
 from terp.core.errors import ConflictError
-from terp.core.row_access import owner_read_scope
+from terp.core.row_access import _reading_through, owner_read_scope
 
 # A predicate narrows a read query for the models it owns (row visibility). It
 # receives the model and the query and returns the query with its WHERE clause
@@ -163,10 +163,13 @@ def _check_flushed_references(session: Session, _flush_context: object) -> None:
     and raising here fails the flush and its transaction, as the database's own refusal of a
     missing target would.
     """
-    for entity in tuple(session.new):
-        refuse_out_of_scope_references(session, entity, created=True)
-    for entity in tuple(session.dirty):
-        refuse_out_of_scope_references(session, entity, created=False)
+    # Judged as a check inside a flush: a vouch authorized one read and never a write, and a
+    # session that serves a caller with no reader bound shows the check no owner row.
+    with _reading_through(session, flushing=True):
+        for entity in tuple(session.new):
+            refuse_out_of_scope_references(session, entity, created=True)
+        for entity in tuple(session.dirty):
+            refuse_out_of_scope_references(session, entity, created=False)
 
 
 # On the session class every Terp session is, so its subclasses (the request session) are held

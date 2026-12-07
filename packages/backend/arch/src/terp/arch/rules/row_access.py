@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ast
 import pathlib
+from collections.abc import Iterator
 
 from terp.arch._ast import base_name, iter_python_files, parse
 from terp.arch.rules._support import (
@@ -24,6 +25,7 @@ from terp.arch.rules._support import (
     _is_table_model_class,
     _rel,
 )
+from terp.arch.rules.patching import _dotted
 
 _RULE = "tables_declare_row_access"
 _RECIPE = "(fix recipe: terp guide ownership)"
@@ -33,6 +35,9 @@ _TRAIT = "OwnedMixin"
 #: The three forms. The two owner forms need the ownership trait; the two wider forms owe
 #: a reason, because each says every caller the module's policy admits reads every row.
 _FORMS = frozenset({"owner", "owner_writes", "shared"})
+#: Where ``RowAccess`` is the kernel's, which the read filter and the record read.
+_SOURCES = frozenset({"terp.core", "terp.core.row_access"})
+_DOTTED = frozenset(f"{source}.RowAccess" for source in _SOURCES)
 _OWNER_FORMS = frozenset({"owner", "owner_writes"})
 _REASONED_FORMS = frozenset({"owner_writes", "shared"})
 
@@ -65,18 +70,74 @@ def _declared(node: ast.ClassDef) -> tuple[int, ast.expr | None] | None:
     return found
 
 
-def _form(value: ast.expr | None) -> tuple[str, ast.Call] | None:
+def _bindings(tree: ast.Module, name: str) -> Iterator[ast.AST]:
+    """Every statement or target in *tree* that binds *name*, in any scope."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            bound = [alias.asname or alias.name.split(".")[0] for alias in node.names]
+        elif isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            bound = [node.id]
+        elif isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            bound = [node.name]
+        elif isinstance(node, ast.arg):
+            bound = [node.arg]
+        elif isinstance(node, ast.ExceptHandler | ast.MatchAs | ast.MatchStar):
+            bound = [node.name or ""]
+        elif isinstance(node, ast.MatchMapping):
+            bound = [node.rest or ""]
+        else:
+            continue
+        if name in bound:
+            yield node
+
+
+def _kernels(tree: ast.Module) -> frozenset[str]:
+    """The holders a ``RowAccess.<form>()`` in *tree* may be spelled through.
+
+    ``RowAccess`` when the file imports it from ``terp.core`` under its own name, and the
+    dotted ``terp.core.RowAccess`` when ``terp`` is bound only by importing it, each only
+    when nothing else in the file binds the name. A class, an assignment or an import from
+    elsewhere that is called ``RowAccess`` is another object, whose ``owner()`` may return
+    any form, and the source would say owner-only where the table runs wider.
+    """
+    kernel: set[str] = set()
+    bindings = list(_bindings(tree, "RowAccess"))
+    if bindings and all(
+        isinstance(node, ast.ImportFrom)
+        and node.level == 0
+        and node.module in _SOURCES
+        and all(alias.name == "RowAccess" for alias in node.names if alias.asname == "RowAccess")
+        for node in bindings
+    ):
+        kernel.add("RowAccess")
+    roots = list(_bindings(tree, "terp"))
+    if roots and all(
+        isinstance(node, ast.Import)
+        and all(
+            alias.name.split(".")[0] == "terp"
+            for alias in node.names
+            if (alias.asname or alias.name.split(".")[0]) == "terp"
+        )
+        for node in roots
+    ):
+        kernel.update(_DOTTED)
+    return frozenset(kernel)
+
+
+def _form(value: ast.expr | None, kernels: frozenset[str]) -> tuple[str, ast.Call] | str | None:
     """``(form, call)`` when *value* is a ``RowAccess.<form>(...)`` call, else ``None``.
 
-    Matched on the name, like every sibling rule: ``RowAccess`` reached as a bare name or as
-    the last attribute of a dotted path. An alias is not the spelling, and the rule asks for
-    the spelling every reader and the record recognise.
+    Matched on the spelling every reader and the record recognise: ``RowAccess`` imported
+    from ``terp.core``, or ``terp.core.RowAccess``. An alias is not that spelling. A call
+    through a ``RowAccess`` that is not the kernel's returns ``"shadowed"``.
     """
     if not (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute)):
         return None
     holder = value.func.value
     if not isinstance(holder, ast.Name | ast.Attribute) or base_name(holder) != "RowAccess":
         return None
+    if _dotted(holder) not in kernels:
+        return "shadowed"
     if value.func.attr not in _FORMS:
         return None
     return value.func.attr, value
@@ -100,7 +161,9 @@ def _written_reason(call: ast.Call) -> bool:
     return False
 
 
-def _refusal(node: ast.ClassDef, owned: frozenset[str]) -> tuple[int, str] | None:
+def _refusal(
+    node: ast.ClassDef, owned: frozenset[str], kernels: frozenset[str]
+) -> tuple[int, str] | None:
     """The line and message refusing *node*'s row access, or ``None`` when it is declared."""
     name = node.name
     declared = _declared(node)
@@ -111,8 +174,16 @@ def _refusal(node: ast.ClassDef, owned: frozenset[str]) -> tuple[int, str] | Non
             f"each wider one says why {_RECIPE}"
         )
     line, value = declared
-    form = _form(value)
-    if form is None:
+    form = _form(value, kernels)
+    if form == "shadowed":
+        return line, (
+            f"table model {name!r} declares its row access through a RowAccess that is not "
+            f"plainly terp.core's: one reached through another module, or a name this file "
+            f"also binds to something else, whose forms may return any answer. Import it as "
+            f"`from terp.core import RowAccess` and bind nothing else to that name in this "
+            f"file; declare {_SPELLING} {_RECIPE}"
+        )
+    if not isinstance(form, tuple):
         return line, (
             f"table model {name!r} binds row_access to something other than a call to one "
             f"of its three forms, so the answer is not where the table is and a reviewer "
@@ -171,16 +242,20 @@ def check_tables_declare_row_access(
     "everyone", visible in the source and in the record. The ownership trait is resolved
     by name through the tree, like the sibling rules: a trait reached through a base
     defined outside it is not seen, so name ``OwnedMixin`` among the class's bases.
+    ``RowAccess`` must be the kernel's: imported from ``terp.core`` under its own name,
+    with nothing else in the file bound to it, or spelled ``terp.core.RowAccess``.
     """
     root = pathlib.Path(app_root)
     owned = _class_names_reaching(root, _TRAIT)
     violations: list[ArchViolation] = []
     for path in iter_python_files(root):
         rel = _rel(path, root)
-        for node in ast.walk(parse(path)):
+        tree = parse(path)
+        kernels = _kernels(tree)
+        for node in ast.walk(tree):
             if not isinstance(node, ast.ClassDef) or not _is_table_model_class(node):
                 continue
-            refusal = _refusal(node, owned)
+            refusal = _refusal(node, owned, kernels)
             if refusal is not None:
                 line, message = refusal
                 violations.append(ArchViolation(_RULE, rel, line, message))

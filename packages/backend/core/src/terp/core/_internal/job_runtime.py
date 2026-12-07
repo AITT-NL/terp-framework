@@ -42,6 +42,7 @@ from terp.core.jobs import (
     active_job_tenant_binder,
 )
 from terp.core.logging import request_id_ctx
+from terp.core.row_access import _serve
 from terp.core.timestamps import _reading_server_text
 from terp.core._internal.engine import get_engine
 from terp.core._internal.session_guard import (
@@ -138,6 +139,7 @@ def run_job(
     tenant_binder = active_job_tenant_binder()
     factory = session_factory if session_factory is not None else _default_session_factory
     with factory() as session:
+        _serve(session)
         with (
             bind_audit_actor(actor_id),
             bind_job_reader(actor_id),

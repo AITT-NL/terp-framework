@@ -32,6 +32,7 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from weakref import WeakSet
 
 from terp.core.permissions import Role
 
@@ -52,11 +53,29 @@ class RowReader:
 
 _reader: ContextVar[RowReader | None] = ContextVar("terp_row_reader", default=None)
 _vouched: ContextVar[frozenset[type]] = ContextVar("terp_vouched_owner_reads", default=frozenset())
+#: The sessions the kernel opened to serve a caller. A reader is bound per context, and a
+#: thread or a fresh context does not inherit it, so a read through one of these where no
+#: reader is bound sees no owner row rather than every row. Here, so no module unmarks one.
+_served: WeakSet[object] = WeakSet()
 
 
 def current_row_reader() -> RowReader | None:
     """The bound reader, or ``None`` where nothing is (a migration, a command, a script)."""
     return _reader.get()
+
+
+def serve_session(session: object) -> None:
+    """Mark *session* as opened by the kernel to serve a caller: a request, a job, a message.
+
+    It only ever narrows, so it is no control: a marked session read where no reader is
+    bound sees no owner row, as tenancy shows no tenant's row where no tenant is bound.
+    """
+    _served.add(session)
+
+
+def serves_a_caller(session: object) -> bool:
+    """Whether the kernel opened *session* to serve a caller (:func:`serve_session`)."""
+    return session in _served
 
 
 @contextmanager
@@ -104,11 +123,14 @@ def vouched_owner_read(model: type) -> Iterator[None]:
 
 
 #: The controls an app module must never reach, by name, wherever a kernel module imported
-#: them: the import rule reads this list (``terp.arch`` keeps its own copy, held equal).
+#: them: the import rule reads this list (``terp.arch`` keeps its own copy, held equal). One
+#: is not here but binds a reader all the same, from whatever principal it is handed: the
+#: kernel's request binder factory.
 KERNEL_ONLY_CONTROLS = frozenset(
     {
         "bind_job_reader",
         "bind_request_reader",
+        "build_audit_actor_binder",
         "current_row_reader",
         "owner_read_is_vouched",
         "vouched_owner_read",
@@ -122,5 +144,7 @@ __all__ = [
     "bind_request_reader",
     "current_row_reader",
     "owner_read_is_vouched",
+    "serve_session",
+    "serves_a_caller",
     "vouched_owner_read",
 ]

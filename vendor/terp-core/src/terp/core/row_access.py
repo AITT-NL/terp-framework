@@ -24,7 +24,10 @@ asked: a served table that has not answered it does not start (:func:`row_access
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import uuid
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any
@@ -32,8 +35,9 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import event, false
 from sqlalchemy.orm import Mapper
 
-from terp.core._internal.row_reader import current_row_reader, owner_read_is_vouched  # arch-allow-no-internal-imports: the owner read filter reads the bound reader and a vouched read; binding either is kept from app modules
+from terp.core._internal.row_reader import current_row_reader, owner_read_is_vouched, serve_session, serves_a_caller  # arch-allow-no-internal-imports: the owner read filter reads the bound reader and a vouched read; binding either is kept from app modules
 from terp.core.base_models import OwnedMixin
+from terp.core.errors import PermissionDeniedError
 from terp.core.permissions import Role, as_role
 
 if TYPE_CHECKING:
@@ -175,6 +179,45 @@ def _refuse_a_malformed_declaration(mapper: Mapper[Any], model: type) -> None:
         )
 
 
+@dataclass(frozen=True)
+class _SessionRead:
+    """What the session guard knows about a read that the read itself does not show."""
+
+    #: The kernel opened the session to serve a caller: a request, a job, a realtime message.
+    serves_a_caller: bool
+    #: The read is a check inside a flush, which judges a write: no vouch holds there.
+    flushing: bool
+
+
+_session_read: ContextVar[_SessionRead | None] = ContextVar("terp_owner_read_session", default=None)
+
+
+def _serve(session: object) -> object:
+    """Mark *session* as one the kernel opened to serve a caller, and return it.
+
+    ``get_session`` and the job runtime mark theirs. Marking only narrows: a read through a
+    marked session where no reader is bound sees no owner row. Nothing here unmarks one.
+    """
+    serve_session(session)
+    return session
+
+
+@contextmanager
+def _reading_through(session: object, *, flushing: bool) -> Iterator[None]:
+    """Judge the owner reads of this block as reads through *session* (the guard's seam).
+
+    The session guard enters it around every read it scopes, and the reference check around
+    every lookup a flush makes. Entering it elsewhere changes nothing they judge, because
+    each sets its own; and it can only narrow: a served session with no reader sees no owner
+    row, and a flush honours no vouch.
+    """
+    token = _session_read.set(_SessionRead(serves_a_caller(session), flushing))
+    try:
+        yield
+    finally:
+        _session_read.reset(token)
+
+
 def owner_read_scope(model: type, query: SelectOfScalar) -> SelectOfScalar:
     """Narrow a read of an owner table to the rows its reader may see (ADR 0238 decision 2).
 
@@ -185,20 +228,29 @@ def owner_read_scope(model: type, query: SelectOfScalar) -> SelectOfScalar:
     * A job: the rows its actor owns, whether it runs in a worker or inline in a request.
       A job with no actor (nobody originated it and no system actor stands in) reads the
       rows nobody owns, which is what an absent actor owns.
-    * Nothing bound (a migration, a command, a script): the rows of the actor it binds, or,
-      with no actor either, not narrowed. There is no one to narrow to, and work that
-      quietly sees an empty database is worse than work that sees what it was written for.
+    * A session the kernel opened to serve a caller, read where its reader is not bound (a
+      thread or a fresh context the binding did not reach): no row, as tenancy does. The
+      audit actor bound there decides nothing, because code may bind any.
+    * Nothing bound and no such session (a migration, a command, a script): the rows of the
+      actor it binds, or, with no actor either, not narrowed. There is no one to narrow to,
+      and work that quietly sees an empty database is worse than work that sees what it was
+      written for.
 
     A row with no owner matches no caller, so only ``seen_by``, an actor-less job and an
-    unbound context see it. A table whose row access is not :data:`OWNER`, and a read the
-    kernel was told an earlier decision authorized (``vouched_owner_read``, kept internal),
-    are not narrowed.
+    unbound context see it. A table whose row access is not :data:`OWNER` is not narrowed,
+    nor is a read the kernel was told an earlier decision authorized (``vouched_owner_read``,
+    kept internal), except inside a flush, where a check judges a write the vouch never covered.
     """
     access = effective_row_access(model)
-    if access is None or access.kind != OWNER or owner_read_is_vouched(model):
+    if access is None or access.kind != OWNER:
+        return query
+    session = _session_read.get()
+    if owner_read_is_vouched(model) and not (session is not None and session.flushing):
         return query
     owner = model.owner_id  # type: ignore[attr-defined]
     reader = current_row_reader()
+    if reader is None and session is not None and session.serves_a_caller:
+        return query.where(false())
     if reader is None:
         # Imported at call time: `terp.core.audit` reaches row scope through the session
         # guard, so a module-level import closes a cycle (as scoping.py has always noted).
@@ -215,6 +267,27 @@ def owner_read_scope(model: type, query: SelectOfScalar) -> SelectOfScalar:
     if reader.id is not None:
         return query.where(owner == reader.id)
     return query.where(false()) if reader.request else query.where(owner.is_(None))
+
+
+def _job_actor(actor_id: uuid.UUID | None) -> uuid.UUID | None:
+    """The actor a job enqueued here may run as: *actor_id*, if it is who this context reads as.
+
+    A job runs as its envelope's actor and reads that actor's owner rows (ADR 0238), and the
+    envelope takes its actor from the audit actor, which code may rebind. So where the kernel
+    bound a reader (a request, a job, a realtime message), a job naming any other actor is
+    refused, as a read keyed on the audit actor would be. Where nothing is bound (a schedule,
+    a command), the job runs as the actor that context binds, as it always did.
+    """
+    reader = current_row_reader()
+    if reader is not None and actor_id != reader.id:
+        raise PermissionDeniedError(
+            log_context={
+                "reason": "job_actor_is_not_the_reader",
+                "remedy": "enqueue outside bind_audit_actor(...): a job runs as the caller "
+                "that enqueues it, and work that must run as another actor is scheduled",
+            }
+        )
+    return actor_id
 
 
 def row_access_refusal(

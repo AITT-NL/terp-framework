@@ -26,14 +26,21 @@ decision, 0001 onwards.
   reads the rows nobody owns. Work nothing is bound for, a migration or a command, reads as
   the actor it binds, or is not narrowed. Whose rows to show is read from a reader only the
   kernel binds, the request's caller or the job's actor, never from the audit actor, which
-  `bind_audit_actor` lets code rebind.
+  `bind_audit_actor` lets code rebind. A job runs as the caller that enqueues it: where a
+  reader is bound, an enqueue under any other audit actor is refused, through `enqueue` and
+  through a queue an envelope is handed to directly. The session the kernel opens for a
+  request, a job or a realtime message stays served on any thread: read off the bound context
+  (an executor, a thread pool, a fresh context), it shows no owner row, as tenancy shows no
+  tenant's.
 - **The files capability returned any file to any administrator.** Its list, detail, download
   and link routes now return the caller's own uploads (`File` declares `RowAccess.owner()`).
   A file served through a declared `FileRef` on a row its caller may read (`load_for`,
   `link_for`) and the bytes an app-signed link names are served as before: both were
   authorized before the file's row is read, and the kernel reads that one row past the owner
   filter for them, through a control `terp check` refuses wherever app source names it:
-  imported, read as an attribute, or spelled as a string. The
+  imported, read as an attribute, or spelled as a string. That read authorizes one read and
+  never a write: a reference flushed inside it is judged without it. An app-signed link is
+  sealed only for a file the minting session can read. The
   reference followed is the one the row stores, read under that row's own scope: a row built
   in memory, one the caller cannot read, or one whose reference changed and was not saved is
   a 404, where it used to serve whatever file the object named.
@@ -171,11 +178,19 @@ decision, 0001 onwards.
   internal namespace however the source reaches it (ADR 0238).** A module's own imports are
   attributes of it, so a kernel or capability module that imported `vouched_owner_read` or a
   reader binder would hand it on: importing one of those names from any module, reading it as
-  an attribute, or naming it as a string (`getattr`, `vars()`, `__dict__`, `attrgetter`, a
-  string joined with `+`) is refused like the import of `terp.core._internal` itself. So is
+  an attribute, or naming it as a string (`getattr`, `vars()`, `__dict__`, `attrgetter`) is
+  refused like the import of `terp.core._internal` itself, and so is the request binder
+  factory, `build_audit_actor_binder`, which binds whichever principal it is handed. So is
   `terp.core._internal` imported by a string (`import_module`, `__import__`, `sys.modules`) or
-  a relative name, or read as an attribute of the framework. A name computed at run time is
-  beyond what the source shows; the rule's page lists that with its other residuals. The
+  a relative name, imported as `from terp.core import _internal`, or read as an attribute of
+  the framework. A string is read as a path: a control or `_internal` as one part of a dotted
+  or `module:attr` string (`pkgutil.resolve_name("terp.core:_internal.row_reader")`,
+  `attrgetter("row_access.current_row_reader")`) is the same reach, and a string put
+  together from literals (`+`, `%`, an f-string, `str.join`) is read whole; text with
+  whitespace in it is prose. The rule reads `tests/` and `migrations/` too: both are
+  importable, so a reach placed there and re-exported is the same reach. A name computed at
+  run time, and a framework module's private helper reached by its underscore name, are
+  beyond what the rule holds; its page lists them with its other residuals. The
   framework's own scan of `terp.core` and `terp.arch`, which define those names, lifts the
   spelled forms with a flag on its root, `ScanRoot(..., defines_controls=True)`. A package
   name lifts nothing, so a directory an app names `terp.core` is held to them. `terp check`,
@@ -183,8 +198,10 @@ decision, 0001 onwards.
   can.
 - **A realtime message is served as its ticket's principal.** The handler's reads are held to
   the owner read filter as that caller's, `seen_by` included, as an HTTP request's are; it was
-  stamped as their write already. The realtime capability takes one justified opt-out for the
-  binding the kernel keeps internal.
+  stamped as their write already. So is the recheck of a connection's grants and audience at
+  the handshake, on each frame and on each heartbeat: an audience read from an owner table no
+  longer refuses every connection. The router binds it in its own message session, and the
+  realtime capability takes one justified opt-out for the binding the kernel keeps internal.
 - **`terp scaffold` writes the table's row access (ADR 0238).** `owner-private` and
   `tenant-owner` declare `RowAccess.owner()`. `shared`, `role-gated` and `tenant-private`
   declare `RowAccess.shared(reason=...)` with a sentence saying who reads and changes the rows
@@ -292,9 +309,32 @@ decision, 0001 onwards.
   record's format number stays 1: the keys are additive, so a tool that checks
   `"authz_surface": 1` keeps working.
 - **`terp check` refuses `terp.core._internal` named as a string or read as an attribute.** A
-  module that reached it through `importlib.import_module(...)`, `sys.modules[...]` or
-  `terp.core._internal` reached what an import of it was refused for: import from the public
-  `terp.core` surface instead.
+  module that reached it through `importlib.import_module(...)`, `sys.modules[...]`,
+  `from terp.core import _internal` or `terp.core._internal` reached what an import of it was
+  refused for: import from the public `terp.core` surface instead. A string whose dotted or
+  `module:attr` parts include `_internal` or a kernel-only control is refused too, so a key or
+  an attribute name spelled exactly `_internal` is renamed. The rule now reads `tests/` and
+  `migrations/` under the app root as well.
+- **`build_audit_actor_binder` is no longer exported from `terp.core.app`.** It binds whichever
+  principal it is handed, so `terp check` refuses it in app source as it refuses the reader
+  binders. `create_app` mounts it on every router; an app composes nothing with it.
+- **`seal_link` takes the session.** `seal_link(session, file_id, expires_at, inline=...)`
+  seals a link only for a file a read through *session* finds, and is a 404 otherwise.
+  `FileService.link` and `link_for` pass theirs.
+- **`as_ticket_principal` is gone.** The realtime router binds each message's principal in its
+  own message session, for the handler and for every recheck.
+- **A job enqueued under a rebound audit actor is refused.** In a request, a job or a realtime
+  message, `enqueue` inside `bind_audit_actor(other)` raises `PermissionDeniedError`
+  (`job_actor_is_not_the_reader`), and so does an envelope naming another actor handed to a
+  queue directly: a job runs as the caller that enqueues it. Work that must run as another
+  actor is scheduled.
+- **Work handed to a thread reads no owner row through the request's session.** A read through
+  the session a request, a job or a realtime message was served with, made on an executor, a
+  thread pool or in a fresh context, finds no owner row. Read in the request and hand the rows
+  to the work.
+- **`tables_declare_row_access` reads only `terp.core`'s `RowAccess`.** A declaration through a
+  `RowAccess` the file defines, binds again, imports from elsewhere or reaches through another
+  module is refused: import it as `from terp.core import RowAccess`.
 - **A `# arch-allow-tables-declare-row-access` marker suppresses nothing.** Where `terp check`
   says an owner form's class does not reach `OwnedMixin` but it does, through a base class from
   another package, name `OwnedMixin` among the table's own bases.

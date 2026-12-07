@@ -31,6 +31,7 @@ from terp.core import (
     Roles,
     Principal,
     SessionDep,
+    bind_audit_actor,
     get_principal,
     decide_requirement,
     get_session,
@@ -38,6 +39,7 @@ from terp.core import (
     no_idempotency,
     route_policy,
 )
+from terp.core._internal.row_reader import bind_request_reader  # arch-allow-no-internal-imports: a redeemed ticket is the transport's authenticated caller, so each message it carries is served as that caller, the way the kernel's request binder serves a request (ADR 0238)
 
 from terp.capabilities.realtime.broker import (
     SubscriptionEnded,
@@ -49,7 +51,7 @@ from terp.capabilities.realtime.operations import (
     REALTIME_SUBSCRIBE_SSE,
     REALTIME_SUBSCRIBE_WEBSOCKET,
 )
-from terp.capabilities.realtime.tickets import ConnectionTicket, as_ticket_principal, get_ticket_store
+from terp.capabilities.realtime.tickets import ConnectionTicket, get_ticket_store
 from terp.capabilities.realtime.transport import (
     RealtimeUnavailableError,
     _settle_websocket_tasks,
@@ -147,8 +149,8 @@ def _principal_is_live(ticket: ConnectionTicket) -> bool:
 def _validate_live(ticket: ConnectionTicket) -> bool:
     """Recheck current grants and audience in a short, fresh transaction.
 
-    The ticket proves a past mint; it does not preserve a revoked grant or an
-    audience membership. Any lookup failure denies and closes the transport.
+    The ticket proves a past mint, not a live grant or audience: both are reread as its
+    principal, as at mint (ADR 0238). Any lookup failure denies and closes the transport.
     """
     try:
         if not _principal_is_live(ticket):
@@ -156,7 +158,7 @@ def _validate_live(ticket: ConnectionTicket) -> bool:
         channel = get_channel(ticket.channel)
         if channel is None or channel.mode != ticket.transport:
             return False
-        with _message_session() as session:
+        with _message_session(ticket) as session:
             _authorize(channel, ticket.principal, session)
             return channel.audience(session, ticket.principal) == ticket.audience
     except PermissionDeniedError:
@@ -171,17 +173,16 @@ async def _validate_live_async(ticket: ConnectionTicket) -> bool:
 
 
 @contextmanager
-def _message_session() -> Iterator[Session]:
+def _message_session(ticket: ConnectionTicket) -> Iterator[Session]:
     sessions = (_message_session_provider or get_session)()
-    try:
-        session = next(sessions)
-    except StopIteration as exc:
-        raise RuntimeError("realtime message session provider yielded no session") from exc
-    try:
-        yield session
+    session = next(sessions, None)
+    if session is None:
+        raise RuntimeError("realtime message session provider yielded no session")
+    try:  # served as the ticket's principal: its writes' actor, its reads' reader
+        with bind_audit_actor(ticket.principal.id), bind_request_reader(ticket.principal.id, ticket.principal.role):
+            yield session
     finally:
-        close = getattr(sessions, "close", None)
-        if close is not None:
+        if (close := getattr(sessions, "close", None)) is not None:
             close()
 
 
@@ -196,7 +197,7 @@ def _run_sync_handler(
     ticket: ConnectionTicket,
     message: BaseModel,
 ) -> None:
-    with _message_session() as session, as_ticket_principal(ticket):
+    with _message_session(ticket) as session:
         result = handler(session, ticket.principal, message)
         if isawaitable(result):
             close = getattr(result, "close", None)
@@ -215,7 +216,7 @@ async def _run_inbound_handler(
     if not _handler_is_async(handler):
         await asyncio.to_thread(_run_sync_handler, handler, ticket, message)
         return
-    with _message_session() as session, as_ticket_principal(ticket):
+    with _message_session(ticket) as session:
         result = handler(session, ticket.principal, message)
         if not isawaitable(result):
             raise TypeError("realtime async handler returned a non-awaitable")

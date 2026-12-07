@@ -12,13 +12,11 @@ from __future__ import annotations
 import secrets
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Lock
 
-from terp.core import Principal, bind_audit_actor
-from terp.core._internal.row_reader import bind_request_reader  # arch-allow-no-internal-imports: a redeemed ticket is the transport's authenticated caller, so each message it carries is served as that caller, the way the kernel's request binder serves a request (ADR 0238)
+from terp.core import Principal
 
 
 @dataclass(frozen=True)
@@ -30,18 +28,6 @@ class ConnectionTicket:
     transport: str
     credential: str = ""
     audience: str = ""
-
-
-@contextmanager
-def as_ticket_principal(ticket: ConnectionTicket) -> Iterator[None]:
-    """Serve one inbound message as the principal its ticket names (ADR 0238).
-
-    The audit actor of what the handler writes, and the reader of the owner rows it reads,
-    with the role ``seen_by`` is held against: what the kernel binds for an HTTP request.
-    """
-    principal = ticket.principal
-    with bind_audit_actor(principal.id), bind_request_reader(principal.id, principal.role):
-        yield
 
 
 class ConnectionTicketStore(ABC):

@@ -64,7 +64,7 @@ lives, in one of three forms:
 | `RowAccess.owner_writes(reason="...")` | every caller the module's policy admits | its owner | needs `OwnedMixin` |
 | `RowAccess.shared(reason="...")` | every caller the module's policy admits | every caller the module's policy admits | refuses `OwnedMixin` |
 
-The secure answer is the short one. Each wider answer carries a sentence saying why, and the
+The secure answer is the short one. Each wider form carries a sentence saying why, and the
 constructor refuses an empty one, as `Policy.public(reason=...)` does. Tenancy and soft delete
 still apply underneath: row access is decided among the rows they admit.
 
@@ -81,6 +81,12 @@ rank (decision 4): `Roles.ADMIN` carries rank 30 whatever the app's ladder says,
 opening rows at one rank while every view shows another is the discrepancy a shadowed policy
 role is already refused for.
 
+*Delegated choice:* `seen_by` owes no sentence. It names who reads every row, never who
+changes one, and the record pins it per table (decision 6): adding or lowering it is a widening
+the owner approves, which is where a reason would be read. A sentence would repeat the role.
+`RowAccess.owner(seen_by=Roles.VIEWER)` under a policy that admits viewers reads as
+`owner_writes` does and is reviewed the same way, as a `seen_by` change in the record.
+
 ### 2. The kernel filters an owner table's reads
 
 The owner read filter is the kernel's own, part of `apply_row_scope` beside soft delete, so it
@@ -91,7 +97,8 @@ The filter reads whose rows to show from a *reader* only the kernel binds, never
 actor. The audit actor says who a write is stamped with, and `bind_audit_actor` is public; a read
 filter keyed on it would show whoever's rows a module chose to name. The request binder binds the
 caller, the job runtime binds the actor a job runs as, and the realtime capability binds the
-principal a redeemed ticket names. For a table declared `RowAccess.owner(...)`:
+principal a redeemed ticket names, for each message and for each recheck of the connection's
+grants and audience. For a table declared `RowAccess.owner(...)`:
 
 - **A request:** the rows its caller owns; for a caller ranking at or above `seen_by`, every row.
   A request with no caller (a public module) reads no row.
@@ -100,6 +107,11 @@ principal a redeemed ticket names. For a table declared `RowAccess.owner(...)`:
   actor at all reads the rows nobody owns, which is what that absent actor owns. Production
   refuses to boot without a system actor where background work is declared, so that case is a
   development one, and it reads neither everything nor nothing.
+- **A session the kernel opened to serve a caller, read where its reader is not bound:** no
+  row. A binding is per context, and a thread, an executor or a fresh context does not inherit
+  it, so the request's, a job's and a realtime message's sessions are marked as serving a
+  caller, and a read through one off the bound context shows no owner row, as tenancy shows no
+  tenant's row. The audit actor bound there decides nothing, because code may bind any.
 - **Nothing bound** (a migration, a CLI command, a script): the rows of the actor it binds, or,
   with none, not narrowed. There is no one to narrow to, and work that quietly sees an empty
   database is worse than work that sees what it was written for.
@@ -113,7 +125,11 @@ is refused at composition anyway (decision 4); this covers a model no declared s
 
 A job runs as its originator or as the system actor, so it sees what that actor owns. That is
 ADR 0109's position applied to reads: a system actor is not an ownership bypass, and cross-owner
-maintenance still has no supported route.
+maintenance still has no supported route. A job's envelope takes its actor from the audit actor,
+which code may rebind, so where a reader is bound an enqueue naming any other actor is refused:
+through `enqueue`, and through any queue an envelope is handed to directly. A job runs as the
+caller that enqueues it; work that must run as another actor is scheduled, where nothing is
+bound.
 
 Another owner's row is not found rather than forbidden, for reading and for changing: the write
 gate never sees a row the read filter hid. A row is forbidden only to a caller who can see it,
@@ -127,17 +143,28 @@ owner in either. A declared reference is followed as the referencing row stores 
 that row's own scope: the stored value is one its writer was authorized to bind, while the object
 a caller hands in may be built in memory, hidden from them, or changed and not saved, and each of
 those is a 404. Tenancy, soft delete, every scope predicate and the write gate still apply inside
-the block.
+the block. The vouch covers that read and never a write: a flush inside the block, whose checks
+judge a pending change (the reference checks of ADR 0057 and 0178), is judged without it. An
+app-signed link is minted only for a file a read through the minting session finds now, under
+the owner filter or inside such a block, since the public route serves what a live link names.
 
 The binders and the vouched read live in `terp.core._internal`. `no_internal_imports` refuses an
-app module that namespace however its source spells it: imported, imported by a string, or read
-as an attribute of the framework. It refuses the control names too, wherever a module that
-imported them would hand them on (a module's own imports are attributes of it): imported from
-that module, read as its attribute, or named as a string, as `getattr(kernel,
-"bind_request_reader")` names one. That is a build-time control and the only one: nothing at
-runtime tells the kernel's call of a binder from an app module's. A name computed at run time,
-or an object found through the interpreter's state, is beyond what the source shows, and the
-rule's recorded residuals say so.
+app module that namespace however its source spells it: imported (`from terp.core import
+_internal` too), imported by a string, read as an attribute of the framework, or named as one
+part of a dotted or `module:attr` path in a string, as `pkgutil.resolve_name("terp.core:_internal.row_reader")`
+names it. A string is read as literals put together (`+`, `%`, an f-string, `str.join`), and
+text with whitespace in it is prose, never a path. It refuses the control names too, wherever a
+module that imported them would hand them on (a module's own imports are attributes of it):
+imported from that module, read as its attribute, or named in a string, as `getattr(kernel,
+"bind_request_reader")` names one. The request binder factory, which binds whichever
+principal it is handed, is one of those names and is no longer exported from `terp.core.app`.
+The rule reads every file under an app root, `tests/` and `migrations/` included: both are
+importable, so a reach placed there and re-exported is the same reach. That is a build-time
+control and the only one: nothing at runtime tells the kernel's call of a binder from an app
+module's. A name computed at run time, an object found through the interpreter's state, and a
+framework module's private helper reached by its underscore name (the realtime router's message
+runners, which serve the ticket they are handed; the files capability's link sealing domain)
+are beyond what the rule holds, and its recorded residuals say so.
 
 *Delegated choice:* the kernel and the checker may spell the control names. `terp.core` defines
 them, and `terp.arch` keeps its own copy to refuse them by, since it does not depend on
@@ -166,8 +193,9 @@ emptied, is answered per table by `seen_by` or by `owner_writes`.
 app's permission model registers by that name and rank. This is the runtime half the build-time
 rule pairs with, in the shape of the background-job ownership check, which reads the same edge.
 
-Every table a capability ships declares its row access, and a framework test holds every one of
-them to it. Capability source is not app source, so the build-time rule does not read it:
+Every table a capability ships declares its row access. The framework's own scan of each
+capability runs the build-time rule over it, and a framework test holds each declaration to
+its trait:
 
 - `File` is `RowAccess.owner()`: an uploader sees and changes their own files. The files policy
   admits only administrators, so `seen_by=Roles.ADMIN` would have changed nothing; administrators
@@ -191,7 +219,11 @@ answered for that capability first. The framework test stands in until then.
 `tables_declare_row_access` reads every table model in app source and refuses one that does not
 declare `row_access` as a call to one of the three forms, a wider form whose `reason` is not a
 non-empty literal, an owner form whose class graph does not reach `OwnedMixin`, and `shared` on
-one that does. It has no opt-out marker: its way out is its own subject, `shared(reason=...)`,
+one that does. It reads `RowAccess` as the kernel's only where it plainly is: imported from
+`terp.core` under that name with nothing else in the file bound to it, or spelled
+`terp.core.RowAccess`. A `RowAccess` the file defines, binds again, imports from elsewhere or
+reaches through another module is refused, because its `owner()` may return any form, and the
+source would say owner-only while the table runs wider. It has no opt-out marker: its way out is its own subject, `shared(reason=...)`,
 which is visible in the source and in the record. It joins `RULES_WITHOUT_AN_OPT_OUT`.
 
 The rule reads every table model, served or not, where the boot refusal of decision 4 reads only
@@ -279,8 +311,12 @@ authority, which teaches its readers to ignore it. For rows it cannot work at al
   already says.
 - Row access joins the record, so a widening of a served table's rows reaches the same owner
   approval as a widening of routes.
-- A request reads as its caller and a job as its actor whatever audit actor code binds, and a job
-  run inline reads what it reads in a worker.
+- A request reads as its caller whatever audit actor code binds, a job enqueued under a rebound
+  audit actor is refused, and a job run inline reads what it reads in a worker. Work handed to a
+  thread through a served session reads no owner row; it is given the rows it needs instead.
+- Three names change for a module that used them: `build_audit_actor_binder` is no longer
+  exported (it is the kernel's alone), `seal_link` takes the session it checks the file through,
+  and `as_ticket_principal` is gone (the realtime router binds a message's principal itself).
 
 ## Not done
 
@@ -292,14 +328,19 @@ authority, which teaches its readers to ignore it. For rows it cannot work at al
 - **Capabilities declaring their services** (decision 4).
 - **`seen_by` by named permission or per-module role** (decision 1).
 - **Holding a declaration changed after its class body.** `Model.row_access = ...` assigned
-  later is seen by neither the build-time rule, which reads the class body, nor the check at
-  mapping, which has run. The record still shows the form the app runs with.
+  later, or set by an app base's `__init_subclass__`, is seen by neither the build-time rule,
+  which reads the class body, nor the check at mapping, which has run. The record still shows
+  the form the app runs with, and the rule's residuals say so.
 - **Personal fields in dataclass or `TypedDict` response models.** The record reads them from
   pydantic models only.
 - **Withholding a personal field from some readers at runtime** (decision 6).
 - **A runtime refusal of a reader bound outside the kernel** (decision 2). The binders and the
   vouched read are kept from app modules at build time only, so a name computed at run time
   gets past them; `no_internal_imports` records that among its residuals.
+- **Holding an app to the framework's public names.** No rule refuses an app module an
+  underscore-private name of a framework module, so the realtime router's message runners and
+  the files link domain, which serve or seal for what they are handed, are kept from apps by
+  convention only. Refusing framework private names in app source is a rule of its own.
 - **An external security review** of these seams is still to be done.
 
 ## Alternatives considered

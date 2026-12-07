@@ -163,8 +163,8 @@ a guard to make a change pass:
     owner forms need `OwnedMixin` and `shared` refuses it; a wider form's reason is a
     sentence in a string literal, the one a reviewer reads. The
     `tables_declare_row_access` rule refuses the undeclared form and takes no opt-out
-    marker, and `create_app` refuses to serve a table that has not declared. Detail:
-    `terp guide ownership`.
+    marker, and `create_app` refuses to start while a table a mounted module's declared
+    service binds has not declared. Detail: `terp guide ownership`.
 
 ## Frontend conventions
 

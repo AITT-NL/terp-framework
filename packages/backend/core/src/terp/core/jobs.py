@@ -51,6 +51,7 @@ from sqlmodel import Session
 from terp.core.audit import audit_actor_ctx
 from terp.core.logging import get_request_id
 from terp.core.personal import refuse_public_personal_payload
+from terp.core.row_access import _job_actor
 from terp.core.runtime import register_runtime_seam
 
 if TYPE_CHECKING:  # pragma: no cover - typing only, no runtime import of the type
@@ -289,10 +290,10 @@ class InProcessJobQueue(JobQueue):
         self._session_factory = session_factory
 
     def enqueue(self, session: Session, envelope: JobEnvelope) -> str:
-        # Imported lazily so terp.core.jobs (the public types) does not import the
-        # internal runner at module load (and a module cannot reach the runner at all).
+        # Lazily: the public types must not load the internal runner at module load.
         from terp.core._internal.job_runtime import run_job
 
+        _job_actor(envelope.actor_id)  # an envelope built by hand runs as the reader, or not
         run_job(envelope, session_factory=self._session_factory)
         return envelope.idempotency_key or f"{envelope.name}:{envelope.enqueued_at.isoformat()}"
 
@@ -470,12 +471,11 @@ def enqueue(
     :func:`terp.core.emit`. *job* is a typed :class:`JobDefinition` (never a string), and
     it must **match** its registered :class:`JobCatalog` entry — an unknown name *or* a
     same-name shadow (different handler / schema) raises :class:`JobError` rather than
-    drifting through. The payload is validated against the **catalog's** canonical schema,
-    and the originating actor / tenant / request id are captured into the
-    :class:`JobEnvelope` so the runner can re-bind them (the design's §7). Returns the
-    queue's opaque job id. The in-process default runs the handler inline in its own
-    audited unit; a durable adapter persists the envelope on *session* for a worker to
-    drain — neither changes this call site.
+    drifting through. The payload is validated against the **catalog's** canonical schema;
+    the actor (who this context reads as, or refused: ADR 0238), tenant and request id go
+    into the :class:`JobEnvelope` for the runner to re-bind (the design's §7). Returns the
+    queue's opaque job id. The in-process default runs the handler inline in its own unit;
+    a durable adapter persists the envelope on *session* for a worker to drain.
     """
     registered = _active_catalog.get(job.name)
     if registered is None:
@@ -493,7 +493,7 @@ def enqueue(
         name=registered.name,
         payload=_validate_payload(registered, payload),
         idempotency_key=idempotency_key,
-        actor_id=audit_actor_ctx.get(),
+        actor_id=_job_actor(audit_actor_ctx.get()),
         tenant_id=_tenant_reader() if _tenant_reader is not None else None,
         request_id=get_request_id(),
     )

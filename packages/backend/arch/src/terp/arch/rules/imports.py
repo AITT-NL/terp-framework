@@ -7,11 +7,16 @@ forbids ``_internal`` imports, and leaf modules stay independent.
 from __future__ import annotations
 
 import ast
-import importlib.util
 import pathlib
-from collections.abc import Iterator
 
 from terp.arch._ast import _SECURITY_SKIP_DIRS, iter_imports, iter_python_files, parse
+from terp.arch.rules._reach import (
+    CONTROL_REMEDY,
+    KERNEL_ONLY_CONTROLS,
+    PUBLIC_REMEDY,
+    is_internal,
+    reached_by_name,
+)
 from terp.arch.rules._support import (
     ArchViolation,
     _imported_modules,
@@ -20,112 +25,6 @@ from terp.arch.rules._support import (
     _rel,
 )
 from terp.arch.rules.dependencies import declared_dependency_graph
-from terp.arch.rules.patching import _dotted, _File
-
-
-#: Kernel-only controls of the owner read filter (ADR 0238), refused by name wherever a kernel
-#: or capability module that imported them would let an app module reach them: a module's
-#: own imports are attributes of it, so ``from terp.capabilities.files.service import
-#: vouched_owner_read`` would otherwise pass. Held equal to
-#: ``terp.core._internal.row_reader.KERNEL_ONLY_CONTROLS`` by the harness's tests.
-KERNEL_ONLY_CONTROLS = frozenset(
-    {
-        "bind_job_reader",
-        "bind_request_reader",
-        "current_row_reader",
-        "owner_read_is_vouched",
-        "vouched_owner_read",
-    }
-)
-
-
-_CONTROL_REMEDY = (
-    "only the kernel binds a reader or vouches for a read. Load the row through its service, "
-    "or serve a file through its declared FileRef (load_for, link_for)"
-)
-_PUBLIC_REMEDY = "use the public terp.core surface instead"
-#: The calls that import a module named by a string.
-_IMPORTERS = frozenset({"import_module", "importlib.import_module", "__import__"})
-
-
-def _is_internal(module: str) -> bool:
-    return module == "terp.core._internal" or module.startswith("terp.core._internal.")
-
-
-def _static_text(node: ast.AST | None) -> str | None:
-    """A string the source spells out: a literal, or literals joined with ``+``."""
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        left, right = _static_text(node.left), _static_text(node.right)
-        if left is not None and right is not None:
-            return left + right
-    return None
-
-
-def _strings(tree: ast.Module) -> Iterator[tuple[ast.AST, str]]:
-    """Every string the source spells out: each literal, and each ``+`` of literals."""
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant | ast.BinOp):
-            text = _static_text(node)
-            if text is not None:
-                yield node, text
-
-
-def _imported_by_name(node: ast.AST) -> str | None:
-    """The module a relative ``import_module(".x", "pkg")`` names, resolved; else ``None``."""
-    if not (isinstance(node, ast.Call) and _dotted(node.func) in _IMPORTERS and node.args):
-        return None
-    name = _static_text(node.args[0])
-    keywords = {keyword.arg: keyword.value for keyword in node.keywords}
-    package = _static_text(node.args[1] if len(node.args) > 1 else keywords.get("package"))
-    if name is None or not name.startswith(".") or package is None:
-        return None
-    try:
-        return importlib.util.resolve_name(name, package)
-    except (ImportError, ValueError):
-        return None
-
-
-def _internal_namespace(file: _File, node: ast.AST) -> bool:
-    """Whether *node* reaches ``_internal`` on a reference into the framework."""
-    if isinstance(node, ast.Attribute) and node.attr == "_internal":
-        return file.refers(node.value)
-    if isinstance(node, ast.Call) and _dotted(node.func) == "getattr" and len(node.args) > 1:
-        return _static_text(node.args[1]) == "_internal" and file.refers(node.args[0])
-    if isinstance(node, ast.Subscript) and _static_text(node.slice) == "_internal":
-        return file.namespace(node.value)
-    return False
-
-
-def _reached_by_name(tree: ast.Module) -> Iterator[tuple[int, str]]:
-    """What a module reaches of the internal namespace or a control other than by importing it.
-
-    A name spelled as a string (``getattr(kernel, "bind_request_reader")``, ``vars(m)[...]``,
-    ``import_module("terp.core._internal.row_reader")``, ``sys.modules[...]``), and the
-    internal namespace reached as an attribute of the framework (``terp.core._internal``).
-    A name computed at run time is beyond what the source shows; ``RESIDUALS.json`` says so.
-    """
-    for node, text in _strings(tree):
-        if text in KERNEL_ONLY_CONTROLS:
-            yield (
-                node.lineno,
-                f"names {text!r}, a kernel-only control of the owner read filter (ADR 0238), "
-                f"as a string; {_CONTROL_REMEDY}",
-            )
-        elif _is_internal(text):
-            yield node.lineno, f"names the internal module {text!r} as a string; {_PUBLIC_REMEDY}"
-    file = _File(tree)
-    for node in ast.walk(tree):
-        resolved = _imported_by_name(node)
-        if resolved is not None and _is_internal(resolved):
-            yield node.lineno, f"imports {resolved!r} by a relative name; {_PUBLIC_REMEDY}"
-        elif _internal_namespace(file, node):
-            yield (
-                node.lineno,
-                f"reaches the framework's internal namespace (terp.core._internal) as an "
-                f"attribute; {_PUBLIC_REMEDY}",
-            )
 
 
 def check_no_internal_imports(
@@ -139,22 +38,33 @@ def check_no_internal_imports(
     string, or read as an attribute of the framework. The two spelled forms are not asked of
     a root that *defines_controls*: the framework's own scan of the kernel and of this
     checker, which define the names. *package* never decides it, since an app names its
-    own directories (``ScanRoot.defines_controls``).
+    own directories (``ScanRoot.defines_controls``). Every file is read, ``tests/`` and
+    ``migrations/`` included: both are importable Python, so a reach placed there and
+    re-exported is the same reach.
     """
     root = pathlib.Path(app_root)
     violations: list[ArchViolation] = []
-    for path in iter_python_files(root):
+    for path in iter_python_files(root, skip_dirs=_SECURITY_SKIP_DIRS):
         tree = parse(path)
         rel = _rel(path, root)
         for module, line in iter_imports(tree):
-            if _is_internal(module):
+            if is_internal(module):
                 violations.append(
                     ArchViolation(
-                        "no_internal_imports", rel, line, f"imports {module!r}; {_PUBLIC_REMEDY}"
+                        "no_internal_imports", rel, line, f"imports {module!r}; {PUBLIC_REMEDY}"
                     )
                 )
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and not _is_internal(node.module or ""):
+            if isinstance(node, ast.ImportFrom) and not is_internal(node.module or ""):
+                # `from terp.core import _internal` binds the namespace by a name of its own.
+                namespace = [f"{node.module}.{a.name}" for a in node.names if node.level == 0]
+                violations.extend(
+                    ArchViolation(
+                        "no_internal_imports", rel, node.lineno, f"imports {name!r}; {PUBLIC_REMEDY}"
+                    )
+                    for name in namespace
+                    if is_internal(name)
+                )
                 reached = [alias.name for alias in node.names if alias.name in KERNEL_ONLY_CONTROLS]
             elif isinstance(node, ast.Attribute) and node.attr in KERNEL_ONLY_CONTROLS:
                 reached = [node.attr]
@@ -167,13 +77,13 @@ def check_no_internal_imports(
                         rel,
                         node.lineno,
                         f"reaches {name!r}, a kernel-only control of the owner read filter "
-                        f"(ADR 0238), through a module that imported it; {_CONTROL_REMEDY}",
+                        f"(ADR 0238), through a module that imported it; {CONTROL_REMEDY}",
                     )
                 )
         if not defines_controls:
             violations.extend(
                 ArchViolation("no_internal_imports", rel, line, message)
-                for line, message in _reached_by_name(tree)
+                for line, message in reached_by_name(tree)
             )
     return violations
 

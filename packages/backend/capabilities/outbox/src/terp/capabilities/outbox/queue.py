@@ -26,6 +26,7 @@ from terp.core import (
     JobQueue,
     mark_durable_job_queue,
 )
+from terp.core.row_access import _job_actor
 
 from terp.capabilities.outbox._serde import (
     event_envelope_to_payload,
@@ -49,7 +50,12 @@ class OutboxJobQueue(JobQueue):
         mark_durable_job_queue(self)
 
     def enqueue(self, session: Session, envelope: JobEnvelope) -> str:
-        """Persist *envelope* as a ``pending`` outbox row on *session*; return its id."""
+        """Persist *envelope* as a ``pending`` outbox row on *session*; return its id.
+
+        An envelope naming an actor other than the one this context reads as is refused
+        (ADR 0238): a worker runs it as that actor, and so reads that actor's rows.
+        """
+        _job_actor(envelope.actor_id)
         message = OutboxMessage(
             kind=KIND_JOB,
             name=envelope.name,

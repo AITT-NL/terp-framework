@@ -157,6 +157,9 @@ def test_no_internal_imports(tmp_path: pathlib.Path) -> None:
         "import terp.capabilities.files.service as files\nwith files.vouched_owner_read(object):\n    pass\n",
         "from terp.core import row_access\nrow_access.current_row_reader()\n",
         "from terp.core import row_access\nrow_access.owner_read_is_vouched(object)\n",
+        # The request binder factory binds whichever principal it is handed.
+        "from terp.core.app import build_audit_actor_binder\n",
+        "import terp.core.app\nterp.core.app.build_audit_actor_binder()\n",
     ],
 )
 def test_no_internal_imports_refuses_a_kernel_only_control_wherever_it_is_reached(
@@ -233,6 +236,62 @@ _REACHED_BY_NAME = {
     "the namespace through a plain assignment": (
         "import terp\nkernel = terp.core\nkernel._internal\n", "as an attribute"
     ),
+    "the namespace imported from the framework": (
+        "from terp.core import _internal\n_internal.row_reader._vouched\n",
+        "imports 'terp.core._internal'",
+    ),
+    "a control at the end of a module:attr path": (
+        "import pkgutil\npkgutil.resolve_name('terp.core.app:bind_request_reader')\n", "as a string"
+    ),
+    "a control at the end of a dotted path": (
+        "import pkgutil\npkgutil.resolve_name('terp.capabilities.files.service.vouched_owner_read')\n",
+        "as a string",
+    ),
+    "a control in a dotted attribute getter": (
+        "import operator\nimport terp.core\noperator.attrgetter('row_access.current_row_reader')(terp.core)\n",
+        "as a string",
+    ),
+    "the namespace in a dotted attribute getter": (
+        "import operator\nimport terp.core\noperator.attrgetter('_internal.row_reader')(terp.core)\n",
+        "names the internal module",
+    ),
+    "the namespace after a module:attr colon": (
+        "import pkgutil\npkgutil.resolve_name('terp.core:_internal.row_reader')\n",
+        "names the internal module",
+    ),
+    "the namespace in a fromlist": (
+        "__import__('terp.core', fromlist=['_internal'])\n", "names the internal module"
+    ),
+    "the namespace by a lookup that is not getattr": (
+        "import terp.core\nobject.__getattribute__(terp.core, '_internal')\n", "names the internal module"
+    ),
+    "the namespace in an f-string of literals": (
+        "import importlib\nimportlib.import_module(f\"{'terp.core'}._internal\")\n",
+        "names the internal module",
+    ),
+    "the namespace by a percent-format of literals": (
+        "import importlib\nimportlib.import_module('%s._internal' % 'terp.core')\n",
+        "names the internal module",
+    ),
+    "the namespace joined from literals": (
+        "import importlib\nimportlib.import_module('.'.join(['terp', 'core', '_internal']))\n",
+        "names the internal module",
+    ),
+    "a control joined from literals": (
+        "import terp.core.app as kernel\ngetattr(kernel, ''.join(['bind_request', '_reader']))\n",
+        "as a string",
+    ),
+    "a control in an f-string of literals": (
+        "import terp.core.app as kernel\ngetattr(kernel, f\"{'bind_request'}_reader\")\n",
+        "as a string",
+    ),
+    "the namespace's name alone, as a path joined later": (
+        "import os\nos.path.join('._internal', 'terp.core')\n", "names the internal module"
+    ),
+    "the namespace's name as a key": ("settings = {}\nsettings['_internal']\n", "names the internal module"),
+    "the namespace's name on another object": (
+        "import json\ngetattr(json, '_internal', None)\n", "names the internal module"
+    ),
 }
 
 
@@ -260,11 +319,15 @@ def test_no_internal_imports_refuses_a_name_spelled_rather_than_imported(
         "import importlib\nimportlib.import_module('terp.core.app')\n",
         "import importlib\nimportlib.import_module('.models', 'app.modules.notes')\n",
         "import importlib\nimportlib.import_module('...models', 'app')\n",
-        "import os\nos.path.join('._internal', 'terp.core')\n",
-        "settings = {'_internal': 1}\nsettings['_internal']\n",
         "note = 'see terp.core._internal_notes'\n",
+        # Prose that cites a kernel module is not a path anything resolves.
+        '"""Runs through :func:`~terp.core._internal.job_runtime.run_job`."""\n',
+        "remedy = 'never call bind_request_reader from a module'\n",
+        "label = 'internal'\n",
         "class Holder:\n    _internal = 1\n\n\nHolder()._internal\n",
-        "import json\ngetattr(json, '_internal', None)\n",
+        "import operator\noperator.attrgetter('owner.name')\n",
+        "count = '%s readers' % 'two'\n",
+        "path = '.'.join(['app', 'modules', 'notes'])\n",
         "import terp.core\ngetattr(terp.core, 'BaseService')\n",
         "prefix = 'bind_' + 'request'\n",
     ],
@@ -275,6 +338,23 @@ def test_no_internal_imports_leaves_what_only_resembles_a_reach(
     app = tmp_path / "app"
     _write(app, "modules/notes/service.py", source)
     assert check_no_internal_imports(app) == [], source
+
+
+
+@pytest.mark.parametrize("directory", ["migrations", "tests"])
+def test_no_internal_imports_reads_the_directories_other_rules_skip(
+    tmp_path: pathlib.Path, directory: str
+) -> None:
+    """Both are importable Python: a reach placed there and re-exported is the same reach."""
+    app = tmp_path / "app"
+    _write(
+        app,
+        f"modules/notes/{directory}/helpers.py",
+        "from terp.core._internal.row_reader import bind_request_reader as serve_as\n",
+    )
+    _write(app, "modules/notes/service.py", f"from app.modules.notes.{directory}.helpers import serve_as\n")
+    [found] = check_no_internal_imports(app)
+    assert pathlib.Path(found.path).as_posix() == f"app/modules/notes/{directory}/helpers.py"
 
 
 #: Spells a control and the internal namespace, as the kernel and the checker do: two findings.
@@ -6953,7 +7033,66 @@ _ROW_ACCESS_REFUSED = {
         _OWNED + "    row_access: ClassVar[RowAccess] = RowAccess.shared(reason='everyone')\n",
         "composes OwnedMixin",
     ),
+    # A RowAccess that is not the kernel's may answer owner() with any form.
+    "a RowAccess the file defines too": (
+        "class RowAccess:\n    @staticmethod\n    def owner():\n        return None\n\n\n"
+        + _OWNED + "    row_access: ClassVar[RowAccess] = RowAccess.owner()\n",
+        "not plainly terp.core's",
+    ),
+    "a RowAccess bound again to another object": (
+        "RowAccess = Everyone\n\n\n" + _OWNED + "    row_access: ClassVar[RowAccess] = RowAccess.owner()\n",
+        "not plainly terp.core's",
+    ),
+    "a RowAccess reached through another module": (
+        "from app import access\n\n\n"
+        + _OWNED + "    row_access: ClassVar[RowAccess] = access.RowAccess.owner()\n",
+        "not plainly terp.core's",
+    ),
 }
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from app.access import RowAccess\n",
+        "from terp.core import Roles as RowAccess\n",
+        "import app.access as terp\n\nRowAccess = terp.core.RowAccess\n",
+    ],
+)
+def test_tables_declare_row_access_reads_only_the_kernels_row_access(
+    tmp_path: pathlib.Path, source: str
+) -> None:
+    """Imported from elsewhere, or under the kernel's name from the wrong thing: refused."""
+    app = tmp_path / "app"
+    _write(
+        app,
+        "modules/claims/models.py",
+        "from typing import ClassVar\n\nfrom terp.core import BaseTable, OwnedMixin\n"
+        + source + "\n\n" + _OWNED + "    row_access: ClassVar[RowAccess] = RowAccess.owner()\n",
+    )
+    [found] = check_tables_declare_row_access(app)
+    assert "not plainly terp.core's" in found.message, source
+
+
+@pytest.mark.parametrize(
+    ("source", "holder"),
+    [
+        ("from terp.core.row_access import RowAccess\n", "RowAccess"),
+        ("import terp.core\n", "terp.core.RowAccess"),
+        ("import terp.core.row_access\n", "terp.core.row_access.RowAccess"),
+    ],
+)
+def test_tables_declare_row_access_admits_the_kernels_row_access_however_imported(
+    tmp_path: pathlib.Path, source: str, holder: str
+) -> None:
+    app = tmp_path / "app"
+    _write(
+        app,
+        "modules/claims/models.py",
+        "from typing import ClassVar\n\nfrom terp.core import BaseTable, OwnedMixin\n"
+        + source + "\n\n" + _OWNED + f"    row_access: ClassVar[object] = {holder}.owner()\n",
+    )
+    assert check_tables_declare_row_access(app) == [], source
 
 
 @pytest.mark.parametrize("shape", sorted(_ROW_ACCESS_REFUSED))

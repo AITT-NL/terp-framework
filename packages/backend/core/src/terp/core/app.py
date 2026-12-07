@@ -301,7 +301,8 @@ def build_audit_actor_binder(
 
     Mounted on every router, through the principal seam the guard uses, so an audit record
     knows who acted and the owner read filter whose rows to show. Request-scoped, so neither
-    leaks across requests; **async** so each set/reset pair runs in one context.
+    leaks across requests; **async** so each set/reset pair runs in one context. Kept from
+    app modules (``KERNEL_ONLY_CONTROLS``): it binds whichever principal it is handed.
     """
 
     async def binder(
@@ -2117,7 +2118,6 @@ __all__ = [
     "ControlPlane",
     "PermissionEnforcer",
     "Principal",
-    "build_audit_actor_binder",
     "build_guard",
     "build_read_only_request_binder",
     "create_app",

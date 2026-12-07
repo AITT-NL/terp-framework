@@ -356,7 +356,8 @@ Two boundaries are never autonomous agent decisions:
    every row), `RowAccess.owner_writes(reason="...")` when everyone reads and only the
    owner changes, `RowAccess.shared(reason="...")` when no row has an owner. A wider form's
    reason is a sentence in a string literal. The gate refuses a table that declares none
-   (`tables_declare_row_access`, no opt-out marker) and `create_app` will not serve it.
+   (`tables_declare_row_access`, no opt-out marker), and `create_app` will not start while
+   a table a module's declared service binds declares none.
    `terp scaffold` writes the form its profile means. `uv run terp guide ownership`.
 
 {% if frontend -%}

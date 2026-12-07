@@ -376,7 +376,8 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
             disposition=content_disposition(row.filename, inline=shown_inline),
         )
         if url is None:
-            url = f"{SIGNED_LINK_PATH}/{seal_link(row.id, expires_at, inline=shown_inline)}"
+            token = seal_link(session, row.id, expires_at, inline=shown_inline)
+            url = f"{SIGNED_LINK_PATH}/{token}"
         return FileLink(url=url, expires_at=expires_at)
 
     def link_for(

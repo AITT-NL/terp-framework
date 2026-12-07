@@ -66,7 +66,8 @@ What the kernel does with an owner table's reads
   eager and joined loads included), the refusal of an unscoped Core read, the check that a
   reference points at a row its writer can read, and a statistic. It reads whose rows to
   show from a reader only the kernel binds, never from the audit actor, so binding another
-  actor with bind_audit_actor changes who a write is stamped with, not what is read.
+  actor with bind_audit_actor changes who a write is stamped with, not what is read, and a
+  job enqueued under it is refused: a job runs as the caller that enqueues it.
   For RowAccess.owner(...):
   - a request: the rows its caller owns; a caller ranking at or above seen_by, every row;
     a request with no caller (a public module), no row. A realtime message reads as the
@@ -74,6 +75,9 @@ What the kernel does with an owner table's reads
   - a job: the rows its actor (its originator, or the system actor) owns, in a worker or
     run inline alike; seen_by never lifts a job. A job with no actor at all reads the rows
     nobody owns;
+  - the session a request, a job or a realtime message is served with, read from a thread,
+    an executor or a fresh context the binding does not reach: no row. Read in the
+    request and hand the rows to the work;
   - nothing bound (a migration, a CLI command, a script): the actor it binds, or, with
     none, not narrowed -- there is no one to narrow to;
   - a row with no owner (owner_id is null): only a seen_by caller, a job with no actor, or

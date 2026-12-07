@@ -55,6 +55,7 @@ from sqlalchemy.sql.util import ClauseAdapter
 from sqlmodel import Session, SQLModel, select
 
 from terp.core._commit_validation import commit_validation
+from terp.core.row_access import _reading_through
 from terp.core.scoping import (
     _core_only_reads,
     _entities_in,
@@ -429,6 +430,12 @@ def _scope_orm_read(state: ORMExecuteState) -> None:
     """
     if not state.is_select or state.is_column_load:
         return
+    with _reading_through(state.session, flushing=bool(getattr(state.session, "_flushing", False))):
+        _scope_read(state)
+
+
+def _scope_read(state: ORMExecuteState) -> None:
+    """The hook's work, judged as a read through its session (``_reading_through``)."""
     pending = list(state.all_mappers)
     aliases = {}
     # Include entities used only by a JOIN, predicate, nested SELECT, loader option or
