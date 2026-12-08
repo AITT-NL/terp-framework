@@ -37,6 +37,7 @@ import importlib.util
 import json
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -91,10 +92,12 @@ def _strings(values: Iterable[str]) -> str:
 
 
 def _reads_the_source(path: pathlib.Path) -> bool:
-    """Does this test module import the architecture gate, which reads the app's source?"""
+    """Does this module run the legacy architecture gate without requesting pristine source?"""
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, SyntaxError):
+        return False
+    if any(isinstance(node, ast.arg) and node.arg == "terp_source_root" for node in ast.walk(tree)):
         return False
     for node in ast.walk(tree):
         names = [alias.name for alias in node.names] if isinstance(node, ast.Import) else []
@@ -105,14 +108,13 @@ def _reads_the_source(path: pathlib.Path) -> bool:
     return False
 
 
-def workspace(root: pathlib.Path, into: pathlib.Path, files: Iterable[str]) -> list[str]:
+def workspace(
+    root: pathlib.Path, into: pathlib.Path, files: Iterable[str], *, source_root: pathlib.Path | None = None
+) -> list[str]:
     """Copy the working tree into *into*, with Terp's mutmut configuration for *files*.
 
-    Returns the test modules left out of the mutation run: those that import the architecture
-    gate. They read the app's source, and in the copy mutmut runs the suite from, each changed
-    file holds every mutant of it, many times its own length and every budgeted marker copied
-    once per mutant, so the gate there fails on what mutmut wrote. ``terp check`` holds the
-    gate on the real source. Leaving a test out can only let a mutant survive, never hide one.
+    When supplied, *source_root* receives the Git-visible files before configuration or
+    instrumentation. Return the legacy architecture modules left to ``terp check``.
     """
     listed = _git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     tops: set[str] = set()
@@ -124,6 +126,8 @@ def workspace(root: pathlib.Path, into: pathlib.Path, files: Iterable[str]) -> l
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target, follow_symlinks=False)
         tops.add(name.split("/")[0])
+    if source_root is not None:
+        shutil.copytree(into, source_root, symlinks=True)
     manifest = root / "pyproject.toml"
     text = manifest.read_text(encoding="utf-8") if manifest.is_file() else ""
     declared = tomllib.loads(text)
@@ -141,12 +145,16 @@ def workspace(root: pathlib.Path, into: pathlib.Path, files: Iterable[str]) -> l
         for path in sorted((into / top).rglob("*.py") if (into / top).is_dir() else [])
         if path.name.startswith("test_") and _reads_the_source(path)
     )
+    args = ["-p", "no:cacheprovider", *(f"--ignore={t}" for t in static)]
+    if source_root is not None:
+        args.append(f"--terp-source-root={source_root}")
+    (into / "pyproject.toml").unlink(missing_ok=True)
     (into / "pyproject.toml").write_text(
         text + "\n\n# Written by `terp verify --only diff-mutation` (ADR 0232).\n[tool.mutmut]\n"
         f"source_paths = {_strings(sorted(files))}\n"
         f"also_copy = {_strings(sorted(tops - {'pyproject.toml'}))}\n"
         f"pytest_add_cli_args_test_selection = {_strings(testpaths)}\n"
-        f"pytest_add_cli_args = {_strings(['-p', 'no:cacheprovider', *(f'--ignore={t}' for t in static)])}\n"
+        f"pytest_add_cli_args = {_strings(args)}\n"
         "use_git_change_detection = false\ntrack_dependencies = false\n",
         encoding="utf-8",
     )
@@ -264,8 +272,8 @@ def run_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
                 unjudged
             ), {"applicable": False}
         with tempfile.TemporaryDirectory(prefix="terp-mutation-") as scratch:
-            where = pathlib.Path(scratch)
-            static = workspace(root, where, changed)
+            where = pathlib.Path(scratch) / "run"
+            static = workspace(root, where, changed, source_root=where.with_name("source"))
             ran = _mutmut(where, "run", *names)
             if _NOTHING_MATCHES in ran.stdout + ran.stderr:
                 unjudged += [(*functions[name], _readable(name), "mutmut made no mutant of it")
@@ -276,13 +284,16 @@ def run_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
                 ) + _unjudged(sorted(unjudged)), {"applicable": False}
             untested = _UNTESTED in ran.stdout
             if ran.returncode != 0 and not untested:
+                output = ran.stdout + ran.stderr
+                failures = re.findall(r"^(?:FAILED|ERROR) (.+?)(?: - |$)", output, re.MULTILINE)
+                replay = "uv run terp verify --only diff-mutation"
+                if failures:
+                    replay += f". Inspect the first failure locally with: uv run pytest -x -- {shlex.quote(failures[0])}"
                 raise MutationError(
                     "mutmut could not run this project's suite in the copy it mutates, so no "
-                    "mutant was judged. The copy holds the project's files Git tracks or would "
-                    "track, with each changed file rewritten to hold its mutants; a test that "
-                    "reads a file Git ignores, one outside the project, or the app's own source "
-                    "fails there. mutmut said:\n"
-                    + (ran.stdout + ran.stderr)[-2000:]
+                    "mutant was judged. Use the terp_source_root fixture for source inspection. "
+                    f"The copy contains the files Git tracks or would track. Replay: {replay}\n"
+                    + output[-2000:]
                 )
             judged, unmutated, findings, made = judge(where, changed, untested=untested)
             unjudged = sorted(unjudged + [

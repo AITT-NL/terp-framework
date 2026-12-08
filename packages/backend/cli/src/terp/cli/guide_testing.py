@@ -355,9 +355,10 @@ function, and is red for every fault on a line the change wrote that no test fai
   configuration into a scratch copy of the working tree and runs the suite there, so an
   app's own [tool.mutmut] is refused, and a test that reads a file Git ignores fails in
   the copy, as does one that reads outside the project: generate it in a fixture instead.
-  The copy's changed files hold every mutant, so a test that reads the app's source as text
-  fails there too. A test module that imports terp.arch is left out of the run for that
-  reason, and the report says so; `terp check` holds the gate on the real source.
+  To inspect source text, read paths under the terp_source_root pytest fixture. It points to
+  the project root in ordinary pytest and a pristine snapshot in diff-mutation. Import app
+  code normally to exercise its behaviour. A test module importing terp.arch is included
+  when it requests this fixture. Legacy architecture modules still run under `terp check`.
   THE FRONTEND HALF (`frontend-diff-mutation`) asks the same of the lines a change writes
   under frontend/src (the tests vitest collects, `*.test.ts` and `*.test.tsx`, `.d.ts` files
   and what Git ignores aside), with Stryker and its vitest runner, which the template's

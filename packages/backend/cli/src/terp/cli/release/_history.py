@@ -2,7 +2,7 @@
 
 Each revision file is read as data, never imported: its header with
 :func:`terp.arch.revision_header`, its ``depends_on`` with :func:`terp.arch.revision_depends_on`,
-and its operations with :func:`terp.arch.destructive_operations`, which lists the operations of
+and its operations with :func:`terp.arch.destructive_operations_in_history`, which lists the operations of
 its ``upgrade()`` its static reading recognises as destructive, excused by their marker or not,
 and each call it cannot see into as ``opaque``: what the reading recognises, no more. The listing is ``{"revisions": [{"id", "down"}], "operations": [{"revision",
 "ordinal", "kind", "operation"}]}``, ``down`` being the revisions one follows: none for a base,
@@ -25,7 +25,7 @@ import re
 import reprlib
 from typing import Any
 
-from terp.arch import DestructiveOperation, RevisionHeader, destructive_operations, revision_depends_on, revision_header
+from terp.arch import DestructiveOperation, RevisionHeader, destructive_operations, destructive_operations_in_history, revision_depends_on, revision_header
 
 #: The ids a deploy's plan holds.
 _REVISION_ID = re.compile(r"[0-9A-Za-z_]{1,64}")
@@ -55,8 +55,8 @@ def _undecodable(exc: SyntaxError | UnicodeError | LookupError) -> str:
 
 def _revision(
     label: str, path: str, data: bytes, findings: list[str]
-) -> tuple[RevisionHeader, list[DestructiveOperation]] | None:
-    """One revision file's header and operations, read from its source, or ``None`` unreadable."""
+) -> tuple[RevisionHeader, str] | None:
+    """One revision file's header and decoded source, or ``None`` unreadable."""
     named = f"{path}, a revision of the migration history {label!r},"
     try:
         source = importlib.util.decode_source(data)
@@ -69,7 +69,6 @@ def _revision(
     try:
         header = revision_header(source)
         depends_on = revision_depends_on(source)
-        steps = destructive_operations(source)
     except SyntaxError as exc:
         where = f"{exc.msg}, line {exc.lineno}" if exc.lineno else exc.msg
         findings.append(
@@ -110,13 +109,23 @@ def _revision(
             "count the other pending ever after, and a Terp history is linear (ADR 0027); order "
             "the two by down_revision and set depends_on to None"
         )
-    for step in steps:
-        if not _encodes(step.operation):
-            findings.append(
-                f"{named} lists the operation {ascii(step.operation)}, whose text holds a lone surrogate "
-                "UTF-8 cannot encode: write the string literal it comes from without that escape"
-            )
-    return header, [step for step in steps if _encodes(step.operation)]
+    return header, source
+
+
+def _steps(label: str, sources: dict[str, str], complete: bool, findings: list[str]) -> dict[str, list[DestructiveOperation]]:
+    if complete:
+        try:
+            return destructive_operations_in_history(sources)
+        except (MemoryError, RecursionError):
+            pass  # Identify the unreadable file and retain the other revisions in the report.
+    result = {}
+    for path, source in sources.items():
+        try:
+            result[path] = destructive_operations(source)
+        except (MemoryError, RecursionError):
+            findings.append(f"{path}, a revision of the migration history {label!r}, nests too deeply for sign to read it: "
+                            "break up the expression that nests so deep")
+    return result
 
 
 def _cycle(down: dict[str, tuple[str, ...]]) -> list[str]:
@@ -158,17 +167,26 @@ def listing(label: str, revisions: tuple[tuple[str, bytes], ...], findings: list
     files: dict[str, list[str]] = {}
     down: dict[str, tuple[str, ...]] = {}
     operations: list[dict[str, Any]] = []
+    sources = {}
+    revision_ids = {}
     for path, data in revisions:
         read = _revision(label, path, data, findings)
         if read is None:
             continue
-        header, steps = read
+        header, source = read
         files.setdefault(header.revision, []).append(path)
         down[header.revision] = header.parents
-        operations.extend(
-            {"revision": header.revision, "ordinal": step.ordinal, "kind": step.kind, "operation": step.operation}
-            for step in steps
-        )
+        sources[path] = source
+        revision_ids[path] = header.revision
+    for path, steps in _steps(label, sources, len(sources) == len(revisions), findings).items():
+        for step in steps:
+            if not _encodes(step.operation):
+                findings.append(
+                    f"{path}, a revision of the migration history {label!r}, lists the operation {ascii(step.operation)}, "
+                    "whose text holds a lone surrogate UTF-8 cannot encode: write the string literal it comes from without that escape"
+                )
+                continue
+            operations.append({"revision": revision_ids[path], "ordinal": step.ordinal, "kind": step.kind, "operation": step.operation})
     for revision, given_by in sorted(files.items()):
         if len(given_by) > 1:
             findings.append(

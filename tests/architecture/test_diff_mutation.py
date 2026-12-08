@@ -174,6 +174,27 @@ def test_a_suite_that_runs_the_architecture_gate_is_judged_on_its_behaviour(tmp_
     assert "1 test module(s) that run the architecture gate left out of the run" in report
 
 
+def test_source_inspection_and_mutated_behaviour_run_together(
+    tmp_path: pathlib.Path, terp_source_root: pathlib.Path, pytestconfig: pytest.Config
+) -> None:
+    assert terp_source_root == pytestconfig.rootpath
+    root = _project(tmp_path)
+    _write(root, {
+        "secrets.txt": "ignored",
+        "app/calc.py": CALC + "\n\ndef over(a):\n    return a > 3\n",
+        "tests/test_both.py": (
+            "import terp.arch\nfrom app.calc import over\n\n"
+            "def test_both(terp_source_root):\n"
+            "    assert '__mutmut' not in (terp_source_root / 'app/calc.py').read_text()\n"
+            "    assert '[tool.mutmut]' not in (terp_source_root / 'pyproject.toml').read_text()\n"
+            "    assert not (terp_source_root / 'secrets.txt').exists()\n"
+            "    assert not over(3) and over(4)\n"
+        ),
+    })
+    code, report, _ = run_diff_mutation(root)
+    assert code == 0 and "each detected by a test" in report, report
+
+
 def test_a_change_under_a_nested_declared_root_is_judged(tmp_path: pathlib.Path) -> None:
     root = _project(tmp_path, {
         "pyproject.toml": PYPROJECT + '\n[tool.terp.arch]\ncompanions = ["services/worker"]\n',
@@ -284,7 +305,8 @@ def test_a_suite_that_cannot_run_in_the_copy_is_red(tmp_path: pathlib.Path) -> N
     code, report, _extra = run_diff_mutation(root)
     assert code == 1
     assert "mutmut could not run this project's suite in the copy it mutates" in report
-    assert "a test that reads a file Git ignores, one outside the project, or the app's own source fails there" in report
+    assert "uv run pytest -x -- tests/test_reads.py::test_reads" in report
+    assert "uv run terp verify --only diff-mutation" in report
 
 
 @pytest.mark.parametrize(

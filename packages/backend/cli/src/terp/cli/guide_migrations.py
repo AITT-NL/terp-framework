@@ -111,7 +111,10 @@ Database migrations (terp migrate)
   this upgrade() creates (it holds no rows yet), and a unique, foreign-key or
   unique-index constraint on columns this upgrade() adds nullable with no server_default
   (every existing row holds NULL, which those accept) - the shape autogenerate writes for
-  a new reference column. Not refused is not the same as an expand step: a constraint on
+  a new reference column. A replacement unique index may keep or extend the old key and
+  narrow its predicate on both dialects. The checker uses the linear revision history to
+  establish the old index was still enforced when the replacement was created. Unreadable
+  history needs review. Not refused is not the same as an expand step: a constraint on
   an existing table, or any execute(), is never one. A type WIDENING is still reported,
   because nothing in the revision says what the old type was: justify it with the marker.
 - ADDING A NOT NULL COLUMN is the revision that passes everything you can run and then
