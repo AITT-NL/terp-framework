@@ -109,7 +109,6 @@ from terp.arch.rules.destructive_migrations import (
     DestructiveOperation,
     check_no_destructive_migrations,
     destructive_operations,
-    destructive_operations_in_history,
 )
 from terp.arch.rules.migrations import (
     check_alembic_downgrades_not_empty,
@@ -597,7 +596,6 @@ __all__ = [
     "check_tables_have_migrations",
     "check_tenant_scoped_models_use_scoped_service",
     "destructive_operations",
-    "destructive_operations_in_history",
     "guide_topic_for",
     "root_kinds_for",
     "ungoverned_marker_violations",
