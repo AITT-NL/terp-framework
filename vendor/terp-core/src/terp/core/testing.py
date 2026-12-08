@@ -129,7 +129,7 @@ from terp.core._decision_examples import decision_examples, run_decision_example
 from terp.core._query_count import QueryLog, assert_max_queries, count_queries
 
 from terp.core._seed_checksum import seed_checksum
-from terp.core._testing_source import add_source_option, terp_source_root
+from terp.core._testing_source import terp_source_root
 
 class InstallLeases(Protocol):
     """What :func:`terp_leases` hands a test: ``configure_leases``' own signature.
@@ -196,7 +196,6 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addini(_STRICT_INI, help=_STRICT_HELP, type="bool", default=False)
     parser.addoption(_STRICT_FLAG, action="store_true", default=False, help=_STRICT_HELP)
     parser.addoption(_REPORT_FLAG, action="store_true", default=False, help=_REPORT_HELP)
-    add_source_option(parser)
     add_write_options(parser)
     add_decision_options(parser)
 

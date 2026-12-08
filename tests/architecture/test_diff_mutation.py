@@ -88,8 +88,10 @@ def _no_ci_base(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TERP_RULES_BASE_REF", raising=False)
 
 
-def test_a_change_whose_every_mutant_a_test_notices_is_green(tmp_path: pathlib.Path) -> None:
+def test_a_change_whose_every_mutant_a_test_notices_is_green(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The untested function the base already had is not this change's debt."""
+    # Behaviour-only suites can still run with third-party pytest plugins disabled.
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
     root = _project(tmp_path)
     _write(root, {
         "app/calc.py": CALC + "\n\ndef over(value, limit):\n    return value > limit\n",

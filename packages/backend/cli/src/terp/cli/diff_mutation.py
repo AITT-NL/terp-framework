@@ -35,6 +35,7 @@ import ast
 import importlib.metadata
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import shlex
@@ -147,8 +148,6 @@ def workspace(
         if path.name.startswith("test_") and _reads_the_source(path)
     )
     args = ["-p", "no:cacheprovider", *(f"--ignore={t}" for t in static)]
-    if source_root is not None:
-        args.append(f"--terp-source-root={source_root}")
     (into / "pyproject.toml").unlink(missing_ok=True)
     (into / "pyproject.toml").write_text(
         text + f"\n\n# Written by `{DIFF_MUTATION.command}` (ADR 0232).\n[tool.mutmut]\n"
@@ -162,10 +161,11 @@ def workspace(
     return static
 
 
-def _mutmut(where: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _mutmut(where: pathlib.Path, *args: str, source_root: pathlib.Path | None = None) -> subprocess.CompletedProcess[str]:
+    env = None if source_root is None else {**os.environ, "TERP_MUTATION_SOURCE_ROOT": str(source_root)}
     return subprocess.run(  # noqa: S603 - the venv's own interpreter running mutmut
         [sys.executable, "-m", "mutmut", *args],
-        cwd=where, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+        cwd=where, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
 
 
@@ -274,8 +274,9 @@ def run_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
             ), {"applicable": False}
         with tempfile.TemporaryDirectory(prefix="terp-mutation-") as scratch:
             where = pathlib.Path(scratch) / "run"
-            static = workspace(root, where, changed, source_root=where.with_name("source"))
-            ran = _mutmut(where, "run", *names)
+            source_root = where.with_name("source")
+            static = workspace(root, where, changed, source_root=source_root)
+            ran = _mutmut(where, "run", *names, source_root=source_root)
             if _NOTHING_MATCHES in ran.stdout + ran.stderr:
                 unjudged += [(*functions[name], _readable(name), "mutmut made no mutant of it")
                              for name in sorted(functions)]
