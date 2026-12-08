@@ -16,7 +16,9 @@ decision, 0001 onwards.
 - Tests that inspect source can request the `terp_source_root` pytest fixture. During diff-mutation it points to a pristine project snapshot while normal imports exercise mutants. Baseline failures include the failing pytest node when available and the command to replay the check.
 - A house style or app theme can set `--page-title-size` and `--page-section-gap` to
   adjust the title in the breadcrumb trail and the space between page sections. They
-  default to `var(--font-size-sm)` and `var(--space-6)`.
+  default to `var(--font-size-sm)` and `var(--space-6)`. Page titles and current
+  breadcrumbs follow `--color-fg-default`. A zero section gap keeps the summary aligned
+  with the header at both edges.
 
 ## 0.52.0 — 2026-12-08
 

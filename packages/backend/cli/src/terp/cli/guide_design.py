@@ -46,6 +46,10 @@ Designing an app's screens (the brief, the direction, the review)
       Page           a composition of the app's own, from a CSS Module
   Then compose the body from the shape of its data (terp guide layouts): the figures it is
   about in the summary band, a collection as a DataView, a record's facts as a DetailList.
+  On a detail screen, put the decision beside its evidence. A plain Card can hold the
+  decision, with a supporting DetailList in the second track of a Grid. Keep that reading
+  order when the tracks stack. Build figures from data the screen already has permission
+  to show. Show an unknown value while a check is pending or unavailable.
 
 - HIERARCHY IS RATIONED, so spend it on the task: one primary action per screen, at most one
   headline figure, sections spaced wider than the blocks inside them, and type and space
@@ -53,7 +57,7 @@ Designing an app's screens (the brief, the direction, the review)
   something stand out: emphasis is a ranking the framework owns.
 
 - THE DIRECTION IS APP-WIDE. It is set once, in tokens (terp guide theming): a heading face
-  and weight, the corners of controls and of containers, the palette and its brand colour,
+  and weight, page-title size and section gap, control and container corners, brand colour,
   density, where the navigation sits, the content width. Never a variant per block: a Card
   looks the same on every screen of an app, and the app as a whole looks like its own.
 

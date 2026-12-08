@@ -1,12 +1,13 @@
 /* This app's design-token overlay — where you change how it looks.
  *
  * It starts empty, and the app renders with @terpjs/contract's default tokens
- * (imported in main.tsx immediately before this file). Anything declared here
+ * and the organisation’s house style (both imported before this file). Anything declared here
  * wins, because it loads last: redefine only the tokens you want to change and
  * the normal cascade falls back to the framework's value for the rest.
  *
  *   :root {
- *     --color-brand-primary: #2563eb;
+ *     --page-title-size: var(--font-size-lg);
+ *     --page-section-gap: var(--space-8);
  *     --shell-brand-size: 2rem;
  *   }
  *

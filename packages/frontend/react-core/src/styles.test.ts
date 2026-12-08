@@ -1650,6 +1650,14 @@ describe("cascade structure", () => {
     }
   });
 
+  it("uses the palette's default foreground for the current page in both forms of the breadcrumb", () => {
+    const base = layerBody("terp.base");
+    for (const selector of ['[data-terp="page-title"]', '[data-terp="breadcrumbs-current"]']) {
+      const at = base.indexOf(selector + " {");
+      expect(base.slice(at, base.indexOf("}", at))).toContain("color: var(--color-fg-default)");
+    }
+  });
+
   it("declares a wide-half gap rule for every step SpaceToken allows", () => {
     // The narrow half is covered by the roll-call below; this is its counterpart. A responsive
     // gap whose wide step has no rule silently renders the narrow gap at every width — which
@@ -2548,7 +2556,7 @@ describe("a page's sections stand further apart than a section's blocks (ADR 017
       ruleBody(
         '[data-terp="appshell-main"] > [data-terp="page"]:not([data-measure="narrow"]) > [data-terp="page-summary"]',
       ),
-    ).toContain(`margin: calc(-1 * ${gap})`);
+    ).toContain(`margin-block-start: calc(-1 * ${gap})`);
     expect(ruleBody('[data-terp="page-sequence"]')).toContain(`margin-block-start: ${gap}`);
   });
 });
