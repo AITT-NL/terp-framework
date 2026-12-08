@@ -139,6 +139,7 @@ from terp.arch.rules import (
     root_kinds_for,
     ungoverned_marker_violations,
 )
+from terp.arch.rules.destructive_migrations import destructive_operations_in_history
 
 #: The contracts release whose check-report format this harness writes — the
 #: ``spec_version`` a check report (``app-check-report.schema.json``) carries. The rule
@@ -262,6 +263,7 @@ __all__ = [
     "check_tenant_scoped_models_use_scoped_service",
     "check_update_schemas_inherit_base_update_schema",
     "destructive_operations",
+    "destructive_operations_in_history",
     "guide_topic_for",
     "revision_depends_on",
     "revision_header",

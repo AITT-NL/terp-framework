@@ -100,6 +100,7 @@ __all__ = [
     "terp_pg_url",
     "terp_runtime_isolation",
     "terp_signing_key",
+    "terp_source_root",
     "terp_validate_writes",
 ]
 
@@ -119,7 +120,6 @@ TERP_POSTGRES_URL_ENV = "TERP_TEST_POSTGRES_URL"
 #: quietly stop being tested and every run would stay green.
 TERP_REQUIRE_POSTGRES_LANE_ENV = "TERP_REQUIRE_POSTGRES_LANE"
 
-
 # The query-counting helpers moved to `terp.core._query_count` when this module
 # crossed the 500-line cap; re-exported here because `terp.core.testing` is the
 # import path a test already knows and the split is an internal one.
@@ -128,9 +128,8 @@ from terp.core._decision_examples import DecisionExample, add_decision_options, 
 from terp.core._decision_examples import decision_examples, run_decision_example  # ADR 0236
 from terp.core._query_count import QueryLog, assert_max_queries, count_queries
 
-# The seed checksum lives in its own module for the same reason; it is a test helper
-# (what a seed's determinism test compares), so it is published from here.
 from terp.core._seed_checksum import seed_checksum
+from terp.core._testing_source import terp_source_root
 
 class InstallLeases(Protocol):
     """What :func:`terp_leases` hands a test: ``configure_leases``' own signature.
