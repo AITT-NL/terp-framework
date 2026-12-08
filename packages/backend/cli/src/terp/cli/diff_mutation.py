@@ -56,6 +56,7 @@ from terp.cli.diff_mutation_lines import (
     test_paths,
     touched_functions,
 )
+from terp.cli.verify_checks import DIFF_MUTATION
 
 #: The mutmut releases this check is built and tested against. It reads mutmut's own per-mutant
 #: record (``exit_code_by_key`` and ``source_span_by_key`` in each ``.meta``), which a major
@@ -150,7 +151,7 @@ def workspace(
         args.append(f"--terp-source-root={source_root}")
     (into / "pyproject.toml").unlink(missing_ok=True)
     (into / "pyproject.toml").write_text(
-        text + "\n\n# Written by `terp verify --only diff-mutation` (ADR 0232).\n[tool.mutmut]\n"
+        text + f"\n\n# Written by `{DIFF_MUTATION.command}` (ADR 0232).\n[tool.mutmut]\n"
         f"source_paths = {_strings(sorted(files))}\n"
         f"also_copy = {_strings(sorted(tops - {'pyproject.toml'}))}\n"
         f"pytest_add_cli_args_test_selection = {_strings(testpaths)}\n"
@@ -286,7 +287,7 @@ def run_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
             if ran.returncode != 0 and not untested:
                 output = ran.stdout + ran.stderr
                 failures = re.findall(r"^(?:FAILED|ERROR) (.+?)(?: - |$)", output, re.MULTILINE)
-                replay = "uv run terp verify --only diff-mutation"
+                replay = f"uv run {DIFF_MUTATION.command}"
                 if failures:
                     replay += f". Inspect the first failure locally with: uv run pytest -x -- {shlex.quote(failures[0])}"
                 raise MutationError(

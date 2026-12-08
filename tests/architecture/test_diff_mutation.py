@@ -306,7 +306,7 @@ def test_a_suite_that_cannot_run_in_the_copy_is_red(tmp_path: pathlib.Path) -> N
     assert code == 1
     assert "mutmut could not run this project's suite in the copy it mutates" in report
     assert "uv run pytest -x -- tests/test_reads.py::test_reads" in report
-    assert "uv run terp verify --only diff-mutation" in report
+    assert "uv run terp verify --profile full --only diff-mutation" in report
 
 
 @pytest.mark.parametrize(
