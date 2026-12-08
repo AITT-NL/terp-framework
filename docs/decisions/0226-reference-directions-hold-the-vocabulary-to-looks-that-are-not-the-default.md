@@ -94,6 +94,8 @@ per gap, not something to slip into a test change.
 | Another mark for the active navigation item | It is the sidebar accent fill, which `--color-sidebar-*` themes, plus a 2px inset rail in `--color-brand-primary` and semibold weight; the rail's form (an underline instead, its side, its width) and the weight cannot be chosen | A layout declaration key, as `navPlacement` is, rather than a token |
 | Density in more than two steps | `shell.density` is `comfortable` or `compact` | A third step, and what it does to every control height |
 
+The page title gap is now covered by `--page-title-size`, which defaults to the small text step.
+
 ## Runtime
 
 No rule changes, so there is nothing to classify. The lane tests the framework's own sheet.

@@ -1501,6 +1501,26 @@ test("a page's sections stand a step further apart than the blocks inside one", 
   }
 });
 
+test("a house style can resize the page title and space sections independently", async ({ page }) => {
+  await page.goto("/?theme=midday&only=app-shell-summary");
+  const frame = page.locator('[data-terp="page"]');
+  const title = frame.locator('[data-terp="page-title"]');
+  const summary = frame.locator('[data-terp="page-summary"]');
+  const section = frame.locator(':scope > [data-terp="dataview"]');
+  const band = frame.locator('[data-terp="page-header"]');
+
+  await expect(title).toHaveCSS("font-size", "14px");
+  await page.addStyleTag({ content: ":root { --page-title-size: 20px; --page-section-gap: 32px; }" });
+  await expect(title).toHaveCSS("font-size", "20px");
+  await expect(frame).toHaveCSS("row-gap", "32px");
+  await expect(band.getByRole("link", { name: "Sync definitions" })).toHaveCSS("font-size", "14px");
+  const [headerBox, summaryBox, sectionBox] = await Promise.all([
+    band.boundingBox(), summary.boundingBox(), section.boundingBox(),
+  ]);
+  expect(summaryBox!.y - (headerBox!.y + headerBox!.height)).toBeCloseTo(0, 0);
+  expect(sectionBox!.y - (summaryBox!.y + summaryBox!.height)).toBeCloseTo(32, 0);
+});
+
 test("a group of figures fits two to a line on a phone, and only a line's later figures carry a rule", async ({
   page,
 }) => {

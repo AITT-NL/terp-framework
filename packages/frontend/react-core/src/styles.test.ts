@@ -1633,36 +1633,20 @@ describe("cascade structure", () => {
     }
   });
 
-  it("gives the page title, a card title and body copy three different steps", () => {
-    // The scale was flat: the single h1 of a view rendered at lg (18px) against a card title at
-    // base (16px) against 16px prose — one step from the h1 to a section heading, and a section
-    // heading the same size as the text under it. --font-size-xl was published with exactly one
-    // reader, so the top of the scale existed and the page that most needs it was not using it.
-    //
-    // Pinned here rather than left to the baselines because a screenshot cannot say WHICH step a
-    // rendered size came from, and the point of the change is that these four are four steps of
-    // one published scale rather than four sizes that happen to differ.
+  it("uses the page title role independently of the other heading and text sizes", () => {
     const base = layerBody("terp.base");
-    for (const [selector, step] of [
-      // page-title left the TOP step when the header became a band, but it still has a step
-      // and this is it: sm, the trail's own size, because the title IS the trail's leaf and a
-      // 24px leaf on 14px ancestors reads as small-small-BIG rather than as one trail. Pinned
-      // rather than dropped — removing it from this loop, which is what the band change first
-      // did, left the one marker whose size the change was about free to drift. 0.28.0 took it
-      // back to xl, and the band paid 8px of header height for it; this is that reversal.
-      ['[data-terp="page-title"]', "sm"],
-      // The top step keeps two readers, which is what stops the token going unread;
-      // tokens.guard.test.ts holds that end.
-      ['[data-terp="heading"][data-size="xl"]', "xl"],
-      ['[data-terp="card-title"]', "lg"],
-      ['[data-terp="card-description"]', "sm"],
+    for (const [selector, token] of [
+      ['[data-terp="page-title"]', "--page-title-size"],
+      ['[data-terp="heading"][data-size="xl"]', "--font-size-xl"],
+      ['[data-terp="card-title"]', "--font-size-lg"],
+      ['[data-terp="card-description"]', "--font-size-sm"],
     ] as const) {
       const at = base.indexOf(`${selector} {`);
       expect(at, `${selector} should have a rule`).toBeGreaterThan(-1);
       expect(
         base.slice(at, base.indexOf("}", at)),
-        `${selector} should render the ${step} step of the published scale`,
-      ).toContain(`font-size: var(--font-size-${step})`);
+        `${selector} should render ${token}`,
+      ).toContain(`font-size: var(${token})`);
     }
   });
 
@@ -2542,14 +2526,14 @@ describe("a page's sections stand further apart than a section's blocks (ADR 017
     expect(match, `${selector} has no rule of its own`).toBeDefined();
     return match![2]!;
   };
-  const sectionGap = () => /(?:^|[;\s])gap: (var\(--space-\d+\))/.exec(ruleBody('[data-terp="page"]'))?.[1];
+  const sectionGap = () => /(?:^|[;\s])gap: (var\(--[\w-]+\))/.exec(ruleBody('[data-terp="page"]'))?.[1];
 
   it("spaces the page's sections a step wider than a hub spaces its cards", () => {
     // Mutation: the page's gap back to --space-4, the hub grid's own, so a row of cards is as
     // far from the chart under it as from its neighbour again. Grid's side of the same promise
     // is its default `gap = 4`, a prop it always stamps, so it is measured in the workbench's
     // computed lane rather than read from a rule here.
-    expect(sectionGap()).toBe("var(--space-6)");
+    expect(sectionGap()).toBe("var(--page-section-gap)");
     expect(ruleBody('[data-terp="hubpage-grid"]')).toContain("gap: var(--space-4)");
   });
 

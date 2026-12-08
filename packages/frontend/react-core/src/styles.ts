@@ -2307,7 +2307,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="page"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-6);
+  gap: var(--page-section-gap);
   align-content: start;
   min-width: 0;
 }
@@ -2478,15 +2478,8 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    2em } ON the element, and a declaration on the element beats an inherited value however
    specific the ancestor rule is: without this the leaf renders at twice the trail.
 
-   Semibold at the trail's own size, which is the whole "the trail is the title" idea in one
-   declaration — heavier than its ancestors, not larger.
-
-   This is the second time the leaf has been sm, and the first reversal is the reason to keep
-   it here. 0.28.0 took it to xl so the page's name would outrank its cards, and paid for that
-   in the band itself: the leaf was 24px on 14px ancestors, the small-small-BIG trail the band
-   comment above warns about, and it needed --shell-header-height raised from 3rem to 3.5rem to
-   fit, so every app's header grew 8px to hold a title that is chrome. The page's name is
-   carried by being the trail's heaviest item and its h1, not by being its largest.
+   The title defaults to the breadcrumb size. An app can make its page name more prominent
+   independently of the links that lead back through the trail.
 
    And no line-height of its own, which is the other half of that idea: it takes the trail's
    (see breadcrumbs, where the value and the defect are recorded). A second value here — 1.3
@@ -2495,7 +2488,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="page-title"] {
   margin: 0;
   font-family: var(--font-family-heading);
-  font-size: var(--font-size-sm);
+  font-size: var(--page-title-size);
   font-weight: var(--font-weight-heading);
   letter-spacing: 0;
   color: var(--color-neutral-900);
@@ -2653,7 +2646,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="appshell-main"]
   > [data-terp="page"]:not([data-measure="narrow"])
   > [data-terp="page-summary"] {
-  margin: calc(-1 * var(--space-6)) calc(-1 * var(--shell-gutter)) 0;
+  margin: calc(-1 * var(--page-section-gap)) calc(-1 * var(--shell-gutter)) 0;
   padding-inline: var(--shell-gutter);
   border-radius: 0;
   border-block-end: 1px solid var(--color-neutral-200);
@@ -2766,7 +2759,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   gap: var(--space-3);
   /* The page's own section gap, so the body ends as far above the bar as it starts below the
      band. */
-  margin-block-start: var(--space-6);
+  margin-block-start: var(--page-section-gap);
   padding-block: var(--space-2) max(var(--space-2), env(safe-area-inset-bottom));
   border-block-start: 1px solid var(--color-neutral-200);
   background: var(--color-bg-subtle);

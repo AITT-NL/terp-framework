@@ -69,6 +69,12 @@ Theming and branding (design tokens, palettes, the brand mark)
   or the band keeps the shipped blue; a theme that wants a calmer band moves this one token
   and the tint the hub tiles share stays where it is.
 
+- PAGE HIERARCHY. Set --page-title-size in :root to size the title at the end of the
+  breadcrumb trail independently of its links and other small text. Set --page-section-gap
+  to adjust the room between direct sections while keeping a grid's internal spacing.
+  The summary stays flush with the title band and the sequence bar follows the section gap.
+  The defaults are var(--font-size-sm) and var(--space-6).
+
 - TYPE AND SHAPE CARRY AN IDENTITY, not only colour (ADR 0223). They have roles, each
   defaulting to the scale step its readers used before, so an app that sets none looks
   exactly as it did:

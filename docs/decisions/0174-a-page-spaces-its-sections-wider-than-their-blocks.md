@@ -73,3 +73,5 @@ second value buys nothing the first does not.
 **A published token (`--page-section-gap`).** Three rules read the value, and they are held to
 one token by test. The sheet publishes a token when an app asks to move it, not before, and no
 app has. It stays a scale step written out until one does.
+
+The page now publishes `--page-section-gap`. It defaults to `var(--space-6)` and all three frame rules read it.
