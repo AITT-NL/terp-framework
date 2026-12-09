@@ -1892,22 +1892,31 @@ def test_the_agent_rulebook_and_readme_carry_the_generated_upgrade() -> None:
 def test_the_template_seeds_a_design_brief_the_agent_writes_first() -> None:
     """ADR 0224: a frontend starts from frontend/DESIGN.md.
 
-    The template ships the brief with its four sections and the line that says it is not
-    written yet, and says how that line goes; copier seeds it once and never overwrites it,
+    The template ships the brief with its five sections and the line that says it is not
+    written yet, says how that line goes, and says the look's values are never copied into it
+    (ADR 0240: a token block there is a second copy of the look that nothing applies); copier seeds it once and never overwrites it,
     because after the first render it is the app's own account of its screens and its look
     (a brief that is missing, in an older app or a deleted one, comes back unwritten on the
     next update); and both copies of the app's AGENTS.md open their frontend section with it,
     including what an app that already has screens of its own does. The opening is the point: the
     instruction an agent meets first is the one it follows, and the brief used to come 73
     lines in. Mutation: drop the file, the skip entry, the instruction or the existing-app
-    clause, or move the paragraph down the section, and this fails."""
+    clause, the Voice section, the line against a copied token block or a sheet it names as
+    setting the look, or move the paragraph down the section, and this fails."""
     brief = (_PROJECT / "frontend" / "DESIGN.md").read_text(encoding="utf-8")
     assert "Status: not written yet" in brief
-    for heading in ("## Who uses it", "## Screens", "## Direction", "## Not this"):
+    for heading in ("## Who uses it", "## Screens", "## Direction", "## Voice", "## Not this"):
         assert heading in brief, f"the template's brief has no {heading!r} section"
     assert "uv run terp guide design" in brief
     flat_brief = " ".join(brief.split())
     assert "replace the status line" in flat_brief, "the brief must say how it stops reading as unwritten"
+    assert "never copy their values into this file (as a YAML or JSON token block, say)" in flat_brief, (
+        "the brief must say the look lives in the sheets that set it, not in a copy here"
+    )
+    for source in ("`tokens.css`", "`frontend/src/house-style.css`", "`frontend/src/theme.css`", "`frontend/layout-contract.json`"):
+        assert source in flat_brief.split("never copy their values")[0], (
+            f"the brief must name {source} among what sets the look, or a copy of it reads as allowed"
+        )
     assert "the template's start page at `/` does not count" in flat_brief, (
         "the brief must say the template's own page is not a screen the app has"
     )
@@ -1935,6 +1944,8 @@ def test_the_template_seeds_a_design_brief_the_agent_writes_first() -> None:
             "offer the person a short choice between two or three directions",
             "if it has, write down the direction its screens already have and ask the person before changing it",
             "replace the status line with the date",
+            # ADR 0240: how the app speaks is part of the brief, named where the agent starts.
+            "and the voice its labels and messages speak in",
         ):
             assert clause in opening, f"{copy.name}: the brief paragraph lost {clause!r}"
     agents = " ".join((_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8").split())

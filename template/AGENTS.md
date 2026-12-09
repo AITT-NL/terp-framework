@@ -57,8 +57,9 @@ fails closed with precise, fixable messages.
 Start a frontend from its design brief, `frontend/DESIGN.md` (`uv run terp guide design`).
 While it still says "Status: not written yet", write it before you build or restyle a screen:
 who uses the app and for which tasks, each screen with its archetype, its one primary action
-and its headline figure, and the direction the app takes, stated as tokens in
-`frontend/src/theme.css` and keys in `frontend/layout-contract.json`. If the person already chose
+and its headline figure, the direction the app takes, stated as tokens in
+`frontend/src/theme.css` and keys in `frontend/layout-contract.json`, and the voice its labels
+and messages speak in. If the person already chose
 a direction (a tool that created the app may name it in your first task), record that one. If not,
 and the app has no screens of its own yet (the template's start page at `/` does not count), offer
 the person a short choice between two or three directions that suit the work; if it has, write
