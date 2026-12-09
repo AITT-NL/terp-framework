@@ -450,26 +450,49 @@ def test_the_theming_topic_says_the_token_sheets_hold_tokens_and_names_the_escap
     assert "// terp-allow-no-style-imports: <reason>" in text, "the guide must name the counted escape"
 
 
+_GUIDE_COLOUR_EXAMPLES = (
+    _CLI_SRC.parents[3]
+    / "packages/frontend/eslint-boundaries/corpus/frontend/token-contrast/compliant-04/src/theme.css"
+)
+
+
+def _colour_examples(topic: str) -> str:
+    """The topic's indented CSS examples that set a colour, as one sheet, in the order shown."""
+    blocks: list[list[str]] = [[]]
+    for line in topic.splitlines():
+        if line.startswith("      ") and line.strip():
+            blocks[-1].append(line[6:])
+        elif blocks[-1]:
+            blocks.append([])
+    return "".join(f"{line}\n" for block in blocks if any("--color-" in line for line in block) for line in block)
+
+
 def test_the_theming_topic_says_the_lint_measures_the_colours_and_shows_ones_that_pass() -> None:
     """ADR 0239: the boundary lint measures every colour the two sheets set, in every palette. The
     guide is where an author meets the refusal's cause, so it says what is measured, what cannot
-    be, and the counted escape. Its examples are what an agent copies, and they once showed a dark
-    palette's brand colour that leaves the primary button's white label at 2.54:1 and a brand
-    colour under :root that misses the high-contrast palette's 7:1, so they show colours under a
-    palette's selector that pass, and say why :root is not where a colour goes. Mutation: drop the
-    paragraph, the escape, the :root sentence, or put back either failing example, and this fails."""
-    text = " ".join(guide("theming").split())
+    be, and the counted escape. Its colour examples are what an agent copies. They once showed a
+    dark palette's brand colour that leaves the primary button's white label at 2.54:1, then only
+    palettes' selectors, which paint nothing where a generated app opens: on "system", with no
+    data-theme on <html>. So they are held, exactly, to the boundary lint's corpus case
+    compliant-04, which the lint measures against the real palettes and tokenContrast.test.js
+    holds to paint where an app opens. Mutation: drop the paragraph, the escape, the :root or the
+    "system" sentence, or change an example, and this fails."""
+    topic = guide("theming")
+    text = " ".join(topic.split())
     assert "THE BOUNDARY LINT MEASURES YOUR COLOURS (ADR 0239)" in text, "the guide must say the lint measures"
     assert "A value the lint cannot measure is refused too" in text, "the guide must say what cannot be measured"
     assert "// terp-allow-token-contrast: <reason>" in text, "the guide must name the counted escape"
-    assert "a brand colour under `:root` is the high-contrast palette's too, and must reach its 7:1" in text, (
-        "the guide must say why a colour does not go under :root"
+    assert "A colour there is the high-contrast palette's too, so it must reach that palette's 7:1" in text, (
+        "the guide must say what a colour under :root has to reach"
     )
-    assert '[data-theme="evening"] { --color-brand-primary: #1e40af; }' in text, (
-        "the per-palette example must show a dark palette's brand colour that keeps its label legible"
+    assert '"system" is also where an app opens until someone picks' in text, (
+        "the guide must say where an app opens, which is where its examples have to paint"
     )
-    for failing in ("#60a5fa", ":root { --color-brand-primary:", ":root { --color-bg-canvas:"):
-        assert failing not in text, f"the guide teaches a colour the lint refuses: {failing!r}"
+    corpus = _GUIDE_COLOUR_EXAMPLES.read_text(encoding="utf-8")
+    assert _colour_examples(topic) == corpus, (
+        "terp guide theming's colour examples and the corpus case the lint measures them in "
+        f"({_GUIDE_COLOUR_EXAMPLES.relative_to(_CLI_SRC.parents[3])}) have drifted apart: change both"
+    )
 
 
 def test_the_theming_topic_names_the_type_and_shape_roles() -> None:

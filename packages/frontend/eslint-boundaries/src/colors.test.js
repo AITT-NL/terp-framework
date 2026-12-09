@@ -6,13 +6,13 @@
  * read back as the 8-bit sRGB pixel a screen shows, and the named colours were read back through
  * getComputedStyle. A value Chromium refuses is refused here too; a value Chromium paints and this
  * reader cannot measure (a translucent colour, a mix, a colour outside sRGB) is refused with its
- * reason, never guessed. The contrast figures are APCA's own published reference values, the
- * ones @terpjs/contract's palette test pins for its copy of the same build.
+ * reason, never guessed. The measures themselves are @terpjs/contract/contrast's, pinned beside
+ * that module to WCAG's and APCA's published figures.
  */
 
 import { describe, expect, it } from "vitest";
 
-import { APCA_VERSION, apcaContrast, contrastRatio, hexOf, readColour } from "./colors.js";
+import { hexOf, readColour } from "./colors.js";
 
 const hex = (text) => {
   const read = readColour(text);
@@ -90,6 +90,11 @@ describe("readColour refuses, with its reason, what a screen paints but this che
     ["lab(50% 20 30)", "this check does not read lab()"],
     ["light-dark(#fff, #000)", "this check does not read light-dark()"],
     ["hwb(200 10% 20%)", "this check does not read hwb()"],
+    // A function this reader knows, with a token or a calculation inside a channel: the cause
+    // named is what is inside, never the function around it.
+    ["hsl(var(--brand-hue) 70% 40%)", "a channel of hsl() holds var(), which this check does not resolve"],
+    ["rgb(calc(10 + 20) 0 0)", "a channel of rgb() holds calc(), which this check does not resolve"],
+    ["oklch(from #1e40af l c h)", "it is a relative colour, oklch(from ...), which this check does not resolve"],
   ];
   for (const [text, reason] of REFUSED) {
     it(text, () => expect(hex(text)).toBe(`refused: ${reason}`));
@@ -128,30 +133,5 @@ describe("the named colours", () => {
     expect(new Set(NAMES).size).toBe(148);
     for (const name of NAMES) expect(readColour(name).rgb, name).toBeDefined();
     expect(readColour("darkblack").problem).toBe("darkblack is not a colour this check reads");
-  });
-});
-
-describe("the contrast measures", () => {
-  it("the WCAG ratio is symmetric and runs from 1 to 21", () => {
-    const [black, white, grey] = ["#000000", "#ffffff", "#888888"].map((text) => readColour(text).rgb);
-    expect(contrastRatio(black, white)).toBe(21);
-    expect(contrastRatio(white, black)).toBe(21);
-    expect(contrastRatio(grey, grey)).toBe(1);
-    expect(contrastRatio(grey, white)).toBeCloseTo(3.5448862152994005, 10);
-    // The sRGB curve turns straight only below 0.04045, so a channel of 0x59 (0.35) is on the
-    // curve: #595959 on white is the familiar 7:1.
-    expect(contrastRatio(readColour("#595959").rgb, white)).toBeCloseTo(7.004729208035935, 10);
-  });
-
-  it("APCA gives the published reference values, signed by polarity", () => {
-    expect(APCA_VERSION).toBe("0.0.98G-4g");
-    const lc = (text, background) => apcaContrast(readColour(text).rgb, readColour(background).rgb);
-    expect(lc("#888888", "#ffffff")).toBeCloseTo(63.056469930209424, 10);
-    expect(lc("#ffffff", "#888888")).toBeCloseTo(-68.54146436644962, 10);
-    expect(lc("#000000", "#aaaaaa")).toBeCloseTo(58.146262578561334, 10);
-    expect(lc("#aaaaaa", "#000000")).toBeCloseTo(-56.24113336839742, 10);
-    expect(lc("#112233", "#ddeeff")).toBeCloseTo(91.66830811481631, 10);
-    expect(lc("#ddeeff", "#112233")).toBeCloseTo(-93.06770049484275, 10);
-    expect(lc("#777777", "#777777")).toBe(0);
   });
 });

@@ -207,6 +207,8 @@ async function main() {
   hash.update("\0").update(fs.readFileSync(new URL("./bootstrapSheets.js", import.meta.url)));
   hash.update("\0").update(fs.readFileSync(new URL("./tokenContrast.js", import.meta.url)));
   hash.update("\0").update(fs.readFileSync(new URL("./colors.js", import.meta.url)));
+  // The measures are @terpjs/contract's, as this package resolves them.
+  hash.update("\0").update(fs.readFileSync(new URL(import.meta.resolve("@terpjs/contract/contrast"))));
   // terp/token-contrast measures the app's sheets against the framework's palettes as the app
   // has them installed (ADR 0239): a new @terpjs/contract moves the verdict with no app file
   // changed, so its sheet and manifest are inputs too, resolved from the bootstrap as the rule

@@ -6,18 +6,24 @@
  * the normal cascade falls back to the framework's value for the rest.
  *
  *   :root {
- *     --radius-control: var(--radius-full);
+ *     --color-brand-primary: #1e40af;
  *     --shell-brand-size: 2rem;
  *   }
  *
- * A token under :root reaches every palette, so give a colour each palette's
- * own selector. The shipped palettes are midday, twilight, evening, night and
- * contrast, and the active one is applied as `data-theme` on <html> by its
- * current name (light, dark and midnight are the earlier names of midday,
- * evening and night, and no longer what is written):
+ * A token under :root is shown in every palette chosen by name, the
+ * high-contrast one included, so a colour there must reach its 7:1 as #1e40af
+ * does. It is also what the app shows on a light system before anyone picks a
+ * palette: until then the app follows the viewer's system and sets no
+ * `data-theme` on <html>. A colour meant for some palettes goes under each
+ * one's selector, by its current name (midday, twilight, evening, night or
+ * contrast; light, dark and midnight are the earlier names of midday, evening
+ * and night, and no longer what is written), and what the app shows on a dark
+ * system before anyone picks one goes inside the dark scheme's group:
  *
- *   [data-theme="midday"] { --color-brand-primary: #1d4ed8; }
- *   [data-theme="evening"] { --color-brand-primary: #1e40af; }
+ *   [data-theme="evening"] { --color-brand-primary: #1e3a8a; }
+ *   @media (prefers-color-scheme: dark) {
+ *     :root:not([data-theme]) { --color-brand-primary: #1e3a8a; }
+ *   }
  *
  * `uv run terp guide theming` has the whole recipe, including which token names
  * exist and how to ship on a palette other than midday.

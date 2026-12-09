@@ -2,10 +2,11 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { APCA_VERSION, apcaContrast, contrastRatio } from "@terpjs/contract/contrast";
 import postcss from "postcss";
 
 import { BOOTSTRAP_SHEETS, PALETTE_SELECTOR, UNPINNED, isBootstrapFile } from "./bootstrapSheets.js";
-import { APCA_VERSION, apcaContrast, contrastRatio, hexOf, readColour } from "./colors.js";
+import { hexOf, readColour } from "./colors.js";
 
 /**
  * `terp/token-contrast` (ADR 0239): the palettes an app shows keep the framework's pairings
@@ -145,20 +146,25 @@ function contenders(token, state, index) {
   return { declarations, unset: winner === null };
 }
 
-/** The colours a value can paint in one state, following `var()` through the same cascade. */
+/**
+ * The colours a value can paint in one state, following `var()` through the same cascade. Each
+ * carries `via`, the declarations it was read through after the value's own, nearest last, so a
+ * colour can be traced to the declaration that set it.
+ */
 function colours(text, state, context, seen) {
   const reference = VAR.exec(text);
-  if (!reference) return [readColour(text)];
+  if (!reference) return [{ ...readColour(text), via: [] }];
   const [, name, fallback] = reference;
   if (seen.has(name) || seen.size > MAX_REFERENCES) {
-    return [{ problem: `it refers back to itself through ${name}` }];
+    return [{ problem: `it refers back to itself through ${name}`, via: [] }];
   }
   const { declarations, unset } = contenders(name, state, context.index);
   const found = declarations.flatMap((declaration) =>
-    colours(declaration.value, state, context, new Set([...seen, name])),
+    colours(declaration.value, state, context, new Set([...seen, name]))
+      .map((colour) => ({ ...colour, via: [declaration, ...colour.via] })),
   );
   if (unset) {
-    if (fallback === undefined) found.push({ problem: `${name} is not declared` });
+    if (fallback === undefined) found.push({ problem: `${name} is not declared`, via: [] });
     else found.push(...colours(fallback.trim(), state, context, seen));
   }
   return found;
@@ -175,7 +181,8 @@ function sides(token, state, context) {
 /** The sheets' declarations indexed by token, in the order the bootstrap imports the sheets. */
 function contextOf(sheets) {
   const all = sheets
-    .flatMap(({ name, text }) => declarationsOf(text, name))
+    .flatMap(({ name, text }, sheetIndex) =>
+      declarationsOf(text, name).map((declaration) => ({ ...declaration, sheetIndex })))
     .map((declaration, order) => ({ ...declaration, order }));
   const index = new Map();
   for (const declaration of all) {
@@ -197,6 +204,31 @@ export function paintedColours({ sheets, manifest, tokens }) {
       tokens.map((token) => [token, sides(token, state, context).map((side) => (side.rgb ? hexOf(side.rgb) : side.problem))]),
     ),
   }));
+}
+
+/**
+ * The app's declaration a side's colour is reported on, or none when every declaration it was
+ * read through is the framework's. A paired token's own declaration is not enough: the house
+ * style may alias the token to one of its own that theme.css then overrides, and the framework
+ * may alias a paired token to one an app overrides. Of the app's declarations on the way, the
+ * later sheet's is taken, since theme.css is where the app departs from its house style, and
+ * within one sheet the one nearest the colour, which is the one that set it.
+ */
+function sourceOf(side) {
+  let source;
+  for (const declaration of [side.declaration, ...side.via]) {
+    if (declaration.sheet !== "tokens.css" && (source === undefined || declaration.sheetIndex >= source.sheetIndex)) {
+      source = declaration;
+    }
+  }
+  return source;
+}
+
+/** What a side paints, for a message: the token, its colour, and the tokens it was read through. */
+function painted(side, token) {
+  const set = [side.declaration, ...side.via].at(-1);
+  const through = side.via.length > 0 ? ` through ${side.via.map((declaration) => declaration.token).join(", ")}` : "";
+  return `${token} ${side.rgb ? hexOf(side.rgb) : set.value}${through}`;
 }
 
 /** A measured figure, cut (never rounded) to two places, so a shortfall never reads as the floor. */
@@ -229,11 +261,12 @@ function statesText(states) {
 }
 
 const APP_REMEDY =
-  "Choose colours that reach the floor in every palette the app shows. A colour under :root " +
-  "reaches every palette chosen by name, the high-contrast one included, so a colour meant for " +
-  "some palettes goes under their selector, [data-theme='<palette>'], beside the token it is " +
-  "painted with when that one must move as well; the palette that follows a dark system takes " +
-  "its own under :root:not([data-theme]) inside @media (prefers-color-scheme: dark). Every " +
+  "Choose colours that reach the floor in every palette the app shows. A colour under :root is " +
+  "shown in every palette chosen by name, the high-contrast one included, and on a light system " +
+  "before any is chosen; a colour meant for some palettes goes under their selector, " +
+  "[data-theme='<palette>'], beside the token it is painted with when that one must move as " +
+  "well, and the palette shown before any is chosen takes its own under :root:not([data-theme]) " +
+  "inside @media (prefers-color-scheme: light) or (prefers-color-scheme: dark). Every " +
   "pairing and its floors are published in @terpjs/contract/tokens.manifest.json (textPairs, " +
   "nonTextPairs); terp guide theming has the recipe";
 const TOOL_REMEDY =
@@ -241,8 +274,9 @@ const TOOL_REMEDY =
   "style is applied: fix the house style in that tool and apply it again, and never edit this " +
   "file. To depart from the house style in this app, declare the token in theme.css";
 const READABLE =
-  "Write it as an opaque colour this check reads: #rrggbb, rgb(), hsl(), oklch() or oklab() " +
-  "inside sRGB, a CSS named colour, or var() of a token that holds one";
+  "Write it as an opaque colour this check reads: #rrggbb, or rgb(), hsl(), oklch() or oklab() " +
+  "with a number in each channel, inside sRGB; a CSS named colour; or var() of a token that " +
+  "holds one";
 
 const UNREAD_MANIFEST =
   "The token manifest @terpjs/contract publishes (tokens.manifest.json) cannot be read from this " +
@@ -273,30 +307,29 @@ export function measureSheets({ sheets, manifest }) {
     ...manifest.textPairs.map((pair) => ({ ...pair, minimumLc: manifest.apca.minimumLc[pair.reading] })),
     ...manifest.nonTextPairs.map((pair) => ({ ...pair, nonText: true })),
   ];
-  const owned = (declaration) => declaration.sheet !== "tokens.css";
   // One note per declaration and kind (`short` or `unread`), each holding its pairings. A pairing
   // is listed once per text, which names both colours, the figures and the floor, so the states
   // it holds in are the ones where all of those are the same: the high-contrast palette's 7:1 is
-  // never folded into another palette's 4.5:1.
+  // never folded into another palette's 4.5:1. The tail follows the states: why it went unread.
   const notes = new Map();
-  const note = (declaration, kind, text, state) => {
+  const note = (declaration, kind, text, state, tail = "") => {
     const id = `${kind}:${declaration.sheet}:${declaration.line}:${declaration.token}`;
     if (!notes.has(id)) notes.set(id, { declaration, kind, entries: new Map() });
     const entries = notes.get(id).entries;
-    if (!entries.has(text)) entries.set(text, []);
-    entries.get(text).push(state);
+    if (!entries.has(`${text}${tail}`)) entries.set(`${text}${tail}`, { text, tail, states: [] });
+    entries.get(`${text}${tail}`).states.push(state);
   };
 
   for (const state of statesOf(manifest)) {
     for (const pair of pairings) {
       for (const fg of sides(pair.fg, state, context)) {
         for (const bg of sides(pair.bg, state, context)) {
-          if (!owned(fg.declaration) && !owned(bg.declaration)) continue;
-          const painted = (side, token) => `${token} ${side.rgb ? hexOf(side.rgb) : side.declaration.value}`;
+          const sources = [sourceOf(fg), sourceOf(bg)];
+          if (!sources[0] && !sources[1]) continue;
           const where = `${pair.id} (${pair.label}: ${painted(fg, pair.fg)} on ${painted(bg, pair.bg)})`;
-          for (const side of [fg, bg]) {
-            if (side.problem && owned(side.declaration)) note(side.declaration, "unread", `${where}, where ${side.problem}`, state);
-          }
+          [fg, bg].forEach((side, index) => {
+            if (side.problem && sources[index]) note(sources[index], "unread", where, state, `, where ${side.problem}`);
+          });
           if (fg.problem || bg.problem) continue;
           const floor = pair.nonText ? manifest.nonTextMinimumContrast : state.floor;
           const ratio = contrastRatio(fg.rgb, bg.rgb);
@@ -308,8 +341,8 @@ export function measureSheets({ sheets, manifest }) {
           }
           if (short.length === 0) continue;
           const text = `${where} at ${short.join(", and at ")}`;
-          for (const side of [fg, bg]) {
-            if (owned(side.declaration)) note(side.declaration, "short", text, state);
+          for (const source of sources) {
+            if (source) note(source, "short", text, state);
           }
         }
       }
@@ -317,8 +350,8 @@ export function measureSheets({ sheets, manifest }) {
   }
 
   return [...notes.values()].map(({ declaration, kind, entries }) => {
-    const listed = [...entries];
-    const shown = listed.slice(0, LISTED).map(([text, states]) => `${text} in ${statesText(states)}`);
+    const listed = [...entries.values()];
+    const shown = listed.slice(0, LISTED).map(({ text, tail, states }) => `${text} in ${statesText(states)}${tail}`);
     const more = listed.length > LISTED ? `; and ${listed.length - LISTED} more` : "";
     const lead = `${declaration.sheet}:${declaration.line}: ${declaration.token}: ${declaration.value}`;
     const body = kind === "unread"

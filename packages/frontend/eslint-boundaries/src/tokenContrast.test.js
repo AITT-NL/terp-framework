@@ -197,11 +197,12 @@ describe("measureSheets", () => {
       message:
         `theme.css:1: --brand: #60a5fa leaves pairings under the contrast they must reach: ${BUTTON} ` +
         `#60a5fa) ${SHORT} in the night palette. Choose colours that reach the floor in every palette the ` +
-        "app shows. A colour under :root reaches every palette chosen by name, the high-contrast one " +
-        "included, so a colour meant for some palettes goes under their selector, " +
-        "[data-theme='<palette>'], beside the token it is painted with when that one must move as well; " +
-        "the palette that follows a dark system takes its own under :root:not([data-theme]) inside " +
-        "@media (prefers-color-scheme: dark). Every pairing and its floors are published in " +
+        "app shows. A colour under :root is shown in every palette chosen by name, the high-contrast " +
+        "one included, and on a light system before any is chosen; a colour meant for some palettes " +
+        "goes under their selector, [data-theme='<palette>'], beside the token it is painted with when " +
+        "that one must move as well, and the palette shown before any is chosen takes its own under " +
+        ":root:not([data-theme]) inside @media (prefers-color-scheme: light) or " +
+        "(prefers-color-scheme: dark). Every pairing and its floors are published in " +
         "@terpjs/contract/tokens.manifest.json (textPairs, nonTextPairs); terp guide theming has the recipe.",
     }]);
   });
@@ -268,31 +269,76 @@ describe("measureSheets", () => {
   });
 
   it("refuses a colour it cannot measure, with the reason, rather than passing it", () => {
-    const unread = (theme, reason) => {
+    const unread = (theme, lead, painted, reason) => {
       const findings = measure({ theme });
       expect(findings).toHaveLength(1);
-      const value = theme.slice(theme.indexOf("--brand: ") + 9, theme.indexOf(";"));
       expect(findings[0].message).toBe(
-        `theme.css:1: --brand: ${value} is a colour this check cannot measure, so the pairings it is ` +
-        `painted in go unmeasured: ${BUTTON} ${value}), where ${reason} in the night palette. Write it ` +
-        "as an opaque colour this check reads: #rrggbb, rgb(), hsl(), oklch() or oklab() inside sRGB, a " +
-        "CSS named colour, or var() of a token that holds one. Choose colours that reach the floor" +
+        `theme.css:1: ${lead} is a colour this check cannot measure, so the pairings it is painted in ` +
+        `go unmeasured: ${BUTTON} ${painted}) in the night palette, where ${reason}. Write it as an ` +
+        "opaque colour this check reads: #rrggbb, or rgb(), hsl(), oklch() or oklab() with a number in " +
+        "each channel, inside sRGB; a CSS named colour; or var() of a token that holds one. Choose " +
+        "colours that reach the floor" +
         findings[0].message.slice(findings[0].message.indexOf(" in every palette the app shows.")),
       );
     };
-    unread("[data-theme='night'] { --brand: color-mix(in srgb, #0b4ea8, white 40%); }", "this check does not read color-mix()");
-    unread("[data-theme='night'] { --brand: var(--deep); }", "--deep is not declared");
-    unread("[data-theme='night'] { --brand: var(--deep); --deep: var(--brand); }", "it refers back to itself through --brand");
+    const mix = "color-mix(in srgb, #0b4ea8, white 40%)";
+    unread(`[data-theme='night'] { --brand: ${mix}; }`, `--brand: ${mix}`, mix, "this check does not read color-mix()");
+    const hue = "hsl(var(--brand-hue) 70% 40%)";
+    unread(
+      `[data-theme='night'] { --brand: ${hue}; }`, `--brand: ${hue}`, hue,
+      "a channel of hsl() holds var(), which this check does not resolve",
+    );
+    unread("[data-theme='night'] { --brand: var(--deep); }", "--brand: var(--deep)", "var(--deep)", "--deep is not declared");
+    // A loop is reported where it closes.
+    unread(
+      "[data-theme='night'] { --brand: var(--deep); --deep: var(--brand); }", "--deep: var(--brand)",
+      "var(--brand) through --deep", "it refers back to itself through --brand",
+    );
   });
 
-  it("says each thing once per declaration: what falls short, and apart from it what it cannot measure", () => {
+  it("says what falls short apart from what it cannot measure, each on the declaration that set it", () => {
     const findings = measure({
       theme: "[data-theme='night'] { --brand: var(--deep); --deep: #60a5fa; }\n" +
         "@supports (color: red) { [data-theme='night'] { --deep: color-mix(in srgb, red, blue); } }",
     });
     expect(findings.map(({ message }) => message.slice(0, message.indexOf(": button-label")))).toEqual([
-      "theme.css:1: --brand: var(--deep) leaves pairings under the contrast they must reach",
-      "theme.css:1: --brand: var(--deep) is a colour this check cannot measure, so the pairings it is painted in go unmeasured",
+      "theme.css:1: --deep: #60a5fa leaves pairings under the contrast they must reach",
+      "theme.css:2: --deep: color-mix(in srgb, red, blue) is a colour this check cannot measure, so the pairings it is painted in go unmeasured",
+    ]);
+  });
+
+  it("reports a colour read through var() on the app's declaration that set it", () => {
+    const lead = (findings) => findings.map(({ sheet, message }) => `${sheet} | ${message.slice(0, message.indexOf(" in the "))}`);
+    // The house style aliases a paired token to its own colour, and theme.css overrides that colour:
+    // the failing colour is the app's, so it is reported there, with the app's remedy.
+    const overridden = measure({
+      house: ":root { --house-blue: #1e40af; --brand: var(--house-blue); }",
+      theme: "[data-theme='night'] { --house-blue: #60a5fa; }",
+    });
+    expect(lead(overridden)).toEqual([
+      `theme.css | theme.css:1: --house-blue: #60a5fa leaves pairings under the contrast they must reach: ${BUTTON} #60a5fa through --house-blue) ${SHORT}`,
+    ]);
+    expect(overridden[0].message).toContain(". Choose colours that reach the floor");
+    // Two hops in one sheet: the colour is set by the last token on the way, and the pairing
+    // names the tokens it was read through in the order they were followed.
+    expect(lead(measure({
+      theme: "[data-theme='night'] { --brand: var(--accent); --accent: var(--deep); --deep: #60a5fa; }",
+    }))).toEqual([
+      `theme.css | theme.css:1: --deep: #60a5fa leaves pairings under the contrast they must reach: ${BUTTON} #60a5fa through --accent, --deep) ${SHORT}`,
+    ]);
+    // theme.css points a paired token at the house style's colour: the choice is the app's.
+    expect(lead(measure({
+      house: ":root { --house-pale: #93c5fd; }",
+      theme: "[data-theme='night'] { --brand: var(--house-pale); }",
+    }))).toEqual([
+      "theme.css | theme.css:1: --brand: var(--house-pale) leaves pairings under the contrast they must reach: " +
+        `${BUTTON} #93c5fd through --house-pale) at 1.80:1, under the 4.5:1 it must reach, and at Lc 37.47, under the Lc 75 its reading as secondary text asks for`,
+    ]);
+    // The framework aliases a paired token to another, which the app sets: both declarations of the
+    // pairing are the framework's, and the colour is still the app's.
+    const aliased = FRAMEWORK.replace(":root { --brand: #1d4ed8;", ":root { --brand: var(--brand-base); --brand-base: #1e40af;");
+    expect(lead(measure({ framework: aliased, theme: ":root { --brand-base: #60a5fa; }" }))).toEqual([
+      `theme.css | theme.css:1: --brand-base: #60a5fa leaves pairings under the contrast they must reach: ${BUTTON} #60a5fa through --brand-base) ${SHORT}`,
     ]);
   });
 
@@ -323,6 +369,42 @@ describe("measureSheets", () => {
         "its floors cannot be held. Install @terpjs/contract and @terpjs/eslint-boundaries at the same " +
         "version, as every Terp release ships them",
     }]);
+  });
+});
+
+describe("the examples an agent copies", () => {
+  // compliant-03 holds the examples the template's theme.css shows and compliant-04 the colour
+  // examples terp guide theming shows, each tied to its source by a test beside that source. A
+  // generated app opens on "system", which sets no data-theme on <html>: an example that only
+  // names palettes paints nothing there, and the lint, which measures the framework's colours
+  // in those states, stays quiet about it.
+  const sheetsOf = (name) => ["tokens.css", "house-style.css", "theme.css"].map((sheet) => ({
+    name: sheet,
+    text: sheet === "tokens.css"
+      ? REAL_SHEET
+      : fs.readFileSync(new URL(`../corpus/frontend/token-contrast/${name}/src/${sheet}`, import.meta.url), "utf8"),
+  }));
+  const opening = (name, tokens) => Object.fromEntries(
+    paintedColours({ sheets: sheetsOf(name), manifest: REAL_MANIFEST, tokens })
+      .filter(({ state }) => state.attribute === null)
+      .map(({ state, colours }) => [state.scheme, tokens.map((token) => colours[token])]),
+  );
+
+  it("paint their own colours where an app opens, before anyone picks a palette", () => {
+    expect(opening("compliant-03", ["--color-brand-primary"])).toEqual({
+      light: [["#1e40af"]],
+      dark: [["#1e3a8a"]],
+    });
+    expect(opening("compliant-04", ["--color-brand-primary", "--color-bg-canvas"])).toEqual({
+      light: [["#1e40af"], ["#e8eef8"]],
+      dark: [["#1e3a8a"], ["#010409"]],
+    });
+  });
+
+  it("keep every pairing's floor against the real palettes", () => {
+    for (const name of ["compliant-03", "compliant-04"]) {
+      expect(measureSheets({ sheets: sheetsOf(name), manifest: REAL_MANIFEST }), name).toEqual([]);
+    }
   });
 });
 

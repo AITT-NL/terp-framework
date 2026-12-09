@@ -1,0 +1,17 @@
+:root { --color-brand-primary: #1e40af; }
+[data-theme="evening"] { --color-brand-primary: #1e3a8a; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) { --color-brand-primary: #1e3a8a; }
+}
+[data-theme="midday"] {
+  --color-bg-canvas: #e8eef8;
+  --color-bg-subtle: #f4f7fc;
+  --color-bg-surface: #ffffff;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --color-bg-canvas: #e8eef8;
+    --color-bg-subtle: #f4f7fc;
+    --color-bg-surface: #ffffff;
+  }
+}

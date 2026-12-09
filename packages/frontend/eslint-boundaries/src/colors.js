@@ -1,20 +1,17 @@
 /**
- * A colour as an sRGB screen paints it, and the two contrast measures the framework holds its
- * palettes to: the WCAG 2.1 ratio and APCA lightness contrast (ADR 0170). Read by
- * `terp/token-contrast` (ADR 0239), which measures the colours an app's token sheets set.
+ * A colour as an sRGB screen paints it, as the sRGB channels `@terpjs/contract/contrast`
+ * measures. Read by `terp/token-contrast` (ADR 0239), which holds the colours an app's token
+ * sheets set to the floors the framework holds its own palettes to (ADR 0170).
  *
  * A value is read the way a browser reads it, or not at all. The forms read here are the ones a
  * person or a styling tool writes for a palette: `#rgb` and `#rrggbb` (with an alpha digit pair
  * only when it is opaque), `rgb()` and `hsl()` in either syntax, `oklch()` and `oklab()` inside
  * sRGB, and the CSS named colours. Anything else (a translucent colour, `currentColor`,
- * `color-mix()`, `light-dark()`, `lab()`, `color()`, a `calc()` inside a channel) is returned as
- * a reason it cannot be measured, and never as a guess: a contrast that cannot be measured is not
- * a contrast that passed. The named colours and every conversion are held to Chromium's own
+ * `color-mix()`, `light-dark()`, `lab()`, `color()`, a `var()` or `calc()` inside a channel, a
+ * relative colour) is returned as the reason it cannot be measured, and never as a guess: a
+ * contrast that cannot be measured is not a contrast that passed. The named colours and every conversion are held to Chromium's own
  * reading of the same text by colors.test.js.
  */
-
-/** The APCA build {@link apcaContrast} implements; the token manifest must name the same one. */
-export const APCA_VERSION = "0.0.98G-4g";
 
 /** The CSS named colours as Chromium computes them (measured, colors.test.js holds the table). */
 const NAMED = new Map(
@@ -199,6 +196,18 @@ export function readColour(text) {
   if (/^currentcolor$/i.test(value)) return { problem: "it takes the colour of the text around it, which differs from one element to the next" };
   const call = /^([a-z-]+)\(([^()]*)\)$/i.exec(value);
   const name = (call?.[1] ?? /^([a-z-]+)\(/i.exec(value)?.[1])?.toLowerCase();
+  if (name && FUNCTIONS[name] && /^[a-z-]+\(\s*from\s/i.test(value)) {
+    return { problem: `it is a relative colour, ${name}(from ...), which this check does not resolve` };
+  }
+  if (name && FUNCTIONS[name] && !call) {
+    // A function this reader knows, with another inside it: the outer one is not the problem.
+    const inner = [...value.matchAll(/([a-z-]*)\(/gi)][1]?.[1].toLowerCase();
+    return {
+      problem: inner
+        ? `a channel of ${name}() holds ${inner}(), which this check does not resolve`
+        : `${value} does not parse as ${name}()`,
+    };
+  }
   const convert = call ? FUNCTIONS[name] : undefined;
   if (!convert) {
     return { problem: name ? `this check does not read ${name}()` : `${value} is not a colour this check reads` };
@@ -214,41 +223,3 @@ export function readColour(text) {
 
 /** `#rrggbb` for 0 – 255 channels, for a message. */
 export const hexOf = (rgb) => `#${rgb.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
-
-/** sRGB channel → linear light, per WCAG 2.1 relative luminance. */
-function linearise(channel) {
-  const scaled = channel / 255;
-  return scaled <= 0.04045 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
-}
-
-function relativeLuminance(rgb) {
-  const [red, green, blue] = rgb.map(linearise);
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-}
-
-/** WCAG 2.1 contrast ratio between two colours, 1.0 – 21.0: the computation the palettes' own gate makes. */
-export function contrastRatio(a, b) {
-  const [darker, lighter] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => x - y);
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
-/**
- * APCA lightness contrast (Lc) of *text* on *background*, by the APCA-W3 0.0.98G-4g constants,
- * as the palettes' own gate measures it: positive for dark on light, negative for light on dark.
- */
-export function apcaContrast(text, background) {
-  const luminance = (rgb) => {
-    const [red, green, blue] = rgb.map((channel) => (channel / 255) ** 2.4);
-    const y = 0.2126729 * red + 0.7151522 * green + 0.072175 * blue;
-    return y > 0.022 ? y : y + (0.022 - y) ** 1.414;
-  };
-  const textY = luminance(text);
-  const backgroundY = luminance(background);
-  if (Math.abs(backgroundY - textY) < 0.0005) return 0;
-  if (backgroundY > textY) {
-    const sapc = (backgroundY ** 0.56 - textY ** 0.57) * 1.14;
-    return sapc < 0.1 ? 0 : (sapc - 0.027) * 100;
-  }
-  const sapc = (backgroundY ** 0.65 - textY ** 0.62) * 1.14;
-  return sapc > -0.1 ? 0 : (sapc + 0.027) * 100;
-}

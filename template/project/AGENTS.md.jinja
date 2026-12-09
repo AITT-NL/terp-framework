@@ -512,9 +512,12 @@ sentence some readers cannot read.
     colours. A colour you move must still clear the WCAG ratio and the APCA floor of every
     pairing it is painted in, in every palette, and the lint measures that: it refuses a
     colour in `theme.css` or `house-style.css` that falls short, on that sheet's import,
-    with its line, both colours and the figure (ADR 0239). A colour under `:root` reaches
-    every palette, the high-contrast one's 7:1 included, so give a colour its palette's
-    selector (`uv run terp guide theming`).
+    with its line, both colours and the figure (ADR 0239). A colour under `:root` is shown
+    in every palette chosen by name, the high-contrast one's 7:1 included, and on a light
+    system before anyone picks one, when no `data-theme` is set yet. A colour meant for
+    some palettes goes under their selectors, and what a dark system shows before anyone
+    picks goes under `:root:not([data-theme])` inside `@media (prefers-color-scheme: dark)`
+    (`uv run terp guide theming`).
   - **Type and shape are roles, not only colour.** A heading's face and weight and the
     corners of controls and of containers are `--font-family-heading`,
     `--font-weight-heading`, `--radius-control` and `--radius-container`: set them in
