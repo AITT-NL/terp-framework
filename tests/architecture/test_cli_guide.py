@@ -450,6 +450,28 @@ def test_the_theming_topic_says_the_token_sheets_hold_tokens_and_names_the_escap
     assert "// terp-allow-no-style-imports: <reason>" in text, "the guide must name the counted escape"
 
 
+def test_the_theming_topic_says_the_lint_measures_the_colours_and_shows_ones_that_pass() -> None:
+    """ADR 0239: the boundary lint measures every colour the two sheets set, in every palette. The
+    guide is where an author meets the refusal's cause, so it says what is measured, what cannot
+    be, and the counted escape. Its examples are what an agent copies, and they once showed a dark
+    palette's brand colour that leaves the primary button's white label at 2.54:1 and a brand
+    colour under :root that misses the high-contrast palette's 7:1, so they show colours under a
+    palette's selector that pass, and say why :root is not where a colour goes. Mutation: drop the
+    paragraph, the escape, the :root sentence, or put back either failing example, and this fails."""
+    text = " ".join(guide("theming").split())
+    assert "THE BOUNDARY LINT MEASURES YOUR COLOURS (ADR 0239)" in text, "the guide must say the lint measures"
+    assert "A value the lint cannot measure is refused too" in text, "the guide must say what cannot be measured"
+    assert "// terp-allow-token-contrast: <reason>" in text, "the guide must name the counted escape"
+    assert "a brand colour under `:root` is the high-contrast palette's too, and must reach its 7:1" in text, (
+        "the guide must say why a colour does not go under :root"
+    )
+    assert '[data-theme="evening"] { --color-brand-primary: #1e40af; }' in text, (
+        "the per-palette example must show a dark palette's brand colour that keeps its label legible"
+    )
+    for failing in ("#60a5fa", ":root { --color-brand-primary:", ":root { --color-bg-canvas:"):
+        assert failing not in text, f"the guide teaches a colour the lint refuses: {failing!r}"
+
+
 def test_the_theming_topic_names_the_type_and_shape_roles() -> None:
     """ADR 0223's roles are only a capability if the copy an agent reads says they exist.
 

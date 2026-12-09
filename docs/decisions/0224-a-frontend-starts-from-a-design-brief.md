@@ -80,7 +80,7 @@ is good has no failure a check can observe, and ADR 0103 calls a rule without on
 the parts that can be observed, the layout contract and one headline per page are checked on
 every screen of an app; `expectControlFitsHorizontally` runs where the app's own tests call it;
 and the contrast gate measures the framework's shipped palettes, not a brand colour an app sets in
-`theme.css`, which no control measures yet.
+`theme.css`, which no control measures yet. (Since ADR 0239 the boundary lint measures it.)
 
 ## What it does not do
 

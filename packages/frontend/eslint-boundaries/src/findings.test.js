@@ -314,6 +314,50 @@ describe("terp-boundaries-lint (the bin)", () => {
     expect(JSON.parse(fixed.stdout).findings).toEqual([]);
   }, 30_000);
 
+  it("rechecks the bootstrap when only the installed contract's palettes change", () => {
+    // terp/token-contrast measures the app's sheets against the framework's palettes as the app
+    // has them installed, so a new @terpjs/contract changes the verdict with no app file changed.
+    const manifest = {
+      base: "midday",
+      systemDark: "night",
+      themes: [{ name: "midday", minimumContrast: 4.5 }, { name: "night", minimumContrast: 4.5 }],
+      nonTextMinimumContrast: 3,
+      apca: { version: "0.0.98G-4g", minimumLc: { body: 90, secondary: 75, incidental: 60 } },
+      textPairs: [{ id: "button-label", fg: "--label", bg: "--brand", reading: "secondary", label: "button label" }],
+      nonTextPairs: [],
+    };
+    const contract = (label) =>
+      `:root { --brand: #1d4ed8; --label: #ffffff; }\n[data-theme='night'] { --label: ${label}; }\n` +
+      `@media (prefers-color-scheme: dark) { :root:not([data-theme]) { --label: ${label}; } }\n`;
+    const root = appRoot({
+      "package.json": '{ "type": "module" }',
+      "eslint.config.js": config,
+      "escape-hatch-budget.json": "{}",
+      "node_modules/@terpjs/contract/package.json": JSON.stringify({
+        name: "@terpjs/contract",
+        type: "module",
+        exports: { "./tokens.css": "./tokens.css", "./tokens.manifest.json": "./tokens.manifest.json" },
+      }),
+      "node_modules/@terpjs/contract/tokens.manifest.json": JSON.stringify(manifest),
+      // The night palette's label is a light blue: on the app's brand colour it cannot be read.
+      "node_modules/@terpjs/contract/tokens.css": contract("#60a5fa"),
+      "src/main.tsx": 'import "@terpjs/contract/tokens.css";\nimport "./house-style.css";\nimport "./theme.css";\nexport {};\n',
+      "src/house-style.css": "/* Written by a styling tool. */\n",
+      "src/theme.css": "[data-theme='night'] { --brand: #1e40af; }\n",
+    });
+    const refused = runBin(root);
+    expect(refused.status).toBe(1);
+    expect(new Set(JSON.parse(refused.stdout).findings.map(({ rule }) => rule))).toEqual(
+      new Set(["frontend/token-contrast"]),
+    );
+    // The contract is upgraded and the label is white again: without its sheet in the cache key,
+    // the stored refusal would replay over an app that now passes.
+    fs.writeFileSync(path.join(root, "node_modules/@terpjs/contract/tokens.css"), contract("#ffffff"));
+    const fixed = runBin(root);
+    expect(fixed.status).toBe(0);
+    expect(JSON.parse(fixed.stdout).findings).toEqual([]);
+  }, 30_000);
+
   it("reports budget drift even when the boundary lint fails (both halves always run)", () => {
     // The regression the merged bin exists for: with `eslint . && terp-boundaries-budget`
     // a boundary violation short-circuited the ratchet, hiding budget drift from the run.

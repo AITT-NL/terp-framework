@@ -42,11 +42,13 @@ export function isBootstrapFile(filename, cwd) {
 }
 
 // A palette's name as a styling tool writes it: quoted, letters, digits and hyphens. Unquoted, an
-// attribute value must be an identifier, which a name starting with a digit is not.
-const PALETTE_SELECTOR = new RegExp(
+// attribute value must be an identifier, which a name starting with a digit is not. The selectors
+// admitted here are the ones terp/token-contrast resolves, so it reads this grammar rather than
+// keeping one of its own.
+export const PALETTE_SELECTOR = new RegExp(
   String.raw`^(?::root)?\[data-theme=(?:'[a-z0-9-]+'|"[a-z0-9-]+"|[a-z][a-z0-9-]*)\]$`,
 );
-const UNPINNED = ":root:not([data-theme])";
+export const UNPINNED = ":root:not([data-theme])";
 const GROUPS = new Set(["media", "supports"]);
 
 /** The @font-face descriptors a typeface needs. Every other name is a property, not a descriptor. */

@@ -939,9 +939,19 @@ def test_the_scaffolded_theme_overlay_belongs_to_the_app() -> None:
         "theme.css should point at the recipe that is always available"
     )
     # ADR 0225: it holds tokens, and says so before an author writes a rule the lint refuses.
-    flat = " ".join(overlay.split())
+    # The prose is one comment, so a sentence that wraps carries the next line's " * " with it.
+    flat = " ".join(word for word in overlay.split() if word != "*")
     assert "It declares tokens and nothing else" in flat, "theme.css should say what it may hold"
     assert "The boundary lint reads this file" in flat, "theme.css should say the lint reads it"
+    # ADR 0239: the lint measures its colours, and its examples are ones that pass. It once showed
+    # a dark palette's brand colour the primary button's label cannot be read on, and a brand
+    # colour under :root, which reaches the high-contrast palette and misses its 7:1.
+    assert "measures the colours set here against every pairing the framework paints" in flat, (
+        "theme.css should say the lint measures the colours it sets"
+    )
+    assert "A token under :root reaches every palette, so give a colour each palette's own selector" in flat
+    for failing in ("#60a5fa", "--color-brand-primary: #2563eb"):
+        assert failing not in overlay, f"theme.css teaches a colour the lint refuses: {failing!r}"
 
 
 def _document_location_block(config: str) -> str:
@@ -1269,6 +1279,18 @@ def test_the_agent_rulebook_sends_edits_to_the_app_s_own_layer() -> None:
     rulebook = (_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8")
     assert "Never edit `frontend/src/house-style.css`" in rulebook
     assert "theme.css" in rulebook
+
+
+def test_both_rulebooks_say_the_lint_measures_the_colours_an_app_sets() -> None:
+    """ADR 0239: an agent that moves a colour meets the contrast refusal in its lint run, and the
+    rulebook it reads first is where it learns that the colour is measured in every palette and
+    that a colour under :root reaches all of them. Mutation: drop either copy's sentence, and this
+    fails."""
+    app = " ".join((_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8").split())
+    assert "the lint measures that: it refuses a colour in `theme.css` or `house-style.css`" in app
+    assert "A colour under `:root` reaches every palette, the high-contrast one's 7:1 included" in app
+    template = " ".join((_PROJECT.parent / "AGENTS.md").read_text(encoding="utf-8").split())
+    assert "measures each colour it sets against every pairing the palettes paint" in template
 
 
 # --------------------------------------------------------------------------- #

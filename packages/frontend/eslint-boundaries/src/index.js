@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { localModuleSource, moduleClassNames, moduleImports } from "./cssModules.js";
+import { tokenContrast } from "./tokenContrast.js";
 import tseslint from "typescript-eslint";
 
 import {
@@ -1306,6 +1307,7 @@ const terpPlugin = {
     "no-unsafe-href": noUnsafeHref,
     "no-unsafe-target-blank": noUnsafeTargetBlank,
     "timestamp-inputs-carry-their-offset": timestampInputsCarryTheirOffset,
+    "token-contrast": tokenContrast,
   },
 };
 
@@ -1803,6 +1805,7 @@ export function terpBoundaries() {
         "terp/layout-contract": "error",
         "terp/no-inline-styling": "error",
         "terp/no-style-imports": "error",
+        "terp/token-contrast": "error",
         "terp/no-cross-module-imports": "error",
         "terp/no-dom-html-injection": "error",
         "terp/no-eval": "error",

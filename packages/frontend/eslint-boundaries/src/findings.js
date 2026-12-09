@@ -44,6 +44,7 @@
 
 import fs from "node:fs";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -53,6 +54,7 @@ import { ESLint } from "eslint";
 import { checkBudget, sourceFiles } from "./budget.js";
 import { activeLayoutContract, catalogRuleId, catalogRuleIds, terpBoundaries } from "./index.js";
 import { SPEC_VERSION } from "./spec.js";
+import { TOKENS_MANIFEST, TOKENS_SHEET } from "./tokenContrast.js";
 
 /** This package's own version — the `checker.version` a check report carries. */
 const PACKAGE_VERSION = JSON.parse(
@@ -203,6 +205,22 @@ async function main() {
   // A repacked adapter can change the CSS policy without changing app sources.
   hash.update("\0").update(fs.readFileSync(new URL("./cssModules.js", import.meta.url)));
   hash.update("\0").update(fs.readFileSync(new URL("./bootstrapSheets.js", import.meta.url)));
+  hash.update("\0").update(fs.readFileSync(new URL("./tokenContrast.js", import.meta.url)));
+  hash.update("\0").update(fs.readFileSync(new URL("./colors.js", import.meta.url)));
+  // terp/token-contrast measures the app's sheets against the framework's palettes as the app
+  // has them installed (ADR 0239): a new @terpjs/contract moves the verdict with no app file
+  // changed, so its sheet and manifest are inputs too, resolved from the bootstrap as the rule
+  // resolves them.
+  const fromBootstrap = createRequire(path.join(cwd, "src", "main.tsx"));
+  for (const specifier of [TOKENS_SHEET, TOKENS_MANIFEST]) {
+    let bytes = Buffer.from("<missing>");
+    try {
+      bytes = fs.readFileSync(fromBootstrap.resolve(specifier));
+    } catch {
+      // Not installed: the rule stays silent then, and so does this key.
+    }
+    hash.update("\0").update(specifier).update("\0").update(bytes);
+  }
   for (const file of fs.globSync("src/**/*.module.css", { cwd }).sort()) {
     hash.update("\0").update(file).update("\0").update(fs.readFileSync(path.join(cwd, file)));
   }
