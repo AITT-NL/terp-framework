@@ -34,10 +34,12 @@ export function DataViewPagination({
 }: DataViewPaginationProps) {
   const { strings, format, formatCount } = useDataViewText();
 
+  // The empty state already explains a settled zero and provides its next action.
+  if (totalCount === 0) return null;
   const known = totalCount !== undefined;
   const pageCount = Math.max(1, Math.ceil((totalCount ?? 0) / pagination.pageSize));
   const pageIndex = Math.min(pagination.pageIndex, pageCount - 1);
-  const from = !known || totalCount === 0 ? 0 : pageIndex * pagination.pageSize + 1;
+  const from = !known ? 0 : pageIndex * pagination.pageSize + 1;
   const to = Math.min(totalCount ?? 0, (pageIndex + 1) * pagination.pageSize);
 
   const goTo = (index: number) => onPaginationChange({ ...pagination, pageIndex: index });

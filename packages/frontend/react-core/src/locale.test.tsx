@@ -58,12 +58,12 @@ describe("LocaleProvider + LanguageSwitcher", () => {
       </LocaleProvider>,
     );
     expect(screen.getByText("Sign out")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Language" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Language: / }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Nederlands" }));
     expect(screen.getByText("Uitloggen")).toBeInTheDocument();
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("nl");
     // The switcher itself follows the active catalog too.
-    expect(screen.getByLabelText("Taal")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Taal: Nederlands" })).toBeInTheDocument();
   });
 
   it("restores a persisted locale and lists native names", () => {
@@ -73,7 +73,7 @@ describe("LocaleProvider + LanguageSwitcher", () => {
         <LanguageSwitcher />
       </LocaleProvider>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Taal" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Taal: / }));
     expect(screen.getByRole("menuitemradio", { name: "English" })).toBeInTheDocument();
     expect(screen.getByRole("menuitemradio", { name: "Nederlands" })).toHaveAttribute("aria-checked", "true");
   });
@@ -305,7 +305,7 @@ describe("LocaleProvider + LanguageSwitcher", () => {
     );
     expect(document.documentElement.lang).toBe("nl");
 
-    fireEvent.click(screen.getByRole("button", { name: "Taal" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Taal: / }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "English" }));
     expect(document.documentElement.lang).toBe("en");
   });

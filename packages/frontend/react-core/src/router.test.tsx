@@ -834,7 +834,7 @@ describe("buildAppRouter", () => {
       expect(screen.getByRole("heading", { level: 1, name: "Profile" })).toBeInTheDocument(),
     );
     // The identity comes from the server-validated session (email + role), framed by a Page.
-    expect(screen.getByText("editor (20)")).toBeInTheDocument();
+    expect(screen.getByText("Role: editor")).toBeInTheDocument();
   });
 
   it("lets an app manifest claim /profile over the built-in page", async () => {

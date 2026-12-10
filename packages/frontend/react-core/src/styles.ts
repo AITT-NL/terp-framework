@@ -118,7 +118,7 @@
  */
 
 import { recordAnchor, recordLinkWrapper } from "./dataview/recordLink";
-import { NARROW_VIEWPORT, ROOMY_VIEWPORT_QUERY, WIDE_VIEWPORT_QUERY } from "./breakpoints";
+import { MEDIUM_VIEWPORT, NARROW_VIEWPORT, ROOMY_VIEWPORT_QUERY, WIDE_VIEWPORT_QUERY } from "./breakpoints";
 
 /** The `<style>` element id used to detect a prior injection. */
 export const TERP_STYLES_ID = "terp-core-styles";
@@ -322,7 +322,7 @@ html {
 [data-terp="button"][data-variant="secondary"] {
   background: var(--color-neutral-0);
   color: var(--color-neutral-900);
-  border-color: var(--color-border-default);
+  border-color: var(--color-border-subtle);
 }
 /* The danger as a filled surface, on tokens of its own (ADR 0170 §6, the split ADR 0093 §5
    made for the accent): the danger INK is light in a dark palette so it reads on the app's own
@@ -2143,7 +2143,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   min-height: var(--shell-header-height);
   box-sizing: border-box;
   background: var(--color-neutral-0);
-  border-block-end: 1px solid var(--color-border-default);
+  border-block-end: 1px solid var(--color-border-subtle);
 }
 [data-terp="appshell-header-group"] {
   display: flex;
@@ -2516,6 +2516,19 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* A detail description can carry a record reference, address or location. Keep it readable
+   on phones even when shorter overview introductions collapse. */
+@media ${MEDIUM_VIEWPORT} {
+  [data-terp="page-header"][data-record-context] [data-terp="page-meta"] {
+    display: flex;
+  }
+  [data-terp="page-header"][data-record-context] [data-terp="page-description"] {
+    display: block;
+    flex-basis: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 /* The band's CHROME, which needs no shell above it and so is not gated on one. Its height
    and its border are what make the row a band rather than a title line, and they are correct
    wherever Page renders — the workbench's specimen cards and the unit tests included.
@@ -2555,7 +2568,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   row-gap: calc((var(--shell-header-height) - 1px - var(--density-control-min-height)) / 2);
   min-height: var(--shell-header-height);
   box-sizing: border-box;
-  border-block-end: 1px solid var(--color-neutral-200);
+  border-block-end: 1px solid var(--color-border-subtle);
 }
 /* The trail's line and the cluster's are at least a control tall, so the trail alone is the
    same height as a line holding the cluster, and centres in it. The trail's own list is centred
@@ -3523,10 +3536,13 @@ html:has([data-terp="page-sequence"]) {
    zero-diff in LTR, the one place logical properties cost nothing here. 16rem is
    a fixed design width, not a caller measurement, so it is rule-side. */
 [data-terp="dataview-toolbar-search"] > [data-terp="input"] {
-  border-color: var(--color-border-default);
+  border-color: var(--color-border-subtle);
   padding: 0 var(--space-6);
   width: 16rem;
   max-width: 100%;
+}
+[data-terp="dataview-toolbar-search"] > input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
 }
 /* The clear-search button, the package's fourth bare-glyph icon button.
    Deliberately NOT merged into the combobox clear button's selector list: that
@@ -3640,7 +3656,7 @@ input[data-terp="input"][type="password"]::-ms-reveal {
     --density-control-min-height: max(2.75rem, var(--density-comfortable-control-min-height));
   }
   [data-terp="dataview-toolbar-search"] {
-    flex: 1 1 7.5rem;
+    flex: 1 1 100%;
     min-width: 0;
   }
   [data-terp="dataview-toolbar-search"] > [data-terp="input"] {
@@ -3657,10 +3673,6 @@ input[data-terp="input"][type="password"]::-ms-reveal {
     min-width: 2.5rem;
   }
   [data-terp="login-form"] input { font-size: 1rem; }
-}
-
-@media (max-width: 360px) {
-  [data-terp="dataview-toolbar-search"] { flex-basis: 100%; }
 }
 
 /* A linked record title reads like the row's label. The anchor stays in the tab order;
@@ -3968,62 +3980,38 @@ th[data-terp="dataview-actions-cell"] > span {
   gap: var(--space-1);
 }
 [data-terp="dataview-card-heading"] {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-  justify-content: space-between;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 [data-terp="dataview-card-title"] {
   font-weight: var(--font-weight-medium);
   font-size: .9375rem;
 }
-/* The status slot is a PLACE, not a pill. It used to wear one -- a neutral-100 fill, space-2
-   of inline padding and a full radius -- around whatever the status column rendered, and what
-   a status column renders is usually a Badge, which is a pill already: so the card showed a
-   badge inside a slightly wider grey capsule, and a slot carrying a badge AND a date (one cell,
-   two things) put both in it. The fill could only ever be seen as that stray margin.
-
-   Bare now: the column's own content decides how it looks. Plain text still reads as
-   secondary, at the size it had, in --color-fg-muted rather than the neutral-700 it sat in on
-   its own fill: without that fill the text lands on whichever tone wash the card took, and
-   fg-muted is the ink declared and measured against all five (see the meta rule below). */
-[data-terp="dataview-card-status"] {
-  display: inline-flex;
-  align-items: center;
-  font-size: var(--font-size-sm);
-  color: var(--color-fg-muted);
+/* Share the label track across the facts of one card. Long values wrap in their own track. */
+[data-terp="dataview-card-fields"] > dl {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
 }
-/* Subtitle and date share one name because they share every declaration. Two
-   markers would suggest the sheet distinguishes them, and it does not.
-
-   The ink is --color-fg-muted rather than the --color-fg-subtle every other
-   subdued surface in this sheet takes, and that is a contrast fix rather than a
-   preference. A card's background is whichever soft tone getRowTone returned, and
-   subtle fails WCAG AA against three of the six surfaces this text can land on:
-   measured, light neutral-100 4.34, light info-soft 4.46 and light danger-soft
-   4.35. fg-muted is 6.10 at its worst across all five themes, and carries the
-   same value as --color-neutral-600 in every one of them, so this costs nothing
-   but the name.
-
-   Worth knowing HOW that was found, because the lesson is about the lane rather
-   than the colour. The numbers in the next sentence are the raw
-   --color-neutral-500 step this rule originally carried — four failures rather
-   than three, because midnight's neutral-500 (#7d8590) sits below the fg-subtle
-   its palette lifts it to (#8b949e) and took info-soft to 4.12. This layout had
-   no specimen at all, so the pairing had never been rendered for axe to measure;
-   the first card specimen failed immediately.
-   And axe reported exactly ONE of the four failures — the light danger-soft one
-   — because the specimen paints the danger and warning tones and midnight's two
-   failures are on info and success. Fixing what axe named would have left three
-   real failures standing behind tones no specimen renders, which is why the fix
-   is the token and why all five tone washes are now declared pairings. */
 [data-terp="dataview-card-meta"] {
-  font-size: var(--font-size-caption);
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: baseline;
   color: var(--color-fg-muted);
+  font-size: var(--font-size-caption);
+  overflow-wrap: anywhere;
+}
+[data-terp="dataview-card-status"] {
+  font-weight: var(--font-weight-medium);
+}
+[data-terp="dataview-card-meta"] > dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--color-fg-default);
   font-variant-numeric: tabular-nums;
 }
-
 /* The expand toggle, and the panel row it opens ---------------------------- */
 /* The toggle wears the shared iconbutton marker rather than a name of its own,
    which is the third time the package has met this exact control: a bare
@@ -4100,7 +4088,7 @@ th[data-terp="dataview-actions-cell"] > span {
   min-height: 2rem;
   padding: var(--space-1) var(--space-2);
   background: var(--color-neutral-0);
-  border: 1px solid var(--color-border-default);
+  border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--color-neutral-700);
@@ -4133,7 +4121,7 @@ th[data-terp="dataview-actions-cell"] > span {
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
   background: transparent;
-  border: 1px solid var(--color-border-default);
+  border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--color-neutral-700);
@@ -4559,7 +4547,7 @@ button[data-terp="input"][data-placeholder="true"] {
   justify-content: center;
   width: 2rem;
   height: 2rem;
-  border: 1px solid var(--color-border-default);
+  border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-neutral-700);
@@ -4643,6 +4631,12 @@ button[data-terp="input"][data-placeholder="true"] {
    the spare space below, where a hint would have been. */
 [data-terp="field-body"] {
   align-content: start;
+}
+[data-terp="field-label-text"] > small {
+  margin-inline-start: var(--space-2);
+  color: var(--color-fg-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-normal);
 }
 [data-terp="field-label-text"] {
   font-weight: var(--font-weight-medium);
@@ -5492,7 +5486,7 @@ button[data-terp="input"][data-placeholder="true"] {
   padding: var(--space-1) var(--space-2);
   background: transparent;
   color: var(--color-neutral-700);
-  border: 1px solid var(--color-border-default);
+  border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-control);
   cursor: pointer;
   font-family: var(--font-family-sans);
@@ -6077,7 +6071,7 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 /* The magnifier and search text identify this field. Use the surface for hover feedback. */
 [data-terp="dataview-toolbar-search"] > [data-terp="input"]:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) {
-  border-color: var(--color-border-default);
+  border-color: var(--color-border-subtle);
   background-color: var(--color-bg-subtle);
 }
 [data-terp="input"]:focus,

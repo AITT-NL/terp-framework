@@ -84,7 +84,7 @@ export interface LayoutShellDeclaration {
  * declares one and keeps it everywhere, which is the right answer for a mark that does survive.
  */
 export interface LayoutBrandDeclaration {
-  /** The mark inside the app's own frame; the shell sizes it, so an oversized file is scaled. */
+  /** The shell sizes the mark. Same-origin assets also identify the app on its default sign-in screen. */
   readonly logo?: string;
   /** The mark for a dark palette. The stylesheet picks, by the appearance of the palette in
    *  force rather than by the viewer's platform — an app may pin a dark palette on a light

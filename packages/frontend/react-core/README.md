@@ -300,6 +300,11 @@ line of `Text`, a titled region as `Card variant="plain"`. A page that boxes eve
 `Card` reads as one object repeated; which block a shape of data takes is in
 `terp guide layouts`.
 
+A record reference or location in a `DetailPage` description stays visible on phones.
+For a two-panel detail screen, `<Grid template="2:1" stackFirst="second">` puts the
+second panel first in phone reading and keyboard order. Place reference facts in the
+first panel and the task with its prerequisites in the second.
+
 ## The packaged admin area
 
 Every Terp backend mounts the base-profile admin capabilities (users, groups +

@@ -80,6 +80,38 @@ describe("renderTerpApp", () => {
     root.remove();
   });
 
+  it("shows the product name and local artwork before sign-in", async () => {
+    const root = document.body.appendChild(document.createElement("div"));
+    renderTerpApp({
+      title: "Record desk",
+      baseUrl: "https://api.test",
+      layout: { shell: { brand: { logo: "/mark.svg", logoDark: "https://images.example.test/dark.svg" } } },
+      modules: { "./modules/notes/module.tsx": notesModule },
+      rootElement: root,
+    });
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(screen.getByText("Record desk")).toBeVisible();
+    expect(Array.from(root.querySelectorAll("img"), image => image.src)).toEqual([
+      new URL("/mark.svg", document.baseURI).href,
+    ]);
+    root.remove();
+  });
+
+  it("keeps a custom signed-in logo component inside the authenticated shell", async () => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const ShellLogo = vi.fn(() => <span>Workspace logo</span>);
+    renderTerpApp({
+      title: "Record desk",
+      baseUrl: "https://api.test",
+      logo: <ShellLogo />,
+      modules: { "./modules/notes/module.tsx": notesModule },
+      rootElement: root,
+    });
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(ShellLogo).not.toHaveBeenCalled();
+    root.remove();
+  });
+
   it("registers the app's error copy, including codes it invented", async () => {
     // Fourth instance of one shape: a seam that is exported, documented and unreachable
     // from the one call that owns everything between the root and the router. An app that

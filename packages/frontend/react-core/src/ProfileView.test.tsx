@@ -68,7 +68,8 @@ describe("ProfileView", () => {
       expect(screen.getByRole("heading", { level: 1, name: "Profile" })).toBeInTheDocument(),
     );
     expect(screen.getAllByText("jane.doe@example.com").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("editor (20)")).toBeInTheDocument();
+    expect(screen.getByText("Role: editor")).toBeInTheDocument();
+    expect(screen.queryByText(/editor \(20\)/)).not.toBeInTheDocument();
 
     // The identity block, which nothing asserted before: the initials tile was entirely
     // unreached by any test, and is aria-hidden so axe skips it too. Markers plus the
@@ -85,8 +86,8 @@ describe("ProfileView", () => {
     expect(email?.getAttribute("style")).toBeNull();
     expect(document.querySelectorAll('[data-terp="profile-card"]')).toHaveLength(2);
     // The stacked preference controls live here (settings surface).
-    expect(screen.getByLabelText("Theme")).toBeInTheDocument();
-    expect(screen.getByLabelText("Language")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Theme: / })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Language: / })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() =>

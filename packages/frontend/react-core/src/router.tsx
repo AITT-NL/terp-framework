@@ -17,6 +17,7 @@ import type { ComponentType, ReactNode } from "react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ModuleManifest, NavGroup, UiText } from "@terpjs/contract";
 
+import { brandMark } from "./BrandMark";
 import { AppShell } from "./AppShell";
 import { ProfileView } from "./ProfileView";
 import type {
@@ -391,17 +392,6 @@ function DefaultUnauthorized() {
  * built-in {@link ProfileView} mounts at {@link PROFILE_PATH} unless a manifest claims that
  * path. Wrap the returned router in `<TerpProvider><RouterProvider router={router}/></TerpProvider>`.
  */
-/**
- * A declared path as the element the shell's slot takes.
- *
- * `alt=""` because the mark is decorative here: the shell renders the app's title beside it,
- * so a name on the image would have a screen reader announce the app twice. That is also what
- * the template's own commented example does, and what an app hand-writing the option should do.
- */
-function brandMark(path: string | undefined) {
-  return path === undefined ? undefined : <img src={path} alt="" />;
-}
-
 export function buildAppRouter(
   manifests: readonly ModuleManifest[],
   options: BuildAppRouterOptions,

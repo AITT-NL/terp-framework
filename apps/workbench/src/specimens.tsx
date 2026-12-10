@@ -3810,21 +3810,27 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
         node: (
           <DetailPage
             title="Customer master"
+            description="Reference CM-1042 · Central office"
             parents={[
               { label: "Records", to: "/records" },
               { label: "Sync definitions", to: "/records/syncs" },
             ]}
             actions={<Button variant="secondary">Run now</Button>}
           >
-            <DetailList
-              layout="aligned"
-              items={[
-                { label: "Source", value: "sap://prd/customers" },
-                { label: "Target", value: "terp://ledger/customers" },
-                { label: "Window", value: "02:00–04:00 UTC" },
-                { label: "Retention", value: "90 days" },
-              ]}
-            />
+            <Grid template="2:1" stackFirst="second">
+              <DetailList
+                layout="aligned"
+                items={[
+                  { label: "Source", value: "sap://prd/customers" },
+                  { label: "Target", value: "terp://ledger/customers" },
+                  { label: "Window", value: "02:00–04:00 UTC" },
+                  { label: "Retention", value: "90 days" },
+                ]}
+              />
+              <Card title="Review">
+                <Field label="Decision note"><Input /></Field>
+              </Card>
+            </Grid>
             <Divider />
             <Card title="Recent runs" variant="plain">
               <DataView repository={SYNC_REPOSITORY} columns={SYNC_COLUMNS} />

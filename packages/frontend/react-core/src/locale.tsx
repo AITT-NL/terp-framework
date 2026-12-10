@@ -387,6 +387,8 @@ export const LOCALE_NL: LocaleCatalog = {
     dataViewExpandRow: "Rij uitklappen",
     dataViewCollapseRow: "Rij inklappen",
     dataViewEmpty: "Niets om te tonen.",
+    dataViewNoSearchResults: "Geen resultaten voor ‘{query}’.",
+    fieldRequired: "Verplicht",
     dataViewLoading: "Laden…",
     dataViewRefreshing: "Bijwerken…",
     dataViewErrorTitle: "De gegevens konden niet worden geladen.",
@@ -586,8 +588,8 @@ export function LanguageSwitcher({ variant = "stacked" }: LanguageSwitcherProps)
       // a rule for it must reach both. Deriving the owner from the conditional root marker made
       // this panel "language-switcher" when inline and "popover" when stacked.
       data-owner="language-switcher"
-      trigger={<Icon name="globe" size="1.15rem" />}
-      triggerLabel={strings.language}
+      trigger={<><Icon name="globe" size="1.15rem" />{!isInline && context.labelOf(context.locale)}</>}
+      triggerLabel={isInline ? strings.language : `${strings.language}: ${context.labelOf(context.locale)}`}
     >
       {({ close }) => (
         <>

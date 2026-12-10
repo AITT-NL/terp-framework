@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { NARROW_VIEWPORT } from "../breakpoints";
+import { useIsMobile } from "../useIsMobile";
+import { Button } from "../ui/Button";
 import { EmptyState } from "../EmptyState";
 import { ErrorState } from "../ErrorState";
 import { useFormatNumber } from "../format";
@@ -115,6 +116,7 @@ interface DataViewBaseProps<T> {
   toolbarTrailing?: ReactNode;
   /** Rendered inside the empty state (e.g. a "clear filters" button). */
   emptyActions?: ReactNode;
+  /** Empty collection title. Override strings.noSearchResults for an unmatched search. */
   emptyMessage?: UiText;
   /** Custom error state; defaults to {@link ErrorState}. */
   renderError?: (error: unknown) => ReactNode;
@@ -157,27 +159,9 @@ export function DataView<T>(props: DataViewProps<T>) {
   );
 }
 
-function useIsMobile(): boolean {
-  const [isMobile, setIsMobile] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia(NARROW_VIEWPORT).matches,
-  );
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return;
-    }
-    const media = window.matchMedia(NARROW_VIEWPORT);
-    const onChange = () => setIsMobile(media.matches);
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, []);
-  return isMobile;
-}
-
 function DataViewInner<T>(props: DataViewProps<T>) {
-  const { strings, resolve } = useDataViewText();
+  const viewRef = useRef<HTMLDivElement>(null);
+  const { strings, resolve, format } = useDataViewText();
   const formatNumber = useFormatNumber();
   const embedded = props.variant === "embedded";
   // Only the compact value is expressible as an attribute; see the prop's doc comment.
@@ -351,7 +335,7 @@ function DataViewInner<T>(props: DataViewProps<T>) {
   };
 
   const content = (() => {
-    if (isLoading) {
+    if (isLoading || (isFetching && rows.length === 0 && error == null)) {
       return <DataViewSkeleton label={resolve(strings.loading)} />;
     }
     if (error !== null && error !== undefined) {
@@ -364,13 +348,32 @@ function DataViewInner<T>(props: DataViewProps<T>) {
       );
     }
     if (rows.length === 0) {
+      if (props.repository.capabilities.search && state.search.trim()) {
+        return (
+          <EmptyState
+            size="compact"
+            title={format(strings.noSearchResults, { query: state.search })}
+            action={
+              <>
+                <Button variant="secondary" onClick={() => {
+                  viewRef.current?.querySelector<HTMLInputElement>('[data-terp="dataview-toolbar-search"] input')?.focus();
+                  state.setSearch("");
+                }}>
+                  {resolve(strings.clearSearch)}
+                </Button>
+                {props.emptyActions}
+              </>
+            }
+          />
+        );
+      }
       return <EmptyState title={props.emptyMessage ?? strings.empty} action={props.emptyActions} />;
     }
     if (layout === "cards") {
       return (
         <DataViewCardList
           rows={rows}
-          columns={state.orderedColumns}
+          columns={state.visibleColumns}
           getRowId={getRowId}
           onRowClick={props.onRowClick}
           getRowLabel={props.getRowLabel}
@@ -450,7 +453,7 @@ function DataViewInner<T>(props: DataViewProps<T>) {
       props.toolbarContent !== undefined ||
       props.toolbarTrailing !== undefined;
     return (
-      <div data-terp="dataview" data-variant={variantAttribute} data-density={densityAttribute}>
+      <div ref={viewRef} data-terp="dataview" data-variant={variantAttribute} data-density={densityAttribute}>
         {heading}
         {showsEmbeddedToolbar && (
           <DataViewToolbar<T>
@@ -499,7 +502,7 @@ function DataViewInner<T>(props: DataViewProps<T>) {
   const fitsSmallestPage = totalCount !== undefined && totalCount <= smallestPage;
 
   return (
-    <div data-terp="dataview" data-variant={variantAttribute} data-density={densityAttribute}>
+    <div ref={viewRef} data-terp="dataview" data-variant={variantAttribute} data-density={densityAttribute}>
       {heading}
       <DataViewToolbar<T>
         searchEnabled={props.repository.capabilities.search}

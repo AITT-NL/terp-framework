@@ -478,6 +478,7 @@ const UI_TEXT_PROPERTIES = new Set([
   "moveUp",
   "nextPage",
   "noOptionsText",
+  "noSearchResults",
   "openRow",
   "pageOf",
   "pageSize",

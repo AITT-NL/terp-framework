@@ -2166,3 +2166,21 @@ test("the type and shape roles resolve to the scale until a theme sets them, and
   expect(below[alert]!.corner, "a step's own reader follows it below the root").toBe("3px");
   expect(below[button]!.corner, "a role keeps the value it resolved on the root").toBe("7px");
 });
+
+test("a record keeps its reference and task panel when the viewport narrows", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto("/?theme=midday&only=detail-page");
+  const grid = page.locator('[data-specimen="detail-page"] [data-terp="grid"]').first();
+  const note = grid.getByRole("textbox", { name: "Decision note" });
+  await note.fill("Checked");
+  await expect(grid.locator(":scope > :first-child")).toContainText("Source");
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 840 });
+    await expect(grid.locator(":scope > :first-child")).toContainText("Review");
+    await expect(page.getByText("Reference CM-1042 · Central office")).toBeVisible();
+    await expect(note).toHaveValue("Checked");
+  }
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await expect(grid.locator(":scope > :first-child")).toContainText("Source");
+  await expect(note).toHaveValue("Checked");
+});

@@ -168,9 +168,12 @@ versioned envelope; corrupt data falls back to defaults) and
   mode resets whenever the page selection is broken.
 - **Responsive**: auto-switches to the stacked card layout at the mobile breakpoint
   until the user chooses a layout explicitly (manual choice wins). Cards are composed
-  from `meta.mobileSlot` (`title` / `subtitle` / `status` / `date`), with
+  from the visible columns. The `title` slot names the record, with the first column as
+  fallback. Status fields come first, followed by the remaining fields in column order,
+  each paired with its label. Use `mobileSlot: "hidden"` for a table-only field and
   `renderCard(row)` as a full escape hatch; selection, actions and expansion keep
-  working in card view.
+  working in card view. Column visibility is a display preference. The server controls
+  which fields a user may receive.
 - **Density**: `density="compact"` stamps `data-density="compact"` on the root, which
   re-scopes the live density tokens for the whole subtree — cell padding here, plus the
   control heights `Button`, `Input` and `Select` already read, so the toolbar tightens

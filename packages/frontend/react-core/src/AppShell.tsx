@@ -2,10 +2,11 @@ import type { NavGroup, NavItem } from "@terpjs/contract";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { NARROW_VIEWPORT } from "./breakpoints";
+import { useIsMobile } from "./useIsMobile";
 import { groupNav } from "./nav";
 import { activeNavPath } from "./navActive";
-import { Icon, NavIcon, TerpMark } from "./icons";
+import { Icon, NavIcon } from "./icons";
+import { BrandMark } from "./BrandMark";
 import { LanguageSwitcher } from "./locale";
 import { injectTerpStyles } from "./styles";
 import { ThemeToggle } from "./theme";
@@ -236,24 +237,6 @@ export const SIDEBAR_STORAGE_KEY = "terp.sidebar";
  * argument for a shared constant had no consumer either.
  */
 
-function useIsMobile(): boolean {
-  const [isMobile, setIsMobile] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia(NARROW_VIEWPORT).matches,
-  );
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return;
-    }
-    const media = window.matchMedia(NARROW_VIEWPORT);
-    const onChange = (event: MediaQueryListEvent) => setIsMobile(event.matches);
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, []);
-  return isMobile;
-}
 
 /**
  * The persisted rail choice, falling back to `defaultCollapsed` when nothing is stored.
@@ -280,7 +263,7 @@ const defaultRenderBrandLink: RenderBrandLink = ({ to, children }) => (
   </a>
 );
 
-function PanelIcon() {
+function PanelIcon({ drawer }: { drawer: boolean }) {
   return (
     <svg
       width="1.25em"
@@ -293,8 +276,12 @@ function PanelIcon() {
       aria-hidden="true"
       focusable={false}
     >
-      <rect x="3" y="4.5" width="18" height="15" rx="1.5" />
-      <path d="M9.5 4.5v15" />
+      {drawer ? <path d="M3 6h18M3 12h18M3 18h18" /> : (
+        <>
+          <rect x="3" y="4.5" width="18" height="15" rx="1.5" />
+          <path d="M9.5 4.5v15" />
+        </>
+      )}
     </svg>
   );
 }
@@ -454,21 +441,11 @@ export function AppShell({
   // Both marks render when a dark one is given, and the SHEET picks — see `logoDark`. When it
   // is not, there is one child and no attribute, so the common case adds a wrapper and nothing
   // else.
-  const mark = logo ?? <TerpMark />;
   const brand = renderBrandLink({
     to: "/",
     children: (
       <>
-        <span data-terp="appshell-mark">
-          {logoDark === undefined ? (
-            mark
-          ) : (
-            <>
-              <span data-appearance="light">{mark}</span>
-              <span data-appearance="dark">{logoDark}</span>
-            </>
-          )}
-        </span>
+        <BrandMark logo={logo} logoDark={logoDark} />
         <strong data-terp="appshell-brand-title">{resolvedTitle}</strong>
       </>
     ),
@@ -686,7 +663,7 @@ export function AppShell({
               }
               onClick={toggleSidebar}
             >
-              <PanelIcon />
+              <PanelIcon drawer={isMobile} />
             </button>
           )}
           {headerNav && navigation}

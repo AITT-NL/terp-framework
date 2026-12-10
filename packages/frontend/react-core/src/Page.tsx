@@ -297,7 +297,11 @@ export function Page({
             additive; the tag is load-bearing. For the same reason the body below takes no
             wrapper of its own — not even a display: contents one, since article.children is a
             DOM traversal and would see it. */}
-        <header data-terp="page-header" data-has-meta={metaAttribute}>
+        <header
+          data-terp="page-header"
+          data-has-meta={metaAttribute}
+          data-record-context={(slotOwner === "DetailPage" && hasDescription) || undefined}
+        >
           <div data-terp="page-heading">
             {/* The trail carries the h1 as its leaf. No wrapper of its own any more: the crumb
                 row it used to sit in existed to hold a 2rem floor above the title row, and

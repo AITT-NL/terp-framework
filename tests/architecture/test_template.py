@@ -372,6 +372,8 @@ def test_frontend_ships_a_favicon_that_index_html_actually_links() -> None:
     assert favicon.exists(), "the template ships no default tab mark"
     index = (frontend / "index.html.jinja").read_text(encoding="utf-8")
     assert 'href="/favicon.svg"' in index
+    declaration = (frontend / "layout-contract.json.jinja").read_text(encoding="utf-8")
+    assert '"brand": { "logo": "/favicon.svg" }' in declaration
     assert 'rel="icon"' in index
     # And it carries both appearances itself. A favicon is a separate document that never sees
     # the page's tokens, so this is the only place its dark variant can live.

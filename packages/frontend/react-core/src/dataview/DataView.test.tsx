@@ -92,6 +92,40 @@ describe("DataView states", () => {
     expect(screen.getByRole("button", { name: "Reset" })).toBeInTheDocument();
   });
 
+  it("clears an empty search, restores focus, and preserves other filter controls", async () => {
+    const clearFilters = vi.fn();
+    render(<DataView repository={inMemoryRepo()} columns={COLUMNS}
+      onClearFilters={clearFilters} emptyActions={<button>Request an item</button>} />);
+    await screen.findByText("Broken printer");
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "absent" } });
+    const empty = (await screen.findByText("No results for “absent”.")).parentElement!;
+    expect(within(empty).getByRole("button", { name: "Request an item" })).toBeVisible();
+    fireEvent.click(within(empty).getByRole("button", { name: "Clear search" }));
+    expect(await screen.findByText("Broken printer")).toBeVisible();
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
+    expect(clearFilters).not.toHaveBeenCalled();
+  });
+
+  it("labels visible card fields and honours table-only and user-hidden columns", async () => {
+    const columns: DataViewColumn<Ticket>[] = [
+      ...COLUMNS,
+      { id: "reference", header: "Reference", accessor: (row) => row.id },
+      { id: "extra", header: "Table only", accessor: () => "Long note", meta: { mobileSlot: "hidden" } },
+    ];
+    render(<DataView repository={inMemoryRepo()} columns={columns} />);
+    await screen.findByText("Broken printer");
+    fireEvent.click(screen.getByRole("button", { name: "View options" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Status" }));
+    fireEvent.click(screen.getByRole("button", { name: "View options" }));
+    fireEvent.click(screen.getByRole("button", { name: "Card view" }));
+    const first = screen.getByText("Broken printer").closest("li")!;
+    expect(within(first).getByText("Reference").nextElementSibling).toHaveTextContent("1");
+    expect(within(first).queryByText("Status")).toBeNull();
+    expect(within(first).queryByText("Long note")).toBeNull();
+  });
+
   it("shows the error state when the repository rejects", async () => {
     const failing: DataViewRepository<Ticket> = {
       query: () => Promise.reject(new Error("boom")),
@@ -695,7 +729,7 @@ describe("DataView localisation", () => {
     );
     expect(await screen.findByText("1–4 of 4 results")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Language" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Language: / }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Nederlands" }));
 
     expect(await screen.findByText("1–4 van 4 resultaten")).toBeInTheDocument();
@@ -719,7 +753,7 @@ describe("DataView localisation", () => {
     );
     expect(await screen.findByText("1–1 of 1 result")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Language" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Language: / }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Nederlands" }));
 
     expect(await screen.findByText("1–1 van 1 resultaat")).toBeInTheDocument();

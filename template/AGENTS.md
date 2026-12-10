@@ -68,6 +68,11 @@ direction and the reason
 in the brief, replace the status line with the date you wrote it, and change the brief in the
 same change as the screens whenever the design changes.
 
+Verify a populated list, a record detail and an empty search on a phone. Keep a record's
+reference in the DetailPage description. In a two-panel workflow, use
+`<Grid template="2:1" stackFirst="second">` for reference facts beside the decision panel.
+The second panel then comes first in phone reading and keyboard order.
+
 Screens compose the **`@terpjs/react-core` component surface** — the full catalog is in
 `node_modules/@terpjs/react-core/README.md` (bootstrap/providers, page archetypes
 `AppShell`/`Page`/`OverviewPage`/`DetailPage`/`HubPage`/`DashboardPage`/`FormPage`/`SettingsPage`/`SplitPage`/`WorkspacePage`, data via `DataView` +

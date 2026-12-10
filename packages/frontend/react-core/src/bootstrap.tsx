@@ -4,6 +4,7 @@ import type { ComponentType, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { ModuleManifest, NavGroup, UiText } from "@terpjs/contract";
 
+import { signInMark } from "./BrandMark";
 import { LoginView } from "./LoginView";
 import type { DevCredentials } from "./LoginView";
 import { RequireAuth } from "./RequireAuth";
@@ -431,6 +432,9 @@ export function renderTerpApp(options: RenderTerpAppOptions): void {
                 fallback={
                   options.login ?? (
                     <LoginView
+                      title={options.title}
+                      logo={signInMark(layout.brand?.logo, root.ownerDocument)}
+                      logoDark={signInMark(layout.brand?.logoDark, root.ownerDocument)}
                       ssoProviders={options.ssoProviders}
                       devCredentials={options.devCredentials}
                     />

@@ -12,6 +12,15 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Responsive DataView cards keep visible fields with their labels and put status in a
+  consistent position. Set `mobileSlot: "hidden"` on table-only columns. Search misses
+  show the query and a clear action. Detail pages keep record descriptions on phones.
+  Two-panel grids can put the task first on phones with `stackFirst="second"`.
+- Midday controls use the subtle header divider. Sign-in shares the app name and brand
+  with the shell, profile preferences show their selected values, and required fields
+  have a visible label. Custom framework locales should supply `fieldRequired` and
+  `dataViewNoSearchResults` (including its `{query}` placeholder).
+
 - Page summaries show related counts as compact, wrapping text. Headline figures emphasise
   the value. The shell subheader has balanced vertical padding and the search, view switch
   and view options share a height. Secondary buttons, framed icon controls, row actions

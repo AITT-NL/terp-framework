@@ -1733,6 +1733,11 @@ Data collections (DataView)
   renders it; header text is UiText. There is no `keyField` prop: row identity is
   `getRowId` on the repository. Row actions and batch actions are declared as data
   (the component renders the token-styled controls).
+- On a phone, visible columns are labelled card fields. Mark the record name with
+  mobileSlot: "title", the state with "status", and table-only detail with "hidden".
+  A status dot and its text suit ordinary states. Use a Badge in the cell renderer when
+  an exceptional state needs emphasis. Give bars a meaningful maximum or show a count.
+  A filtered tab's summary should use the same query scope as its collection.
 - Persist per-user view preferences via the ViewStateRepository seam
   (LocalStorageViewStateRepository for the browser; InMemoryViewStateRepository in tests).
 - For a simple titled CRUD list (no tables), ResourceList over useResource is the

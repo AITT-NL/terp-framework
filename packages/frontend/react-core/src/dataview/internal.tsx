@@ -83,6 +83,7 @@ function dataViewStrings(strings: TerpStrings): DataViewTextSet {
     expandRow: strings.dataViewExpandRow,
     collapseRow: strings.dataViewCollapseRow,
     empty: strings.dataViewEmpty,
+    noSearchResults: strings.dataViewNoSearchResults,
     loading: strings.dataViewLoading,
     refreshing: strings.dataViewRefreshing,
     errorTitle: strings.dataViewErrorTitle,

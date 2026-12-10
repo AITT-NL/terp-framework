@@ -1,7 +1,8 @@
 import { useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 
-import { TerpMark } from "./icons";
+import { BrandMark } from "./BrandMark";
+import type { UiText } from "./uiText";
 import { useAuth, useSso } from "./TerpProvider";
 import { useStrings, useUiText } from "./uiText";
 import { Button } from "./ui/Button";
@@ -10,6 +11,10 @@ import { Input } from "./ui/Input";
 import type { SsoProvider } from "./sso";
 
 export interface LoginViewProps {
+  /** The product identity displayed on the signed-out screen. */
+  title?: UiText;
+  logo?: ReactNode;
+  logoDark?: ReactNode;
   /**
    * SSO providers to offer alongside the credentials form (ADR 0058). Each renders a
    * "Continue with {label}" button that opens the provider flow through the session's
@@ -56,7 +61,7 @@ export interface DevCredentials {
  * locale. The parts are `display: contents`: they generate no box, so each field and the button
  * stay grid items of the form and its gap falls between them exactly as before.
  */
-export function LoginView({ ssoProviders = [], devCredentials }: LoginViewProps = {}) {
+export function LoginView({ title, logo, logoDark, ssoProviders = [], devCredentials }: LoginViewProps = {}) {
   const auth = useAuth();
   const sso = useSso();
   const strings = useStrings();
@@ -97,9 +102,10 @@ export function LoginView({ ssoProviders = [], devCredentials }: LoginViewProps 
     <main data-terp="login-view">
       <div data-terp="login-card">
         <div data-terp="login-brand">
-          <TerpMark />
-          <h1 data-terp="login-title">{strings.signIn}</h1>
+          <BrandMark logo={logo} logoDark={logoDark} />
+          {title !== undefined ? <strong>{resolve(title)}</strong> : <h1 data-terp="login-title">{strings.signIn}</h1>}
         </div>
+        {title !== undefined && <h1 data-terp="login-title">{strings.signIn}</h1>}
         <form data-terp="login-form" onSubmit={onSubmit}>
           {/* Labelled through `Field`, not by placeholder. A placeholder is not an
               accessible name and it disappears the moment someone types, so the field a
@@ -142,7 +148,7 @@ export function LoginView({ ssoProviders = [], devCredentials }: LoginViewProps 
           {devCredentials ? (
             <Button
               type="button"
-              variant="secondary"
+              variant="ghost"
               fullWidth
               disabled={busy}
               onClick={() => {

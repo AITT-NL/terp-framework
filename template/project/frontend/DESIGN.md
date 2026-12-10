@@ -34,7 +34,13 @@ were offered, the one that was picked, and why.
 Use header navigation for a few short destinations and a sidebar for grouped areas. At phone
 width, check that the primary action, current destination and record title are easy to find.
 On an overview, give related counts short labels and put the detail link in the record title.
-Check an actual populated screen in both Midday and Night before changing individual tokens.
+Check a populated list at desktop width and at 390px and 320px in Midday and Night.
+Name the fields someone needs to choose a record. Cards keep each visible column with its
+label. Use `mobileSlot: "hidden"` for secondary details that belong only in the table.
+Put the address or reference needed to identify a record in the DetailPage description.
+For a decision beside reference facts, use a two-panel Grid with `stackFirst="second"` to
+lead with the decision on phones. Place its action after the information needed to take it.
+Check a search with zero matches and reach the next action with the keyboard.
 
 ## Voice
 

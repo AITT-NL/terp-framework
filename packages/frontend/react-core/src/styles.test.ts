@@ -554,7 +554,7 @@ describe("cascade structure", () => {
       "box-sizing: border-box",
     );
     expect(chrome, "the band is what separates chrome from content").toContain(
-      "border-block-end: 1px solid var(--color-neutral-200)",
+      "border-block-end: 1px solid var(--color-border-subtle)",
     );
     // The block padding is ONE INSET, and the row gap is the same inset: every control's line
     // of the band at least a control tall (pinned below), with the inset at the edges and
@@ -2425,7 +2425,7 @@ describe("what a review of the screens in use changed", () => {
       '[data-terp="dataview-toolbar-search"] > [data-terp="input"]',
     ];
     for (const selector of framed) {
-      expect(ruleBody(always, selector), selector).toMatch(/border[^;]*var\(--color-border-default\)/);
+      expect(ruleBody(always, selector), selector).toMatch(/border[^;]*var\(--color-border-subtle\)/);
     }
     expect(ruleBody(always, '[data-terp="input"]')).toContain("var(--color-border-strong)");
   });

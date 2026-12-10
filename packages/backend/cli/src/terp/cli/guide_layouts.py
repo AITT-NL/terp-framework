@@ -105,6 +105,10 @@ Layout contracts (slot-typed layouts, ADR 0079)
       a section beside another        -> Grid template="2:1" ("1:2", "3:1", or the equal
                                          "1:1" / "1:1:1" / "1:1:1:1"), which collapses on a
                                          phone where columns={4} would clip
+      record reference or location    -> DetailPage description, visible at phone widths
+      decision beside reference facts -> Grid template="2:1" stackFirst="second" with the
+                                         reference first and the decision panel second.
+                                         On a phone the decision becomes the first panel.
   Contrast is that ranking — the figures in their band, containers stepped back onto
   --color-bg-subtle, the data forward on the surface — so a block that should stand out
   is a different shape of data, not a custom colour.

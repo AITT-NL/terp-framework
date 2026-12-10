@@ -32,28 +32,19 @@ export interface DataViewCardListProps<T> {
   rowActions?: (row: T) => DataViewRowAction<T>[];
 }
 
-function slotValue<T>(
-  columns: DataViewColumn<T>[],
-  row: T,
-  slot: "title" | "subtitle" | "status" | "date",
-  renderCell: ReturnType<typeof useCellRenderer>,
-  maxima: ReadonlyMap<string, number>,
-): ReactNode {
-  const column = columns.find((candidate) => candidate.meta?.mobileSlot === slot);
-  if (column === undefined) {
-    return null;
-  }
-  return renderCell(column, row, maxima);
-}
-
 /**
- * The stacked card layout: each row becomes a card auto-composed from the columns'
- * `mobileSlot` meta (title, subtitle, status, date), with `renderCard` as a full
+ * The stacked card layout: visible columns become a title and labelled facts,
+ * with `mobileSlot` setting their roles and `renderCard` as a full
  * escape hatch. Selection, row actions and expansion keep working in card view
  * (standard actions collapse into the ellipsis menu).
  */
 export function DataViewCardList<T>(props: DataViewCardListProps<T>) {
   const { strings, resolve, format } = useDataViewText();
+  const columns = props.columns.filter((column) => column.meta?.mobileSlot !== "hidden");
+  const titleColumn = columns.find((column) => column.meta?.mobileSlot === "title") ?? columns[0];
+  const fields = columns.filter((column) => column !== titleColumn);
+  const statusFields = fields.filter((column) => column.meta?.mobileSlot === "status");
+  const metadata = [...statusFields, ...fields.filter((column) => column.meta?.mobileSlot !== "status")];
   const maxima = useMemo(() => barMaxima(props.columns, props.rows), [props.columns, props.rows]);
 
   return (
@@ -106,7 +97,13 @@ export function DataViewCardList<T>(props: DataViewCardListProps<T>) {
                   {props.renderCard !== undefined ? (
                     props.renderCard(row)
                   ) : (
-                    <DefaultCardBody recordTitle={!clickable} row={row} columns={props.columns} maxima={maxima} />
+                    <DefaultCardBody
+                      recordTitle={!clickable}
+                      row={row}
+                      titleColumn={titleColumn}
+                      fields={metadata}
+                      maxima={maxima}
+                    />
                   )}
                 </div>
                 {props.rowActions !== undefined && (
@@ -134,29 +131,45 @@ export function DataViewCardList<T>(props: DataViewCardListProps<T>) {
 function DefaultCardBody<T>({
   recordTitle,
   row,
-  columns,
+  titleColumn,
+  fields,
   maxima,
 }: {
   recordTitle: boolean;
   row: T;
-  columns: DataViewColumn<T>[];
+  titleColumn: DataViewColumn<T> | undefined;
+  fields: DataViewColumn<T>[];
   maxima: ReadonlyMap<string, number>;
 }) {
   const renderCell = useCellRenderer();
-  const title = slotValue(columns, row, "title", renderCell, maxima);
-  const subtitle = slotValue(columns, row, "subtitle", renderCell, maxima);
-  const status = slotValue(columns, row, "status", renderCell, maxima);
-  const date = slotValue(columns, row, "date", renderCell, maxima);
+  const { resolve } = useDataViewText();
   return (
     <div data-terp="dataview-card-fields">
-      <div data-terp="dataview-card-heading">
-        <span data-terp="dataview-card-title" data-record-title={recordTitle || undefined}>{title}</span>
-        {status !== null && (
-          <span data-terp="dataview-card-status">{status}</span>
-        )}
-      </div>
-      {subtitle !== null && <span data-terp="dataview-card-meta">{subtitle}</span>}
-      {date !== null && <span data-terp="dataview-card-meta">{date}</span>}
+      {titleColumn && (
+        <div data-terp="dataview-card-heading">
+          <div
+            data-terp="dataview-card-title"
+            data-record-title={(recordTitle && titleColumn.meta?.mobileSlot === "title") || undefined}
+          >
+            {renderCell(titleColumn, row, maxima)}
+          </div>
+        </div>
+      )}
+      {fields.length > 0 && (
+        <dl>
+          {fields.map((column) => {
+            const status = column.meta?.mobileSlot === "status";
+            return (
+              <div key={column.id} data-terp="dataview-card-meta">
+                <dt>{resolve(column.meta?.label ?? column.header)}</dt>
+                <dd data-terp={status ? "dataview-card-status" : undefined}>
+                  {renderCell(column, row, maxima)}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+      )}
     </div>
   );
 }
