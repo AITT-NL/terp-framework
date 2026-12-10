@@ -12,6 +12,9 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `ResourceList` submits its built-in create form once while a save is pending and
+  shows the Add button as busy. The input stays editable: a successful save clears only
+  an unchanged draft, and a refused save preserves the draft for retry.
 - The migration checker and signed release listing recognise unique-index replacements when the preceding migrations prove that every existing row already satisfies the replacement on SQLite and PostgreSQL.
 - Tests that inspect source can request the `terp_source_root` pytest fixture. During diff-mutation it points to a pristine project snapshot while normal imports exercise mutants. Baseline failures include the failing pytest node when available and the command to replay the check.
 - **A generated app's production images build on newer bases.** terp-arch's base-image table
