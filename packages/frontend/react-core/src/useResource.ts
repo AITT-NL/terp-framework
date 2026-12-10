@@ -19,7 +19,7 @@ export interface Resource<T, TCreate> {
    * A screen that cannot tell the difference should say "N shown", not "N of 0".
    */
   total?: number;
-  /** True while the initial load or a reload is in flight. */
+  /** True while the latest list request is in flight. */
   loading: boolean;
   /** The last error message, or `null` when the most recent load succeeded. */
   error: string | null;
@@ -80,6 +80,8 @@ export interface ResourceSource<T, TCreate> {
  * inline closures without triggering a reload loop. Pass `deps` (e.g. a route param the query
  * closes over) to reload automatically when they change — a detail view keyed by `$id` refreshes
  * on in-place navigation instead of showing the previous record.
+ * Only the latest list request may update state. Superseded requests still settle, but their
+ * rows, errors and loading state are ignored, including after effect cleanup.
  */
 export function useResource<T, TCreate = void>(
   source: ResourceSource<T, TCreate>,
@@ -87,6 +89,7 @@ export function useResource<T, TCreate = void>(
 ): Resource<T, TCreate> {
   const sourceRef = useRef(source);
   sourceRef.current = source;
+  const requestId = useRef(0);
 
   const [items, setItems] = useState<T[]>([]);
   const [total, setTotal] = useState<number | undefined>(undefined);
@@ -100,20 +103,22 @@ export function useResource<T, TCreate = void>(
   }, []);
 
   const reload = useCallback(async () => {
+    const request = ++requestId.current;
     setLoading(true);
     setError(null);
     setCause(null);
     try {
       const answer = await sourceRef.current.list();
+      if (request !== requestId.current) return;
       // Rows alone leave the total unknown rather than zero: a source that does not
       // report one has said nothing about how many there are, and a screen that reads
       // `undefined` as 0 announces an empty result set over a full page of rows.
       setItems(Array.isArray(answer) ? answer : answer.items);
       setTotal(Array.isArray(answer) ? undefined : answer.total);
     } catch (caught) {
-      fail(caught);
+      if (request === requestId.current) fail(caught);
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
     // The spread keys the loader to caller-declared dependencies (route params etc.).
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -121,6 +126,10 @@ export function useResource<T, TCreate = void>(
 
   useEffect(() => {
     void reload();
+    return () => {
+      // Invalidate pending reads on navigation, unmount and StrictMode's effect replay.
+      requestId.current += 1;
+    };
   }, [reload]);
 
   const mutate = useCallback(
