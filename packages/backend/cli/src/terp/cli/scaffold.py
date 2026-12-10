@@ -250,8 +250,9 @@ _TEST_PY = '''\
 
 These start at the manifest, because that is what decides who may reach this module at
 all — and they are here so the module is not born untested (``modules_ship_tests``).
-Extend them: the tests worth having drive the routes against a client, and the example
-application's ``tests/conftest.py`` shows the fixtures that takes.
+When adding a custom write, exercise its route with a caller who may perform it and a
+caller or input it must refuse. Read the stored result in a fresh request after refusal.
+Run ``terp guide testing`` for a stale-edit example.
 """
 
 from __future__ import annotations

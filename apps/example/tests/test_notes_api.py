@@ -62,15 +62,24 @@ def test_update_increments_version(client_factory, editor) -> None:
 
 def test_stale_update_conflicts(client_factory, editor) -> None:
     client = client_factory(editor)
-    created = client.post("/api/v1/notes/", json={"title": "x"}).json()
-    note_id = created["id"]
-    # First update succeeds (version 1 -> 2).
-    first = client.patch(f"/api/v1/notes/{note_id}", json={"title": "y", "version": 1})
-    assert first.status_code == 200
-    # Re-using the now-stale version 1 is rejected (optimistic concurrency).
-    stale = client.patch(f"/api/v1/notes/{note_id}", json={"title": "z", "version": 1})
+    created = client.post("/api/v1/notes/", json={"title": "Original", "body": "Keep this"})
+    assert created.status_code == 201
+    original = created.json()
+    path = f"/api/v1/notes/{original['id']}"
+    version = original["version"]
+
+    saved = client.patch(path, json={"title": "First edit", "version": version})
+    assert saved.status_code == 200
+    assert saved.json()["title"] == "First edit"
+    assert saved.json()["body"] == "Keep this"
+    assert saved.json()["version"] > version
+
+    stale = client.patch(path, json={"body": "Late edit", "version": version})
     assert stale.status_code == 409
     assert stale.json()["code"] == "stale_data"
+    stored = client.get(path)
+    assert stored.status_code == 200
+    assert stored.json() == saved.json()
 
 
 def test_actor_stamps_capture_creator_and_last_editor(client_factory, editor) -> None:
