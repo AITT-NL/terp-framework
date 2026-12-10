@@ -8,7 +8,10 @@
   open their frontend section with it), `tests/architecture/test_layout_archetypes.py` (the
   brief's list of archetypes names them all), `tests/architecture/test_cli_version.py` (the
   upgrade report lists it among the files a re-render leaves alone) and
-  `tests/architecture/test_docs_parity.py` (the delivered AGENTS.md lists the topic).
+  `tests/architecture/test_docs_parity.py` (the delivered AGENTS.md lists the topic). Amended by
+  [ADR 0240](0240-the-brief-says-how-the-app-speaks-and-the-guide-names-the-habits-to-leave-out.md)
+  on 2026-12-09: the brief has a fifth section, Voice, the guide names the habits an agent adds by
+  default, and the review checks both; the brief never holds a copy of the tokens' values.
 - **Date:** 2026-11-28.
 - **Relates:** [ADR 0223](0223-type-and-shape-have-roles-as-colour-does.md) (the type and shape
   roles a direction is stated in), [ADR 0169](0169-a-page-is-composed-from-the-shape-of-its-data.md)
