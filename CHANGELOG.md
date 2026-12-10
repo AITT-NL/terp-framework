@@ -14,6 +14,7 @@ decision, 0001 onwards.
 
 - The migration checker and signed release listing recognise unique-index replacements when the preceding migrations prove that every existing row already satisfies the replacement on SQLite and PostgreSQL.
 - Tests that inspect source can request the `terp_source_root` pytest fixture. During diff-mutation it points to a pristine project snapshot while normal imports exercise mutants. Baseline failures include the failing pytest node when available and the command to replay the check.
+- A new app's design brief (`frontend/DESIGN.md`) has a fifth section, Voice: how the app speaks to its people, formally or not, in the words of their work. `terp guide design` teaches what the words do (a heading says what the screen holds, a button what pressing it does, labels in sentence case) and names the habits coding agents add by default, as advice: a small label above a heading, numbered headings that are not steps, a second button beside every primary action, a welcome banner on a screen people work in, boxed cards inside boxed cards, decoration that looks like state. The review against the brief checks both, and the brief and the guide say the tokens' values are never copied into the brief, which a token block in the style of other DESIGN.md formats would do (ADR 0240).
 
 ## 0.52.0 — 2026-12-08
 
