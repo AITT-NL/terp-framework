@@ -105,12 +105,24 @@ def test_unauthenticated_is_denied(client_factory) -> None:
     assert response.json()["code"] == "authentication_required"
 
 
-def test_viewer_cannot_mutate(client_factory, viewer) -> None:
-    client = client_factory(viewer)
-    assert client.get("/api/v1/notes/").status_code == 200
-    response = client.post("/api/v1/notes/", json={"title": "nope"})
-    assert response.status_code == 403
-    assert response.json()["code"] == "permission_denied"
+def test_viewer_can_read_but_cannot_create(client_factory, viewer, editor) -> None:
+    path = "/api/v1/notes/"
+    payload = {"title": "Shared note"}
+    writer = client_factory(editor)
+    reader = client_factory(viewer)
+    created = writer.post(path, json=payload)
+    assert created.status_code == 201
+    visible = reader.get(path)
+    assert visible.status_code == 200
+    assert visible.json()["items"] == [created.json()]
+
+    refused = reader.post(path, json=payload)
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "permission_denied"
+    stored = writer.get(path)
+    assert stored.status_code == 200
+    assert stored.json()["total"] == 1
+    assert stored.json()["items"] == [created.json()]
 
 
 def test_deny_by_default_boots_closed_without_policy() -> None:
