@@ -231,6 +231,11 @@ describe(
         // layouts.test.js with the same spelling.
         continue;
       }
+      if (entry.id === "frontend/token-contrast") {
+        // It reads the bootstrap's sheets from disk, which a one-line module snippet has none
+        // of; its marker behaviour is covered by tokenContrast.test.js with the same spelling.
+        continue;
+      }
       // Any other rule without a snippet used to be skipped here in silence, which is
       // how two rules shipped with their opt-out parity never checked.
       it(`${entry.id} has a violating snippet here`, () => {

@@ -412,8 +412,8 @@ def test_the_design_topic_teaches_the_brief_before_the_first_screen() -> None:
     """ADR 0224: a frontend starts from a design brief, and this topic is its recipe.
 
     An agent reaches it from the app's AGENTS.md, so the parts it has to act on are held
-    here: where the brief lives and the line that says it is not written yet, its four
-    sections, an archetype for every job (read from the layout contract, so the table cannot
+    here: where the brief lives and the line that says it is not written yet, its five
+    sections (Voice joined them in ADR 0240), an archetype for every job (read from the layout contract, so the table cannot
     lose a row or stay a release behind), what an app that already has screens does instead
     of offering fresh directions, the theming and layouts topics it leans on, and that the
     review against the brief is advice rather than a gate. Mutation: drop any of those from
@@ -423,8 +423,12 @@ def test_the_design_topic_teaches_the_brief_before_the_first_screen() -> None:
     text = guide("design")
     assert "frontend/DESIGN.md" in text, "the topic must say where the brief lives"
     assert "Status: not written yet" in text, "the topic must name the line a new brief carries"
-    for section in ("Who uses it", "Screens", "Direction", "Not this"):
+    for section in ("Who uses it", "Screens", "Direction", "Voice", "Not this"):
         assert section in text, f"terp guide design must name the brief's {section!r} section"
+    # "Voice" alone is also in the line about an older brief, so its row is held by its words.
+    assert "Voice how the app speaks to its people" in " ".join(text.split()), (
+        "the brief's table must say what the Voice section holds"
+    )
     missing = sorted(name for name in _shipped_archetypes() if name not in text)
     assert not missing, f"terp guide design must say which job each archetype serves; it omits {missing}"
     flat = " ".join(text.split())
@@ -440,6 +444,59 @@ def test_the_design_topic_teaches_the_brief_before_the_first_screen() -> None:
     assert "advice, not a gate" in text, "the review must say it is advice, not a control"
 
 
+def test_the_design_topic_teaches_the_voice_and_names_the_habits_to_leave_out() -> None:
+    """ADR 0240: the words are part of the design, and the defaults every agent reaches for
+    are named where it reads the recipe.
+
+    The brief's Voice section is only useful if the topic says what it governs: headings in
+    the words of the work, buttons that say what pressing them does, empty and failed states
+    that say what to do, labels written in sentence case. The habits are a list because an
+    agent cannot avoid what nobody named, and each is held by the words an agent would look
+    for. The review checks both, and the brief is prose that never copies the tokens' values,
+    which live in every sheet that sets them. A brief written before Voice existed gains it when
+    it next changes, or an older app's agent is never told to write it. None of it is a gate,
+    and the topic says so. The Card habit names the boxed variant: a plain Card is how a
+    section owns its heading, and an agent told to drop every Card inside a surface would
+    leave a bare heading the layout contract refuses. Mutation: drop the words paragraph, any
+    habit, the review's line, the line against a copied token block, a sheet it names, or the
+    line about an older brief, and this fails."""
+    flat = " ".join(guide("design").split())
+    for words in (
+        "THE WORDS ARE PART OF THE DESIGN",
+        "a heading says what the screen holds",
+        "a button says what pressing it does",
+        "Labels and column headings are written in sentence case",
+        "where the framework shows a label in capitals, its stylesheet does that",
+    ):
+        assert words in flat, f"terp guide design must teach the voice: it lost {words!r}"
+    for habit in (
+        "a small label set above a heading, or a Badge that is not a status",
+        "numbers before headings (01, 02) where the sections are not steps in an order",
+        "a second, quieter button beside every primary action",
+        "a welcome banner or a hero above the work on a screen people use daily",
+        "a boxed Card inside a boxed Card, or a boxed Card around every group (a titled "
+        'section that needs no frame is a Card with variant="plain")',
+        "decoration that looks like state",
+    ):
+        assert habit in flat, f"terp guide design must name the habit {habit!r}"
+    assert "No check refuses them, so look for them yourself" in flat, (
+        "the habits are advice, and the topic must not let them read as a control"
+    )
+    assert "the words speak in the brief's voice, and none of the habits above shows" in flat, (
+        "the review against the brief must check the voice and the habits"
+    )
+    assert "never copies their values: a YAML or JSON token block in DESIGN.md" in flat, (
+        "the topic must say the brief names tokens and never holds a copy of them"
+    )
+    for sheet in ("tokens.css", "house-style.css", "theme.css", "layout-contract.json"):
+        assert sheet in flat.split("never copies their values")[1].split("If the person")[0], (
+            f"the line against a copied token block must name {sheet} among what sets the look"
+        )
+    assert "A brief written before it had a Voice section gains one the next time the brief changes" in flat, (
+        "an older app's brief is never re-seeded, so the topic must tell its agent to add Voice"
+    )
+
+
 def test_the_theming_topic_says_the_token_sheets_hold_tokens_and_names_the_escape() -> None:
     """ADR 0225: theme.css and house-style.css are read as token sheets. An author who meets the
     refusal needs the guide to say what the sheets are for and where a rule no token can express
@@ -448,6 +505,51 @@ def test_the_theming_topic_says_the_token_sheets_hold_tokens_and_names_the_escap
     text = " ".join(guide("theming").split())
     assert "DECLARE TOKENS AND NOTHING ELSE" in text, "the guide must say what the two sheets hold"
     assert "// terp-allow-no-style-imports: <reason>" in text, "the guide must name the counted escape"
+
+
+_GUIDE_COLOUR_EXAMPLES = (
+    _CLI_SRC.parents[3]
+    / "packages/frontend/eslint-boundaries/corpus/frontend/token-contrast/compliant-04/src/theme.css"
+)
+
+
+def _colour_examples(topic: str) -> str:
+    """The topic's indented CSS examples that set a colour, as one sheet, in the order shown."""
+    blocks: list[list[str]] = [[]]
+    for line in topic.splitlines():
+        if line.startswith("      ") and line.strip():
+            blocks[-1].append(line[6:])
+        elif blocks[-1]:
+            blocks.append([])
+    return "".join(f"{line}\n" for block in blocks if any("--color-" in line for line in block) for line in block)
+
+
+def test_the_theming_topic_says_the_lint_measures_the_colours_and_shows_ones_that_pass() -> None:
+    """ADR 0239: the boundary lint measures every colour the two sheets set, in every palette. The
+    guide is where an author meets the refusal's cause, so it says what is measured, what cannot
+    be, and the counted escape. Its colour examples are what an agent copies. They once showed a
+    dark palette's brand colour that leaves the primary button's white label at 2.54:1, then only
+    palettes' selectors, which paint nothing where a generated app opens: on "system", with no
+    data-theme on <html>. So they are held, exactly, to the boundary lint's corpus case
+    compliant-04, which the lint measures against the real palettes and tokenContrast.test.js
+    holds to paint where an app opens. Mutation: drop the paragraph, the escape, the :root or the
+    "system" sentence, or change an example, and this fails."""
+    topic = guide("theming")
+    text = " ".join(topic.split())
+    assert "THE BOUNDARY LINT MEASURES YOUR COLOURS (ADR 0239)" in text, "the guide must say the lint measures"
+    assert "A value the lint cannot measure is refused too" in text, "the guide must say what cannot be measured"
+    assert "// terp-allow-token-contrast: <reason>" in text, "the guide must name the counted escape"
+    assert "A colour there is the high-contrast palette's too, so it must reach that palette's 7:1" in text, (
+        "the guide must say what a colour under :root has to reach"
+    )
+    assert '"system" is also where an app opens until someone picks' in text, (
+        "the guide must say where an app opens, which is where its examples have to paint"
+    )
+    corpus = _GUIDE_COLOUR_EXAMPLES.read_text(encoding="utf-8")
+    assert _colour_examples(topic) == corpus, (
+        "terp guide theming's colour examples and the corpus case the lint measures them in "
+        f"({_GUIDE_COLOUR_EXAMPLES.relative_to(_CLI_SRC.parents[3])}) have drifted apart: change both"
+    )
 
 
 def test_the_theming_topic_names_the_type_and_shape_roles() -> None:

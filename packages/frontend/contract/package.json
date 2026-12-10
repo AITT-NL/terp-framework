@@ -8,7 +8,8 @@
     "./schema": "./src/schema.d.ts",
     "./openapi.json": "./openapi.json",
     "./tokens.css": "./src/tokens.css",
-    "./tokens.manifest.json": "./src/tokens.manifest.json"
+    "./tokens.manifest.json": "./src/tokens.manifest.json",
+    "./contrast": "./src/contrast.js"
   },
   "types": "./src/index.ts",
   "bin": {

@@ -1,0 +1,14 @@
+:root {
+  --radius-control: var(--radius-full);
+}
+
+[data-theme="evening"],
+[data-theme="night"] {
+  --color-brand-primary: #1e40af;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --color-brand-primary: #1e40af;
+  }
+}

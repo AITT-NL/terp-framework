@@ -366,8 +366,9 @@ Two boundaries are never autonomous agent decisions:
 Start a frontend from its design brief, `frontend/DESIGN.md` (`uv run terp guide design`).
 While it still says "Status: not written yet", write it before you build or restyle a screen:
 who uses the app and for which tasks, each screen with its archetype, its one primary action
-and its headline figure, and the direction the app takes, stated as tokens in
-`frontend/src/theme.css` and keys in `frontend/layout-contract.json`. If the person already chose
+and its headline figure, the direction the app takes, stated as tokens in
+`frontend/src/theme.css` and keys in `frontend/layout-contract.json`, and the voice its labels
+and messages speak in. If the person already chose
 a direction (a tool that created the app may name it in your first task), record that one. If not,
 and the app has no screens of its own yet (the template's start page at `/` does not count), offer
 the person a short choice between two or three directions that suit the work; if it has, write
@@ -509,8 +510,15 @@ sentence some readers cannot read.
     loads last, after the framework's own tokens and after any house style, so it wins.
     Per palette, use that palette's selector (`[data-theme="evening"] { ... }`, by the NEW
     name — `[data-theme="dark"]` no longer matches what the toggle writes). Never inline
-    colours. An ink you move must still clear the WCAG ratio and the APCA floor of every
-    surface it sits on; the token manifest publishes both (`uv run terp guide theming`).
+    colours. A colour you move must still clear the WCAG ratio and the APCA floor of every
+    pairing it is painted in, in every palette, and the lint measures that: it refuses a
+    colour in `theme.css` or `house-style.css` that falls short, on that sheet's import,
+    with its line, both colours and the figure (ADR 0239). A colour under `:root` is shown
+    in every palette chosen by name, the high-contrast one's 7:1 included, and on a light
+    system before anyone picks one, when no `data-theme` is set yet. A colour meant for
+    some palettes goes under their selectors, and what a dark system shows before anyone
+    picks goes under `:root:not([data-theme])` inside `@media (prefers-color-scheme: dark)`
+    (`uv run terp guide theming`).
   - **Type and shape are roles, not only colour.** A heading's face and weight and the
     corners of controls and of containers are `--font-family-heading`,
     `--font-weight-heading`, `--radius-control` and `--radius-container`: set them in

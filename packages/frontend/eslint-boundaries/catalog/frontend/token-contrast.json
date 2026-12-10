@@ -1,0 +1,22 @@
+{
+  "id": "frontend/token-contrast",
+  "surface": "frontend",
+  "title": "The colours an app sets keep every pairing legible in every palette",
+  "intent": "The framework holds each pairing it paints, an ink on a surface, to a floor in every palette it ships: the WCAG contrast ratio, and for text the APCA lightness contrast its reading asks for. An app changes those colours in its two token sheets, the house style's and its own, and a colour chosen with one palette in mind can leave a pairing unreadable in another: a brand colour set for every palette reaches the high-contrast one, and a light one chosen for a dark palette leaves the primary button's white label faint. So the palettes are resolved from the framework's sheet and the app's two as a browser's cascade resolves them, in every state a viewer can reach (each palette by name, an earlier name included, and the one that follows a light or a dark system), and every pairing that takes a colour from an app's sheet is measured against both floors. A pairing below its floor is refused on the import of the sheet that set the colour, with the line, both colours, the figure, the floor and the palettes; for the house style's sheet the remedy is to fix the style in the tool that writes it. A colour that cannot be measured (translucent, mixed, taken from the text around it, or outside sRGB) is refused too, because a contrast nobody measured is not one that passed.",
+  "layer": "static-bespoke",
+  "enforcement": [
+    {
+      "kind": "build-time",
+      "tool": "@terpjs/eslint-boundaries",
+      "ref": "terp/token-contrast",
+      "reported_as": "terp/token-contrast"
+    }
+  ],
+  "reference": "The bootstrap (src/main.tsx) imports @terpjs/contract/tokens.css, ./house-style.css and ./theme.css, and the rule reads the three in that order, with the pairings and floors @terpjs/contract publishes in tokens.manifest.json (textPairs and their reading, nonTextPairs, each palette's minimumContrast, nonTextMinimumContrast, apca.minimumLc). A colour is read as #rrggbb, rgb(), hsl(), oklch() or oklab() inside sRGB, a CSS named colour, or var() of a token holding one, its fallback included; a declaration inside an @supports group or another media query is measured as one that may apply. Only a pairing that takes a colour from an app's sheet is reported, on that sheet's import; the framework's own palettes are held by @terpjs/contract's tests. A colour meant for some palettes goes under their selector, [data-theme='night'] { --color-brand-primary: #1e40af; }, and terp guide theming has the recipe.",
+  "opt_out": "// terp-allow-token-contrast: <reason>",
+  "runtime": {
+    "applicability": "not-applicable",
+    "rationale": "A palette's colours are materialised in the emitted stylesheet before the app runs, and a browser paints whatever it is given: there is no seam at runtime that could refuse a pairing, only one that could observe it, which is a probe rather than a control."
+  },
+  "corpus": true
+}

@@ -57,8 +57,9 @@ fails closed with precise, fixable messages.
 Start a frontend from its design brief, `frontend/DESIGN.md` (`uv run terp guide design`).
 While it still says "Status: not written yet", write it before you build or restyle a screen:
 who uses the app and for which tasks, each screen with its archetype, its one primary action
-and its headline figure, and the direction the app takes, stated as tokens in
-`frontend/src/theme.css` and keys in `frontend/layout-contract.json`. If the person already chose
+and its headline figure, the direction the app takes, stated as tokens in
+`frontend/src/theme.css` and keys in `frontend/layout-contract.json`, and the voice its labels
+and messages speak in. If the person already chose
 a direction (a tool that created the app may name it in your first task), record that one. If not,
 and the app has no screens of its own yet (the template's start page at `/` does not count), offer
 the person a short choice between two or three directions that suit the work; if it has, write
@@ -142,8 +143,9 @@ standard composition using the same content before making it the app's default.
    of controls and of containers are `--font-family-heading`, `--font-weight-heading`,
    `--radius-control` and `--radius-container`, set in `frontend/src/theme.css`
    (`uv run terp guide theming`). Set `--page-title-size` and `--page-section-gap` there
-   for the page heading and the spacing between sections. `theme.css` declares tokens (and an `@font-face` for a face
-   the app serves) and nothing else; the lint reads it (ADR 0225).
+   for the page heading and the spacing between sections. `theme.css` declares tokens and
+   an optional `@font-face` for a face the app serves. The lint reads it (ADR 0225) and
+   measures each colour against every pairing the palettes paint (ADR 0239).
 
 There are no lint modes: every violation is an error. The one governed opt-out is a
 justified `// terp-allow-<rule>: <reason>` marker on (or above) the violating line, whose

@@ -7,6 +7,12 @@ template's start page at `/` does not count), from the screens it has, and keep 
 file in the same diff. When it is written, replace the status line above with the date you wrote
 it. `uv run terp guide design` is the recipe.
 
+This brief is prose for a person and an agent, and no program reads it. The look itself is what
+the token sheets set (the framework's `tokens.css`, then the house style's
+`frontend/src/house-style.css`, then this app's `frontend/src/theme.css`) and what
+`frontend/layout-contract.json` says: name their tokens and keys here, and never copy their values into this file (as a YAML or JSON token block, say), because a
+second copy of the look is one that nothing applies and nothing keeps in step.
+
 ## Who uses it
 
 The people who open this app, and the two or three tasks they open it for.
@@ -24,6 +30,13 @@ The look, stated as tokens: the house style this app inherits, and what it sets 
 sections, corners of controls and containers, and the palette's brand colour) and in
 `frontend/layout-contract.json` (the palette it opens on, density, where the navigation sits, the content width). Note the directions that
 were offered, the one that was picked, and why.
+
+## Voice
+
+How the app speaks to the people who use it: formally or not (in Dutch `u` or `je`, in German
+`Sie` or `du`), the words of their work it uses and the ones it avoids, and how a button, an
+empty list and an error say what happens next. A sentence or two, and an example label or
+message if it helps.
 
 ## Not this
 

@@ -1,0 +1,3 @@
+[data-theme="night"] {
+  --color-brand-primary: color-mix(in srgb, #1e40af, white 20%);
+}
