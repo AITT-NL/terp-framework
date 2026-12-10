@@ -3,6 +3,14 @@ import { useRef, useState } from "react";
 /** Manage an editable create form. Replace the draft on each edit (including object
  * drafts). submit saves one snapshot at a time, clears an untouched draft on success,
  * and rejects with the original error so the caller can display it or retry.
+ *
+ * @example
+ * const { draft, setDraft, submitting, submit } = useCreateDraft({ name: "", note: "" });
+ * // In the input change handler:
+ * setDraft({ ...draft, note: nextNote });
+ * // In the submit handler, after validation:
+ * await submit((value) => resource.create(value));
+ * // Pass submitting to the submit button's loading prop.
  */
 export function useCreateDraft<T>(initialDraft: T) {
   const [draft, setValue] = useState(() => initialDraft);
