@@ -21,7 +21,8 @@ export interface ResourceListProps<T extends { id: string }> {
   /**
    * A custom (e.g. multi-field) create form, for creates that need more than one field. Supply a
    * component built from `Field` + the input primitives; ResourceList still applies the write-gate
-   * around it. Overrides `createPlaceholder`.
+   * around it. Use {@link useCreateDraft} inside the form to keep edits made during a save
+   * and accept one submission at a time. Overrides `createPlaceholder`.
    */
   renderCreate?: () => ReactNode;
   /** Optional per-row actions (e.g. a delete button); rendered only for writers. */
