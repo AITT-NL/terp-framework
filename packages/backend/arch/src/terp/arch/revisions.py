@@ -38,8 +38,8 @@ class RevisionHeader:
         return self.down_revision
 
 
-def revision_header(source: str) -> RevisionHeader:
-    """The ``revision`` and ``down_revision`` the revision file *source* assigns.
+def revision_header(source: str | ast.Module) -> RevisionHeader:
+    """The revision and parent assigned by the source text or its parsed module.
 
     Each is read from the one module-level assignment to it, ``name = <literal>`` or
     ``name: <annotation> = <literal>``, as Alembic's own template writes it: the
@@ -51,7 +51,7 @@ def revision_header(source: str) -> RevisionHeader:
     or is bound there more than once, or by anything but that plain assignment, or to
     anything but such a literal. ``branch_labels`` and ``depends_on`` are not read.
     """
-    tree = ast.parse(source)
+    tree = source if isinstance(source, ast.Module) else ast.parse(source)
     revision = _assigned(tree, "revision")
     if not isinstance(revision, str):
         raise ValueError(f"'revision' must be a string, not {reprlib.repr(revision)}")
@@ -68,8 +68,8 @@ def revision_header(source: str) -> RevisionHeader:
     )
 
 
-def revision_depends_on(source: str) -> object:
-    """The ``depends_on`` the revision file *source* assigns, or ``None`` where it assigns none.
+def revision_depends_on(source: str | ast.Module) -> object:
+    """The dependency assigned by the source text or its parsed module, or ``None`` if absent.
 
     Read as :func:`revision_header` reads ``down_revision``: from the one module-level
     assignment to it, ``depends_on = <literal>`` or ``depends_on: <annotation> = <literal>``,
@@ -83,7 +83,7 @@ def revision_depends_on(source: str) -> object:
     anything but that plain assignment, or to anything but a literal, raises
     :class:`ValueError` naming it.
     """
-    tree = ast.parse(source)
+    tree = source if isinstance(source, ast.Module) else ast.parse(source)
     if not any(_binds(statement, "depends_on") for statement in tree.body):
         return None
     return _assigned(tree, "depends_on")

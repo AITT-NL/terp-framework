@@ -5,7 +5,7 @@ import { TERP_STYLES_CSS } from "./styles";
 
 // ADR 0223: type and shape have roles, as colour does.
 //
-// Four tokens name what a component IS rather than which step of a scale it happens to sit on:
+// Roles name what a component IS rather than which step of a scale it happens to sit on:
 // the face and the weight of a heading, the corner of a control and the corner of a container.
 // Each defaults to a reference to the step its readers used before, so nothing renders
 // differently until a theme sets one; a house style or an app's theme.css that sets one
@@ -237,11 +237,25 @@ describe("ADR 0223 — type and shape roles", () => {
     expect(rootValue("--font-weight-heading")).toBe("var(--font-weight-semibold)");
     expect(rootValue("--radius-control")).toBe("var(--radius-md)");
     expect(rootValue("--radius-container")).toBe("var(--radius-lg)");
+    expect(rootValue("--page-title-size")).toBe("var(--font-size-sm)");
+    expect(rootValue("--page-section-gap")).toBe("var(--space-6)");
     // Declared once, in :root: type and shape are theme-invariant, and a theme block that
     // redeclared one would make an app's corners change with its palette.
-    for (const token of ["--font-family-heading", "--font-weight-heading", "--radius-control", "--radius-container"]) {
+    for (const token of [
+      "--font-family-heading", "--font-weight-heading", "--radius-control", "--radius-container",
+      "--page-title-size", "--page-section-gap",
+    ]) {
       expect(tokensCss.match(new RegExp(`${token}:`, "g"))?.length, token).toBe(1);
     }
+  });
+
+  it("reserves each page hierarchy role for its recorded readers", () => {
+    expect(readersOf("--page-title-size")).toEqual(['[data-terp="page-title"]']);
+    expect(readersOf("--page-section-gap")).toEqual(sorted([
+      '[data-terp="page"]',
+      '[data-terp="appshell-main"] > [data-terp="page"]:not([data-measure="narrow"]) > [data-terp="page-summary"]',
+      '[data-terp="page-sequence"]',
+    ]));
   });
 
   it("gives every heading the heading face, and no heading the body face", () => {

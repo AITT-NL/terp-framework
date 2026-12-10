@@ -25,18 +25,14 @@ The contract step is genuinely destructive, so it is the one that carries the st
 governed opt-out, ``# arch-allow-no-destructive-migrations: <reason>`` on or immediately
 above the operation, counted by the escape-hatch budget.
 
-Not reported is not the same as an expand step. The two exemptions below, a constraint
-added ``NOT VALID``, a back-fill ``UPDATE`` and every other data write are steps no
-existing row can break; none of them is thereby one the previous release is promised to
-keep working after. Whether a revision can be rolled back without a restore is a separate
-question, which this rule does not answer.
+Rollback compatibility remains a separate question, assessed by the expand-only guard.
 
-Two exemptions exist, and both are about rows that cannot be there yet. A table this
+Two exemptions concern rows that cannot be there yet. A table this
 same ``upgrade()`` creates holds none, so tightening or constraining it cannot fail; and
 a unique, foreign-key or unique-index constraint whose columns this ``upgrade()`` adds
 nullable, with no server default, meets only ``NULL``\\ s, which those constraints accept.
-The second is the shape autogenerate emits for a new reference column, and refusing it
-would make the most common additive change a finding.
+When the history proves the old unique index implies its replacement, no existing row
+can violate the replacement either.
 
 What the migration runs is what is read, not only what ``upgrade()`` spells itself: a
 function of the same revision that ``upgrade()`` calls by name is read as part of it, and
@@ -46,14 +42,10 @@ operation; and ``upgrade = _up`` makes ``_up`` the upgrade. A statement is read 
 time, so ``"DROP TABLE a; ALTER TABLE b RENAME TO c"`` is two findings. What has no static
 form (a statement held in a variable, an operation whose name is computed) is not read.
 
-What the rule finds in one revision is also a value, :func:`destructive_operations`, for
-a reader that lists a release's destructive steps rather than gating them: each one,
-excused by its marker or not, with its kind, its line, its place in the revision and a
-line of text that names it. The rule reports exactly that list's five kinds, so the gate
-and such a reader cannot disagree about what is destructive. The list also holds what the
-rule cannot read, as a sixth kind, ``opaque``: a statement with no static text and a call
-the reading cannot follow. The rule reports none of those (they are its residuals), and
-a reader that must not miss a step has a person confirm each one.
+The gate and the signed release listing both use :func:`destructive_operations_in_history`.
+Every destructive step has a kind, line, ordinal and description, including steps with a
+review marker. The sixth kind, ``opaque``, lists unreadable operations for human review.
+:func:`destructive_operations` reads a standalone revision without predecessor evidence.
 """
 
 from __future__ import annotations
@@ -61,9 +53,12 @@ from __future__ import annotations
 import ast
 import pathlib
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
+from itertools import groupby
 
 from terp.arch._ast import parse
+from terp.arch.rules._index_replacements import proven_replacements
 from terp.arch.rules._destructive_sql import (
     _CONSTRAINT,
     _DROP,
@@ -372,21 +367,19 @@ def check_no_destructive_migrations(
     explicit, reviewable, greppable, and ratcheted. See the module docstring for the two
     exemptions, both about rows that cannot exist yet.
 
-    The findings for a revision file are its :func:`destructive_operations` of the five
+    The findings for a revision file are its :func:`destructive_operations_in_history` of the five
     kinds, one per operation, on the operation's line, with its kind's message. An
     ``opaque`` operation is not a finding: it is what the rule cannot read.
     """
     root = pathlib.Path(app_root)
     violations: list[ArchViolation] = []
-    for path in _migration_files(root):
-        rel = _rel(path, root)
-        violations.extend(
-            ArchViolation(
-                "no_destructive_migrations", rel, operation.line, _MESSAGES[operation.kind]
+    for _, paths in groupby(_migration_files(root), key=lambda path: path.parent):
+        sources = {_rel(path, root): parse(path) for path in paths}
+        for rel, operations in destructive_operations_in_history(sources).items():
+            violations.extend(
+                ArchViolation("no_destructive_migrations", rel, op.line, _MESSAGES[op.kind])
+                for op in operations if op.kind != _OPAQUE
             )
-            for operation in _operations(parse(path))
-            if operation.kind != _OPAQUE
-        )
     return violations
 
 
@@ -394,8 +387,9 @@ def destructive_operations(source: str) -> list[DestructiveOperation]:
     """Every destructive step the ``upgrade()`` of the revision *source* takes, and every
     step in it the reading cannot see into.
 
-    The operations of the five kinds are the findings
-    :func:`check_no_destructive_migrations` reports for the file, one for one and found
+    Without a predecessor this lists unique additions conservatively. With the whole versions
+    directory use :func:`destructive_operations_in_history`, as the architecture gate does.
+    Other operations match the findings for the file, one for one and found
     by the same reading, the ones a ``# arch-allow-no-destructive-migrations`` marker
     excuses included: an excused step is still destructive, and a reader listing a
     release's steps must see it. An ``opaque`` operation is one the rule cannot read, and
@@ -466,7 +460,14 @@ def destructive_operations(source: str) -> list[DestructiveOperation]:
     return _operations(ast.parse(source))
 
 
-def _operations(tree: ast.Module) -> list[DestructiveOperation]:
+def destructive_operations_in_history(sources: Mapping[str, str | ast.Module]) -> dict[str, list[DestructiveOperation]]:
+    """Read one versions directory, using its literal predecessors to prove index replacements."""
+    trees = {path: ast.parse(src) if isinstance(src, str) else src for path, src in sources.items()}
+    proved = proven_replacements(trees)
+    return {path: _operations(tree, proved.get(path)) for path, tree in trees.items()}
+
+
+def _operations(tree: ast.Module, proved: set[tuple[int, int]] | None = None) -> list[DestructiveOperation]:
     """The destructive steps of every upgrade in *tree*, in source order."""
     found: list[tuple[int, int, str, str]] = []
     revision = _Revision(tree)
@@ -474,6 +475,8 @@ def _operations(tree: ast.Module) -> list[DestructiveOperation]:
         calls, unread = _calls(function, revision)
         upgrade = _Upgrade(calls)
         for entry in calls:
+            if proved and (entry.call.lineno, entry.call.col_offset) in proved and entry.attr == "create_index":
+                continue
             batch, batch_table = entry.batch()
             for kind, text in upgrade.classify(entry.call, entry.attr, batch_table, batch=batch):
                 found.append((entry.call.lineno, entry.call.col_offset, kind, text))

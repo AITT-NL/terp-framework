@@ -12,7 +12,7 @@ Paint follows the palette and a stylesheet reaches only what its component owns.
 
 ## How Terp realises this
 
-A component's own layout: import styles from "./Board.module.css", one static default binding, beside the component, with className={styles.board} on a native element. Ink: var(--color-fg-default), var(--color-fg-muted), var(--color-fg-subtle). Surfaces: var(--color-bg-canvas), var(--color-bg-surface), var(--color-bg-subtle). Borders: var(--color-border-default), var(--color-border-strong), var(--color-border-subtle). Otherwise Stack, Grid and the page archetypes from @terpjs/react-core. The bootstrap imports @terpjs/contract/tokens.css, ./house-style.css and ./theme.css. Those two declare tokens only: :root { --radius-control: var(--radius-full); } and [data-theme='night'] { --color-brand-primary: #60a5fa; }, with an app's own typeface in an @font-face whose src is url("/fonts/<file>").
+A component's own layout: import styles from "./Board.module.css", one static default binding, beside the component, with className={styles.board} on a native element. Ink: var(--color-fg-default), var(--color-fg-muted), var(--color-fg-subtle). Surfaces: var(--color-bg-canvas), var(--color-bg-surface), var(--color-bg-subtle). Borders: var(--color-border-default), var(--color-border-strong), var(--color-border-subtle). Otherwise Stack, Grid and the page archetypes from @terpjs/react-core. The bootstrap imports @terpjs/contract/tokens.css, ./house-style.css and ./theme.css. Those two declare tokens only: :root { --radius-control: var(--radius-full); } and [data-theme='night'] { --color-brand-primary: #1e40af; }, with an app's own typeface in an @font-face whose src is url("/fonts/<file>").
 
 ## If you really need an exception
 

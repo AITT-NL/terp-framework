@@ -26,6 +26,8 @@ import { fileURLToPath } from "node:url";
 
 import StyleDictionary from "style-dictionary";
 
+import { APCA_VERSION } from "../src/contrast.js";
+
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const buildDir = mkdtempSync(join(tmpdir(), "terp-tokens-"));
 
@@ -62,7 +64,7 @@ const UI_COMPONENT = 3;
  * high-contrast one included, because the reading belongs to the text and not to the palette.
  */
 const APCA = {
-  version: "0.0.98G-4g",
+  version: APCA_VERSION,
   minimumLc: { body: 90, secondary: 75, incidental: 60 },
 };
 

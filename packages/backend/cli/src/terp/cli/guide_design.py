@@ -1,5 +1,6 @@
 """The ``terp guide design`` topic: the brief a frontend starts from, the screens it names,
-the direction the app takes, and the review against it.
+the direction the app takes, the voice it speaks in, the habits to leave out, and the review
+against it.
 
 Its own module, as the security, testing and theming topics are: ``terp/cli/__init__.py`` is
 over the size cap and recorded in ``packages/backend/OVERSIZED.json``, a shrink-only ratchet.
@@ -8,7 +9,7 @@ over the size cap and recorded in ``packages/backend/OVERSIZED.json``, a shrink-
 from __future__ import annotations
 
 TOPIC = """\
-Designing an app's screens (the brief, the direction, the review)
+Designing an app's screens (the brief, the direction, the voice, the review)
 
 - THE BRIEF COMES FIRST. Before the first screen exists, write frontend/DESIGN.md. The
   template ships it with its sections and the line "Status: not written yet", and every
@@ -22,7 +23,17 @@ Designing an app's screens (the brief, the direction, the review)
                      frontend/layout-contract.json (the heading face and weight, the
                      corners of controls and containers, the palette it opens on,
                      density, where the navigation sits, the content width)
+      Voice          how the app speaks to its people: formally or not (u or je, Sie or
+                     du), the words of their work it uses, and how a button, an empty
+                     list and an error say what happens next
       Not this       what the app must not look like, in a sentence or two
+
+  The brief is prose for a person and an agent. It names tokens and keys and never copies
+  their values: a YAML or JSON token block in DESIGN.md is a second copy of the look that
+  nothing applies and nothing keeps in step with what sets it, which is the token sheets
+  (the framework's tokens.css, the house style's house-style.css, the app's theme.css) and
+  layout-contract.json. A brief written before it had a Voice section gains one the next
+  time the brief changes.
 
   If the person already chose a direction (a tool that created the app may name it in your
   first task), record that one. Otherwise offer the person a short choice between two or
@@ -53,9 +64,32 @@ Designing an app's screens (the brief, the direction, the review)
   something stand out: emphasis is a ranking the framework owns.
 
 - THE DIRECTION IS APP-WIDE. It is set once, in tokens (terp guide theming): a heading face
-  and weight, the corners of controls and of containers, the palette and its brand colour,
-  density, where the navigation sits, the content width. Never a variant per block: a Card
-  looks the same on every screen of an app, and the app as a whole looks like its own.
+  and weight, page-title size and section gap, control and container corners, the palette and
+  its brand colour, density, where the navigation sits, the content width. Never a variant
+  per block: a Card looks the same on every screen of an app, and the app as a whole looks like its own.
+
+- THE WORDS ARE PART OF THE DESIGN. Every heading, label and message speaks in the voice the
+  brief names, in the words of the people's work rather than the app's: a heading says what
+  the screen holds ("Open invoices"), not what the software is ("Invoice management"); a
+  button says what pressing it does ("Send invoice"), not "Submit" or "OK"; an empty list and
+  a failed load say what happened and what to do next. Labels and column headings are written
+  in sentence case ("Due date", not "Due Date" or "DUE DATE"); where the framework shows a
+  label in capitals, its stylesheet does that. Leave out words about the app instead of the
+  work: a welcome line, a slogan under a heading, adjectives such as seamless, powerful or
+  smart.
+
+- LEAVE OUT THE HABITS AGENTS ADD BY DEFAULT. Generated screens share them, they make every
+  app look alike, and none serves a task. No check refuses them, so look for them yourself:
+      - a small label set above a heading, or a Badge that is not a status (a Badge says
+        what state something is in; the page band's badges are a record's state)
+      - numbers before headings (01, 02) where the sections are not steps in an order
+      - a second, quieter button beside every primary action
+      - a welcome banner or a hero above the work on a screen people use daily: the
+        screen opens on its content
+      - a boxed Card inside a boxed Card, or a boxed Card around every group (a titled
+        section that needs no frame is a Card with variant="plain")
+      - decoration that looks like state: a pulsing dot, a "Live" tag, a figure nothing
+        updates
 
 - REVIEW THE SCREENS AGAINST THE BRIEF before you call them done. It is advice, not a gate:
   no check can tell a good layout from a poor one, so this is a look, written down. For each
@@ -67,5 +101,6 @@ Designing an app's screens (the brief, the direction, the review)
         (hold the task's controls to expectControlFitsHorizontally from @terpjs/conformance)
       - an empty list and a failed load each say what happened and what to do next
       - the direction shows: the heading face, the corners, the density the brief names
+      - the words speak in the brief's voice, and none of the habits above shows
   Say what you found, and fix what is the app's own.
 """

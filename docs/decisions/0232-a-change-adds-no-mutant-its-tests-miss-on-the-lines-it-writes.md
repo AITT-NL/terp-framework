@@ -44,13 +44,12 @@
    place to take code out of the question. mutmut is a dev dependency, in the template from
    this release, held to `>=3.10.0,<4`: 3.10 is the release the check is built and tested
    against, and a major release may move the record it reads.
-4. **A test module that imports the architecture gate is left out of the mutation run, and the
-   report says so.** mutmut runs the suite from its copy, where each changed file holds every
-   mutant of its functions, many times its own length and every budgeted marker in them copied
-   once per mutant. The gate reads that source and fails on what mutmut wrote, which would make
-   the check red for every ordinary change in a generated app. `terp check` and the
-   `backend-tests` check hold the gate on the real source. Leaving a test out of the run can only
-   let a mutant survive, never hide one.
+4. **Tests can inspect a pristine copy of the changed source.** Tests request the
+   `terp_source_root` pytest fixture for reading files and import application code normally
+   to exercise its behaviour. The fixture points to the project root in ordinary pytest.
+   The mutation runner takes a snapshot before writing its configuration or instrumenting
+   files. Legacy modules that import the architecture gate and omit the fixture still run
+   under `terp check` and `backend-tests`. The mutation report lists their exclusion.
 5. **What mutmut does not mutate is named, with the reason, and gives no verdict.** mutmut
    mutates a module-level function and a method of a module-level class. It does not mutate a
    decorated function (a lone `staticmethod` or `classmethod` aside), such as a route handler; a

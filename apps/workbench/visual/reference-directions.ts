@@ -47,6 +47,8 @@ export const REFERENCE_DIRECTIONS: readonly ReferenceDirection[] = [
     tokens: {
       "--font-family-heading": 'ui-serif, Georgia, "Times New Roman", serif',
       "--font-weight-heading": "var(--font-weight-medium)",
+      "--page-title-size": "clamp(var(--font-size-sm), 3.5vw, var(--font-size-xl))",
+      "--page-section-gap": "var(--space-8)",
       "--radius-control": "var(--radius-sm)",
       "--radius-container": "var(--radius-sm)",
     },
