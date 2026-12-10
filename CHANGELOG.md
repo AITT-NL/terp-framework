@@ -32,6 +32,8 @@ decision, 0001 onwards.
   shows the Add button as busy. The input stays editable: a successful save clears only
   an unchanged draft, and a refused save preserves the draft for retry.
 
+- Custom create forms can use `useCreateDraft` to accept one save at a time and preserve edits made while saving. The tasks and journals examples exercise that pattern.
+
 ## 0.52.0 — 2026-12-08
 
 ### Security
