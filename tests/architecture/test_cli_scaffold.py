@@ -79,6 +79,7 @@ def test_frontend_recipe_uses_the_schema_and_route_exported_by_the_module(
     read_ref = route["responses"]["201"]["content"]["application/json"]["schema"]["$ref"]
     assert read_ref == "#/components/schemas/PurchaseOrderRead"
     view = (tmp_path / "frontend/src/modules/purchase_orders/PurchaseOrdersList.tsx").read_text()
+    assert 'list: async () => unwrap(await client.GET("/api/v1/purchase_orders/", {})),' in view
     assert f'components["schemas"]["{read_ref.split("/")[-1]}"]' in view
 
 
@@ -139,13 +140,13 @@ def test_new_module_emits_frontend_when_app_present(tmp_path: pathlib.Path) -> N
     # The view arrives with its first test, for the same reason the backend module
     # arrives with a test package (ADR 0119): a module whose default shape has no test
     # owes a debt nobody mentioned. It asserts both sides of the empty state -- the
-    # marker present AND no rows -- so wiring a real endpoint makes it fail honestly
+    # settled message present AND no rows -- so wiring a real endpoint makes it fail honestly
     # rather than keep passing against a list that never filled.
     spec = (frontend / "InvoicesList.test.tsx").read_text()
     assert "import { InvoicesList } from \"./InvoicesList\";" in spec
-    assert "resource-list-empty" in spec
+    assert "findByText(DEFAULT_STRINGS.emptyList)" in spec
     assert "resource-list-items" in spec
-    assert "toBeNull()" in spec
+    assert 'queryByRole("alert")' in spec
 
 
 def test_new_module_skips_frontend_without_app(tmp_path: pathlib.Path) -> None:

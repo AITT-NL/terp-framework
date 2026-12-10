@@ -13,6 +13,7 @@ decision, 0001 onwards.
 ## Unreleased
 
 - The migration checker and signed release listing recognise unique-index replacements when the preceding migrations prove that every existing row already satisfies the replacement on SQLite and PostgreSQL.
+- Generated list views keep pagination totals in the typed-client recipe. Their starter test waits for the empty message and detects load failures.
 - Tests that inspect source can request the `terp_source_root` pytest fixture. During diff-mutation it points to a pristine project snapshot while normal imports exercise mutants. Baseline failures include the failing pytest node when available and the command to replay the check.
 - **A generated app's production images build on newer bases.** terp-arch's base-image table
   moves uv from 0.13.10 to 0.13.13, and `python:3.15-slim` and `node:26-slim` from Python 3.15.2
