@@ -196,6 +196,14 @@ const output = `/**
  * Do not edit directly, this file was auto-generated.
  */
 
+@font-face {
+  font-family: Inter;
+  src: url("./fonts/inter-latin-wght.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root {
   /* Opts native chrome (scrollbars, the <select> option popup, form controls,
      text-field carets) into the ${base.appearance} palette so it never renders as foreign

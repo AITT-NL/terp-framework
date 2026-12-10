@@ -1,3 +1,4 @@
+import { useVisibleNav } from "./navLink";
 // @vitest-environment jsdom
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -87,8 +88,12 @@ describe("buildAppRouter", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
+    function DirectoryProbe() {
+      const destinations = useVisibleNav();
+      return <Page title="Notes view"><output>{destinations.map((item) => item.to).join(",")}</output></Page>;
+    }
     const router = buildAppRouter(manifests, {
-      views,
+      views: { ...views, NotesList: DirectoryProbe },
       title: "Terp",
       history: createMemoryHistory({ initialEntries: ["/notes"] }),
     });
@@ -103,6 +108,7 @@ describe("buildAppRouter", () => {
     await waitFor(() =>
       expect(screen.getByRole("heading", { name: "Notes view" })).toBeInTheDocument(),
     );
+    expect(screen.getByRole("status")).toHaveTextContent(/^\/notes$/);
     // Editor (rank 20) sees the Notes nav but not the admin-only Users nav.
     expect(screen.getByRole("link", { name: "Notes" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();

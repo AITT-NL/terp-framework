@@ -13,8 +13,10 @@ export const manifest = defineModuleManifest({
     label: { id: "home.process.title", message: "Werkvoorraad" },
 {%- elif layout == 'portal' -%}
     label: { id: "home.portal.title", message: "Mijn overzicht" },
-{%- else -%}
+{%- elif layout == 'hub' -%}
     label: APP_TITLE,
+{%- else -%}
+    label: { id: "home.directory", message: "Werkruimte" },
 {%- endif %}
     to: "/",
     icon: "home",

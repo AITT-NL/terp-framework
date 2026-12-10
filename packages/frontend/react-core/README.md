@@ -89,6 +89,7 @@ also carries JSDoc, so your editor shows the same guidance inline. **Never deep-
 | `usePermissions`, `useHasPermission` | The caller's **named** grants from `GET /me` (ADR 0096), for a screen whose write needs `definitions.publish` rather than a rank. `Authorized` takes an optional `permission` alongside `action`; both must pass, as the server's own guard does. Display only — the backend re-checks. |
 | `canPerform`, `DEFAULT_RANK_THRESHOLDS` | The role-rank predicate behind the gate. |
 | `visibleNav` | Filter nav items to what the current user may see. |
+| `useVisibleNav` | Read the destinations the router already filtered for this user, for example to build a landing directory. |
 
 ## Page archetypes (the three-level screen pattern)
 

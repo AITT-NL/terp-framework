@@ -1079,7 +1079,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="detail-list"][data-layout="aligned"] [data-terp="detail-list-term"],
 [data-terp="detail-list"][data-layout="stacked"] [data-terp="detail-list-term"],
 [data-terp="detail-list"][data-layout="grid"] [data-terp="detail-list-term"] {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-caption);
   font-weight: var(--font-weight-normal);
   color: var(--color-fg-muted);
 }
@@ -1575,16 +1575,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 }
 
 /* Tabs --------------------------------------------------------------------- */
-/* The strip is one line that scrolls sideways where it does not fit. It wrapped, and a wrapped
-   strip put the second line's tabs under the first line's selected edge and the rule under the
-   second line, so on a phone it read as two strips with one tab marked between them. The
-   current tab is scrolled into the strip's view as it changes (useCurrentInView).
-
-   The rule is a 1px background on the content box's last row rather than a bottom border. A
-   scroll container clips at its padding edge, and the selected tab's 2px edge reached a pixel
-   into the border to cover it; drawn inside, the rule sits under that edge and nothing is cut.
-   The padding is room for the focus ring, which the container would clip as well, and the
-   negative margin gives the layout that room back, so the strip sits where it did. */
+/* Horizontal scrolling keeps each tab in one row. The inset makes room for keyboard focus. */
 [data-terp="tabs"] {
   display: grid;
   gap: var(--space-3);
@@ -1597,8 +1588,6 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   padding: var(--space-1);
   overflow-x: auto;
   scrollbar-width: none;
-  background: linear-gradient(var(--color-neutral-200), var(--color-neutral-200)) no-repeat
-    var(--space-1) calc(100% - var(--space-1)) / calc(100% - 2 * var(--space-1)) 1px;
 }
 [data-terp="tab-list"]::-webkit-scrollbar {
   display: none;
@@ -1610,40 +1599,25 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   line-height: 1.25;
   padding: var(--space-2) var(--space-3);
   border: 0;
-  border-block-end: 2px solid transparent;
   color: var(--color-fg-muted);
   background: transparent;
   cursor: pointer;
   flex: none;
   white-space: nowrap;
-  border-top-left-radius: var(--radius-sm);
-  border-top-right-radius: var(--radius-sm);
   transition:
     background-color var(--motion-duration-fast) var(--motion-easing-standard),
     color var(--motion-duration-fast) var(--motion-easing-standard),
     border-color var(--motion-duration-fast) var(--motion-easing-standard);
+  border-radius: var(--radius-control);
 }
 [data-terp="tab-panel"] {
   color: var(--color-neutral-900);
 }
 
 /* Module navigation -------------------------------------------------------- */
-/* Secondary tabs for a module's sub-pages, and very nearly the same object as tab
-   above: a transparent 2px edge the active item colours, muted ink the active item
-   darkens. The difference is that these are router links rather than buttons, and
-   that difference decides where the active state is keyed — see terp.state.
-
-   The edges are logical (border-block-end) to match tab and appshell-footer rather
-   than the physical borderBottom the component declared. Identical in every writing
-   mode this framework ships, and the sheet already had one convention.
-
-   One line that scrolls sideways where it does not fit, as the tab strip is and for its
-   reason: wrapped, the strip's rule sat under the second line and the first line's active
-   edge floated above it. The rule stays the nav's own border, outside the scrolling list, so
-   nothing clips it; the list's padding is the focus ring's room and its negative margin gives
-   the layout that room back. */
+/* Module links share the tab strip’s fill and focus treatment. */
 [data-terp="module-nav"] {
-  border-block-end: 1px solid var(--color-neutral-200);
+  min-width: 0;
 }
 [data-terp="module-nav-list"] {
   list-style: none;
@@ -1661,11 +1635,12 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="module-nav-link"] {
   display: inline-flex;
   align-items: center;
-  padding: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
   color: var(--color-fg-muted);
   text-decoration: none;
   white-space: nowrap;
-  border-block-end: 2px solid transparent;
+
+  border-radius: var(--radius-control);
 }
 
 /* Breadcrumbs -------------------------------------------------------------- */
@@ -1877,6 +1852,38 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   justify-content: center;
   padding-inline: 0;
 }
+/* Align the visible mark with the page gutter while keeping padding inside its link. */
+[data-terp="appshell-header"] > [data-terp="appshell-brand"] {
+  margin-inline-start: calc(-1 * var(--space-2));
+}
+[data-terp="appshell"][data-variant="mobile"] [data-terp="appshell-header"] {
+  justify-content: flex-start;
+  column-gap: var(--space-1);
+}
+[data-variant="mobile"] [data-terp="appshell-header"] > [data-terp="appshell-brand"] {
+  --shell-brand-size: 1.5rem;
+  inline-size: 2.75rem;
+  min-height: 2.75rem;
+  justify-content: center;
+  padding: 0;
+  margin-inline-start: calc((var(--shell-brand-size) - 2.75rem) / 2);
+}
+[data-variant="mobile"] [data-terp="appshell-header"] [data-terp="appshell-brand-title"] {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+[data-variant="mobile"] [data-terp="appshell-header"] > [data-terp="iconbutton"] {
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+}
+[data-variant="mobile"] [data-terp="appshell-header"] > [data-terp="appshell-header-group"] {
+  margin-inline-start: auto;
+}
+
 /* The brand mark's box (ADR 0098 §9). The brand link used to hand whatever it was given
    straight into a flex row, so an app's asset sized itself and an oversized one was clipped by
    the aside's overflow-x: hidden with nothing to say so — in the 4rem rail, which is exactly
@@ -1926,10 +1933,10 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-family-heading);
-  font-size: var(--font-size-base);
+  font-size: 1.0625rem;
   font-weight: var(--font-weight-heading);
   color: var(--color-sidebar-fg);
-  letter-spacing: 0;
+  letter-spacing: var(--font-letter-spacing-tight);
 }
 [data-terp="appshell-nav"] {
   flex-grow: 1;
@@ -2592,7 +2599,9 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   > [data-terp="page-header"] {
   margin: calc(-1 * var(--shell-gutter)) calc(-1 * var(--shell-gutter)) 0;
   padding-inline: var(--shell-gutter);
-  background: var(--color-bg-subtle);
+
+  border-block-end: 0;
+  padding-block: var(--space-4) var(--space-1);
 }
 /* The summary band (ADR 0169 §4): the page's own figures, directly under the band that names
    the page, so what the page is about is the first thing read after its name.
@@ -3016,11 +3025,12 @@ html:has([data-terp="page-sequence"]) {
   width: 100%;
   max-width: 24rem;
   display: grid;
-  gap: var(--space-4);
-  padding: var(--space-6);
-  background: var(--color-neutral-0);
-  border: 1px solid var(--color-neutral-200);
+  gap: var(--space-6);
+  padding: clamp(var(--space-6), 3vw, var(--space-8));
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-default);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-md);
 }
 [data-terp="login-brand"] {
   display: flex;
@@ -3033,7 +3043,7 @@ html:has([data-terp="page-sequence"]) {
   font-family: var(--font-family-heading);
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);
-  letter-spacing: 0;
+  letter-spacing: var(--font-letter-spacing-tight);
 }
 [data-terp="login-form"],
 [data-terp="login-sso"] {
@@ -3229,12 +3239,13 @@ html:has([data-terp="page-sequence"]) {
   height: 100%;
   min-height: 10rem;
   padding: var(--space-4);
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-neutral-200);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-default);
   border-radius: var(--radius-container);
   color: var(--color-neutral-900);
   box-sizing: border-box;
   transition: border-color var(--motion-duration-fast) var(--motion-easing-standard);
+  box-shadow: var(--shadow-sm);
 }
 /* -heading, not -title: in this sheet a heading is the BOX holding a title
    (card-heading, dataview-card-heading) and a title is the text box itself
@@ -3263,8 +3274,9 @@ html:has([data-terp="page-sequence"]) {
 [data-terp="hubcard-title"] {
   color: var(--color-neutral-900);
   font-family: var(--font-family-heading);
-  font-size: var(--font-size-base);
+  font-size: 1.0625rem;
   font-weight: var(--font-weight-heading);
+  letter-spacing: var(--font-letter-spacing-tight);
 }
 /* neutral-600 rather than fg-muted, and it is not the tinted-surface case: this text
    sits on the card's own neutral-0 and measures 7.58 / 7.94 / 7.50 / 7.60 / 18.42. */
@@ -3617,12 +3629,12 @@ input[data-terp="input"][type="password"]::-ms-reveal {
    and align-items: center, so sharing it would move these two apart. */
 [data-terp="dataview-toolbar-layout"] {
   display: inline-flex;
-  gap: var(--space-1);
+  gap: 0;
+  background: var(--color-bg-inset);
+  border-radius: calc(var(--radius-control) + 2px);
+  padding: 2px;
 }
-/* The two toggles at rest, which is to say INACTIVE. 2rem stays a literal, pager
-   reasoning. Their border is the control boundary every bordered control shares,
-   --color-border-strong, which control-boundary-on-surface and control-boundary-on-canvas
-   in token-pairs.json hold at the 3:1 SC 1.4.11 asks of it in every theme. */
+/* The shared track groups both views. The selected fill carries the state. */
 [data-terp="dataview-toolbar-layout"] > [data-terp="iconbutton"] {
   display: inline-flex;
   align-items: center;
@@ -3630,10 +3642,29 @@ input[data-terp="input"][type="password"]::-ms-reveal {
   min-height: 2rem;
   padding: var(--space-1) var(--space-2);
   background: transparent;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--color-fg-subtle);
+}
+
+[data-terp="appshell-header-group"] [data-terp="menu-trigger"][aria-label],
+[data-terp="dataview-toolbar"] [data-terp="menu-trigger"] {
+  border-color: transparent;
+  color: var(--color-fg-muted);
+}
+[data-terp="login-form"] { gap: var(--space-4); }
+[data-terp="login-form"] :is([data-terp="input"], [data-terp="button"]) { min-height: 2.625rem; }
+[data-terp="dataview"][data-variant="full"] > [data-terp="dataview-scroll"] { box-shadow: var(--shadow-sm); }
+
+@media (max-width: 480px) {
+  [data-terp="dataview-toolbar-layout"] > [data-terp="iconbutton"],
+  [data-terp="dataview-toolbar"] [data-terp="menu-trigger"],
+  [data-terp="appshell-header-group"] [data-terp="menu-trigger"][aria-label] {
+    min-height: 2.5rem;
+    min-width: 2.5rem;
+  }
+  [data-terp="login-form"] input { font-size: 1rem; }
 }
 
 /* DataView: the table ------------------------------------------------------ */
@@ -3667,14 +3698,15 @@ input[data-terp="input"][type="password"]::-ms-reveal {
   position: relative;
   padding: var(--space-2) var(--density-cell-pad-x);
   text-align: left;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-caption);
   font-weight: var(--font-weight-semibold);
   color: var(--color-fg-muted);
-  background: var(--color-neutral-50);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  border-bottom: 1px solid var(--color-neutral-200);
+  background: var(--color-bg-subtle);
+  text-transform: none;
+  letter-spacing: 0;
+  border-bottom: 1px solid var(--color-border-default);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 /* The header row's outer corners, which the fill above made visible. The full variant's frame
    carries the radius and deliberately no overflow: hidden — clipping it would trap the
@@ -3713,11 +3745,13 @@ input[data-terp="input"][type="password"]::-ms-reveal {
 }
 [data-terp="dataview-row"] > td {
   padding: var(--density-cell-pad-y) var(--density-cell-pad-x);
-  border-bottom: 1px solid var(--color-neutral-100);
+  border-bottom: 1px solid var(--color-border-subtle);
   font-size: var(--font-size-sm);
   color: var(--color-neutral-900);
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: var(--font-line-height-base);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The row marker was conditional on the row being clickable, which made every
@@ -3877,6 +3911,7 @@ th[data-terp="dataview-actions-cell"] > span {
   background: var(--color-bg-surface);
   border: 1px solid var(--color-neutral-200);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-sm);
 }
 [data-terp="dataview-card"][data-clickable="true"] {
   cursor: pointer;
@@ -3931,9 +3966,11 @@ th[data-terp="dataview-actions-cell"] > span {
   align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
+  justify-content: space-between;
 }
 [data-terp="dataview-card-title"] {
   font-weight: var(--font-weight-medium);
+  font-size: .9375rem;
 }
 /* The status slot is a PLACE, not a pill. It used to wear one -- a neutral-100 fill, space-2
    of inline padding and a full radius -- around whatever the status column rendered, and what
@@ -3976,8 +4013,9 @@ th[data-terp="dataview-actions-cell"] > span {
    real failures standing behind tones no specimen renders, which is why the fix
    is the token and why all five tone washes are now declared pairings. */
 [data-terp="dataview-card-meta"] {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-caption);
   color: var(--color-fg-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The expand toggle, and the panel row it opens ---------------------------- */
@@ -5922,7 +5960,7 @@ button[data-terp="input"][data-placeholder="true"] {
   padding: var(--space-1);
   font-family: var(--font-family-sans);
   color: var(--color-neutral-900);
-  background: var(--color-neutral-0);
+  background: var(--color-bg-raised);
   border: 1px solid var(--color-neutral-200);
   border-radius: var(--radius-container);
   box-shadow: var(--shadow-lg);
@@ -6189,36 +6227,14 @@ button[data-terp="input"][data-placeholder="true"] {
    The rail's scrollbar suppression moved from an attribute on the nav to the sidebar's,
    because collapsed is one fact and it now has one owner. */
 [data-terp="appshell-nav"] a:hover:not([aria-current="page"]) {
-  background: var(--color-sidebar-accent);
+  background: color-mix(in srgb, var(--color-sidebar-accent) 50%, transparent);
   color: var(--color-sidebar-fg);
 }
-/* The active route, and the brand is in the RAIL rather than in the fill or the ink. It used
-   to be both: --color-brand-primary-soft behind --color-fg-accent. In the three dark themes
-   that soft is a real navy against a near-black sidebar, so the one selected item outweighed
-   the page beside it — measured on midnight, the pill carried more contrast against its own
-   surface than any heading on the screen.
-
-   Moving the fill to neutral is what forced the ink to follow, and the numbers are why rather
-   than a preference: accent ink on the neutral pill measures 4.07:1 in dark and 4.36 in
-   twilight, both under AA, and axe failed every shell specimen in exactly those two themes and
-   no others. --color-sidebar-fg is the pairing the hover rule above already proves, at 9.45 in
-   its worst theme. So the accent survives as the one thing that needs no contrast bar at all.
-
-   Sharing the hover's fill is deliberate and not a collision: hovering the item you are
-   already on should change nothing, and the four signals that separate active from hover are
-   the rail, the weight, and the resting ink the hover is lifting FROM.
-
-   The rail is an inset shadow rather than a border or a pseudo-element: a border would move the
-   label by its own width on selection, and a ::before would need the link to be positioned —
-   the link is the app router's element and the shell owns only where it sits. An inset shadow
-   paints inside the existing box and follows the radius, so nothing reflows and nothing has to
-   be positioned. It is also what survives the icon rail, where the label is visually hidden and
-   a neutral fill alone would say no more than hover does. */
+/* Keep the current destination distinct from the lighter hover wash. */
 [data-terp="appshell-nav"] a[aria-current="page"] {
   background: var(--color-sidebar-accent);
   color: var(--color-sidebar-fg);
   font-weight: var(--font-weight-semibold);
-  box-shadow: inset var(--border-width-base) 0 0 var(--color-brand-primary);
 }
 [data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav"] {
   overflow-x: hidden;
@@ -6301,13 +6317,11 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 
 /* Tabs -------------------------------------------------------------------- */
-/* Selection is a state, so it lives here rather than beside the tab's base:
-   the accent edge and label have to beat the resting colour, and aria-selected
-   is already on the element for assistive tech. */
+/* Weight and fill distinguish the selected tab from a pointer hover. */
 [data-terp="tab"][aria-selected="true"] {
   font-weight: var(--font-weight-semibold);
-  border-block-end-color: var(--color-fg-accent);
-  color: var(--color-fg-accent);
+  color: var(--color-fg-default);
+  background: var(--color-interactive-selected);
 }
 [data-terp="tab"]:hover:not(:disabled):not([aria-selected="true"]) {
   color: var(--color-neutral-900);
@@ -6319,32 +6333,11 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 
 /* Module navigation ------------------------------------------------------- */
-/* Which sub-page you are on, here for the same reason the selected tab is: the
-   accent edge and the darker ink have to beat the resting pair.
-
-   Keyed on data-active, which ModuleNav writes, and deliberately NOT on the
-   aria-current the same element also carries. That attribute has a second author:
-   TanStack's link props spread the router's own active props LAST, after the
-   caller's, so on a Link the router has the final word on aria-current. This is
-   the breadcrumb lesson in its exact form — reuse a semantic only where the
-   component is its sole author.
-
-   The two notions of "active" are not the same predicate, and they diverge in BOTH
-   directions, which is worth knowing before touching either. activeOptions
-   .includeSearch defaults to true, so the router additionally demands an exact
-   query-string match that ModuleNav does not — the router is narrower there. And
-   with exact matching the router compares through exactPathTest, which is
-   removeTrailingSlash(a) === removeTrailingSlash(b), while ModuleNav compares
-   pathname === item.to raw — so on a path with a trailing slash the ROUTER is
-   active and ModuleNav is not, and this rule withholds the accent edge from a tab
-   the router considers current. That second case is a real defect and it is older
-   than this rule: the inline styling it replaced read the same isActive, so the
-   behaviour is unchanged and only the reasoning was wrong. Fixing the predicate
-   belongs with the navigation model, because that is what decides what "active"
-   should mean. */
+/* ModuleNav selects its link from the current path. */
 [data-terp="module-nav-link"][data-active="true"] {
-  color: var(--color-neutral-900);
-  border-block-end-color: var(--color-fg-accent);
+  color: var(--color-fg-default);
+  background: var(--color-interactive-selected);
+  font-weight: var(--font-weight-semibold);
 }
 
 /* Hub cards --------------------------------------------------------------- */
@@ -6385,41 +6378,28 @@ button[data-terp="input"][data-placeholder="true"] {
   border-color: var(--color-fg-accent);
 }
 
-/* Which layout is active, expressed as more than a wash. terp.state, and keyed on the
-   real ARIA attribute — the [data-terp="tab"][aria-selected="true"] precedent — and the
-   reuse is safe in the strong sense the breadcrumb case defines: DataViewToolbar is the
-   sole author of aria-pressed on these two elements, setting it from its own layout
-   prop, and no router, wrapper or caller can reach them.
-
-   The border is the whole point of this rule, and it replaces a state that was carried
-   by colour alone. Measured over the manifest's per-theme values: the neutral-100 fill
-   against the band's transparent is 1.10 (light), 1.16 (dark), 1.09 (midnight), 1.12
-   (twilight), 1.12 (contrast) — nowhere near the 3:1 SC 1.4.11 asks of a state
-   indicator — and on two icon-only controls whose entire job is to say which layout is
-   current, an ink difference alone is also SC 1.4.1. The accent border measures 6.12 /
-   4.95 / 6.85 / 5.23 / 8.17 against its own neutral-100 fill and 6.70 / 5.75 / 7.49 /
-   5.87 / 9.14 against the band, so it clears 3:1 on both sides in every theme. It is a
-   NON-TEXT pairing, and token-pairs.json now has a section for it: active-toggle-border
-   holds the accent against the neutral-100 fill at 3:1 in every theme. The border against
-   the BAND is not a second entry — those are the same two tokens as the text pairing
-   accent-on-surface, held there to 4.5, so the numbers above are one pairing seen from two
-   sides and the stricter side already gates it. The 1.10 fill is deliberately not declared,
-   for the same reason the focus halo is not.
-
-   Deliberately NOT a box-shadow, and this one is a cascade fact rather than a taste:
-   [data-terp]:focus-visible sets box-shadow in this same layer at (0,2,0) against this
-   rule's (0,3,0), so an inset shadow here would win and a focused active toggle would
-   lose its focus ring.
-
-   No tie with the shared [data-terp="iconbutton"]:hover rule, and NOT because this one
-   out-specifies it: that rule carries :not([aria-pressed="true"]), so the two selectors
-   are mutually exclusive. Before that guard they were (0,3,0) and (0,4,0) in this same
-   layer with identical values and the !important on the wrong one, so hovering the
-   inactive toggle painted it exactly like the active one. */
+/* Selected icon-only controls use a high-contrast fill. Keep the focus outline independent. */
+[data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav"] a[aria-current="page"],
 [data-terp="dataview-toolbar-layout"] > [data-terp="iconbutton"][aria-pressed="true"] {
-  background: var(--color-neutral-100);
-  border-color: var(--color-fg-accent);
-  color: var(--color-fg-accent);
+  background: var(--color-fg-muted);
+  border-color: transparent;
+  color: var(--color-bg-surface);
+}
+
+@media (forced-colors: active) {
+  [data-terp="appshell-nav"] a[aria-current="page"],
+  [data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav"] a[aria-current="page"],
+  [data-terp="dataview-toolbar-layout"] > [data-terp="iconbutton"][aria-pressed="true"],
+  [data-terp="tab"][aria-selected="true"],
+  [data-terp="module-nav-link"][data-active="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  :is([data-terp="appshell-nav"] a, [data-terp="iconbutton"], [data-terp="tab"], [data-terp="module-nav-link"]):focus-visible {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
 }
 
 /* Breadcrumb links -------------------------------------------------------- */

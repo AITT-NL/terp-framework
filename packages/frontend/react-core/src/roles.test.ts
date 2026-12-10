@@ -151,6 +151,9 @@ const NOT_HEADINGS: Record<string, string> = {
 
 /** What a person presses or types into. */
 const CONTROLS = [
+  '[data-terp="tab"]',
+  '[data-terp="module-nav-link"]',
+  '[data-terp="dataview-toolbar-layout"]',
   '[data-terp="button"]',
   '[data-terp="input"]',
   '[data-terp="menu-trigger"]',

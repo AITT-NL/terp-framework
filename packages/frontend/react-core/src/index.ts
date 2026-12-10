@@ -57,7 +57,7 @@ export { Breadcrumbs } from "./Breadcrumbs";
 export type { BreadcrumbItem, BreadcrumbsProps, RenderBreadcrumbLink } from "./Breadcrumbs";
 // Published by buildAppRouter; exported so a standalone story/test tree (or a bespoke
 // shell) can provide the ambient link renderer the layout components default to.
-export { NavLinkContext, useNavLink } from "./navLink";
+export { NavLinkContext, useNavLink, useVisibleNav } from "./navLink";
 export type { NavLinkRenderer } from "./navLink";
 export { Page } from "./Page";
 export type { PageProps } from "./Page";

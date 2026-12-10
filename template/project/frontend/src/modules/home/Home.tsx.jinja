@@ -119,30 +119,39 @@ export function Home() {
 }
 {%- endif %}
 {%- else -%}
-// The blank-shell landing. Product names and commands are intentionally not translated;
-// every stable sentence goes through Trans and is checked against frontend/i18n.json.
-import { Code, Page, Text, Trans } from "@terpjs/react-core";
+import { EmptyState, HubCard, HubPage, Icon, Page, useUiText, useVisibleNav } from "@terpjs/react-core";
 
-const APP_TITLE = "{{ project_name }}";
+const title = { id: "home.directory", message: "Werkruimte" };
+const emptyTitle = { id: "home.empty", message: "Nog geen onderdelen" };
+const emptyDetail = { id: "home.empty.detail", message: "Hier verschijnen de onderdelen die voor jou beschikbaar zijn." };
+const adminDetail = { id: "home.admin.detail", message: "Beheer gebruikersaccounts, groepen en toegang." };
 
 export function Home() {
+  const resolve = useUiText();
+  const destinations = useVisibleNav().filter((item) => item.to !== "/");
+  if (destinations.length === 0) {
+    return (
+      <Page title={title} measure="narrow">
+        <EmptyState
+          size="compact"
+          title={emptyTitle}
+          description={emptyDetail}
+        />
+      </Page>
+    );
+  }
   return (
-    <Page title={APP_TITLE}>
-      <Text measure="base">
-        <Trans
-          id="home.blank.running"
-          message="Je app draait: inloggen, beheer en audit zijn al aangesloten."
+    <HubPage title={title} measure="narrow">
+      {destinations.map((item) => (
+        <HubCard
+          key={item.to}
+          to={item.to}
+          title={resolve(item.label)}
+          icon={item.icon && <Icon name={item.icon} />}
+          description={item.to === "/admin" ? adminDetail : undefined}
         />
-      </Text>
-      <Text measure="base">
-        <Trans id="home.blank.add.before" message="Voeg je eerste module toe met" />{" "}
-        <Code>uv run terp new module &lt;name&gt;</Code>{" "}
-        <Trans
-          id="home.blank.add.after"
-          message="en deze verschijnt automatisch in de navigatie."
-        />
-      </Text>
-    </Page>
+      ))}
+    </HubPage>
   );
 }
 {%- endif %}

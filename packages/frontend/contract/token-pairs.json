@@ -359,10 +359,10 @@
       "layer": "semantic"
     },
     {
-      "id": "active-toggle-border",
-      "label": "the border marking which layout toggle is active",
-      "fg": "--color-fg-accent",
-      "bg": "--color-neutral-100",
+      "id": "active-toggle-fill",
+      "label": "the selected layout control against its track",
+      "fg": "--color-fg-muted",
+      "bg": "--color-bg-inset",
       "layer": "semantic"
     },
     {

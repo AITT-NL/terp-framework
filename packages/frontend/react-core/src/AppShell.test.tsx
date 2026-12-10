@@ -206,7 +206,9 @@ describe("AppShell", () => {
     stubMobileViewport();
     renderShell();
 
-    // Closed drawer: no nav in the tree, only the header toggle.
+    const home = screen.getByRole("link", { name: "Terp" });
+    expect(home).toHaveAttribute("href", "/");
+    expect(home.closest("header")).not.toBeNull();
     const toggle = screen.getByRole("button", { name: "Open navigation" });
     expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
 

@@ -661,6 +661,7 @@ export function AppShell({
         aria-hidden={isMobile && drawerOpen ? true : undefined}
       >
         <header data-terp="appshell-header">
+          {isMobile && !drawerOpen && brand}
           {/* No toggle under the header placement, and that is a correctness point rather
               than tidying: the control exists to collapse the sidebar, and there is no
               sidebar. Rendering it anyway would leave an aria-expanded whose target does not

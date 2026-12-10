@@ -13,6 +13,9 @@
 
 ---
 
+The default design revision allows a small shadow on directory tiles, data cards and the full
+table, and a medium shadow on the sign-in card. Other resting surfaces keep the flat treatment.
+
 ## Context
 
 The sheet used its three shadow tokens for three different things on one scale.

@@ -193,7 +193,7 @@ def test_template_ships_no_prebuilt_domain_module() -> None:
 def test_layout_presets_render_a_home_module() -> None:
     # Every layout gets the frontend-only `home` module owning "/": hub/process/
     # portal a HubPage of PLACEHOLDER cards (no module exists yet, so they point
-    # at "/" until the first module lands), blank a welcome page.
+    # at "/" until the first module lands), blank a permission-filtered directory.
     home = _PROJECT / "frontend" / "src" / "modules" / "home"
     manifest = (home / "module.tsx.jinja").read_text()
     assert "defineModuleManifest(" in manifest
@@ -218,19 +218,11 @@ def test_layout_presets_render_a_home_module() -> None:
     assert 'label: "Home"' not in manifest
     # The placeholder cards must not reference a module that does not exist.
     assert "module_name" not in view
-    # Blank: a plain archetype-framed welcome page pointing at `terp new module`.
-    assert "Page" in view
-    # And its prose goes through the primitives, not bare elements. Not tidiness: a bare <p> or
-    # <code> carries no `data-terp` for any rule to reach, and an app styles one only through a
-    # CSS Module class of its own (ADR 0217) — so bare prose in the generated starter is text the
-    # theme's typography never reaches, and this file was the framework's own example of it.
-    assert "<Text" in view and "<Code" in view
-    # Comments stripped first, or the file's own explanation of this rule breaks it — which is
-    # exactly what happened when the explanation named the two elements. Prose about a scan is
-    # not exempt from the scan.
-    view_code = re.sub(r"(?m)^\s*//.*$", "", view)
-    assert "<p>" not in view_code and "<code>" not in view_code
-    assert "terp new module" in view
+    # The blank directory follows the same visibility decision as the shell.
+    blank = view.split("import { EmptyState, HubCard", 1)[1]
+    assert "useVisibleNav()" in blank and 'item.to !== "/"' in blank
+    assert "to={item.to}" in blank and "<EmptyState" in blank
+    assert "terp new module" not in blank
     assert "style={{" not in view
 
 

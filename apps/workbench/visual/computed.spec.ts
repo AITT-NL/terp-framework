@@ -2113,11 +2113,11 @@ test("the type and shape roles resolve to the scale until a theme sets them, and
   // At rest: every reader resolves the step it read before the roles existed.
   const rest = await typeAndCorners(page, watched);
   for (const css of watched) expect(rest[css], `${css} is on the catalog page`).not.toBeNull();
-  expect(rest[button]!.corner).toBe("8px");
-  expect(rest[field]!.corner).toBe("8px");
+  expect(rest[button]!.corner).toBe("7px");
+  expect(rest[field]!.corner).toBe("7px");
   expect(rest[card]!.corner).toBe("12px");
   expect(rest[badge]!.corner).toBe("12px");
-  expect(rest[alert]!.corner).toBe("8px");
+  expect(rest[alert]!.corner).toBe("7px");
   expect(rest[title]!.family).toBe(rest[body]!.family);
   expect(rest[heading]!.family).toBe(rest[body]!.family);
   expect(rest[title]!.weight).toBe("600");
@@ -2135,7 +2135,7 @@ test("the type and shape roles resolve to the scale until a theme sets them, and
   expect(roles[field]!.corner).toBe("999px");
   expect(roles[card]!.corner).toBe("0px");
   expect(roles[badge]!.corner, "a badge is a label, and keeps its step").toBe("12px");
-  expect(roles[alert]!.corner, "a message keeps its step").toBe("8px");
+  expect(roles[alert]!.corner, "a message keeps its step").toBe("7px");
   expect(roles[title]!.family).toBe("serif");
   expect(roles[heading]!.family).toBe("serif");
   expect(roles[title]!.weight).toBe("400");
@@ -2159,5 +2159,5 @@ test("the type and shape roles resolve to the scale until a theme sets them, and
   const below = await typeAndCorners(page, watched);
   await page.evaluate(() => document.body.style.removeProperty("--radius-md"));
   expect(below[alert]!.corner, "a step's own reader follows it below the root").toBe("3px");
-  expect(below[button]!.corner, "a role keeps the value it resolved on the root").toBe("8px");
+  expect(below[button]!.corner, "a role keeps the value it resolved on the root").toBe("7px");
 });

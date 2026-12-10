@@ -33,7 +33,7 @@ import {
   type LayoutDeclaration,
 } from "./layoutDeclaration";
 import { isDeclarationVisible, visibleNav } from "./nav";
-import { NavLinkContext } from "./navLink";
+import { NavLinkContext, VisibleNavContext } from "./navLink";
 import type { NavLinkRenderer } from "./navLink";
 import { PageMarkerContext } from "./pageMarker";
 import { TrailLabelsContext, TrailMemoryContext, trailMemory } from "./trailMemory";
@@ -575,7 +575,9 @@ export function buildAppRouter(
           />
         )}
       >
-        <Outlet />
+        <VisibleNavContext.Provider value={nav}>
+          <Outlet />
+        </VisibleNavContext.Provider>
       </AppShell>
       </TrailLabelsContext.Provider>
       </NavLinkContext.Provider>

@@ -31,6 +31,10 @@ sections, corners of controls and containers, and the palette's brand colour) an
 `frontend/layout-contract.json` (the palette it opens on, density, where the navigation sits, the content width). Note the directions that
 were offered, the one that was picked, and why.
 
+Use header navigation for a few short destinations and a sidebar for grouped areas. At phone
+width, check that the primary action, current destination and record title are easy to find.
+Check an actual populated screen in both Midday and Night before changing individual tokens.
+
 ## Voice
 
 How the app speaks to the people who use it: formally or not (in Dutch `u` or `je`, in German
