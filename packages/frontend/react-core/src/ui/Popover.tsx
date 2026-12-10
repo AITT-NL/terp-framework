@@ -186,9 +186,12 @@ export function Popover({
       });
     }
     updatePosition();
+    // A font swap can move the anchor without resizing the viewport.
+    document.fonts?.addEventListener("loadingdone", updatePosition);
     window.addEventListener("resize", updatePosition);
     window.addEventListener("scroll", updatePosition, true);
     return () => {
+      document.fonts?.removeEventListener("loadingdone", updatePosition);
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
     };

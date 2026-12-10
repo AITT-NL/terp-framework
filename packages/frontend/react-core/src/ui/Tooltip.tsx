@@ -199,9 +199,11 @@ export function Tooltip({ content, children, defaultOpen = false }: TooltipProps
       setPosition({ left, top, visibility: "visible" });
     }
     update();
+    document.fonts?.addEventListener("loadingdone", update);
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
     return () => {
+      document.fonts?.removeEventListener("loadingdone", update);
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
     };

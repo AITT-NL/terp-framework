@@ -45,6 +45,27 @@ async function transitionOf(page: import("@playwright/test").Page, selector: str
   }, selector);
 }
 
+test("an open account menu follows its trigger when the app font finishes loading", async ({ page }) => {
+  let releaseFont!: () => void;
+  const gate = new Promise<void>((resolve) => { releaseFont = resolve; });
+  await page.route("**/*.woff2", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.goto("/?theme=midday&only=user-menu-open", { waitUntil: "domcontentloaded" });
+  const panel = page.locator('[data-terp="popover-panel"][data-owner="user-menu"]');
+  try {
+    await expect(panel).toBeVisible();
+  } finally {
+    releaseFont();
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await expect.poll(() => panel.evaluate((element) => {
+    const trigger = document.querySelector('[data-terp="user-menu"] button')!;
+    return element.getBoundingClientRect().top - trigger.getBoundingClientRect().bottom;
+  })).toBeCloseTo(4, 1);
+});
+
 test("the sheet's transitions resolve through the published motion scale", async ({ page }) => {
   // Stated as no-preference explicitly rather than inherited, so this test and its
   // reduced-motion counterpart below differ in exactly one input.

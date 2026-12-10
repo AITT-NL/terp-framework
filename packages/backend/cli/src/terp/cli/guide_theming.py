@@ -38,8 +38,9 @@ Theming and branding (design tokens, palettes, the brand mark)
 
       :root { --color-brand-primary: #1e40af; }
       [data-theme="evening"] { --color-brand-primary: #1e3a8a; }
+      [data-theme="night"], [data-theme="midnight"] { --color-brand-primary: #cedafe; }
       @media (prefers-color-scheme: dark) {
-        :root:not([data-theme]) { --color-brand-primary: #1e3a8a; }
+        :root:not([data-theme]) { --color-brand-primary: #cedafe; }
       }
 
   A token under `:root` is shown in every palette chosen by name and on a light platform

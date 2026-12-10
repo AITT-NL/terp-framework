@@ -23,8 +23,9 @@
  * system before anyone picks one goes inside the dark scheme's group:
  *
  *   [data-theme="evening"] { --color-brand-primary: #1e3a8a; }
+ *   [data-theme="night"], [data-theme="midnight"] { --color-brand-primary: #cedafe; }
  *   @media (prefers-color-scheme: dark) {
- *     :root:not([data-theme]) { --color-brand-primary: #1e3a8a; }
+ *     :root:not([data-theme]) { --color-brand-primary: #cedafe; }
  *   }
  *
  * `uv run terp guide theming` has the whole recipe, including which token names
