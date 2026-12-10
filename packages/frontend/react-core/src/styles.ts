@@ -538,19 +538,16 @@ input[data-terp="input"] {
   padding: 0 var(--space-3);
   line-height: 1.2;
 }
-/* The chevron is a background image, so the padding-right reserves its box and
-   the shorthand restates the surface colour behind it. Appearance is reset on
-   all three prefixes: the native affordance cannot be token-themed. */
+/* Keep the native dropdown indicator for the active writing direction and system
+   colours. The shared input rule supplies its surface, ink, border and corner. */
 select[data-terp="input"] {
   max-width: 100%;
   min-width: 0;
   min-height: var(--density-control-min-height);
-  padding: 0 calc(var(--space-3) + 1.25rem) 0 var(--space-3);
+  padding-block: 0;
+  padding-inline: var(--space-3) var(--space-2);
   line-height: 1.2;
-  background: url("data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 8 5 5 5-5'/%3E%3C/svg%3E") no-repeat right var(--space-2) center / 1rem 1rem, var(--color-neutral-0);
-  appearance: none;
-  -webkit-appearance: none;
-  -moz-appearance: none;
+  appearance: auto;
 }
 /* A multi-line field wears the control corner up to the container's, and no rounder: a
    pill (--radius-control: var(--radius-full)) suits a one-line field and a button, but on a
@@ -568,7 +565,6 @@ textarea[data-terp="input"] {
 select[data-terp="input"][multiple],
 select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   padding: var(--space-1);
-  background-image: none;
   border-radius: min(var(--radius-control), var(--radius-container));
 }
 
@@ -1739,7 +1735,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   align-items: stretch;
   min-height: 100vh;
   font-family: var(--font-family-sans);
-  color: var(--color-neutral-900);
+  color: var(--color-fg-default);
   background: var(--color-bg-canvas);
 }
 /* The sidebar. width is a rule now rather than an inline value chosen per render, which
@@ -1812,9 +1808,9 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   margin-inline-start: calc(-1 * var(--space-2));
 }
 [data-terp="appshell"][data-variant="mobile"] [data-terp="appshell-header"] {
-  flex-wrap: nowrap;
-  justify-content: flex-start;
-  column-gap: var(--space-1);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 var(--space-1);
 }
 [data-variant="mobile"] [data-terp="appshell-header"] > [data-terp="appshell-brand"] {
   --shell-brand-size: 1.5rem;
@@ -1833,7 +1829,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   white-space: nowrap;
 }
 [data-variant="mobile"] [data-terp="appshell-header"] > [data-part="section-label"] {
-  flex: 1 1 0;
+  grid-column: 2;
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1843,12 +1839,19 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   color: var(--color-fg-default);
 }
 [data-variant="mobile"] [data-terp="appshell-header"] > [data-terp="iconbutton"] {
-  flex-shrink: 0;
+  grid-column: 3;
   inline-size: 2.75rem;
   block-size: 2.75rem;
 }
 [data-variant="mobile"] [data-terp="appshell-header"] > [data-terp="appshell-header-group"] {
-  margin-inline-start: auto;
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  padding-block-end: var(--space-2);
+}
+[data-variant="mobile"] [data-terp="appshell-header-group"]:empty {
+  display: none;
 }
 
 /* The brand mark's box (ADR 0098 §9). The brand link used to hand whatever it was given
@@ -2975,11 +2978,12 @@ html:has([data-terp="page-sequence"]) {
   padding: var(--space-6);
   background: var(--color-bg-canvas);
   font-family: var(--font-family-sans);
-  color: var(--color-neutral-900);
+  color: var(--color-fg-default);
 }
 [data-terp="login-card"] {
   width: 100%;
   max-width: 24rem;
+  overflow-wrap: anywhere;
   display: grid;
   gap: var(--space-6);
   padding: clamp(var(--space-6), 3vw, var(--space-8));
@@ -2992,7 +2996,7 @@ html:has([data-terp="page-sequence"]) {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  color: var(--color-neutral-900);
+  color: var(--color-fg-default);
 }
 [data-terp="login-title"] {
   margin: 0;
@@ -3229,7 +3233,7 @@ html:has([data-terp="page-sequence"]) {
   color: var(--color-fg-accent);
 }
 [data-terp="hubcard-title"] {
-  color: var(--color-neutral-900);
+  color: var(--color-fg-default);
   font-family: var(--font-family-heading);
   font-size: 1.0625rem;
   font-weight: var(--font-weight-heading);
@@ -3243,7 +3247,7 @@ html:has([data-terp="page-sequence"]) {
   line-height: 1.5;
 }
 [data-terp="hubcard-stat"] {
-  color: var(--color-neutral-900);
+  color: var(--color-fg-default);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
 }
@@ -3610,6 +3614,11 @@ input[data-terp="input"][type="password"]::-ms-reveal {
   color: var(--color-fg-muted);
 }
 [data-terp="login-form"] { gap: var(--space-4); }
+/* A text input's intrinsic width can size the card past its phone gutter. */
+[data-terp="login-form"] input[data-terp="input"] {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
 [data-terp="login-form"] :is([data-terp="input"], [data-terp="button"]) { min-height: 2.625rem; }
 
 @media (max-width: 480px) {
@@ -3726,7 +3735,7 @@ ${recordLinkWrapper}, ${recordAnchor} {
   padding: var(--density-cell-pad-y) var(--density-cell-pad-x);
   border-bottom: var(--border-width-thin) solid var(--color-border-subtle);
   font-size: var(--font-size-sm);
-  color: var(--color-neutral-900);
+  color: var(--color-fg-default);
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: var(--font-line-height-base);
@@ -5519,6 +5528,13 @@ button[data-terp="input"][data-placeholder="true"] {
   color: var(--color-fg-muted);
 }
 
+@media ${NARROW_VIEWPORT} {
+  [data-terp="profile-card"] :is([data-terp="menu-trigger"], [data-terp="button"]) {
+    min-inline-size: 2.75rem;
+    min-block-size: max(2.75rem, var(--density-control-min-height));
+  }
+}
+
 /* Account menu -------------------------------------------------------------- */
 /* UserMenu's root is the popover wrapper too, but unlike the two chrome toggles
    its trigger and its panel look nothing like the defaults — which is why it was
@@ -6033,9 +6049,7 @@ button[data-terp="input"][data-placeholder="true"] {
   border-color: var(--color-border-subtle);
   background-color: var(--color-bg-subtle);
 }
-[data-terp="input"]:focus,
-[data-terp="input"]:focus-visible {
-  outline: none;
+[data-terp="input"]:focus {
   border-color: var(--color-fg-accent);
   box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
@@ -6044,16 +6058,10 @@ button[data-terp="input"][data-placeholder="true"] {
   opacity: 1;
 }
 [data-terp="input"] option {
-  color: var(--color-neutral-900);
-  background: var(--color-neutral-0);
+  color: var(--color-fg-default);
+  background: var(--color-bg-surface);
 }
 [data-terp="input"]:disabled {
-  /* background-color (not the background shorthand) so the Select's chevron,
-     drawn as a background-image, survives the disabled state.
-
-     --color-neutral-100 rather than the canvas value it used to carry: a disabled field
-     on a card with no fill would have been a hole in the page rather than a control with
-     a wash, and the enabled field beside it paints the other end of the ramp. */
   background-color: var(--color-neutral-100);
   color: var(--color-fg-subtle);
   cursor: not-allowed;

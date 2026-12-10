@@ -12,6 +12,11 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Phone header actions wrap below the navigation row, and account Settings offers larger
+  touch targets. Selects follow the shared field surface and system dropdown indicator.
+  Keyboard-focused fields retain an outline in system high-contrast mode. The sign-in
+  card and credential fields fit narrow phones.
+
 - The phone header shows the home mark, current section and navigation menu. Theme and
   language live in account Settings. Apps that replace `/profile` can render both
   preference controls there.

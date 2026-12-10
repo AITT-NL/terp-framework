@@ -209,7 +209,8 @@ describe("AppShell", () => {
     expect(header.firstElementChild).toBe(screen.getByRole("link", { name: "Terp" }));
     expect(header.children[1]).toHaveTextContent("Notes");
     expect(header).toContainElement(screen.getByRole("button", { name: "Help" }));
-    expect(header.lastElementChild).toBe(screen.getByRole("button", { name: "Open navigation" }));
+    expect(header.children[2]).toBe(screen.getByRole("button", { name: "Open navigation" }));
+    expect(header.lastElementChild).toContainElement(screen.getByRole("button", { name: "Help" }));
   });
 
   it("becomes a modal drawer on mobile: contains focus, inerts the page, and closes on nav", async () => {

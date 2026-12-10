@@ -86,7 +86,7 @@ interface AppShellBaseProps {
    * cannot forget to answer.
    */
   logoDark?: ReactNode;
-  /** App-specific actions in the header. */
+  /** App-specific header actions. On phones these wrap beneath the navigation row. */
   headerActions?: ReactNode;
   /**
    * Cap the routed content at the published measure (`--shell-content-max-width`), leaving
@@ -668,11 +668,11 @@ export function AppShell({
           {headerNav && brand}
           {!isMobile && !headerNav && navigationToggle}
           {headerNav && navigation}
+          {isMobile && navigationToggle}
           <div data-terp="appshell-header-group">
             {headerActions}
             {headerNav && footerSlot}
           </div>
-          {isMobile && navigationToggle}
         </header>
         {/* tabIndex -1 so the skip link actually MOVES focus. Following a fragment link sets
             the sequential-navigation starting point, but a non-focusable target leaves

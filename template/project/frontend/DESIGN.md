@@ -35,6 +35,8 @@ Use header navigation for a few short destinations and a sidebar for grouped are
 width, check that the primary action, current destination and record title are easy to find.
 On an overview, give related counts short labels and put the detail link in the record title.
 Check a populated list at desktop width and at 390px and 320px in Midday and Night.
+Try the longest translated section and action labels. Tab through a form in system
+high-contrast mode and check that each focused field has a visible outline.
 Name the fields someone needs to choose a record. Cards keep each visible column with its
 label. Use `mobileSlot: "hidden"` for secondary details that belong only in the table.
 Put the address or reference needed to identify a record in the DetailPage description.

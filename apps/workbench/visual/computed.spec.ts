@@ -2193,7 +2193,7 @@ for (const theme of THEMES) {
       page.locator(`[data-specimen="${id}"] [data-terp="${marker}"]`).first();
     const card = specimen("card-bare", "card");
     const table = specimen("dataview-full", "dataview-scroll");
-    const field = specimen("text-inputs", "input");
+    const fields = page.locator('[data-specimen="text-inputs"] [data-terp="input"]');
     const divider = specimen("divider-orientations", "divider");
     const secondary = page.locator('[data-specimen="button-variants"] [data-variant="secondary"]');
     const icon = page.locator('[data-specimen="dataview-pagination"] [data-terp="dataview-pager"] [data-terp="iconbutton"]').first();
@@ -2214,6 +2214,7 @@ for (const theme of THEMES) {
     await page.addStyleTag({ content: `
       :root[data-theme] {
         --color-bg-surface: rgb(240, 244, 249);
+        --color-fg-default: rgb(25, 48, 70);
         --color-border-subtle: rgb(165, 175, 185);
         --color-border-strong: rgb(62, 70, 80);
         --border-width-thin: 2px;
@@ -2228,9 +2229,16 @@ for (const theme of THEMES) {
       await expect(framed).toHaveCSS("border-top-color", "rgb(165, 175, 185)");
       await expect(framed).toHaveCSS("border-top-width", "2px");
     }
-    await expect(field).toHaveCSS("border-top-width", "2px");
-    await expect(field).toHaveCSS("border-top-color", "rgb(62, 70, 80)");
-    await expect(field).toHaveCSS("background-color", "rgb(240, 244, 249)");
+    for (const tag of ["input", "select", "textarea"]) {
+      const field = fields.and(page.locator(tag)).first();
+      await expect(field).toHaveCSS("border-top-width", "2px");
+      await expect(field).toHaveCSS("border-top-color", "rgb(62, 70, 80)");
+      await expect(field).toHaveCSS("background-color", "rgb(240, 244, 249)");
+      await expect(field).toHaveCSS("color", "rgb(25, 48, 70)");
+    }
+    await expect(table.locator("tbody td").first()).toHaveCSS("color", "rgb(25, 48, 70)");
+    const option = fields.and(page.locator("select")).first().locator("option").first();
+    await expect(option).toHaveCSS("background-color", "rgb(240, 244, 249)");
     await expect(divider).toHaveCSS("background-color", "rgb(165, 175, 185)");
     const header = specimen("app-shell-header-nav", "appshell-header");
     await expect(header).toHaveCSS("border-bottom-color", "rgb(165, 175, 185)");
@@ -2243,3 +2251,62 @@ for (const theme of THEMES) {
     }
   });
 }
+
+test("phone header keeps its navigation row when app actions wrap", async ({ page }) => {
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.goto("/?theme=midday&only=app-shell-mobile");
+    const header = page.locator('[data-terp="appshell-header"]');
+    const home = header.getByRole("link");
+    const menu = header.getByRole("button", { name: "Open navigation" });
+    const label = header.locator('[data-part="section-label"]');
+    const action = header.getByRole("button", { name: "Download report" });
+    for (const dir of ["ltr", "rtl"]) {
+      await page.evaluate((direction) => { document.documentElement.dir = direction; }, dir);
+      const [brand, section, toggle, firstAction] = await Promise.all(
+        [home, label, menu, action].map((element) => element.boundingBox()),
+      );
+      expect(brand!.width).toBeGreaterThanOrEqual(44);
+      expect(toggle!.width).toBeGreaterThanOrEqual(44);
+      expect(section!.width).toBeGreaterThan(60);
+      expect(toggle!.y).toBeCloseTo(brand!.y, 0);
+      const [leading, trailing] = dir === "ltr" ? [brand!, toggle!] : [toggle!, brand!];
+      expect(section!.x).toBeGreaterThanOrEqual(leading.x + leading.width);
+      expect(trailing.x).toBeGreaterThanOrEqual(section!.x + section!.width);
+      expect(firstAction!.y).toBeGreaterThanOrEqual(toggle!.y + toggle!.height);
+      expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await menu.focus();
+      await page.keyboard.press("Tab");
+      await expect(action).toBeFocused();
+    }
+  }
+});
+
+test("phone account settings use full-size touch controls", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 840 });
+  await page.goto("/?theme=midday&only=profile-view");
+  const controls = page.locator('[data-terp="profile-card"] button');
+  await expect(controls).toHaveCount(3);
+  for (const control of await controls.all()) {
+    const bounds = await control.boundingBox();
+    expect(bounds!.height).toBeGreaterThanOrEqual(44);
+    expect(bounds!.width).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test("sign-in keeps credential fields inside the card at 320px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 840 });
+  await page.goto("/?theme=midday&only=login-view");
+  const card = page.locator('[data-terp="login-card"]');
+  await expect(card).toBeVisible();
+  const geometry = await card.evaluate((element) => {
+    const view = element.closest('[data-terp="login-view"]')!.getBoundingClientRect();
+    const card = element.getBoundingClientRect();
+    const fields = Array.from(element.querySelectorAll("input"), (field) => field.getBoundingClientRect());
+    return {
+      cardFits: card.left > view.left && card.right < view.right,
+      fieldsFit: fields.length === 2 && fields.every((field) => field.left > card.left && field.right < card.right),
+    };
+  });
+  expect(geometry).toEqual({ cardFits: true, fieldsFit: true });
+});
