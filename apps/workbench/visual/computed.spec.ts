@@ -1567,38 +1567,27 @@ test("a zero section gap keeps the summary aligned with both edges of the header
   expect(summaryBox!.y).toBeCloseTo(headerBox!.y + headerBox!.height, 0);
 });
 
-test("a group of figures fits two to a line on a phone, and only a line's later figures carry a rule", async ({
-  page,
-}) => {
-  // The rule before a figure is a 1px shadow outside its cell's start edge, clipped where that
-  // edge is the group's own, so "no rule at a line's start" is a position against the group's
-  // edge. And the clip sits half a gap outside the figure's text, which is the room a focus
-  // ring needs.
-  await page.setViewportSize({ width: 420, height: 900 });
-  await page.goto("/?theme=midday&only=app-shell-summary-narrow");
-  await page.locator('[data-terp="stat-group"]').waitFor({ state: "visible" });
-  const layout = await page.evaluate(() => {
-    const group = document.querySelector('[data-terp="page-summary"] [data-terp="stat-group"]')!;
-    const groupBox = group.getBoundingClientRect();
-    return {
-      columns: getComputedStyle(group).gridTemplateColumns.split(" ").length,
-      overflow: getComputedStyle(group).overflowX,
-      rules: [...group.querySelectorAll(':scope > [data-terp="stat"]')].map((stat) => {
-        const box = stat.getBoundingClientRect();
-        return { inside: box.left - 1 >= groupBox.left };
-      }),
-      // How far the first figure's label starts inside the clip: the room a ring has.
-      room:
-        group.querySelector('[data-terp="stat-label"]')!.getBoundingClientRect().left - groupBox.left,
-    };
-  });
-  expect(layout.columns).toBe(2);
-  expect(layout.overflow).toBe("hidden");
-  // Four figures, two to a line: the first and third start a line, so their rules fall outside
-  // the group and are clipped; the second and fourth carry theirs.
-  expect(layout.rules.map(({ inside }) => inside)).toEqual([false, true, false, true]);
-  // The shared ring is a 2px outline 1px out, with a 3px halo: 6px it must not lose.
-  expect(layout.room).toBeGreaterThanOrEqual(6);
+test("summary figures wrap within the phone gutter without clipping focus or text", async ({ page }) => {
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/?theme=midday&only=stat-group-headline-narrow");
+    const group = page.locator('[data-terp="stat-group"]');
+    await expect(group).toBeVisible();
+    const geometry = await group.evaluate((element) => {
+      const area = element.getBoundingClientRect();
+      const bounds = Array.from(element.children, (figure) => figure.getBoundingClientRect());
+      return {
+        fits: bounds.every((b) => b.left >= area.left && b.right <= area.right + 1),
+        rows: new Set(bounds.map((b) => b.top)).size,
+        count: bounds.length,
+        overflow: getComputedStyle(element).overflowX,
+      };
+    });
+    expect(geometry.fits).toBe(true);
+    expect(geometry.overflow).toBe("visible");
+    expect(geometry.rows).toBeGreaterThan(1);
+    expect(geometry.rows).toBeLessThan(geometry.count);
+  }
 });
 
 test("a ruled grid of facts drops the rule before a row's first cell and above its first row", async ({
@@ -1673,36 +1662,22 @@ test("a chart's axis labels sit on their gridlines, and a column's label under i
   });
 });
 
-test("a headline in a group of figures keeps its fill inside the content edge, with no rule beside it", async ({
-  page,
-}) => {
-  // The group reaches out by half a gap so a focus ring has room (the test above); a filled
-  // headline reaching out with it poked its tile past the edge every other block keeps. So a
-  // headline that starts a line begins its fill where the band's content does, at the desk
-  // width and on a phone, and the fill is its own division: no rule on either side of it.
-  for (const [only, width] of [
-    ["stat-group-headline", 1280],
-    ["stat-group-headline-narrow", 420],
-  ] as const) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto(`/?theme=midday&only=${only}`);
-    await page.locator('[data-terp="stat"][data-headline]').waitFor({ state: "visible" });
-    const geometry = await page.evaluate(() => {
-      const summary = document.querySelector('[data-terp="page-summary"]')!;
-      const style = getComputedStyle(summary);
-      const contentLeft =
-        summary.getBoundingClientRect().left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
-      const headline = summary.querySelector('[data-terp="stat"][data-headline]')!;
-      return {
-        fillLeft: headline.getBoundingClientRect().left - contentLeft,
-        ownRule: getComputedStyle(headline).boxShadow,
-        nextRule: getComputedStyle(headline.nextElementSibling!).boxShadow,
-      };
-    });
-    expect(geometry.fillLeft, `${only}: the fill starts at the content edge`).toBeCloseTo(0, 0);
-    expect(geometry.ownRule, `${only}: no rule before the fill`).toBe("none");
-    expect(geometry.nextRule, `${only}: no rule after it`).toBe("none");
-  }
+test("the summary headline emphasises its value and shares the other figures' surface", async ({ page }) => {
+  await page.goto("/?theme=midday&only=stat-group-headline");
+  const headline = page.locator('[data-terp="stat"][data-headline]');
+  await expect(headline).toBeVisible();
+  const figure = await headline.evaluate((el) => {
+    const value = (stat: Element) => getComputedStyle(stat.querySelector('[data-terp="stat-value"]')!);
+    return {
+      background: getComputedStyle(el).backgroundColor,
+      shadow: getComputedStyle(el).boxShadow,
+      value: value(el).color,
+      neighbour: value(el.nextElementSibling!).color,
+    };
+  });
+  expect(figure.background).toBe("rgba(0, 0, 0, 0)");
+  expect(figure.shadow).toBe("none");
+  expect(figure.value).not.toBe(figure.neighbour);
 });
 
 test("a line's labels stand at its first, middle and last points", async ({ page }) => {
@@ -1811,53 +1786,62 @@ test("a point with no neighbour is drawn as a round dot", async ({ page }) => {
   expect(from).toBe(to);
 });
 
-test("every figure in a summary band reads its label on one line and its value on the next", async ({
-  page,
-}) => {
-  // The band hangs its items from the top and every cell takes the headline's block padding.
-  // Centred, a headline tile with a sparkline put the group beside it 20px lower than its own
-  // label; inside a row, the padded headline's label sat 12px under the rest.
-  for (const only of ["dashboard-shape", "stat-group-headline"]) {
-    await page.goto(`/?theme=midday&only=${only}`);
-    await page.locator('[data-terp="page-summary"] [data-terp="stat-value"]').first().waitFor({ state: "visible" });
-    const tops = await page.evaluate(() => {
-      const top = (marker: string) =>
-        [...document.querySelectorAll(`[data-terp="page-summary"] [data-terp="${marker}"]`)].map(
-          (element) => element.getBoundingClientRect().top,
-        );
-      return { labels: top("stat-label"), values: top("stat-value") };
-    });
-    expect(tops.labels.length).toBeGreaterThan(2);
-    for (const line of [tops.labels, tops.values]) {
-      expect(Math.max(...line) - Math.min(...line), `${only}: one line`).toBeLessThanOrEqual(1);
+test("simple counts read inline while figures with supporting detail stack vertically", async ({ page }) => {
+  await page.goto("/?theme=midday&only=dashboard-shape");
+  const figures = page.locator('[data-terp="page-summary"] [data-terp="stat"]');
+  await expect(figures.first()).toBeVisible();
+  const positions = await figures.evaluateAll((elements) => elements.map((figure) => {
+    const label = figure.querySelector('[data-terp="stat-label"]')!.getBoundingClientRect();
+    const value = figure.querySelector('[data-terp="stat-value"]')!.getBoundingClientRect();
+    const simple = figure.children.length === 2;
+    return { simple, aligned: simple ? value.left >= label.right && value.top < label.bottom : value.top >= label.bottom };
+  }));
+  expect(positions.some((p) => p.simple)).toBe(true);
+  expect(positions.some((p) => !p.simple)).toBe(true);
+  expect(positions.every((p) => p.aligned)).toBe(true);
+});
+
+test("figures in plain and boxed cards share their host surface", async ({ page }) => {
+  await page.goto("/?theme=midday&only=stat-in-card");
+  const figures = page.locator('[data-terp="card"] [data-terp="stat"]');
+  await expect(figures).toHaveCount(2);
+  for (const figure of await figures.all()) {
+    await expect(figure).toHaveCSS("border-top-width", "0px");
+    await expect(figure).toHaveCSS("box-shadow", "none");
+    await expect(figure).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  }
+});
+
+test("search, view switch and view options share a height across densities and widths", async ({ page }) => {
+  for (const only of ["dataview-full", "dataview-compact"]) {
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?theme=midday&only=${only}`);
+      const toolbar = page.locator('[data-terp="dataview-toolbar"]');
+      await expect(toolbar.locator("input")).toBeVisible();
+      const heights = await toolbar.evaluate((el) =>
+        [...el.querySelectorAll('input, [data-terp="dataview-toolbar-layout"], [data-terp="menu-trigger"]')]
+          .map((control) => control.getBoundingClientRect().height),
+      );
+      expect(heights.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(heights).size).toBe(1);
+      if (width <= 390) expect(heights[0]).toBeGreaterThanOrEqual(44);
     }
   }
 });
 
-test("a lone figure in a boxed card has no tile of its own, and keeps it in a plain card", async ({ page }) => {
-  await page.goto("/?theme=midday&only=stat-in-card");
-  await page.locator('[data-terp="stat"]').first().waitFor({ state: "visible" });
-  const frames = await page.evaluate(() =>
-    [...document.querySelectorAll('[data-terp="card"]')].map((card) => {
-      const style = getComputedStyle(card.querySelector('[data-terp="stat"]')!);
-      return {
-        variant: card.getAttribute("data-variant") ?? "boxed",
-        border: style.borderTopWidth,
-        shadow: style.boxShadow,
-        background: style.backgroundColor,
-      };
-    }),
-  );
-  const boxed = frames.find(({ variant }) => variant === "boxed")!;
-  const plain = frames.find(({ variant }) => variant === "plain")!;
-  // The box is the frame: no border, no shadow, no fill of the figure's own.
-  expect(boxed.border).toBe("0px");
-  expect(boxed.shadow).toBe("none");
-  expect(boxed.background).toBe("rgba(0, 0, 0, 0)");
-  // On the canvas a figure is still a tile: its hairline is the tile, and a block at rest casts
-  // no shadow (ADR 0172).
-  expect(plain.border).toBe("1px");
-  expect(plain.shadow).toBe("none");
+test("shell subheaders leave equal padding above and below their content", async ({ page }) => {
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/?theme=midday&only=app-shell-summary-narrow");
+    const header = page.locator('[data-terp="page-header"]');
+    await expect(header).toBeVisible();
+    const [above, below] = await header.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return [style.paddingBlockStart, style.paddingBlockEnd];
+    });
+    expect(above).toBe(below);
+  }
 });
 
 test("an identifier in a narrow table stays one chip on one line", async ({ page }) => {

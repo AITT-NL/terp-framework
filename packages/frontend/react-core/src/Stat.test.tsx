@@ -322,11 +322,11 @@ describe("Stat's colours are declared pairings", () => {
     }
   });
 
-  it("fills the headline with the brand and its contrast ink, the primary button's pairing", () => {
-    const body = rule('[data-terp="stat"][data-headline]');
-    const fg = /(?<![-\w])color: var\((--[a-z0-9-]+)\)/.exec(body)![1]!;
-    const bg = /(?<![-\w])background: var\((--[a-z0-9-]+)\)/.exec(body)![1]!;
-    expect(declared(fg, bg)).toBe(true);
+  it("emphasises the headline value with the accent ink measured on the summary", () => {
+    const body = rule('[data-terp="stat"][data-headline] [data-terp="stat-value"]');
+    expect(body).toContain("color: var(--color-fg-accent)");
+    expect(body).toContain("font-weight: var(--font-weight-bold)");
+    expect(declared("--color-fg-accent", "--color-bg-summary")).toBe(true);
   });
 
   it("writes the summary band's text in inks declared against its fill", () => {
@@ -367,8 +367,7 @@ describe("a figure with no value", () => {
       /\[data-terp="stat"\]:not\(\[data-headline\]\) \[data-terp="stat-value"\]\[data-empty\] \{([^}]*)\}/.exec(
         TERP_STYLES_CSS,
       );
-    // Mutation: the rule without :not([data-headline]), which would put the subtle ink on the
-    // headline's brand fill, the one surface it was never measured against.
+    // A missing value still follows the headline colour when it is the emphasised figure.
     expect(rule, "an empty value has a rule of its own, outside a headline").not.toBeNull();
     expect(rule![1]).toContain("color: var(--color-fg-subtle)");
     expect(rule![1]).toContain("font-weight: var(--font-weight-normal)");

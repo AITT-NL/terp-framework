@@ -6,6 +6,7 @@ import type { UiText } from "../uiText";
 
 import { DataViewExpandToggle } from "./DataViewExpandableRow";
 import { DataViewRowActions } from "./DataViewRowActions";
+import { openRecordLink } from "./recordLink";
 import { barMaxima, useCellRenderer, useDataViewText } from "./internal";
 import type { DataViewColumn, DataViewRowAction } from "./types";
 
@@ -66,7 +67,7 @@ export function DataViewCardList<T>(props: DataViewCardListProps<T>) {
         return (
           <li key={rowId}>
             <div
-              onClick={clickable ? () => props.onRowClick?.(row) : undefined}
+              onClick={clickable ? () => props.onRowClick?.(row) : openRecordLink}
               data-terp="dataview-card"
               data-clickable={clickable || undefined}
               data-tone={tone ?? undefined}
@@ -105,7 +106,7 @@ export function DataViewCardList<T>(props: DataViewCardListProps<T>) {
                   {props.renderCard !== undefined ? (
                     props.renderCard(row)
                   ) : (
-                    <DefaultCardBody row={row} columns={props.columns} maxima={maxima} />
+                    <DefaultCardBody recordTitle={!clickable} row={row} columns={props.columns} maxima={maxima} />
                   )}
                 </div>
                 {props.rowActions !== undefined && (
@@ -131,10 +132,12 @@ export function DataViewCardList<T>(props: DataViewCardListProps<T>) {
 }
 
 function DefaultCardBody<T>({
+  recordTitle,
   row,
   columns,
   maxima,
 }: {
+  recordTitle: boolean;
   row: T;
   columns: DataViewColumn<T>[];
   maxima: ReadonlyMap<string, number>;
@@ -147,7 +150,7 @@ function DefaultCardBody<T>({
   return (
     <div data-terp="dataview-card-fields">
       <div data-terp="dataview-card-heading">
-        <span data-terp="dataview-card-title">{title}</span>
+        <span data-terp="dataview-card-title" data-record-title={recordTitle || undefined}>{title}</span>
         {status !== null && (
           <span data-terp="dataview-card-status">{status}</span>
         )}

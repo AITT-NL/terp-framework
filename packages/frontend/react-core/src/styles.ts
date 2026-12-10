@@ -117,6 +117,7 @@
  * touched.
  */
 
+import { recordAnchor, recordLinkWrapper } from "./dataview/recordLink";
 import { NARROW_VIEWPORT, ROOMY_VIEWPORT_QUERY, WIDE_VIEWPORT_QUERY } from "./breakpoints";
 
 /** The `<style>` element id used to detect a prior injection. */
@@ -1278,9 +1279,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    --color-bg-canvas is what the page is made of; --color-bg-subtle, the midpoint between
    canvas and surface, is what containers and chrome are made of — this card, the HubCard
    body, the profile card, the page band and the sequence bar; --color-bg-surface is where
-   data is read — the
-   full DataView's table frame, dataview-card, resource-list-row and empty-state; and the
-   brand fill is kept for the one headline figure a page may carry.
+   data is read, including the DataView table frame and its responsive cards.
 
    Cards were frame-only for one release — border and radius with the canvas showing
    through — and that was reversed. The argument then was sound about the DEFECT and wrong
@@ -1321,8 +1320,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    under: a tooltip, a toast, a popover, a dropdown list, a dialog, the phone's nav drawer.
    It used to mean importance as well — the table frame raised to --shadow-md, the headline
    figure too, everything else at --shadow-sm and the chrome at none — and three meanings on
-   one scale read as no system at all. Importance is the fill's job (the headline's brand
-   fill, the table's surface), and the chrome's edges were hairlines already. */
+   one scale read as no system at all. A figure now distinguishes its headline with type and accent ink. */
 [data-terp="card"] {
   display: flex;
   flex-direction: column;
@@ -2579,54 +2577,30 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   display: flex;
   align-items: center;
 }
-/* The BLEED, which does need a shell, because the negative-margin idiom is only correct when
-   the box being escaped is appshell-main and that box pads by exactly --shell-gutter. ADR
-   0097 §2 kept "it works with no shell above it at all" as a property of the mechanism, and
-   keying this half on the shell is what keeps it: standalone the band is the same bordered
-   row at the same height, it simply does not reach past its container.
-
-   The fill comes with the bleed rather than with the chrome, and that is deliberate: this band
-   is only chrome — the app header's companion — once there is an app header above it to pair
-   with. Chrome sits on --color-bg-subtle, the container rung of ADR 0169's surface ladder, so
-   the band steps back from the white app header above it and from the data below it.
-
-   ONE rule for both variants, which is the payoff of the token rather than a tidy-up. As two
-   literals this needed a mobile twin, and a negative margin whose sign has to agree with a
-   padding declared three rules away is exactly the drift that put the trail 8px off the
-   header in the first place. */
+/* Inside the shell, align the breadcrumb and actions with the main content gutter.
+   With equal insets a single control line fills the header height in either density. */
 [data-terp="appshell-main"]
   > [data-terp="page"]:not([data-measure="narrow"])
   > [data-terp="page-header"] {
   margin: calc(-1 * var(--shell-gutter)) calc(-1 * var(--shell-gutter)) 0;
   padding-inline: var(--shell-gutter);
-
   border-block-end: 0;
-  padding-block: var(--space-4) var(--space-1);
+  padding-block: max(0px, calc((var(--shell-header-height) - var(--density-control-min-height)) / 2));
+  row-gap: var(--space-1);
 }
-/* The summary band (ADR 0169 §4): the page's own figures, directly under the band that names
-   the page, so what the page is about is the first thing read after its name.
-
-   The fill is --color-bg-summary, a token of its own because the record leaves the fill to the
-   theme: each palette ships it at the brand's soft tint, and an app that wants a calmer band
-   moves that one token without moving the tint the hub tiles and the selected states share.
-   The text it carries is declared against it in token-pairs.json.
-
-   A wrapping flex line. A group of figures takes whatever the line has, a lone figure stays
-   near its own measure beside it -- the grow factors are what say so, 999 against 1 -- and a
-   line of text takes a line of its own. Standalone (the workbench, a narrow form) it is a
-   rounded block on the page; inside a shell it bleeds to the content column's edges as the
-   band above it does, flush against that band's border by cancelling the page's own gap.
-
-   Its items hang from the top, and a lone figure takes the block padding a group's cells do,
-   so every label in the band reads on one line and every value on the next. Centred, a
-   headline tile with a sparkline set the group beside it 20px lower than its own label. */
+[data-terp="appshell-main"] > [data-terp="page"]:not([data-measure="narrow"]) > [data-terp="page-header"] [data-terp="page-meta"] {
+  margin-block-start: 0;
+  padding-block-end: 0;
+}
+/* Summary figures share the page ground. The published background role remains available to
+   house styles. The strip fits its contents and aligns with the title and table. */
 [data-terp="page-summary"] {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-4) var(--space-6);
   min-width: 0;
-  padding: var(--space-5) var(--space-4);
+  padding: var(--space-2) var(--space-4);
   box-sizing: border-box;
   border-radius: var(--radius-container);
   background: var(--color-bg-summary);
@@ -2638,7 +2612,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="page-summary"] > [data-terp="stat"] {
   flex: 1 1 14rem;
   max-inline-size: 22rem;
-  padding: var(--space-3) var(--space-4);
+  padding: 0;
 }
 [data-terp="page-summary"] > [data-terp="text"] {
   flex: 1 1 100%;
@@ -2651,7 +2625,6 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   margin-inline: calc(-1 * var(--shell-gutter));
   padding-inline: var(--shell-gutter);
   border-radius: 0;
-  border-block-end: 1px solid var(--color-neutral-200);
 }
 /* The content measure, and the subheader band, which are ONE declaration rather than two
    features (ADR 0097 §2). A full-width band only means anything once the column beside it is
@@ -3639,7 +3612,7 @@ input[data-terp="input"][type="password"]::-ms-reveal {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 2rem;
+  min-height: calc(var(--density-control-min-height) - 4px);
   padding: var(--space-1) var(--space-2);
   background: transparent;
   border: 1px solid transparent;
@@ -3648,6 +3621,10 @@ input[data-terp="input"][type="password"]::-ms-reveal {
   color: var(--color-fg-subtle);
 }
 
+[data-terp="dataview-toolbar"] [data-terp="menu-trigger"] {
+  min-height: var(--density-control-min-height);
+  box-sizing: border-box;
+}
 [data-terp="appshell-header-group"] [data-terp="menu-trigger"][aria-label],
 [data-terp="dataview-toolbar"] [data-terp="menu-trigger"] {
   border-color: transparent;
@@ -3658,8 +3635,22 @@ input[data-terp="input"][type="password"]::-ms-reveal {
 [data-terp="dataview"][data-variant="full"] > [data-terp="dataview-scroll"] { box-shadow: var(--shadow-sm); }
 
 @media (max-width: 480px) {
-  [data-terp="dataview-toolbar-layout"] > [data-terp="iconbutton"],
-  [data-terp="dataview-toolbar"] [data-terp="menu-trigger"],
+  [data-terp="dataview-toolbar"] {
+    --density-control-min-height: max(2.75rem, var(--density-comfortable-control-min-height));
+  }
+  [data-terp="dataview-toolbar-search"] {
+    flex: 1 1 7.5rem;
+    min-width: 0;
+  }
+  [data-terp="dataview-toolbar-search"] > [data-terp="input"] {
+    width: 100%;
+  }
+  [data-terp="dataview-toolbar"]:has(> [data-terp="dataview-toolbar-search"]) > [data-terp="dataview-toolbar-spacer"] {
+    display: none;
+  }
+  [data-terp="dataview-toolbar-layout"] > [data-terp="iconbutton"] {
+    min-width: 2.5rem;
+  }
   [data-terp="appshell-header-group"] [data-terp="menu-trigger"][aria-label] {
     min-height: 2.5rem;
     min-width: 2.5rem;
@@ -3667,6 +3658,20 @@ input[data-terp="input"][type="password"]::-ms-reveal {
   [data-terp="login-form"] input { font-size: 1rem; }
 }
 
+@media (max-width: 360px) {
+  [data-terp="dataview-toolbar-search"] { flex-basis: 100%; }
+}
+
+/* A linked record title reads like the row's label. The anchor stays in the tab order;
+   secondary links and buttons keep their own targets and treatments. */
+:is([data-terp="dataview-row"], [data-terp="dataview-card"]):has(${recordAnchor}) {
+  cursor: pointer;
+}
+${recordLinkWrapper}, ${recordAnchor} {
+  color: var(--color-fg-default);
+  font-weight: var(--font-weight-semibold);
+  text-decoration: none;
+}
 /* DataView: the table ------------------------------------------------------ */
 /* Cells are reached from the ROW rather than from the table. A
    "tbody td" descendant selector would also match the expanded row's cell,
@@ -5271,25 +5276,13 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 
 /* Figures (ADR 0169) --------------------------------------------------------- */
-/* One figure is a tile on --color-bg-surface, the rung where data is read (ADR 0169 §3): the
-   surface, its hairline and its small shadow, as a boxed card one rung brighter. The value is
-   the largest type on the tile and the label names it, which is the order a Card with a title
-   over a line of text had backwards.
-
-   A column whose items keep their own widths (align-items: flex-start), so the delta's pill
-   and the target's meter are as wide as what they say rather than as wide as the tile; the
-   sparkline asks for the full width itself. */
+/* A figure is a label and a value; the surrounding card or page owns the surface. */
 [data-terp="stat"] {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-1);
   min-width: 0;
-  padding: var(--space-4);
-  box-sizing: border-box;
-  border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-container);
-  background: var(--color-bg-surface);
   color: var(--color-fg-default);
 }
 [data-terp="stat-label"] {
@@ -5302,7 +5295,7 @@ button[data-terp="input"][data-placeholder="true"] {
    figure in a narrow track breaks rather than widening it. */
 [data-terp="stat-value"] {
   max-inline-size: 100%;
-  font-size: var(--font-size-2xl);
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
   line-height: var(--font-line-height-tight);
   letter-spacing: var(--font-letter-spacing-tight);
@@ -5310,8 +5303,8 @@ button[data-terp="input"][data-placeholder="true"] {
   overflow-wrap: anywhere;
 }
 /* A figure with nothing to show prints a dash, and the dash is an absence rather than a number:
-   in the value's full ink and weight it read as a broken bar. A headline keeps its own ink, the
-   one its fill was measured against. */
+   in the value's full ink and weight it read as a broken bar. A headline keeps its own ink, its
+   accent on the summary surface. */
 [data-terp="stat"]:not([data-headline]) [data-terp="stat-value"][data-empty] {
   color: var(--color-fg-subtle);
   font-weight: var(--font-weight-normal);
@@ -5403,104 +5396,34 @@ button[data-terp="input"][data-placeholder="true"] {
   font-size: var(--font-size-xs);
   line-height: var(--font-line-height-snug);
 }
-/* The headline: the one figure on a page filled with the brand colour (ADR 0169 §4), every
-   word on it in the brand's contrast ink -- the primary button's pairing. The delta keeps its
-   pill, which carries its own pairing onto any fill. One shadow step up, so it also stands
-   off the page. */
-[data-terp="stat"][data-headline] {
-  border-color: var(--color-brand-primary);
-  background: var(--color-brand-primary);
-  color: var(--color-brand-primary-contrast);
+/* Emphasise the number itself. The label, trend and delta keep their own semantic colours. */
+[data-terp="stat"][data-headline] [data-terp="stat-value"] {
+  color: var(--color-fg-accent);
+  font-weight: var(--font-weight-bold);
 }
-[data-terp="stat"][data-headline] [data-terp="stat-label"],
-[data-terp="stat"][data-headline] [data-terp="stat-delta"],
-[data-terp="stat"][data-headline] [data-terp="stat-caption"] {
-  color: var(--color-brand-primary-contrast);
-}
-[data-terp="stat"][data-headline] [data-terp="stat-trend-line"] {
-  stroke: var(--color-brand-primary-contrast);
-}
-[data-terp="stat"][data-headline] [data-terp="stat-trend-area"] {
-  fill: var(--color-brand-primary-contrast);
-}
-/* A group of figures: one ruled row, unframed wherever it is placed. As many figures to a line
-   as fit -- two on a phone -- each a cell padded half a gap either side, and the group reaching
-   out by that half on both sides so the first figure's text starts on the line the content
-   around it does.
-
-   The rule before a figure is a 1px shadow outside its cell's start edge. For a figure that
-   starts a line that edge is the group's own, where overflow: hidden clips the shadow, so no
-   figure at a line's start carries a rule however the row wraps. The clip sits half a gap
-   outside the text rather than at it, which is the point of the padding: a focus ring on
-   something inside a figure has room to draw, where clipping at the text's edge cut its side
-   off -- the first version, rules drawn in the column gap, did exactly that.
-
-   9.5rem is 8rem of figure and the 1.5rem of its padding. */
 [data-terp="stat-group"] {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr));
-  row-gap: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-6);
   min-width: 0;
-  margin-inline: calc(-1 * var(--space-3));
-  overflow: hidden;
 }
-/* Every cell takes the block padding the headline's fill needs, so a row with a headline in it
-   keeps its labels on one line: padded alone, the headline's label sat 12px under the rest. */
 [data-terp="stat-group"] > [data-terp="stat"] {
-  padding: var(--space-3);
-  border: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: -1px 0 0 0 var(--color-neutral-200);
+  max-width: 100%;
 }
-/* The headline keeps its fill in a group, inset in its own padding and held off the figures
-   on either side by half a gap, so it reads as the one filled cell of the row. The group
-   reaches out by half a gap so a focus ring has room; the fill must not reach out with it, or
-   a headline that starts a line pokes past the edge every other block on the page keeps --
-   with the margin, its fill starts where the band's content does. The fill is its own
-   division, so no rule is drawn on either side of it. */
-[data-terp="stat-group"] > [data-terp="stat"][data-headline] {
-  margin-inline: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-container);
-  background: var(--color-brand-primary);
-  box-shadow: none;
+/* A simple count reads as one phrase. Figures with a chart, target or caption keep a column. */
+[data-terp="stat-group"] > [data-terp="stat"]:has(> [data-terp="stat-value"]:last-child),
+[data-terp="page-summary"] > [data-terp="stat"]:has(> [data-terp="stat-value"]:last-child) {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-2);
 }
-[data-terp="stat-group"] > [data-terp="stat"][data-headline] + [data-terp="stat"] {
-  box-shadow: none;
+[data-terp="stat-group"] > [data-terp="stat"]:has(> [data-terp="stat-value"]:not(:last-child)) {
+  flex: 1 1 10rem;
 }
-/* On a narrow screen the rows of figures, and the band they sit in, close up: a band of five
-   figures is three rows deep there, and with a full gap between them and the band's full padding
-   around them it put the page's own content half a phone's height down. The floor above stays,
-   two to a line: three were tried, and a figure such as "4 m 12 s" then broke over two lines
-   and its label over two more, which made the group taller rather than shorter. */
-@media ${NARROW_VIEWPORT} {
-  [data-terp="stat-group"] {
-    row-gap: var(--space-2);
-  }
-  [data-terp="page-summary"] {
-    padding-block: var(--space-3);
-  }
+[data-terp="stat-group"] [data-terp="stat-label"] {
+  overflow-wrap: anywhere;
 }
-/* A lone figure in a boxed card: the card is its frame, so the figure takes no tile of its own
-   -- a tile inside a box is a frame inside a frame. A group's cells keep theirs, and the
-   headline keeps its fill wherever it is. A plain card has no frame to lend, so a figure in one
-   keeps its tile. */
-[data-terp="card"]:not([data-variant]) [data-terp="stat"]:not([data-headline], [data-terp="stat-group"] > *) {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-/* In a hub card's stat row the card is the frame, so an ordinary figure has none of its own
-   there. The headline keeps its fill wherever it is. */
-[data-terp="hubcard-stat"] > [data-terp="stat"]:not([data-headline]) {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-
 /* Tooltips ----------------------------------------------------------------- */
 /* No display declaration here on purpose: the panel is hidden with the hidden
    attribute, and any author display would beat the UA's [hidden] rule and
@@ -6536,6 +6459,13 @@ button[data-terp="input"][data-placeholder="true"] {
 [data-terp="dataview-row"][data-clickable="true"]:focus-within td,
 [data-terp="dataview-card"][data-clickable="true"]:focus-within {
   background: var(--color-brand-primary-soft);
+}
+
+/* Keep row selection and status colours visible. Focus follows the one native record link. */
+[data-terp="dataview-row"]:not([data-tone], [data-selected]):has(${recordAnchor}:focus-visible) > td,
+[data-terp="dataview-card"]:not([data-tone]):has(${recordAnchor}:focus-visible),
+[data-terp="dataview-card"]:not([data-tone]):has(${recordAnchor}):hover {
+  background: var(--color-interactive-hover);
 }
 
 /* Combobox options. data-active is the roving keyboard/pointer highlight, which

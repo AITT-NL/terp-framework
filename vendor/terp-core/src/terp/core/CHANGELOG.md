@@ -12,6 +12,20 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Page summaries show related counts as compact, wrapping text. Headline figures emphasise
+  the value. The shell subheader has balanced vertical padding and the search, view switch
+  and view options share a height. Midday and Night use softer control outlines.
+- DataView rows and responsive cards open the in-app link at the start of their title column.
+  The title retains native keyboard navigation. Selection, expansion and secondary links
+  keep their own actions.
+
+- The blank starter opens on a workspace directory drawn from the signed-in user’s visible
+  navigation. Short desktop navigation lives in the header, and the phone header includes a
+  compact home link beside the drawer control.
+- Midday and Night gain revised surfaces, accent colours and a bundled Inter font. Selected
+  navigation and view controls use fills. Keyboard outlines and system high-contrast selection
+  are preserved. Tables, card views and the sign-in form share a small elevation scale.
+
 - The migration checker and signed release listing recognise unique-index replacements when the preceding migrations prove that every existing row already satisfies the replacement on SQLite and PostgreSQL.
 - Tests that inspect source can request the `terp_source_root` pytest fixture. During diff-mutation it points to a pristine project snapshot while normal imports exercise mutants. Baseline failures include the failing pytest node when available and the command to replay the check.
 - A house style or app theme can set `--page-title-size` and `--page-section-gap` to

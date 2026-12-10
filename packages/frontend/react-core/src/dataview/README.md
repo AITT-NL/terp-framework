@@ -62,6 +62,15 @@ const repository = new InMemoryDataViewRepository(tickets, {
 />
 ```
 
+## Opening a record
+
+For a detail route, mark the record name with `meta: { mobileSlot: "title" }` and render
+a Terp `Link` to that record as the first element in the cell. It can also be the first
+child of a `Stack` with a description below. Clicking the row or its responsive card
+opens the same destination. The title remains a keyboard link. Secondary links, actions,
+selection and expansion work independently. For a command such as opening a dialog,
+use `onRowClick` and `getRowLabel`.
+
 ## Server-side data
 
 Server-side views keep sorting/filter/pagination in the URL via `useServerDataView`

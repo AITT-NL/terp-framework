@@ -81,12 +81,10 @@ Theming and branding (design tokens, palettes, the brand mark)
   Light surfaces go under midday's selector and the light scheme's group rather than
   under `:root`, which would set them under every dark palette's light text as well.
 
-  The page's summary band — the figures under its title — sits on its own token,
-  `--color-bg-summary`, which every palette ships at its brand soft tint (night's a step
-  darker, so subtle text clears AA on it). It is a value of its own, not a reference: a theme
-  that moves `--color-brand-primary-soft` for a new brand moves `--color-bg-summary` with it,
-  or the band keeps the shipped blue; a theme that wants a calmer band moves this one token
-  and the tint the hub tiles share stays where it is.
+  The figures below the page title share the canvas colour in every shipped palette.
+  Their background has its own token, `--color-bg-summary`. Set it per palette when a
+  house style needs a distinct summary surface. Check its labels, values and accent ink
+  against that surface.
 
 - PAGE HIERARCHY. Set --page-title-size in :root to size the title at the end of the
   breadcrumb trail independently of its links and other small text. Set --page-section-gap

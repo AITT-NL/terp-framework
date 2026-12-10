@@ -2458,18 +2458,11 @@ describe("what a review of the screens in use changed", () => {
     expect(badge).not.toContain("anywhere");
   });
 
-  it("closes up a band's rows of figures on a narrow screen, two to a line still", () => {
-    const narrow = mediaBodies(base, NARROW_VIEWPORT);
-    const group = ruleBody(narrow, '[data-terp="stat-group"]');
-    // Mutations: the full gap kept between rows on a phone, or the band's full padding.
-    expect(group).toContain("row-gap: var(--space-2)");
-    expect(ruleBody(narrow, '[data-terp="page-summary"]')).toContain("padding-block: var(--space-3)");
-    // Two to a line stays: a third column broke a figure like "4 m 12 s" over two lines.
-    // Mutation: a narrower floor for the phone.
-    expect(group).not.toContain("grid-template-columns");
-    expect(ruleBody(always, '[data-terp="stat-group"]')).toContain(
-      "grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr))",
-    );
+  it("lets counts wrap at their natural width and leaves room for supporting detail", () => {
+    const group = ruleBody(always, '[data-terp="stat-group"]');
+    expect(group).toContain("flex-wrap: wrap");
+    expect(group).toContain("gap: var(--space-2) var(--space-6)");
+    expect(ruleBody(always, '[data-terp="page-summary"]')).toContain("padding: var(--space-2) var(--space-4)");
   });
 });
 

@@ -199,8 +199,6 @@ const CONTAINERS = [
   '[data-terp="empty-state"]',
   '[data-terp="error-state"]',
   '[data-terp="trend-chart"], [data-terp="bar-chart"], [data-terp="proportion-bar"]',
-  '[data-terp="stat"]',
-  '[data-terp="stat-group"] > [data-terp="stat"][data-headline]',
   '[data-terp="dialog"]',
   '[data-terp="popover-panel"]',
   '[data-terp="combobox-list"]',

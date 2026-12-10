@@ -83,7 +83,7 @@ Layout contracts (slot-typed layouts, ADR 0079)
   the plain Page included (ADR 0169 §4):
       summary   -> Stat / StatGroup / StatusHistory / Badge / Text only: the band under
                    the title holds the page's own figures, nothing else
-      headline  -> at most ONE figure per page is the headline (the brand-filled one);
+      headline  -> at most ONE figure per page is the headline (the accented value);
                    the lint counts a page element's static JSX, the runtime the rendered
                    page, and both say the fix
 - Compose a page from the shape of its data (ADR 0169). Decide what each block IS and use

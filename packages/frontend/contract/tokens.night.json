@@ -38,7 +38,7 @@
       "surface": { "value": "#21242b" },
       "raised": { "value": "#292d35" },
       "inset": { "value": "#111318" },
-      "summary": { "value": "#262e43" }
+      "summary": { "value": "#17191e" }
     },
     "fg": {
       "default": { "value": "#f0f0ee" },
@@ -48,7 +48,7 @@
     },
     "border": {
       "default": { "value": "#3b404a" },
-      "strong": { "value": "#7c838f" },
+      "strong": { "value": "#737982" },
       "subtle": { "value": "#31353e" }
     },
     "interactive": {

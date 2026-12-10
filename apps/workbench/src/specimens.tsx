@@ -1202,11 +1202,7 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
         ),
       },
       {
-        // One figure on its own is a tile on the surface rung (ADR 0169 §3), and these four
-        // cover what a tile can carry: a bare figure, a delta in each sentiment with its
-        // sparkline, a figure against its range, and a caption. The second and third are BOTH
-        // rising arrows and they are different colours on purpose: the colour is the declared
-        // sentiment, never the sign.
+        // Compare a simple figure, signed deltas, a sparkline and a target.
         id: "stat-tiles",
         title: "Stat — a figure, a delta in each sentiment, a trend and a target",
         node: (
@@ -1235,9 +1231,7 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
         ),
       },
       {
-        // The one filled figure a page may carry (ADR 0169 §4), beside two ordinary ones so the
-        // fill reads as a rank. Every word on it is the brand's contrast ink and its delta keeps
-        // its own pill; the sparkline is drawn in the ink too.
+        // The headline emphasises its number. Delta and trend retain their own meanings.
         id: "stat-headline",
         title: "Stat — the headline figure, beside two ordinary ones",
         node: (
@@ -1258,9 +1252,7 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
         ),
       },
       {
-        // Several figures about one subject: one ruled row with no tile each. Four at the
-        // specimen's width, so every rule between two figures is painted and the first figure
-        // carries none.
+        // Related figures share a surface and wrap at their natural widths.
         id: "stat-group",
         title: "StatGroup — one ruled row of figures",
         node: (
@@ -1273,9 +1265,7 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
         ),
       },
       {
-        // The same row at a phone's width, which is the only place the clipped rule shows: two
-        // figures to a line, and the figure that starts the second line has its rule in the
-        // gap before the first track, outside the group, where overflow: hidden removes it.
+        // Simple counts and figures with captions share the narrow summary.
         id: "stat-group-narrow",
         title: "StatGroup — two to a line on a phone, no rule at a line's start",
         viewport: { width: 420, height: 900 },
@@ -1289,9 +1279,7 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
         ),
       },
       {
-        // A headline inside a group, which is how a summary band usually carries the figure
-        // that matters most: the fill starts at the band's content edge, where the other
-        // blocks' edges are, and is held off its neighbours with no rule beside it.
+        // A headline among related counts starts at the same gutter as the body.
         id: "stat-group-headline",
         title: "StatGroup — the headline as one of the row's figures",
         node: (
@@ -1301,8 +1289,7 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
         ),
       },
       {
-        // The same band on a phone: the headline starts the first line at the gutter, not
-        // past it, and the line under it starts at the gutter too.
+        // The headline stays aligned with its group when the counts wrap.
         id: "stat-group-headline-narrow",
         title: "StatGroup — the headline in a row on a phone",
         viewport: { width: 420, height: 900 },
@@ -1313,9 +1300,7 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
         ),
       },
       {
-        // A lone figure in a boxed card takes the card as its frame, as a hub card's figure
-        // does: no tile inside a box. A plain card has no frame to lend, so there the figure
-        // keeps its tile.
+        // A figure in either card variant takes its surface from that card.
         id: "stat-in-card",
         title: "Stat — in a boxed card, and in a plain one",
         node: (
@@ -4414,8 +4399,7 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
         ),
       },
       {
-        // The same page on a phone: the headline takes its line, the group wraps two to a
-        // line under it, and the band still bleeds to the column at the tighter gutter.
+        // The headline and its supporting figures wrap inside the shell gutter.
         id: "app-shell-summary-narrow",
         title: "AppShell — a page's summary band on a phone",
         viewport: { width: 420, height: 900 },

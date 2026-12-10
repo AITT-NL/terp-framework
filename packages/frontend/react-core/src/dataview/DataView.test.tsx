@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LOCALE_EN, LOCALE_NL, LanguageSwitcher, LocaleProvider } from "../locale";
+import { Stack } from "../layout";
+import { Link } from "../typography";
 import { DataView } from "./DataView";
 import { DataViewPagination } from "./DataViewPagination";
 import { InMemoryDataViewRepository } from "./repositories/InMemoryDataViewRepository";
@@ -342,6 +344,85 @@ describe("DataView row actions", () => {
 
     fireEvent.click(screen.getByText("Broken printer"));
     expect(onRowClick).toHaveBeenCalledWith(TICKETS[0]);
+  });
+
+  it.each(["table", "card"] as const)("opens only the primary record link from the %s surface", async (layout) => {
+    const open = vi.fn();
+    const secondary = vi.fn();
+    const action = vi.fn();
+    const columns: DataViewColumn<Ticket>[] = [
+      { ...COLUMNS[0]!, cell: (t) => (
+        <Stack>
+          <Link to={`/tickets/${t.id}`} onClick={(event) => {
+            event.preventDefault();
+            open(t.id, event.ctrlKey);
+          }}>{t.title}</Link>
+          <span>Ticket number {t.id}</span>
+        </Stack>
+      ) },
+      { ...COLUMNS[1]!, cell: (t) => (
+        <Link to="/statuses" onClick={(event) => { event.preventDefault(); secondary(); }}>{t.status}</Link>
+      ) },
+    ];
+    render(
+      <DataView
+        repository={inMemoryRepo()}
+        columns={columns}
+        enableSelection
+        rowActionsLayout="inline"
+        rowActions={() => [{ label: "Assign", onClick: action }]}
+        renderExpanded={(t) => <span>Details for {t.title}</span>}
+      />,
+    );
+    await screen.findByText("Broken printer");
+    if (layout === "card") fireEvent.click(screen.getByRole("button", { name: "Card view" }));
+    const surface = screen.getByText("Broken printer").closest<HTMLElement>(
+      layout === "card" ? '[data-terp="dataview-card"]' : "tr",
+    )!;
+    const record = within(surface);
+    expect(record.getByRole("link", { name: "Broken printer" })).toHaveAttribute("href", "/tickets/1");
+    fireEvent.click(record.getByText("Ticket number 1"), { ctrlKey: true });
+    expect(open.mock.calls).toEqual([["1", true]]);
+    fireEvent.click(record.getByRole("link", { name: "Broken printer" }));
+    expect(open).toHaveBeenCalledTimes(2);
+    fireEvent.click(record.getByRole("link", { name: "open" }));
+    expect(secondary).toHaveBeenCalledOnce();
+    fireEvent.click(record.getByRole("checkbox"));
+    expect(record.getByRole("checkbox")).toBeChecked();
+    if (layout === "card") {
+      fireEvent.click(record.getByRole("button", { name: "More actions" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Assign" }));
+    } else {
+      fireEvent.click(record.getByRole("button", { name: "Assign" }));
+    }
+    expect(action).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledTimes(2);
+    fireEvent.click(record.getByRole("button", { name: "Expand row" }));
+    fireEvent.click(screen.getByText("Details for Broken printer"));
+    expect(open).toHaveBeenCalledTimes(2);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    const range = document.createRange();
+    range.selectNodeContents(record.getByText("Ticket number 1"));
+    selection.addRange(range);
+    try {
+      fireEvent.click(surface);
+    } finally {
+      selection.removeAllRanges();
+    }
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an external title link and a secondary internal link independent of the row", async () => {
+    const open = vi.fn();
+    const columns: DataViewColumn<Ticket>[] = [
+      { ...COLUMNS[0]!, cell: (t) => <Link to="https://example.test/tickets" onClick={open}>{t.title}</Link> },
+      { ...COLUMNS[1]!, cell: () => <Link to="/statuses" onClick={open}>Status list</Link> },
+    ];
+    render(<DataView repository={inMemoryRepo()} columns={columns} />);
+    const row = (await screen.findByText("Broken printer")).closest("tr")!;
+    fireEvent.click(row);
+    expect(open).not.toHaveBeenCalled();
   });
 
   it("exposes record-labelled native activation buttons in table and card views", async () => {

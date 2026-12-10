@@ -86,7 +86,7 @@ export interface StatProps {
   /** One short line under the figure — "of 1,200 budgeted", "last run 4 minutes ago". */
   caption?: UiTextNode;
   /**
-   * The page's headline figure: filled with the brand colour, the loudest thing on the page.
+   * The page's headline figure uses the accent colour and a heavier weight for its value.
    *
    * At most one figure on a page is the headline — scarcity is what lets the accent mean
    * something (ADR 0169 §4) — and under a layout contract both halves refuse a second one.
@@ -154,15 +154,9 @@ const round = (value: number) => Math.round(value * 100) / 100;
  * One figure, with what it needs to be read: its label, its value in the app's locale, how it
  * changed, its recent history, and the range it sits in.
  *
- * The shape of data ADR 0169 calls "one figure, with context". A `Card` with a title and a line
- * of text was the way to show one, and it put the label above the number in a larger type than
- * the number — the figure was the quietest thing in its own box. Here the value is the largest
- * type on the tile, and the label names it.
- *
- * **Where it sits.** On its own, a figure is a tile on `--color-bg-surface`, the rung where data
- * is read (ADR 0169 §3). Several figures about one subject are a {@link StatGroup}, which draws
- * them as one ruled row without a tile each. In a `HubCard`'s `stat` row the card is the frame,
- * so the figure has none of its own. The `headline` figure is filled with the brand colour.
+ * The label names the value. The surrounding page or card supplies the surface. In a
+ * {@link StatGroup}, short counts sit beside their labels and detailed figures keep
+ * their captions and trends underneath. A headline emphasises just its value.
  *
  * **A tone is also a word.** The delta's pill is coloured by the declared sentiment and carries
  * its sign, so every reader sees the direction; the sentiment itself is a word in the
@@ -300,16 +294,8 @@ export interface StatGroupProps {
 }
 
 /**
- * Several figures about one subject, as one ruled row: the shape ADR 0169 calls "a group of
- * figures", and the usual content of a page's `summary` band.
- *
- * Unframed, always — the figures sit on whatever the group sits on, divided by hairline rules
- * rather than boxed one by one, so a row of four figures reads as one statement about the
- * subject rather than four tiles. It is the same row in the summary band and in a body; nothing
- * about it changes with where it is placed.
- *
- * The row wraps by itself, as many figures to a line as fit at 8rem (two on a phone), and a
- * figure that starts a line carries no rule before it.
+ * Groups related figures in a wrapping row. Simple counts take the width of their text.
+ * Figures with a delta, chart, target or caption get room for their supporting information.
  */
 export function StatGroup({ children }: StatGroupProps) {
   return <span data-terp="stat-group">{children}</span>;

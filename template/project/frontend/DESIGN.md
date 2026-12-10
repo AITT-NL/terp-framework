@@ -33,6 +33,7 @@ were offered, the one that was picked, and why.
 
 Use header navigation for a few short destinations and a sidebar for grouped areas. At phone
 width, check that the primary action, current destination and record title are easy to find.
+On an overview, give related counts short labels and put the detail link in the record title.
 Check an actual populated screen in both Midday and Night before changing individual tokens.
 
 ## Voice
