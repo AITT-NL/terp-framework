@@ -843,14 +843,8 @@ describe("cascade structure", () => {
     expect(block).not.toContain("box-shadow");
   });
 
-  it("draws a control's outline in the boundary token, never in the raw ramp step", () => {
-    // ADR 0170 §4. --color-border-strong is the outline of every control, and the contrast
-    // gate's control-boundary pairings hold it at 3:1 against the surfaces controls sit on. The
-    // gate measures tokens, not rules, so it cannot see a rule that draws an edge in
-    // --color-neutral-300 instead — the step every control used before, at 1.4 to 2.4:1, which
-    // still paints the scrollbar and disabled ink. Any border drawn in the step is refused here,
-    // with one exception: the empty state's dashed outline frames no control, and WCAG sets no
-    // ratio for a decorative edge.
+  it("uses semantic roles for control borders and reserves the raw ramp step for the empty state", () => {
+    // Decorative action frames and input boundaries have separate semantic roles.
     const offenders = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter((rule) => /(?:^|;)\s*border[\w-]*\s*:[^;]*var\(--color-neutral-300\)/.test(rule[2]!))
       .map((rule) => rule[1]!.trim().replace(/\s+/g, " "));
@@ -2419,6 +2413,22 @@ describe("what a review of the screens in use changed", () => {
     expect(match, `${selector} has no rule of its own`).toBeDefined();
     return match![2]!;
   };
+
+  it("uses the divider for resting action frames and the stronger edge for editable fields", () => {
+    const framed = [
+      '[data-terp="appshell-header"]',
+      '[data-terp="button"][data-variant="secondary"]',
+      '[data-terp="menu-trigger"]',
+      '[data-terp="dataview-inline-action"]',
+      '[data-terp="dataview-pager"] > [data-terp="iconbutton"]',
+      '[data-terp="calendar-header"] > [data-terp="iconbutton"]',
+      '[data-terp="dataview-toolbar-search"] > [data-terp="input"]',
+    ];
+    for (const selector of framed) {
+      expect(ruleBody(always, selector), selector).toMatch(/border[^;]*var\(--color-border-default\)/);
+    }
+    expect(ruleBody(always, '[data-terp="input"]')).toContain("var(--color-border-strong)");
+  });
 
   it("lays a tab strip out as one line that scrolls, never a wrap", () => {
     for (const selector of ['[data-terp="tab-list"]', '[data-terp="module-nav-list"]']) {

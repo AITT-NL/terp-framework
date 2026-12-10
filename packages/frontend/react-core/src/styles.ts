@@ -322,7 +322,7 @@ html {
 [data-terp="button"][data-variant="secondary"] {
   background: var(--color-neutral-0);
   color: var(--color-neutral-900);
-  border-color: var(--color-border-strong);
+  border-color: var(--color-border-default);
 }
 /* The danger as a filled surface, on tokens of its own (ADR 0170 §6, the split ADR 0093 §5
    made for the accent): the danger INK is light in a dark palette so it reads on the app's own
@@ -2143,7 +2143,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   min-height: var(--shell-header-height);
   box-sizing: border-box;
   background: var(--color-neutral-0);
-  border-block-end: 1px solid var(--color-neutral-200);
+  border-block-end: 1px solid var(--color-border-default);
 }
 [data-terp="appshell-header-group"] {
   display: flex;
@@ -3523,6 +3523,7 @@ html:has([data-terp="page-sequence"]) {
    zero-diff in LTR, the one place logical properties cost nothing here. 16rem is
    a fixed design width, not a caller measurement, so it is rule-side. */
 [data-terp="dataview-toolbar-search"] > [data-terp="input"] {
+  border-color: var(--color-border-default);
   padding: 0 var(--space-6);
   width: 16rem;
   max-width: 100%;
@@ -4099,7 +4100,7 @@ th[data-terp="dataview-actions-cell"] > span {
   min-height: 2rem;
   padding: var(--space-1) var(--space-2);
   background: var(--color-neutral-0);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border-default);
   border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--color-neutral-700);
@@ -4132,7 +4133,7 @@ th[data-terp="dataview-actions-cell"] > span {
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
   background: transparent;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border-default);
   border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--color-neutral-700);
@@ -4558,7 +4559,7 @@ button[data-terp="input"][data-placeholder="true"] {
   justify-content: center;
   width: 2rem;
   height: 2rem;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border-default);
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-neutral-700);
@@ -5491,7 +5492,7 @@ button[data-terp="input"][data-placeholder="true"] {
   padding: var(--space-1) var(--space-2);
   background: transparent;
   color: var(--color-neutral-700);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border-default);
   border-radius: var(--radius-control);
   cursor: pointer;
   font-family: var(--font-family-sans);
@@ -5962,7 +5963,6 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 [data-terp="button"][data-variant="secondary"]:hover:not(:disabled) {
   background: var(--color-neutral-100);
-  border-color: var(--color-border-strong);
 }
 [data-terp="button"][data-variant="ghost"]:hover:not(:disabled) {
   background: var(--color-neutral-100);
@@ -6074,6 +6074,11 @@ button[data-terp="input"][data-placeholder="true"] {
    competing [aria-invalid="true"]:hover rule is this sheet's convention. */
 [data-terp="input"]:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) {
   border-color: var(--color-neutral-500);
+}
+/* The magnifier and search text identify this field. Use the surface for hover feedback. */
+[data-terp="dataview-toolbar-search"] > [data-terp="input"]:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) {
+  border-color: var(--color-border-default);
+  background-color: var(--color-bg-subtle);
 }
 [data-terp="input"]:focus,
 [data-terp="input"]:focus-visible {

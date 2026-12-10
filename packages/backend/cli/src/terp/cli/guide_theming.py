@@ -214,7 +214,8 @@ Theming and branding (design tokens, palettes, the brand mark)
   person has judged by eye goes under a justified
   `// terp-allow-token-contrast: <reason>` marker on that import, which the escape-hatch
   budget counts.
-- A CONTROL'S OUTLINE is `--color-border-strong`, held at 3:1 against the surfaces controls
-  sit on. Move that token to retune the edge of every input, select and secondary button;
-  `--color-neutral-300` is the scrollbar and disabled ink, not a border.
+- Use `--color-border-default` for the quiet edge of labelled buttons, framed icon
+  controls and the DataView search box. The standard header divider reads the same role.
+  Text-entry fields, selects and choice tiles use `--color-border-strong`, held at 3:1
+  against their surfaces. Keyboard focus uses the accent outline or ring.
 """

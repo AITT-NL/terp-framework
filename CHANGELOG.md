@@ -14,7 +14,8 @@ decision, 0001 onwards.
 
 - Page summaries show related counts as compact, wrapping text. Headline figures emphasise
   the value. The shell subheader has balanced vertical padding and the search, view switch
-  and view options share a height. Midday and Night use softer control outlines.
+  and view options share a height. Secondary buttons, framed icon controls, row actions
+  and DataView search use the soft divider colour. Keyboard focus keeps its accent ring.
 - DataView rows and responsive cards open the in-app link at the start of their title column.
   The title retains native keyboard navigation. Selection, expansion and secondary links
   keep their own actions.
