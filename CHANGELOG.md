@@ -15,10 +15,11 @@ decision, 0001 onwards.
 - The migration checker and signed release listing recognise unique-index replacements when the preceding migrations prove that every existing row already satisfies the replacement on SQLite and PostgreSQL.
 - Tests that inspect source can request the `terp_source_root` pytest fixture. During diff-mutation it points to a pristine project snapshot while normal imports exercise mutants. Baseline failures include the failing pytest node when available and the command to replay the check.
 - **A generated app's production images build on newer bases.** terp-arch's base-image table
-  moves uv from 0.13.10 to 0.13.13, and moves `python:3.15-slim` and `node:26-slim` to their
-  rebuilds of Python 3.15.3 (8 December) and Node.js 26.15.0 (9 December), each by digest. The
-  digests the nginx and Playwright bases' tags name have not moved. The template's two production
-  Dockerfiles are written from the table again, and the signer image moves with the Python base.
+  moves uv from 0.13.10 to 0.13.13, and `python:3.15-slim` and `node:26-slim` from Python 3.15.2
+  and Node.js 26.13.1 to the new releases Python 3.15.3 (8 December) and Node.js 26.15.0
+  (9 December), each by digest. The digests the nginx and Playwright bases' tags name have not
+  moved. The template's two production Dockerfiles are written from the table again, and the
+  signer image moves with the Python base.
   An app on `"build": "generated"` takes the new digests with `terp deployment render`.
 
 ## 0.52.0 — 2026-12-08
