@@ -87,6 +87,7 @@ const UNREAD_TOKENS: Record<string, string[]> = {
   // difference there is that the vocabulary was wrong; here it was right and the readers were
   // missing, so the fix was to wire them. Tracked from now on.)
   "--shell-": [],
+  "--page-": [],
   "--color-sidebar-": [],
   // The corners, tracked from the day ADR 0223 gave them roles: a theme's corner setting is
   // only worth offering if something reads it. `xl` is the one step nothing has ever read --
@@ -156,7 +157,7 @@ const BARE_TYPE_LITERALS: Record<string, Record<string, number>> = {
   // letter-spacing on form controls, so inheritance has to be asked for explicitly — the
   // header and its button were rendering two different treatments side by side until it was.
   //
-  // Four `0`s again: page-title is back at sm, where the tight step is worth nothing, and it
+  // Four `0`s again: the page-title role defaults to sm, where the tight step is worth nothing, and it
   // takes the trail's plain tracking as it did before 0.28.0 set it at xl.
   "letter-spacing": { "0": 4, "0.04em": 1, "0.06em": 1, inherit: 1 },
 };

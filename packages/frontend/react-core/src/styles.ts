@@ -1752,7 +1752,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    crumb is, by definition. Borrowing the attribute therefore painted the whole
    trail as the current page. */
 [data-terp="breadcrumbs-current"] {
-  color: var(--color-neutral-900);
+  color: var(--color-fg-default);
   font-weight: var(--font-weight-medium);
 }
 [data-terp="breadcrumbs"] a {
@@ -2298,8 +2298,8 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    stretch the article before it is observable at all, which is why page-loading and
    page-error render inside a grid box rather than a plain tall div.
 
-   The gap is the room between SECTIONS (ADR 0174), and it is a step wider than the gap inside
-   one: --space-6 against the --space-4 a grid and a hub's cards keep between the blocks of a
+   --page-section-gap is the room between SECTIONS (ADR 0174). Its default is one step
+   wider than the gap inside a section: --space-6 against the --space-4 a grid and a hub's cards keep between the blocks of a
    section. At one shared --space-4, a row of cards was as far from
    the table under it as the cards were from each other, so nothing said where a section
    ended. Two rules below cancel or repeat this value and name the same token: the summary
@@ -2307,7 +2307,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="page"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-6);
+  gap: var(--page-section-gap);
   align-content: start;
   min-width: 0;
 }
@@ -2337,19 +2337,10 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    heading, which a crumb need not be. So the leaf is the h1 (see page-title below) and the
    band is the trail with the page's badges, its lead line and its actions on the same line.
 
-   xl retires from page-title with it, and that is a reversal of 4b's type-scale decision
-   rather than a side effect. That decision was right for the shape it was made in: when the
-   title is the page's masthead, 24 / 18 / 16 / 14 is a scale and 18 / 16 / 16 / 14 is a
-   list. In a band the title is CHROME — it names where you are, above content that starts
-   immediately under a border — and a 24px leaf on a trail of 14px ancestors reads as
-   small-small-BIG rather than as one trail. It also does not fit: the band is
-   shell-header-height less its 1px border, which leaves 47px, and xl at the trail's line
-   height is 2.03rem of it before a badge or a lead line asks for room —
-   and the row would then be set by the title rather than by the floor, which is the defect
-   the padding above was cut to end.
-   --font-size-xl keeps two readers (heading[data-size="xl"], login-title), so the top of the
-   scale is still wired; an app that wants the masthead back restyles the marker from an
-   unlayered stylesheet of its own, imported under the no-style-imports marker (ADR 0225).
+   The title defaults to sm so the leaf and its ancestors fit the compact band at one size.
+   A house style can choose a larger
+   heading with --page-title-size. The band grows with its contents when the new type
+   needs more than the minimum control height.
 
    align-items: center rather than baseline, because the row mixes a heading, pill badges and
    a button cluster: baseline alignment lines up the text and leaves the pills sitting low.
@@ -2478,15 +2469,8 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    2em } ON the element, and a declaration on the element beats an inherited value however
    specific the ancestor rule is: without this the leaf renders at twice the trail.
 
-   Semibold at the trail's own size, which is the whole "the trail is the title" idea in one
-   declaration — heavier than its ancestors, not larger.
-
-   This is the second time the leaf has been sm, and the first reversal is the reason to keep
-   it here. 0.28.0 took it to xl so the page's name would outrank its cards, and paid for that
-   in the band itself: the leaf was 24px on 14px ancestors, the small-small-BIG trail the band
-   comment above warns about, and it needed --shell-header-height raised from 3rem to 3.5rem to
-   fit, so every app's header grew 8px to hold a title that is chrome. The page's name is
-   carried by being the trail's heaviest item and its h1, not by being its largest.
+   The title defaults to the breadcrumb size. An app can make its page name more prominent
+   independently of the links that lead back through the trail.
 
    And no line-height of its own, which is the other half of that idea: it takes the trail's
    (see breadcrumbs, where the value and the defect are recorded). A second value here — 1.3
@@ -2495,10 +2479,10 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="page-title"] {
   margin: 0;
   font-family: var(--font-family-heading);
-  font-size: var(--font-size-sm);
+  font-size: var(--page-title-size);
   font-weight: var(--font-weight-heading);
   letter-spacing: 0;
-  color: var(--color-neutral-900);
+  color: var(--color-fg-default);
 }
 /* Status pills next to the title. A row of its own so a page passing several keeps them
    together when the band wraps, rather than letting one pill orphan onto the second line. */
@@ -2653,7 +2637,9 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="appshell-main"]
   > [data-terp="page"]:not([data-measure="narrow"])
   > [data-terp="page-summary"] {
-  margin: calc(-1 * var(--space-6)) calc(-1 * var(--shell-gutter)) 0;
+  /* A unitless zero in either token must not invalidate the other axis. */
+  margin-block-start: calc(-1 * var(--page-section-gap));
+  margin-inline: calc(-1 * var(--shell-gutter));
   padding-inline: var(--shell-gutter);
   border-radius: 0;
   border-block-end: 1px solid var(--color-neutral-200);
@@ -2766,7 +2752,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   gap: var(--space-3);
   /* The page's own section gap, so the body ends as far above the bar as it starts below the
      band. */
-  margin-block-start: var(--space-6);
+  margin-block-start: var(--page-section-gap);
   padding-block: var(--space-2) max(var(--space-2), env(safe-area-inset-bottom));
   border-block-start: 1px solid var(--color-neutral-200);
   background: var(--color-bg-subtle);

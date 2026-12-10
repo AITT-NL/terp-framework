@@ -523,7 +523,8 @@ sentence some readers cannot read.
     corners of controls and of containers are `--font-family-heading`,
     `--font-weight-heading`, `--radius-control` and `--radius-container`: set them in
     `theme.css` to make the app look like its organisation, and read them in a component's
-    own CSS Module so it follows. The app's own typeface is a `.woff2` in
+    own CSS Module so it follows. Set `--page-title-size` and `--page-section-gap` in
+    `theme.css` for the page heading and the space between sections. The app's own typeface is a `.woff2` in
     `frontend/public/fonts/` with an `@font-face` in `theme.css`. `theme.css` holds tokens and
     that `@font-face` and nothing else: the lint refuses a rule there with its line, and a rule
     no token can express goes in a stylesheet of your own, imported in `src/main.tsx` under a

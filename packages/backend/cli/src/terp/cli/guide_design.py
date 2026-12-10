@@ -64,9 +64,9 @@ Designing an app's screens (the brief, the direction, the voice, the review)
   something stand out: emphasis is a ranking the framework owns.
 
 - THE DIRECTION IS APP-WIDE. It is set once, in tokens (terp guide theming): a heading face
-  and weight, the corners of controls and of containers, the palette and its brand colour,
-  density, where the navigation sits, the content width. Never a variant per block: a Card
-  looks the same on every screen of an app, and the app as a whole looks like its own.
+  and weight, page-title size and section gap, control and container corners, the palette and
+  its brand colour, density, where the navigation sits, the content width. Never a variant
+  per block: a Card looks the same on every screen of an app, and the app as a whole looks like its own.
 
 - THE WORDS ARE PART OF THE DESIGN. Every heading, label and message speaks in the voice the
   brief names, in the words of the people's work rather than the app's: a heading says what

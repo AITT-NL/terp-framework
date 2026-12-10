@@ -1020,6 +1020,22 @@
       "themeable": false
     },
     {
+      "name": "--page-title-size",
+      "category": "page",
+      "values": {
+        "midday": "var(--font-size-sm)"
+      },
+      "themeable": false
+    },
+    {
+      "name": "--page-section-gap",
+      "category": "page",
+      "values": {
+        "midday": "var(--space-6)"
+      },
+      "themeable": false
+    },
+    {
       "name": "--shell-sidebar-width-expanded",
       "category": "shell",
       "values": {

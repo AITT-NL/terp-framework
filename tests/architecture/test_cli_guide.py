@@ -566,6 +566,8 @@ def test_the_theming_topic_names_the_type_and_shape_roles() -> None:
         "--font-weight-heading",
         "--radius-control",
         "--radius-container",
+        "--page-title-size",
+        "--page-section-gap",
     ):
         assert token in text, f"terp guide theming must name the role {token}"
     assert "frontend/public/fonts/" in text, "the guide must say where an app's own face lives"

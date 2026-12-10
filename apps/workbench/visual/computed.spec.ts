@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { directionSheet, REFERENCE_DIRECTIONS } from "./reference-directions";
+
 // Declarations whose COMPUTED value is the contract — what neither a screenshot, a static tree
 // nor a keystroke can see.
 //
@@ -1499,6 +1501,49 @@ test("a page's sections stand a step further apart than the blocks inside one", 
     }
     expect(gaps.inside, `${id}: the two charts of one section`).toBeCloseTo(16, 0);
   }
+});
+
+for (const { id, width, theme, section, ink } of [
+  { id: "app-shell-summary", width: 1280, theme: "midday", section: "dataview", ink: "rgb(20, 50, 89)" },
+  { id: "app-shell-summary-narrow", width: 390, theme: "night", section: "card", ink: "rgb(220, 236, 255)" },
+]) {
+  test(`page hierarchy follows the house style at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/?theme=${theme}&only=${id}`);
+    const frame = page.locator('[data-terp="page"]');
+    const title = frame.getByRole("heading", { level: 1 });
+    const summary = frame.locator('[data-terp="page-summary"]');
+    const body = frame.locator(`:scope > [data-terp="${section}"]`);
+    const band = frame.locator('[data-terp="page-header"]');
+    const parent = band.getByRole("link", { name: "Sync definitions" });
+    await expect(title).toHaveCSS("font-size", "14px");
+    const editorial = REFERENCE_DIRECTIONS.find(direction => direction.id === "editorial")!;
+    await page.addStyleTag({ content: `
+      ${directionSheet(editorial)}
+      [data-theme="${theme}"] { --color-fg-default: ${ink}; }
+    ` });
+    await expect(title).toHaveCSS("font-size", width === 390 ? "14px" : "24px");
+    expect(await title.evaluate(node => node.scrollWidth)).toBe(await title.evaluate(node => node.clientWidth));
+    await expect(title).toHaveCSS("color", ink);
+    await expect(parent).toHaveCSS("font-size", "14px");
+    const [headerBox, summaryBox, bodyBox] = await Promise.all([
+      band.boundingBox(), summary.boundingBox(), body.boundingBox(),
+    ]);
+    expect(summaryBox!.y - (headerBox!.y + headerBox!.height)).toBeCloseTo(0, 0);
+    expect(bodyBox!.y - (summaryBox!.y + summaryBox!.height)).toBeCloseTo(32, 0);
+  });
+}
+
+test("a zero section gap keeps the summary aligned with both edges of the header", async ({ page }) => {
+  await page.goto("/?theme=midday&only=app-shell-summary");
+  await page.addStyleTag({ content: ":root { --page-section-gap: 0; }" });
+  const band = page.locator('[data-terp="page-header"]');
+  const summary = page.locator('[data-terp="page-summary"]');
+  await expect(summary).toBeVisible();
+  const [headerBox, summaryBox] = await Promise.all([band.boundingBox(), summary.boundingBox()]);
+  expect(summaryBox!.x).toBeCloseTo(headerBox!.x, 0);
+  expect(summaryBox!.width).toBeCloseTo(headerBox!.width, 0);
+  expect(summaryBox!.y).toBeCloseTo(headerBox!.y + headerBox!.height, 0);
 });
 
 test("a group of figures fits two to a line on a phone, and only a line's later figures carry a rule", async ({

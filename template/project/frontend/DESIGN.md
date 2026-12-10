@@ -26,9 +26,9 @@ action, its headline figure if it has one, and what its body shows.
 ## Direction
 
 The look, stated as tokens: the house style this app inherits, and what it sets itself in
-`frontend/src/theme.css` (the heading face and weight, the corners of controls and of
-containers, the palette's brand colour) and in `frontend/layout-contract.json` (the palette it
-opens on, density, where the navigation sits, the content width). Note the directions that
+`frontend/src/theme.css` (the heading face and weight, page-title size, spacing between
+sections, corners of controls and containers, and the palette's brand colour) and in
+`frontend/layout-contract.json` (the palette it opens on, density, where the navigation sits, the content width). Note the directions that
 were offered, the one that was picked, and why.
 
 ## Voice
