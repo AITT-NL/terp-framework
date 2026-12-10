@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { APCA_VERSION, apcaContrast, contrastRatio, relativeLuminance } from "./contrast.js";
 import { parseRules } from "./css-rules.js";
 
 // Text legibility of the token sheet, measured rather than reviewed.
@@ -108,13 +109,6 @@ const NON_TEXT_PAIRS = PAIRS.nonTextPairs;
 const BELOW_AA = new Map([]);
 
 /**
- * The APCA build {@link apcaContrast} implements, which the manifest must name: an Lc floor is
- * only a number under the constants it was measured with, so a manifest that moved to another
- * build would be publishing floors this gate no longer measures.
- */
-const APCA_VERSION = "0.0.98G-4g";
-
-/**
  * The Lc each way of reading a text pairing must reach, read from the MANIFEST for the reason
  * {@link floorFor} gives: the published floor and the enforced floor are one number.
  */
@@ -151,12 +145,6 @@ const THEMES = Object.fromEntries(
   ]),
 );
 
-/** sRGB channel → linear light, per WCAG 2.1 relative luminance. */
-function linearise(channel) {
-  const scaled = channel / 255;
-  return scaled <= 0.04045 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
-}
-
 /** The red, green and blue channels of a `#rrggbb` value, 0 – 255. */
 function channels(hex) {
   const match = /^#([0-9a-f]{6})$/i.exec(hex);
@@ -164,45 +152,10 @@ function channels(hex) {
   return [0, 2, 4].map((offset) => Number.parseInt(match[1].slice(offset, offset + 2), 16));
 }
 
-/** Relative luminance of a `#rrggbb` value. */
-function relativeLuminance(hex) {
-  const [red, green, blue] = channels(hex).map(linearise);
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-}
-
-/** WCAG 2.1 contrast ratio between two `#rrggbb` values, 1.0 – 21.0. */
-function contrastRatio(a, b) {
-  const [darker, lighter] = [relativeLuminance(a), relativeLuminance(b)].sort(
-    (x, y) => x - y,
-  );
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
-/**
- * APCA lightness contrast (Lc) of `text` on `background`, by the APCA-W3 0.0.98G-4g constants.
- *
- * Unlike the WCAG ratio it is not symmetric: dark text on a light ground is measured with one
- * pair of exponents and light text on a dark ground with another, which is what lets it rate
- * light-on-dark the way it reads instead of flattering it. Positive for dark text on light,
- * negative for light text on dark; a floor is held against the magnitude. Near-black is
- * soft-clamped before the exponents, and a result under the low clip reads as no contrast.
- */
-function apcaContrast(text, background) {
-  const luminance = (hex) => {
-    const [red, green, blue] = channels(hex).map((channel) => (channel / 255) ** 2.4);
-    const y = 0.2126729 * red + 0.7151522 * green + 0.072175 * blue;
-    return y > 0.022 ? y : y + (0.022 - y) ** 1.414;
-  };
-  const textY = luminance(text);
-  const backgroundY = luminance(background);
-  if (Math.abs(backgroundY - textY) < 0.0005) return 0;
-  if (backgroundY > textY) {
-    const sapc = (backgroundY ** 0.56 - textY ** 0.57) * 1.14;
-    return sapc < 0.1 ? 0 : (sapc - 0.027) * 100;
-  }
-  const sapc = (backgroundY ** 0.65 - textY ** 0.62) * 1.14;
-  return sapc > -0.1 ? 0 : (sapc + 0.027) * 100;
-}
+/** The measures of `./contrast.js`, on the `#rrggbb` values the sheets declare. */
+const ratioOf = (a, b) => contrastRatio(channels(a), channels(b));
+const lcOf = (text, background) => apcaContrast(channels(text), channels(background));
+const luminanceOf = (hex) => relativeLuminance(channels(hex));
 
 /**
  * The ratio a theme's pairings must reach — read from the MANIFEST, not from `themes.json`.
@@ -246,8 +199,8 @@ function measure({ fg, bg, declarations }) {
   expect(foreground, `${fg} is not declared`).toBeDefined();
   expect(background, `${bg} is not declared`).toBeDefined();
   return {
-    ratio: contrastRatio(foreground, background),
-    lc: apcaContrast(foreground, background),
+    ratio: ratioOf(foreground, background),
+    lc: lcOf(foreground, background),
     painted: `${fg} (${foreground}) on ${bg} (${background})`,
   };
 }
@@ -262,31 +215,6 @@ const lcCases = cases.map((testCase) => ({ ...testCase, minimumLc: MINIMUM_LC[te
 const uiCases = casesFor(NON_TEXT_PAIRS, () => UI_COMPONENT);
 
 describe("token sheet text contrast", () => {
-  it("measures a known ratio correctly", () => {
-    // The calculator itself needs a fixture, or a subtly wrong exponent would move every
-    // ratio below in the same direction and the suite would still look green.
-    expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 5);
-    expect(contrastRatio("#ffffff", "#ffffff")).toBeCloseTo(1, 5);
-    // A published mid-tone pair, so the curve is checked and not just its endpoints.
-    expect(contrastRatio("#767676", "#ffffff")).toBeCloseTo(4.5422, 4);
-  });
-
-  it("measures a known lightness contrast correctly", () => {
-    // The reference values APCA publishes for this build, so each constant is pinned by a case
-    // that moves when it does: both polarities, the soft clamp near black (#000, #123), and the
-    // low clip that reads a faint difference as none at all.
-    expect(apcaContrast("#888888", "#ffffff")).toBeCloseTo(63.056469930209424, 10);
-    expect(apcaContrast("#ffffff", "#888888")).toBeCloseTo(-68.54146436644962, 10);
-    expect(apcaContrast("#000000", "#aaaaaa")).toBeCloseTo(58.146262578561334, 10);
-    expect(apcaContrast("#aaaaaa", "#000000")).toBeCloseTo(-56.24113336839742, 10);
-    expect(apcaContrast("#112233", "#ddeeff")).toBeCloseTo(91.66830811481631, 10);
-    expect(apcaContrast("#ddeeff", "#112233")).toBeCloseTo(-93.06770049484275, 10);
-    expect(apcaContrast("#112233", "#444444")).toBeCloseTo(8.32326136957393, 10);
-    expect(apcaContrast("#444444", "#112233")).toBeCloseTo(-7.526878460278154, 10);
-    expect(apcaContrast("#fafafa", "#ffffff")).toBe(0);
-    expect(apcaContrast("#ffffff", "#fafafa")).toBe(0);
-  });
-
   it("measures with the APCA build the manifest names", () => {
     expect(manifest.apca.version).toBe(APCA_VERSION);
   });
@@ -446,7 +374,7 @@ describe("token sheet neutral ramp", () => {
     expect(["light", "dark"], `${theme.name} appearance`).toContain(theme.appearance);
     const declarations = THEMES[theme.name];
     const luminance = RAMP_STEPS.map((step) =>
-      relativeLuminance(declarations.get(`--color-neutral-${step}`)),
+      luminanceOf(declarations.get(`--color-neutral-${step}`)),
     );
     const outward = theme.appearance === "dark" ? 1 : -1;
     const backwards = RAMP_STEPS.filter(
@@ -461,8 +389,8 @@ describe("token sheet neutral ramp", () => {
   // #000000, put its hover border back towards the ground.
   it.each(registry.themes)("$name: a hovered field's border sits past its resting outline", (theme) => {
     const declarations = THEMES[theme.name];
-    const outline = relativeLuminance(declarations.get("--color-border-strong"));
-    const hover = relativeLuminance(declarations.get("--color-neutral-500"));
+    const outline = luminanceOf(declarations.get("--color-border-strong"));
+    const hover = luminanceOf(declarations.get("--color-neutral-500"));
     const outward = theme.appearance === "dark" ? 1 : -1;
     expect((hover - outline) * outward, "neutral-500 against border-strong").toBeGreaterThan(0);
   });

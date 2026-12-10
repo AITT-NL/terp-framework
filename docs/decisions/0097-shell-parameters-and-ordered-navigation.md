@@ -1,6 +1,7 @@
 # 0097 — The shell is parameterised by tokens, and navigation is ordered groups
 
 - **Status:** Accepted
+- **Amended 2026-12-10:** The title size in §2 became a role with the same default ([ADR 0223 §1](0223-type-and-shape-have-roles-as-colour-does.md#1-four-role-tokens-join-the-contract)).
 - **Date:** 2026-08-21
 - **Amended by:** [ADR 0225](0225-the-bootstrap-sheets-declare-tokens.md) (2026-11-28): turning
   the scrollbar gutter off (§8) is a rule on `html`, not a token, so it goes in a stylesheet of the

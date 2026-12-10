@@ -1,6 +1,6 @@
 # 0174 — A page spaces its sections wider than their blocks
 
-- **Status:** Accepted and implemented (2026-10-05). Held by `styles.test.ts` ("a page's sections
+- **Status:** Accepted and implemented (2026-10-05). Amended 2026-12-10 (section-gap role). Held by `styles.test.ts` ("a page's sections
   stand further apart than a section's blocks"), by the workbench's computed lane, and by both
   baseline sets.
 - **Date:** 2026-10-05
@@ -73,3 +73,10 @@ second value buys nothing the first does not.
 **A published token (`--page-section-gap`).** Three rules read the value, and they are held to
 one token by test. The sheet publishes a token when an app asks to move it, not before, and no
 app has. It stays a scale step written out until one does.
+
+## Amendment on 2026-12-10
+
+A house style can now set the space between page sections independently of its grid.
+The page frame, the shell summary's cancelling margin and the sequence bar's top margin
+read `--page-section-gap`. Its default remains `var(--space-6)`, preserving the spacing
+chosen above. The default and readers are recorded in [ADR 0223 §1](0223-type-and-shape-have-roles-as-colour-does.md#1-four-role-tokens-join-the-contract).

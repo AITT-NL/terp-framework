@@ -87,7 +87,7 @@ per gap, not something to slip into a test change.
 
 | A direction wanted | Why it cannot | What it would take |
 |---|---|---|
-| A page title at display size | `page-title` sets `--font-size-sm`, a step; moving the step moves all small text | A title-size role |
+| A page title at display size | `page-title` sets `--font-size-sm`, a step; moving the step moves all small text | Closed 2026-12-10 by [ADR 0223 §1](0223-type-and-shape-have-roles-as-colour-does.md#1-four-role-tokens-join-the-contract). The editorial direction sets a responsive title size. |
 | Chips that follow a pill-shaped field | `combobox-token` keeps `--radius-sm`, so a pill field holds square chips | A corner for the parts inside a control, derived from the control's |
 | A borderless card on a tinted surface | `card` paints `1px solid var(--color-neutral-200)`, and no role names a container's edge | An edge role for containers, measured like a pairing |
 | A button label's own voice | Its weight is a step, and no token gives case or tracking | Label roles for controls |
