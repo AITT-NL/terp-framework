@@ -14,7 +14,8 @@ decision, 0001 onwards.
 
 - `useResource` and `useRecord` keep the latest read's result when requests overlap.
   Earlier successes and failures cannot replace its rows, total, error or loading state;
-  effect cleanup also invalidates pending reads.
+  changing the declared dependencies clears the previous result. A pending write still
+  settles for its caller after navigation without refreshing or setting an error on the new view.
 - The migration checker and signed release listing recognise unique-index replacements when the preceding migrations prove that every existing row already satisfies the replacement on SQLite and PostgreSQL.
 - Tests that inspect source can request the `terp_source_root` pytest fixture. During diff-mutation it points to a pristine project snapshot while normal imports exercise mutants. Baseline failures include the failing pytest node when available and the command to replay the check.
 - **A generated app's production images build on newer bases.** terp-arch's base-image table

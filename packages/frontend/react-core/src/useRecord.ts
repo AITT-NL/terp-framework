@@ -1,5 +1,3 @@
-import { useRef } from "react";
-
 import { useResource } from "./useResource";
 
 /** One async record: the loaded row (or `null`) plus loading/error state and a reload. */
@@ -36,8 +34,7 @@ export interface RecordSource<T> {
  * record as a one-element list — `list: async () => [unwrap(await client.GET(...))]`
  * then `items[0]` — a wart this hook deletes wherever detail pages exist.
  *
- * Same contract as `useResource`: `source` may be rebuilt each render (read through a
- * ref), and `deps` (e.g. the route param the query closes over) reloads on in-place
+ * Same contract as `useResource`: `source` may be rebuilt each render and `deps` (e.g. the route param the query closes over) reloads on in-place
  * navigation between records. Implemented over `useResource` so the two state
  * machines cannot drift.
  */
@@ -45,11 +42,8 @@ export function useRecord<T>(
   source: RecordSource<T>,
   deps: readonly unknown[] = [],
 ): RecordResource<T> {
-  const sourceRef = useRef(source);
-  sourceRef.current = source;
-
   const resource = useResource<T | null>(
-    { list: async () => [await sourceRef.current.get()] },
+    { list: async () => [await source.get()] },
     deps,
   );
 
