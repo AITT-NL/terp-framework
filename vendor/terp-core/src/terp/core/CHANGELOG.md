@@ -12,9 +12,6 @@ decision, 0001 onwards.
 
 ## Unreleased
 
-- `ResourceList` submits its built-in create form once while a save is pending and
-  shows the Add button as busy. The input stays editable: a successful save clears only
-  an unchanged draft, and a refused save preserves the draft for retry.
 - The migration checker and signed release listing recognise unique-index replacements when the preceding migrations prove that every existing row already satisfies the replacement on SQLite and PostgreSQL.
 - Tests that inspect source can request the `terp_source_root` pytest fixture. During diff-mutation it points to a pristine project snapshot while normal imports exercise mutants. Baseline failures include the failing pytest node when available and the command to replay the check.
 - **A generated app's production images build on newer bases.** terp-arch's base-image table
@@ -31,6 +28,9 @@ decision, 0001 onwards.
   with the header at both edges.
 - The boundary lint measures the colours an app sets (ADR 0239). A new rule, `terp/token-contrast` (`frontend/token-contrast`), resolves the three sheets the bootstrap imports (`@terpjs/contract/tokens.css`, `house-style.css`, `theme.css`) as a browser's cascade does, in every palette, each earlier name and the palette that follows a light or a dark system, and holds every pairing that takes a colour from the app's two sheets to the token manifest's WCAG ratio and APCA floor. A colour that falls short is refused on its sheet's import with its line, both colours, the figure, the floor and the palettes, and a colour it cannot measure (translucent, `currentColor`, `color-mix()`, a relative colour, `var()` inside a channel, outside sRGB) is refused too; a colour read through `var()` is reported on the app's declaration that set it. The escape is `// terp-allow-token-contrast: <reason>` on that import. An app that copied the framework's earlier examples may see a finding after upgrading: the template's `theme.css`, `terp guide theming` and the `no-style-imports` reference showed a dark palette's brand colour that leaves the primary button's white label at 2.54:1, and a brand colour under `:root` that misses the high-contrast palette's 7:1. They now show colours that pass, and that paint where a generated app opens, on "system" with no `data-theme`: a colour under `:root` is shown there on a light system, and a dark one takes its own under `:root:not([data-theme])` inside `@media (prefers-color-scheme: dark)`. `@terpjs/contract` publishes the two measures its palettes are held to as `@terpjs/contract/contrast` (`contrastRatio`, `apcaContrast`, `relativeLuminance`, `APCA_VERSION`), which its tests, its manifest build and the rule share, and `@terpjs/eslint-boundaries` now depends on `@terpjs/contract`.
 - A new app's design brief (`frontend/DESIGN.md`) has a fifth section, Voice: how the app speaks to its people, formally or not, in the words of their work. `terp guide design` teaches what the words do (a heading says what the screen holds, a button what pressing it does, labels in sentence case) and names the habits coding agents add by default, as advice: a small label above a heading, numbered headings that are not steps, a second button beside every primary action, a welcome banner on a screen people work in, boxed cards inside boxed cards, decoration that looks like state. The review against the brief checks both, and the brief and the guide say the tokens' values are never copied into the brief, which a token block in the style of other DESIGN.md formats would do (ADR 0240).
+- `ResourceList` submits its built-in create form once while a save is pending and
+  shows the Add button as busy. The input stays editable: a successful save clears only
+  an unchanged draft, and a refused save preserves the draft for retry.
 
 ## 0.52.0 — 2026-12-08
 
