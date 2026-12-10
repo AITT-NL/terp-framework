@@ -24,6 +24,7 @@ one of these and layers the existing seams on top — see ``terp guide access``.
 
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass, field
 
 
@@ -168,6 +169,41 @@ def profile_names() -> tuple[str, ...]:
     return tuple(sorted(PROFILES))
 
 
+_ROW_PROFILES = {
+    ("shared", "application"): "shared",
+    ("owner", "application"): "owner-private",
+    ("shared", "tenant"): "tenant-private",
+    ("owner", "tenant"): "tenant-owner",
+}
+
+
+def add_profile_arguments(parser: argparse.ArgumentParser) -> None:
+    """Offer named presets and the two independent row-scope decisions."""
+    parser.add_argument(
+        "--profile", choices=profile_names(),
+        help=f"Use a named permission profile (default: {DEFAULT_PROFILE}). See 'terp guide access'.",
+    )
+    parser.add_argument(
+        "--row-access", choices=("shared", "owner"),
+        help="Whose rows may an admitted caller see? Choose shared or owner, and pair with --tenant-scope.",
+    )
+    parser.add_argument(
+        "--tenant-scope", choices=("application", "tenant"),
+        help="Does the same account see its rows across the application, or only in the active tenant?",
+    )
+
+
+def selected_profile(args: argparse.Namespace, parser: argparse.ArgumentParser) -> str:
+    """Resolve the CLI selection before the scaffold writes any files."""
+    if args.row_access is None and args.tenant_scope is None:
+        return args.profile or DEFAULT_PROFILE
+    if args.profile is not None:
+        parser.error("choose either --profile or the pair --row-access and --tenant-scope")
+    if args.row_access is None or args.tenant_scope is None:
+        parser.error("supply both --row-access and --tenant-scope to specify whose rows and where")
+    return _ROW_PROFILES[args.row_access, args.tenant_scope]
+
+
 def get_profile(name: str) -> ModuleProfile:
     """Resolve *name* to a profile, failing closed with the valid choices."""
     try:
@@ -182,6 +218,8 @@ __all__ = [
     "DEFAULT_PROFILE",
     "PROFILES",
     "ModuleProfile",
+    "add_profile_arguments",
     "get_profile",
     "profile_names",
+    "selected_profile",
 ]

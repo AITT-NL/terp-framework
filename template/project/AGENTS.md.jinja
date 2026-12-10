@@ -125,8 +125,10 @@ or `python` will not resolve.
   port Terp binds by default sits in a range Terp owns (web 21100+, api 22100+, deploy
   23100+), because 8000 and 5173 are where a developer's *other* applications live.
 - **`uv run terp new module <name>`** — start with who may enter this area of the app.
-  Modules are the first access-control boundaries. Group work with the same audience,
-  choose `--profile` for row sharing, and use `uv run terp guide access` for examples.
+  Modules are the first access-control boundaries. Group work with the same audience.
+  Then decide whose rows an admitted caller can see and whether switching tenants should hide them.
+  For owner-only records in each tenant, pass `--row-access owner --tenant-scope tenant`.
+  See `uv run terp guide access` for other choices, including named profiles.
   **`uv run terp inspect control-plane`** — your roles, permissions, and per-module
   authority map.
 - **`authz-surface.json`** — which role reaches which route (ADR 0209), who sees and

@@ -296,6 +296,38 @@ def test_profile_scaffolds_compile_to_the_declared_primitives(
             del sys.modules[module_name]
 
 
+@pytest.mark.parametrize(("rows", "scope", "profile"), [
+    ("owner", "tenant", "tenant-owner"),
+    ("owner", "application", "owner-private"),
+    ("shared", "tenant", "tenant-private"),
+    ("shared", "application", "shared"),
+])
+def test_row_choices_generate_the_named_profile(
+    tmp_path: pathlib.Path, rows: str, scope: str, profile: str
+) -> None:
+    actual, expected = tmp_path / "chosen", tmp_path / "named"
+    main(["new", "module", "invoices", "--root", str(actual),
+          "--row-access", rows, "--tenant-scope", scope])
+    paths = new_module("invoices", root=expected, profile=profile)
+    assert {p.relative_to(actual) for p in actual.rglob("*") if p.is_file()} == {
+        p.relative_to(expected) for p in paths
+    }
+    for path in paths:
+        assert (actual / path.relative_to(expected)).read_bytes() == path.read_bytes()
+
+
+@pytest.mark.parametrize("options", [
+    ["--row-access", "owner"],
+    ["--tenant-scope", "tenant"],
+    ["--profile", "shared", "--row-access", "owner", "--tenant-scope", "tenant"],
+])
+def test_ambiguous_access_choices_fail_before_scaffolding(tmp_path: pathlib.Path, options: list[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["new", "module", "invoices", "--root", str(tmp_path), *options])
+    assert exc.value.code == 2
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_role_gated_profile_writes_the_admin_policy(tmp_path: pathlib.Path) -> None:
     new_module("invoices", root=tmp_path, profile="role-gated")
     module_py = (tmp_path / "app" / "modules" / "invoices" / "module.py").read_text()

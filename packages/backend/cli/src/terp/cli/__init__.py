@@ -40,7 +40,7 @@ from terp.cli.jobs import render_jobs, run_job_command, run_scheduler_command, r
 from terp.cli.decisions import add_decisions_parser, add_level_argument
 from terp.cli.openapi import _load_app, export_openapi, run_openapi_command
 from terp.cli.routes import run_routes_command
-from terp.cli.profiles import DEFAULT_PROFILE, profile_names
+from terp.cli.profiles import add_profile_arguments, selected_profile
 from terp.cli.scaffold import new_module, new_module_message
 from terp.cli.schema import (
     add_schema_parser,
@@ -3388,13 +3388,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Skip the frontend slot even when a frontend app is present",
     )
-    module_parser.add_argument(
-        "--profile",
-        default=DEFAULT_PROFILE,
-        choices=profile_names(),
-        help="Permission profile the slots compile to (default: %(default)s; "
-        "see 'terp guide access')",
-    )
+    add_profile_arguments(module_parser)
     add_level_argument(module_parser)
 
     apidocs_parser = subcommands.add_parser(
@@ -4013,7 +4007,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             raise SystemExit(status)
         return
     if args.command == "new" and args.new_command == "module":
-        options = {"root": args.root, "package": args.package, "profile": args.profile}
+        options = {"root": args.root, "package": args.package, "profile": selected_profile(args, parser)}
         paths = new_module(args.name, frontend=not args.no_frontend, decisions=args.decisions, **options)
         emit(new_module_message(args.name, paths, **options))
         return

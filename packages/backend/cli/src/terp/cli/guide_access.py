@@ -20,7 +20,15 @@ The access model (three layers) — profiles + the access graph
       3. data visibility  model traits — which rows are readable / mutable?
                           OwnedMixin (write gate), TenantScopedMixin (read filter +
                           stamped writes), register_scope_predicate / object-authz
-- Pick a PERMISSION PROFILE instead of hand-assembling the layers:
+- After choosing the module audience, answer two row-access questions:
+      Whose records can an admitted reader see?   --row-access owner | shared
+      Where can they see them?                    --tenant-scope tenant | application
+  For private records inside each tenant, use both answers:
+      terp new module journals --row-access owner --tenant-scope tenant
+  This selects tenant-owner. A peer in the same tenant cannot see the author's record.
+  The same author in another tenant cannot see it either. Shared rows within one tenant
+  use --row-access shared --tenant-scope tenant.
+- Alternatively pick a PERMISSION PROFILE instead of hand-assembling the layers:
       terp new module invoices --profile <name>
       shared          read VIEWER, write EDITOR (Policy.default())
       role-gated      read VIEWER, write ADMIN
