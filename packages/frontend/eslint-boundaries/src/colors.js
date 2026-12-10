@@ -50,14 +50,16 @@ const NAMED = new Map(
   }, []),
 );
 
-const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?`;
+const NUMBER = String.raw`[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?`;
 const COMPONENT = new RegExp(String.raw`^(${NUMBER})(%|deg|grad|rad|turn)?$`, "i");
 
 /** One channel of a function's arguments: a number with its unit, or `none` (which is zero). */
 function component(text) {
   if (/^none$/i.test(text)) return { value: 0, unit: "" };
   const match = COMPONENT.exec(text);
-  return match ? { value: Number(match[1]), unit: (match[2] ?? "").toLowerCase() } : null;
+  if (!match) return null;
+  const value = Number(match[1]);
+  return Number.isFinite(value) ? { value, unit: (match[2] ?? "").toLowerCase() } : null;
 }
 
 /** A hue in degrees, from a bare number or an angle. */
@@ -196,10 +198,11 @@ export function readColour(text) {
   if (/^currentcolor$/i.test(value)) return { problem: "it takes the colour of the text around it, which differs from one element to the next" };
   const call = /^([a-z-]+)\(([^()]*)\)$/i.exec(value);
   const name = (call?.[1] ?? /^([a-z-]+)\(/i.exec(value)?.[1])?.toLowerCase();
-  if (name && FUNCTIONS[name] && /^[a-z-]+\(\s*from\s/i.test(value)) {
+  const convert = Object.hasOwn(FUNCTIONS, name) ? FUNCTIONS[name] : undefined;
+  if (convert && /^[a-z-]+\(\s*from\s/i.test(value)) {
     return { problem: `it is a relative colour, ${name}(from ...), which this check does not resolve` };
   }
-  if (name && FUNCTIONS[name] && !call) {
+  if (convert && !call) {
     // A function this reader knows, with another inside it: the outer one is not the problem.
     const inner = [...value.matchAll(/([a-z-]*)\(/gi)][1]?.[1].toLowerCase();
     return {
@@ -208,7 +211,6 @@ export function readColour(text) {
         : `${value} does not parse as ${name}()`,
     };
   }
-  const convert = call ? FUNCTIONS[name] : undefined;
   if (!convert) {
     return { problem: name ? `this check does not read ${name}()` : `${value} is not a colour this check reads` };
   }

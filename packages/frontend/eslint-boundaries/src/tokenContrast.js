@@ -5,7 +5,7 @@ import path from "node:path";
 import { APCA_VERSION, apcaContrast, contrastRatio } from "@terpjs/contract/contrast";
 import postcss from "postcss";
 
-import { BOOTSTRAP_SHEETS, PALETTE_SELECTOR, UNPINNED, isBootstrapFile } from "./bootstrapSheets.js";
+import { BOOTSTRAP_SHEETS, PALETTE_SELECTOR, UNPINNED, isBootstrapFile, unescapeCss } from "./bootstrapSheets.js";
 import { hexOf, readColour } from "./colors.js";
 
 /**
@@ -32,9 +32,9 @@ export const TOKENS_SHEET = "@terpjs/contract/tokens.css";
 export const TOKENS_MANIFEST = "@terpjs/contract/tokens.manifest.json";
 
 const SCHEME = /^\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)$/i;
-const VAR = /^var\(\s*(--[A-Za-z0-9_-]+)\s*(?:,\s*([\s\S]*))?\)$/;
+const VAR = /^var\(\s*(--[A-Za-z0-9_-]+)\s*(?:,\s*([\s\S]*))?\)$/i;
 
-/** How far a value may refer through other tokens before it is read as a loop. */
+/** How far a value may refer through other tokens before this check stops resolving it. */
 const MAX_REFERENCES = 8;
 
 /**
@@ -75,7 +75,7 @@ export function declarationsOf(text, sheet) {
         found.push({
           sheet,
           line: declaration.source.start.line,
-          token: declaration.prop,
+          token: unescapeCss(declaration.prop),
           value: declaration.value.replace(/\/\*[\s\S]*?\*\//g, " ").trim(),
           parts,
           scheme,
@@ -155,8 +155,11 @@ function colours(text, state, context, seen) {
   const reference = VAR.exec(text);
   if (!reference) return [{ ...readColour(text), via: [] }];
   const [, name, fallback] = reference;
-  if (seen.has(name) || seen.size > MAX_REFERENCES) {
+  if (seen.has(name)) {
     return [{ problem: `it refers back to itself through ${name}`, via: [] }];
+  }
+  if (seen.size > MAX_REFERENCES) {
+    return [{ problem: `its chain of token references exceeds ${MAX_REFERENCES}`, via: [] }];
   }
   const { declarations, unset } = contenders(name, state, context.index);
   const found = declarations.flatMap((declaration) =>

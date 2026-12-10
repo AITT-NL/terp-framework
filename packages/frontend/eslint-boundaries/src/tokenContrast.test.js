@@ -207,6 +207,12 @@ describe("measureSheets", () => {
     }]);
   });
 
+  it("matches the browser's spelling of token declarations and var functions", () => {
+    const ordinary = "[data-theme='night'] { --brand: var(--swatch); --swatch: #60a5fa; }";
+    const escaped = String.raw`[data-theme='night'] { --br\61nd: VAR(--swatch); --swatch: #60a5fa; }`;
+    expect(finding(escaped)).toBe(finding(ordinary));
+  });
+
   it("holds text to its reading's Lc as well as to the ratio, each named only when it falls short", () => {
     expect(finding("[data-theme='midday'] { --ink: #555555; }")).toBe(
       "theme.css:1: --ink: #555555 leaves pairings under the contrast they must reach: body-on-canvas " +

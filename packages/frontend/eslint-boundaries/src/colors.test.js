@@ -62,6 +62,7 @@ describe("readColour refuses what Chromium refuses", () => {
   // after a slash, and wants hsl()'s saturation and lightness as percentages; oklch() has no comma
   // syntax at all.
   for (const text of [
+    "rgb(0. 0 0)",
     "rgb(255, 50%, 0)",
     "rgb(none, 10, 20)",
     "rgb(0, 0, 0 / 1)",
@@ -89,6 +90,7 @@ describe("readColour refuses, with its reason, what a screen paints but this che
     ["color-mix(in srgb, red, blue)", "this check does not read color-mix()"],
     ["lab(50% 20 30)", "this check does not read lab()"],
     ["light-dark(#fff, #000)", "this check does not read light-dark()"],
+    ["constructor(0 0 0)", "this check does not read constructor()"],
     ["hwb(200 10% 20%)", "this check does not read hwb()"],
     // A function this reader knows, with a token or a calculation inside a channel: the cause
     // named is what is inside, never the function around it.

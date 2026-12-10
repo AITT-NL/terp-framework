@@ -77,7 +77,7 @@ const TOOL =
  * A CSS value with its escapes resolved, so a check reads what the browser reads: `\75 rl(` is a
  * `url(` to a browser, and to a check that matched the text it was not.
  */
-function unescapeCss(value) {
+export function unescapeCss(value) {
   return value.replace(/\\(?:([0-9a-f]{1,6})[ \t\n\r\f]?|([\s\S]))/gi, (_, hex, char) => {
     if (hex === undefined) return char;
     const code = Number.parseInt(hex, 16);
