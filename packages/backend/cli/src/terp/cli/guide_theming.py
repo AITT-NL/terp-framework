@@ -73,7 +73,9 @@ Theming and branding (design tokens, palettes, the brand mark)
   breadcrumb trail independently of its links and other small text. Set --page-section-gap
   to adjust the room between direct sections while keeping a grid's internal spacing.
   The summary stays flush with the title band and the sequence bar follows the section gap.
-  The defaults are var(--font-size-sm) and var(--space-6).
+  The defaults are var(--font-size-sm) and var(--space-6). For a display-size title,
+  try clamp(var(--font-size-sm), 3.5vw, var(--font-size-xl)) and check that the title
+  fits beside its parent on a phone.
 
 - TYPE AND SHAPE CARRY AN IDENTITY, not only colour (ADR 0223). They have roles, each
   defaulting to the scale step its readers used before, so an app that sets none looks

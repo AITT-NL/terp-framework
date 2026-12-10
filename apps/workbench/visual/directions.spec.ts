@@ -22,6 +22,8 @@ interface Resolved {
   container: string;
   face: string;
   weight: string;
+  titleSize: string;
+  sectionGap: string;
 }
 
 /** What the roles resolve to on the page as it stands, read off a probe element. */
@@ -39,6 +41,8 @@ async function resolvedRoles(page: Page): Promise<Resolved> {
       control: read("border-top-left-radius", "var(--radius-control)"),
       container: read("border-top-left-radius", "var(--radius-container)"),
       face: read("font-family", "var(--font-family-heading)"),
+      titleSize: read("font-size", "var(--page-title-size)"),
+      sectionGap: read("row-gap", "var(--page-section-gap)"),
       weight: read("font-weight", "var(--font-weight-heading)"),
     };
     probe.remove();
@@ -124,6 +128,18 @@ for (const direction of REFERENCE_DIRECTIONS) {
       });
       expect(listBox.image).toBe("none");
       expect(listBox.right).toBe(listBox.left);
+    });
+
+    test("the page title and section spacing follow the direction", async ({ page }) => {
+      const roles = await resolvedRoles(page);
+      for (const [selector, property, expected] of [
+        ['[data-terp="page-title"]', "font-size", roles.titleSize],
+        ['[data-terp="page"]', "row-gap", roles.sectionGap],
+      ] as const) {
+        const found = await computed(page, selector, property);
+        expect(found.length, selector).toBeGreaterThan(0);
+        for (const { specimen, value } of found) expect(value, specimen).toBe(expected);
+      }
     });
 
     test("every title takes the heading face, and the titles that follow the role its weight", async ({ page }) => {

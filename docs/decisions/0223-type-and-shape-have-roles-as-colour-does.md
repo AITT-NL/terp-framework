@@ -15,6 +15,7 @@
   (the Relates line's ADR 0094 entry reads that way since). The caveat about a step declared
   again below the root still applies to a stylesheet under the `no-style-imports` marker and to a
   palette selector on an element of the app's own.
+- **Amended 2026-12-10:** §1 records two page hierarchy roles.
 - **Date:** 2026-11-27.
 - **Relates:** [ADR 0093](0093-semantic-token-layer-and-named-themes.md) (the semantic colour
   layer this gives type and shape), [ADR 0103](0103-the-ideology-one-pattern-enforced-escapable-by-proof.md)
@@ -75,6 +76,19 @@ A role set by a house style or `theme.css` separates its readers from the scale:
   --radius-container: var(--radius-sm);
 }
 ```
+
+**Amendment on 2026-12-10.** A house style can give a page a more prominent title
+and adjust the distance between its sections independently of links and grid items.
+
+| Token | Default | Read by |
+|---|---|---|
+| `--page-title-size` | `var(--font-size-sm)` | The single `page-title` heading at the end of the breadcrumb trail |
+| `--page-section-gap` | `var(--space-6)` | The `page` grid, its full-width `page-summary` inside the shell (cancels the gap), and the `page-sequence` bar (repeats it) |
+
+The title's default keeps the trail legible at one size and fits the compact shell band.
+The editorial direction uses a larger title with a smaller size on phones. These roles
+amend [ADR 0097 §2](0097-shell-parameters-and-ordered-navigation.md) and
+[ADR 0174](0174-a-page-spaces-its-sections-wider-than-their-blocks.md).
 
 ### 2. A reference, not a copy
 

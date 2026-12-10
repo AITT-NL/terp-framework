@@ -15,16 +15,14 @@ The people who open this app, and the two or three tasks they open it for.
 
 One line per screen: its route, its archetype (OverviewPage, DetailPage, FormPage, HubPage,
 DashboardPage, SplitPage, WorkspacePage, SettingsPage, or a Page of its own), its one primary
-action, its headline figure if it has one, and what its body shows. For a detail screen,
-name the decision the reader makes, the evidence they need beside it, and which details can
-follow on a phone. Record how pending, empty and failed states read.
+action, its headline figure if it has one, and what its body shows.
 
 ## Direction
 
 The look, stated as tokens: the house style this app inherits, and what it sets itself in
 `frontend/src/theme.css` (the heading face and weight, page-title size, spacing between
-sections, corners of controls and containers, and the palette's brand colour) and in `frontend/layout-contract.json` (the palette it
-opens on, density, where the navigation sits, the content width). Note the directions that
+sections, corners of controls and containers, and the palette's brand colour) and in
+`frontend/layout-contract.json` (the palette it opens on, density, where the navigation sits, the content width). Note the directions that
 were offered, the one that was picked, and why.
 
 ## Not this

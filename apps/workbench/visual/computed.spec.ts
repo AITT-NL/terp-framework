@@ -1522,7 +1522,8 @@ for (const { id, width, theme, section, ink } of [
       ${directionSheet(editorial)}
       [data-theme="${theme}"] { --color-fg-default: ${ink}; }
     ` });
-    await expect(title).toHaveCSS("font-size", "24px");
+    await expect(title).toHaveCSS("font-size", width === 390 ? "14px" : "24px");
+    expect(await title.evaluate(node => node.scrollWidth)).toBe(await title.evaluate(node => node.clientWidth));
     await expect(title).toHaveCSS("color", ink);
     await expect(parent).toHaveCSS("font-size", "14px");
     const [headerBox, summaryBox, bodyBox] = await Promise.all([

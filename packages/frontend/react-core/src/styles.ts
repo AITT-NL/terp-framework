@@ -2298,8 +2298,8 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    stretch the article before it is observable at all, which is why page-loading and
    page-error render inside a grid box rather than a plain tall div.
 
-   The gap is the room between SECTIONS (ADR 0174), and it is a step wider than the gap inside
-   one: --space-6 against the --space-4 a grid and a hub's cards keep between the blocks of a
+   --page-section-gap is the room between SECTIONS (ADR 0174). Its default is one step
+   wider than the gap inside a section: --space-6 against the --space-4 a grid and a hub's cards keep between the blocks of a
    section. At one shared --space-4, a row of cards was as far from
    the table under it as the cards were from each other, so nothing said where a section
    ended. Two rules below cancel or repeat this value and name the same token: the summary
@@ -2337,7 +2337,8 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    heading, which a crumb need not be. So the leaf is the h1 (see page-title below) and the
    band is the trail with the page's badges, its lead line and its actions on the same line.
 
-   The title defaults to the breadcrumb text size. A house style can choose a larger
+   The title defaults to sm so the leaf and its ancestors fit the compact band at one size.
+   A house style can choose a larger
    heading with --page-title-size. The band grows with its contents when the new type
    needs more than the minimum control height.
 

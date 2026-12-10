@@ -87,15 +87,12 @@ per gap, not something to slip into a test change.
 
 | A direction wanted | Why it cannot | What it would take |
 |---|---|---|
+| A page title at display size | `page-title` sets `--font-size-sm`, a step; moving the step moves all small text | Closed 2026-12-10 by [ADR 0223 §1](0223-type-and-shape-have-roles-as-colour-does.md#1-four-role-tokens-join-the-contract). The editorial direction sets a responsive title size. |
 | Chips that follow a pill-shaped field | `combobox-token` keeps `--radius-sm`, so a pill field holds square chips | A corner for the parts inside a control, derived from the control's |
 | A borderless card on a tinted surface | `card` paints `1px solid var(--color-neutral-200)`, and no role names a container's edge | An edge role for containers, measured like a pairing |
 | A button label's own voice | Its weight is a step, and no token gives case or tracking | Label roles for controls |
 | Another mark for the active navigation item | It is the sidebar accent fill, which `--color-sidebar-*` themes, plus a 2px inset rail in `--color-brand-primary` and semibold weight; the rail's form (an underline instead, its side, its width) and the weight cannot be chosen | A layout declaration key, as `navPlacement` is, rather than a token |
 | Density in more than two steps | `shell.density` is `comfortable` or `compact` | A third step, and what it does to every control height |
-
-The editorial direction can now use a display-size page title. It sets `--page-title-size`
-to `var(--font-size-xl)` and `--page-section-gap` to `var(--space-8)`. Breadcrumb links
-keep their usual size.
 
 ## Runtime
 
@@ -103,6 +100,7 @@ No rule changes, so there is nothing to classify. The lane tests the framework's
 
 ## What it does not do
 
+- **It adds none of the roles the gaps ask for.** Each needs its own decision.
 - **It does not make the directions an API.** They live in the private workbench. An app states
   its own look in `theme.css`, and its brief says why (ADR 0224).
 - **It does not record screenshots.** The computed values are the contract.

@@ -1,6 +1,6 @@
 # 0174 — A page spaces its sections wider than their blocks
 
-- **Status:** Accepted and implemented (2026-10-05). Held by `styles.test.ts` ("a page's sections
+- **Status:** Accepted and implemented (2026-10-05). Amended 2026-12-10 (section-gap role). Held by `styles.test.ts` ("a page's sections
   stand further apart than a section's blocks"), by the workbench's computed lane, and by both
   baseline sets.
 - **Date:** 2026-10-05
@@ -29,9 +29,9 @@ as its first principle for current interfaces: hierarchy from type and space mor
 
 ## Decision
 
-The page frame reads `--page-section-gap` between sections. Its default, `var(--space-6)`
-(24px), leaves more room than the `--space-4` (16px) a default `Grid` or hub grid keeps
-between blocks. An app or house style can set the role for its own pages.
+**The page's gap is the room between sections, and it is one step wider than the room inside
+one:** `--space-6` (24px), against the `--space-4` (16px) a `Grid` (its default) and the hub's
+grid keep between their blocks.
 
 It is one value at every width. On a phone the shell's side gutter is 16px, but a grid stacks its
 blocks there 16px apart on the same axis as the sections, so the section gap still has to be the
@@ -58,7 +58,7 @@ Two rules follow the gap and name the same token:
   grid and take the section gap between them. Prose that is one section goes in a `Stack` or a
   `Card`, at the gap it wants.
 - An app that cancels the page's gap itself (a negative margin in an escape hatch) has to follow
-  it to `--page-section-gap`.
+  it to `--space-6`.
 
 ## Alternatives considered
 
@@ -70,6 +70,13 @@ empty page. It also pushes a dashboard's table 32px down, against 16px at 24px.
 with a cutover where a page's rhythm jumps. The 24px reads as a boundary at both widths, so the
 second value buys nothing the first does not.
 
-**A fixed scale step.** The original implementation read `--space-6` in all three frame
-rules. Apps that adjusted it also moved every other reader of that scale step. Publishing
-the page role lets a house style space sections independently.
+**A published token (`--page-section-gap`).** Three rules read the value, and they are held to
+one token by test. The sheet publishes a token when an app asks to move it, not before, and no
+app has. It stays a scale step written out until one does.
+
+## Amendment on 2026-12-10
+
+A house style can now set the space between page sections independently of its grid.
+The page frame, the shell summary's cancelling margin and the sequence bar's top margin
+read `--page-section-gap`. Its default remains `var(--space-6)`, preserving the spacing
+chosen above. The default and readers are recorded in [ADR 0223 §1](0223-type-and-shape-have-roles-as-colour-does.md#1-four-role-tokens-join-the-contract).

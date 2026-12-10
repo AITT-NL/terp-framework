@@ -6,6 +6,7 @@
  * the normal cascade falls back to the framework's value for the rest.
  *
  *   :root {
+ *     --color-brand-primary: #1e40af;
  *     --page-title-size: var(--font-size-lg);
  *     --page-section-gap: var(--space-8);
  *     --shell-brand-size: 2rem;
