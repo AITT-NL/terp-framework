@@ -939,9 +939,44 @@ def test_the_scaffolded_theme_overlay_belongs_to_the_app() -> None:
         "theme.css should point at the recipe that is always available"
     )
     # ADR 0225: it holds tokens, and says so before an author writes a rule the lint refuses.
-    flat = " ".join(overlay.split())
+    # The prose is one comment, so a sentence that wraps carries the next line's " * " with it.
+    flat = " ".join(word for word in overlay.split() if word != "*")
     assert "It declares tokens and nothing else" in flat, "theme.css should say what it may hold"
     assert "The boundary lint reads this file" in flat, "theme.css should say the lint reads it"
+    # ADR 0239: the lint measures its colours, and the examples are held to a corpus case it
+    # measures (below). The prose says where each selector is shown, the state an app opens in
+    # included, since that is where a colour under a palette's selector alone paints nothing.
+    assert "measures the colours set here against every pairing the framework paints" in flat, (
+        "theme.css should say the lint measures the colours it sets"
+    )
+    assert (
+        "A token under :root is shown in every palette chosen by name, the high-contrast one "
+        "included, so a colour there must reach its 7:1"
+    ) in flat, "theme.css should say what a colour under :root has to reach"
+    assert "It is also what the app shows on a light system before anyone picks a palette" in flat, (
+        "theme.css should say where the app opens"
+    )
+
+
+_OVERLAY_EXAMPLES = (
+    _TEMPLATE.parent / "packages/frontend/eslint-boundaries/corpus/frontend/token-contrast/compliant-03/src/theme.css"
+)
+
+
+def test_the_scaffolded_theme_overlay_shows_only_examples_the_lint_measured() -> None:
+    """ADR 0239: the examples in the overlay's comment are what an agent copies into the file
+    beneath it. They once showed a dark palette's brand colour that leaves the primary button's
+    white label at 2.54:1, then only palettes' selectors, which paint nothing where a generated app
+    opens: on "system", with no data-theme on <html>. So they are, exactly, the boundary lint's
+    corpus case compliant-03, which the lint measures against the real palettes and
+    tokenContrast.test.js holds to paint where an app opens. Mutation: change an example here or
+    there, and this fails."""
+    overlay = (_PROJECT / "frontend" / "src" / "theme.css").read_text(encoding="utf-8")
+    examples = "".join(f"{line[5:]}\n" for line in overlay.splitlines() if line.startswith(" *   "))
+    assert examples == _OVERLAY_EXAMPLES.read_text(encoding="utf-8"), (
+        "theme.css's examples and the corpus case the lint measures them in "
+        f"({_OVERLAY_EXAMPLES.relative_to(_TEMPLATE.parent)}) have drifted apart: change both"
+    )
 
 
 def _document_location_block(config: str) -> str:
@@ -1269,6 +1304,22 @@ def test_the_agent_rulebook_sends_edits_to_the_app_s_own_layer() -> None:
     rulebook = (_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8")
     assert "Never edit `frontend/src/house-style.css`" in rulebook
     assert "theme.css" in rulebook
+
+
+def test_both_rulebooks_say_the_lint_measures_the_colours_an_app_sets() -> None:
+    """ADR 0239: an agent that moves a colour meets the contrast refusal in its lint run, and the
+    rulebook it reads first is where it learns that the colour is measured in every palette, that
+    a colour under :root reaches all of them and the light system an app opens on, and where the
+    dark one takes its colour. Mutation: drop either copy's sentence, and this fails."""
+    app = " ".join((_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8").split())
+    assert "the lint measures that: it refuses a colour in `theme.css` or `house-style.css`" in app
+    assert (
+        "A colour under `:root` is shown in every palette chosen by name, the high-contrast one's 7:1 "
+        "included, and on a light system before anyone picks one"
+    ) in app
+    assert "`:root:not([data-theme])` inside `@media (prefers-color-scheme: dark)`" in app
+    template = " ".join((_PROJECT.parent / "AGENTS.md").read_text(encoding="utf-8").split())
+    assert "measures each colour it sets against every pairing the palettes paint" in template
 
 
 # --------------------------------------------------------------------------- #

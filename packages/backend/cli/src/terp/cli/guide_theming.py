@@ -18,9 +18,12 @@ Theming and branding (design tokens, palettes, the brand mark)
       midday  twilight  evening  night  contrast
   Named for the time of day they suit: midday is the light set, twilight a dimmed dark,
   evening the slate dark, night the near-black dark. `contrast` is a high-contrast light
-  set. The active one is `data-theme` on <html>; the shell header's theme toggle offers all
-  five plus "system" (follow the viewer's own platform preference) and persists the choice.
-  `system` resolves to `night` when the platform asks for dark.
+  set. A palette chosen by name is `data-theme` on <html>; the shell header's theme toggle
+  offers all five plus "system" (follow the viewer's own platform preference) and persists
+  the choice. "system" is also where an app opens until someone picks, unless it declares
+  `defaultTheme`, and it sets no `data-theme` at all: a light platform shows the tokens under
+  `:root` (midday's), and a dark one those under `:root:not([data-theme])` inside
+  `@media (prefers-color-scheme: dark)` (night's).
   `light`, `dark` and `midnight` are the EARLIER names of midday, evening and night. They
   are still accepted wherever a theme is named (defaultTheme, a stored choice, data-theme)
   and resolve to the new name -- but the theme toggle now writes the new names, so a
@@ -33,12 +36,17 @@ Theming and branding (design tokens, palettes, the brand mark)
   to your organisation's styling tool, which rewrites it wholesale — never edit it. To
   depart from a house style, declare the token in theme.css; nothing takes that back.
 
-      :root { --color-brand-primary: #2563eb; }
-      [data-theme="evening"] { --color-brand-primary: #60a5fa; }
+      :root { --color-brand-primary: #1e40af; }
+      [data-theme="evening"] { --color-brand-primary: #1e3a8a; }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme]) { --color-brand-primary: #1e3a8a; }
+      }
 
-  Per palette, use that palette's selector. A token with no palette selector is
-  declared in `:root` and governs every palette at once — which is what you want for
-  spacing, corners and typography, and usually not what you want for a colour.
+  A token under `:root` is shown in every palette chosen by name and on a light platform
+  before anyone picks one — what you want for spacing, corners and typography. A colour
+  there is the high-contrast palette's too, so it must reach that palette's 7:1, as
+  #1e40af does. For one palette, use its selector; for what a dark platform shows before
+  anyone picks, `:root:not([data-theme])` inside the dark scheme's group.
 
   theme.css and house-style.css DECLARE TOKENS AND NOTHING ELSE, and the boundary lint
   reads both from src/main.tsx (ADR 0225): custom properties under :root or a palette's
@@ -56,11 +64,21 @@ Theming and branding (design tokens, palettes, the brand mark)
   or surface redeclares subtle as well, usually as their midpoint; otherwise its containers
   keep the shipped tone, between two rungs the app no longer has.
 
-      :root {
+      [data-theme="midday"] {
         --color-bg-canvas: #e8eef8;
         --color-bg-subtle: #f4f7fc;
         --color-bg-surface: #ffffff;
       }
+      @media (prefers-color-scheme: light) {
+        :root:not([data-theme]) {
+          --color-bg-canvas: #e8eef8;
+          --color-bg-subtle: #f4f7fc;
+          --color-bg-surface: #ffffff;
+        }
+      }
+
+  Light surfaces go under midday's selector and the light scheme's group rather than
+  under `:root`, which would set them under every dark palette's light text as well.
 
   The page's summary band — the figures under its title — sits on its own token,
   `--color-bg-summary`, which every palette ships at its brand soft tint (night's a step
@@ -169,10 +187,26 @@ Theming and branding (design tokens, palettes, the brand mark)
   the level the text's reading asks for -- Lc 90 for body text, 75 for secondary text a
   reader still has to take in (a label, a hint, a link, a badge), 60 for a count or a
   position. The manifest publishes both: each of `textPairs` names its `reading`, and
-  `apca.minimumLc` the floors. If you override a foreground or a background, check its
-  pairings against both rather than trusting the eye: WCAG's ratio alone passes light text
-  on a dark ground that reads poorly. In module code the same split is `Text`'s tone:
-  `muted` for anything read, `subtle` only for what orients.
+  `apca.minimumLc` the floors. WCAG's ratio alone passes light text on a dark ground that
+  reads poorly, which is why both are held. In module code the same split is `Text`'s
+  tone: `muted` for anything read, `subtle` only for what orients.
+
+  THE BOUNDARY LINT MEASURES YOUR COLOURS (ADR 0239). It reads tokens.css, house-style.css
+  and theme.css in the order src/main.tsx imports them, resolves them as a browser's
+  cascade does in every palette (each by name, its earlier name included, and the one
+  that follows a light or a dark system), and measures every pairing the manifest
+  declares wherever one of its two colours comes from your sheets. A colour that leaves a
+  pairing under either floor is refused on the sheet's import, with its line, both
+  colours, the figure, the floor and the palettes; a colour reached through var() is
+  refused where it is set. Give the colour its palette's selector, or set the token it
+  is painted with beside it. A value the lint cannot measure is refused too, because a
+  contrast nobody measured is not one that passed: it reads #rrggbb, rgb(), hsl(),
+  oklch() and oklab() with a number in each channel, inside sRGB, the named colours and
+  var() of a token holding one, and not a translucent colour, currentColor, color-mix(),
+  light-dark(), a relative colour, or var() or calc() inside a channel. A pairing a
+  person has judged by eye goes under a justified
+  `// terp-allow-token-contrast: <reason>` marker on that import, which the escape-hatch
+  budget counts.
 - A CONTROL'S OUTLINE is `--color-border-strong`, held at 3:1 against the surfaces controls
   sit on. Move that token to retune the edge of every input, select and secondary button;
   `--color-neutral-300` is the scrollbar and disabled ink, not a border.

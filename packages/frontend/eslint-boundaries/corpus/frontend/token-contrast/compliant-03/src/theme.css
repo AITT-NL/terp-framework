@@ -1,0 +1,8 @@
+:root {
+  --color-brand-primary: #1e40af;
+  --shell-brand-size: 2rem;
+}
+[data-theme="evening"] { --color-brand-primary: #1e3a8a; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) { --color-brand-primary: #1e3a8a; }
+}

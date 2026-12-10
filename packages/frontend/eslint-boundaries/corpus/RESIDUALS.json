@@ -31,6 +31,11 @@
     ],
     "frontend/timestamp-inputs-carry-their-offset": [
       "a type read from a name, a call or a member (`type={kind}`), a props object spread onto the element, `createElement`, and an input whose type is set through the DOM rather than in JSX, are not resolved to the local date-and-time control"
+    ],
+    "frontend/token-contrast": [
+      "a colour set outside the three token sheets (a stylesheet the bootstrap imports under the no-style-imports opt-out, one linked from index.html or built by script) is not resolved: the rule reads the token sheets the bootstrap imports, in that order",
+      "a palette reached only through a data-theme value the token manifest does not name (a palette of the app's own) is not measured: the states are the manifest's palettes, their earlier names, and the palette that follows the system",
+      "an ink an app's CSS Module sets on a surface it sets is not a pairing the manifest declares, so it is not measured here; frontend/no-style-imports holds a module's paint to the palette roles"
     ]
   }
 }

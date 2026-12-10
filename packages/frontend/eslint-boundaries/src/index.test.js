@@ -736,14 +736,14 @@ describe("terpBoundaries", () => {
         ":root { --radius-md: 0.25rem; --font-family-heading: ui-serif, serif; }",
         "[data-theme='midday'] { --color-brand-primary: #1d4ed8; }",
         "@media (prefers-color-scheme: light) { :root:not([data-theme]) { --color-brand-primary: #1d4ed8; } }",
-        "[data-theme='evening'],\n[data-theme='dark'] { --color-brand-primary: #93c5fd; }",
+        "[data-theme='evening'],\n[data-theme='dark'] { --color-brand-primary: #1e3a8a; }",
         "[data-theme='2025'] { --color-brand-primary: #1e3a8a; }",
       ].join("\n"));
       fs.writeFileSync(theme, [
         '@font-face { font-family: "Brand Sans"; src: local("Brand Sans"), url("/fonts/brand.woff2") format("woff2"); font-display: swap; }',
         ':root { --font-family-heading: "Brand Sans", system-ui, sans-serif; --radius-control: var(--radius-full); }',
-        '[data-theme="night"] { --color-brand-primary: #60a5fa; }',
-        "@supports (color: oklch(0 0 0)) { :root { --color-brand-primary: oklch(55% 0.2 260); } }",
+        '[data-theme="night"] { --color-brand-primary: #1e40af; }',
+        "@supports (color: oklch(0 0 0)) { :root { --color-brand-primary: oklch(40% 0.16 264); } }",
         // A name and a parenthesis with a space between are an identifier and a block, which a
         // browser never fetches, and which Studio's own validator admits too.
         ":root { --note: url (not-a-fetch); }",
@@ -816,7 +816,9 @@ describe("terpBoundaries", () => {
       // The house style is read by the same grammar, but nobody edits it: its styling tool
       // overwrites it on the next apply, so every refusal there sends the fix to that tool.
       fs.writeFileSync(theme, ":root { --radius-md: 2px; }");
-      fs.writeFileSync(house, "body { margin: 0; }\n:root { --color-brand-primary: #1d4ed8 !important; }");
+      // A brand colour that keeps its label legible in every palette, so the refusals are this
+      // rule's alone (under :root it reaches the high-contrast palette's 7:1, which #1e40af holds).
+      fs.writeFileSync(house, "body { margin: 0; }\n:root { --color-brand-primary: #1e40af !important; }");
       const tool = "fix the house style in that tool and apply it again, and never edit this file";
       const houseLines = await sheetLines(code, "house-style.css");
       expect(houseLines).toEqual([
