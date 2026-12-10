@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 
 import { Authorized } from "./Authorized";
@@ -36,6 +36,8 @@ export interface ResourceListProps<T extends { id: string }> {
  * composes it with its typed data hook and a row renderer, so every module lists and creates the
  * same way — and the {@link Authorized} write-gate (create form + row actions) is applied for you,
  * not re-implemented per module.
+ * The built-in create form accepts one submission at a time and preserves edits made while
+ * saving. A custom form supplied through `renderCreate` owns its own submission state.
  *
  * It is a composable component, not a hidden CRUD DSL: a screen that needs more just renders its own
  * React and ignores this.
@@ -57,17 +59,30 @@ export function ResourceList<T extends { id: string }>({
   const resolve = useUiText();
   const messageForCode = useErrorMessage();
   const [draft, setDraft] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const createInFlight = useRef(false);
+  const draftRevision = useRef(0);
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
-    if (!draft.trim()) {
+    if (createInFlight.current || !draft.trim()) {
       return;
     }
+    // Guard the handler synchronously: another submit can arrive before React renders
+    // the busy button. Server-side idempotency still owns deduplication across requests.
+    createInFlight.current = true;
+    setSubmitting(true);
+    const submittedRevision = draftRevision.current;
     try {
       await resource.create(draft);
-      setDraft(""); // clear only on success; a failed create surfaces resource.error and keeps the draft
+      // The input stays editable while saving. A later draft belongs to the user even
+      // when they have edited it back to the same text as the submitted one.
+      if (draftRevision.current === submittedRevision) setDraft("");
     } catch {
       // The failure is already surfaced via resource.error (rendered below); keep the draft to retry.
+    } finally {
+      createInFlight.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -82,9 +97,14 @@ export function ResourceList<T extends { id: string }>({
             <Input
               placeholder={resolve(createPlaceholder ?? "")}
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => {
+                draftRevision.current += 1;
+                setDraft(event.target.value);
+              }}
             />
-            <Button type="submit">{strings.add}</Button>
+            <Button type="submit" loading={submitting}>
+              {strings.add}
+            </Button>
           </form>
         </Authorized>
       ) : null}
