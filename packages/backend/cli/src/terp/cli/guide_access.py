@@ -1,0 +1,58 @@
+"""Module, endpoint and row access guidance for ``terp guide access``."""
+
+TOPIC = """\
+The access model (three layers) — profiles + the access graph
+
+- Design the application around its modules. A module is the first access-control
+  boundary. Group operations that the same people should be able to enter together.
+  For example, staff may maintain a shared inventory while only purchasing can enter
+  procurement. Give those areas separate modules if access is granted independently.
+  One module can span several screens and tables. Within it, use endpoint permissions
+  for exceptions and row access to decide whose records an admitted caller can see.
+  A new module uses the profile's role thresholds. For an assignable role in that
+  module, opt in with ModuleAccess(assignable=True, label=...). Module roles can raise
+  a caller's tier there. To reserve an operation for a particular group of otherwise
+  equal-ranked people, declare a permission and require its grant (terp guide permissions).
+- Effective access is exactly three composable layers, each an existing primitive:
+      1. module access    ModuleSpec.policy — may this principal enter the module?
+      2. endpoint access  the route's read/write requirement (mutating verb => write),
+                          plus route-level require_permission(...) dependencies
+      3. data visibility  model traits — which rows are readable / mutable?
+                          OwnedMixin (write gate), TenantScopedMixin (read filter +
+                          stamped writes), register_scope_predicate / object-authz
+- Pick a PERMISSION PROFILE instead of hand-assembling the layers:
+      terp new module invoices --profile <name>
+      shared          read VIEWER, write EDITOR (Policy.default())
+      role-gated      read VIEWER, write ADMIN
+      owner-private   only the owner sees and changes a row (RowAccess.owner() + OwnedMixin)
+      tenant-private  + TenantScopedMixin + TenantScopedService: rows isolated per tenant
+      tenant-owner    only the owner sees and changes a row within the current tenant
+  A profile is a preset, never a mechanism: it only decides which primitives the
+  scaffold composes, so the output is ordinary gate-checked Terp code you own.
+- SEE the whole graph — who can reach which module, endpoint, and rows:
+      uv run terp inspect access --app app.main:build --app-root . --format json
+  The --app form reports the WHOLE composed surface — client modules AND every
+  discovered capability router (users / groups / audit / files / …) plus the kernel
+  health routes — reconciled against the composed route table so a served route can never hide
+  (any that is not covered is listed under omitted_routes, fail-visible). Use
+  --object/--module instead to inspect a focused, hand-passed subset.
+  One document: roles, permissions, every endpoint's method/path/requirement, each
+  declared service's model traits (owned / tenant-scoped / soft-delete), read scope,
+  write authority, and warnings (e.g. OwnedMixin gates writes only). `--format json`
+  is the stable Studio contract; declare services=(InvoiceService,) on the ModuleSpec
+  so the data layer is visualizable — an undeclared data layer is a warning.
+- RECORDING that guarded data was read — the write trail does not cover this:
+      from terp.core import emit_disclosure
+      emit_disclosure(target_type="payroll_export", target_id=str(period.id))
+      return build_export(period)          # AFTER the record, never before
+  Mutations are audited for you from the BaseService chokepoint. A read is not, and
+  cannot be: only the endpoint knows whether what it returns is guarded rather than
+  ordinary, and auto-emitting on every read would bury the reportable events under
+  list traffic. Call it where "who saw this" is the event worth answering for — an
+  export, a document download, a screen that reveals sealed values behind a grant.
+  It takes no session and commits its own row, so the trail survives a request that
+  discloses and then fails; a sink that refuses aborts the endpoint, which is the
+  point — data we cannot account for is not handed over.
+- Narrowing authority below a role, and getting a permission to a subject:
+  `terp guide permissions` (declare it, enforce it, `terp grant add`).
+"""

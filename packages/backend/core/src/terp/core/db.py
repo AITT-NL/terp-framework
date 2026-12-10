@@ -15,7 +15,11 @@ from fastapi import Depends
 from sqlmodel import Session
 
 from terp.core.row_access import _serve
-from terp.core._internal.engine import get_engine, maintenance_engine
+from terp.core._internal.engine import (
+    _isolated_test_database as _isolated_test_database,
+    get_engine,
+    maintenance_engine,
+)
 from terp.core._internal.session_guard import WriteGuardedSession
 
 
