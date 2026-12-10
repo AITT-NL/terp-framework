@@ -674,7 +674,9 @@ The access model (three layers) — profiles + the access graph
   One module can span several screens and tables. Within it, use endpoint permissions
   for exceptions and row access to decide whose records an admitted caller can see.
   A new module uses the profile's role thresholds. For an assignable role in that
-  module, opt in with ModuleAccess(assignable=True, label=...) (terp guide permissions).
+  module, opt in with ModuleAccess(assignable=True, label=...). Module roles can raise
+  a caller's tier there. To reserve an operation for a particular group of otherwise
+  equal-ranked people, declare a permission and require its grant (terp guide permissions).
 - Effective access is exactly three composable layers, each an existing primitive:
       1. module access    ModuleSpec.policy — may this principal enter the module?
       2. endpoint access  the route's read/write requirement (mutating verb => write),

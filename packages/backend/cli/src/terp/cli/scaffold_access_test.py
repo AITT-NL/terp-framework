@@ -68,6 +68,10 @@ def test_access_through_the_module_routes(terp_module_db) -> None:
     original = created.json()
     path = f"{{collection}}{{original['id']}}"
     edit = {{"name": "Edited", "version": original["version"]}}
+    visible = client.get(collection)
+    assert visible.status_code == 200
+    assert visible.json()["items"] == [original]
+    assert visible.json()["total"] == 1
     assert client.get(path).json() == original
 '''
     if owned or tenant:
@@ -102,5 +106,9 @@ def test_access_through_the_module_routes(terp_module_db) -> None:
     assert refused.status_code == 403
     assert refused.json()["code"] == "permission_denied"
     assert client.get(path).json() == saved
+
+    caller = author
+    assert client.delete(path).status_code == 204
+    assert client.get(path).status_code == 404
 '''
     return code
