@@ -32,8 +32,8 @@ The access model (three layers) — profiles + the access graph
       terp new module invoices --profile <name>
       shared          read VIEWER, write EDITOR (Policy.default())
       role-gated      read VIEWER, write ADMIN
-      owner-private   only the owner sees and changes a row (RowAccess.owner() + OwnedMixin)
-      tenant-private  + TenantScopedMixin + TenantScopedService: rows isolated per tenant
+      owner-private   the owner sees their own rows across tenants (RowAccess.owner() + OwnedMixin)
+      tenant-private  readers share rows within the current tenant (TenantScopedMixin + TenantScopedService)
       tenant-owner    only the owner sees and changes a row within the current tenant
   A profile is a preset, never a mechanism: it only decides which primitives the
   scaffold composes, so the output is ordinary gate-checked Terp code you own.

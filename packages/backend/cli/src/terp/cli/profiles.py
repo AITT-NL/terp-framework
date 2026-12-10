@@ -110,7 +110,8 @@ PROFILES: dict[str, ModuleProfile] = {
         summary=(
             "The creator owns each row: BaseService stamps owner_id on create and "
             "refuses a non-owner update/delete (OwnedMixin, ADR 0029), and every read "
-            "shows a caller only their own rows (RowAccess.owner(), ADR 0238)."
+            "shows a caller only their own rows (RowAccess.owner(), ADR 0238). "
+            "The same account can still see those rows after switching tenants."
         ),
         policy_imports=("ModuleSpec", "Policy"),
         policy_expr="Policy.default()",
@@ -121,7 +122,8 @@ PROFILES: dict[str, ModuleProfile] = {
         name="tenant-private",
         summary=(
             "Rows are isolated per tenant: every read is filtered to the current "
-            "tenant and create stamps tenant_id (TenantScopedMixin + TenantScopedService)."
+            "tenant and create stamps tenant_id (TenantScopedMixin + TenantScopedService). "
+            "Readers in the same tenant can see each other's rows."
         ),
         policy_imports=("ModuleSpec", "Policy"),
         policy_expr="Policy.default()",
