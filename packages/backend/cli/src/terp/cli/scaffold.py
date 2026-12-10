@@ -324,7 +324,7 @@ def new_module(
 
     When *frontend* is true and a ``frontend/src/modules`` app exists under *root*, the
     matching frontend slot (``module.tsx``, the ``title.ts`` its navigation entry and page
-    heading share, a starter ``<Name>List.tsx`` view and that view's first test) is emitted
+    heading share, a list view, a custom create form and their tests) is emitted
     too, so the module is full-stack and auto-discovered by
     ``renderTerpApp`` — no central registration. A backend-only repo (no frontend app)
     silently gets just the backend.
@@ -419,6 +419,7 @@ def new_module_message(
             [
                 f"  frontend/src/modules/{name}/title.ts   # set the source-language title, then translate "
                 f"{name}.title in frontend/i18n.json for each non-source locale",
+                f"  frontend/src/modules/{name}/{_pascal(name)}CreateForm.tsx   # optional custom form and its submission tests",
                 "  npm --prefix frontend run generate   # regenerate the typed client",
                 f"  uv run terp routes   # regenerate src/routes.gen.d.ts for /{name}",
             ]

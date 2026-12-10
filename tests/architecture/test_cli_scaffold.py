@@ -121,6 +121,8 @@ def test_new_module_emits_frontend_when_app_present(tmp_path: pathlib.Path) -> N
         "frontend/src/modules/invoices/title.ts",
         "frontend/src/modules/invoices/InvoicesList.tsx",
         "frontend/src/modules/invoices/InvoicesList.test.tsx",
+        "frontend/src/modules/invoices/InvoicesCreateForm.tsx",
+        "frontend/src/modules/invoices/InvoicesCreateForm.test.tsx",
     }
     frontend = tmp_path / "frontend" / "src" / "modules" / "invoices"
     assert "defineModuleManifest" in (frontend / "module.tsx").read_text()
