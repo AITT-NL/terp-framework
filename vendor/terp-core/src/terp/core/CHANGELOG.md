@@ -12,6 +12,13 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- The phone header shows the home mark, current section and navigation menu. Theme and
+  language live in account Settings. Apps that replace `/profile` can render both
+  preference controls there.
+- Cards and standalone tables share the surface fill, subtle hairline, container radius
+  and `--shadow-surface`, which defaults to flat. Field contrast is checked against the
+  actual canvas and surface, including app theme overrides.
+
 - Responsive DataView cards keep visible fields with their labels and put status in a
   consistent position. Set `mobileSlot: "hidden"` on table-only columns. Search misses
   show the query and a clear action. Detail pages keep record descriptions on phones.

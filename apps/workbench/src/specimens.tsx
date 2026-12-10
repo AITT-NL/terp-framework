@@ -1717,11 +1717,11 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
         title: "Card — plain beside boxed, each holding a table",
         node: (
           <Stack gap={4}>
-            <Card title="Boxed" description="A border inside a border.">
+            <Card title="Boxed" description="The card frames an embedded table.">
               <DataView repository={SYNC_REPOSITORY} columns={SYNC_COLUMNS} variant="embedded" />
             </Card>
-            <Card variant="plain" title="Plain" description="The heading, and no second box.">
-              <DataView repository={SYNC_REPOSITORY} columns={SYNC_COLUMNS} variant="embedded" />
+            <Card variant="plain" title="Plain" description="The table supplies its own frame.">
+              <DataView repository={SYNC_REPOSITORY} columns={SYNC_COLUMNS} variant="full" />
             </Card>
           </Stack>
         ),

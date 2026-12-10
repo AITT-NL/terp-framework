@@ -202,6 +202,16 @@ describe("AppShell", () => {
     expect(screen.getByRole("contentinfo")).toHaveTextContent("v1.2.3");
   });
 
+  it("shows the current section between the home link and phone menu", () => {
+    stubMobileViewport();
+    renderShell({ activePath: "/notes/42", headerActions: <button>Help</button> });
+    const header = screen.getByRole("banner");
+    expect(header.firstElementChild).toBe(screen.getByRole("link", { name: "Terp" }));
+    expect(header.children[1]).toHaveTextContent("Notes");
+    expect(header).toContainElement(screen.getByRole("button", { name: "Help" }));
+    expect(header.lastElementChild).toBe(screen.getByRole("button", { name: "Open navigation" }));
+  });
+
   it("becomes a modal drawer on mobile: contains focus, inerts the page, and closes on nav", async () => {
     stubMobileViewport();
     renderShell();

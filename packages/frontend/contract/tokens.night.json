@@ -61,7 +61,7 @@
       "fg": { "value": "#f0f0ee" },
       "muted": { "value": "#d6dbe3" },
       "accent": { "value": "#303952" },
-      "border": { "value": "#383d47" }
+      "border": { "value": "{color.border.subtle}" }
     },
     "chart": {
       "1": { "value": "#58a6ff" },

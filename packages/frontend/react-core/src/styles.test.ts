@@ -554,7 +554,7 @@ describe("cascade structure", () => {
       "box-sizing: border-box",
     );
     expect(chrome, "the band is what separates chrome from content").toContain(
-      "border-block-end: 1px solid var(--color-border-subtle)",
+      "border-block-end: var(--border-width-thin) solid var(--color-border-subtle)",
     );
     // The block padding is ONE INSET, and the row gap is the same inset: every control's line
     // of the band at least a control tall (pinned below), with the inset at the edges and
@@ -843,12 +843,12 @@ describe("cascade structure", () => {
     expect(block).not.toContain("box-shadow");
   });
 
-  it("uses semantic roles for control borders and reserves the raw ramp step for the empty state", () => {
+  it("keeps primitive border colours off ordinary frames", () => {
     // Decorative action frames and input boundaries have separate semantic roles.
     const offenders = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter((rule) => /(?:^|;)\s*border[\w-]*\s*:[^;]*var\(--color-neutral-300\)/.test(rule[2]!))
       .map((rule) => rule[1]!.trim().replace(/\s+/g, " "));
-    expect(offenders).toEqual(['[data-terp="empty-state"]']);
+    expect(offenders).toEqual([]);
   });
 
   it("keeps the focus-within tint scoped to rows something will actually open", () => {
@@ -2430,6 +2430,25 @@ describe("what a review of the screens in use changed", () => {
     expect(ruleBody(always, '[data-terp="input"]')).toContain("var(--color-border-strong)");
   });
 
+  it("gives peer surfaces the same overridable frame, including responsive and loading states", () => {
+    const surfaces = [
+      "card", "hubcard-body", "login-card", "profile-card", "dataview-card", "empty-state",
+      "resource-list-row", "canvas-host", "trend-chart", "bar-chart", "proportion-bar",
+    ].map((name) => `[data-terp="${name}"]`);
+    for (const part of ["scroll", "error", "skeleton"]) {
+      surfaces.push(`[data-terp="dataview"][data-variant="full"] > [data-terp="dataview-${part}"]`);
+    }
+    const rules = [...always.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    for (const selector of surfaces) {
+      const blocks = rules.filter((rule) => rule[1]!.split(",").some((part) => part.trim() === selector));
+      const declarations = blocks.map((rule) => rule[2]).join("\n");
+      expect(declarations, selector).toContain("background: var(--color-bg-surface)");
+      expect(declarations, selector).toContain("border: var(--border-width-thin) solid var(--color-border-subtle)");
+      expect(declarations, selector).toContain("border-radius: var(--radius-container)");
+      expect(declarations, selector).toContain("box-shadow: var(--shadow-surface)");
+    }
+  });
+
   it("lays a tab strip out as one line that scrolls, never a wrap", () => {
     for (const selector of ['[data-terp="tab-list"]', '[data-terp="module-nav-list"]']) {
       const rule = ruleBody(always, selector);
@@ -2477,24 +2496,20 @@ describe("what a review of the screens in use changed", () => {
 });
 
 describe("flat at rest (ADR 0172)", () => {
-  /** Every rule whose body reads a shadow token, by its selector. */
+  /** Rules that choose a specific elevation rather than the shared peer-surface role. */
   function shadowReaders(): string[] {
     const readers: string[] = [];
     for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      if (/var\(--shadow-/.test(match[2]!)) readers.push(match[1]!.trim().replace(/\s+/g, " "));
+      if (/var\(--shadow-(?:sm|md|lg)\)/.test(match[2]!)) readers.push(match[1]!.trim().replace(/\s+/g, " "));
     }
     return readers.sort();
   }
 
-  it("reserves elevation for overlays, sign-in and the raised data surfaces", () => {
+  it("reserves explicit elevation steps for overlays", () => {
     expect(shadowReaders()).toEqual(
       [
         '[data-terp="appshell"][data-variant="mobile"] [data-terp="appshell-sidebar"]',
         '[data-terp="combobox-list"]',
-        '[data-terp="dataview"][data-variant="full"] > [data-terp="dataview-scroll"]',
-        '[data-terp="dataview-card"]',
-        '[data-terp="hubcard-body"]',
-        '[data-terp="login-card"]',
         '[data-terp="dialog"]',
         '[data-terp="popover-panel"]',
         '[data-terp="toast"]',
@@ -2605,7 +2620,7 @@ describe("a workspace fills the height the shell leaves it (ADR 0179)", () => {
   it("paints the host from tokens only, as a block of the page", () => {
     const host = ruleBody('[data-terp="canvas-host"]');
     expect(host).toContain("background: var(--color-bg-surface)");
-    expect(host).toContain("border: 1px solid var(--color-neutral-200)");
+    expect(host).toContain("border: var(--border-width-thin) solid var(--color-border-subtle)");
     // A container's corner (ADR 0223), which defaults to the lg step it read before.
     expect(host).toContain("border-radius: var(--radius-container)");
     expect(host).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i);

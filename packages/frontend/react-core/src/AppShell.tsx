@@ -7,9 +7,7 @@ import { groupNav } from "./nav";
 import { activeNavPath } from "./navActive";
 import { Icon, NavIcon } from "./icons";
 import { BrandMark } from "./BrandMark";
-import { LanguageSwitcher } from "./locale";
 import { injectTerpStyles } from "./styles";
-import { ThemeToggle } from "./theme";
 import { useStrings, useUiText } from "./uiText";
 import type { UiText } from "./uiText";
 
@@ -88,7 +86,7 @@ interface AppShellBaseProps {
    * cannot forget to answer.
    */
   logoDark?: ReactNode;
-  /** Extra header content, rendered before the theme / language controls. */
+  /** App-specific actions in the header. */
   headerActions?: ReactNode;
   /**
    * Cap the routed content at the published measure (`--shell-content-max-width`), leaving
@@ -133,7 +131,7 @@ interface AppShellBaseProps {
    */
   density?: "comfortable" | "compact";
   /** Pinned to the bottom of the sidebar (the {@link UserMenu}); may read the rail state. */
-  navFooter?: ReactNode | ((context: AppShellSlotContext) => ReactNode);
+  navFooter?: ReactNode | ((context: AppShellSlotContext & { closeNavigation: () => void }) => ReactNode);
   /**
    * Footer content under the routed view. **Omit it and no footer renders** — there is no
    * default, because the default was a strip restating the app title already in the header
@@ -153,6 +151,8 @@ interface AppShellBaseProps {
    * a nav tab's identity is its path.
    */
   activePath?: string;
+  /** Phone header label for a route outside the primary navigation. Defaults to the product name. */
+  mobileTitle?: UiText;
   /**
    * The app's declared navigation groups, which {@link nav} items reference by
    * `NavItem.group`.
@@ -295,8 +295,7 @@ function PanelIcon({ drawer }: { drawer: boolean }) {
  *   mobile breakpoint it becomes an overlay drawer with a backdrop. With
  *   `navPlacement="header"` there is no sidebar on desktop at all: the same brand, the same
  *   nav and the same user menu render in the header, and the drawer still handles mobile;
- * - a **sticky** header over the content: the sidebar toggle on the left, then
- *   `headerActions` and the standard theme + language controls on the right;
+ * - a sticky header with app actions. On phones the home mark and section label precede the drawer button;
  * - the routed `children` in a `main` landmark, with an optional `footer` underneath.
  *
  * Router-agnostic: `renderLink` wraps the shell-styled icon + label in the active
@@ -313,6 +312,7 @@ export function AppShell({
   contentWidth = "full",
   density,
   activePath,
+  mobileTitle,
   navGroups,
   navPlacement = "sidebar",
   navFooter,
@@ -403,7 +403,6 @@ export function AppShell({
   // `navFooter`, so a user who had collapsed the rail before the app moved its nav would get
   // icon-only links in a header with room for labels.
   const railCollapsed = !isMobile && !headerNav && collapsed;
-  const context: AppShellSlotContext = { collapsed: railCollapsed };
   // Resolved once over the whole set rather than per link — see AppShellLinkContext.active for
   // why that is the whole point. Undefined when nothing matches, and when nobody told the shell
   // where it is.
@@ -428,6 +427,7 @@ export function AppShell({
   const densityAttribute = density;
   const navPlacementAttribute = headerNav ? "header" : undefined;
   const resolvedTitle = resolve(title);
+  const mobileSection = isMobile ? nav.find((item) => item.to === currentTo) : undefined;
 
   // The brand takes no style object and needs none: its three looks are the resting one,
   // the collapsed one (reached from the sidebar's data-collapsed) and the mobile one
@@ -519,7 +519,30 @@ export function AppShell({
   // The user menu. Pinned to the bottom of the sidebar when there is one, and last in the
   // header group when there is not — losing it entirely is the failure a placement prop
   // invites, since it is where an app puts sign-out.
-  const footerSlot = typeof navFooter === "function" ? navFooter(context) : navFooter;
+  const footerSlot = typeof navFooter === "function"
+    ? navFooter({ collapsed: railCollapsed, closeNavigation: closeDrawer })
+    : navFooter;
+
+  const navigationToggle = (
+    <button
+      ref={toggleRef}
+      type="button"
+      data-terp="iconbutton"
+      aria-expanded={isMobile ? drawerOpen : !collapsed}
+      aria-label={
+        isMobile
+          ? drawerOpen
+            ? strings.closeNavigation
+            : strings.openNavigation
+          : collapsed
+            ? strings.expandSidebar
+            : strings.collapseSidebar
+      }
+      onClick={toggleSidebar}
+    >
+      <PanelIcon drawer={isMobile} />
+    </button>
+  );
 
   const sidebar = (
     <aside
@@ -639,40 +662,17 @@ export function AppShell({
       >
         <header data-terp="appshell-header">
           {isMobile && !drawerOpen && brand}
-          {/* No toggle under the header placement, and that is a correctness point rather
-              than tidying: the control exists to collapse the sidebar, and there is no
-              sidebar. Rendering it anyway would leave an aria-expanded whose target does not
-              exist — a button announcing a state about nothing. The brand takes the slot
-              instead, which is the other thing the sidebar was carrying. */}
-          {headerNav ? (
-            brand
-          ) : (
-            <button
-              ref={toggleRef}
-              type="button"
-              data-terp="iconbutton"
-              aria-expanded={isMobile ? drawerOpen : !collapsed}
-              aria-label={
-                isMobile
-                  ? drawerOpen
-                    ? strings.closeNavigation
-                    : strings.openNavigation
-                  : collapsed
-                    ? strings.expandSidebar
-                    : strings.collapseSidebar
-              }
-              onClick={toggleSidebar}
-            >
-              <PanelIcon drawer={isMobile} />
-            </button>
+          {isMobile && (
+            <span data-part="section-label">{resolve(mobileSection?.label ?? mobileTitle ?? title)}</span>
           )}
+          {headerNav && brand}
+          {!isMobile && !headerNav && navigationToggle}
           {headerNav && navigation}
           <div data-terp="appshell-header-group">
             {headerActions}
-            <ThemeToggle variant="inline" />
-            <LanguageSwitcher variant="inline" />
             {headerNav && footerSlot}
           </div>
+          {isMobile && navigationToggle}
         </header>
         {/* tabIndex -1 so the skip link actually MOVES focus. Following a fragment link sets
             the sequential-navigation starting point, but a non-focusable target leaves

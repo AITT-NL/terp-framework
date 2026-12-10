@@ -101,7 +101,7 @@ Layout contracts (slot-typed layouts, ADR 0079)
       a whole and its parts           -> ProportionBar, each part a word with its share
       how recent runs ended           -> StatusHistory, or `history` on a DataView column
       events in order                 -> Timeline: a record's history, newest first
-      a collection                    -> DataView (the brightest object on the page)
+      a collection                    -> DataView
       a section beside another        -> Grid template="2:1" ("1:2", "3:1", or the equal
                                          "1:1" / "1:1:1" / "1:1:1:1"), which collapses on a
                                          phone where columns={4} would clip
@@ -109,9 +109,6 @@ Layout contracts (slot-typed layouts, ADR 0079)
       decision beside reference facts -> Grid template="2:1" stackFirst="second" with the
                                          reference first and the decision panel second.
                                          On a phone the decision becomes the first panel.
-  Contrast is that ranking — the figures in their band, containers stepped back onto
-  --color-bg-subtle, the data forward on the surface — so a block that should stand out
-  is a different shape of data, not a custom colour.
 - Pick the archetype by the question the page answers: a landing that only leads into the
   app's areas is a HubPage; one area's collection (how each one is doing) an OverviewPage;
   how the whole is doing a DashboardPage -- a landing that also carries the app's figures is
@@ -119,12 +116,13 @@ Layout contracts (slot-typed layouts, ADR 0079)
   FormPage; settings a SettingsPage; a list beside the record it selects a SplitPage; work
   done on a surface (a diagram of nodes and connections, a plan) a WorkspacePage, whose one
   CanvasHost takes every pixel the shell leaves - a canvas never needs a style to be sized.
-- Alternate framed and unframed blocks. The frame belongs to the data a reader works with:
-  a collection, a chart and a lone figure sit on the surface, the collection brightest. A
-  boxed Card steps back onto --color-bg-subtle, for a group of controls or one section of
-  a record. Much of a page needs no frame at all: a StatGroup's figures, a DetailList, a
-  Timeline, a line of Text, a titled section as Card variant="plain". A page that boxes
-  every block in a Card reads as one object repeated, however good each block is.
+- Use SplitPage when people repeatedly move between records and need the list in view.
+  Use an OverviewPage linked to a DetailPage for long records, independently shared
+  detail URLs, or tasks needing the full width. Check the phone reading order in both.
+- Group one task at a time. Page uses --page-section-gap between sections. Use a smaller
+  Stack gap within one task. Where spacing alone is ambiguous, add one Divider or a
+  titled Card. Use Card variant="plain" around an already framed DataView, or put an
+  embedded DataView in a boxed Card. Choose grouping and dividers by the content.
 - Enforcement (never lint-only):
       build time  -> the terp/layout-contract ESLint rule checks the static JSX
                      children of each governed archetype (npm --prefix frontend run lint)

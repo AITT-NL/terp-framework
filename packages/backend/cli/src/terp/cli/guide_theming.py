@@ -18,7 +18,7 @@ Theming and branding (design tokens, palettes, the brand mark)
       midday  twilight  evening  night  contrast
   Named for the time of day they suit: midday is the light set, twilight a dimmed dark,
   evening the slate dark, night the near-black dark. `contrast` is a high-contrast light
-  set. A palette chosen by name is `data-theme` on <html>; the shell header's theme toggle
+  set. A palette chosen by name is `data-theme` on <html>; the theme control in account Settings
   offers all five plus "system" (follow the viewer's own platform preference) and persists
   the choice. "system" is also where an app opens until someone picks, unless it declares
   `defaultTheme`, and it sets no `data-theme` at all: a light platform shows the tokens under
@@ -58,23 +58,22 @@ Theming and branding (design tokens, palettes, the brand mark)
   stylesheet of your own and import it in src/main.tsx under a justified
   `// terp-allow-no-style-imports: <reason>` marker, which the escape-hatch budget counts.
 - THE PAGE'S BACKGROUNDS MOVE AS A SET (ADR 0169). `--color-bg-canvas` is the page,
-  `--color-bg-subtle` the containers and chrome on it — boxed cards, hub tiles, the page
-  band — and `--color-bg-surface` where data is read: tables, and charts and figures as
-  they land. Every shipped palette declares all three, with subtle the midpoint of the
-  other two. A token in theme.css does not recompute another, so a theme that moves canvas
-  or surface redeclares subtle as well, usually as their midpoint; otherwise its containers
-  keep the shipped tone, between two rungs the app no longer has.
+  `--color-bg-surface` is the fill for peer surfaces such as cards, tables and charts.
+  `--color-bg-subtle` distinguishes a subordinate region such as a table heading. Pick
+  these colours together and check the field boundary against the surface and canvas.
 
       [data-theme="midday"] {
         --color-bg-canvas: #e8eef8;
         --color-bg-subtle: #f4f7fc;
         --color-bg-surface: #ffffff;
+        --color-border-strong: #767d83;
       }
       @media (prefers-color-scheme: light) {
         :root:not([data-theme]) {
           --color-bg-canvas: #e8eef8;
           --color-bg-subtle: #f4f7fc;
           --color-bg-surface: #ffffff;
+          --color-border-strong: #767d83;
         }
       }
 
@@ -214,8 +213,12 @@ Theming and branding (design tokens, palettes, the brand mark)
   person has judged by eye goes under a justified
   `// terp-allow-token-contrast: <reason>` marker on that import, which the escape-hatch
   budget counts.
-- Use `--color-border-default` for the quiet edge of labelled buttons, framed icon
-  controls and the DataView search box. The standard header divider reads the same role.
-  Text-entry fields, selects and choice tiles use `--color-border-strong`, held at 3:1
-  against their surfaces. Keyboard focus uses the accent outline or ring.
+- Use `--border-width-thin` and `--color-border-subtle` for ordinary card and table
+  frames, dividers, secondary buttons, framed icon actions and the labelled search box.
+  Fields and choice controls use the same width and `--color-border-strong`. The app's
+  contrast lint measures this edge against its actual canvas and surface at 3:1.
+  Focus, invalid and selected states keep their semantic signals.
+- Cards and standalone tables share `--radius-container` and `--shadow-surface` (flat
+  by default). To raise these surfaces together, set `--shadow-surface: var(--shadow-sm)`
+  in theme.css. Popovers and dialogs have their own elevation and boundary.
 """

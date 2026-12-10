@@ -290,7 +290,7 @@ export interface BuildAppRouterOptions {
    * did not typecheck.
    */
   logoDark?: ReactNode;
-  /** Extra header content, rendered before the theme / language controls. */
+  /** App-specific actions in the header. */
   headerActions?: ReactNode;
   /** Footer line under the content; default: a muted line with the app title. */
   footer?: ReactNode;
@@ -387,7 +387,7 @@ function DefaultUnauthorized() {
  * Build a TanStack Router from module manifests. The root route renders the {@link AppShell}
  * (logo + title brand, a role-filtered icon/label sidebar of TanStack `Link`s, the
  * {@link UserMenu} pinned at the sidebar's bottom, the sticky header with the sidebar
- * toggle and theme/language controls, and the footer) around an `<Outlet/>`; each manifest
+ * toggle, app actions and the footer) around an `<Outlet/>`; each manifest
  * route mounts its `view`, gated by the route's `role` (an unknown role is denied). The
  * built-in {@link ProfileView} mounts at {@link PROFILE_PATH} unless a manifest claims that
  * path. Wrap the returned router in `<TerpProvider><RouterProvider router={router}/></TerpProvider>`.
@@ -470,6 +470,7 @@ export function buildAppRouter(
   }
 
   function Shell() {
+    const strings = useStrings();
     const router = useRouter();
     const user = useAuth().currentUser();
     const rank = user?.role_rank ?? null;
@@ -526,6 +527,7 @@ export function buildAppRouter(
         density={layout.density}
         navPlacement={layout.navPlacement}
         activePath={pathname}
+        mobileTitle={pathname === PROFILE_PATH ? strings.settings : undefined}
         nav={nav}
         navGroups={layout.navGroups}
         renderBrandLink={({ to, children }) => (
@@ -558,10 +560,13 @@ export function buildAppRouter(
             {children}
           </Link>
         )}
-        navFooter={({ collapsed }) => (
+        navFooter={({ collapsed, closeNavigation }) => (
           <UserMenu
             collapsed={collapsed}
-            onSettings={() => void router.navigate({ to: PROFILE_PATH })}
+            onSettings={() => {
+              closeNavigation();
+              void router.navigate({ to: PROFILE_PATH });
+            }}
           />
         )}
       >

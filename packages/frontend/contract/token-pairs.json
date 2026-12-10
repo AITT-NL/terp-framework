@@ -411,14 +411,14 @@
       "id": "control-boundary-on-surface",
       "label": "a control's outline on a card",
       "fg": "--color-border-strong",
-      "bg": "--color-neutral-0",
+      "bg": "--color-bg-surface",
       "layer": "semantic"
     },
     {
       "id": "control-boundary-on-canvas",
       "label": "a control's outline on the canvas",
       "fg": "--color-border-strong",
-      "bg": "--color-neutral-50",
+      "bg": "--color-bg-canvas",
       "layer": "semantic"
     },
     {

@@ -65,12 +65,12 @@
   --color-sidebar-fg: #21252d;
   --color-sidebar-muted: #48515e;
   --color-sidebar-accent: #ebeefc;
-  --color-sidebar-border: #d9dbda;
   --color-chart-1: #2563eb;
   --color-chart-2: #0d9488;
   --color-chart-3: #d97706;
   --color-chart-4: #7c3aed;
   --color-chart-5: #db2777;
+  --shadow-surface: none;
   --shadow-sm: 0 1px 3px light-dark(rgb(23 28 40 / .05), rgb(0 0 0 / .17));
   --shadow-md: 0 3px 8px -4px light-dark(rgb(23 28 40 / .10), rgb(0 0 0 / .30)), 0 16px 38px -18px light-dark(rgb(23 28 40 / .19), rgb(0 0 0 / .38));
   --shadow-lg: 0 5px 12px -4px light-dark(rgb(23 28 40 / .12), rgb(0 0 0 / .38)), 0 18px 44px -12px light-dark(rgb(23 28 40 / .20), rgb(0 0 0 / .44));
@@ -151,6 +151,7 @@
   --font-letter-spacing-tight: -0.02em;
   --font-letter-spacing-base: 0;
   --font-letter-spacing-wide: 0.08em;
+  --color-sidebar-border: var(--color-border-subtle);
   --radius-control: var(--radius-md);
   --radius-container: var(--radius-lg);
   --page-title-size: var(--font-size-sm);
@@ -211,12 +212,12 @@
   --color-sidebar-fg: #faf8fc;
   --color-sidebar-muted: #dbd4e8;
   --color-sidebar-accent: #534b68;
-  --color-sidebar-border: #534b68;
   --color-chart-1: #c4b0ff;
   --color-chart-2: #74e3ad;
   --color-chart-3: #f2c164;
   --color-chart-4: #92c8f6;
   --color-chart-5: #f7a0d4;
+  --color-sidebar-border: var(--color-border-subtle);
 }
 
 /* Evening: an explicit choice via <html data-theme="evening">, or its earlier name "dark".
@@ -272,12 +273,12 @@
   --color-sidebar-fg: #f1f5f9;
   --color-sidebar-muted: #c9d2dd;
   --color-sidebar-accent: #334155;
-  --color-sidebar-border: #334155;
   --color-chart-1: #60a5fa;
   --color-chart-2: #2dd4bf;
   --color-chart-3: #fbbf24;
   --color-chart-4: #a78bfa;
   --color-chart-5: #f472b6;
+  --color-sidebar-border: var(--color-border-subtle);
 }
 
 /* Night: an explicit choice via <html data-theme="night">, or its earlier name "midnight".
@@ -333,12 +334,12 @@
   --color-sidebar-fg: #f0f0ee;
   --color-sidebar-muted: #d6dbe3;
   --color-sidebar-accent: #303952;
-  --color-sidebar-border: #383d47;
   --color-chart-1: #58a6ff;
   --color-chart-2: #3fb950;
   --color-chart-3: #d29922;
   --color-chart-4: #bc8cff;
   --color-chart-5: #f778ba;
+  --color-sidebar-border: var(--color-border-subtle);
 }
 
 /* High contrast: an explicit choice via <html data-theme="contrast">.
@@ -393,12 +394,12 @@
   --color-sidebar-fg: #000000;
   --color-sidebar-muted: #141414;
   --color-sidebar-accent: #e8f0fe;
-  --color-sidebar-border: #595959;
   --color-chart-1: #0842a0;
   --color-chart-2: #00564a;
   --color-chart-3: #6b3800;
   --color-chart-4: #4b1f79;
   --color-chart-5: #8c0a4d;
+  --color-sidebar-border: var(--color-border-subtle);
 }
 
 /* Night: the OS preference, unless the app pinned any theme explicitly. */
@@ -453,11 +454,11 @@
     --color-sidebar-fg: #f0f0ee;
     --color-sidebar-muted: #d6dbe3;
     --color-sidebar-accent: #303952;
-    --color-sidebar-border: #383d47;
     --color-chart-1: #58a6ff;
     --color-chart-2: #3fb950;
     --color-chart-3: #d29922;
     --color-chart-4: #bc8cff;
     --color-chart-5: #f778ba;
+    --color-sidebar-border: var(--color-border-subtle);
   }
 }

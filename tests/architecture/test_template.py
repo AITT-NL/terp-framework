@@ -890,28 +890,15 @@ def test_the_scaffolded_app_does_not_describe_itself_as_two_themed() -> None:
             )
 
 
-def test_the_scaffolded_app_puts_the_theme_toggle_where_it_actually_is() -> None:
-    """The docs said the user menu; the component tree says the shell header.
-
-    Pinned to the component tree, not to itself. An agent asked to "move the theme
-    switch" reads AGENTS.md, goes to UserMenu, finds nothing, and starts guessing —
-    and the same sentence credited that menu with the language switch, which is
-    also elsewhere. If the toggle is ever genuinely moved into the user menu, this
-    fails and the prose gets revisited with it.
-    """
+def test_the_scaffold_documents_preferences_in_account_settings() -> None:
     shell = (_REACT_CORE / "AppShell.tsx").read_text(encoding="utf-8")
     menu = (_REACT_CORE / "UserMenu.tsx").read_text(encoding="utf-8")
-    assert "<ThemeToggle" in shell, "the shell no longer renders the theme toggle"
-    assert "<ThemeToggle" not in menu, (
-        "the theme toggle moved into the user menu — the template's AGENTS.md says "
-        "it is in the shell header, and now needs revisiting"
-    )
-    assert "<LanguageSwitcher" in shell and "<LanguageSwitcher" not in menu
-
+    profile = (_REACT_CORE / "ProfileView.tsx").read_text(encoding="utf-8")
+    for control in ("<ThemeToggle", "<LanguageSwitcher"):
+        assert control in profile
+        assert control not in shell and control not in menu
     agents = (_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8")
-    assert "shell header" in agents, (
-        "the generated AGENTS.md no longer tells its reader where the theme toggle is"
-    )
+    assert "account Settings" in agents and "/profile" in agents
 
 
 def test_the_scaffolded_theme_overlay_belongs_to_the_app() -> None:

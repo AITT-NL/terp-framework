@@ -69,8 +69,7 @@ export interface ThemeProviderProps {
 /**
  * Owns the theme choice: applies it as `data-theme` on `<html>` (the token stylesheet does
  * the rest — no component changes anywhere) and persists it in `localStorage`.
- * `renderTerpApp` mounts one for every app; pair with {@link ThemeToggle} (the default
- * {@link UserMenu} already includes it).
+ * `renderTerpApp` mounts one for every app; the built-in profile page renders {@link ThemeToggle}.
  *
  * `defaultTheme` is how an app ships on a named theme — `defaultTheme="night"` and
  * nothing else — since it applies until the user chooses otherwise, INCLUDING when what they
@@ -129,14 +128,14 @@ export function useTheme(): ThemeContextValue | null {
 export interface ThemeToggleProps {
   /**
    * `"stacked"` (default) renders a labelled icon menu for settings panels;
-   * `"inline"` renders only the compact icon trigger used by the shell header.
+   * `"inline"` renders only a compact icon trigger for custom layouts.
    */
   variant?: "stacked" | "inline";
 }
 
 /**
  * The standard theme control: a token-themed menu over every shipped theme plus "system".
- * Renders nothing outside a {@link ThemeProvider}, so shared chrome (the shell header) can
+ * Renders nothing outside a {@link ThemeProvider}, so the settings page can
  * include it unconditionally.
  */
 export function ThemeToggle({ variant = "stacked" }: ThemeToggleProps) {

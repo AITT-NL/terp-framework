@@ -184,6 +184,7 @@ const MULTI_LINE_CORNER = "min(var(--radius-control), var(--radius-container))";
 
 /** What holds content on the surface ladder. */
 const CONTAINERS = [
+  '[data-terp="resource-list-row"]',
   '[data-terp="card"]',
   '[data-terp="page-summary"]',
   '[data-terp="canvas-host"]',
@@ -213,7 +214,6 @@ const MD_ON_THE_SCALE = [
   '[data-terp="toast"]',
   '[data-terp="code-block"]',
   '[data-terp="tile"]',
-  '[data-terp="resource-list-row"]',
   '[data-terp="dataview-skeleton"] > div',
   '[data-terp="dataview-toolbar"][data-variant="selection"]',
   '[data-terp="appshell-brand"]',

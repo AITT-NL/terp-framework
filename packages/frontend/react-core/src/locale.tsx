@@ -553,7 +553,7 @@ export function useLocale(): LocaleContextValue | null {
 export interface LanguageSwitcherProps {
   /**
    * `"stacked"` (default) renders a labelled icon menu for settings panels;
-   * `"inline"` renders only the compact icon trigger used by the shell header.
+   * `"inline"` renders only a compact icon trigger for custom layouts.
    */
   variant?: "stacked" | "inline";
 }
@@ -561,7 +561,7 @@ export interface LanguageSwitcherProps {
 /**
  * The standard language control: a token-themed menu over the app's locale catalogs.
  * Renders nothing outside a {@link LocaleProvider} or when only one locale is declared,
- * so shared chrome (the shell header) can include it unconditionally.
+ * so the settings page can include it unconditionally.
  */
 export function LanguageSwitcher({ variant = "stacked" }: LanguageSwitcherProps) {
   const context = useLocale();

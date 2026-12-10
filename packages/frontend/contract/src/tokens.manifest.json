@@ -607,11 +607,11 @@
       "name": "--color-sidebar-border",
       "category": "color",
       "values": {
-        "midday": "#d9dbda",
-        "twilight": "#534b68",
-        "evening": "#334155",
-        "night": "#383d47",
-        "contrast": "#595959"
+        "midday": "var(--color-border-subtle)",
+        "twilight": "var(--color-border-subtle)",
+        "evening": "var(--color-border-subtle)",
+        "night": "var(--color-border-subtle)",
+        "contrast": "var(--color-border-subtle)"
       },
       "themeable": true
     },
@@ -674,6 +674,14 @@
         "contrast": "#8c0a4d"
       },
       "themeable": true
+    },
+    {
+      "name": "--shadow-surface",
+      "category": "shadow",
+      "values": {
+        "midday": "none"
+      },
+      "themeable": false
     },
     {
       "name": "--shadow-sm",
@@ -1784,14 +1792,14 @@
       "id": "control-boundary-on-surface",
       "label": "a control's outline on a card",
       "fg": "--color-border-strong",
-      "bg": "--color-neutral-0",
+      "bg": "--color-bg-surface",
       "layer": "semantic"
     },
     {
       "id": "control-boundary-on-canvas",
       "label": "a control's outline on the canvas",
       "fg": "--color-border-strong",
-      "bg": "--color-neutral-50",
+      "bg": "--color-bg-canvas",
       "layer": "semantic"
     },
     {

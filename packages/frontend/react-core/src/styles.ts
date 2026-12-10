@@ -298,7 +298,7 @@ html {
   max-width: 100%;
   min-height: var(--density-control-min-height);
   padding: 0 var(--space-4);
-  border: 1px solid transparent;
+  border: var(--border-width-thin) solid transparent;
   border-radius: var(--radius-control);
   box-sizing: border-box;
   cursor: pointer;
@@ -320,8 +320,8 @@ html {
   color: var(--color-brand-primary-contrast);
 }
 [data-terp="button"][data-variant="secondary"] {
-  background: var(--color-neutral-0);
-  color: var(--color-neutral-900);
+  background: var(--color-bg-surface);
+  color: var(--color-fg-default);
   border-color: var(--color-border-subtle);
 }
 /* The danger as a filled surface, on tokens of its own (ADR 0170 §6, the split ADR 0093 §5
@@ -520,10 +520,10 @@ html {
    carries that — no second attribute for a distinction the tag name already
    makes. */
 [data-terp="input"] {
-  border: 1px solid var(--color-border-strong);
+  border: var(--border-width-thin) solid var(--color-border-strong);
   border-radius: var(--radius-control);
-  color: var(--color-neutral-900);
-  background: var(--color-neutral-0);
+  color: var(--color-fg-default);
+  background: var(--color-bg-surface);
   box-sizing: border-box;
   font-family: var(--font-family-sans);
   font-size: var(--font-size-sm);
@@ -1057,8 +1057,8 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   gap: var(--space-1);
   padding: var(--space-3);
   box-shadow:
-    -1px 0 0 0 var(--color-neutral-200),
-    0 -1px 0 0 var(--color-neutral-200);
+    calc(-1 * var(--border-width-thin)) 0 0 0 var(--color-border-subtle),
+    0 calc(-1 * var(--border-width-thin)) 0 0 var(--color-border-subtle);
 }
 [data-terp="detail-list"][data-layout="aligned"] [data-terp="detail-list-term"],
 [data-terp="detail-list"][data-layout="aligned"] [data-terp="detail-list-value"],
@@ -1205,9 +1205,9 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-3);
-  border: 1px solid var(--color-border-strong);
+  border: var(--border-width-thin) solid var(--color-border-strong);
   border-radius: var(--radius-md);
-  background: var(--color-neutral-0);
+  background: var(--color-bg-surface);
   cursor: pointer;
   transition: border-color var(--motion-duration-fast) var(--motion-easing-standard);
 }
@@ -1274,60 +1274,16 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 }
 
 /* Cards -------------------------------------------------------------------- */
-/* The surface model, and this is the rule that states it. A screen is legible because its
-   blocks sit at different heights, and ADR 0169 gives the page four rungs, one job each:
-   --color-bg-canvas is what the page is made of; --color-bg-subtle, the midpoint between
-   canvas and surface, is what containers and chrome are made of — this card, the HubCard
-   body, the profile card, the page band and the sequence bar; --color-bg-surface is where
-   data is read, including the DataView table frame and its responsive cards.
-
-   Cards were frame-only for one release — border and radius with the canvas showing
-   through — and that was reversed. The argument then was sound about the DEFECT and wrong
-   about the fix: cards were painting --color-neutral-0, the far end of the primitive ramp,
-   so an app that themed its canvas got cards that did not follow, and a card dropped on
-   something already a surface repainted it. Naming SEMANTIC tokens answers the first —
-   every shipped palette declares every rung, which is what the bg family is for, and an
-   app's theme.css that moves canvas or surface redeclares subtle with them (terp guide
-   theming says so, because a token there does not recompute another) — and variant="plain"
-   already answered the second.
-
-   What frame-only cost was the thing a screen is judged on: with every block and the page a
-   rounding error apart there is no object anywhere, and the page reads as a wireframe of an
-   app. Tinting the canvas alone does not fix it either — it moves every object onto grey,
-   and a data table on a grey ground reads as disabled. That is why the containers step back
-   to the midpoint while the collection stays on surface. In the midday theme the midpoint
-   halves the step from canvas to surface, to about 1.06:1 either side, so a container's
-   edge is carried by its hairline, and the table keeps the brightest fill on the page.
-
-   Three kinds of element paint --color-neutral-0 for reasons of their own: an overlay has to
-   be opaque over whatever it covers (dialog, popover-panel, toast, the combobox list, and
-   appshell-header, which the page scrolls under); a control needs a surface of its own to
-   read as a control (input, select, the secondary button); and login-card is the one object
-   on an otherwise empty canvas.
-
-   The washes stay one step along the ramp — --color-neutral-100, or the
-   --color-interactive-* token that names the state — rather than returning to
-   --color-neutral-50. That step is now the canvas's neighbour rather than the canvas
-   itself, so a hover on a card is a step DOWN from the object and a hover on the page is a
-   step down from the page, in light; the dark themes invert both, which is the direction a
-   recess wants in each. --color-bg-inset cannot do that job — in three themes it is
-   declared AS the canvas value, so an inset named from it would be the one thing that
-   disappears.
-
-   Flat at rest (ADR 0172). The blocks are told apart by their fill and their hairline, never
-   by a shadow: a card, a hub card, a figure, a chart and the table frame all sit on the page
-   at one height. A shadow means a LAYER — something over the page that the page goes on
-   under: a tooltip, a toast, a popover, a dropdown list, a dialog, the phone's nav drawer.
-   It used to mean importance as well — the table frame raised to --shadow-md, the headline
-   figure too, everything else at --shadow-sm and the chrome at none — and three meanings on
-   one scale read as no system at all. A figure now distinguishes its headline with type and accent ink. */
+/* Peer surfaces share a fill, hairline, corner and resting shadow. Use the subtle
+   fill inside a surface for headers and chrome. Plain regions borrow their host. */
 [data-terp="card"] {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-neutral-200);
+  background: var(--color-bg-surface);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
   padding: var(--space-4);
   min-width: 0;
 }
@@ -1381,6 +1337,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    absent value inherits nothing useful. */
 [data-terp="card"][data-variant="plain"] {
   background: none;
+  box-shadow: none;
   border-color: transparent;
   padding: 0;
 }
@@ -1478,7 +1435,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="code-block"] {
   margin: 0;
   padding: var(--space-3);
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   background: var(--color-neutral-100);
   overflow-x: auto;
@@ -1518,13 +1475,13 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   border: 0;
   margin: 0;
   align-self: stretch;
-  background: var(--color-neutral-200);
-  block-size: 1px;
+  background: var(--color-border-subtle);
+  block-size: var(--border-width-thin);
   inline-size: auto;
 }
 [data-terp="divider"][data-orientation="vertical"] {
   block-size: auto;
-  inline-size: 1px;
+  inline-size: var(--border-width-thin);
 }
 
 /* The actions: one item, after the title, pushed to the end of whichever line it lands on, and
@@ -1803,7 +1760,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   overflow-x: hidden;
   width: var(--shell-sidebar-width-expanded);
   background: var(--color-sidebar-bg);
-  border-inline-end: 1px solid var(--color-sidebar-border);
+  border-inline-end: var(--border-width-thin) solid var(--color-sidebar-border);
   transition: width var(--motion-duration-fast) var(--motion-easing-standard);
 }
 [data-terp="appshell-sidebar"][data-collapsed="true"] {
@@ -1855,6 +1812,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   margin-inline-start: calc(-1 * var(--space-2));
 }
 [data-terp="appshell"][data-variant="mobile"] [data-terp="appshell-header"] {
+  flex-wrap: nowrap;
   justify-content: flex-start;
   column-gap: var(--space-1);
 }
@@ -1874,7 +1832,18 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+[data-variant="mobile"] [data-terp="appshell-header"] > [data-part="section-label"] {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-fg-default);
+}
 [data-variant="mobile"] [data-terp="appshell-header"] > [data-terp="iconbutton"] {
+  flex-shrink: 0;
   inline-size: 2.75rem;
   block-size: 2.75rem;
 }
@@ -2142,8 +2111,8 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   padding: var(--space-0) var(--shell-gutter);
   min-height: var(--shell-header-height);
   box-sizing: border-box;
-  background: var(--color-neutral-0);
-  border-block-end: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-surface);
+  border-block-end: var(--border-width-thin) solid var(--color-border-subtle);
 }
 [data-terp="appshell-header-group"] {
   display: flex;
@@ -2171,7 +2140,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   padding: 0;
   color: var(--color-neutral-700);
   background: transparent;
-  border: 1px solid transparent;
+  border: var(--border-width-thin) solid transparent;
   border-radius: var(--radius-control);
   cursor: pointer;
   font-family: var(--font-family-sans);
@@ -2212,7 +2181,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 }
 [data-terp="appshell-footer"] {
   padding: var(--space-3) var(--shell-gutter);
-  border-block-start: 1px solid var(--color-neutral-200);
+  border-block-start: var(--border-width-thin) solid var(--color-border-subtle);
   color: var(--color-fg-subtle);
   font-size: var(--font-size-xs);
 }
@@ -2568,7 +2537,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   row-gap: calc((var(--shell-header-height) - 1px - var(--density-control-min-height)) / 2);
   min-height: var(--shell-header-height);
   box-sizing: border-box;
-  border-block-end: 1px solid var(--color-border-subtle);
+  border-block-end: var(--border-width-thin) solid var(--color-border-subtle);
 }
 /* The trail's line and the cluster's are at least a control tall, so the trail alone is the
    same height as a line holding the cluster, and centres in it. The trail's own list is centred
@@ -2749,7 +2718,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
      band. */
   margin-block-start: var(--page-section-gap);
   padding-block: var(--space-2) max(var(--space-2), env(safe-area-inset-bottom));
-  border-block-start: 1px solid var(--color-neutral-200);
+  border-block-start: var(--border-width-thin) solid var(--color-border-subtle);
   background: var(--color-bg-subtle);
   font-size: var(--font-size-sm);
 }
@@ -2907,8 +2876,9 @@ html:has([data-terp="page-sequence"]) {
   min-width: 0;
   overflow: clip;
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
 }
 /* The layer the canvas is drawn in, laid over the whole host, and the framework's own element.
    The host's height comes from flex growth inside a column that is only min-height tall, so a
@@ -2951,7 +2921,7 @@ html:has([data-terp="page-sequence"]) {
   inline-size: min(24rem, 42%);
   box-sizing: border-box;
   background: var(--color-bg-surface);
-  border-inline-start: 1px solid var(--color-neutral-200);
+  border-inline-start: var(--border-width-thin) solid var(--color-border-subtle);
   padding: var(--space-3);
   overflow: auto;
   overscroll-behavior: contain;
@@ -2961,7 +2931,7 @@ html:has([data-terp="page-sequence"]) {
     inset-block-start: 52%;
     inline-size: 100%;
     border-inline-start: 0;
-    border-block-start: 1px solid var(--color-neutral-200);
+    border-block-start: var(--border-width-thin) solid var(--color-border-subtle);
   }
   [data-terp="canvas-host-layer"]:has(+ [data-terp="canvas-host-panel"]) {
     inset-inline-end: 0;
@@ -3014,9 +2984,9 @@ html:has([data-terp="page-sequence"]) {
   gap: var(--space-6);
   padding: clamp(var(--space-6), 3vw, var(--space-8));
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-border-default);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-surface);
 }
 [data-terp="login-brand"] {
   display: flex;
@@ -3055,7 +3025,7 @@ html:has([data-terp="page-sequence"]) {
 }
 [data-terp="login-separator-rule"] {
   flex: 1;
-  border-block-start: 1px solid var(--color-neutral-200);
+  border-block-start: var(--border-width-thin) solid var(--color-border-subtle);
 }
 [data-terp="login-error"] {
   margin: 0;
@@ -3080,9 +3050,10 @@ html:has([data-terp="page-sequence"]) {
   gap: var(--space-4);
   padding: var(--space-4);
   max-width: 32rem;
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-neutral-200);
+  background: var(--color-bg-surface);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
 }
 /* The initials tile, once. This was two rules — profile-avatar and user-menu-avatar —
    of eleven declarations each, identical but for a width, a height and a font size,
@@ -3226,12 +3197,12 @@ html:has([data-terp="page-sequence"]) {
   min-height: 10rem;
   padding: var(--space-4);
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-border-default);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
-  color: var(--color-neutral-900);
+  box-shadow: var(--shadow-surface);
+  color: var(--color-fg-default);
   box-sizing: border-box;
   transition: border-color var(--motion-duration-fast) var(--motion-easing-standard);
-  box-shadow: var(--shadow-sm);
 }
 /* -heading, not -title: in this sheet a heading is the BOX holding a title
    (card-heading, dataview-card-heading) and a title is the text box itself
@@ -3351,17 +3322,7 @@ html:has([data-terp="page-sequence"]) {
    dissolves the flush-to-the-edge problem rather than padding around it: the table's
    own frame is the edge now, and --density-cell-pad-x is already the inset from it.
 
-   The alternative considered was keeping the outer card and adding inline padding to
-   the table inside it. Rejected: it fixes the symptom by making the card thicker,
-   leaves the toolbar inside a surface, and leaves two nested frames whenever the view
-   is empty (the empty state's dashed frame inside the card's solid one).
-
-   What the slot carries is the surface itself — a fill, a border and a radius. The
-   collection is where data is read, so under ADR 0169's surface ladder it keeps
-   --color-bg-surface while the containers around it step back to --color-bg-subtle: the
-   table is the brightest object on the page by rule. It was raised by --shadow-md as well,
-   and no longer is: a block at rest is flat (ADR 0172), and the fill already says it. None of that moves the ownership settled above: the frame is the
-   table's, not the view's.
+   The table slot shares the resting card surface. Its toolbar and pager sit on the page.
 
    Keyed on [data-variant="full"] rather than the bare marker for the reason the
    previous rule gave and which still holds: [data-variant="embedded"] must declare
@@ -3371,8 +3332,9 @@ html:has([data-terp="page-sequence"]) {
 [data-terp="dataview"][data-variant="full"] > [data-terp="dataview-error"],
 [data-terp="dataview"][data-variant="full"] > [data-terp="dataview-skeleton"] {
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
 }
 /* The horizontal scroll container the reset's scrollbar comment already names. A
    marker rather than [data-terp="dataview"] > div, which also matches the toolbar.
@@ -3632,7 +3594,7 @@ input[data-terp="input"][type="password"]::-ms-reveal {
   min-height: calc(var(--density-control-min-height) - 4px);
   padding: var(--space-1) var(--space-2);
   background: transparent;
-  border: 1px solid transparent;
+  border: var(--border-width-thin) solid transparent;
   border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--color-fg-subtle);
@@ -3649,7 +3611,6 @@ input[data-terp="input"][type="password"]::-ms-reveal {
 }
 [data-terp="login-form"] { gap: var(--space-4); }
 [data-terp="login-form"] :is([data-terp="input"], [data-terp="button"]) { min-height: 2.625rem; }
-[data-terp="dataview"][data-variant="full"] > [data-terp="dataview-scroll"] { box-shadow: var(--shadow-sm); }
 
 @media (max-width: 480px) {
   [data-terp="dataview-toolbar"] {
@@ -3722,7 +3683,7 @@ ${recordLinkWrapper}, ${recordAnchor} {
   background: var(--color-bg-subtle);
   text-transform: none;
   letter-spacing: 0;
-  border-bottom: 1px solid var(--color-border-default);
+  border-bottom: var(--border-width-thin) solid var(--color-border-subtle);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -3763,7 +3724,7 @@ ${recordLinkWrapper}, ${recordAnchor} {
 }
 [data-terp="dataview-row"] > td {
   padding: var(--density-cell-pad-y) var(--density-cell-pad-x);
-  border-bottom: 1px solid var(--color-border-subtle);
+  border-bottom: var(--border-width-thin) solid var(--color-border-subtle);
   font-size: var(--font-size-sm);
   color: var(--color-neutral-900);
   overflow: hidden;
@@ -3927,9 +3888,9 @@ th[data-terp="dataview-actions-cell"] > span {
   gap: var(--space-2);
   padding: var(--density-cell-pad-y) var(--density-cell-pad-x);
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-surface);
 }
 [data-terp="dataview-card"][data-clickable="true"] {
   cursor: pointer;
@@ -3970,7 +3931,7 @@ th[data-terp="dataview-actions-cell"] > span {
   min-width: 0;
 }
 [data-terp="dataview-card-expanded"] {
-  border-block-start: 1px solid var(--color-neutral-200);
+  border-block-start: var(--border-width-thin) solid var(--color-border-subtle);
   padding-block-start: var(--space-2);
 }
 /* The auto-composed body: what the columns' mobileSlot meta produces when the
@@ -4047,7 +4008,7 @@ th[data-terp="dataview-actions-cell"] > span {
 [data-terp="dataview-expanded-cell"] {
   padding: var(--density-cell-pad-y) var(--space-4);
   background: var(--color-neutral-100);
-  border-block-end: 1px solid var(--color-neutral-200);
+  border-block-end: var(--border-width-thin) solid var(--color-border-subtle);
 }
 
 /* DataView: the pagination bar --------------------------------------------- */
@@ -4087,11 +4048,11 @@ th[data-terp="dataview-actions-cell"] > span {
   align-items: center;
   min-height: 2rem;
   padding: var(--space-1) var(--space-2);
-  background: var(--color-neutral-0);
-  border: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-surface);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-control);
   cursor: pointer;
-  color: var(--color-neutral-700);
+  color: var(--color-fg-muted);
 }
 
 /* DataView: the per-row action cluster ------------------------------------- */
@@ -4121,7 +4082,7 @@ th[data-terp="dataview-actions-cell"] > span {
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
   background: transparent;
-  border: 1px solid var(--color-border-subtle);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--color-neutral-700);
@@ -4235,16 +4196,12 @@ th[data-terp="dataview-actions-cell"] > span {
   gap: var(--space-3);
   padding: var(--space-3);
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-md);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
 }
 
 /* Empty / error / loading states ------------------------------------------- */
-/* Same centred block, opposite messages: empty is a dashed outline on the page
-   surface because nothing is wrong, error is a filled danger wash because
-   something is. The fill is the surface token rather than the danger one — an
-   empty collection is still the page's object, so it sits on the canvas as an
-   object does. */
 [data-terp="empty-state"] {
   display: grid;
   justify-items: center;
@@ -4253,8 +4210,9 @@ th[data-terp="dataview-actions-cell"] > span {
   text-align: center;
   color: var(--color-fg-muted);
   background: var(--color-bg-surface);
-  border: 1px dashed var(--color-neutral-300);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
 }
 /* Compact: a section's emptiness rather than the page's. Same frame and same words,
    laid out as a row — the glyph beside the text instead of above it — so two of
@@ -4405,10 +4363,10 @@ input[data-terp="input"][role="combobox"] {
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-1);
-  border: 1px solid var(--color-border-strong);
+  border: var(--border-width-thin) solid var(--color-border-strong);
   /* It wraps onto rows, so it is capped like a textarea's corner (see the text controls). */
   border-radius: min(var(--radius-control), var(--radius-container));
-  background: var(--color-neutral-0);
+  background: var(--color-bg-surface);
 }
 [data-terp="combobox-field"][data-multiple="true"] > [data-terp="input"] {
   flex: 1 1 0;
@@ -4426,7 +4384,7 @@ input[data-terp="input"][role="combobox"] {
   font-size: var(--font-size-sm);
   color: var(--color-neutral-900);
   background: var(--color-neutral-100);
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   /* Matches the control height a token sits beside, so a row of tokens and the input
      share one baseline instead of the tokens riding high. */
@@ -4490,7 +4448,7 @@ input[data-terp="input"][role="combobox"] {
   overflow-y: auto;
   padding: var(--space-1);
   background: var(--color-neutral-0);
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-default);
   border-radius: var(--radius-container);
   box-shadow: var(--shadow-lg);
 }
@@ -4547,7 +4505,7 @@ button[data-terp="input"][data-placeholder="true"] {
   justify-content: center;
   width: 2rem;
   height: 2rem;
-  border: 1px solid var(--color-border-subtle);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-neutral-700);
@@ -4595,7 +4553,7 @@ button[data-terp="input"][data-placeholder="true"] {
   font-weight: var(--font-weight-normal);
   line-height: 1.25;
   min-height: 2rem;
-  border: 1px solid transparent;
+  border: var(--border-width-thin) solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-neutral-900);
@@ -4884,8 +4842,9 @@ button[data-terp="input"][data-placeholder="true"] {
   margin: 0;
   padding: var(--space-4);
   box-sizing: border-box;
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
   background: var(--color-bg-surface);
   color: var(--color-fg-default);
 }
@@ -5486,7 +5445,7 @@ button[data-terp="input"][data-placeholder="true"] {
   padding: var(--space-1) var(--space-2);
   background: transparent;
   color: var(--color-neutral-700);
-  border: 1px solid var(--color-border-subtle);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-control);
   cursor: pointer;
   font-family: var(--font-family-sans);
@@ -5624,7 +5583,7 @@ button[data-terp="input"][data-placeholder="true"] {
   gap: var(--space-1);
   padding: var(--space-2);
   margin-block-end: var(--space-1);
-  border-block-end: 1px solid var(--color-neutral-200);
+  border-block-end: var(--border-width-thin) solid var(--color-border-subtle);
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
 }
@@ -5705,7 +5664,7 @@ button[data-terp="input"][data-placeholder="true"] {
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
-  border: 1px solid transparent;
+  border: var(--border-width-thin) solid transparent;
   border-inline-start-width: 3px;
   background: var(--color-neutral-0);
   color: var(--color-neutral-900);
@@ -5778,7 +5737,7 @@ button[data-terp="input"][data-placeholder="true"] {
   width: 100%;
   max-width: 26rem;
   padding: 0;
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-default);
   border-radius: var(--radius-container);
   box-shadow: var(--shadow-lg);
   background: var(--color-neutral-0);
@@ -5879,7 +5838,7 @@ button[data-terp="input"][data-placeholder="true"] {
   font-family: var(--font-family-sans);
   color: var(--color-neutral-900);
   background: var(--color-bg-raised);
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-default);
   border-radius: var(--radius-container);
   box-shadow: var(--shadow-lg);
 }
@@ -6172,7 +6131,7 @@ button[data-terp="input"][data-placeholder="true"] {
 [data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav-group"] + [data-terp="appshell-nav-group"] {
   margin-block-start: var(--space-2);
   padding-block-start: var(--space-2);
-  border-block-start: 1px solid var(--color-sidebar-border);
+  border-block-start: var(--border-width-thin) solid var(--color-sidebar-border);
 }
 [data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav"]::-webkit-scrollbar {
   width: 0;

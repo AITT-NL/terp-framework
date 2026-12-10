@@ -125,7 +125,7 @@ export interface RenderTerpAppOptions {
    */
   logoDark?: ReactNode;
   /**
-   * Extra header content, rendered before the theme / language controls.
+   * App-specific actions in the header.
    *
    * `AppShell` has had this slot all along and `renderTerpApp` did not pass it, so the only way
    * to reach it was to abandon the one-call bootstrap for `TerpProvider` + `buildAppRouter` —

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { THEMES } from "../src/themes";
 import { directionSheet, REFERENCE_DIRECTIONS } from "./reference-directions";
 
 // Declarations whose COMPUTED value is the contract — what neither a screenshot, a static tree
@@ -2184,3 +2185,61 @@ test("a record keeps its reference and task panel when the viewport narrows", as
   await expect(grid.locator(":scope > :first-child")).toContainText("Source");
   await expect(note).toHaveValue("Checked");
 });
+
+for (const theme of THEMES) {
+  test(`cards, tables and controls follow shared roles in ${theme}`, async ({ page }) => {
+    await page.goto(`/?theme=${theme}`);
+    const specimen = (id: string, marker: string) =>
+      page.locator(`[data-specimen="${id}"] [data-terp="${marker}"]`).first();
+    const card = specimen("card-bare", "card");
+    const table = specimen("dataview-full", "dataview-scroll");
+    const field = specimen("text-inputs", "input");
+    const divider = specimen("divider-orientations", "divider");
+    const secondary = page.locator('[data-specimen="button-variants"] [data-variant="secondary"]');
+    const icon = page.locator('[data-specimen="dataview-pagination"] [data-terp="dataview-pager"] [data-terp="iconbutton"]').first();
+    const search = page.locator('[data-terp="dataview-toolbar-search"] [data-terp="input"]').first();
+
+    const css = await card.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { fill: style.backgroundColor, edge: style.borderTopColor, radius: style.borderRadius };
+    });
+    await expect(table).toHaveCSS("background-color", css.fill);
+    await expect(table).toHaveCSS("border-top-color", css.edge);
+    await expect(table).toHaveCSS("border-radius", css.radius);
+    await expect(card).toHaveCSS("box-shadow", "none");
+    await expect(table).toHaveCSS("box-shadow", "none");
+    await expect(divider).toHaveCSS("background-color", css.edge);
+
+    // Distinct overrides expose a hard-coded swatch even when the shipped colours coincide.
+    await page.addStyleTag({ content: `
+      :root[data-theme] {
+        --color-bg-surface: rgb(240, 244, 249);
+        --color-border-subtle: rgb(165, 175, 185);
+        --color-border-strong: rgb(62, 70, 80);
+        --border-width-thin: 2px;
+        --shadow-surface: 0 2px 6px rgb(34, 45, 54);
+      }
+    ` });
+    for (const surface of [card, table]) {
+      await expect(surface).toHaveCSS("background-color", "rgb(240, 244, 249)");
+      await expect(surface).toHaveCSS("box-shadow", "rgb(34, 45, 54) 0px 2px 6px 0px");
+    }
+    for (const framed of [card, table, secondary, icon, search]) {
+      await expect(framed).toHaveCSS("border-top-color", "rgb(165, 175, 185)");
+      await expect(framed).toHaveCSS("border-top-width", "2px");
+    }
+    await expect(field).toHaveCSS("border-top-width", "2px");
+    await expect(field).toHaveCSS("border-top-color", "rgb(62, 70, 80)");
+    await expect(field).toHaveCSS("background-color", "rgb(240, 244, 249)");
+    await expect(divider).toHaveCSS("background-color", "rgb(165, 175, 185)");
+    const header = specimen("app-shell-header-nav", "appshell-header");
+    await expect(header).toHaveCSS("border-bottom-color", "rgb(165, 175, 185)");
+    await expect(header).toHaveCSS("border-bottom-width", "2px");
+    const plain = page.locator('[data-specimen="card-plain"] [data-terp="card"][data-variant="plain"]');
+    const embedded = page.locator('[data-specimen="card-plain"] [data-variant="embedded"] [data-terp="dataview-scroll"]');
+    for (const region of [plain, embedded]) {
+      await expect(region).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(region).toHaveCSS("box-shadow", "none");
+    }
+  });
+}
