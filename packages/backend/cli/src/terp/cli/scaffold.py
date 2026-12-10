@@ -23,6 +23,7 @@ from collections.abc import Sequence
 
 from terp.cli.decisions import project_level
 from terp.cli.profiles import DEFAULT_PROFILE, ModuleProfile, get_profile
+from terp.cli.scaffold_access_test import access_test
 from terp.cli.scaffold_frontend import frontend_files
 from terp.core.decisions import DecisionLevel
 
@@ -293,7 +294,7 @@ def _files(name: str, package: str, profile: ModuleProfile, level: DecisionLevel
     }
 
 
-def _test_files(name: str, package: str) -> dict[str, str]:
+def _test_files(name: str, package: str, profile: ModuleProfile) -> dict[str, str]:
     """The module's test package, written to ``<project>/tests/<name>/``.
 
     Not into the module directory: this platform keeps a project's tests in one tree,
@@ -304,6 +305,7 @@ def _test_files(name: str, package: str) -> dict[str, str]:
     return {
         "__init__.py": "",
         f"test_{name}_module.py": _test_py(_model_name(name), name, package),
+        f"test_{name}_access.py": access_test(_model_name(name), name, package, profile),
     }
 
 
@@ -366,7 +368,7 @@ def new_module(
     # owing a debt nobody mentioned.
     tests_destination = root_path / "tests" / name
     tests_destination.mkdir(parents=True, exist_ok=True)
-    for filename, content in _test_files(name, package).items():
+    for filename, content in _test_files(name, package, module_profile).items():
         path = tests_destination / filename
         if path.exists():
             continue  # never clobber a test someone already wrote
@@ -428,5 +430,7 @@ def new_module_message(
     return (
         f"Scaffolded module {name!r} ({len(paths)} files, profile {module_profile.name!r}):\n"
         f"{listing}\n\n"
+        f"Module access boundary: {name}. {module_profile.summary}\n"
+        f"Review who can enter this module and run tests/{name}/test_{name}_access.py.\n\n"
         f"Next (from {project}):\n" + "\n".join(steps) + notes
     )

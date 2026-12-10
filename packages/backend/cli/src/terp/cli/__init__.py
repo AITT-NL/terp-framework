@@ -667,6 +667,14 @@ LET THE FRONTEND'S COPIES STOP TYPE-CHECKING WHEN YOU RENAME ONE
     "access": """\
 The access model (three layers) — profiles + the access graph
 
+- Design the application around its modules. A module is the first access-control
+  boundary. Group operations that the same people should be able to enter together.
+  For example, staff may maintain a shared inventory while only purchasing can enter
+  procurement. Give those areas separate modules if access is granted independently.
+  One module can span several screens and tables. Within it, use endpoint permissions
+  for exceptions and row access to decide whose records an admitted caller can see.
+  A new module uses the profile's role thresholds. For an assignable role in that
+  module, opt in with ModuleAccess(assignable=True, label=...) (terp guide permissions).
 - Effective access is exactly three composable layers, each an existing primitive:
       1. module access    ModuleSpec.policy — may this principal enter the module?
       2. endpoint access  the route's read/write requirement (mutating verb => write),
@@ -678,9 +686,9 @@ The access model (three layers) — profiles + the access graph
       terp new module invoices --profile <name>
       shared          read VIEWER, write EDITOR (Policy.default())
       role-gated      read VIEWER, write ADMIN
-      owner-private   + OwnedMixin: only a row's owner may update/delete
+      owner-private   only the owner sees and changes a row (RowAccess.owner() + OwnedMixin)
       tenant-private  + TenantScopedMixin + TenantScopedService: rows isolated per tenant
-      tenant-owner    tenant isolation + the per-row owner write gate
+      tenant-owner    only the owner sees and changes a row within the current tenant
   A profile is a preset, never a mechanism: it only decides which primitives the
   scaffold composes, so the output is ordinary gate-checked Terp code you own.
 - SEE the whole graph — who can reach which module, endpoint, and rows:
@@ -3420,7 +3428,9 @@ def _build_parser() -> argparse.ArgumentParser:
     new_parser = subcommands.add_parser("new", help="Scaffold a canonical module")
     new_subcommands = new_parser.add_subparsers(dest="new_command", required=True)
     module_parser = new_subcommands.add_parser(
-        "module", help="Scaffold a full-stack module (backend slots + frontend slot)"
+        "module", help="Scaffold a full-stack module (backend slots + frontend slot)",
+        description="A module is the first access-control boundary in a Terp app. Group work "
+        "by who should be able to enter it. Choose a profile for who may read and write its rows.",
     )
     module_parser.add_argument("name", help="Module name (lowercase identifier, e.g. invoices)")
     module_parser.add_argument("--root", default=".", help="App root to scaffold into (default: .)")

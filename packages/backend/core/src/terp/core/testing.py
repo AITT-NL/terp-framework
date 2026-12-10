@@ -97,13 +97,13 @@ __all__ = [
     "terp_default_runtime",
     "terp_events",
     "terp_leases",
+    "terp_module_db",
     "terp_pg_url",
     "terp_runtime_isolation",
     "terp_signing_key",
     "terp_source_root",
     "terp_validate_writes",
 ]
-
 #: Where the PostgreSQL lane finds its server. Unset, the lane skips — an offline run
 #: and a run with no database are unchanged, which is what makes the fixture safe to
 #: ship to every consumer rather than something they have to opt into per project.
@@ -129,6 +129,7 @@ from terp.core._decision_examples import decision_examples, run_decision_example
 from terp.core._query_count import QueryLog, assert_max_queries, count_queries
 
 from terp.core._seed_checksum import seed_checksum
+from terp.core._testing_module import terp_module_db
 from terp.core._testing_source import terp_source_root
 
 class InstallLeases(Protocol):

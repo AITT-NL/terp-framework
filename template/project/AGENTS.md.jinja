@@ -124,7 +124,9 @@ or `python` will not resolve.
   so `openapi.json` stays current for the clients that type themselves from it{% endif %}. Not 8000 and 5173: every host
   port Terp binds by default sits in a range Terp owns (web 21100+, api 22100+, deploy
   23100+), because 8000 and 5173 are where a developer's *other* applications live.
-- **`uv run terp new module <name>`** — scaffold the five slots.
+- **`uv run terp new module <name>`** — start with who may enter this area of the app.
+  Modules are the first access-control boundaries. Group work with the same audience,
+  choose `--profile` for row sharing, and use `uv run terp guide access` for examples.
   **`uv run terp inspect control-plane`** — your roles, permissions, and per-module
   authority map.
 - **`authz-surface.json`** — which role reaches which route (ADR 0209), who sees and

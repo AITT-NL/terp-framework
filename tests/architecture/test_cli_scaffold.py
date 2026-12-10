@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import importlib
 import pathlib
+import runpy
 import sys
 
 import pytest
@@ -31,7 +32,7 @@ _SLOTS = {
 }
 # The module's tests are part of what a scaffold owes (ADR 0119): a generated module used
 # to be born untested, because the scaffold wrote the five production files and stopped.
-_TEST_SLOTS = {"tests/invoices/__init__.py", "tests/invoices/test_invoices_module.py"}
+_TEST_SLOTS = {"tests/invoices/__init__.py", "tests/invoices/test_invoices_module.py", "tests/invoices/test_invoices_access.py"}
 
 
 def _written(paths, root: pathlib.Path) -> set[str]:
@@ -259,7 +260,7 @@ def test_every_profile_scaffold_passes_the_gate(
     ],
 )
 def test_profile_scaffolds_compile_to_the_declared_primitives(
-    tmp_path: pathlib.Path, profile: str, mixins: set[str], service_base: str, row_access: str
+    tmp_path: pathlib.Path, profile: str, mixins: set[str], service_base: str, row_access: str, terp_module_db
 ) -> None:
     # Each profile MUST compile to enforced primitives (traits, row access, service base),
     # and mount under create_app — the profile is UX, the primitives the contract.
@@ -273,6 +274,8 @@ def test_profile_scaffolds_compile_to_the_declared_primitives(
 
         spec = importlib.import_module(f"{package}.modules.{name}.module").module
         assert create_app([spec]) is not None
+        generated = runpy.run_path(str(tmp_path / "tests" / name / f"test_{name}_access.py"))
+        generated["test_access_through_the_module_routes"](terp_module_db)
         (service,) = spec.services
         model_mro = {klass.__name__ for klass in service.model.__mro__}
         assert model_mro & {"OwnedMixin", "TenantScopedMixin"} == mixins
