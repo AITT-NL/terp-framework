@@ -62,8 +62,9 @@ What it cannot hold is named, here and in ADR 0177:
 The operator's proxy (ADR 0242) is not declared here, and declaring it as infrastructure
 would let every library tunnel through it to any destination, past the name rule. The
 egress client's own transport opens its connection to the proxy inside
-:func:`admitting_proxy_hop`, which passes a lookup of the proxy's name and a connect to
-the proxy's port on that thread for that call alone. The destination it then names to
+:func:`admitting_proxy_hop`, which passes a lookup of the proxy's name, and a connect on
+the proxy's port to an address that lookup returned, on that thread for that call alone.
+The destination it then names to
 the proxy has already met the client's exact-host allowlist, and this guard's own rules
 through :func:`check_destination`. A library that reads ``HTTPS_PROXY`` itself is held at
 the proxy's address as before.
@@ -234,39 +235,65 @@ class EgressGuard:
 _resolving = local()
 
 #: Set while the egress client's transport opens its connection to the operator's proxy on
-#: this thread: the proxy's bare name and its port (ADR 0242).
+#: this thread: the :class:`ProxyHop` it opens (ADR 0242).
 _proxy_hop = local()
 
 
+class ProxyHop:
+    """The connection to the operator's proxy one transport is opening (ADR 0242).
+
+    It admits a lookup of the proxy's own name, and a connect on the proxy's port to an
+    address that lookup returned, and nothing else: until :meth:`resolve` has run, no
+    connect passes at all.
+    """
+
+    def __init__(self, host: str, port: int) -> None:
+        self.name = _bare_name(host)
+        self.port = port
+        self.addresses: frozenset[_IPAddress] = frozenset()
+
+    def resolve(self) -> list[str]:
+        """The proxy's addresses, in the resolver's order, each once; the ones admitted."""
+        found = list(dict.fromkeys(resolve_host(self.name)))
+        self.addresses = frozenset(_normalized(ipaddress.ip_address(ip)) for ip in found)
+        return found
+
+    def admits(self, event: str, args: tuple[Any, ...]) -> bool:
+        if event in _LOOKUP_EVENTS:
+            name = _host_text(args[0]) if args else None
+            return name is not None and _bare_name(name) == self.name
+        peer = args[1] if event in _CONNECTION_EVENTS and len(args) > 1 else None
+        if not (isinstance(peer, tuple) and len(peer) > 1 and peer[1] == self.port):
+            return False
+        literal = as_ip_literal(_host_text(peer[0]) or "")
+        return literal is not None and _normalized(ipaddress.ip_address(literal)) in self.addresses
+
+
 @contextmanager
-def admitting_proxy_hop(host: str, port: int) -> Iterator[None]:
+def admitting_proxy_hop(host: str, port: int) -> Iterator[ProxyHop]:
     """Pass the egress transport's own connection to the operator's proxy, and nothing else.
 
-    Inside it, on this thread, a lookup of *host* passes and a connect to *port* passes;
-    every other event is held as always. The transport opens the connection to the proxy
-    and only that inside it, with the address ``HTTPS_PROXY`` named, so no destination a
-    request can steer is ever admitted here. The proxy's own address is not held to the
-    denylist: on a client network it is almost always private, and it is the operator's.
+    Inside it, on this thread, a lookup of *host* passes, and once the transport has
+    resolved *host* through the hop it yields, a connect to one of those addresses on
+    *port* passes; every other event is held as always. The transport opens the connection
+    to the proxy and only that inside it, with the address ``HTTPS_PROXY`` named, so no
+    destination a request can steer is ever admitted here. The proxy's own address is not
+    held to the denylist: on a client network it is almost always private, and it is the
+    operator's.
     """
     previous = getattr(_proxy_hop, "peer", None)
-    _proxy_hop.peer = (_bare_name(host), port)
+    hop = ProxyHop(host, port)
+    _proxy_hop.peer = hop
     try:
-        yield
+        yield hop
     finally:
         _proxy_hop.peer = previous
 
 
 def _on_the_proxy_hop(event: str, args: tuple[Any, ...]) -> bool:
     """Whether *event* is the egress transport's connection to the proxy (see above)."""
-    hop = getattr(_proxy_hop, "peer", None)
-    if hop is None:
-        return False
-    host, port = hop
-    if event in _LOOKUP_EVENTS:
-        name = _host_text(args[0]) if args else None
-        return name is not None and _bare_name(name) == host
-    peer = args[1] if event in _CONNECTION_EVENTS and len(args) > 1 else None
-    return isinstance(peer, tuple) and len(peer) > 1 and peer[1] == port
+    hop: ProxyHop | None = getattr(_proxy_hop, "peer", None)
+    return hop is not None and hop.admits(event, args)
 
 
 class _InstalledGuard:

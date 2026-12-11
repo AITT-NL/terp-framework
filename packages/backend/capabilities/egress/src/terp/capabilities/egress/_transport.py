@@ -12,7 +12,6 @@ from __future__ import annotations
 import ssl
 import time
 from collections.abc import Iterator
-from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
 import httpcore
@@ -80,12 +79,27 @@ class _DeadlineBackend(httpcore.SyncBackend):
         local_address: str | None = None,
         socket_options: Any = None,
     ) -> httpcore.NetworkStream:
-        to_the_proxy = self.hop is not None and (host.lower(), port) == self.hop
-        with admitting_proxy_hop(host, port) if to_the_proxy else nullcontext():
-            stream = super().connect_tcp(
-                host, port, timeout=self.deadline.remaining(timeout),
-                local_address=local_address, socket_options=socket_options,
-            )
+        if self.hop is None or (host.lower(), port) != self.hop:
+            return self._connect(host, port, timeout, local_address, socket_options)
+        # The proxy: its name is resolved here, inside the guard's window, and the
+        # connection is made to those addresses alone, so the window admits exactly them.
+        with admitting_proxy_hop(host, port) as hop:
+            *others, last = hop.resolve()
+            for address in others:
+                try:
+                    return self._connect(address, port, timeout, local_address, socket_options)
+                except (httpcore.ConnectError, httpcore.ConnectTimeout):
+                    continue  # the next address, as create_connection would
+            return self._connect(last, port, timeout, local_address, socket_options)
+
+    def _connect(
+        self, host: str, port: int, timeout: float | None, local_address: str | None,
+        socket_options: Any,
+    ) -> httpcore.NetworkStream:
+        stream = super().connect_tcp(
+            host, port, timeout=self.deadline.remaining(timeout),
+            local_address=local_address, socket_options=socket_options,
+        )
         return _DeadlineStream(stream, self.deadline)
 
 

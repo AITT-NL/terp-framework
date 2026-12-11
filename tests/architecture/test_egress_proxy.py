@@ -27,6 +27,7 @@ import time
 import warnings
 from collections.abc import Iterator
 
+import httpcore
 import httpx
 import pytest
 
@@ -484,14 +485,15 @@ def test_the_guard_admits_the_clients_own_hop_to_the_proxy_and_nothing_else(
             socket.create_connection(("127.0.0.1", proxy.port), timeout=1)
         assert outside.value.log_context["reason"] == "denied_address"
         with guard_module.admitting_proxy_hop("proxy.example", proxy.port):
-            # Inside the window only the proxy's name and its port pass.
+            # Inside the window only the proxy's name passes, and a connect only to an
+            # address the window's own lookup of it returned: none has run here.
             with pytest.raises(EgressRefusedError) as other_name:
                 socket.getaddrinfo("elsewhere.example", 443)
             assert other_name.value.log_context["reason"] == "undeclared_host"
-            with pytest.raises(EgressRefusedError) as other_port:
-                socket.create_connection(("127.0.0.1", proxy.port + 1), timeout=1)
-            assert other_port.value.log_context["reason"] == "denied_address"
-        del outside, other_name, other_port
+            with pytest.raises(EgressRefusedError) as unresolved:
+                socket.create_connection(("127.0.0.1", proxy.port), timeout=1)
+            assert unresolved.value.log_context["reason"] == "denied_address"
+        del outside, other_name, unresolved
         gc.collect()
 
 
@@ -540,13 +542,54 @@ def test_an_ip_literal_the_proxy_would_carry_meets_the_guards_address_rule(
 
 
 @pytest.mark.usefixtures("_guard_off_after")
-def test_the_guard_admits_a_lookup_of_the_proxys_own_name_in_the_window() -> None:
-    install_egress_guard(EgressGuard(), resolver=lambda _name: ["198.51.100.7"])
-    with guard_module.admitting_proxy_hop("Proxy.Example.", 3128):
-        guard_module._audit("socket.getaddrinfo", ("proxy.example", 3128, 0, 0, 0))
-        guard_module._audit("socket.connect", (object(), ("10.9.8.7", 3128)))
+def test_the_window_admits_the_proxys_name_and_only_the_addresses_it_resolved_to(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Any address on the proxy's port used to pass; now only the proxy's own do."""
+    monkeypatch.setattr(guard_module, "resolve_host", lambda _name: ["10.9.8.6", "fd00::5", "10.9.8.6"])
+    install_egress_guard(EgressGuard())
+    connect = guard_module._audit
+
+    def refused(peer: tuple[object, ...]) -> str:
+        with pytest.raises(EgressRefusedError) as caught:
+            connect("socket.connect", (object(), peer))
+        return caught.value.log_context["reason"]
+
+    with guard_module.admitting_proxy_hop("Proxy.Example.", 3128) as hop:
+        connect("socket.getaddrinfo", ("proxy.example", 3128, 0, 0, 0))
+        assert refused(("10.9.8.6", 3128)) == "denied_address"  # before its own lookup
+        assert hop.resolve() == ["10.9.8.6", "fd00::5"]
+        connect("socket.connect", (object(), ("10.9.8.6", 3128)))
+        connect("socket.connect", (object(), ("::ffff:10.9.8.6", 3128, 0, 0)))
+        connect("socket.connect", (object(), ("fd00::5", 3128, 0, 0)))
+        assert refused(("10.9.8.7", 3128)) == "denied_address"  # another address
+        assert refused(("10.9.8.6", 3129)) == "denied_address"  # another port
+        assert refused(("proxy.example", 3128)) == "undeclared_host"  # a name, not an address
     with pytest.raises(EgressRefusedError):
-        guard_module._audit("socket.getaddrinfo", ("proxy.example", 3128, 0, 0, 0))
+        connect("socket.getaddrinfo", ("proxy.example", 3128, 0, 0, 0))
+
+
+@pytest.mark.usefixtures("_guard_off_after")
+def test_the_proxys_addresses_are_tried_in_turn_and_only_they_are_dialled(
+    authority: _Authority, proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    proxy = _start(proxies, authority.server_context(_DESTINATION))
+    monkeypatch.setenv("HTTPS_PROXY", f"http://proxy.example:{proxy.port}")
+    monkeypatch.setattr(guard_module, "resolve_host", lambda _name: ["192.0.2.1", "127.0.0.1"])
+    dialled: list[str] = []
+    real = httpcore.SyncBackend.connect_tcp
+
+    def connect_tcp(self: httpcore.SyncBackend, host: str, port: int, **kwargs: object) -> object:
+        dialled.append(host)
+        if host == "192.0.2.1":
+            raise httpcore.ConnectError("unreachable")
+        return real(self, host, port, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(httpcore.SyncBackend, "connect_tcp", connect_tcp)
+    install_egress_guard(EgressGuard(hosts=(_DESTINATION,)))
+
+    assert _client().get(f"https://{_DESTINATION}/").content == b"ok"
+    assert dialled == ["192.0.2.1", "127.0.0.1"]
 
 
 # --------------------------------------------------------------------------- #

@@ -95,8 +95,10 @@ no log line, error or `repr`.
 **The egress guard admits the client's own hop and nothing else's.** Declaring the proxy as
 infrastructure would let every library in the process tunnel through it to any destination,
 past the guard's name rule. Instead the transport opens its connection to the proxy inside a
-window, on its own thread, in which a lookup of the proxy's name and a connect to the proxy's
-port pass; every other event in that window is held as always. The destination named to the
+window, on its own thread. It resolves the proxy's name there and connects to those addresses
+in turn, and the window passes exactly that: a lookup of the proxy's name, and a connect on
+the proxy's port to an address that lookup returned. Every other event in that window is held
+as always. The destination named to the
 proxy has met the guard's rules before the window opens. A vendor SDK that reads `HTTPS_PROXY`
 itself is held at the proxy's address as before.
 
