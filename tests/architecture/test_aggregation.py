@@ -16,7 +16,7 @@ from typing import ClassVar
 import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
-from sqlalchemy import JSON, Boolean, DateTime, MetaData, Numeric, String, cast, column, func, literal_column, text, type_coerce
+from sqlalchemy import JSON, Boolean, MetaData, Numeric, String, cast, column, func, literal_column, text, type_coerce
 from sqlalchemy.types import NullType
 from sqlalchemy.orm import aliased
 from sqlmodel import Field, Session, SQLModel, create_engine, select
@@ -42,6 +42,7 @@ from terp.core import (
     Statistics,
     StatisticsQueryDep,
     TimeBucket,
+    UtcDateTime,
     ValidationFailedError,
     Window,
     aggregate,
@@ -71,9 +72,9 @@ class Sale(SoftDeleteMixin, BaseTable, table=True):
     channel: str = Field(default="web", max_length=20)
     amount: Decimal = Field(default=Decimal("0"), sa_type=Numeric(12, 2))  # type: ignore[call-overload]
     units: int = 0
-    sold_at: dt.datetime = Field(sa_type=DateTime(timezone=True))  # type: ignore[call-overload]
+    sold_at: dt.datetime = Field(sa_type=UtcDateTime())  # type: ignore[call-overload]
     buyer_email: str = Personal(default="buyer@example.com", max_length=320)
-    birth_date: dt.datetime | None = Personal(default=None, sa_type=DateTime(timezone=True))
+    birth_date: dt.datetime | None = Personal(default=None, sa_type=UtcDateTime())
 
 
 class SaleCreate(BaseSchema):
@@ -109,7 +110,7 @@ class ShopSales(Sales):
 
 ROWS = [
     # region, channel, amount, units, sold_at, buyer
-    ("north", "web", "10.50", 1, at(2026, 10, 1, 9), "a@example.com"),
+    ("north", "web", "10.50", 1, dt.datetime.fromisoformat("2026-10-01T11:00:00+02:00"), "a@example.com"),
     ("north", "web", "20.25", 3, at(2026, 10, 15, 9), "b@example.com"),
     ("south", "shop", "5.00", 2, at(2026, 10, 15, 9), "a@example.com"),
     ("south", "web", "7.00", 1, at(2026, 11, 2, 9), "c@example.com"),
@@ -167,7 +168,7 @@ def test_the_whole_scope_is_one_group_with_every_figure(engine) -> None:
     assert measures["mean_units"] == pytest.approx(16 / 6)
     assert isinstance(measures["mean_units"], float)
     assert measures["most_units"] == 5
-    assert measures["first_sale"].astimezone(dt.UTC) == at(2026, 10, 1, 9)
+    assert measures["first_sale"] == at(2026, 10, 1, 9)
     assert measures["buyers"] == 4
 
 

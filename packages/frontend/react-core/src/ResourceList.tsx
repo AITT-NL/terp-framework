@@ -1,6 +1,6 @@
-import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 
+import { useCreateDraft } from "./useCreateDraft";
 import { Authorized } from "./Authorized";
 import { useErrorMessage } from "./errorMessages";
 import { useStrings, useUiText } from "./uiText";
@@ -21,7 +21,8 @@ export interface ResourceListProps<T extends { id: string }> {
   /**
    * A custom (e.g. multi-field) create form, for creates that need more than one field. Supply a
    * component built from `Field` + the input primitives; ResourceList still applies the write-gate
-   * around it. Overrides `createPlaceholder`.
+   * around it. Use {@link useCreateDraft} inside the form to keep edits made during a save
+   * and accept one submission at a time. Overrides `createPlaceholder`.
    */
   renderCreate?: () => ReactNode;
   /** Optional per-row actions (e.g. a delete button); rendered only for writers. */
@@ -36,6 +37,8 @@ export interface ResourceListProps<T extends { id: string }> {
  * composes it with its typed data hook and a row renderer, so every module lists and creates the
  * same way — and the {@link Authorized} write-gate (create form + row actions) is applied for you,
  * not re-implemented per module.
+ * The built-in create form accepts one submission at a time and preserves edits made while
+ * saving. A custom form supplied through `renderCreate` owns its own submission state.
  *
  * It is a composable component, not a hidden CRUD DSL: a screen that needs more just renders its own
  * React and ignores this.
@@ -56,18 +59,15 @@ export function ResourceList<T extends { id: string }>({
   const strings = useStrings();
   const resolve = useUiText();
   const messageForCode = useErrorMessage();
-  const [draft, setDraft] = useState("");
+  const { draft, setDraft, submitting, submit } = useCreateDraft("");
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
-    if (!draft.trim()) {
-      return;
-    }
+    if (!draft.trim()) return;
     try {
-      await resource.create(draft);
-      setDraft(""); // clear only on success; a failed create surfaces resource.error and keeps the draft
+      await submit((value) => resource.create(value));
     } catch {
-      // The failure is already surfaced via resource.error (rendered below); keep the draft to retry.
+      // The resource exposes the error below and the form keeps the draft for retry.
     }
   }
 
@@ -84,7 +84,9 @@ export function ResourceList<T extends { id: string }>({
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
             />
-            <Button type="submit">{strings.add}</Button>
+            <Button type="submit" loading={submitting}>
+              {strings.add}
+            </Button>
           </form>
         </Authorized>
       ) : null}

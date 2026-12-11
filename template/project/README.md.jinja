@@ -176,6 +176,16 @@ working against; production bootstraps its first admin with
 
 ## Add a module
 
+Design the application's modules around access. Each module has a policy controlling
+who may enter it. Group operations that are granted together, even across several
+screens. Use a separate module when a group should receive access independently.
+Then decide whose records an admitted user may read or change, and whether the same
+account may reach them after switching tenants. For private records inside each tenant,
+pass `--row-access owner --tenant-scope tenant` when creating the module.
+Run `uv run terp guide access` to compare profiles before scaffolding.
+For roles that administrators can assign within just one module, opt in with
+`ModuleAccess(label="Inventory", assignable=True)` on its manifest (see `uv run terp guide permissions`).
+
 ```bash
 uv run terp new module billing        # scaffolds the five slots{% if frontend %} (+ a frontend slot){% endif %}
 # mount it in app/main.py: import its `module`, add it to the modules list

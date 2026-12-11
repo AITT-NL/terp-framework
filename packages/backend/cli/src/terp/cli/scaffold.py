@@ -23,6 +23,7 @@ from collections.abc import Sequence
 
 from terp.cli.decisions import project_level
 from terp.cli.profiles import DEFAULT_PROFILE, ModuleProfile, get_profile
+from terp.cli.scaffold_access_test import access_test
 from terp.cli.scaffold_frontend import frontend_files
 from terp.core.decisions import DecisionLevel
 
@@ -250,8 +251,10 @@ _TEST_PY = '''\
 
 These start at the manifest, because that is what decides who may reach this module at
 all — and they are here so the module is not born untested (``modules_ship_tests``).
-Extend them: the tests worth having drive the routes against a client, and the example
-application's ``tests/conftest.py`` shows the fixtures that takes.
+When adding a custom write, exercise its route with a caller who may perform it and a
+caller or input it must refuse. Read the stored result in a fresh request after refusal.
+Run ``terp guide testing`` for a stale-edit example. The example application's
+``tests/conftest.py`` shows how to build authenticated clients for those requests.
 """
 
 from __future__ import annotations
@@ -293,7 +296,7 @@ def _files(name: str, package: str, profile: ModuleProfile, level: DecisionLevel
     }
 
 
-def _test_files(name: str, package: str) -> dict[str, str]:
+def _test_files(name: str, package: str, profile: ModuleProfile) -> dict[str, str]:
     """The module's test package, written to ``<project>/tests/<name>/``.
 
     Not into the module directory: this platform keeps a project's tests in one tree,
@@ -304,6 +307,7 @@ def _test_files(name: str, package: str) -> dict[str, str]:
     return {
         "__init__.py": "",
         f"test_{name}_module.py": _test_py(_model_name(name), name, package),
+        f"test_{name}_access.py": access_test(_model_name(name), name, package, profile),
     }
 
 
@@ -324,7 +328,7 @@ def new_module(
 
     When *frontend* is true and a ``frontend/src/modules`` app exists under *root*, the
     matching frontend slot (``module.tsx``, the ``title.ts`` its navigation entry and page
-    heading share, a starter ``<Name>List.tsx`` view and that view's first test) is emitted
+    heading share, a list view, a custom create form and their tests) is emitted
     too, so the module is full-stack and auto-discovered by
     ``renderTerpApp`` — no central registration. A backend-only repo (no frontend app)
     silently gets just the backend.
@@ -366,7 +370,7 @@ def new_module(
     # owing a debt nobody mentioned.
     tests_destination = root_path / "tests" / name
     tests_destination.mkdir(parents=True, exist_ok=True)
-    for filename, content in _test_files(name, package).items():
+    for filename, content in _test_files(name, package, module_profile).items():
         path = tests_destination / filename
         if path.exists():
             continue  # never clobber a test someone already wrote
@@ -419,8 +423,10 @@ def new_module_message(
             [
                 f"  frontend/src/modules/{name}/title.ts   # set the source-language title, then translate "
                 f"{name}.title in frontend/i18n.json for each non-source locale",
+                f"  frontend/src/modules/{name}/{_pascal(name)}CreateForm.tsx   # optional custom form and its submission tests",
                 "  npm --prefix frontend run generate   # regenerate the typed client",
                 f"  uv run terp routes   # regenerate src/routes.gen.d.ts for /{name}",
+                f"  npm --prefix frontend test -- src/modules/{name}/   # run this module's frontend tests",
             ]
         )
     steps.append(f"  uv run terp check{check_args}   # run the architecture gate locally")
@@ -428,5 +434,7 @@ def new_module_message(
     return (
         f"Scaffolded module {name!r} ({len(paths)} files, profile {module_profile.name!r}):\n"
         f"{listing}\n\n"
+        f"Module access boundary: {name}. {module_profile.summary}\n"
+        f"Review who can enter this module and run tests/{name}/test_{name}_access.py.\n\n"
         f"Next (from {project}):\n" + "\n".join(steps) + notes
     )
