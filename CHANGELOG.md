@@ -131,7 +131,11 @@ decision, 0001 onwards.
   outside `ENVIRONMENT=local` a value the client cannot read refuses the start with a sentence
   that names the variable, the entry and what to write. A client built anyway refuses with the
   new `EgressProxyConfigurationError` (500), whose message is generic and whose log context
-  carries that sentence; OIDC answers it with its uniform 502. With the egress guard installed,
+  carries that sentence; OIDC answers it with its uniform 502. **A new stop on a deployed app:**
+  in staging or production, an `HTTPS_PROXY` or `NO_PROXY` the client cannot read now stops the
+  start, also for an app that never calls out through the proxy, because the boot check reads
+  the environment and not the app's calls. Write `HTTPS_PROXY` as `http://host:port`, and
+  correct or remove the `NO_PROXY` entry the refusal names. With the egress guard installed,
   the client's own connection to the proxy, to the proxy's own addresses, is admitted and no
   other library's. Webhook delivery stays direct. The release jobs and `terp maintenance` use
   the same client, so on a machine that sets `HTTPS_PROXY` they now go through it, and an
