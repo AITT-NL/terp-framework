@@ -7,8 +7,8 @@ import {
   Select,
   Stack,
   Trans,
+  useCreateDraft,
 } from "@terpjs/react-core";
-import { useState } from "react";
 import type { FormEvent } from "react";
 
 import type { SelectOption } from "@terpjs/react-core";
@@ -35,18 +35,13 @@ const TASK_STATUSES: SelectOption<TaskStatus>[] = [
 
 /** A multi-field create form (title + status), composed from the shared form primitives. */
 function NewTaskForm({ onAdd }: { onAdd: (title: string, status: string) => Promise<void> }) {
-  const [title, setTitle] = useState("");
-  const [status, setStatus] = useState<TaskStatus>("open");
+  const { draft, setDraft, submitting, submit } = useCreateDraft<{ title: string; status: TaskStatus }>({ title: "", status: "open" });
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!title.trim()) {
-      return;
-    }
+    if (!draft.title.trim()) return;
     try {
-      await onAdd(title, status);
-      setTitle("");
-      setStatus("open");
+      await submit((value) => onAdd(value.title, value.status));
     } catch {
       // Surfaced via the resource error (rendered by ResourceList); keep the draft to retry.
     }
@@ -55,12 +50,12 @@ function NewTaskForm({ onAdd }: { onAdd: (title: string, status: string) => Prom
   return (
     <Stack as="form" onSubmit={onSubmit}>
       <Field label={{ id: "tasks.field.title", message: "Title" }}>
-        <Input value={title} onChange={(event) => setTitle(event.target.value)} />
+        <Input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
       </Field>
       <Field label={{ id: "tasks.field.status", message: "Status" }}>
-        <Select options={TASK_STATUSES} value={status} onValueChange={setStatus} />
+        <Select options={TASK_STATUSES} value={draft.status} onValueChange={(status) => setDraft({ ...draft, status })} />
       </Field>
-      <Button type="submit">
+      <Button type="submit" loading={submitting}>
         <Trans id="tasks.add" message="Add" />
       </Button>
     </Stack>

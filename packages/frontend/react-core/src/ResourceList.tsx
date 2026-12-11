@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 
+import { useCreateDraft } from "./useCreateDraft";
 import { Authorized } from "./Authorized";
 import { useErrorMessage } from "./errorMessages";
 import { useStrings, useUiText } from "./uiText";
@@ -21,7 +21,8 @@ export interface ResourceListProps<T extends { id: string }> {
   /**
    * A custom (e.g. multi-field) create form, for creates that need more than one field. Supply a
    * component built from `Field` + the input primitives; ResourceList still applies the write-gate
-   * around it. Overrides `createPlaceholder`.
+   * around it. Use {@link useCreateDraft} inside the form to keep edits made during a save
+   * and accept one submission at a time. Overrides `createPlaceholder`.
    */
   renderCreate?: () => ReactNode;
   /** Optional per-row actions (e.g. a delete button); rendered only for writers. */
@@ -58,31 +59,15 @@ export function ResourceList<T extends { id: string }>({
   const strings = useStrings();
   const resolve = useUiText();
   const messageForCode = useErrorMessage();
-  const [draft, setDraft] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const createInFlight = useRef(false);
-  const draftRevision = useRef(0);
+  const { draft, setDraft, submitting, submit } = useCreateDraft("");
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
-    if (createInFlight.current || !draft.trim()) {
-      return;
-    }
-    // Guard the handler synchronously: another submit can arrive before React renders
-    // the busy button. Server-side idempotency still owns deduplication across requests.
-    createInFlight.current = true;
-    setSubmitting(true);
-    const submittedRevision = draftRevision.current;
+    if (!draft.trim()) return;
     try {
-      await resource.create(draft);
-      // The input stays editable while saving. A later draft belongs to the user even
-      // when they have edited it back to the same text as the submitted one.
-      if (draftRevision.current === submittedRevision) setDraft("");
+      await submit((value) => resource.create(value));
     } catch {
-      // The failure is already surfaced via resource.error (rendered below); keep the draft to retry.
-    } finally {
-      createInFlight.current = false;
-      setSubmitting(false);
+      // The resource exposes the error below and the form keeps the draft for retry.
     }
   }
 
@@ -97,10 +82,7 @@ export function ResourceList<T extends { id: string }>({
             <Input
               placeholder={resolve(createPlaceholder ?? "")}
               value={draft}
-              onChange={(event) => {
-                draftRevision.current += 1;
-                setDraft(event.target.value);
-              }}
+              onChange={(event) => setDraft(event.target.value)}
             />
             <Button type="submit" loading={submitting}>
               {strings.add}

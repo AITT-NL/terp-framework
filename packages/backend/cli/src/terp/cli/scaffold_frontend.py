@@ -1,5 +1,7 @@
 """Frontend files emitted by ``terp new module`` for a project with a web app."""
 
+from terp.cli.scaffold_create_form import CREATE_FORM_TEST_TSX, CREATE_FORM_TSX
+
 _MODULE_TSX = """\
 import { defineModuleManifest } from "@terpjs/contract";
 
@@ -31,7 +33,18 @@ _VIEW_TSX = """\
 //     list: async () => unwrap(await client.GET("/api/v1/__NAME__/", {})),
 //     create: async (name) => { unwrap(await client.POST("/api/v1/__NAME__/", { body: { name } })); },
 //   });
-//   // Give <ResourceList> a localized createPlaceholder when enabling creation.
+//   // For one field, give <ResourceList> a localized createPlaceholder.
+//   // For a custom form, import { __PASCAL__CreateForm } from "./__PASCAL__CreateForm"
+//   // and pass this prop to <ResourceList>. Its write gate covers the form.
+//   // The custom form uses mutate below, so its resource only needs list.
+//   renderCreate={() => (
+//     <__PASCAL__CreateForm
+//       nameLabel={{ id: "__NAME__.field.name", message: "Name" }}
+//       onCreate={(draft) => resource.mutate(async () => {
+//         unwrap(await client.POST("/api/v1/__NAME__/", { body: draft }));
+//       })}
+//     />
+//   )}
 //
 import { OverviewPage, ResourceList, useResource } from "@terpjs/react-core";
 
@@ -86,11 +99,13 @@ describe("__PASCAL__List", () => {
 
 
 def frontend_files(name: str, pascal: str, model: str) -> dict[str, str]:
-    """Render the manifest, shared title, list view and its test for a new module."""
+    """Render the manifest, title, list view, editable create form and their tests."""
     title = " ".join(word for word in name.split("_") if word).capitalize() or name
     return {
         "title.ts": f'export const moduleTitle = {{ id: "{name}.title", message: "{title}" }};\n',
         "module.tsx": _MODULE_TSX.replace("__PASCAL__", pascal).replace("__NAME__", name),
+        f"{pascal}CreateForm.tsx": CREATE_FORM_TSX.replace("__PASCAL__", pascal),
+        f"{pascal}CreateForm.test.tsx": CREATE_FORM_TEST_TSX.replace("__PASCAL__", pascal),
         f"{pascal}List.tsx": _VIEW_TSX.replace("__PASCAL__", pascal)
         .replace("__MODEL__", model)
         .replace("__NAME__", name),

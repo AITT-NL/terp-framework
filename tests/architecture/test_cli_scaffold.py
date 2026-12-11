@@ -123,6 +123,8 @@ def test_new_module_emits_frontend_when_app_present(tmp_path: pathlib.Path) -> N
         "frontend/src/modules/invoices/title.ts",
         "frontend/src/modules/invoices/InvoicesList.tsx",
         "frontend/src/modules/invoices/InvoicesList.test.tsx",
+        "frontend/src/modules/invoices/InvoicesCreateForm.tsx",
+        "frontend/src/modules/invoices/InvoicesCreateForm.test.tsx",
     }
     frontend = tmp_path / "frontend" / "src" / "modules" / "invoices"
     assert "defineModuleManifest" in (frontend / "module.tsx").read_text()
@@ -160,6 +162,7 @@ def test_new_module_no_frontend_flag_skips_frontend(tmp_path: pathlib.Path) -> N
     (tmp_path / "frontend" / "src" / "modules").mkdir(parents=True)
     paths = new_module("invoices", root=tmp_path, frontend=False)
     assert not any(p.suffix == ".tsx" for p in paths)
+    assert "npm --prefix frontend test" not in new_module_message("invoices", paths)
 
 
 def test_new_module_message_mentions_openapi_when_frontend(tmp_path: pathlib.Path) -> None:
@@ -171,6 +174,7 @@ def test_new_module_message_mentions_openapi_when_frontend(tmp_path: pathlib.Pat
     # Both halves of the codegen pipeline: exporting the contract alone leaves
     # the typed client stale — the npm generate step must be taught too.
     assert "npm --prefix frontend run generate" in message
+    assert "npm --prefix frontend test -- src/modules/invoices/" in message
     assert "/api/v1/invoices/" in message
 
 

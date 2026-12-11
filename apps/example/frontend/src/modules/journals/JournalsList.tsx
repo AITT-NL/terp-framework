@@ -7,26 +7,21 @@ import {
   Stack,
   Textarea,
   Trans,
+  useCreateDraft,
 } from "@terpjs/react-core";
-import { useState } from "react";
 import type { FormEvent } from "react";
 
 import { useJournals } from "./useJournals";
 
 /** A multi-field create form (title + a multi-line entry), composed from the shared form primitives. */
 function NewJournalForm({ onAdd }: { onAdd: (title: string, entry: string) => Promise<void> }) {
-  const [title, setTitle] = useState("");
-  const [entry, setEntry] = useState("");
+  const { draft, setDraft, submitting, submit } = useCreateDraft({ title: "", entry: "" });
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!title.trim()) {
-      return;
-    }
+    if (!draft.title.trim()) return;
     try {
-      await onAdd(title, entry);
-      setTitle("");
-      setEntry("");
+      await submit((value) => onAdd(value.title, value.entry));
     } catch {
       // Surfaced via the resource error (rendered by ResourceList); keep the draft to retry.
     }
@@ -35,12 +30,12 @@ function NewJournalForm({ onAdd }: { onAdd: (title: string, entry: string) => Pr
   return (
     <Stack as="form" onSubmit={onSubmit}>
       <Field label={{ id: "journals.field.title", message: "Title" }}>
-        <Input value={title} onChange={(event) => setTitle(event.target.value)} />
+        <Input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
       </Field>
       <Field label={{ id: "journals.field.entry", message: "Entry" }}>
-        <Textarea value={entry} onChange={(event) => setEntry(event.target.value)} rows={3} />
+        <Textarea value={draft.entry} onChange={(event) => setDraft({ ...draft, entry: event.target.value })} rows={3} />
       </Field>
-      <Button type="submit">
+      <Button type="submit" loading={submitting}>
         <Trans id="journals.add" message="Add" />
       </Button>
     </Stack>
