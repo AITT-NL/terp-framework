@@ -9,15 +9,14 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from decimal import Decimal
 from functools import cache
 from pathlib import Path
-from typing import NamedTuple
 
 from jsonschema import Draft202012Validator
 from terp_spec import spec_dir
 
 from terp.cli.authz_surface import is_pinned
+from terp.cli.rule_steps import ordered_bound, rendered
 from terp.cli.schema import _condition_text, _formula_text, require_loaded_models
 from terp.core.rules import decision_content_hash, rule_content_hash
 from terp.core.rules_surface import RULES_ARTIFACT, DecisionRecords
@@ -111,28 +110,6 @@ def _body(rule):
     return json.dumps(body, ensure_ascii=False, sort_keys=True)
 
 
-class _DecimalBound(NamedTuple):
-    field: str
-    operator: str
-    limit: Decimal
-
-    def accepts(self, value):
-        return value <= self.limit if self.operator == "<=" else value >= self.limit
-
-
-def _decimal_bound(rule):
-    if rule["kind"] == "invariant":
-        match rule["body"]["condition"]:
-            case {
-                "op": ("<=" | ">=") as operator,
-                "left": {"op": "col", "name": field},
-                "right": {"op": "decimal", "value": limit},
-            }:
-                if rule["columns"].get(field, {}).get("type") == "decimal":
-                    return _DecimalBound(field, operator, Decimal(limit))
-    return None
-
-
 def _explain(old, new):
     if old is None:
         return [f"Added. {new['says']}", _body(new)]
@@ -153,29 +130,34 @@ def _explain(old, new):
         notes.append(f"Changed rule binding: {', '.join(changed)}.")
     if old["body"] != new["body"]:
         notes.append(f"{_body(old)} → {_body(new)}")
-        before, after = _decimal_bound(old), _decimal_bound(new)
-        if (
-            not changed
-            and before
-            and after
-            and before.field == after.field
-            and before.operator == after.operator
-            and before.limit != after.limit
-        ):
-            lower, upper = sorted((before.limit, after.limit))
-            interval = (
-                f"above {lower:f} and up to and including {upper:f}"
-                if after.operator == "<="
-                else f"at or above {lower:f} and below {upper:f}"
-            )
-            outcome = "passes" if after.accepts(before.limit) else "fails"
-            notes.append(f"{after.field} {interval} now {outcome} this rule.")
+        notes.extend(_moved_bound(ordered_bound(old), ordered_bound(new)) if not changed else ())
     for key, label in (("says", "Owner sentence"), ("source", "Source")):
         if old.get(key) != new.get(key):
             notes.append(
                 f"{label}: {old.get(key, '(none)')} → {new.get(key, '(none)')}"
             )
     return notes
+
+
+def _moved_bound(before, after):
+    """What a bound that moved now passes or fails, read from the last value each accepts,
+    so ``x < 10`` and ``x <= 9`` on an integer are the same bound (ADR 0241)."""
+    if not (before and after and before.field == after.field and before.ceiling == after.ceiling):
+        return
+    old, new = before.last, after.last
+    if old is None or new is None:
+        return
+    if old == new:
+        yield f"{after.field} passes this rule for the same values as before."
+        return
+    lower, upper = sorted((old, new))
+    interval = (
+        f"above {rendered(lower)} and up to and including {rendered(upper)}"
+        if after.ceiling
+        else f"at or above {rendered(lower)} and below {rendered(upper)}"
+    )
+    outcome = "passes" if after.accepts(old) else "fails"
+    yield f"{after.field} {interval} now {outcome} this rule."
 
 
 def _changes(previous, current):

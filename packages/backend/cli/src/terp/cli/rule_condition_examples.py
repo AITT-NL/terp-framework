@@ -1,11 +1,10 @@
 """Find examples where a particular comparison determines the row condition."""
 
 from collections import Counter
-from decimal import Decimal
 
-from terp.cli.rule_decimal_examples import decimal_column, decimal_targets
-from terp.core._rule_expressions import Comparison, Junction, Negation, NullTest
-from terp.core._rule_invariants import _matches
+from terp.cli.rule_steps import bound_targets, literal_value, rendered, step
+from terp.core._rule_expressions import ColumnRef, Comparison, Junction, Negation, NullTest
+from terp.core._rule_invariants import _instant, _matches
 
 # A soft delete supplies a timestamp. An example cannot predict its exact value.
 _ARCHIVE_STAMP = object()
@@ -20,10 +19,8 @@ def _condition(node):
         return Negation(_condition(node["arg"]))
     if op == "is_null":
         return NullTest(node["arg"]["name"])
-    literal = node["right"]
-    limit = (
-        Decimal(literal["value"]) if literal["op"] == "decimal" else literal["value"]
-    )
+    right = node["right"]
+    limit = ColumnRef(right["name"]) if right["op"] == "col" else literal_value(right)
     return Comparison(node["left"]["name"], op, limit)
 
 
@@ -65,19 +62,20 @@ def _candidate(example, rows, reads, soft_delete):
     return None
 
 
+def _truth_is(truth):
+    """Whether a row gives the leaf *test* the truth value *truth*."""
+    return lambda test, example, row, before: _matches(test, row) == truth
+
+
 def _sides(test, path, columns, repeated):
+    """Each criterion a leaf asks for: its truth, its report entry and which rows hit it."""
     field = test.field
     if isinstance(test, NullTest):
         subject = f"the null test at {path}" if repeated else "its null test"
         for is_null, state in ((True, "null"), (False, "present")):
             if not is_null or columns[field]["nullable"]:
-                yield (
-                    is_null,
-                    dict(
-                        state=state,
-                        description=f"{field} {state} where {subject} determines the outcome",
-                    ),
-                )
+                description = f"{field} {state} where {subject} determines the outcome"
+                yield is_null, dict(state=state, description=description), _truth_is(is_null)
     elif test.operator in ("==", "!="):
         for truth, state, relation in (
             (test.operator == "==", "equal", "equal to"),
@@ -94,21 +92,93 @@ def _sides(test, path, columns, repeated):
                         f"at {path} determines the outcome"
                     ),
                 ),
+                _truth_is(truth),
             )
+    elif isinstance(test.limit, ColumnRef):
+        yield from _column_sides(test, path, columns)
     else:
-        column = decimal_column(field, columns[field])
-        for value, truth, description in decimal_targets(
-            column, test.operator, test.limit
-        ):
+        column = columns[field]
+        limit = (
+            format(test.limit, f".{column['scale']}f")
+            if column["type"] == "decimal"
+            else rendered(test.limit)
+        )
+        for value, truth, description in bound_targets(field, column, test.operator, test.limit):
             yield (
                 truth,
                 dict(
                     operator=test.operator,
-                    value=format(value, "f"),
-                    limit=format(test.limit, f".{column.scale}f"),
+                    value=rendered(value),
+                    limit=limit,
                     description=f"{description} where the comparison at {path} determines the outcome",
                 ),
+                lambda test, example, row, before, value=value: row[test.field] == value,
             )
+
+
+def _difference(row, left, right):
+    """*left* less *right* in *row*, or ``None`` where either is empty."""
+    if row[left] is None or row[right] is None:
+        return None
+    return _instant(row[left]) - _instant(row[right])
+
+
+def _moved_across(moved, other):
+    """An update that moves only *moved*, from a row where the comparison holds to one
+    where it does not."""
+
+    def hit(test, example, row, before):
+        return (
+            example["operation"] == "update"
+            and moved in example["changes"]
+            and other not in example["changes"]
+            and {moved, other} <= before.keys()
+            and _matches(test, before)
+            and not _matches(test, row)
+        )
+
+    return hit
+
+
+def _column_sides(test, path, columns):
+    """A comparison of two columns: equal, one step across, and each column moved alone
+    across the other (ADR 0241)."""
+    left, right, operator = test.field, test.limit.field, test.operator
+    where = f"where the comparison at {path} determines the outcome"
+    unit = min(step(columns[left]), step(columns[right]))
+    inclusive = operator in ("<=", ">=")
+    # The step that changes the outcome: into the accepted side from a strict operator,
+    # out of it from an inclusive one.
+    sign = 1 if operator in (">", "<=") else -1
+    kind = columns[left]["type"]
+    above, below = ("after", "before") if kind in ("date", "datetime") else ("above", "below")
+    amount = {"date": "1 day", "datetime": "1 microsecond"}.get(kind, rendered(unit))
+    common = dict(other=right, operator=operator)
+    yield (
+        inclusive,
+        dict(state="equal", **common, description=f"{left} equal to {right} {where}"),
+        lambda test, example, row, before: _difference(row, left, right) == unit * 0,
+    )
+    yield (
+        not inclusive,
+        dict(
+            state="apart",
+            **common,
+            description=f"{left} {amount} {above if sign > 0 else below} {right} {where}",
+        ),
+        lambda test, example, row, before: _difference(row, left, right) == unit * sign,
+    )
+    for moved, still in ((left, right), (right, left)):
+        yield (
+            False,
+            dict(
+                state="moved",
+                **common,
+                moved=moved,
+                description=f"an update that moves only {moved} across {still}, {where}",
+            ),
+            _moved_across(moved, still),
+        )
 
 
 def condition_candidates(rule, checked, soft_delete):
@@ -134,11 +204,21 @@ def condition_candidates(rule, checked, soft_delete):
                 )
             )
         else:
-            candidates.append((example, row))
+            candidates.append((example, row, rows[0]))
     return candidates, issues
 
 
+def _category(test):
+    if isinstance(test, NullTest):
+        return "null_tests"
+    if test.operator in ("==", "!="):
+        return "text_comparisons"
+    return "column_comparisons" if isinstance(test.limit, ColumnRef) else "boundaries"
+
+
 def condition_coverage(rule, candidates, calculations):
+    """The criteria each leaf of an invariant asks for, by report category, each with the
+    examples that meet it."""
     sources = {name: sorted(plan.inputs) for name, plan in calculations.items()}
     source_note = " and ".join(
         f"{name} from {', '.join(fields)}" for name, fields in sources.items()
@@ -147,11 +227,13 @@ def condition_coverage(rule, candidates, calculations):
     occurrences = Counter(
         test.field for _, test, _, _ in tests if isinstance(test, NullTest)
     )
-    null_tests, text_comparisons, boundaries = [], [], []
+    report = {
+        name: []
+        for name in ("null_tests", "text_comparisons", "boundaries", "column_comparisons")
+    }
     for path, test, positive, guards in tests:
-        decimal = isinstance(test, Comparison) and test.operator in ("<=", ">=")
-        criteria = {}
-        for truth, details in _sides(
+        criteria = []
+        for truth, details, hit in _sides(
             test, path, rule["columns"], occurrences[test.field] > 1
         ):
             accepted = truth == positive
@@ -168,26 +250,19 @@ def condition_coverage(rule, candidates, calculations):
             if sources:
                 item["calculatedInputs"] = sources
                 item["description"] += f", calculating {source_note}"
-            if decimal:
-                boundaries.append(item)
-                criteria[Decimal(item["value"])] = item
-            else:
-                output = null_tests if isinstance(test, NullTest) else text_comparisons
-                output.append(item)
-                criteria[truth] = item
-        for example, row in candidates:
-            # A decimal example must hit the exact target. Text and null tests
-            # ask for either truth value of the comparison.
-            key = row[test.field] if decimal else _matches(test, row)
-            item = criteria.get(key)
+            report[_category(test)].append(item)
+            criteria.append((item, hit))
+        for example, row, before in candidates:
             outcome = example["expected"]
-            if (
-                item is not None
-                and outcome["outcome"] == item["expected"]
-                and outcome.get("reason") == item.get("reason")
-                and all(
-                    _matches(sibling, row) == required for sibling, required in guards
-                )
-            ):
-                item[example["status"]].append(example["id"])
-    return null_tests, text_comparisons, boundaries
+            for item, hit in criteria:
+                if (
+                    hit(test, example, row, before)
+                    and outcome["outcome"] == item["expected"]
+                    and outcome.get("reason") == item.get("reason")
+                    and all(
+                        _matches(sibling, row) == required
+                        for sibling, required in guards
+                    )
+                ):
+                    item[example["status"]].append(example["id"])
+    return report

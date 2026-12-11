@@ -88,12 +88,21 @@ Give each rule a stable ID and an owner-readable sentence. Declare precision
 and scale on decimal fields. If the result needs rounding, use an explicit
 mode such as .rounded(mode="half_even") on the expression.
 
-What a condition can say: col("amount") <= 25 and >= 0 bound a decimal column,
-col("status").equals("draft") and .not_equals("void") test a text column, and
-col("closed_at").is_null() tests a nullable one. Join them with &, | and ~. There
-is no < or >, no == on a column and no column on both sides, and a bound needs a
-decimal column. So "ends after it starts", "capacity at least 1" or "due within 30
-days" is checked in the service: override create or update, raise
+What a condition can say: <, <=, > and >= bound a decimal, integer, date or
+datetime column, as in col("discount_pct") <= 25, col("capacity") >= 1 and
+col("opens_on") >= date(2026, 1, 1). A datetime bound carries its zone, such as
+datetime(2026, 1, 1, tzinfo=UTC). The same operators compare two columns of one
+type: col("ends_at") > col("starts_at"). col("status").equals("draft") and
+.not_equals("void") test a text column, and col("closed_at").is_null() tests a
+nullable one. Join them with &, | and ~.
+
+A comparison on a nullable column says what an empty value means, in the same
+condition: col("ends_at").is_null() | (col("ends_at") > col("starts_at")). A row
+the condition cannot decide, because a compared value is empty, is refused.
+
+There is no == on a column (use .equals), no ordering of text, no arithmetic on
+dates and no rule relative to now. So "due within 30 days of issue" or "starts in
+the future" is checked in the service: override create or update, raise
 ValidationFailedError, then return the super() call. The declaration refuses the
 other forms and names this.
 
@@ -101,8 +110,9 @@ Check that declared limits can hold together
 
     uv run terp verify --only rule-bounds --format json
 
-Quick, full and release compare standalone decimal floors and ceilings on each
-column of the same table. A discount floor of 25.01 and ceiling of 25.00 leave
+Quick, full and release compare standalone floors and ceilings on each decimal,
+integer, date and datetime column of the same table. A strict bound counts as the
+inclusive one a step inside it: < 10 on an integer column is <= 9. A discount floor of 25.01 and ceiling of 25.00 leave
 no permitted value. The check fails and names both rules and limits. A floor
 and ceiling of 25.00 share that one value. With several bounds on a column,
 bound_conflicts reports the highest floor and lowest ceiling. A tie uses the
@@ -112,7 +122,8 @@ The check reads live declarations and works before examples or a pin exist.
 For connected row conditions, invariant_relationships reports whether a rule
 can succeed and fail while the others hold. An empty intersection fails.
 Redundancy is advisory because historical rows may violate peer rules.
-Calculated fields and groups beyond the comparison budget are undecided.
+Calculated fields, comparisons of two columns and groups beyond the comparison
+budget are undecided.
 transition_reachability lists paths' reachable and unreachable states from
 the declared initial state, assuming each required grant is available.
 A disconnected move may still serve a historical row.
@@ -363,11 +374,21 @@ for the field, operator, literal, condition path and matching example IDs.
 The states "equal" and "different" describe the value compared to the literal.
 The expected outcome also takes negation and the surrounding condition into account.
 
-For a decimal floor or ceiling inside a compound condition, inspect boundaries
-in verify JSON. Each row gives the condition path, operator, declared limit,
-exact example value and expected outcome. Use the limit and the first value
-outside it at the column's decimal scale. Negation reverses the outcomes.
-Record the other condition inputs so this comparison decides the write.
+For a floor or ceiling inside a compound condition, or one on an integer, date or
+datetime column, or one written with < or >, inspect boundaries in verify JSON.
+Each row gives the condition path, operator, declared limit, exact example value
+and expected outcome. Use the last value the bound accepts and the first value
+outside it, one step away: a unit of the decimal scale, 1, a day or a microsecond.
+Negation reverses the outcomes. Record the other condition inputs so this
+comparison decides the write.
+
+For a comparison of two columns, inspect column_comparisons in verify JSON. Show
+the two columns equal, and one step apart on the side that changes the outcome.
+For col("ends_at") > col("starts_at"), equal is refused and ends_at a microsecond
+after starts_at is accepted. On update, move each column alone across the other:
+an edit that only moves starts_at past ends_at is refused, and so is one that
+only moves ends_at before starts_at. Datetimes compare as instants, whatever
+offset an example writes.
 
 For example, an expense above 25.00 requires a receipt date. With receipt_date null,
 25.00 passes and an edit to 25.01 gets "validation_failed". With a receipt date,

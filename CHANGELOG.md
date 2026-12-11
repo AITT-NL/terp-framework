@@ -23,10 +23,27 @@ decision, 0001 onwards.
   `delete`, `Transitions`, `Invariant` and `current_actor_id` now say what each refuses
   and with which status.
 - A declared condition the rule language cannot express is refused where it is written:
-  `<`, `>`, a column on both sides, `==` on a column, and a bound on an integer, date or
-  time column. The message lists what a condition can say and says such a rule belongs in
-  the service. `terp guide business-rules` states the same limits, then lists in order the
+  `==` on a column, and a text, boolean or empty constant on either side of `<`, `<=`, `>`
+  or `>=`. The message lists what a condition can say and says such a rule belongs in the
+  service. `terp guide business-rules` states the same limits, then lists in order the
   steps from a declared rule to its examples.
+- A declared condition compares a decimal, integer, date or datetime column with a
+  constant or with another column of its type, through `<`, `<=`, `>` and `>=` (ADR 0241):
+  `col("ends_at") > col("starts_at")`, `col("capacity") >= 1`,
+  `col("opens_on") >= date(2026, 1, 1)`. Before, only `<=` and `>=` against a decimal
+  constant were declarable, so a rule such as "a booking ends after it starts" was checked
+  in the service, with no owner sentence, examples or mutants. A constant must fit its
+  column: an integer within its range, a date, an aware datetime. Ordering a text or
+  boolean column, or two columns of different types, is refused when the table is mapped.
+  A comparison on a nullable column needs an `.is_null()` test of that column in the same
+  condition, and a row the condition cannot decide because a compared value is empty is
+  refused. The record writes the second column or the typed literal the rules contract
+  already defines; an existing record does not change. `terp verify` asks for each new form's examples: a bound's last accepted value
+  and the first value past it, and for two columns, the columns equal, one step apart and
+  each moved alone on update (`column_comparisons` in verify JSON). Bound conflicts, the
+  review of a moved bound and the mutants read integer, date and datetime bounds and strict
+  operators. Every bound also gets a reversed mutant, so `terp rules mutate` reports one
+  more per bound. Consistency reports a condition that compares two columns as undecided.
 - The secrets and outbox guides print service overrides with BaseService's own signatures.
   A test checks every override a guide prints.
 - `terp new module` lists two more steps: run the module's tests after each change, and

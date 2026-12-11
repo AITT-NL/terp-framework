@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import operator
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Column, Date, DateTime, Integer, Numeric
+from sqlalchemy import BigInteger, Boolean, Column, Date, DateTime, Integer, Numeric, SmallInteger
 from sqlalchemy.orm import InstanceState, Mapper
 from sqlmodel import Session
 
 from terp.core._commit_validation import commit_validation
 from terp.core._rule_expressions import (
+    ORDERINGS,
+    VOCABULARY,
+    ColumnRef,
     Comparison,
     Condition,
     DecimalColumn,
@@ -38,6 +42,8 @@ class ScalarColumn:
     nullable: bool
     personal: bool
     length: int | None = None
+    #: the largest magnitude an integer column holds, within the record's exact integers
+    magnitude: int | None = None
 
     def record(self):
         return {"type": self.kind, "nullable": self.nullable, "personal": self.personal}
@@ -73,21 +79,89 @@ def leaves(condition: Condition):
         yield condition
 
 
-def _bind_column(mapper: Mapper, rule_id: str, leaf: Comparison | NullTest):
-    field = leaf.field
+def condition_fields(condition: Condition) -> tuple[str, ...]:
+    """Every column *condition* reads, in the order it names them, each once."""
+    fields = (
+        leaf.fields if isinstance(leaf, Comparison) else (leaf.field,)
+        for leaf in leaves(condition)
+    )
+    return tuple(dict.fromkeys(field for group in fields for field in group))
+
+
+#: The exact integers the record holds (rules-declaration.schema.json).
+_RECORD_INTEGERS = 2**53 - 1
+
+
+def _bind_leaf(mapper: Mapper, rule_id: str, leaf: Comparison | NullTest, null_tested):
+    """Each column *leaf* reads, bound to what the rule may do with it (ADR 0241)."""
+    if isinstance(leaf, Comparison) and leaf.operator in ORDERINGS:
+        left = _bind_ordered(mapper, rule_id, leaf.field, null_tested)
+        if isinstance(leaf.limit, ColumnRef):
+            other = leaf.limit.field
+            right = _bind_ordered(mapper, rule_id, other, null_tested)
+            if _kind(left) != _kind(right):
+                raise ValueError(
+                    f"{rule_id} compares the {_kind(left)} column {leaf.field} with the "
+                    f"{_kind(right)} column {other}; a comparison orders two columns of one type"
+                )
+            return {leaf.field: left, other: right}
+        _check_limit(rule_id, leaf.field, left, leaf.limit)
+        return {leaf.field: left}
+    return {leaf.field: _bind_column(mapper, rule_id, leaf)}
+
+
+def _kind(column: DecimalColumn | ScalarColumn) -> str:
+    return "decimal" if isinstance(column, DecimalColumn) else column.kind
+
+
+def _bind_ordered(mapper: Mapper, rule_id: str, field: str, null_tested):
+    """A column a comparison orders: decimal, integer, date or datetime."""
+    column = _mapped_column(mapper, rule_id, field)
+    if column.nullable and field not in null_tested:
+        raise ValueError(
+            f"{rule_id} compares the nullable column {field}. Say what an empty {field} "
+            f"means, for example col({field!r}).is_null() | (...)"
+        )
+    if isinstance(column.type, Numeric) and plain_text_type(column.type) is None:
+        return DecimalColumn.bind(mapper, rule_id, field, allow_nullable=True)
+    bound = _bind_column(mapper, rule_id, NullTest(field))
+    if bound.kind not in ("integer", "date", "datetime"):
+        raise ValueError(f"{rule_id} cannot order the {bound.kind} column {field}. {VOCABULARY}")
+    return bound
+
+
+def _check_limit(rule_id: str, field: str, column, limit) -> None:
+    """Refuse a constant its column cannot hold, naming the constant it needs."""
+    if isinstance(column, DecimalColumn):
+        if isinstance(limit, date) or column.decimal(limit) is None:
+            raise ValueError(f"{rule_id} needs an exact decimal limit that fits {field}")
+        return
+    if column.kind == "integer":
+        holds = type(limit) is int and abs(limit) <= column.magnitude
+        wanted = "an integer limit that fits"
+    elif column.kind == "date":
+        holds, wanted = type(limit) is date, "a date limit, such as date(2026, 1, 1), that fits"
+    else:
+        holds = _instant_fits(limit)
+        wanted = (
+            "an aware datetime limit, such as datetime(2026, 1, 1, tzinfo=UTC), that fits"
+        )
+    if not holds:
+        raise ValueError(f"{rule_id} needs {wanted} {field}")
+
+
+def _mapped_column(mapper: Mapper, rule_id: str, field: str):
     column = mapper.columns.get(field)
     if column is None:
         raise ValueError(
             f"{rule_id} names unknown column {field!r} on {mapper.local_table.name}"
         )
-    if isinstance(leaf, Comparison) and leaf.operator in ("<=", ">="):
-        bound = DecimalColumn.bind(mapper, rule_id, field)
-        if bound.decimal(leaf.limit) is None:
-            raise ValueError(
-                f"{rule_id} needs an exact decimal limit that fits {field}"
-            )
-        return bound
+    return column
 
+
+def _bind_column(mapper: Mapper, rule_id: str, leaf: Comparison | NullTest):
+    field = leaf.field
+    column = _mapped_column(mapper, rule_id, field)
     managed = {field, column.name} & _MANAGED_INPUT_COLUMNS
     if (
         not isinstance(column, Column)
@@ -134,12 +208,24 @@ def _bind_column(mapper: Mapper, rule_id: str, leaf: Comparison | NullTest):
         column.nullable,
         field in personal_fields(mapper.class_),
         text_type.length if text_type is not None else None,
+        _magnitude(column.type) if kind == "integer" else None,
     )
 
 
-def _literal(value: Decimal | int | str) -> dict:
+def _magnitude(sql_type) -> int:
+    bits = 15 if isinstance(sql_type, SmallInteger) else 63 if isinstance(sql_type, BigInteger) else 31
+    return min(2**bits - 1, _RECORD_INTEGERS)
+
+
+def _literal(value: Decimal | int | str | date, column) -> dict:
     if isinstance(value, str):
         return {"op": "text", "value": value}
+    if isinstance(value, datetime):
+        return {"op": "datetime", "value": instant_text(value)}
+    if isinstance(value, date):
+        return {"op": "date", "value": value.isoformat()}
+    if isinstance(column, ScalarColumn):
+        return {"op": "integer", "value": value}
     rendered = (
         format(value, "f") if isinstance(value, Decimal) and value else str(int(value))
     )
@@ -158,29 +244,84 @@ def _record(condition: Condition, columns):
         }
     if isinstance(condition, Negation):
         return {"op": "not", "arg": _record(condition.arg, columns)}
-    ref = {"op": "col", "name": columns[condition.field].name}
+    column = columns[condition.field]
+    ref = {"op": "col", "name": column.name}
     if isinstance(condition, NullTest):
         return {"op": "is_null", "arg": ref}
-    return {"op": condition.operator, "left": ref, "right": _literal(condition.limit)}
+    limit = condition.limit
+    right = (
+        {"op": "col", "name": columns[limit.field].name}
+        if isinstance(limit, ColumnRef)
+        else _literal(limit, column)
+    )
+    return {"op": condition.operator, "left": ref, "right": right}
+
+
+def instant_text(value: datetime) -> str:
+    """*value* as the record's UTC instant: seconds, then only the fraction it has.
+
+    ``isoformat`` pads a year below 1000 to four digits, as the record's pattern needs,
+    where ``strftime("%Y")`` does not on every platform."""
+    utc = value.astimezone(UTC).replace(tzinfo=None)
+    fraction = f".{utc.microsecond:06d}".rstrip("0") if utc.microsecond else ""
+    return f"{utc.isoformat(timespec='seconds')}{fraction}Z"
+
+
+def _instant_fits(value) -> bool:
+    """Whether *value* is an aware datetime whose UTC instant a datetime can hold."""
+    if type(value) is not datetime or value.utcoffset() is None:
+        return False
+    try:
+        value.astimezone(UTC)
+    except OverflowError:
+        return False
+    return True
 
 
 def _matches(condition: Condition, values) -> bool:
+    """Whether *values* satisfy *condition*: only a true condition passes (ADR 0241)."""
+    return _truth(condition, values) is True
+
+
+def _truth(condition: Condition, values) -> bool | None:
+    """Kleene's three values: a comparison with an empty operand is unknown (``None``)."""
     if isinstance(condition, Junction):
-        if condition.operator == "or":
-            return _matches(condition.left, values) or _matches(condition.right, values)
-        return _matches(condition.left, values) and _matches(condition.right, values)
+        left = _truth(condition.left, values)
+        decided = condition.operator == "or"
+        if left is decided:
+            return decided
+        right = _truth(condition.right, values)
+        if right is decided:
+            return decided
+        return None if None in (left, right) else not decided
     if isinstance(condition, Negation):
-        return not _matches(condition.arg, values)
+        inner = _truth(condition.arg, values)
+        return None if inner is None else not inner
     value = values[condition.field]
     if isinstance(condition, NullTest):
         return value is None
-    if condition.operator == "<=":
-        return value <= condition.limit
-    if condition.operator == ">=":
-        return value >= condition.limit
-    if condition.operator == "==":
-        return value == condition.limit
-    return value != condition.limit
+    limit = condition.limit
+    other = values[limit.field] if isinstance(limit, ColumnRef) else limit
+    if value is None or other is None:
+        return None
+    return _OPERATORS[condition.operator](_instant(value), _instant(other))
+
+
+_OPERATORS = {
+    "<": operator.lt,
+    "<=": operator.le,
+    ">": operator.gt,
+    ">=": operator.ge,
+    "==": operator.eq,
+    "!=": operator.ne,
+}
+
+
+def _instant(value):
+    """A naive datetime is UTC, as a stored ``UtcDateTime`` takes it (ADR 0205)."""
+    if isinstance(value, datetime) and value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value
 
 
 def _unchanged(previous, current) -> bool:
@@ -208,9 +349,13 @@ class BoundInvariant:
 
     @classmethod
     def bind(cls, rule: Invariant, mapper: Mapper, dependencies: dict[str, str]):
+        null_tested = {
+            leaf.field for leaf in leaves(rule.condition) if isinstance(leaf, NullTest)
+        }
         columns = {
-            leaf.field: _bind_column(mapper, rule.id, leaf)
+            field: column
             for leaf in leaves(rule.condition)
+            for field, column in _bind_leaf(mapper, rule.id, leaf, null_tested).items()
         }
         return cls(rule, mapper.local_table.fullname, columns, dependencies)
 
