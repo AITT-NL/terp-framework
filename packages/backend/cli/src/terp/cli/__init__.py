@@ -64,6 +64,7 @@ from terp.cli import (
     guide_business_rules,
     guide_capability,
     guide_dataview,
+    guide_rules,
     guide_deployment,
     guide_design,
     guide_files,
@@ -350,6 +351,7 @@ Sealed config is the seam, and it already ships (ADR 0055). Install the extra:
 
      @register_decrypt_call_site
      def open_connection(connection: Connection):
+         # arch-allow-no-adhoc-config-decrypt: the one registered decrypt site
          password = decrypt_config(connection.password)   # the only site
          return client.session(user=connection.user, password=password)
 
@@ -360,8 +362,10 @@ Sealed config is the seam, and it already ships (ADR 0055). Install the extra:
 What is enforced, on both sides (ADR 0006): the runtime half is that call-site
 allowlist. The build-time half is `no_adhoc_config_decrypt`, which refuses a
 `decrypt_config(...)` call in app code — so the one sanctioned site is a budgeted,
-greppable `# arch-allow-*` opt-out rather than a convention. A debug endpoint or a
-log line cannot quietly become an exfiltration path.
+greppable `# arch-allow-no-adhoc-config-decrypt` opt-out rather than a convention. A debug
+endpoint or a log line cannot quietly become an exfiltration path. The marker's line in
+`escape-hatch-budget.json` is a person's to approve, never its author's: in Terp Studio the
+project's owner, elsewhere the reviewer of the change (`terp guide escape_hatch_budget`).
 
 You do not manage a second key: the seal key derives from `SECRET_KEY` through an
 HKDF with a Terp-specific label, so it is domain-separated from every other use of it.
@@ -1940,84 +1944,7 @@ not concatenate sequences), so both files have to be listed.
 # Topics whose body is generated from a live registry (not a static recipe above).
 _GENERATED_TOPICS: tuple[str, ...] = ("api", "changelog", "rules")
 
-_RULE_GUIDE_DETAILS: dict[str, str] = {
-     "not_null_columns_are_backfilled": """\
-Compliant decision path for a new NOT NULL column
-
-1. Decide what the rows that already exist should hold. That is the whole question;
-    the statement fails precisely because it never answers it.
-2. When a literal answers it, give the column a server_default. The database writes it
-    into every existing row as it adds the column, and new rows still take the
-    model-side default:
-        op.add_column('note', sa.Column('rank', sa.Integer(), nullable=False,
-                                        server_default='0'))
-3. When no literal is right - the value has to be computed, or looked up - use
-    expand/contract across two releases: add the column NULLABLE, back-fill it (a
-    backfill job: an expand-only revision writes no existing row), and tighten it to NOT
-    NULL in a LATER release, once nothing writes a NULL. That tightening is a contract step
-    `no_destructive_migrations` reports, and it takes that rule's marker after review.
-4. Do not make the column nullable in the model merely to silence this. The model is
-    the contract; if the field is genuinely optional, say so there and the finding goes
-    away on its own.
-5. Opt out only for a table that genuinely holds no rows in any environment - a table
-    this release introduces, or one seeded from empty - with
-    `# arch-allow-not-null-columns-are-backfilled: <reason>` naming which. A table
-    created in the same upgrade() needs no marker; it is already exempt.
-""",
-     "no_destructive_migrations": """\
-Compliant decision path for a step that is safe only against an empty database
-
-1. Do not delete the revision's intent, and do not move the statement somewhere the
-    rule cannot read it (a variable, a helper in another module, a name computed at run
-    time). A helper in the same revision is read as part of upgrade(). The finding is about
-    rows production holds and the release still running while you migrate; neither is
-    in your scratch database, which is why every local test passed.
-2. Split the change across releases - expand, backfill, contract:
-    - rename: add the new column or table beside the old one, write both, backfill the
-      new one, move the readers; drop the old name in a LATER release.
-    - type change: add a column of the new type, backfill it, move the readers; drop
-      the old column in a LATER release.
-    - NOT NULL: backfill every NULL and make every writer set a value now; tighten it in
-      a LATER release, once nothing writes a NULL.
-    - constraint: clean or backfill the rows now; add the constraint in a LATER release.
-    - drop: stop reading and writing it in one release; drop it in a LATER one.
-    Every backfill is a job, not a statement in the revision: a data write holds a lock
-    while the previous release still serves, and the expand release already copes with
-    the rows it has not filled.
-3. The contract step is genuinely destructive, so it is the one that carries
-    `# arch-allow-no-destructive-migrations: <reason>`, on or immediately above the
-    operation, after a human review, naming the release that expanded it. Each marker
-    spends the app's escape-hatch budget.
-4. A step on a table this same upgrade() creates is already exempt, and so is a unique,
-    foreign-key or unique-index constraint on columns this upgrade() adds nullable with
-    no server_default. A type WIDENING is reported because the revision cannot say it
-    is one: justify it with the marker rather than splitting it.
-""",
-     "no_raw_outbound_http": """\
-Compliant decision path for outbound HTTP
-
-1. Preserve the requested integration and its external contract. Removing the live
-    call, returning static/local data, or moving the client import to an unscanned
-    helper only to make the gate green is not a compliant fix.
-2. Use the maintained capability whose semantics match:
-    - an HTTP call to a host you can name: terp-cap-egress (EgressClient, with that
-      exact host on its EgressPolicy allowlist);
-    - signed webhook POST delivery to subscriber URLs: terp-cap-webhooks;
-    - sending e-mail: terp-cap-mail (configure_mail once in the composition root,
-      send_mail per message) - never smtplib. `terp guide mail`.
-3. There is no sanctioned path to an ARBITRARY host: EgressPolicy takes exact hostnames
-    and refuses wildcards, so a feature that must fetch whatever URL a user supplies has
-    no compliant implementation today.
-4. When no matching capability exists, stop and report the missing capability. Leave
-    the check red until a human approves an escape hatch or the platform supplies a
-    reviewed adapter capability. Do not create an app-local helper package merely to
-    move the raw client outside the scanner.
-5. A new adapter capability must expose a narrow domain API and centrally enforce a
-    fixed destination allowlist, HTTPS, SSRF-safe DNS/IP handling, redirect policy,
-    bounded timeouts and response sizes, credentials from settings, and egress audit.
-    App modules import only that declared capability's public domain seam.
-""",
-}
+_RULE_GUIDE_DETAILS: dict[str, str] = guide_rules.DETAILS
 
 
 def guide_topics() -> tuple[str, ...]:
@@ -2260,13 +2187,18 @@ def _render_changelog_topic(since: str | None = None) -> str:
 def _render_rule_guide(rule_name: str) -> str:
     """Render one rule's exact remediation followed by its broader authoring pattern."""
     from terp.arch.rules import GUIDE_TOPIC_BY_RULE, _ALL_RULES
+    from terp.arch.rules.budget import check_escape_hatch_budget
 
     topic = GUIDE_TOPIC_BY_RULE[rule_name]
     rules = {
         rule.__name__.removeprefix("check_"): rule
         for rule in _ALL_RULES
     }
-    checker = rules.get(rule_name)
+    # The budget is a standalone check rather than a registered rule; its own docstring
+    # is still what the rule means.
+    checker = rules.get(rule_name) or (
+        check_escape_hatch_budget if rule_name == "escape_hatch_budget" else None
+    )
     explanation = (
         guide_api.clean_doc(checker.__doc__.strip()).strip()
         if checker is not None and checker.__doc__
