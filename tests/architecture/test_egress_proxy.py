@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import gc
+import logging
 import socket
 import ssl
 import threading
@@ -45,7 +46,16 @@ from terp.capabilities.egress import (
     uninstall_egress_guard,
 )
 from terp.capabilities.egress import guard as guard_module
-from terp.capabilities.egress._proxy import EgressProxy, is_loopback, proxy_from_environment
+from terp.capabilities.egress._proxy import (
+    EgressProxy,
+    is_loopback,
+    proxy_boot_problem,
+    proxy_from_environment,
+)
+from terp.core import BootError, ControlPlane, ModuleSpec, Policy, create_app
+import terp.core.boot_checks as boot_checks_module
+from terp.core.boot_checks import boot_checks
+from terp.core.config import settings
 
 from .test_egress import _mock_httpx
 from .test_mail import _Authority, _issue
@@ -640,12 +650,13 @@ def test_a_proxy_address_that_cannot_be_used_is_refused_with_the_remedy(
 ) -> None:
     with pytest.raises(EgressProxyConfigurationError) as refused:
         proxy_from_environment({"HTTPS_PROXY": value})
-    message = str(refused.value)
-    assert message.startswith("HTTPS_PROXY is not a proxy address this application can use")
-    assert reason in message
-    assert "http://host:port" in message  # the remedy
-    assert _SECRET not in message
+    problem = refused.value.log_context["problem"]
+    assert problem.startswith("HTTPS_PROXY is not a proxy address this application can use")
+    assert reason in problem
+    assert "http://host:port" in problem  # the remedy
     assert _SECRET not in repr(refused.value.log_context)
+    # The message may reach a client, so it is the generic one and names nothing.
+    assert str(refused.value) == EgressProxyConfigurationError.default_message
     assert refused.value.status_code == 500
 
 
@@ -653,8 +664,9 @@ def test_a_client_built_with_a_proxy_it_cannot_use_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("HTTPS_PROXY", f"http://runner:{_SECRET}@proxy.example")
-    with pytest.raises(EgressProxyConfigurationError, match="names no port"):
+    with pytest.raises(EgressProxyConfigurationError) as refused:
         _client()
+    assert "names no port" in refused.value.log_context["problem"]
 
 
 def test_the_credentials_are_decoded_and_kept_out_of_the_repr() -> None:
@@ -708,9 +720,12 @@ def test_no_proxy_keeps_what_it_names_from_the_proxy(
 def test_a_no_proxy_entry_that_cannot_be_read_is_refused(no_proxy: str, position: int) -> None:
     with pytest.raises(EgressProxyConfigurationError) as refused:
         proxy_from_environment({"HTTPS_PROXY": "http://proxy.example:3128", "NO_PROXY": no_proxy})
-    message = str(refused.value)
-    assert message.startswith(f"NO_PROXY entry {position} ")
-    assert "Correct the entry or remove it" in message
+    problem = refused.value.log_context["problem"]
+    assert problem.startswith(f"NO_PROXY entry {position} ")
+    assert "Correct the entry or remove it" in problem
+    assert refused.value.log_context["entry"] == position
+    # The entry is the operator's network detail: in the log context, never the message.
+    assert str(refused.value) == EgressProxyConfigurationError.default_message
 
 
 def test_loopback_is_never_the_proxys_to_carry() -> None:
@@ -719,3 +734,59 @@ def test_loopback_is_never_the_proxys_to_carry() -> None:
     assert not is_loopback("10.0.0.1")
     assert not is_loopback(_DESTINATION)
     assert EgressProxy(host="proxy.example", port=1).carries(_DESTINATION, 443)
+
+
+# --------------------------------------------------------------------------- #
+# read once, before the app serves
+# --------------------------------------------------------------------------- #
+@pytest.fixture
+def _only_the_proxy_check(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """The registry holds this capability's check alone, in a deployed environment."""
+    monkeypatch.setattr(boot_checks_module, "_checks", {"egress_proxy": proxy_boot_problem})
+    monkeypatch.setattr(settings, "ENVIRONMENT", "staging")
+    monkeypatch.chdir(tmp_path)
+
+
+def _app() -> object:
+    return create_app(
+        [ModuleSpec(name="probe", router=None, policy=Policy.default())],
+        control_plane=ControlPlane(),
+    )
+
+
+def test_the_capability_registers_its_check_when_it_is_imported() -> None:
+    assert boot_checks()["egress_proxy"] is proxy_boot_problem
+
+
+@pytest.mark.usefixtures("_only_the_proxy_check")
+def test_a_deployed_app_whose_proxy_setting_cannot_be_read_refuses_to_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An app that builds its client only when a request needs one (as OIDC does) would
+    otherwise start, and fail on that request."""
+    monkeypatch.setenv("HTTPS_PROXY", f"http://runner:{_SECRET}@proxy.example:3128")
+    monkeypatch.setenv("NO_PROXY", "intranet.example,exa mple.test")
+
+    with pytest.raises(BootError) as refused:
+        _app()
+
+    message = str(refused.value)
+    assert message.startswith("NO_PROXY entry 2 ('exa mple.test') is not one this application")
+    assert "Correct the entry or remove it" in message and "(ADR 0242)" in message
+    assert _SECRET not in message
+
+
+@pytest.mark.usefixtures("_only_the_proxy_check")
+def test_a_readable_or_absent_proxy_setting_starts_and_local_only_warns(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    assert proxy_boot_problem() is None
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+    monkeypatch.setenv("NO_PROXY", ".example.test,10.0.0.0/8")
+    _app()
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example")
+    monkeypatch.setattr(settings, "ENVIRONMENT", "local")
+    with caplog.at_level(logging.WARNING, logger="terp.core"):
+        _app()
+    assert "HTTPS_PROXY is not a proxy address this application can use: it names no port" in caplog.text

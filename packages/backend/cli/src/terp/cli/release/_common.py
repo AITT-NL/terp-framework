@@ -9,6 +9,7 @@ answer rather than a traceback, and one seam a test replaces.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -16,7 +17,7 @@ import re
 import shutil
 import subprocess
 import urllib.parse
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any
 
 #: The per-release tag: Docker's own tag grammar, because it is the tag of every image a
@@ -69,15 +70,33 @@ def egress_client(url: str, limit: int) -> Any:
             "(terp-cli[release] brings it, and a generated app's dev group carries it)"
         ) from exc
     local = parts.hostname in ("localhost", "127.0.0.1")
-    return EgressClient(
-        EgressPolicy(
-            allowed_hosts=(parts.hostname or "",),
-            timeout_seconds=60.0,
-            max_response_bytes=limit,
-            allow_private_addresses=local,
-            allowed_schemes=("http", "https") if local else ("https",),
+    with proxy_setting_refused():
+        return EgressClient(
+            EgressPolicy(
+                allowed_hosts=(parts.hostname or "",),
+                timeout_seconds=60.0,
+                max_response_bytes=limit,
+                allow_private_addresses=local,
+                allowed_schemes=("http", "https") if local else ("https",),
+            )
         )
-    )
+
+
+@contextlib.contextmanager
+def proxy_setting_refused() -> Iterator[None]:
+    """Turn an ``HTTPS_PROXY`` or ``NO_PROXY`` the egress client cannot read into a refusal.
+
+    The egress client reads both when it is built (ADR 0242). On this machine they are the
+    operator's own settings, so the refusal names the variable, the entry and what to write.
+    """
+    from terp.capabilities.egress import EgressProxyConfigurationError
+
+    try:
+        yield
+    except EgressProxyConfigurationError as exc:
+        raise ReleaseError(
+            f"this machine's proxy setting cannot be used: {exc.log_context['problem']}"
+        ) from exc
 
 
 def release_tag(value: str) -> str:
@@ -269,6 +288,7 @@ __all__ = [
     "canonical",
     "commit_id",
     "egress_client",
+    "proxy_setting_refused",
     "os_environment",
     "output_of",
     "read_document",

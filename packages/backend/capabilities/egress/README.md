@@ -52,9 +52,11 @@ inspecting proxy's CA is trusted through `SSL_CERT_FILE`.
 
 The proxy's own address may be private or loopback: it is the operator's, not a
 destination a request can steer. Its credentials go to the proxy as
-`Proxy-Authorization` and appear in no log line, error or `repr`. A value the client
-cannot read refuses the client with `EgressProxyConfigurationError` (500), naming the
-variable and what to write. With the egress guard installed, the client's own connection
+`Proxy-Authorization` and appear in no log line, error or `repr`. `create_app` reads both
+values once before the app serves (a boot check, ADR 0218), so outside `ENVIRONMENT=local`
+a value the client cannot read refuses the start, naming the variable, the entry and what
+to write. A client built anyway refuses with `EgressProxyConfigurationError` (500), whose
+message is generic and whose log context carries that sentence. With the egress guard installed, the client's own connection
 to the proxy is admitted and no other library's is. A client given its own `sender` reads
 no proxy: that sender is the deployment's way out. `send_pinned`, called directly with a
 target its caller pinned (webhook delivery), is sent directly too.

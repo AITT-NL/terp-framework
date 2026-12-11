@@ -48,9 +48,12 @@ class EgressProxyConfigurationError(AppError):
     Raised when an :class:`~terp.capabilities.egress.EgressClient` is built while
     ``HTTPS_PROXY`` or ``NO_PROXY`` holds a value it cannot read. A 500 rather than a
     502, like a mail relay nobody configured: nothing upstream failed, the process was
-    started with a setting it cannot act on. Most apps build their client at import, so
-    the process does not start. The message names the variable and what to write
-    instead, and never repeats ``HTTPS_PROXY``'s value, which may carry credentials.
+    started with a setting it cannot act on. ``create_app`` reads both values before the
+    app serves (a boot check), so outside ``ENVIRONMENT=local`` the process does not
+    start. The message is the generic default, because it may reach a client; the
+    sentence for the operator, naming the variable, the entry and what to write instead,
+    is ``log_context["problem"]``. Neither repeats ``HTTPS_PROXY``'s value, which may carry
+    credentials.
     """
 
     status_code = 500

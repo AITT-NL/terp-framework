@@ -126,12 +126,21 @@ decision, 0001 onwards.
   `NO_PROXY` entry as the remedy. Destinations `NO_PROXY` names,
   loopback and plain `http` go direct, resolved and pinned as before. The proxy may sit on a
   private address; credentials in its address go to it as `Proxy-Authorization` and into no log
-  line or error. A value the client cannot read refuses it with the new
-  `EgressProxyConfigurationError` (500), which names the variable and what to write. With the
-  egress guard installed, the client's own connection to the proxy is admitted and no other
-  library's. Webhook delivery stays direct. The release jobs and `terp maintenance` use the same
-  client, so on a machine that sets `HTTPS_PROXY` they now go through it, and an inspecting
-  proxy's CA belongs in `SSL_CERT_FILE`.
+  line or error. `create_app` reads both values once before the app serves (a boot check), so
+  outside `ENVIRONMENT=local` a value the client cannot read refuses the start with a sentence
+  that names the variable, the entry and what to write. A client built anyway refuses with the
+  new `EgressProxyConfigurationError` (500), whose message is generic and whose log context
+  carries that sentence; OIDC answers it with its uniform 502. With the egress guard installed,
+  the client's own connection to the proxy, to the proxy's own addresses, is admitted and no
+  other library's. Webhook delivery stays direct. The release jobs and `terp maintenance` use
+  the same client, so on a machine that sets `HTTPS_PROXY` they now go through it, and an
+  inspecting proxy's CA belongs in `SSL_CERT_FILE`. **A new stop on a developer machine:** where
+  `HTTPS_PROXY` or `NO_PROXY` holds a value the client cannot read (no port, an `https://` or
+  SOCKS proxy, a `NO_PROXY` entry such as `10.*` or `<local>`), `terp release` now stops with
+  `this machine's proxy setting cannot be used: ...`, and `terp maintenance` reports the
+  vulnerability database and the registries as not reached with the same sentence. The remedy is
+  in it: write `HTTPS_PROXY` as `http://host:port`, and correct or remove the `NO_PROXY` entry it
+  names.
 
 ## 0.52.0 — 2026-12-08
 

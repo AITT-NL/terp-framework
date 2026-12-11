@@ -37,8 +37,9 @@ what else it cannot hold (ADR 0177).
 
 On a host whose only way out is a proxy, the deployment sets ``HTTPS_PROXY`` (and
 ``NO_PROXY``) and the client's default transport sends ``https`` requests through it,
-with the declaration checked first as always (ADR 0242). A value it cannot read refuses
-the client with :class:`EgressProxyConfigurationError`.
+with the declaration checked first as always (ADR 0242). ``create_app`` reads both once
+before the app serves, so a value the client cannot read refuses a deployed start; a client
+built anyway refuses with :class:`EgressProxyConfigurationError`.
 """
 
 from __future__ import annotations

@@ -35,12 +35,18 @@ from terp.capabilities.egress import (
     EgressClient,
     EgressFailedError,
     EgressPolicy,
+    EgressProxyConfigurationError,
     EgressRefusedError,
     Observer,
     Resolver,
     Sender,
 )
 from terp.capabilities.oidc.config import OIDCClaims, OIDCProviderConfig
+
+#: Every error the egress capability raises, each mapped to the uniform 502: a refusal by
+#: this application's own policy, a failure of the far end, and a proxy setting the
+#: egress client cannot read (ADR 0242), whose operator detail stays in its log context.
+_EGRESS_ERRORS = (EgressRefusedError, EgressFailedError, EgressProxyConfigurationError)
 
 #: Asymmetric signature algorithms accepted on an ID token. ``alg=none`` and the
 #: HS* (symmetric) family are excluded by construction: with HS* the "key" would be
@@ -176,7 +182,9 @@ class OIDCClient:
         is at fault — a refusal is this application's own address policy saying no to a
         host the provider named, a failure is the far end — and neither is something the
         person logging in can act on, so the distinction belongs in the log (where the
-        egress errors carry it) and not in the response. The two documents this fetches,
+        egress errors carry it) and not in the response. So does a proxy setting the
+        egress client cannot read (ADR 0242): the ``NO_PROXY`` entry it names is the
+        operator's network detail, kept in that error's log context. The two documents this fetches,
         discovery and the JWKS, are read on a path a caller reaches by starting a login.
         """
         host = _hostname(url)
@@ -186,7 +194,7 @@ class OIDCClient:
             raise ProviderUnavailableError()
         try:
             response = self._egress_for(host).get(url)
-        except (EgressRefusedError, EgressFailedError) as exc:
+        except _EGRESS_ERRORS as exc:
             raise ProviderUnavailableError() from exc
         if response.status_code >= 400:
             raise ProviderUnavailableError()
@@ -294,7 +302,7 @@ class OIDCClient:
                 body=body,
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
             )
-        except (EgressRefusedError, EgressFailedError) as exc:
+        except _EGRESS_ERRORS as exc:
             raise ProviderUnavailableError() from exc
         if response.status_code != 200:
             # A refused exchange (bad / replayed / expired code) is an auth failure, not

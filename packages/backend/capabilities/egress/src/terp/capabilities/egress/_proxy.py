@@ -9,19 +9,28 @@ else the environment holds: not the lowercase spellings, not ``HTTP_PROXY`` or
 an app may declare as its own variable, and the operator's proxy is not the app's to
 choose.
 
-A value that cannot be read is refused with :class:`EgressProxyConfigurationError`,
-which names the variable and what to write. ``HTTPS_PROXY``'s value is never repeated in
-it, nor in a log line or a ``repr``: a proxy address may carry the proxy's credentials.
+A value that cannot be read is refused with :class:`EgressProxyConfigurationError`. Its
+message is a generic sentence, because a client of the app may be shown it; the sentence
+that names the variable, the entry and what to write is ``log_context["problem"]``, which
+is never serialised to a client. ``HTTPS_PROXY``'s value is repeated in neither, nor in a
+log line or a ``repr``: a proxy address may carry the proxy's credentials.
+
+``create_app`` reads both values once before the app serves, through the boot check this
+module registers (:func:`proxy_boot_problem`, ADR 0218), so a value the client could not
+read stops a deployed process at its start rather than at its first outbound call.
 """
 
 from __future__ import annotations
 
 import base64
 import ipaddress
+import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from urllib.parse import unquote, urlsplit
+
+from terp.core.boot_checks import register_boot_check
 
 from terp.capabilities.egress.errors import EgressProxyConfigurationError
 from terp.capabilities.egress.ssrf import as_ip_literal
@@ -50,19 +59,25 @@ _BYPASS_FORM = (
 
 def _unusable(reason: str) -> EgressProxyConfigurationError:
     return EgressProxyConfigurationError(
-        f"{PROXY_VARIABLE} is not a proxy address this application can use: {reason}. "
-        f"{_PROXY_FORM}",
-        log_context={"variable": PROXY_VARIABLE},
+        log_context={
+            "variable": PROXY_VARIABLE,
+            "problem": f"{PROXY_VARIABLE} is not a proxy address this application can use: "
+            f"{reason}. {_PROXY_FORM}",
+        },
     )
 
 
 def _bad_entry(position: int, entry: str) -> EgressProxyConfigurationError:
-    # NO_PROXY carries no credentials, so the entry itself is named: it is the fastest way
-    # for an operator to find it.
+    # NO_PROXY carries no credentials, so the entry itself is named, in the log context
+    # only: it is the fastest way for an operator to find it, and network detail of the
+    # operator's that a client of the app has no business reading.
     return EgressProxyConfigurationError(
-        f"{BYPASS_VARIABLE} entry {position} ({entry!r}) is not one this application can "
-        f"read. {_BYPASS_FORM}",
-        log_context={"variable": BYPASS_VARIABLE, "entry": position},
+        log_context={
+            "variable": BYPASS_VARIABLE,
+            "entry": position,
+            "problem": f"{BYPASS_VARIABLE} entry {position} ({entry!r}) is not one this "
+            f"application can read. {_BYPASS_FORM}",
+        },
     )
 
 
@@ -221,4 +236,28 @@ def proxy_from_environment(environ: Mapping[str, str]) -> EgressProxy | None:
     return EgressProxy(host=host, port=port, credentials=credentials, bypass=bypass)
 
 
-__all__ = ["BYPASS_VARIABLE", "PROXY_VARIABLE", "EgressProxy", "is_loopback", "proxy_from_environment"]
+def proxy_boot_problem() -> str | None:
+    """The boot check (ADR 0218): what is wrong with this process's proxy settings, or ``None``.
+
+    Run by ``create_app`` before the app serves. Outside ``ENVIRONMENT=local`` a value the
+    egress client cannot read refuses the start; in local it is a warning. The sentence
+    goes to the log, never to a client, so it names the ``NO_PROXY`` entry.
+    """
+    try:
+        proxy_from_environment(os.environ)
+    except EgressProxyConfigurationError as exc:
+        return f"{exc.log_context['problem']} (ADR 0242)"
+    return None
+
+
+register_boot_check("egress_proxy", proxy_boot_problem)
+
+
+__all__ = [
+    "BYPASS_VARIABLE",
+    "PROXY_VARIABLE",
+    "EgressProxy",
+    "is_loopback",
+    "proxy_boot_problem",
+    "proxy_from_environment",
+]

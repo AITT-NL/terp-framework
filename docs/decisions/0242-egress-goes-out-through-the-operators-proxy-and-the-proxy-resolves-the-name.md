@@ -7,8 +7,9 @@
   not followed, one deadline over a proxy that never answers, the declaration checked before
   the proxy hears anything, a name that resolves to a denied address refused with a direct
   request's refusal, an undeclared host refused by the egress guard before the tunnel, what
-  goes direct, the guard admitting the client's own hop and nothing else, and every value of
-  `HTTPS_PROXY` and `NO_PROXY` that is refused.
+  goes direct, the guard admitting the client's own hop and nothing else, every value of
+  `HTTPS_PROXY` and `NO_PROXY` that is refused, and `create_app` refusing a deployed start on
+  one. `tests/architecture/test_oidc.py` holds the SSO login route's 502 on such a value.
 - **Date:** 2026-12-11.
 - **Amends:** [ADR 0117](0117-the-egress-capability-the-rule-was-already-naming.md) (the
   default transport read no proxy and sent a deployment that needed one to write its own
@@ -102,9 +103,17 @@ as always. The destination named to the
 proxy has met the guard's rules before the window opens. A vendor SDK that reads `HTTPS_PROXY`
 itself is held at the proxy's address as before.
 
-**A value the client cannot read refuses the client.** `EgressProxyConfigurationError`, a 500
-like a mail relay nobody configured, names the variable and what to write, and never repeats
-`HTTPS_PROXY`'s value. Most apps build their client at import, so the process does not start. A
+**A value the client cannot read stops the process at its start.** The capability registers a
+boot check (ADR 0218), so `create_app` reads both values once before the app serves: outside
+`ENVIRONMENT=local` a value the client cannot read refuses the start, and in local it is a
+warning. The check is needed because a client built on first use, as OIDC builds one per
+provider host, would otherwise let the process start and fail on a request. A client built
+anyway with such a value refuses with `EgressProxyConfigurationError`, a 500 like a mail relay
+nobody configured. Its message is generic, because it can reach a client of the app; the
+sentence for the operator, naming the variable, the `NO_PROXY` entry and what to write, is in
+its log context and in the boot refusal, never in a response. OIDC answers it with its uniform
+502, as it answers every egress error. The terp CLI's release jobs and `terp maintenance` turn
+it into their own refusal with the same sentence. Neither repeats `HTTPS_PROXY`'s value. A
 value without a scheme is read as `http://`, as curl and httpx read it; an empty one is unset.
 
 **A sender supplied to the client reads no proxy.** It is the deployment's own way out and is
