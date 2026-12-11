@@ -6,7 +6,8 @@ from itertools import product
 from math import prod
 
 from terp.cli.rule_condition_examples import _condition
-from terp.core._rule_expressions import Comparison
+from terp.cli.rule_steps import ORDERED, ORIGIN, shifted
+from terp.core._rule_expressions import ColumnRef, Comparison
 from terp.core._rule_invariants import _matches, leaves
 
 # Bound the number of leaf evaluations, including for a wide, single condition.
@@ -66,19 +67,30 @@ def _components(rules):
         yield sorted(ids)
 
 
-def _domain(column, comparisons):
-    # All values in a partition have the same truth value at every leaf.
+def _domain(column, comparisons, paired=False):
+    """One value of each partition of *column*: all values in a partition give every leaf
+    the same truth. A *paired* column is compared with another column, so it also takes its
+    type's origin and a step either side. That finds rows where two columns are equal or
+    apart, but proves nothing about all rows (ADR 0241)."""
+    points = {*comparisons, *((ORIGIN[column["type"]],) if paired else ())}
     if column["type"] == "decimal":
         with localcontext(Context(prec=32)):
             unit = Decimal(1).scaleb(-column["scale"])
             largest = (10 ** column["precision"] - 1) * unit
             values = {-largest, largest}
-            for limit in comparisons:
+            for limit in points:
                 values.update(
                     v
                     for v in (limit - unit, limit, limit + unit)
                     if -largest <= v <= largest
                 )
+    elif column["type"] in ORDERED and points:
+        values = {
+            value
+            for point in points
+            for steps in (-1, 0, 1)
+            if (value := shifted(point, column, steps)) is not None
+        }
     else:
         # The sentinel represents present values unequal to every named literal.
         values = {*comparisons, object()}
@@ -90,6 +102,7 @@ def _domain(column, comparisons):
 def _analyse(ids, rules, *, active=False):
     fields = {}
     literals = defaultdict(set)
+    paired = set()
     conditions = []
     size = 0
     for key in ids:
@@ -101,7 +114,9 @@ def _analyse(ids, rules, *, active=False):
         fields.update(rule["columns"])
         for leaf in leaves(condition):
             size += 1
-            if isinstance(leaf, Comparison):
+            if isinstance(leaf, Comparison) and isinstance(leaf.limit, ColumnRef):
+                paired.update(leaf.fields)
+            elif isinstance(leaf, Comparison):
                 literals[leaf.field].add(leaf.limit)
     if any(
         fields[name]["type"] == "text" and values == {""}
@@ -109,7 +124,9 @@ def _analyse(ids, rules, *, active=False):
     ):
         return "text width unavailable", {}, False
     domains = [
-        (None,) if active and name == "deleted_at" else _domain(col, literals[name])
+        (None,)
+        if active and name == "deleted_at"
+        else _domain(col, literals[name], name in paired)
         for name, col in fields.items()
     ]
     if size * prod(map(len, domains)) > _MAX_EVALUATIONS:
@@ -130,6 +147,11 @@ def _analyse(ids, rules, *, active=False):
             jointly_true = True
         elif len(failed) == 1:
             can_fail.add(failed[0])
+    if paired:
+        # A row found on the grid proves a verdict that some row exists; none proves one
+        # about every row. Keep only those it proves.
+        proven = {key: "variable" for key in sorted(can_fail) if jointly_true}
+        return "column comparison", proven, False
     verdicts = {}
     for key in ids:
         if jointly_true:
