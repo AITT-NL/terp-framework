@@ -29,6 +29,14 @@ decision, 0001 onwards.
   steps from a declared rule to its examples.
 - The secrets and outbox guides print service overrides with BaseService's own signatures.
   A test checks every override a guide prints.
+- `terp new module` lists two more steps: run the module's tests after each change, and
+  run `terp verify --profile quick` before finishing, since its notes name what is still
+  missing. The owner and shared profile notes and `terp guide access` name
+  `RowAccess.owner_writes(reason=...)` for rows every admitted caller reads but only
+  their author changes.
+- A generated app's AGENTS.md shows the default row access first. It says that
+  `--tenant-scope tenant` needs a tenant bound on each request, which a new app does not
+  wire.
 - Phone header actions wrap below the navigation row, and account Settings offers larger
   touch targets. Selects follow the shared field surface and system dropdown indicator.
   Keyboard-focused fields retain an outline in system high-contrast mode. The sign-in

@@ -134,7 +134,11 @@ or `python` will not resolve.
 - **`uv run terp new module <name>`** — start with who may enter this area of the app.
   Modules are the first access-control boundaries. Group work with the same audience.
   Then decide whose rows an admitted caller can see and whether switching tenants should hide them.
-  For owner-only records in each tenant, pass `--row-access owner --tenant-scope tenant`.
+  With no flags, every caller the module admits shares its rows. For rows each caller
+  sees only for themselves, pass `--row-access owner --tenant-scope application`.
+  `--tenant-scope tenant` needs an app that binds a tenant on each request
+  (`TenantMiddleware`, which a new app does not wire): without one, a tenant-scoped
+  module reads no rows and refuses every write.
   See `uv run terp guide access` for other choices, including named profiles.
   **`uv run terp inspect control-plane`** — your roles, permissions, and per-module
   authority map.

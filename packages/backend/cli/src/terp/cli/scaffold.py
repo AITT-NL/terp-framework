@@ -410,6 +410,8 @@ def new_module_message(
     steps = [
         f"  {package}/main.py   # mount it: from {package}.modules.{name}.module "
         f"import module as {name}_module; add {name}_module to the modules list",
+        f"  uv run pytest tests/{name} -q   # now, and after each change: the generated tests "
+        "compose the module, so a declaration the runtime refuses fails here with its fix",
         "  uv run terp guide business-rules   # for row constraints, calculated columns and status moves",
         f"  uv run terp migrate make {name}{migrate_args}   # generate the first migration",
         f"  uv run terp openapi{app_arg}   # regenerate the contract for /api/v1/{name}/",
@@ -431,6 +433,10 @@ def new_module_message(
             ]
         )
     steps.append(f"  uv run terp check{check_args}   # run the architecture gate locally")
+    steps.append(
+        "  uv run terp verify --profile quick   # before you finish: names what is still missing, "
+        "such as the examples each declared rule needs"
+    )
     notes = "".join(f"\nNote: {note}" for note in module_profile.notes)
     return (
         f"Scaffolded module {name!r} ({len(paths)} files, profile {module_profile.name!r}):\n"

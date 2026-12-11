@@ -73,13 +73,15 @@ class ModuleProfile:
 #: What the scaffold says about the row access it wrote (ADR 0238).
 _OWNER_NOTE = (
     "The table declares RowAccess.owner(): a caller reads and changes only their own rows."
-    " To let a role read every row, declare RowAccess.owner(seen_by=Roles.ADMIN)"
-    " (terp guide ownership)."
+    " To let a role read every row, declare RowAccess.owner(seen_by=Roles.ADMIN). For rows"
+    " every admitted caller reads and only their author changes, declare"
+    " RowAccess.owner_writes(reason=...) (terp guide ownership)."
 )
 _SHARED_NOTE = (
     "The table declares RowAccess.shared(reason=...), so no row has an owner to keep it to."
-    " If each row is one person's, compose OwnedMixin and declare RowAccess.owner() instead"
-    " (terp guide ownership)."
+    " If each row is one person's, compose OwnedMixin and declare RowAccess.owner(). If every"
+    " admitted caller reads every row but only its author changes it, compose OwnedMixin and"
+    " declare RowAccess.owner_writes(reason=...) (terp guide ownership)."
 )
 
 PROFILES: dict[str, ModuleProfile] = {

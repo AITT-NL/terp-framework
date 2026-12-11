@@ -23,6 +23,10 @@ The access model (three layers) — profiles + the access graph
 - After choosing the module audience, answer two row-access questions:
       Whose records can an admitted reader see?   --row-access owner | shared
       Where can they see them?                    --tenant-scope tenant | application
+  Rows every admitted reader sees but only their author changes (bookings, comments)
+  are a third answer: scaffold --row-access owner, then declare
+  RowAccess.owner_writes(reason=...) on the table and adjust the generated access
+  test, where a peer now reads the row but still cannot change it (terp guide ownership).
   For private records inside each tenant, use both answers:
       terp new module journals --row-access owner --tenant-scope tenant
   This selects tenant-owner. A peer in the same tenant cannot see the author's record.
