@@ -1,10 +1,11 @@
 """The executor's proxy variables: the reserved names and ``NO_PROXY``'s grammar hold together.
 
 ``docs/proxy-variables.md`` states which proxy names a release never sets and how every reader
-reads ``NO_PROXY``, with examples each reader's tests copy. This is the spec's half: the
-examples parse, and a small reference reader of the grammar, written from the page's prose
-alone, accepts, refuses and matches each one as the page says. A reader that disagrees with
-an example disagrees with the page.
+reads ``NO_PROXY``; ``proxy-variables.fixtures.json`` holds the examples every reader's tests run.
+This is the spec's half: the examples parse, and a small reference reader of the grammar, written
+from the page's prose alone, accepts, refuses and matches each one as the page says. A reader
+that disagrees with an example disagrees with the page. The examples are read where the packages
+ship them, through ``spec_dir()``, so a reader outside this repository reads the same file.
 """
 
 from __future__ import annotations
@@ -20,8 +21,8 @@ from terp_spec import spec_dir
 _PAGE = (pathlib.Path(__file__).resolve().parents[1] / "docs" / "proxy-variables.md").read_text(
     encoding="utf-8"
 )
-_SECTION = _PAGE.split("### Examples", 1)[1]
-_EXAMPLES = json.loads(re.search(r"```json\n(.*?)\n```", _SECTION, re.S).group(1))
+_FIXTURES = "proxy-variables.fixtures.json"
+_EXAMPLES = json.loads((spec_dir() / _FIXTURES).read_text(encoding="utf-8"))
 _SCHEMA = json.loads((spec_dir() / "resolved-deployment.schema.json").read_text(encoding="utf-8"))
 
 _LABEL = r"[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?"
@@ -72,7 +73,7 @@ def _matches(entry: str, host: str, port: int) -> bool:
 
 
 def test_the_examples_are_lists_of_their_own_kind() -> None:
-    assert set(_EXAMPLES) == {"accepted", "refused", "matches"}
+    assert set(_EXAMPLES) == {"_comment", "accepted", "refused", "matches"}
     assert _EXAMPLES["accepted"] and _EXAMPLES["refused"] and _EXAMPLES["matches"]
     assert not set(_EXAMPLES["accepted"]) & set(_EXAMPLES["refused"])
     for case in _EXAMPLES["matches"]:
@@ -104,3 +105,7 @@ def test_the_page_names_the_reserved_names_the_schema_lists() -> None:
     assert len(reserved) == 8
     for name in reserved:
         assert f"`{name}`" in _PAGE.split("## `NO_PROXY`", 1)[0], name
+
+
+def test_the_page_names_the_file_that_holds_the_examples() -> None:
+    assert f"`{_FIXTURES}`" in _PAGE.split("### Examples", 1)[1]

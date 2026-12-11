@@ -15,7 +15,8 @@ lowercase spelling, and on Windows a name ignores case. The name pattern already
 lowercase name out of a document, so no valid document changes; an executor that takes a
 variable name from anywhere else, such as an app's environment schema, refuses all eight. A new
 page states `NO_PROXY`'s grammar, one for the executor that writes the value and the app that
-reads it, with the accepted, refused and matching examples every reader's tests copy.
+reads it. The accepted, refused and matching examples every reader's tests run ship beside the
+schemas as `proxy-variables.fixtures.json`, in both packages.
 [The executor's proxy variables](docs/proxy-variables.md)
 
 ## 0.53.0

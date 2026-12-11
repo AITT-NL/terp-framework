@@ -46,6 +46,7 @@ packages = ["terp_spec"]
 "deployment-declaration.fixtures.json" = "terp_spec/deployment-declaration.fixtures.json"
 "resolved-deployment.schema.json" = "terp_spec/resolved-deployment.schema.json"
 "resolved-deployment.fixtures.json" = "terp_spec/resolved-deployment.fixtures.json"
+"proxy-variables.fixtures.json" = "terp_spec/proxy-variables.fixtures.json"
 "workbench-declaration.schema.json" = "terp_spec/workbench-declaration.schema.json"
 "workbench-declaration.fixtures.json" = "terp_spec/workbench-declaration.fixtures.json"
 "conversation-events.schema.json" = "terp_spec/conversation-events.schema.json"

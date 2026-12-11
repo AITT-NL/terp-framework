@@ -22,8 +22,6 @@ import base64
 import gc
 import json
 import logging
-import pathlib
-import re
 import socket
 import ssl
 import threading
@@ -34,6 +32,7 @@ from collections.abc import Iterator
 import httpcore
 import httpx
 import pytest
+import terp_spec
 
 from terp.capabilities.egress import (
     EgressAttempt,
@@ -64,7 +63,6 @@ from terp.core.config import settings
 from .test_egress import _mock_httpx
 from .test_mail import _Authority, _issue
 
-_REPO = pathlib.Path(__file__).resolve().parents[2]
 _DESTINATION = "api.example.test"
 _PUBLIC = "93.184.216.34"
 _SECRET = "s3cret-pw"
@@ -684,47 +682,18 @@ def test_the_credentials_are_decoded_and_kept_out_of_the_repr() -> None:
     assert proxy.address == "proxy.example:3128"
 
 
-#: ``NO_PROXY``'s examples, copied from terp-spec 0.54.0: ``docs/proxy-variables.md``, section
-#: "NO_PROXY", "Examples". Every reader runs the same ones, and the runner holds a copy too.
-#: ``test_the_copied_examples_are_the_spec_pages_own`` keeps this copy in step with the page.
-_SPEC_ACCEPTED = [
-    "*", "example.test", ".example.test", "*.example.test", "example.test.",
-    "API.Example.Test", "host_1.example.test", "localhost", "example.test:8443", "10.1.2.3",
-    "10.0.0.0/8", "10.0.0.0/8:443", "fd00::1", "fd00::/8", "[fd00::1]", "[fd00::/8]:443",
-    " example.test ",
-]
-_SPEC_REFUSED = [
-    "<local>", "10.*", "10.0", "192.168.1", ".", "*.", "exa mple.test", "a..b", "-",
-    "-example.test", "example-.test", "example.test:0", "example.test:65536", "example.test:",
-    "[example.test]:443", "[10.0.0.1]:443", "*.*.example.test", "*example.test", "*:443",
-    "example.test/24", "10.0.0.1/33", "fe80::1%eth0", "http://proxy.example.test",
-]
-_SPEC_MATCHES = [
-    ("*", "api.example.test", 443, True),
-    ("example.test", "example.test", 443, True),
-    ("example.test", "api.example.test", 443, True),
-    (".example.test", "api.example.test", 443, True),
-    ("*.example.test", "api.example.test", 443, True),
-    ("example.test", "badexample.test", 443, False),
-    ("ample.test", "api.example.test", 443, False),
-    ("example.test:443", "api.example.test", 443, True),
-    ("example.test:8443", "api.example.test", 443, False),
-    ("10.0.0.0/8", "10.1.2.3", 443, True),
-    ("10.1.2.3", "10.1.2.3", 443, True),
-    ("10.0.0.0/8:443", "10.1.2.3", 8443, False),
-    ("10.0.0.0/8", "api.example.test", 443, False),
-    ("fd00::/8", "fd00::1", 443, True),
-    ("[fd00::/8]:443", "fd00::1", 443, True),
-    ("[fd00::/8]:443", "fd00::1", 8443, False),
-]
+#: ``NO_PROXY``'s examples, read where terp-spec ships them (0.54.0 on): every reader of the
+#: grammar ``docs/proxy-variables.md`` states runs the same ones, and the runner holds a copy.
+_SPEC_EXAMPLES = json.loads(
+    (terp_spec.spec_dir() / "proxy-variables.fixtures.json").read_text(encoding="utf-8")
+)
+_SPEC_ACCEPTED: list[str] = _SPEC_EXAMPLES["accepted"]
+_SPEC_REFUSED: list[str] = _SPEC_EXAMPLES["refused"]
+_SPEC_MATCHES = [tuple(case) for case in _SPEC_EXAMPLES["matches"]]
 
 
-def test_the_copied_examples_are_the_spec_pages_own() -> None:
-    page = (_REPO / "packages" / "spec" / "docs" / "proxy-variables.md").read_text(encoding="utf-8")
-    examples = json.loads(re.search(r"```json\n(.*?)\n```", page.split("### Examples", 1)[1], re.S)[1])
-    assert examples["accepted"] == _SPEC_ACCEPTED
-    assert examples["refused"] == _SPEC_REFUSED
-    assert [tuple(case) for case in examples["matches"]] == _SPEC_MATCHES
+def test_the_spec_ships_examples_of_each_kind() -> None:
+    assert _SPEC_ACCEPTED and _SPEC_REFUSED and _SPEC_MATCHES
 
 
 @pytest.mark.parametrize("entry", _SPEC_ACCEPTED)

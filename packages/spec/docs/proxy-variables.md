@@ -50,73 +50,8 @@ settings), `10.*` or `10.0` (a prefix of addresses: write the network, `10.0.0.0
 
 ### Examples
 
-Every reader of `NO_PROXY` runs these. A reader's tests copy them, naming this section.
-`accepted` and `refused` are single entries. Each `matches` case is
-`[entry, destination host, destination port, whether the entry matches]`.
-
-```json
-{
-  "accepted": [
-    "*",
-    "example.test",
-    ".example.test",
-    "*.example.test",
-    "example.test.",
-    "API.Example.Test",
-    "host_1.example.test",
-    "localhost",
-    "example.test:8443",
-    "10.1.2.3",
-    "10.0.0.0/8",
-    "10.0.0.0/8:443",
-    "fd00::1",
-    "fd00::/8",
-    "[fd00::1]",
-    "[fd00::/8]:443",
-    " example.test "
-  ],
-  "refused": [
-    "<local>",
-    "10.*",
-    "10.0",
-    "192.168.1",
-    ".",
-    "*.",
-    "exa mple.test",
-    "a..b",
-    "-",
-    "-example.test",
-    "example-.test",
-    "example.test:0",
-    "example.test:65536",
-    "example.test:",
-    "[example.test]:443",
-    "[10.0.0.1]:443",
-    "*.*.example.test",
-    "*example.test",
-    "*:443",
-    "example.test/24",
-    "10.0.0.1/33",
-    "fe80::1%eth0",
-    "http://proxy.example.test"
-  ],
-  "matches": [
-    ["*", "api.example.test", 443, true],
-    ["example.test", "example.test", 443, true],
-    ["example.test", "api.example.test", 443, true],
-    [".example.test", "api.example.test", 443, true],
-    ["*.example.test", "api.example.test", 443, true],
-    ["example.test", "badexample.test", 443, false],
-    ["ample.test", "api.example.test", 443, false],
-    ["example.test:443", "api.example.test", 443, true],
-    ["example.test:8443", "api.example.test", 443, false],
-    ["10.0.0.0/8", "10.1.2.3", 443, true],
-    ["10.1.2.3", "10.1.2.3", 443, true],
-    ["10.0.0.0/8:443", "10.1.2.3", 8443, false],
-    ["10.0.0.0/8", "api.example.test", 443, false],
-    ["fd00::/8", "fd00::1", 443, true],
-    ["[fd00::/8]:443", "fd00::1", 443, true],
-    ["[fd00::/8]:443", "fd00::1", 8443, false]
-  ]
-}
-```
+Every reader of `NO_PROXY` runs the examples in `proxy-variables.fixtures.json`, beside the
+schemas. It ships in both packages: `terp_spec/proxy-variables.fixtures.json` in the wheel, where
+`terp_spec.spec_dir()` finds it, and the npm package's root. A reader's tests read it there, or
+copy it, naming the release they copied it from. `accepted` and `refused` are single entries.
+Each `matches` case is `[entry, destination host, destination port, whether the entry matches]`.

@@ -13,6 +13,7 @@
     "deployment-declaration.fixtures.json",
     "resolved-deployment.schema.json",
     "resolved-deployment.fixtures.json",
+    "proxy-variables.fixtures.json",
     "workbench-declaration.schema.json",
     "workbench-declaration.fixtures.json",
     "conversation-events.schema.json",

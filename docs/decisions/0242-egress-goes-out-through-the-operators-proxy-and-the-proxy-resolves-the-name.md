@@ -89,8 +89,9 @@ grammar terp-spec states for every reader, from 0.54.0 (`docs/proxy-variables.md
 names, domains (`.example.com`, `example.com`, `*.example.com`), IPv4 and IPv6 addresses and
 CIDR networks, each but `*` with an optional `:port`, and an IPv6 entry in brackets before a
 port. A network matches only an IP-literal destination: a name is never resolved to match one.
-The executor that writes the value runs the same examples, so it refuses at its own start what
-this reader would refuse.
+The executor that writes the value runs the same examples (`proxy-variables.fixtures.json`,
+which the spec ships in both packages), so it refuses at its own start what this reader would
+refuse.
 
 **The proxy's own address may be private or loopback.** On a client network it nearly always
 is, and refusing it would refuse the only way out. It is not a destination a request can steer:

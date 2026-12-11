@@ -143,9 +143,9 @@ decision, 0001 onwards.
   in it: write `HTTPS_PROXY` as `http://host:port`, and correct or remove the `NO_PROXY` entry it
   names. The contracts move to terp-spec 0.54.0, and every pin with them: it reserves the proxy
   names in both spellings (`https_proxy`, `http_proxy`, `no_proxy` and `all_proxy` beside the
-  uppercase four) and states `NO_PROXY`'s grammar with the examples each reader runs
-  (`packages/spec/docs/proxy-variables.md`). Release `spec-v0.54.0` before the framework release
-  that pins it.
+  uppercase four), states `NO_PROXY`'s grammar (`packages/spec/docs/proxy-variables.md`) and
+  ships the examples each reader runs as `proxy-variables.fixtures.json`, in the wheel and the npm
+  package alike. Release `spec-v0.54.0` before the framework release that pins it.
 
 ## 0.52.0 — 2026-12-08
 
