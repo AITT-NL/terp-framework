@@ -20,7 +20,10 @@ from __future__ import annotations
 
 import base64
 import gc
+import json
 import logging
+import pathlib
+import re
 import socket
 import ssl
 import threading
@@ -60,6 +63,7 @@ from terp.core.config import settings
 from .test_egress import _mock_httpx
 from .test_mail import _Authority, _issue
 
+_REPO = pathlib.Path(__file__).resolve().parents[2]
 _DESTINATION = "api.example.test"
 _PUBLIC = "93.184.216.34"
 _SECRET = "s3cret-pw"
@@ -678,54 +682,97 @@ def test_the_credentials_are_decoded_and_kept_out_of_the_repr() -> None:
     assert proxy.address == "proxy.example:3128"
 
 
+#: ``NO_PROXY``'s examples, copied from terp-spec 0.54.0: ``docs/proxy-variables.md``, section
+#: "NO_PROXY", "Examples". Every reader runs the same ones, and the runner holds a copy too.
+#: ``test_the_copied_examples_are_the_spec_pages_own`` keeps this copy in step with the page.
+_SPEC_ACCEPTED = [
+    "*", "example.test", ".example.test", "*.example.test", "example.test.",
+    "API.Example.Test", "host_1.example.test", "localhost", "example.test:8443", "10.1.2.3",
+    "10.0.0.0/8", "10.0.0.0/8:443", "fd00::1", "fd00::/8", "[fd00::1]", "[fd00::/8]:443",
+    " example.test ",
+]
+_SPEC_REFUSED = [
+    "<local>", "10.*", "10.0", "192.168.1", ".", "*.", "exa mple.test", "a..b", "-",
+    "-example.test", "example-.test", "example.test:0", "example.test:65536", "example.test:",
+    "[example.test]:443", "[10.0.0.1]:443", "*.*.example.test", "*example.test", "*:443",
+    "example.test/24", "10.0.0.1/33", "fe80::1%eth0", "http://proxy.example.test",
+]
+_SPEC_MATCHES = [
+    ("*", "api.example.test", 443, True),
+    ("example.test", "example.test", 443, True),
+    ("example.test", "api.example.test", 443, True),
+    (".example.test", "api.example.test", 443, True),
+    ("*.example.test", "api.example.test", 443, True),
+    ("example.test", "badexample.test", 443, False),
+    ("ample.test", "api.example.test", 443, False),
+    ("example.test:443", "api.example.test", 443, True),
+    ("example.test:8443", "api.example.test", 443, False),
+    ("10.0.0.0/8", "10.1.2.3", 443, True),
+    ("10.1.2.3", "10.1.2.3", 443, True),
+    ("10.0.0.0/8:443", "10.1.2.3", 8443, False),
+    ("10.0.0.0/8", "api.example.test", 443, False),
+    ("fd00::/8", "fd00::1", 443, True),
+    ("[fd00::/8]:443", "fd00::1", 443, True),
+    ("[fd00::/8]:443", "fd00::1", 8443, False),
+]
+
+
+def test_the_copied_examples_are_the_spec_pages_own() -> None:
+    page = (_REPO / "packages" / "spec" / "docs" / "proxy-variables.md").read_text(encoding="utf-8")
+    examples = json.loads(re.search(r"```json\n(.*?)\n```", page.split("### Examples", 1)[1], re.S)[1])
+    assert examples["accepted"] == _SPEC_ACCEPTED
+    assert examples["refused"] == _SPEC_REFUSED
+    assert [tuple(case) for case in examples["matches"]] == _SPEC_MATCHES
+
+
+@pytest.mark.parametrize("entry", _SPEC_ACCEPTED)
+def test_a_no_proxy_entry_the_spec_accepts_is_read(entry: str) -> None:
+    assert proxy_from_environment({"HTTPS_PROXY": "http://proxy.example:3128", "NO_PROXY": entry})
+
+
+@pytest.mark.parametrize("entry", _SPEC_REFUSED)
+def test_a_no_proxy_entry_the_spec_refuses_is_refused_with_the_accepted_forms(entry: str) -> None:
+    with pytest.raises(EgressProxyConfigurationError) as refused:
+        proxy_from_environment(
+            {"HTTPS_PROXY": "http://proxy.example:3128", "NO_PROXY": f"ok.example,{entry}"}
+        )
+    problem = refused.value.log_context["problem"]
+    assert problem.startswith(f"NO_PROXY entry 2 ({entry.strip().lower()!r}) is not one")
+    assert "an IPv4 or IPv6 address, or a network in CIDR form" in problem
+    assert "Correct the entry or remove it" in problem
+    assert refused.value.log_context["entry"] == 2
+    # The entry is the operator's network detail: in the log context, never the message.
+    assert str(refused.value) == EgressProxyConfigurationError.default_message
+
+
+@pytest.mark.parametrize(("entry", "host", "port", "matched"), _SPEC_MATCHES)
+def test_a_no_proxy_entry_matches_as_the_spec_says(
+    entry: str, host: str, port: int, matched: bool,
+) -> None:
+    proxy = proxy_from_environment({"HTTPS_PROXY": "http://proxy.example:3128", "NO_PROXY": entry})
+    assert proxy is not None
+    assert proxy.carries(host, port) is not matched
+
+
 @pytest.mark.parametrize(
-    ("no_proxy", "host", "port", "carried"),
+    ("no_proxy", "host", "carried"),
     [
-        ("", _DESTINATION, 443, True),
-        ("*", _DESTINATION, 443, False),
-        (_DESTINATION, _DESTINATION, 443, False),
-        (".example.test", _DESTINATION, 443, False),
-        ("example.test", _DESTINATION, 443, False),
-        ("*.example.test", _DESTINATION, 443, False),
-        ("ample.test", _DESTINATION, 443, True),  # a suffix only at a label boundary
-        (f"{_DESTINATION}:443", _DESTINATION, 443, False),
-        (f"{_DESTINATION}:8443", _DESTINATION, 443, True),
-        ("10.0.0.0/8", "10.1.2.3", 443, False),
-        ("10.1.2.3", "10.1.2.3", 443, False),
-        ("10.0.0.0/8:443", "10.1.2.3", 8443, True),
-        ("10.0.0.0/8", _DESTINATION, 443, True),  # a name is never resolved to match
-        ("[fd00::/8]:443", "fd00::1", 443, False),
-        ("fd00::/8", "fd00::1", 443, False),
-        (" other.test , ,example.test ", _DESTINATION, 443, False),
-        ("", "localhost", 443, False),
-        ("", "app.localhost", 443, False),
-        ("", "127.0.0.1", 443, False),
-        ("", "::1", 443, False),
-        ("", "::ffff:127.0.0.1", 443, False),
+        ("", _DESTINATION, True),
+        (" other.test , ,example.test ", _DESTINATION, False),  # a list, blanks skipped
+        ("\tother.test,\texample.test\t", _DESTINATION, False),
+        ("", "localhost", False),  # loopback: this reader keeps it off the proxy
+        ("", "app.localhost", False),
+        ("", "127.0.0.1", False),
+        ("", "::1", False),
+        ("", "::ffff:127.0.0.1", False),
     ],
 )
-def test_no_proxy_keeps_what_it_names_from_the_proxy(
-    no_proxy: str, host: str, port: int, carried: bool,
+def test_a_no_proxy_list_and_loopback_are_read_beside_the_entries(
+    no_proxy: str, host: str, carried: bool,
 ) -> None:
     proxy = proxy_from_environment({"HTTPS_PROXY": "http://proxy.example:3128", "NO_PROXY": no_proxy})
     assert proxy is not None
-    assert proxy.carries(host, port) is carried
-
-
-@pytest.mark.parametrize(
-    ("no_proxy", "position"),
-    [("bad host", 1), ("ok.example,exa mple.test", 2), ("host.example:99999", 1),
-     ("host.example:0", 1), ("-", 1), ("a..b", 1), ("<local>", 1)],
-)
-def test_a_no_proxy_entry_that_cannot_be_read_is_refused(no_proxy: str, position: int) -> None:
-    with pytest.raises(EgressProxyConfigurationError) as refused:
-        proxy_from_environment({"HTTPS_PROXY": "http://proxy.example:3128", "NO_PROXY": no_proxy})
-    problem = refused.value.log_context["problem"]
-    assert problem.startswith(f"NO_PROXY entry {position} ")
-    assert "Correct the entry or remove it" in problem
-    assert refused.value.log_context["entry"] == position
-    # The entry is the operator's network detail: in the log context, never the message.
-    assert str(refused.value) == EgressProxyConfigurationError.default_message
+    assert proxy.carries(host, 443) is carried
 
 
 def test_loopback_is_never_the_proxys_to_carry() -> None:

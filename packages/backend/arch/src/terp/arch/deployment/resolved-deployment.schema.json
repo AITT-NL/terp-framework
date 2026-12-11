@@ -460,7 +460,7 @@
   },
   "$defs": {
     "refusedEnvironmentNames": {
-      "description": "Variable names a release never sets. The executor owns them, and sets from its own host's configuration what a host needs, such as a proxy or a certificate bundle.",
+      "description": "Variable names a release never sets. The executor owns them, and sets from its own host's configuration what a host needs, such as a proxy or a certificate bundle. The proxy names are reserved in both spellings, because many programs read the lowercase one and on Windows a name ignores case. The name pattern already keeps a lowercase name out of a document; an executor that takes a name from anywhere else refuses these by this list. How a reader reads NO_PROXY: docs/proxy-variables.md.",
       "enum": [
         "ALL_PROXY",
         "HOME",
@@ -468,7 +468,11 @@
         "HTTP_PROXY",
         "NO_PROXY",
         "PATH",
-        "REQUESTS_CA_BUNDLE"
+        "REQUESTS_CA_BUNDLE",
+        "all_proxy",
+        "http_proxy",
+        "https_proxy",
+        "no_proxy"
       ]
     },
     "refusedEnvironmentPrefixes": {

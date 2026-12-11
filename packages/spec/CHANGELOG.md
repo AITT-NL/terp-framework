@@ -7,6 +7,17 @@ equal the checked-in `VERSION` — held by `tests/test_changelog.py`. A reader p
 to an earlier version reads this file to see exactly what changed since. Up to
 0.43.0 this package also carried the rule catalog, and the entries below record it.
 
+## 0.54.0
+
+The proxy names are reserved in both spellings: `refusedEnvironmentNames` adds `https_proxy`,
+`http_proxy`, `no_proxy` and `all_proxy` beside the uppercase four. Many programs read the
+lowercase spelling, and on Windows a name ignores case. The name pattern already keeps a
+lowercase name out of a document, so no valid document changes; an executor that takes a
+variable name from anywhere else, such as an app's environment schema, refuses all eight. A new
+page states `NO_PROXY`'s grammar, one for the executor that writes the value and the app that
+reads it, with the accepted, refused and matching examples every reader's tests copy.
+[The executor's proxy variables](docs/proxy-variables.md)
+
 ## 0.53.0
 
 An example can name a decision made in code. A decision example carries `decisionId` where a

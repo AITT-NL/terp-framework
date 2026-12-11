@@ -46,9 +46,10 @@ destination meets the same checks, and an IPv6 literal is refused through the pr
 it by a host name, or list it in `NO_PROXY`. One deadline covers the connection to the proxy,
 its answer and the exchange inside the tunnel; redirects are not followed. Destinations
 `NO_PROXY` names, loopback destinations and plain `http` destinations are reached
-directly, resolved and pinned as before. `NO_PROXY` takes `*`, host names, domains
-(`.example.com`), IP addresses and CIDR networks, each with an optional `:port`. An
-inspecting proxy's CA is trusted through `SSL_CERT_FILE`.
+directly, resolved and pinned as before. `NO_PROXY` is read by the grammar terp-spec
+states for every reader (`docs/proxy-variables.md`, from 0.54.0): `*`, host names, domains
+(`.example.com`), IPv4 and IPv6 addresses and CIDR networks, each but `*` with an optional
+`:port`. An inspecting proxy's CA is trusted through `SSL_CERT_FILE`.
 
 The proxy's own address may be private or loopback: it is the operator's, not a
 destination a request can steer. Its credentials go to the proxy as

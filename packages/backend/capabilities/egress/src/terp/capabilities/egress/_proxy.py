@@ -52,8 +52,10 @@ _PROXY_FORM = (
     "internet directly."
 )
 _BYPASS_FORM = (
-    "An entry is *, a host name, a domain written .example.com, an IP address or a network "
-    "in CIDR form, each optionally followed by :port. Correct the entry or remove it."
+    "An entry is *, a host name (.example.com or *.example.com for a domain), an IPv4 or "
+    "IPv6 address, or a network in CIDR form, each but * optionally followed by :port, with "
+    "an IPv6 address or network in brackets before a port: [fd00::/8]:443. Correct the "
+    "entry or remove it."
 )
 
 
@@ -101,9 +103,11 @@ def is_loopback(host: str) -> bool:
 
 @dataclass(frozen=True)
 class _Bypass:
-    """One ``NO_PROXY`` entry. A name matches itself and every name under it; a network
-    matches an IP-literal destination inside it. A destination's name is never resolved
-    to match a network: the proxy resolves names, not this process."""
+    """One ``NO_PROXY`` entry, read by the grammar terp-spec states for every reader
+    (``docs/proxy-variables.md``, from 0.54.0). A name matches itself and every name under
+    it; a network matches an IP-literal destination inside it. A destination's name is
+    never resolved to match a network, and a name never matches an IP literal: its last
+    label is never all digits."""
 
     name: str | None = None
     network: _Network | None = None
@@ -123,24 +127,36 @@ class _Bypass:
 
 
 def _parse_entry(position: int, raw: str) -> _Bypass:
-    entry = raw.strip().lower()
+    entry = raw.strip(" \t").lower()
     if entry == "*":
         return _Bypass(every=True)
+    if "%" in entry:  # an IPv6 zone names an interface of one machine, no destination
+        raise _bad_entry(position, entry)
     port: int | None = None
     host = entry
     with_port = _WITH_PORT.fullmatch(entry)
     if with_port is not None:
         host, port = with_port["host"], int(with_port["port"])
         if not 0 < port < 65536:
-            raise _bad_entry(position, raw.strip())
-    host = host.removeprefix("[").removesuffix("]") if host.startswith("[") else host
+            raise _bad_entry(position, entry)
+    if host.startswith("["):
+        # Brackets are for IPv6 alone, as in a URL.
+        try:
+            network = ipaddress.ip_network(host.removeprefix("[").removesuffix("]"), strict=False)
+        except ValueError:
+            network = None
+        if network is None or network.version != 6 or not host.endswith("]"):
+            raise _bad_entry(position, entry)
+        return _Bypass(network=network, port=port)
     try:
         return _Bypass(network=ipaddress.ip_network(host, strict=False), port=port)
     except ValueError:
         pass
-    name = host.removeprefix("*.").removeprefix(".").rstrip(".")
-    if not name or _NAME.fullmatch(name) is None:
-        raise _bad_entry(position, raw.strip())
+    name = host.removeprefix("*.").removeprefix(".").removesuffix(".")
+    # A last label of digits is an address written short (10.0) or a prefix (192.168.1),
+    # which this grammar reads as neither: a network in CIDR form says what is meant.
+    if _NAME.fullmatch(name) is None or name.rpartition(".")[2].isdigit():
+        raise _bad_entry(position, entry)
     return _Bypass(name=name, port=port)
 
 

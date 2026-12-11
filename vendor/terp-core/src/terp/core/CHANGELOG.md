@@ -123,7 +123,8 @@ decision, 0001 onwards.
   proxy then resolves the name itself, and nothing is pinned. A name only the proxy resolves to
   an internal address, or one rebound between the two lookups, is the proxy's own destination
   rules to hold. An IPv6-literal destination is refused through the proxy, with a host name or a
-  `NO_PROXY` entry as the remedy. Destinations `NO_PROXY` names,
+  `NO_PROXY` entry as the remedy. `NO_PROXY` is read by the grammar terp-spec 0.54.0 states for
+  every reader, which the deploy tool that writes it applies too. Destinations `NO_PROXY` names,
   loopback and plain `http` go direct, resolved and pinned as before. The proxy may sit on a
   private address; credentials in its address go to it as `Proxy-Authorization` and into no log
   line or error. `create_app` reads both values once before the app serves (a boot check), so
@@ -140,7 +141,11 @@ decision, 0001 onwards.
   `this machine's proxy setting cannot be used: ...`, and `terp maintenance` reports the
   vulnerability database and the registries as not reached with the same sentence. The remedy is
   in it: write `HTTPS_PROXY` as `http://host:port`, and correct or remove the `NO_PROXY` entry it
-  names.
+  names. The contracts move to terp-spec 0.54.0, and every pin with them: it reserves the proxy
+  names in both spellings (`https_proxy`, `http_proxy`, `no_proxy` and `all_proxy` beside the
+  uppercase four) and states `NO_PROXY`'s grammar with the examples each reader runs
+  (`packages/spec/docs/proxy-variables.md`). Release `spec-v0.54.0` before the framework release
+  that pins it.
 
 ## 0.52.0 — 2026-12-08
 
