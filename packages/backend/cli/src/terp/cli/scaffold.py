@@ -422,6 +422,7 @@ def new_module_message(
                 f"  frontend/src/modules/{name}/{_pascal(name)}CreateForm.tsx   # optional custom form and its submission tests",
                 "  npm --prefix frontend run generate   # regenerate the typed client",
                 f"  uv run terp routes   # regenerate src/routes.gen.d.ts for /{name}",
+                f"  npm --prefix frontend test -- src/modules/{name}/   # run this module's frontend tests",
             ]
         )
     steps.append(f"  uv run terp check{check_args}   # run the architecture gate locally")

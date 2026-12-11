@@ -48,24 +48,37 @@ import { expect, it, vi } from "vitest";
 
 import { __PASCAL__CreateForm } from "./__PASCAL__CreateForm";
 
-it("submits once and keeps edits made while saving", async () => {
-  let finish!: () => void;
-  const pending = new Promise<void>((resolve) => { finish = resolve; });
+function renderPendingForm() {
+  let resolveSave!: () => void;
+  const pending = new Promise<void>((resolve) => { resolveSave = resolve; });
   const save = vi.fn(() => pending);
   render(<__PASCAL__CreateForm nameLabel="Name" onCreate={save} />);
   const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Name" });
-  const form = input.form!;
   fireEvent.change(input, { target: { value: "First" } });
+  const finishSave = () => act(async () => { resolveSave(); await pending; });
+  return { input, save, finishSave };
+}
+
+it("sends one create request for two immediate submissions", async () => {
+  const { input, save, finishSave } = renderPendingForm();
+  const form = input.form!;
   act(() => {
     fireEvent.submit(form);
     fireEvent.submit(form);
   });
   expect(save).toHaveBeenCalledExactlyOnceWith({ name: "First" });
   expect(screen.getByRole("button")).toBeDisabled();
-  fireEvent.change(input, { target: { value: "Next" } });
-  await act(async () => { finish(); await pending; });
-  expect(input).toHaveValue("Next");
+  await finishSave();
   expect(screen.getByRole("button")).toBeEnabled();
+});
+
+it("keeps a later edit when the submitted draft succeeds", async () => {
+  const { input, save, finishSave } = renderPendingForm();
+  fireEvent.submit(input.form!);
+  expect(save).toHaveBeenCalledExactlyOnceWith({ name: "First" });
+  fireEvent.change(input, { target: { value: "Next" } });
+  await finishSave();
+  expect(input).toHaveValue("Next");
 });
 
 it("retains a failed draft, then clears it after a successful retry", async () => {
