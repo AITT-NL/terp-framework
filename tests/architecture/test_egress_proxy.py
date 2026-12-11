@@ -613,8 +613,9 @@ def test_the_proxys_addresses_are_tried_in_turn_and_only_they_are_dialled(
                                      {"HTTP_PROXY": "http://p.example:1"},
                                      {"ALL_PROXY": "http://p.example:1"}])
 def test_only_the_uppercase_https_proxy_names_a_proxy(environ: dict[str, str]) -> None:
-    """The lowercase spelling is a name an app may declare as its own variable, and
-    HTTP_PROXY and ALL_PROXY are what trust_env would read beside it: none is the operator's."""
+    """The lowercase spelling, HTTP_PROXY and ALL_PROXY are what trust_env would read beside
+    it, and the deploy tool sets none of them. A name is matched as the mapping holds it, so
+    this holds on Linux; on Windows the process environment ignores case."""
     assert proxy_from_environment(environ) is None
 
 

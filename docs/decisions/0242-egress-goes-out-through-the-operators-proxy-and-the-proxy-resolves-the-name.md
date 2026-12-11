@@ -17,8 +17,9 @@
   guard admits the client's connection to the proxy).
 - **Relates:** [ADR 0220](0220-a-deploy-tools-edge-adds-its-hop-and-a-release-records-the-framework-it-runs.md)
   (a fact of the host the deploy tool sets, under a name the app may not declare), the
-  resolved deployment's `refusedEnvironmentNames` (`HTTPS_PROXY`, `NO_PROXY`,
-  `REQUESTS_CA_BUNDLE`, and the `SSL_CERT_` prefix are the executor's).
+  resolved deployment's `refusedEnvironmentNames` (the proxy names in both spellings,
+  `REQUESTS_CA_BUNDLE`, and the `SSL_CERT_` prefix are the executor's; terp-spec 0.54.0 adds
+  the lowercase four).
 
 ## Context
 
@@ -37,15 +38,17 @@ an app made through `EgressClient` failed in Test and production, while it worke
 development, where the machine had a direct way out.
 
 Turning `trust_env` on is not the fix. It reads more than the operator set: the lowercase
-spellings, which an app may declare as variables of its own, `HTTP_PROXY` and `ALL_PROXY`.
+spellings, `HTTP_PROXY` and `ALL_PROXY`, which a process inherits from wherever it was
+started.
 And the request it would hand a proxy is still pinned to an address this process resolved,
 which says nothing about the address the proxy connects to.
 
 ## Decision
 
 **The default transport sends `https` through the proxy `HTTPS_PROXY` names.** The client
-reads exactly `HTTPS_PROXY` and `NO_PROXY`, the two names the deployment contract reserves,
-once, when it is built, and nothing else `trust_env` would read. An `https` request whose host
+reads exactly `HTTPS_PROXY` and `NO_PROXY`, two of the eight proxy names the deployment
+contract reserves (the four `*_PROXY` names in both spellings), once, when it is built, and
+nothing else `trust_env` would read. An `https` request whose host
 `NO_PROXY` does not name goes to the proxy as `CONNECT host:port`; TLS is negotiated inside the
 tunnel and verified against the destination's name, with the deployment's CA selection
 (`SSL_CERT_FILE`, `SSL_CERT_DIR`), which is where an inspecting proxy's CA is trusted. The
@@ -135,7 +138,9 @@ handed a pinned target as before.
   never proxied: a webhook's destination is a subscriber's URL with no allowlist, so the
   private-address check is its only control, and a proxy that resolves the name would take it
   away. Delivering webhooks from a proxy-only host is left open.
-- **What is not read:** the lowercase spellings, `HTTP_PROXY`, `ALL_PROXY`, PAC files and WPAD,
+- **What is not read:** the lowercase spellings (on Linux; on Windows the process environment
+  ignores case, so there `https_proxy` is `HTTPS_PROXY`), `HTTP_PROXY`, `ALL_PROXY`, PAC files
+  and WPAD,
   and proxy authentication other than Basic (NTLM, Negotiate). An app that installs the egress
   guard and uses a vendor SDK on a proxy-only host has no way out for the SDK yet: admitting the
   SDK's tunnel would take its destinations past the name rule.

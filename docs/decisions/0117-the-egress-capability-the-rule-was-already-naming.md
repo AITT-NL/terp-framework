@@ -2,6 +2,9 @@
 
 - **Status:** Accepted
 - **Date:** 2026-09-06
+- **Amended by:** [ADR 0242](0242-egress-goes-out-through-the-operators-proxy-and-the-proxy-resolves-the-name.md)
+  (2026-12-11): the default transport sends `https` through the proxy `HTTPS_PROXY` names, so a
+  deployment that needs one no longer writes its own sender.
 - **Relates:** [ADR 0096](0096-typed-seams-cover-the-common-case.md) (a checked seam that
   does not cover the common case is a hole — this is that finding applied to the seam
   the outbound-HTTP rule pointed at),

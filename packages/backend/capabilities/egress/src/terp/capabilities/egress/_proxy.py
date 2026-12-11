@@ -5,9 +5,13 @@ nothing else. The deploy tool owns ``HTTPS_PROXY`` and ``NO_PROXY`` (an app may 
 declare them) and sets them on the app's services where the network needs them. This
 module reads exactly those two names, from a mapping the caller hands it, and nothing
 else the environment holds: not the lowercase spellings, not ``HTTP_PROXY`` or
-``ALL_PROXY``, which ``httpx``'s ``trust_env`` would also read. A lowercase name is one
-an app may declare as its own variable, and the operator's proxy is not the app's to
-choose.
+``ALL_PROXY``, which ``httpx``'s ``trust_env`` would also read. The deployment contract
+reserves all eight (``refusedEnvironmentNames`` in terp-spec's resolved deployment, the
+lowercase four from 0.54.0), so a release sets none of them, and reading only the two the
+deploy tool sets keeps a proxy the process inherited from wherever it was started from
+choosing the app's way out. A name is matched as the mapping holds it: on Linux
+``https_proxy`` is another variable and is not read, while on Windows the process
+environment ignores case, so there it is ``HTTPS_PROXY``.
 
 A value that cannot be read is refused with :class:`EgressProxyConfigurationError`. Its
 message is a generic sentence, because a client of the app may be shown it; the sentence
@@ -227,8 +231,8 @@ def proxy_from_environment(environ: Mapping[str, str]) -> EgressProxy | None:
     scheme = parts.scheme.lower()
     if scheme != "http":
         raise _unusable(
-            f"it names the {scheme} scheme, and the proxy is reached with http://, where the "
-            "request to the destination stays TLS from end to end inside the tunnel"
+            f"it names the {scheme} scheme, and the proxy is reached with http://: the "
+            "request to the destination is sent with TLS inside the tunnel"
         )
     if not host:
         raise _unusable("it names no host")
