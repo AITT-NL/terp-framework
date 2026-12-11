@@ -256,6 +256,22 @@ def proxy_from_environment(environ: Mapping[str, str]) -> EgressProxy | None:
     return EgressProxy(host=host, port=port, credentials=credentials, bypass=bypass)
 
 
+def proxy_setting_problem(environ: Mapping[str, str]) -> str | None:
+    """What is wrong with the proxy settings in *environ*, or ``None`` where the egress client
+    can read them (or none is set).
+
+    The sentence names the variable, the ``NO_PROXY`` entry and what to write instead, and
+    never repeats ``HTTPS_PROXY``'s value. It is for the operator, never for a client of the
+    app: ``create_app``'s boot check logs it, and a tool run on the operator's own machine,
+    such as ``terp release``, prints it before it builds a client.
+    """
+    try:
+        proxy_from_environment(environ)
+    except EgressProxyConfigurationError as exc:
+        return str(exc.log_context["problem"])
+    return None
+
+
 def proxy_boot_problem() -> str | None:
     """The boot check (ADR 0218): what is wrong with this process's proxy settings, or ``None``.
 
@@ -263,11 +279,8 @@ def proxy_boot_problem() -> str | None:
     egress client cannot read refuses the start; in local it is a warning. The sentence
     goes to the log, never to a client, so it names the ``NO_PROXY`` entry.
     """
-    try:
-        proxy_from_environment(os.environ)
-    except EgressProxyConfigurationError as exc:
-        return f"{exc.log_context['problem']} (ADR 0242)"
-    return None
+    problem = proxy_setting_problem(os.environ)
+    return None if problem is None else f"{problem} (ADR 0242)"
 
 
 register_boot_check("egress_proxy", proxy_boot_problem)
@@ -280,4 +293,5 @@ __all__ = [
     "is_loopback",
     "proxy_boot_problem",
     "proxy_from_environment",
+    "proxy_setting_problem",
 ]

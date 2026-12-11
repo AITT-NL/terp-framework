@@ -39,11 +39,13 @@ On a host whose only way out is a proxy, the deployment sets ``HTTPS_PROXY`` (an
 ``NO_PROXY``) and the client's default transport sends ``https`` requests through it,
 with the declaration checked first as always (ADR 0242). ``create_app`` reads both once
 before the app serves, so a value the client cannot read refuses a deployed start; a client
-built anyway refuses with :class:`EgressProxyConfigurationError`.
+built anyway refuses with :class:`EgressProxyConfigurationError`. A tool run on the operator's
+own machine asks :func:`proxy_setting_problem` first, and prints the sentence it returns.
 """
 
 from __future__ import annotations
 
+from terp.capabilities.egress._proxy import proxy_setting_problem
 from terp.capabilities.egress.client import (
     EgressClient,
     EgressResponse,
@@ -93,6 +95,7 @@ __all__ = [
     "install_egress_guard",
     "installed_egress_guard",
     "is_denied_address",
+    "proxy_setting_problem",
     "resolve_host",
     "send_pinned",
     "uninstall_egress_guard",

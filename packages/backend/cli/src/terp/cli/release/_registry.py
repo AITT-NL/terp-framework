@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from terp.cli.release._common import ReleaseError, proxy_setting_refused
+from terp.cli.release._common import ReleaseError, refuse_an_unusable_proxy_setting
 
 #: The manifest kinds a release image may be: an index (choose the platform) or one image.
 INDEX_TYPES = frozenset(
@@ -81,16 +81,16 @@ def egress_getter(host: str, *, http: bool) -> Getter:
         own = parts.netloc == host
         key = (parts.hostname or "", own, limit)
         if key not in clients:
-            with proxy_setting_refused():
-                clients[key] = EgressClient(
-                    EgressPolicy(
-                        allowed_hosts=(key[0],),
-                        timeout_seconds=_TIMEOUT,
-                        max_response_bytes=limit,
-                        allow_private_addresses=own and http,
-                        allowed_schemes=("http",) if own and http else ("https",),
-                    )
+            refuse_an_unusable_proxy_setting()
+            clients[key] = EgressClient(
+                EgressPolicy(
+                    allowed_hosts=(key[0],),
+                    timeout_seconds=_TIMEOUT,
+                    max_response_bytes=limit,
+                    allow_private_addresses=own and http,
+                    allowed_schemes=("http",) if own and http else ("https",),
                 )
+            )
         from terp.capabilities.egress import EgressFailedError, EgressRefusedError
 
         try:
