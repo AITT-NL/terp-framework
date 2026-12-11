@@ -22,6 +22,34 @@ app had to cut. WHERE they go:
   The rule asks only that the tests EXIST and are attributable. Whether they are any
   good is `no_empty_tests` (a body that cannot fail is not a test) and your coverage gate.
 
+TEST WHAT REMAINS AFTER A REFUSED WRITE. Exercise a custom operation through the route
+or service your application actually exposes. First show that a permitted caller can
+make the change. To test a refusal, change just the condition that should cause it.
+For example, have two edits start from the same version of a record. The first
+succeeds. The second submits a different value with the older version.
+
+      # client is signed in and path names an existing record it may edit.
+      original = client.get(path)
+      assert original.status_code == 200
+      version = original.json()["version"]
+      saved = client.patch(path, json={"name": "First edit", "version": version})
+      assert saved.status_code == 200
+      assert saved.json()["name"] == "First edit"
+      assert saved.json()["version"] > version
+
+      refused = client.patch(path, json={"name": "Late edit", "version": version})
+      assert refused.status_code == 409
+      assert refused.json()["code"] == "stale_data"
+      stored = client.get(path)
+      assert stored.status_code == 200
+      assert stored.json() == saved.json()
+
+  Use a fresh request or database session so the check sees what was committed.
+  Compare the fields the operation promises to preserve if the response also contains
+  computed, time-dependent values. For a refused create, check the collection through
+  a caller who can see the target rows. If the operation promises to enqueue work
+  only on success, also check the durable queue for that operation.
+
 COUNT THE QUERIES A LIST ROUTE RUNS. The gate says a great deal about what your code
 cannot get structurally wrong and nothing about what it costs to run, and the shape that
 bites is dull: an endpoint loads N rows and touches a relationship per row, so the count

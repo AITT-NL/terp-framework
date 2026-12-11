@@ -62,15 +62,24 @@ def test_update_increments_version(client_factory, editor) -> None:
 
 def test_stale_update_conflicts(client_factory, editor) -> None:
     client = client_factory(editor)
-    created = client.post("/api/v1/notes/", json={"title": "x"}).json()
-    note_id = created["id"]
-    # First update succeeds (version 1 -> 2).
-    first = client.patch(f"/api/v1/notes/{note_id}", json={"title": "y", "version": 1})
-    assert first.status_code == 200
-    # Re-using the now-stale version 1 is rejected (optimistic concurrency).
-    stale = client.patch(f"/api/v1/notes/{note_id}", json={"title": "z", "version": 1})
+    created = client.post("/api/v1/notes/", json={"title": "Original", "body": "Keep this"})
+    assert created.status_code == 201
+    original = created.json()
+    path = f"/api/v1/notes/{original['id']}"
+    version = original["version"]
+
+    saved = client.patch(path, json={"title": "First edit", "version": version})
+    assert saved.status_code == 200
+    assert saved.json()["title"] == "First edit"
+    assert saved.json()["body"] == "Keep this"
+    assert saved.json()["version"] > version
+
+    stale = client.patch(path, json={"body": "Late edit", "version": version})
     assert stale.status_code == 409
     assert stale.json()["code"] == "stale_data"
+    stored = client.get(path)
+    assert stored.status_code == 200
+    assert stored.json() == saved.json()
 
 
 def test_actor_stamps_capture_creator_and_last_editor(client_factory, editor) -> None:
@@ -96,12 +105,24 @@ def test_unauthenticated_is_denied(client_factory) -> None:
     assert response.json()["code"] == "authentication_required"
 
 
-def test_viewer_cannot_mutate(client_factory, viewer) -> None:
-    client = client_factory(viewer)
-    assert client.get("/api/v1/notes/").status_code == 200
-    response = client.post("/api/v1/notes/", json={"title": "nope"})
-    assert response.status_code == 403
-    assert response.json()["code"] == "permission_denied"
+def test_viewer_can_read_but_cannot_create(client_factory, viewer, editor) -> None:
+    path = "/api/v1/notes/"
+    payload = {"title": "Shared note"}
+    writer = client_factory(editor)
+    reader = client_factory(viewer)
+    created = writer.post(path, json=payload)
+    assert created.status_code == 201
+    visible = reader.get(path)
+    assert visible.status_code == 200
+    assert visible.json()["items"] == [created.json()]
+
+    refused = reader.post(path, json=payload)
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "permission_denied"
+    stored = writer.get(path)
+    assert stored.status_code == 200
+    assert stored.json()["total"] == 1
+    assert stored.json()["items"] == [created.json()]
 
 
 def test_deny_by_default_boots_closed_without_policy() -> None:
