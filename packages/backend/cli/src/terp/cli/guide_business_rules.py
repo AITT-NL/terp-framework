@@ -9,6 +9,20 @@ Prefer a declaration for a decision about one stored row. Custom service methods
 remain available for cross-row queries, external calls and other orchestration.
 Save their changes through BaseService so the table's declarations still run.
 
+The path, in order. Each step's check names what the next one needs:
+
+1. Declare the rule on its table (Author a rule, below) and name its id in the
+   module's Decisions(...).
+2. Generate the migration for any new column (`terp guide migrations`).
+3. Run `uv run pytest tests/<module> -q`. A declaration the runtime refuses fails
+   here with its fix. Add a request test per move or limit, accepted and refused
+   (Exercise the decision, below).
+4. Run `uv run terp verify --profile quick`. Its notes list the examples each rule
+   still needs, by move or limit, with the expected outcome. Prepare them in
+   rules-examples.json (Keep the cases, below).
+The pin (rules-surface.json) and the confirmations (rules-approvals.json) are the
+owner's to record. Run verify to learn what it wants rather than reading how it works.
+
 Author a rule
 
 From a fresh app, run `uv run terp new module quotes`. The two files below bind
@@ -73,6 +87,15 @@ The helper builds an expression from symbolic columns when the model is loaded.
 Give each rule a stable ID and an owner-readable sentence. Declare precision
 and scale on decimal fields. If the result needs rounding, use an explicit
 mode such as .rounded(mode="half_even") on the expression.
+
+What a condition can say: col("amount") <= 25 and >= 0 bound a decimal column,
+col("status").equals("draft") and .not_equals("void") test a text column, and
+col("closed_at").is_null() tests a nullable one. Join them with &, | and ~. There
+is no < or >, no == on a column and no column on both sides, and a bound needs a
+decimal column. So "ends after it starts", "capacity at least 1" or "due within 30
+days" is checked in the service: override create or update, raise
+ValidationFailedError, then return the super() call. The declaration refuses the
+other forms and names this.
 
 Check that declared limits can hold together
 

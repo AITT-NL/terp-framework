@@ -253,8 +253,9 @@ These start at the manifest, because that is what decides who may reach this mod
 all — and they are here so the module is not born untested (``modules_ship_tests``).
 When adding a custom write, exercise its route with a caller who may perform it and a
 caller or input it must refuse. Read the stored result in a fresh request after refusal.
-Run ``terp guide testing`` for a stale-edit example. The example application's
-``tests/conftest.py`` shows how to build authenticated clients for those requests.
+``test_{name}_access.py`` beside this file sends requests as different callers; start a
+route test from its setup. ``terp guide testing`` starts with that recipe, adds the setup
+for a module with a permission, and shows a stale-edit example.
 """
 
 from __future__ import annotations
@@ -409,6 +410,8 @@ def new_module_message(
     steps = [
         f"  {package}/main.py   # mount it: from {package}.modules.{name}.module "
         f"import module as {name}_module; add {name}_module to the modules list",
+        f"  uv run pytest tests/{name} -q   # now, and after each change: the generated tests "
+        "compose the module, so a declaration the runtime refuses fails here with its fix",
         "  uv run terp guide business-rules   # for row constraints, calculated columns and status moves",
         f"  uv run terp migrate make {name}{migrate_args}   # generate the first migration",
         f"  uv run terp openapi{app_arg}   # regenerate the contract for /api/v1/{name}/",
@@ -430,6 +433,10 @@ def new_module_message(
             ]
         )
     steps.append(f"  uv run terp check{check_args}   # run the architecture gate locally")
+    steps.append(
+        "  uv run terp verify --profile quick   # before you finish: names what is still missing, "
+        "such as the examples each declared rule needs"
+    )
     notes = "".join(f"\nNote: {note}" for note in module_profile.notes)
     return (
         f"Scaffolded module {name!r} ({len(paths)} files, profile {module_profile.name!r}):\n"

@@ -12,6 +12,31 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `terp guide testing` opens with a route test for a scaffolded module, which the gate runs
+  against `terp new module`. It shows how a module with its own permission composes the app
+  in the test and grants that permission. `terp_module_db()` without models creates every
+  registered table, so a composed app's capability tables exist too. The scaffolded module
+  test and the `terp.core.testing` docstring no longer point at the example app's conftest.
+- `terp guide api` prints each name a module file uses, with its signature and the first
+  paragraph of its docstring, generated from the installed packages. A generated app's
+  AGENTS.md points to it. The docstrings of `BaseService.get`, `create`, `update` and
+  `delete`, `Transitions`, `Invariant` and `current_actor_id` now say what each refuses
+  and with which status.
+- A declared condition the rule language cannot express is refused where it is written:
+  `<`, `>`, a column on both sides, `==` on a column, and a bound on an integer, date or
+  time column. The message lists what a condition can say and says such a rule belongs in
+  the service. `terp guide business-rules` states the same limits, then lists in order the
+  steps from a declared rule to its examples.
+- The secrets and outbox guides print service overrides with BaseService's own signatures.
+  A test checks every override a guide prints.
+- `terp new module` lists two more steps: run the module's tests after each change, and
+  run `terp verify --profile quick` before finishing, since its notes name what is still
+  missing. The owner and shared profile notes and `terp guide access` name
+  `RowAccess.owner_writes(reason=...)` for rows every admitted caller reads but only
+  their author changes.
+- A generated app's AGENTS.md shows the default row access first. It says that
+  `--tenant-scope tenant` needs a tenant bound on each request, which a new app does not
+  wire.
 - Phone header actions wrap below the navigation row, and account Settings offers larger
   touch targets. Selects follow the shared field surface and system dropdown indicator.
   Keyboard-focused fields retain an outline in system high-contrast mode. The sign-in

@@ -303,6 +303,50 @@ def test_bad_declarations_fail_on_definition():
         Rules(condition)
 
 
+
+@pytest.mark.parametrize(
+    ("declare", "written"),
+    [
+        (lambda: col("ends_at") < col("starts_at"), "col('ends_at') < col('starts_at')"),
+        (lambda: col("starts_at") <= col("ends_at"), "col('starts_at') <= col('ends_at')"),
+        (lambda: col("amount") > 0, "col('amount') > 0"),
+        (lambda: 0 < col("amount"), "col('amount') > 0"),
+        (lambda: col("status") >= "draft", "col('status') >= 'draft'"),
+        (lambda: col("amount") <= True, "col('amount') <= True"),
+    ],
+)
+def test_a_form_the_rule_language_lacks_is_refused_with_its_vocabulary(declare, written):
+    # A cheap model writes the comparison it would write in Python. The refusal quotes
+    # that line and names both what a condition can say and where the rest goes, instead
+    # of a bare "not supported" or a binding error about decimal precision.
+    with pytest.raises(TypeError) as refused:
+        declare()
+    message = str(refused.value)
+    assert message.startswith(f"{written} is not a declared condition.")
+    assert 'col("status").equals("draft")' in message
+    assert "checked in the service" in message
+
+
+def test_python_equality_on_a_column_names_equals_instead():
+    for declare in (
+        lambda: Invariant("cap", col("status") == "draft", "Bound."),
+        lambda: (col("amount") <= 25) & (col("status") != "void"),
+    ):
+        with pytest.raises(TypeError, match="Python equality.*equals"):
+            declare()
+    with pytest.raises(TypeError, match="got int"):
+        Invariant("cap", 25, "Bound.")
+
+
+def test_a_bound_on_an_integer_column_says_where_it_goes():
+    with pytest.raises(ValueError, match="is typed Integer.*checked in the service"):
+        _mapped(
+            registry(),
+            "integer_bound",
+            Column("amount", Integer, nullable=False),
+            Invariant("cap", col("amount") >= 1, "Bound."),
+        )
+
 def _mapped(reg, name, amount, rule):
     table = Table(name, reg.metadata, Column("id", Integer, primary_key=True), amount)
     model = type(name, (), {"rules": Rules(rule)})

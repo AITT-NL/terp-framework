@@ -25,11 +25,12 @@ _TOPICS = guide_topics()
 
 #: The topics whose text is WRITTEN here, as opposed to generated from another artifact.
 #:
-#: `changelog` prints the shipped release notes and `rules` prints the live rule registry.
+#: `changelog` prints the shipped release notes, `rules` prints the live rule registry and
+#: `api` prints the installed objects' signatures and docstrings.
 #: A release note legitimately counts things — it records one moment, and "ships five themes"
 #: was true of the release it describes and stays true of it forever. The rule against a
 #: rotting count is about standing prose, so it is applied to standing prose.
-_AUTHORED_TOPICS = tuple(topic for topic in _TOPICS if topic not in {"changelog", "rules"})
+_AUTHORED_TOPICS = tuple(topic for topic in _TOPICS if topic not in {"api", "changelog", "rules"})
 
 
 def test_overview_lists_the_shape_and_golden_rules() -> None:

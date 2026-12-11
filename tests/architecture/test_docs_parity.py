@@ -156,6 +156,12 @@ _REFERENCE_ALLOWLIST: dict[str, str] = {
     # copyable, and a pytest function is named `test_*` — so the shape that makes the
     # recipe usable is the shape this check reads as a reference.
     "test_listing_invoices_does_not_scale_with_rows": "worked example in `terp guide testing`",
+    # The route-test recipe `terp guide testing` opens with: a file and a test written in a
+    # generated app beside the module `terp new module invoices` scaffolds, whose access
+    # test it names. test_guide_snippets runs it there.
+    "test_a_viewer_reads_but_cannot_create": "worked example in `terp guide testing`",
+    "test_invoices_routes": "worked example in `terp guide testing`",
+    "test_invoices_access": "`terp new module invoices` writes it, in a generated app",
     # Release notes are history: they say what was true when the release shipped, and
     # `terp guide changelog` serves them as written. These tests were removed or renamed
     # when the rules moved into this repository (ADR 0203), and older notes still cite them.

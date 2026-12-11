@@ -26,6 +26,7 @@ from terp.core._rule_expressions import (
     evaluate,
     formula_record,
     formula_scale,
+    not_a_condition,
     operands,
 )
 from terp.core._rule_invariants import BoundInvariant, _unchanged, leaves
@@ -41,7 +42,12 @@ from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 
 
 def col(field: str) -> ColumnRef:
-    """Reference a mapped model field inside a rule declaration."""
+    """Reference a mapped model field inside a rule declaration.
+    col("amount") <= 25 and >= 0 bound a decimal column; col("status").equals("draft")
+    and .not_equals("void") test a text column; col("closed_at").is_null() a nullable one.
+    Join them with &, | and ~. A rule between two columns, or a bound on an integer, date
+    or time column, is not declarable: the service checks it (see BaseService.create).
+    """
     return ColumnRef(field)
 
 
@@ -72,7 +78,9 @@ def round_to_column(
 
 @dataclass(frozen=True)
 class Invariant:
-    """Check a condition when a row is created or one of its inputs changes."""
+    """Check a condition when a row is created or one of its inputs changes.
+    A write that breaks it is a 400 validation_failed naming the rule's sentence.
+    """
 
     id: str
     condition: Condition
@@ -83,7 +91,8 @@ class Invariant:
         validate_metadata(self.id, self.says, self.source)
         if not isinstance(self.condition, Condition):
             raise TypeError(
-                f"{self.id} needs a declared column comparison or condition"
+                f"{self.id} needs a declared column comparison or condition; "
+                f"{not_a_condition(self.condition)}"
             )
 
 

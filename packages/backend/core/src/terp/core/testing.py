@@ -50,8 +50,8 @@ needs; *every* test id under a seam is a fixture installing it for them, which i
 thing to go and look at.
 
 It does not, and cannot, install a runtime the test needs — that is the app's own
-decision. Compose the app in a fixture (the pattern ``apps/example/tests/conftest.py``
-uses) when a test needs the whole runtime, or use :func:`terp_events` /
+decision. Compose the app in the test (``create_app`` with the module, a principal
+provider and :func:`terp_module_db`'s tables) when a test needs the whole runtime, or use :func:`terp_events` /
 :func:`terp_audit` when a service-level test needs only the event bus or only the
 durable audit sink. See ``terp guide testing``.
 

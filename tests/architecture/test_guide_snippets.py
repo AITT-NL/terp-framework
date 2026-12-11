@@ -119,3 +119,91 @@ def test_business_rule_recipe_binds_the_printed_model_and_grant(tmp_path: Path) 
         "labour_cost",
     }
     assert rules["quotes.margin"]["writes"] == ["margin"]
+
+
+def test_the_route_test_recipe_passes_against_a_scaffolded_module(tmp_path: Path) -> None:
+    """The recipe `terp guide testing` opens with is a test that passes, as printed.
+
+    Agents building on a fresh app read the testing guide to learn how to send requests
+    as different callers. The guide used to send them to a conftest.py that exists only in
+    this repository, so they went looking for it on disk. The recipe it prints now is run
+    here as a consumer runs it: written beside a module `terp new module` scaffolded, in a
+    pytest process of its own, with terp-core's plugin supplying the database fixture.
+    """
+    from terp.cli import new_module
+
+    blocks = dict(
+        re.findall(
+            r"^(\S+\.py)\n\n```python\n(.*?)^```$",
+            guide("testing"),
+            re.MULTILINE | re.DOTALL,
+        )
+    )
+    assert set(blocks) == {"tests/invoices/test_invoices_routes.py"}
+    new_module("invoices", root=tmp_path)
+    recipe = tmp_path / "tests" / "invoices" / "test_invoices_routes.py"
+    recipe.write_text(blocks["tests/invoices/test_invoices_routes.py"], encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(recipe)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 passed" in result.stdout
+
+
+_SERVICE_HOOKS = (
+    "create", "update", "delete", "get", "find", "list", "business_filters", "_save",
+    "_remove", "_after_write",
+)
+_OVERRIDE = re.compile(rf"def ({'|'.join(_SERVICE_HOOKS)})\((self[^)]*)\):")
+_SUPER_CALL = re.compile(rf"super\(\)\.({'|'.join(_SERVICE_HOOKS)})\(([^)]*)\)")
+
+
+def _guide_texts() -> dict[str, str]:
+    from terp.cli import guide_topics
+
+    return {topic: guide(topic) for topic in guide_topics() if topic != "changelog"}
+
+
+def test_a_guide_overrides_a_service_method_with_its_own_signature() -> None:
+    """An override a guide prints takes the parameters BaseService passes, in its order.
+
+    An author copies an override as printed. The secrets guide once printed
+    ``def create(self, db, *, obj_in, actor)`` and the outbox guide an ``_after_write``
+    whose ``action`` was keyword-only, so either one, copied, failed with a TypeError
+    on every write that reached it.
+    """
+    import ast
+    import inspect
+
+    from terp.core import BaseService
+
+    found = 0
+    for topic, text in _guide_texts().items():
+        for override in _OVERRIDE.finditer(text):
+            found += 1
+            name, parameters = override.groups()
+            written = ast.parse(f"def f({parameters}): pass").body[0].args  # type: ignore[attr-defined]
+            shape = [
+                *((arg.arg, "positional") for arg in written.args),
+                *((arg.arg, "keyword") for arg in written.kwonlyargs),
+            ]
+            real = [
+                (parameter.name, "keyword" if parameter.kind is parameter.KEYWORD_ONLY else "positional")
+                for parameter in inspect.signature(getattr(BaseService, name)).parameters.values()
+            ]
+            assert shape == real, f"terp guide {topic}: def {name}({parameters})"
+        for call in _SUPER_CALL.finditer(text):
+            found += 1
+            name, arguments = call.groups()
+            sent = ast.parse(f"f({arguments})").body[0].value  # type: ignore[attr-defined]
+            try:
+                inspect.signature(getattr(BaseService, name)).bind(
+                    None, *sent.args, **{keyword.arg: None for keyword in sent.keywords}
+                )
+            except TypeError as refused:
+                pytest.fail(f"terp guide {topic}: super().{name}({arguments}): {refused}")
+    assert found, "no guide prints a service override any more; retire this test"
