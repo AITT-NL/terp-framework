@@ -435,6 +435,11 @@ AT = UtcDateTime()
         ((nonnull("price", Numeric(5, 2)),), lambda: col("price") < 10**6, "needs an exact decimal limit"),
         ((nonnull("price", Numeric(5, 2)),), lambda: col("price") > Decimal("0.001"), "needs an exact decimal limit"),
         ((nonnull("price", Numeric(5, 2)),), lambda: col("price") > -1, None),
+        (
+            (Column("price", Numeric(5, 2), nullable=False, onupdate=Decimal(0)),),
+            lambda: col("price") > -1,
+            "needs a non-nullable, row-owned decimal column price",
+        ),
     ],
 )
 def test_binding_holds_each_operand_to_its_column(columns, condition, error):
