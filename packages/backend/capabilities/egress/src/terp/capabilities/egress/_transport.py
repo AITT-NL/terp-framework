@@ -18,7 +18,7 @@ import httpcore
 import httpx  # arch-allow-no-raw-outbound-http: the sanctioned egress transport adapts the public HTTPX/httpcore transport interfaces
 
 from terp.capabilities.egress.errors import EgressFailedError
-from terp.capabilities.egress.guard import admitting_proxy_hop
+from terp.capabilities.egress._hop import admitting_proxy_hop
 
 if TYPE_CHECKING:
     from terp.capabilities.egress._proxy import EgressProxy

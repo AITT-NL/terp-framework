@@ -62,11 +62,10 @@ What it cannot hold is named, here and in ADR 0177:
 The operator's proxy (ADR 0242) is not declared here, and declaring it as infrastructure
 would let every library tunnel through it to any destination, past the name rule. The
 egress client's own transport opens its connection to the proxy inside
-:func:`admitting_proxy_hop`, which passes a lookup of the proxy's name, and a connect on
-the proxy's port to an address that lookup returned, on that thread for that call alone.
-The destination it then names to
-the proxy has already met the client's exact-host allowlist, and this guard's own rules
-through :func:`check_destination`. A library that reads ``HTTPS_PROXY`` itself is held at
+:func:`terp.capabilities.egress._hop.admitting_proxy_hop`, which passes a lookup of the
+proxy's name, and a connect on the proxy's port to an address that lookup returned, on that
+thread for that call alone. The destination it then names to the proxy has already met the
+client's exact-host allowlist, and this guard's own rules through :func:`check_destination`. A library that reads ``HTTPS_PROXY`` itself is held at
 the proxy's address as before.
 
 An audit hook cannot be removed. The hook is registered once per process and reads the
@@ -81,12 +80,20 @@ import math
 import sys
 import time
 import warnings
-from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from collections.abc import Iterable
 from dataclasses import dataclass
 from threading import Lock, local
 from typing import Any
 
+from terp.capabilities.egress._hop import proxy_hop
+from terp.capabilities.egress._socket_events import (
+    CONNECTION_EVENTS as _CONNECTION_EVENTS,
+)
+from terp.capabilities.egress._socket_events import LOOKUP_EVENTS as _LOOKUP_EVENTS
+from terp.capabilities.egress._socket_events import IPAddress as _IPAddress
+from terp.capabilities.egress._socket_events import bare_name as _bare_name
+from terp.capabilities.egress._socket_events import host_text as _host_text
+from terp.capabilities.egress._socket_events import normalized as _normalized
 from terp.capabilities.egress.errors import EgressRefusedError
 from terp.capabilities.egress.policy import EgressPolicy
 from terp.capabilities.egress.ssrf import (
@@ -97,7 +104,6 @@ from terp.capabilities.egress.ssrf import (
     resolve_host,
 )
 
-_IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 _Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 #: How long a resolution of the infrastructure names is trusted before a connect to an
@@ -119,8 +125,6 @@ _METADATA_ADDRESSES: frozenset[_IPAddress] = frozenset(
 #: Event loops written in native code: they resolve and connect without an audit event.
 _NATIVE_EVENT_LOOPS = frozenset({"uvloop"})
 
-_LOOKUP_EVENTS = frozenset({"socket.getaddrinfo", "socket.gethostbyname"})
-_CONNECTION_EVENTS = frozenset({"socket.connect", "socket.sendto", "socket.sendmsg"})
 
 #: The guard's clock, read through the module so a test moves it for the guard alone.
 _monotonic = time.monotonic
@@ -133,16 +137,6 @@ class EgressGuardUnsupportedError(RuntimeError):
     after it. A guard that installs and then sees nothing would be worse than none: the
     declaration would read as enforced.
     """
-
-
-def _bare_name(host: str) -> str:
-    return host.strip().lower().rstrip(".")
-
-
-def _normalized(ip: _IPAddress) -> _IPAddress:
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        return ip.ipv4_mapped
-    return ip
 
 
 def _require_hostname(field: str, name: str) -> None:
@@ -233,68 +227,6 @@ class EgressGuard:
 #: Set while the guard's own resolver runs on this thread. Its lookups, and any socket a
 #: custom resolver opens, pass straight through rather than re-entering the guard.
 _resolving = local()
-
-#: Set while the egress client's transport opens its connection to the operator's proxy on
-#: this thread: the :class:`ProxyHop` it opens (ADR 0242).
-_proxy_hop = local()
-
-
-class ProxyHop:
-    """The connection to the operator's proxy one transport is opening (ADR 0242).
-
-    It admits a lookup of the proxy's own name, and a connect on the proxy's port to an
-    address that lookup returned, and nothing else: until :meth:`resolve` has run, no
-    connect passes at all.
-    """
-
-    def __init__(self, host: str, port: int) -> None:
-        self.name = _bare_name(host)
-        self.port = port
-        self.addresses: frozenset[_IPAddress] = frozenset()
-
-    def resolve(self) -> list[str]:
-        """The proxy's addresses, in the resolver's order, each once; the ones admitted."""
-        found = list(dict.fromkeys(resolve_host(self.name)))
-        self.addresses = frozenset(_normalized(ipaddress.ip_address(ip)) for ip in found)
-        return found
-
-    def admits(self, event: str, args: tuple[Any, ...]) -> bool:
-        if event in _LOOKUP_EVENTS:
-            name = _host_text(args[0]) if args else None
-            return name is not None and _bare_name(name) == self.name
-        peer = args[1] if event in _CONNECTION_EVENTS and len(args) > 1 else None
-        if not (isinstance(peer, tuple) and len(peer) > 1 and peer[1] == self.port):
-            return False
-        literal = as_ip_literal(_host_text(peer[0]) or "")
-        return literal is not None and _normalized(ipaddress.ip_address(literal)) in self.addresses
-
-
-@contextmanager
-def admitting_proxy_hop(host: str, port: int) -> Iterator[ProxyHop]:
-    """Pass the egress transport's own connection to the operator's proxy, and nothing else.
-
-    Inside it, on this thread, a lookup of *host* passes, and once the transport has
-    resolved *host* through the hop it yields, a connect to one of those addresses on
-    *port* passes; every other event is held as always. The transport opens the connection
-    to the proxy and only that inside it, with the address ``HTTPS_PROXY`` named, so no
-    destination a request can steer is ever admitted here. The proxy's own address is not
-    held to the denylist: on a client network it is almost always private, and it is the
-    operator's.
-    """
-    previous = getattr(_proxy_hop, "peer", None)
-    hop = ProxyHop(host, port)
-    _proxy_hop.peer = hop
-    try:
-        yield hop
-    finally:
-        _proxy_hop.peer = previous
-
-
-def _on_the_proxy_hop(event: str, args: tuple[Any, ...]) -> bool:
-    """Whether *event* is the egress transport's connection to the proxy (see above)."""
-    hop: ProxyHop | None = getattr(_proxy_hop, "peer", None)
-    return hop is not None and hop.admits(event, args)
-
 
 class _InstalledGuard:
     """The runtime half of one :class:`EgressGuard`: its lookups and its refusals."""
@@ -418,12 +350,6 @@ _hook_registered = False
 _registration_lock = Lock()
 
 
-def _host_text(host: object) -> str | None:
-    if isinstance(host, bytes | bytearray):
-        return host.decode("ascii", "replace")
-    return host if isinstance(host, str) else None
-
-
 def _from_native_loop(obj: object) -> bool:
     return any(cls.__module__.partition(".")[0] in _NATIVE_EVENT_LOOPS for cls in type(obj).__mro__)
 
@@ -469,7 +395,8 @@ def _audit(event: str, args: tuple[Any, ...]) -> None:
         if isinstance(module, str) and module.partition(".")[0] in _NATIVE_EVENT_LOOPS:
             raise _unsupported(f"{module} is being imported")
     elif event.startswith("socket.") and not getattr(_resolving, "active", False):
-        if not _on_the_proxy_hop(event, args):
+        hop = proxy_hop()
+        if hop is None or not hop.admits(event, args):
             installed.check_event(event, args)
 
 
