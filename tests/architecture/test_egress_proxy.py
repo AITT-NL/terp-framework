@@ -708,7 +708,8 @@ def test_a_no_proxy_entry_the_spec_refuses_is_refused_with_the_accepted_forms(en
             {"HTTPS_PROXY": "http://proxy.example:3128", "NO_PROXY": f"ok.example,{entry}"}
         )
     problem = refused.value.log_context["problem"]
-    assert problem.startswith(f"NO_PROXY entry 2 ({entry.strip().lower()!r}) is not one")
+    read = entry.strip(" \t").lower()  # spaces and tabs around an entry, as the spec says
+    assert problem.startswith(f"NO_PROXY entry 2 ({read!r}) is not one")
     assert "an IPv4 or IPv6 address, or a network in CIDR form" in problem
     assert "Correct the entry or remove it" in problem
     assert refused.value.log_context["entry"] == 2

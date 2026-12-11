@@ -23,7 +23,8 @@ A reader of these variables reads the uppercase spellings it needs, and only tho
 
 `NO_PROXY` names the destinations a request reaches directly, beside the proxy `HTTPS_PROXY`
 names. It is a list of entries separated by commas. Spaces and tabs around an entry are
-ignored, an empty entry is skipped, and letters are read without regard to case. Each entry is
+ignored, an empty entry is skipped, and letters are read without regard to case. Other white
+space, such as a no-break space, is not ignored: an entry of it alone is refused. Each entry is
 one of these:
 
 1. **`*`**, alone: every destination.

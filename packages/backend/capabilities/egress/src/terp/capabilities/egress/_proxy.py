@@ -251,7 +251,7 @@ def proxy_from_environment(environ: Mapping[str, str]) -> EgressProxy | None:
     bypass = tuple(
         _parse_entry(position, entry)
         for position, entry in enumerate(environ.get(BYPASS_VARIABLE, "").split(","), start=1)
-        if entry.strip()
+        if entry.strip(" \t")  # the spec skips an entry of spaces and tabs only
     )
     return EgressProxy(host=host, port=port, credentials=credentials, bypass=bypass)
 

@@ -42,7 +42,9 @@
     "example.test/24",
     "10.0.0.1/33",
     "fe80::1%eth0",
-    "http://proxy.example.test"
+    "http://proxy.example.test",
+    "\u00a0",
+    " \u00a0 "
   ],
   "matches": [
     ["*", "api.example.test", 443, true],
