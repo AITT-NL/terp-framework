@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -55,7 +55,101 @@ function fakeResource(overrides: Partial<Resource<Row, string>> = {}): Resource<
   };
 }
 
+function deferred() {
+  let resolve!: () => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<void>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+async function createForm(create: Resource<Row, string>["create"]) {
+  vi.stubGlobal("fetch", editorFetch());
+  render(
+    <TerpProvider baseUrl="https://api.test">
+      <LogInOnMount />
+      <ResourceList
+        resource={fakeResource({ create })}
+        createPlaceholder="New thing"
+        renderItem={(row) => <strong>{row.label}</strong>}
+      />
+    </TerpProvider>,
+  );
+  const input = await screen.findByPlaceholderText("New thing");
+  return { input, button: screen.getByRole("button", { name: "Add" }), form: input.closest("form")! };
+}
+
 describe("ResourceList", () => {
+  it("submits once while pending, then permits the next create after success", async () => {
+    const pending = deferred();
+    const create = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(undefined);
+    const { input, button, form } = await createForm(create);
+    fireEvent.change(input, { target: { value: "Beta" } });
+
+    // Repeated submit events cover Enter as well as a click: disabling the button alone
+    // is not a guard on the form's handler.
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    expect(create).toHaveBeenCalledExactlyOnceWith("Beta");
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(input).toBeEnabled();
+
+    await act(async () => { pending.resolve(); });
+    expect(input).toHaveValue("");
+    expect(button).toBeEnabled();
+    fireEvent.change(input, { target: { value: "Gamma" } });
+    fireEvent.click(button);
+    await waitFor(() => expect(create).toHaveBeenNthCalledWith(2, "Gamma"));
+    await waitFor(() => expect(input).toHaveValue(""));
+  });
+
+  it("retains the draft and allows retry after a refused pending create", async () => {
+    const pending = deferred();
+    const create = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(undefined);
+    const { input, button, form } = await createForm(create);
+    fireEvent.change(input, { target: { value: "Beta" } });
+    fireEvent.submit(form);
+
+    await act(async () => { pending.reject(new Error("Refused")); });
+    expect(input).toHaveValue("Beta");
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await waitFor(() => expect(create).toHaveBeenNthCalledWith(2, "Beta"));
+    await waitFor(() => expect(input).toHaveValue(""));
+  });
+
+  it.each(["Gamma", "Beta"])(
+    "preserves a draft edited during the pending save, ending at %s",
+    async (nextDraft) => {
+      const pending = deferred();
+      const create = vi.fn().mockReturnValue(pending.promise);
+      const { input, button, form } = await createForm(create);
+      fireEvent.change(input, { target: { value: "Beta" } });
+      fireEvent.submit(form);
+      fireEvent.change(input, { target: { value: "Changed while saving" } });
+      fireEvent.change(input, { target: { value: nextDraft } });
+
+      await act(async () => { pending.resolve(); });
+      expect(input).toHaveValue(nextDraft);
+      expect(button).toBeEnabled();
+      expect(create).toHaveBeenCalledExactlyOnceWith("Beta");
+    },
+  );
+
+  it("does not submit a whitespace-only draft", async () => {
+    const create = vi.fn();
+    const { input, button, form } = await createForm(create);
+    fireEvent.change(input, { target: { value: "   " } });
+    fireEvent.submit(form);
+    expect(create).not.toHaveBeenCalled();
+    expect(button).toBeEnabled();
+  });
+
   it("renders rows and a write-gated create form for a writer, and creates on submit", async () => {
     vi.stubGlobal("fetch", editorFetch());
     const create = vi.fn(async () => {});
