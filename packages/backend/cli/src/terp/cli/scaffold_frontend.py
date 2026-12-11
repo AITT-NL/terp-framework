@@ -28,7 +28,7 @@ _VIEW_TSX = """\
 //   type __MODEL__Read = components["schemas"]["__MODEL__Read"];
 //   const client = useTerpClient<paths>();
 //   const resource = useResource<__MODEL__Read, string>({
-//     list: async () => unwrap(await client.GET("/api/v1/__NAME__/", {})).items,
+//     list: async () => unwrap(await client.GET("/api/v1/__NAME__/", {})),
 //     create: async (name) => { unwrap(await client.POST("/api/v1/__NAME__/", { body: { name } })); },
 //   });
 //   // Give <ResourceList> a localized createPlaceholder when enabling creation.
@@ -60,7 +60,8 @@ _VIEW_TEST_TSX = """// The `__NAME__` module's first frontend test, written in t
 // What belongs here is the logic between a type check and a browser -- branches, empty and
 // error states, formatters, plural rules, a column definition. The Playwright suite in
 // conformance/ still owns "does the whole app work against a real backend".
-import { render, waitFor, within } from "@testing-library/react";
+import { DEFAULT_STRINGS } from "@terpjs/react-core";
+import { render, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { __PASCAL__List } from "./__PASCAL__List";
@@ -74,13 +75,11 @@ describe("__PASCAL__List", () => {
 
   it("shows the empty state, and no rows, until the typed client is wired", async () => {
     const { container } = render(<__PASCAL__List />);
-    const marker = (name: string) => container.querySelector(`[data-terp="${name}"]`);
-    // The starter view lists nothing, so the empty marker is what renders. Once you wire
-    // a real endpoint this is the assertion to change -- expect a row, and expect the
-    // empty marker to be gone. Asserting BOTH sides is the point: a test that only checks
-    // the wanted element is present still passes when the unwanted one is there too.
-    await waitFor(() => expect(marker("resource-list-empty")).not.toBeNull());
-    expect(marker("resource-list-items")).toBeNull();
+    const view = within(container);
+    // Loading and an empty result share a container. Wait for the settled message.
+    expect(await view.findByText(DEFAULT_STRINGS.emptyList)).toBeInTheDocument();
+    expect(view.queryByRole("alert")).not.toBeInTheDocument();
+    expect(container.querySelector('[data-terp="resource-list-items"]')).toBeNull();
   });
 });
 """
