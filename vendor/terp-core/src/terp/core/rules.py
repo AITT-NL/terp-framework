@@ -29,7 +29,7 @@ from terp.core._rule_expressions import (
     not_a_condition,
     operands,
 )
-from terp.core._rule_invariants import BoundInvariant, _unchanged, leaves
+from terp.core._rule_invariants import BoundInvariant, _unchanged, condition_fields
 from terp.core._rule_records import (
     decision_content_hash as decision_content_hash,
     example_content_hash as example_content_hash,
@@ -43,10 +43,12 @@ from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 
 def col(field: str) -> ColumnRef:
     """Reference a mapped model field inside a rule declaration.
-    col("amount") <= 25 and >= 0 bound a decimal column; col("status").equals("draft")
-    and .not_equals("void") test a text column; col("closed_at").is_null() a nullable one.
-    Join them with &, | and ~. A rule between two columns, or a bound on an integer, date
-    or time column, is not declarable: the service checks it (see BaseService.create).
+    <, <=, > and >= bound a decimal, integer, date or datetime column, such as
+    col("capacity") >= 1, and compare two columns of one type, such as
+    col("ends_at") > col("starts_at"). col("status").equals("draft") and .not_equals("void")
+    test a text column; col("closed_at").is_null() a nullable one, which a comparison on it
+    needs. Join them with &, | and ~. Arithmetic on dates, a rule relative to now or one
+    over other rows is not declarable: the service checks it (see BaseService.create).
     """
     return ColumnRef(field)
 
@@ -265,7 +267,7 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
             writers[rule.target] = rule.id
             inputs[rule.id] = tuple(operands(rule.formula))
         elif isinstance(rule, Invariant):
-            inputs[rule.id] = tuple(leaf.field for leaf in leaves(rule.condition))
+            inputs[rule.id] = condition_fields(rule.condition)
         else:
             inputs[rule.id] = (rule.column,)
     dependencies = {
