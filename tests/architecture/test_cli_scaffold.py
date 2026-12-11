@@ -250,23 +250,22 @@ def test_every_profile_scaffold_passes_the_gate(
 
 
 @pytest.mark.parametrize(
-    ("profile", "mixins", "service_base", "row_access"),
+    ("profile", "name", "mixins", "service_base", "row_access"),
     [
-        ("shared", set(), "BaseService", "shared"),
-        ("role-gated", set(), "BaseService", "shared"),
-        ("owner-private", {"OwnedMixin"}, "BaseService", "owner"),
-        ("tenant-private", {"TenantScopedMixin"}, "TenantScopedService", "shared"),
-        ("tenant-owner", {"OwnedMixin", "TenantScopedMixin"}, "TenantScopedService", "owner"),
+        ("shared", "test_clients", set(), "BaseService", "shared"),
+        ("role-gated", "widgetsrolegated", set(), "BaseService", "shared"),
+        ("owner-private", "widgetsownerprivate", {"OwnedMixin"}, "BaseService", "owner"),
+        ("tenant-private", "middlewares", {"TenantScopedMixin"}, "TenantScopedService", "shared"),
+        ("tenant-owner", "principals", {"OwnedMixin", "TenantScopedMixin"}, "TenantScopedService", "owner"),
     ],
 )
 def test_profile_scaffolds_compile_to_the_declared_primitives(
-    tmp_path: pathlib.Path, profile: str, mixins: set[str], service_base: str, row_access: str, terp_module_db
+    tmp_path: pathlib.Path, profile: str, name: str, mixins: set[str], service_base: str, row_access: str,
+    terp_module_db,
 ) -> None:
-    # Each profile MUST compile to enforced primitives (traits, row access, service base),
-    # and mount under create_app — the profile is UX, the primitives the contract.
-    # Unique package/module names avoid clashes on sys.path and in table metadata.
-    suffix = profile.replace("-", "")
-    package, name = f"genapp_{suffix}", f"widgets{suffix}"
+    # Each profile must mount, enforce its contract, and run its generated HTTP test even
+    # when the table class shares a name with TestClient, Middleware or Principal.
+    package = f"genapp_{profile.replace('-', '')}"
     new_module(name, root=tmp_path, package=package, profile=profile)
     sys.path.insert(0, str(tmp_path))
     try:

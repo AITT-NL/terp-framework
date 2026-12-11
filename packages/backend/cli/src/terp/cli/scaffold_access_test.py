@@ -49,12 +49,12 @@ from fastapi.testclient import TestClient
 {tenant_imports}
 from terp.core import Principal, Roles, create_app
 
-from {package}.modules.{name}.models import {model}
+from {package}.modules.{name} import models
 from {package}.modules.{name}.module import module
 
 
 def test_access_through_the_module_routes(terp_module_db) -> None:
-    terp_module_db({model})
+    terp_module_db(models.{model})
     author = Principal(id=uuid.uuid4(), role=Roles.{role})
     peer = Principal(id=uuid.uuid4(), role=author.role)
     caller = author
