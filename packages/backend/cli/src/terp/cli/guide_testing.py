@@ -3,6 +3,59 @@
 TOPIC = """\
 Testing a Terp app (process-global runtime isolation)
 
+START HERE: TEST A MODULE THROUGH ITS ROUTES. `terp new module invoices` writes
+tests/invoices/test_invoices_access.py, which already does this; write every route test
+the same way. It needs no conftest.py and no running server:
+
+tests/invoices/test_invoices_routes.py
+
+```python
+import uuid
+
+from fastapi.testclient import TestClient
+from terp.core import Principal, Roles, create_app
+
+from app.modules.invoices import models
+from app.modules.invoices.module import module
+
+
+def test_a_viewer_reads_but_cannot_create(terp_module_db) -> None:
+    terp_module_db(models.Invoice)
+    caller = Principal(id=uuid.uuid4(), role=Roles.EDITOR)
+    client = TestClient(create_app([module], principal_provider=lambda: caller))
+    created = client.post("/api/v1/invoices/", json={"name": "First"})
+    assert created.status_code == 201
+
+    caller = Principal(id=uuid.uuid4(), role=Roles.VIEWER)
+    refused = client.post("/api/v1/invoices/", json={"name": "Second"})
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "permission_denied"
+    listed = client.get("/api/v1/invoices/")
+    assert listed.json()["items"] == [created.json()]
+```
+
+- terp_module_db is a fixture of terp-core's pytest plugin: an SQLite file of this
+  test's own, holding the tables of the models you pass, related ones together.
+- principal_provider=lambda: caller reads `caller` when each request arrives, so
+  assigning it again changes who sends the next request: the author, a peer with the
+  same role, a lower role. Each request runs what production runs: the Policy, row
+  access, the declared rules and the error envelope, whose "code" names the refusal.
+- A module that declares a Permission, requires a capability or names an operation is
+  composed the way app/main.py composes it. Pass the same pieces, and call
+  terp_module_db() with no models AFTER create_app, so it creates every table the
+  composed app registered, the capabilities' grants and users included:
+      from terp.capabilities.access import enforce_permission
+      from control_plane import control_plane
+      app = create_app([module], principal_provider=lambda: caller,
+                       control_plane=control_plane, discover_capabilities=True,
+                       permission_enforcer=enforce_permission)
+      terp_module_db()
+  Grant a permission the way an administrator does, through the route, to the
+  Principal that should hold it (here `editor`):
+      caller = Principal(id=uuid.uuid4(), role=Roles.ADMIN)
+      client.post("/api/v1/access/grants",
+                  json={"subject_id": str(editor.id), "permission": "invoices.approve"})
+
 EVERY WIRED MODULE OWES AT LEAST ONE TEST (`modules_ship_tests`). The canonical module
 shape is five production files, so until this rule a module could mount routes, own a
 table and declare a policy with no test of any kind -- and `terp scaffold` emitted
@@ -111,8 +164,7 @@ is asked:
 
 WHAT YOU MUST STILL DO YOURSELF. The platform UNDOES a runtime; it never INSTALLS the
 one your test needs. That distinction is the whole of testing on Terp:
-      * whole runtime -> compose the app in a fixture (see apps/example/tests/conftest.py,
-        where db_engine + app_db are function-scoped and build() runs per test)
+      * whole runtime -> compose the app in the test, per test (START HERE, above)
       * only the event bus -> the `terp_events` fixture, which installs a catalog
         (and dispatcher) for the duration of one test:
             terp_events(event_catalog, dispatcher=dispatch_in_process)

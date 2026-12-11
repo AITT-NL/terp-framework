@@ -326,11 +326,11 @@ Sealed config is the seam, and it already ships (ADR 0055). Install the extra:
      class ConnectionService(BaseService[Connection, ConnectionCreate, ...]):
          model = Connection
 
-         def create(self, db, *, obj_in, actor):
-             sealed = obj_in.model_copy(
-                 update={"password": encrypt_config(obj_in.password)}
+         def create(self, session, data):
+             sealed = data.model_copy(
+                 update={"password": encrypt_config(data.password)}
              )
-             return super().create(db, obj_in=sealed, actor=actor)
+             return super().create(session, sealed)
 
    `encrypt_config` is safe to call anywhere — sealing leaks nothing. The stored
    value carries the portable, versioned `enc:v1:` prefix, so a key rotation is a
@@ -1325,7 +1325,7 @@ Durable post-commit delivery (outbox capability)
   module never knows whether delivery is in-process or durable.
 - A custom side effect joins the same atomic unit through the service's _after_write
   hook (which runs inside the write transaction, before the commit):
-      def _after_write(self, session, entity, *, action):
+      def _after_write(self, session, entity, action):
           enqueue(session, job=RUN_START, payload=RunStartPayload(run_id=entity.id))
 - Run the relay as its own process (not inside the API container):
       terp jobs worker --forever

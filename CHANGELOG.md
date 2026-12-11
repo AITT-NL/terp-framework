@@ -12,6 +12,13 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `terp guide testing` opens with a route test for a scaffolded module, which the gate runs
+  against `terp new module`. It shows how a module with its own permission composes the app
+  in the test and grants that permission. `terp_module_db()` without models creates every
+  registered table, so a composed app's capability tables exist too. The scaffolded module
+  test and the `terp.core.testing` docstring no longer point at the example app's conftest.
+- The secrets and outbox guides print service overrides with BaseService's own signatures.
+  A test checks every override a guide prints.
 - Phone header actions wrap below the navigation row, and account Settings offers larger
   touch targets. Selects follow the shared field surface and system dropdown indicator.
   Keyboard-focused fields retain an outline in system high-contrast mode. The sign-in
