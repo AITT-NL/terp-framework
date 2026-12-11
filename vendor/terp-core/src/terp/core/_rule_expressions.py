@@ -43,6 +43,43 @@ def plain_text_type(sql_type) -> String | None:
     )
 
 
+#: What a declared condition can say. A refusal of a form the language lacks quotes it, so an
+#: author learns the vocabulary at the line that needed it, not from the evaluator.
+VOCABULARY = (
+    'A declared condition compares one column with a constant: col("amount") <= 25 or '
+    '>= 0 on a decimal column, col("status").equals("draft") or .not_equals("void") on a '
+    'text column, col("closed_at").is_null(), joined with &, | and ~.'
+)
+
+#: Where a rule the vocabulary cannot say goes instead.
+ELSEWHERE = (
+    "A rule it cannot say, such as one column against another or a bound on an integer, "
+    "date or time column, is checked in the service: override create or update, raise "
+    "ValidationFailedError, then return the super() call (terp guide business-rules)."
+)
+
+
+def not_a_condition(value: object) -> str:
+    """Why *value* is no declared condition, and what to write instead."""
+    if isinstance(value, bool):
+        got = (
+            "True or False: == and != on a column are Python equality. Write "
+            'col("status").equals("draft") or .not_equals("draft")'
+        )
+    else:
+        got = type(value).__name__
+    return f"got {got}. {VOCABULARY} {ELSEWHERE}"
+
+
+def _written(value: object) -> str:
+    return f"col({value.field!r})" if isinstance(value, ColumnRef) else repr(value)
+
+
+def _undeclarable(column: ColumnRef, operator: str, value: object) -> TypeError:
+    written = f"col({column.field!r}) {operator} {_written(value)}"
+    return TypeError(f"{written} is not a declared condition. {VOCABULARY} {ELSEWHERE}")
+
+
 class Condition:
     def __bool__(self) -> bool:
         raise TypeError(
@@ -84,8 +121,11 @@ class Junction(Condition):
     def __post_init__(self):
         if self.operator not in ("and", "or"):
             raise ValueError(f"Unsupported declared connective {self.operator!r}")
-        if not all(isinstance(arg, Condition) for arg in (self.left, self.right)):
-            raise TypeError("Both operands must be declared conditions")
+        for arg in (self.left, self.right):
+            if not isinstance(arg, Condition):
+                raise TypeError(
+                    f"Both operands must be declared conditions; one {not_a_condition(arg)}"
+                )
 
 
 @dataclass(frozen=True)
@@ -137,10 +177,22 @@ class ColumnRef(_Operand):
     field: str
 
     def __le__(self, value: Decimal | int) -> Comparison:
-        return Comparison(self.field, "<=", value)
+        return Comparison(self.field, "<=", self._limit("<=", value))
 
     def __ge__(self, value: Decimal | int) -> Comparison:
-        return Comparison(self.field, ">=", value)
+        return Comparison(self.field, ">=", self._limit(">=", value))
+
+    def __lt__(self, value: object) -> Comparison:
+        raise _undeclarable(self, "<", value)
+
+    def __gt__(self, value: object) -> Comparison:
+        raise _undeclarable(self, ">", value)
+
+    def _limit(self, operator: str, value: object) -> Decimal | int:
+        # A float is let through to binding, which names the exact decimal it needs.
+        if isinstance(value, (Decimal, float)) or type(value) is int:
+            return value  # type: ignore[return-value]
+        raise _undeclarable(self, operator, value)
 
     def equals(self, value: str) -> Comparison:
         return Comparison(self.field, "==", value)
@@ -257,8 +309,13 @@ class DecimalColumn:
             or not 1 <= numeric.precision <= 15
             or not 0 <= numeric.scale <= numeric.precision
         ):
+            kind = (
+                ""
+                if isinstance(numeric, Numeric)
+                else f"; {field} is typed {type(numeric).__name__}. {ELSEWHERE}"
+            )
             raise ValueError(
-                f"{rule_id} needs a bounded decimal column {field} with precision 1–15 and scale 0–precision"
+                f"{rule_id} needs a bounded decimal column {field} with precision 1–15 and scale 0–precision{kind}"
             )
         if (
             (column.nullable and not allow_nullable)

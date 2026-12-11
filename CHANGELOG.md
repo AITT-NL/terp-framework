@@ -22,6 +22,11 @@ decision, 0001 onwards.
   AGENTS.md points to it. The docstrings of `BaseService.get`, `create`, `update` and
   `delete`, `Transitions`, `Invariant` and `current_actor_id` now say what each refuses
   and with which status.
+- A declared condition the rule language cannot express is refused where it is written:
+  `<`, `>`, a column on both sides, `==` on a column, and a bound on an integer, date or
+  time column. The message lists what a condition can say and says such a rule belongs in
+  the service. `terp guide business-rules` states the same limits, then lists in order the
+  steps from a declared rule to its examples.
 - The secrets and outbox guides print service overrides with BaseService's own signatures.
   A test checks every override a guide prints.
 - Phone header actions wrap below the navigation row, and account Settings offers larger
