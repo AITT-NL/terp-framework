@@ -36,9 +36,13 @@ else `trust_env` would read: not the lowercase spellings, not `HTTP_PROXY` or
 An `https` request is then sent with `CONNECT host:port` to the proxy, and TLS is
 negotiated inside the tunnel against the destination's name. The scheme rule and the
 exact-host allowlist are checked first, as always, so the proxy is only ever asked for a
-declared host. The proxy resolves the name: the client does not look it up, so there is
-no address here to pin or to hold to the private-address denylist. An IP-literal
-destination still meets the denylist. One deadline covers the connection to the proxy,
+declared host. Then the egress guard in force holds the name, and the client resolves it:
+an address inside the private-address denylist refuses the request, as it does a direct
+one. Nothing found is pinned, because the proxy resolves the name again and connects to
+what it finds, and a name that does not resolve here is still sent. So two cases are left
+to the proxy's own destination rules: a name only the proxy resolves to an internal
+address, and DNS that answers differently between the two lookups. An IP-literal
+destination meets the same checks. One deadline covers the connection to the proxy,
 its answer and the exchange inside the tunnel; redirects are not followed. Destinations
 `NO_PROXY` names, loopback destinations and plain `http` destinations are reached
 directly, resolved and pinned as before. `NO_PROXY` takes `*`, host names, domains

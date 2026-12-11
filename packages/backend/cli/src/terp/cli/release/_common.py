@@ -57,7 +57,8 @@ def egress_client(url: str, limit: int) -> Any:
 
     The one way the release jobs and ``terp maintenance`` reach a package index or the
     vulnerability database (ADR 0117): an allowlist of that host, a timeout and a bounded
-    read, and every address held to the SSRF denylist that only the loopback relaxes.
+    read, and every address held to the SSRF denylist that only the loopback relaxes. Through
+    an operator's proxy that is every address this machine resolves the name to (ADR 0242).
     """
     parts = urllib.parse.urlsplit(url)
     try:

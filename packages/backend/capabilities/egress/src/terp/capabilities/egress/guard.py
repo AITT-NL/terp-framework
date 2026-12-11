@@ -64,8 +64,9 @@ would let every library tunnel through it to any destination, past the name rule
 egress client's own transport opens its connection to the proxy inside
 :func:`admitting_proxy_hop`, which passes a lookup of the proxy's name and a connect to
 the proxy's port on that thread for that call alone. The destination it then names to
-the proxy has already met the client's exact-host allowlist. A library that reads
-``HTTPS_PROXY`` itself is held at the proxy's address as before.
+the proxy has already met the client's exact-host allowlist, and this guard's own rules
+through :func:`check_destination`. A library that reads ``HTTPS_PROXY`` itself is held at
+the proxy's address as before.
 
 An audit hook cannot be removed. The hook is registered once per process and reads the
 installed guard on every event; with none installed it returns at once.
@@ -480,6 +481,24 @@ def installed_egress_guard() -> EgressGuard | None:
     """The guard in force, or ``None``."""
     installed = _installed
     return None if installed is None else installed.guard
+
+
+def check_destination(host: str) -> None:
+    """Hold a destination the egress client names to the operator's proxy (ADR 0242).
+
+    The proxy opens that connection, so no socket of this process ever names the
+    destination and no event reaches the hook for it. The client asks here instead, before
+    it tunnels: a name meets the name rule, an IP literal the address rule, exactly as a
+    direct connection would. With no guard installed it does nothing.
+    """
+    installed = _installed
+    if installed is None:
+        return
+    name = _bare_name(host)
+    if (literal := as_ip_literal(name)) is not None:
+        installed.check_address(ipaddress.ip_address(literal))
+    else:
+        installed.check_lookup(name)
 
 
 __all__ = [

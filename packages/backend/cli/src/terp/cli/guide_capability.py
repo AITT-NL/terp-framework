@@ -58,8 +58,8 @@ Using capabilities
   `allow_private_addresses=True`, visible in the composition root, never a quiet
   exception inside the client. On a host whose only way out is a proxy, the
   deployment sets HTTPS_PROXY (and NO_PROXY) and the default transport sends https
-  through it, the declaration checked first and the name resolved by the proxy
-  (ADR 0242). Write no proxy handling of your own, and never set those names in the
+  through it, the declaration and the denylist checked first and the name resolved
+  again by the proxy (ADR 0242). Write no proxy handling of your own, and never set those names in the
   app: they are the deployment's.
 - A vendor SDK builds its own HTTP client, so neither the rule (it reads YOUR imports)
   nor EgressClient sees its traffic. Hold the whole process to the declaration at the

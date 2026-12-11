@@ -11,7 +11,9 @@ appear in no message, log context or ``repr``.
 The proxy here is a real one on loopback that answers ``CONNECT`` and then plays the
 destination itself, terminating the tunnel's TLS with a certificate for the destination's
 name, as an inspecting proxy does. It never dials out, so the egress guard sees no socket
-of its own, and the destination's name needs no DNS: the client must not look it up.
+of its own, and the destination's name needs no DNS. The client looks the name up only to
+hold what it finds to the denylist, and sends a name that does not resolve here all the
+same: the proxy resolves it.
 """
 
 from __future__ import annotations
@@ -53,7 +55,12 @@ _SECRET = "s3cret-pw"
 
 
 def _never_resolve(host: str) -> list[str]:
-    raise AssertionError(f"the client looked up {host}; the proxy resolves names")
+    raise AssertionError(f"the client looked up {host} before checking the declaration")
+
+
+def _unresolvable(host: str) -> list[str]:
+    """The host's own DNS, on a network whose only way out is the proxy."""
+    raise socket.gaierror(socket.EAI_NONAME, f"{host}: Name or service not known")
 
 
 class _Proxy:
@@ -159,7 +166,7 @@ def _start(proxies: list[_Proxy], tls: ssl.SSLContext | None, **kwargs: object) 
 
 def _client(**kwargs: object) -> EgressClient:
     policy = EgressPolicy(allowed_hosts=(_DESTINATION,), timeout_seconds=3)
-    kwargs.setdefault("resolve", _never_resolve)
+    kwargs.setdefault("resolve", _unresolvable)
     return EgressClient(policy, **kwargs)  # type: ignore[arg-type]
 
 
@@ -171,8 +178,8 @@ def test_an_https_request_goes_through_the_proxy_and_the_proxy_resolves_the_name
 ) -> None:
     """The gap itself: with ``HTTPS_PROXY`` set, the call goes out through the proxy.
 
-    The resolver raises, so a client that still looked the name up before sending would
-    fail here: on a proxy-only network the name often does not resolve at all.
+    The name does not resolve here, as on a proxy-only network it often does not: a client
+    that refused what it could not resolve itself would fail every call there.
     """
     proxy = _start(proxies, authority.server_context(_DESTINATION))
     monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
@@ -256,7 +263,7 @@ def test_one_deadline_covers_a_proxy_that_never_answers(
     proxy = _start(proxies, None, hold=True)
     monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
     client = EgressClient(
-        EgressPolicy(allowed_hosts=(_DESTINATION,), timeout_seconds=0.3), resolve=_never_resolve
+        EgressPolicy(allowed_hosts=(_DESTINATION,), timeout_seconds=0.3), resolve=_unresolvable
     )
 
     started = time.monotonic()
@@ -289,6 +296,56 @@ def test_the_declaration_is_checked_before_the_proxy_hears_anything(
         client.get(f"https://{_DESTINATION}:99999/")
     assert port.value.log_context["reason"] == "port"
     assert proxy.connects == []
+
+
+@pytest.mark.parametrize(
+    "found",
+    [None, [], [_PUBLIC, "2606:2800:220:1::248"]],
+    ids=["does-not-resolve-here", "no-address", "only-allowed-addresses"],
+)
+def test_a_name_that_resolves_only_to_allowed_addresses_or_not_here_is_tunnelled(
+    authority: _Authority, proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+    found: list[str] | None,
+) -> None:
+    """The local lookup only refuses: what it finds is never pinned, and nothing found sends
+    the request on, named, for the proxy to resolve."""
+    proxy = _start(proxies, authority.server_context(_DESTINATION))
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
+    looked_up: list[str] = []
+
+    def resolve(host: str) -> list[str]:
+        looked_up.append(host)
+        return _unresolvable(host) if found is None else found
+
+    assert _client(resolve=resolve).get(f"https://{_DESTINATION}/").content == b"ok"
+    assert looked_up == [_DESTINATION]
+    assert proxy.connects[0][0] == f"CONNECT {_DESTINATION}:443 HTTP/1.1"
+
+
+def test_a_name_that_resolves_to_a_denied_address_is_refused_as_a_direct_request_is(
+    proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A declared name whose DNS points inside meets the denylist through the proxy too, and
+    the refusal is the one a direct request gets, before the proxy hears anything."""
+    proxy = _start(proxies, None)
+
+    def resolve(_host: str) -> list[str]:
+        return [_PUBLIC, "10.0.0.5"]
+
+    with pytest.raises(EgressRefusedError) as direct:
+        _client(resolve=resolve).get(f"https://{_DESTINATION}/")
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
+    attempts: list[EgressAttempt] = []
+
+    with pytest.raises(EgressRefusedError) as proxied:
+        _client(resolve=resolve, observer=attempts.append).get(f"https://{_DESTINATION}/")
+
+    assert proxied.value.log_context == {
+        "reason": "denied_address", "host": _DESTINATION, "address": "10.0.0.5",
+    }
+    assert proxied.value.log_context == direct.value.log_context
+    assert proxy.connects == []
+    assert [(a.host, a.refused) for a in attempts] == [(_DESTINATION, True)]
 
 
 def test_a_public_ip_literal_is_named_to_the_proxy_as_itself(
@@ -395,6 +452,50 @@ def test_the_guard_admits_the_clients_own_hop_to_the_proxy_and_nothing_else(
             assert other_port.value.log_context["reason"] == "denied_address"
         del outside, other_name, other_port
         gc.collect()
+
+
+@pytest.mark.usefixtures("_guard_off_after")
+def test_an_undeclared_host_is_refused_by_the_guard_before_the_proxy_hears_anything(
+    proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The proxy opens the connection to the destination, so no socket of this process ever
+    names it: the client asks the guard in force about the name before it tunnels."""
+    proxy = _start(proxies, None)
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
+    looked_up: list[str] = []
+    client = _client(resolve=lambda host: looked_up.append(host) or [_PUBLIC])
+    install_egress_guard(EgressGuard(hosts=("other.example.test",)))
+
+    with pytest.raises(EgressRefusedError) as refused:
+        client.get(f"https://{_DESTINATION}/")
+
+    assert refused.value.log_context == {
+        "reason": "undeclared_host", "host": _DESTINATION, "control": "egress_guard",
+    }
+    assert looked_up == []  # refused on the name, before any lookup
+    assert proxy.connects == []
+
+
+@pytest.mark.usefixtures("_guard_off_after")
+def test_an_ip_literal_the_proxy_would_carry_meets_the_guards_address_rule(
+    proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A policy that opens the denylist does not open the guard: a private address it does
+    not declare as infrastructure is refused before the proxy is asked for it."""
+    proxy = _start(proxies, None)
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
+    client = EgressClient(
+        EgressPolicy(allowed_hosts=("10.1.2.3",), allow_private_addresses=True, timeout_seconds=1)
+    )
+    install_egress_guard(EgressGuard(hosts=(_DESTINATION,)))
+
+    with pytest.raises(EgressRefusedError) as refused:
+        client.get("https://10.1.2.3/")
+
+    assert refused.value.log_context == {
+        "reason": "denied_address", "address": "10.1.2.3", "control": "egress_guard",
+    }
+    assert proxy.connects == []
 
 
 @pytest.mark.usefixtures("_guard_off_after")

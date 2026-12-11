@@ -135,7 +135,9 @@ class OIDCClient:
         provider talks to rather than a constraint that refuses anything — the constraint
         is the address rule above. Saying so is better than implying an allowlist is
         doing work it cannot do: the endpoint hosts are not knowable before the document
-        that names them has been read.
+        that names them has been read. Through an operator's proxy the rule holds every
+        address this host resolves the name to; a name only the proxy can resolve, or
+        one rebound between the two lookups, is the proxy's own rules to hold (ADR 0242).
         """
         client = self._egress.get(host)
         if client is None:

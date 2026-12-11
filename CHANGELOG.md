@@ -117,9 +117,12 @@ decision, 0001 onwards.
   transport now reads `HTTPS_PROXY` and `NO_PROXY`, and nothing else the environment holds,
   when the client is built, and tunnels an `https` request through the proxy with `CONNECT`,
   with the scheme rule and the exact-host allowlist checked first, no redirect followed, one
-  deadline over the whole exchange and TLS verified against the destination's name. The proxy
-  resolves the name, so a proxied name is neither looked up nor pinned here, and the
-  private-address check holds only an IP-literal destination. Destinations `NO_PROXY` names,
+  deadline over the whole exchange and TLS verified against the destination's name. Before
+  the tunnel, the egress guard in force holds the name and the client resolves it, so a name
+  whose addresses the private-address denylist refuses is refused as on a direct request; the
+  proxy then resolves the name itself, and nothing is pinned. A name only the proxy resolves to
+  an internal address, or one rebound between the two lookups, is the proxy's own destination
+  rules to hold. Destinations `NO_PROXY` names,
   loopback and plain `http` go direct, resolved and pinned as before. The proxy may sit on a
   private address; credentials in its address go to it as `Proxy-Authorization` and into no log
   line or error. A value the client cannot read refuses it with the new

@@ -15,10 +15,14 @@ to — the connection is **pinned** to it, so a name that resolves safely during
 check and hostilely a millisecond later still cannot land on a private address.
 
 On a host whose only way out is the operator's proxy (``HTTPS_PROXY``, ADR 0242) an
-``https`` request is named to the proxy instead, and the proxy resolves the name. The
-declaration is still checked first and in the same order; what changes is who resolves,
-so there is no address here to validate or pin. The exact-host allowlist is what bounds
-where such a request can go.
+``https`` request is named to the proxy instead, and the proxy resolves the name and
+connects. The declaration is still checked first and in the same order. Then the egress
+guard in force holds the name, and the name is resolved here and every address found is
+held to the denylist, so a declared name whose DNS points inside is refused as it is on a
+direct request. Nothing found is pinned, because the proxy connects to the address it
+finds, and a name that does not resolve here is still sent. Two cases are therefore the
+proxy's own destination rules to hold, not this client's: a name only the proxy resolves
+to an internal address, and a name whose DNS answers differently between the two lookups.
 """
 
 from __future__ import annotations
@@ -34,6 +38,7 @@ from urllib.parse import urlsplit
 from terp.capabilities.egress.errors import EgressFailedError, EgressRefusedError
 from terp.capabilities.egress._proxy import EgressProxy, proxy_from_environment
 from terp.capabilities.egress._transport import Deadline, DeadlineTransport
+from terp.capabilities.egress.guard import check_destination
 from terp.capabilities.egress.policy import EgressAttempt, EgressPolicy, Observer
 from terp.capabilities.egress.ssrf import (
     PinnedTarget,
@@ -241,10 +246,8 @@ class EgressClient:
     def _pin(self, url: str) -> PinnedTarget | _Tunnelled:
         """Validate *url* against the policy and the denylist, and pin its address.
 
-        Or, where the operator's proxy carries it, name it to the proxy: the declaration
-        is checked the same way, and the name is not resolved here, because the proxy
-        resolves it and the address this process would find is not the one it connects
-        to (ADR 0242). An IP literal needs no resolving, so it still meets the denylist.
+        Or, where the operator's proxy carries it, name it to the proxy after the same
+        declaration checks (see :meth:`_tunnelled`).
         """
         parts = urlsplit(url)
         if parts.scheme not in self._policy.allowed_schemes:
@@ -265,9 +268,9 @@ class EgressClient:
             )
 
         proxy = self._proxy_for(parts.scheme, host, url)
+        if proxy is not None:
+            return self._tunnelled(url, host, proxy)
         literal = as_ip_literal(host)
-        if proxy is not None and literal is None:
-            return _Tunnelled(url=url, host=host, proxy=proxy)
         if literal is not None:
             addresses = [literal]
         else:
@@ -286,20 +289,40 @@ class EgressClient:
                 "The outbound request was not permitted.",
                 log_context={"reason": "unresolvable", "host": host},
             )
-        if not self._policy.allow_private_addresses:
-            for address in addresses:
-                if is_denied_address(address):
-                    raise EgressRefusedError(
-                        "The outbound request was not permitted.",
-                        log_context={
-                            "reason": "denied_address",
-                            "host": host,
-                            "address": address,
-                        },
-                    )
-        if proxy is not None:
-            return _Tunnelled(url=url, host=host, proxy=proxy)
+        self._refuse_denied(host, addresses)
         return PinnedTarget(url=url, host=host, ip=addresses[0])
+
+    def _tunnelled(self, url: str, host: str, proxy: EgressProxy) -> _Tunnelled:
+        """Hold a destination the proxy carries to what this process can check, then name it.
+
+        The proxy resolves the name and opens the connection, so the address it reaches is
+        not one this process can pin (ADR 0242). Two checks come first. The egress guard in
+        force holds the name, because no socket of this process will ever name it. Then the
+        name is resolved here, and an address the denylist refuses is refused with the same
+        ``denied_address`` as a direct request. A name that does not resolve here is still
+        sent: on a network whose only way out is the proxy, outside names often do not, and
+        the proxy resolves them itself.
+        """
+        check_destination(host)
+        if not self._policy.allow_private_addresses:
+            literal = as_ip_literal(host)
+            try:
+                addresses = [literal] if literal is not None else self._resolve(host)
+            except OSError:
+                addresses = []  # the proxy's to resolve
+            self._refuse_denied(host, addresses)
+        return _Tunnelled(url=url, host=host, proxy=proxy)
+
+    def _refuse_denied(self, host: str, addresses: list[str]) -> None:
+        """Refuse an address inside a denied range, unless the policy opens the denylist."""
+        if self._policy.allow_private_addresses:
+            return
+        for address in addresses:
+            if is_denied_address(address):
+                raise EgressRefusedError(
+                    "The outbound request was not permitted.",
+                    log_context={"reason": "denied_address", "host": host, "address": address},
+                )
 
     def _proxy_for(self, scheme: str, host: str, url: str) -> EgressProxy | None:
         """The operator's proxy where it carries an ``https`` request to *host*, else ``None``.

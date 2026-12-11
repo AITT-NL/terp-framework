@@ -5,8 +5,10 @@
   loopback whose destination name does not resolve, the proxy's credentials sent and kept out
   of every message, TLS verified against the name inside the tunnel, a redirect returned and
   not followed, one deadline over a proxy that never answers, the declaration checked before
-  the proxy hears anything, what goes direct, the guard admitting the client's own hop and
-  nothing else, and every value of `HTTPS_PROXY` and `NO_PROXY` that is refused.
+  the proxy hears anything, a name that resolves to a denied address refused with a direct
+  request's refusal, an undeclared host refused by the egress guard before the tunnel, what
+  goes direct, the guard admitting the client's own hop and nothing else, and every value of
+  `HTTPS_PROXY` and `NO_PROXY` that is refused.
 - **Date:** 2026-12-11.
 - **Amends:** [ADR 0117](0117-the-egress-capability-the-rule-was-already-naming.md) (the
   default transport read no proxy and sent a deployment that needed one to write its own
@@ -51,16 +53,25 @@ ever asked for a declared host. Redirects are not followed. One deadline covers 
 connection to the proxy, its answer to `CONNECT`, the handshake and the exchange. A failure
 names the proxy's `host:port` in its log context, so a refusal by the proxy reads as one.
 
-**The proxy resolves the name, so there is no address to pin or check here.** The client does
-not look a proxied name up. It could not pin what it found: the proxy resolves the name
-itself, and the address the proxy connects to is not the one this process would see, which is
-the very gap between check and connect that the pin exists to close. And on a network whose
-only way out is a proxy, the host's own DNS often answers nothing for an outside name, so a
-local lookup would refuse every call. Through the proxy the destination is bounded by the
-exact-host allowlist: a request goes only to a name the app declared. A declared host whose DNS
-points inside the client's network is the proxy's to refuse, as other traffic the process
-cannot attribute is the deployment's network policy's (ADR 0177). An IP-literal destination
-needs no lookup, so it still meets the private-address denylist here before it is tunnelled.
+**The proxy resolves the name and connects, so nothing is pinned here; the name is still
+checked here first.** Before a request is tunnelled it meets two checks a direct request also
+meets. First the egress guard in force holds the destination's name. The proxy opens the
+connection, so no socket of this process ever names the destination and no event reaches the
+guard's hook; the client asks the guard itself, and an undeclared host is refused with
+`undeclared_host` through the proxy too. Then the name is resolved here. If any address found
+is one the private-address denylist refuses, the request is refused with the same
+`denied_address` a direct request gets. A name that resolves only to allowed addresses is
+tunnelled, and so is a name that does not resolve here at all: on a network whose only way out
+is a proxy, the host's own DNS often answers nothing for an outside name, and the proxy resolves
+it itself. Nothing found is pinned, because the proxy connects to the address it finds, not to
+this one. An IP-literal destination meets the denylist and the guard's address rule the same
+way. A policy with `allow_private_addresses` skips the local lookup, as it skips the denylist.
+
+**Two cases pass those checks, and the proxy's own destination rules hold them.** A name that
+only the proxy can resolve, to an address inside the client's network, is reached if the proxy
+allows it: this host found nothing to refuse. So is a name whose DNS gives this process an
+allowed address and the proxy an internal one a moment later, a rebinding between the two
+lookups. This decision makes no wider claim than that.
 
 **What goes direct is resolved, checked and pinned as before:** a destination `NO_PROXY`
 names; a loopback destination (`localhost`, `127.0.0.0/8`, `::1`), because the proxy's
@@ -81,8 +92,9 @@ no log line, error or `repr`.
 infrastructure would let every library in the process tunnel through it to any destination,
 past the guard's name rule. Instead the transport opens its connection to the proxy inside a
 window, on its own thread, in which a lookup of the proxy's name and a connect to the proxy's
-port pass; every other event in that window is held as always. A vendor SDK that reads
-`HTTPS_PROXY` itself is held at the proxy's address as before.
+port pass; every other event in that window is held as always. The destination named to the
+proxy has met the guard's rules before the window opens. A vendor SDK that reads `HTTPS_PROXY`
+itself is held at the proxy's address as before.
 
 **A value the client cannot read refuses the client.** `EgressProxyConfigurationError`, a 500
 like a mail relay nobody configured, names the variable and what to write, and never repeats
@@ -97,10 +109,10 @@ handed a pinned target as before.
 - An app on a proxy-only host reaches its declared APIs with no change to its code, once the
   deploy tool sets `HTTPS_PROXY` on its services. The terp CLI's release jobs and
   `terp maintenance`, which use the same client, go through a proxy their machine names too.
-- **The private-address check does not hold a proxied name.** A policy that keeps
-  `allow_private_addresses` off still refuses a private IP literal, but a declared name that
-  resolves inside is reached if the proxy allows it. That is a smaller promise than a direct
-  request's, and the README says so.
+- **The private-address check holds a proxied name as far as this host's DNS can see.** A
+  declared name that resolves inside here is refused, through the proxy as directly. A name
+  only the proxy resolves inside, or one rebound between the two lookups, is reached if the
+  proxy allows it. That is a smaller promise than a pinned request's, and the README says so.
 - **Webhook delivery stays direct.** `send_pinned` called with a target its caller pinned is
   never proxied: a webhook's destination is a subscriber's URL with no allowlist, so the
   private-address check is its only control, and a proxy that resolves the name would take it
