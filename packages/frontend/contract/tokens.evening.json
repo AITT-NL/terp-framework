@@ -38,7 +38,7 @@
       "surface": { "value": "#1e293b" },
       "raised": { "value": "#263449" },
       "inset": { "value": "#0f172a" },
-      "summary": { "value": "#15304e" }
+      "summary": { "value": "#0f172a" }
     },
     "fg": {
       "default": { "value": "#f1f5f9" },
@@ -61,7 +61,7 @@
       "fg": { "value": "#f1f5f9" },
       "muted": { "value": "#c9d2dd" },
       "accent": { "value": "#334155" },
-      "border": { "value": "#334155" }
+      "border": { "value": "{color.border.subtle}" }
     },
     "chart": {
       "1": { "value": "#60a5fa" },

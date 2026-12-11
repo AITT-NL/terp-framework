@@ -1,5 +1,7 @@
+import { Children } from "react";
 import type { CSSProperties, ElementType, HTMLAttributes, ReactNode } from "react";
 
+import { useIsMobile } from "./useIsMobile";
 import { useUiText } from "./uiText";
 import type { UiText } from "./uiText";
 
@@ -151,6 +153,7 @@ type GridTracks =
       /** Track floor for an `"auto"` grid (default `"sm"`); ignored at a fixed count. */
       minColumn?: GridMinColumn;
       template?: never;
+      stackFirst?: never;
     }
   | {
       /**
@@ -164,11 +167,25 @@ type GridTracks =
        * is nesting — a `Stack` in the narrow track holding two figures — never a span.
        */
       template: GridTemplate;
+      stackFirst?: never;
+      columns?: never;
+      minColumn?: never;
+    }
+  | {
+      template: "1:1" | "1:2" | "2:1" | "3:1";
+      /** Put the second panel first when two panels stack, including in the keyboard reading order. */
+      stackFirst: "second";
       columns?: never;
       minColumn?: never;
     };
 
 export type GridProps = GridBaseProps & GridTracks;
+
+function TaskFirstPanels({ children }: { children: ReactNode }) {
+  const narrow = useIsMobile();
+  const panels = Children.toArray(children);
+  return narrow && panels.length === 2 ? [panels[1], panels[0]] : panels;
+}
 
 /**
  * The two-dimensional layout primitive, and the one that lifts a real ceiling: with `Stack`
@@ -203,6 +220,8 @@ export function Grid({
   columns = "auto",
   minColumn = "sm",
   template,
+  stackFirst,
+  children,
   gap = 4,
   padding,
   align = "stretch",
@@ -227,7 +246,9 @@ export function Grid({
       data-gap={String(gap)}
       data-padding={padding === undefined ? undefined : String(padding)}
       data-align={align === "stretch" ? undefined : align}
-    />
+    >
+      {stackFirst === "second" ? <TaskFirstPanels>{children}</TaskFirstPanels> : children}
+    </Component>
   );
 }
 

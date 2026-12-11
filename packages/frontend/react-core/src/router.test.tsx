@@ -1,4 +1,8 @@
 // @vitest-environment jsdom
+import { useVisibleNav } from "./navLink";
+import { ThemeProvider } from "./theme";
+import { LOCALE_EN, LOCALE_NL, LocaleProvider } from "./locale";
+import { NARROW_VIEWPORT } from "./breakpoints";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Suspense, lazy, useEffect, useState } from "react";
@@ -42,6 +46,7 @@ function sessionFetch() {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function LogInOnMount() {
@@ -87,8 +92,12 @@ describe("buildAppRouter", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
+    function DirectoryProbe() {
+      const destinations = useVisibleNav();
+      return <Page title="Notes view"><output>{destinations.map((item) => item.to).join(",")}</output></Page>;
+    }
     const router = buildAppRouter(manifests, {
-      views,
+      views: { ...views, NotesList: DirectoryProbe },
       title: "Terp",
       history: createMemoryHistory({ initialEntries: ["/notes"] }),
     });
@@ -103,6 +112,7 @@ describe("buildAppRouter", () => {
     await waitFor(() =>
       expect(screen.getByRole("heading", { name: "Notes view" })).toBeInTheDocument(),
     );
+    expect(screen.getByRole("status")).toHaveTextContent(/^\/notes$/);
     // Editor (rank 20) sees the Notes nav but not the admin-only Users nav.
     expect(screen.getByRole("link", { name: "Notes" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
@@ -797,38 +807,41 @@ describe("buildAppRouter", () => {
     );
   });
 
-  it("mounts the built-in profile page; the user menu's Settings opens it", async () => {
-    const fetchMock = vi.fn<typeof fetch>(async (input) => {
-      const url = (input as Request).url;
-      if (url.endsWith("/api/v1/auth/login")) {
-        return jsonResponse({ access_token: "t", token_type: "bearer" });
-      }
-      return jsonResponse({ id: "1", email: "editor@example.com", role_rank: 20, role_name: "editor" });
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
+  it.each(["desktop", "phone"])("opens both preferences from account Settings on %s", async (viewport) => {
+    const mobile = viewport === "phone";
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: mobile && query === NARROW_VIEWPORT,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    vi.stubGlobal("fetch", sessionFetch());
     const router = buildAppRouter(manifests, {
       views,
       title: "Terp",
       history: createMemoryHistory({ initialEntries: ["/notes"] }),
     });
-
     render(
       <TerpProvider baseUrl="https://api.test">
-        <LogInOnMount />
-        <RouterProvider router={router} />
+        <ThemeProvider>
+          <LocaleProvider locales={{ en: LOCALE_EN, nl: LOCALE_NL }}>
+            <LogInOnMount />
+            <RouterProvider router={router} />
+          </LocaleProvider>
+        </ThemeProvider>
       </TerpProvider>,
     );
-
-    await waitFor(() => expect(screen.getByText("editor@example.com")).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /editor@example\.com/ }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
-
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { level: 1, name: "Profile" })).toBeInTheDocument(),
-    );
-    // The identity comes from the server-validated session (email + role), framed by a Page.
-    expect(screen.getByText("editor (20)")).toBeInTheDocument();
+    const controls = '[data-terp="theme-toggle"], [data-terp="language-switcher"]';
+    for (let visit = 0; visit < 2; visit += 1) {
+      if (mobile) fireEvent.click(await screen.findByRole("button", { name: "Open navigation" }));
+      const account = await screen.findByRole("button", { name: /editor@example\.com/ });
+      expect(document.querySelector('[data-terp="appshell-header"]')!.querySelector(controls)).toBeNull();
+      fireEvent.click(account);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+      expect(await screen.findByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
+      expect(screen.getByRole("main").querySelectorAll(controls)).toHaveLength(2);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+    expect(screen.getByText("Role: editor")).toBeInTheDocument();
   });
 
   it("lets an app manifest claim /profile over the built-in page", async () => {

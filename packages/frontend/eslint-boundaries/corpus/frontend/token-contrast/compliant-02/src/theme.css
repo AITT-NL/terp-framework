@@ -1,7 +1,7 @@
 :root {
-  --brand-deep: oklch(42% 0.16 264);
+  --brand-pale: oklch(90% 0.04 264);
 }
 
 [data-theme="night"] {
-  --color-brand-primary: var(--brand-deep);
+  --color-brand-primary: var(--brand-pale);
 }

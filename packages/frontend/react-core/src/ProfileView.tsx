@@ -1,7 +1,7 @@
 import { Page } from "./Page";
 import { useAuth } from "./TerpProvider";
 import { LanguageSwitcher } from "./locale";
-import { Stack, DetailList } from "./layout";
+import { Stack } from "./layout";
 import { ThemeToggle } from "./theme";
 import { Avatar } from "./ui/Avatar";
 import { Button } from "./ui/Button";
@@ -32,15 +32,9 @@ export function ProfileView() {
             <Avatar from={user.email} />
             <Stack gap={0}>
               <strong data-terp="profile-email">{user.email}</strong>
-              <p data-terp="profile-role">{user.role_name}</p>
+              <p data-terp="profile-role">{strings.role}: {user.role_name}</p>
             </Stack>
           </Stack>
-          <DetailList
-            items={[
-              { label: strings.email, value: user.email },
-              { label: strings.role, value: `${user.role_name} (${user.role_rank})` },
-            ]}
-          />
         </div>
         <div data-terp="profile-card">
           <ThemeToggle />

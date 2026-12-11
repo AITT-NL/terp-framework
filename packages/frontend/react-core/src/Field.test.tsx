@@ -13,6 +13,12 @@ import { Textarea } from "./ui/Textarea";
 afterEach(cleanup);
 
 describe("Field", () => {
+  it("marks required fields visibly and keeps their control name and native state", () => {
+    render(<Field label="Reference"><Input required /></Field>);
+    expect(screen.getByRole("textbox", { name: "Reference" })).toBeRequired();
+    expect(screen.getByText("Required")).toBeVisible();
+  });
+
   it("resolves a descriptor used as helper text", () => {
     render(
       <UiTextProvider

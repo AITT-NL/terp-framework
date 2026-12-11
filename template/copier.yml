@@ -152,8 +152,8 @@ frontend:
 # loginnable app with NO pre-built domain module: the first module is created
 # on demand (`terp new module <name>` / the agent), named after the actual
 # domain — so there is nothing generic to rename or delete. The presets
-# differ only in the home page that greets a signed-in user.
-#   blank — a welcome page; modules are built afterwards.
+# set the landing page and initial desktop navigation.
+#   blank — a directory of available areas with desktop header navigation.
 #   hub   — a DashboardPage landing at "/": placeholder key figures in its summary
 #           band and placeholder cards to wire up.
 #   process — a work-queue landing grouped by status (placeholder cards).

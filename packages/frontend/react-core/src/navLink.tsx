@@ -1,3 +1,4 @@
+import type { NavItem } from "@terpjs/contract";
 import { createContext, useContext } from "react";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 
@@ -43,4 +44,11 @@ export const NavLinkContext = createContext<NavLinkRenderer | null>(null);
  */
 export function useNavLink(): NavLinkRenderer | null {
   return useContext(NavLinkContext);
+}
+
+/** The shell's role- and grant-filtered destinations for the current user. */
+export const VisibleNavContext = createContext<readonly NavItem[]>([]);
+
+export function useVisibleNav(): readonly NavItem[] {
+  return useContext(VisibleNavContext);
 }

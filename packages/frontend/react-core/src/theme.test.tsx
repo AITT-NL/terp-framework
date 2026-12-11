@@ -19,7 +19,7 @@ describe("ThemeProvider + ThemeToggle", () => {
       </ThemeProvider>,
     );
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Theme" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Theme: / }));
     expect(screen.getByRole("menuitemradio", { name: "System" })).toHaveAttribute("aria-checked", "true");
   });
 
@@ -29,7 +29,7 @@ describe("ThemeProvider + ThemeToggle", () => {
         <ThemeToggle />
       </ThemeProvider>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Theme" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Theme: / }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Evening" }));
     expect(document.documentElement.getAttribute("data-theme")).toBe("evening");
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("evening");
@@ -58,7 +58,7 @@ describe("ThemeProvider + ThemeToggle", () => {
     expect(document.documentElement.getAttribute("data-theme")).toBe("evening");
 
     // And it does not come back when the choice changes, which is the case it exists for.
-    fireEvent.click(screen.getByRole("button", { name: "Theme" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Theme: / }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Midday" }));
     expect(document.documentElement.getAttribute("data-theme")).toBe("midday");
     expect(document.documentElement.style.getPropertyValue("color-scheme")).toBe("");
@@ -73,7 +73,7 @@ describe("ThemeProvider + ThemeToggle", () => {
         <ThemeToggle />
       </ThemeProvider>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Theme" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Theme: / }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Night" }));
     expect(document.documentElement.getAttribute("data-theme")).toBe("night");
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("night");
@@ -87,7 +87,7 @@ describe("ThemeProvider + ThemeToggle", () => {
         <ThemeToggle />
       </ThemeProvider>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Theme" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Theme: / }));
     for (const label of ["Midday", "Twilight", "Evening", "Night", "High contrast", "System"]) {
       expect(screen.getByRole("menuitemradio", { name: label })).toBeInTheDocument();
     }
@@ -126,7 +126,7 @@ describe("ThemeProvider + ThemeToggle", () => {
       </ThemeProvider>,
     );
     expect(document.documentElement.getAttribute("data-theme")).toBe("evening");
-    fireEvent.click(screen.getByRole("button", { name: "Theme" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Theme: / }));
     expect(screen.getByRole("menuitemradio", { name: "Evening" })).toBeChecked();
   });
 
@@ -152,7 +152,7 @@ describe("ThemeProvider + ThemeToggle", () => {
       </ThemeProvider>,
     );
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Theme" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Theme: / }));
     expect(screen.getByRole("menuitemradio", { name: "System" })).toBeChecked();
   });
 
@@ -175,7 +175,7 @@ describe("ThemeProvider + ThemeToggle", () => {
       </ThemeProvider>,
     );
     expect(document.documentElement.getAttribute("data-theme")).toBe("evening");
-    fireEvent.click(screen.getByRole("button", { name: "Theme" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Theme: / }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "System" }));
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
   });
@@ -192,7 +192,7 @@ describe("ThemeProvider + ThemeToggle", () => {
         <ThemeToggle />
       </ThemeProvider>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Theme" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Theme: / }));
     expect(screen.getByRole("menuitemradio", { name: "System" })).toHaveAttribute("aria-checked", "true");
   });
 });

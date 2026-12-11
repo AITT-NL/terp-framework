@@ -18,7 +18,7 @@ Theming and branding (design tokens, palettes, the brand mark)
       midday  twilight  evening  night  contrast
   Named for the time of day they suit: midday is the light set, twilight a dimmed dark,
   evening the slate dark, night the near-black dark. `contrast` is a high-contrast light
-  set. A palette chosen by name is `data-theme` on <html>; the shell header's theme toggle
+  set. A palette chosen by name is `data-theme` on <html>; the theme control in account Settings
   offers all five plus "system" (follow the viewer's own platform preference) and persists
   the choice. "system" is also where an app opens until someone picks, unless it declares
   `defaultTheme`, and it sets no `data-theme` at all: a light platform shows the tokens under
@@ -38,8 +38,9 @@ Theming and branding (design tokens, palettes, the brand mark)
 
       :root { --color-brand-primary: #1e40af; }
       [data-theme="evening"] { --color-brand-primary: #1e3a8a; }
+      [data-theme="night"], [data-theme="midnight"] { --color-brand-primary: #cedafe; }
       @media (prefers-color-scheme: dark) {
-        :root:not([data-theme]) { --color-brand-primary: #1e3a8a; }
+        :root:not([data-theme]) { --color-brand-primary: #cedafe; }
       }
 
   A token under `:root` is shown in every palette chosen by name and on a light platform
@@ -57,35 +58,32 @@ Theming and branding (design tokens, palettes, the brand mark)
   stylesheet of your own and import it in src/main.tsx under a justified
   `// terp-allow-no-style-imports: <reason>` marker, which the escape-hatch budget counts.
 - THE PAGE'S BACKGROUNDS MOVE AS A SET (ADR 0169). `--color-bg-canvas` is the page,
-  `--color-bg-subtle` the containers and chrome on it — boxed cards, hub tiles, the page
-  band — and `--color-bg-surface` where data is read: tables, and charts and figures as
-  they land. Every shipped palette declares all three, with subtle the midpoint of the
-  other two. A token in theme.css does not recompute another, so a theme that moves canvas
-  or surface redeclares subtle as well, usually as their midpoint; otherwise its containers
-  keep the shipped tone, between two rungs the app no longer has.
+  `--color-bg-surface` is the fill for peer surfaces such as cards, tables and charts.
+  `--color-bg-subtle` distinguishes a subordinate region such as a table heading. Pick
+  these colours together and check the field boundary against the surface and canvas.
 
       [data-theme="midday"] {
         --color-bg-canvas: #e8eef8;
         --color-bg-subtle: #f4f7fc;
         --color-bg-surface: #ffffff;
+        --color-border-strong: #767d83;
       }
       @media (prefers-color-scheme: light) {
         :root:not([data-theme]) {
           --color-bg-canvas: #e8eef8;
           --color-bg-subtle: #f4f7fc;
           --color-bg-surface: #ffffff;
+          --color-border-strong: #767d83;
         }
       }
 
   Light surfaces go under midday's selector and the light scheme's group rather than
   under `:root`, which would set them under every dark palette's light text as well.
 
-  The page's summary band — the figures under its title — sits on its own token,
-  `--color-bg-summary`, which every palette ships at its brand soft tint (night's a step
-  darker, so subtle text clears AA on it). It is a value of its own, not a reference: a theme
-  that moves `--color-brand-primary-soft` for a new brand moves `--color-bg-summary` with it,
-  or the band keeps the shipped blue; a theme that wants a calmer band moves this one token
-  and the tint the hub tiles share stays where it is.
+  The figures below the page title share the canvas colour in every shipped palette.
+  Their background has its own token, `--color-bg-summary`. Set it per palette when a
+  house style needs a distinct summary surface. Check its labels, values and accent ink
+  against that surface.
 
 - PAGE HIERARCHY. Set --page-title-size in :root to size the title at the end of the
   breadcrumb trail independently of its links and other small text. Set --page-section-gap
@@ -215,7 +213,12 @@ Theming and branding (design tokens, palettes, the brand mark)
   person has judged by eye goes under a justified
   `// terp-allow-token-contrast: <reason>` marker on that import, which the escape-hatch
   budget counts.
-- A CONTROL'S OUTLINE is `--color-border-strong`, held at 3:1 against the surfaces controls
-  sit on. Move that token to retune the edge of every input, select and secondary button;
-  `--color-neutral-300` is the scrollbar and disabled ink, not a border.
+- Use `--border-width-thin` and `--color-border-subtle` for ordinary card and table
+  frames, dividers, secondary buttons, framed icon actions and the labelled search box.
+  Fields and choice controls use the same width and `--color-border-strong`. The app's
+  contrast lint measures this edge against its actual canvas and surface at 3:1.
+  Focus, invalid and selected states keep their semantic signals.
+- Cards and standalone tables share `--radius-container` and `--shadow-surface` (flat
+  by default). To raise these surfaces together, set `--shadow-surface: var(--shadow-sm)`
+  in theme.css. Popovers and dialogs have their own elevation and boundary.
 """

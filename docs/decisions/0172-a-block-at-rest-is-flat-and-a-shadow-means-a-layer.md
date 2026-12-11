@@ -3,8 +3,7 @@
 - **Status:** Accepted and implemented (2026-10-05). Amends
   [ADR 0169](0169-a-page-is-composed-from-the-shape-of-its-data.md) §3, whose "Where data is read"
   rung raised the DataView frame to `--shadow-md`. Held by `styles.test.ts` ("flat at rest"), which
-  allows exactly the six layers below to read a shadow token, by the workbench's computed lane,
-  and by both baseline sets.
+  lists the permitted shadow readers, and by the workbench’s computed and screenshot tests.
 - **Date:** 2026-10-05
 - **Relates:** [ADR 0169](0169-a-page-is-composed-from-the-shape-of-its-data.md) (the surface
   ladder, whose fills are kept), [ADR 0093](0093-semantic-token-layer-and-named-themes.md) (the
@@ -12,6 +11,9 @@
   reads them)
 
 ---
+
+The default design revision allows a small shadow on directory tiles, data cards and the full
+table, and a medium shadow on the sign-in card. Other resting surfaces keep the flat treatment.
 
 ## Context
 

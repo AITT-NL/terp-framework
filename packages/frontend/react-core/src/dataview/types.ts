@@ -94,7 +94,7 @@ export function emptyDataViewState(): DataViewState {
 }
 
 /** Slot a column occupies in the responsive card layout. */
-export type DataViewMobileSlot = "title" | "subtitle" | "status" | "date";
+export type DataViewMobileSlot = "title" | "subtitle" | "status" | "date" | "hidden";
 
 /**
  * How tightly a view packs its cells.
@@ -124,7 +124,7 @@ export type ColumnWidth = "xs" | "sm" | "md";
 export interface DataViewColumnMeta {
   /** Human-readable name used in the column-settings menu (falls back to the header). */
   label?: UiText;
-  /** Slot in the auto-composed card layout. */
+  /** Card role. Visible columns without a role are labelled facts. Use "hidden" for table-only data. */
   mobileSlot?: DataViewMobileSlot;
   /**
    * The column's declared minimum track. Omit for content-based auto sizing.
@@ -275,6 +275,7 @@ export interface DataViewStrings {
   expandRow: UiText;
   collapseRow: UiText;
   empty: UiText;
+  noSearchResults: UiText;
   loading: UiText;
   refreshing: UiText;
   errorTitle: UiText;

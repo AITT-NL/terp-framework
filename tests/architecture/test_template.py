@@ -193,7 +193,7 @@ def test_template_ships_no_prebuilt_domain_module() -> None:
 def test_layout_presets_render_a_home_module() -> None:
     # Every layout gets the frontend-only `home` module owning "/": hub/process/
     # portal a HubPage of PLACEHOLDER cards (no module exists yet, so they point
-    # at "/" until the first module lands), blank a welcome page.
+    # at "/" until the first module lands), blank a permission-filtered directory.
     home = _PROJECT / "frontend" / "src" / "modules" / "home"
     manifest = (home / "module.tsx.jinja").read_text()
     assert "defineModuleManifest(" in manifest
@@ -218,19 +218,11 @@ def test_layout_presets_render_a_home_module() -> None:
     assert 'label: "Home"' not in manifest
     # The placeholder cards must not reference a module that does not exist.
     assert "module_name" not in view
-    # Blank: a plain archetype-framed welcome page pointing at `terp new module`.
-    assert "Page" in view
-    # And its prose goes through the primitives, not bare elements. Not tidiness: a bare <p> or
-    # <code> carries no `data-terp` for any rule to reach, and an app styles one only through a
-    # CSS Module class of its own (ADR 0217) — so bare prose in the generated starter is text the
-    # theme's typography never reaches, and this file was the framework's own example of it.
-    assert "<Text" in view and "<Code" in view
-    # Comments stripped first, or the file's own explanation of this rule breaks it — which is
-    # exactly what happened when the explanation named the two elements. Prose about a scan is
-    # not exempt from the scan.
-    view_code = re.sub(r"(?m)^\s*//.*$", "", view)
-    assert "<p>" not in view_code and "<code>" not in view_code
-    assert "terp new module" in view
+    # The blank directory follows the same visibility decision as the shell.
+    blank = view.split("import { EmptyState, HubCard", 1)[1]
+    assert "useVisibleNav()" in blank and 'item.to !== "/"' in blank
+    assert "to={item.to}" in blank and "<EmptyState" in blank
+    assert "terp new module" not in blank
     assert "style={{" not in view
 
 
@@ -380,6 +372,8 @@ def test_frontend_ships_a_favicon_that_index_html_actually_links() -> None:
     assert favicon.exists(), "the template ships no default tab mark"
     index = (frontend / "index.html.jinja").read_text(encoding="utf-8")
     assert 'href="/favicon.svg"' in index
+    declaration = (frontend / "layout-contract.json.jinja").read_text(encoding="utf-8")
+    assert '"brand": { "logo": "/favicon.svg" }' in declaration
     assert 'rel="icon"' in index
     # And it carries both appearances itself. A favicon is a separate document that never sees
     # the page's tokens, so this is the only place its dark variant can live.
@@ -896,28 +890,15 @@ def test_the_scaffolded_app_does_not_describe_itself_as_two_themed() -> None:
             )
 
 
-def test_the_scaffolded_app_puts_the_theme_toggle_where_it_actually_is() -> None:
-    """The docs said the user menu; the component tree says the shell header.
-
-    Pinned to the component tree, not to itself. An agent asked to "move the theme
-    switch" reads AGENTS.md, goes to UserMenu, finds nothing, and starts guessing —
-    and the same sentence credited that menu with the language switch, which is
-    also elsewhere. If the toggle is ever genuinely moved into the user menu, this
-    fails and the prose gets revisited with it.
-    """
+def test_the_scaffold_documents_preferences_in_account_settings() -> None:
     shell = (_REACT_CORE / "AppShell.tsx").read_text(encoding="utf-8")
     menu = (_REACT_CORE / "UserMenu.tsx").read_text(encoding="utf-8")
-    assert "<ThemeToggle" in shell, "the shell no longer renders the theme toggle"
-    assert "<ThemeToggle" not in menu, (
-        "the theme toggle moved into the user menu — the template's AGENTS.md says "
-        "it is in the shell header, and now needs revisiting"
-    )
-    assert "<LanguageSwitcher" in shell and "<LanguageSwitcher" not in menu
-
+    profile = (_REACT_CORE / "ProfileView.tsx").read_text(encoding="utf-8")
+    for control in ("<ThemeToggle", "<LanguageSwitcher"):
+        assert control in profile
+        assert control not in shell and control not in menu
     agents = (_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8")
-    assert "shell header" in agents, (
-        "the generated AGENTS.md no longer tells its reader where the theme toggle is"
-    )
+    assert "account Settings" in agents and "/profile" in agents
 
 
 def test_the_scaffolded_theme_overlay_belongs_to_the_app() -> None:

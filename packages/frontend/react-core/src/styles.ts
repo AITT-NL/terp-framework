@@ -117,7 +117,8 @@
  * touched.
  */
 
-import { NARROW_VIEWPORT, ROOMY_VIEWPORT_QUERY, WIDE_VIEWPORT_QUERY } from "./breakpoints";
+import { recordAnchor, recordLinkWrapper } from "./dataview/recordLink";
+import { MEDIUM_VIEWPORT, NARROW_VIEWPORT, ROOMY_VIEWPORT_QUERY, WIDE_VIEWPORT_QUERY } from "./breakpoints";
 
 /** The `<style>` element id used to detect a prior injection. */
 export const TERP_STYLES_ID = "terp-core-styles";
@@ -297,7 +298,7 @@ html {
   max-width: 100%;
   min-height: var(--density-control-min-height);
   padding: 0 var(--space-4);
-  border: 1px solid transparent;
+  border: var(--border-width-thin) solid transparent;
   border-radius: var(--radius-control);
   box-sizing: border-box;
   cursor: pointer;
@@ -319,9 +320,9 @@ html {
   color: var(--color-brand-primary-contrast);
 }
 [data-terp="button"][data-variant="secondary"] {
-  background: var(--color-neutral-0);
-  color: var(--color-neutral-900);
-  border-color: var(--color-border-strong);
+  background: var(--color-bg-surface);
+  color: var(--color-fg-default);
+  border-color: var(--color-border-subtle);
 }
 /* The danger as a filled surface, on tokens of its own (ADR 0170 §6, the split ADR 0093 §5
    made for the accent): the danger INK is light in a dark palette so it reads on the app's own
@@ -519,10 +520,10 @@ html {
    carries that — no second attribute for a distinction the tag name already
    makes. */
 [data-terp="input"] {
-  border: 1px solid var(--color-border-strong);
+  border: var(--border-width-thin) solid var(--color-border-strong);
   border-radius: var(--radius-control);
-  color: var(--color-neutral-900);
-  background: var(--color-neutral-0);
+  color: var(--color-fg-default);
+  background: var(--color-bg-surface);
   box-sizing: border-box;
   font-family: var(--font-family-sans);
   font-size: var(--font-size-sm);
@@ -537,19 +538,16 @@ input[data-terp="input"] {
   padding: 0 var(--space-3);
   line-height: 1.2;
 }
-/* The chevron is a background image, so the padding-right reserves its box and
-   the shorthand restates the surface colour behind it. Appearance is reset on
-   all three prefixes: the native affordance cannot be token-themed. */
+/* Keep the native dropdown indicator for the active writing direction and system
+   colours. The shared input rule supplies its surface, ink, border and corner. */
 select[data-terp="input"] {
   max-width: 100%;
   min-width: 0;
   min-height: var(--density-control-min-height);
-  padding: 0 calc(var(--space-3) + 1.25rem) 0 var(--space-3);
+  padding-block: 0;
+  padding-inline: var(--space-3) var(--space-2);
   line-height: 1.2;
-  background: url("data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 8 5 5 5-5'/%3E%3C/svg%3E") no-repeat right var(--space-2) center / 1rem 1rem, var(--color-neutral-0);
-  appearance: none;
-  -webkit-appearance: none;
-  -moz-appearance: none;
+  appearance: auto;
 }
 /* A multi-line field wears the control corner up to the container's, and no rounder: a
    pill (--radius-control: var(--radius-full)) suits a one-line field and a button, but on a
@@ -567,7 +565,6 @@ textarea[data-terp="input"] {
 select[data-terp="input"][multiple],
 select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   padding: var(--space-1);
-  background-image: none;
   border-radius: min(var(--radius-control), var(--radius-container));
 }
 
@@ -1056,8 +1053,8 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   gap: var(--space-1);
   padding: var(--space-3);
   box-shadow:
-    -1px 0 0 0 var(--color-neutral-200),
-    0 -1px 0 0 var(--color-neutral-200);
+    calc(-1 * var(--border-width-thin)) 0 0 0 var(--color-border-subtle),
+    0 calc(-1 * var(--border-width-thin)) 0 0 var(--color-border-subtle);
 }
 [data-terp="detail-list"][data-layout="aligned"] [data-terp="detail-list-term"],
 [data-terp="detail-list"][data-layout="aligned"] [data-terp="detail-list-value"],
@@ -1079,7 +1076,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="detail-list"][data-layout="aligned"] [data-terp="detail-list-term"],
 [data-terp="detail-list"][data-layout="stacked"] [data-terp="detail-list-term"],
 [data-terp="detail-list"][data-layout="grid"] [data-terp="detail-list-term"] {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-caption);
   font-weight: var(--font-weight-normal);
   color: var(--color-fg-muted);
 }
@@ -1204,9 +1201,9 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-3);
-  border: 1px solid var(--color-border-strong);
+  border: var(--border-width-thin) solid var(--color-border-strong);
   border-radius: var(--radius-md);
-  background: var(--color-neutral-0);
+  background: var(--color-bg-surface);
   cursor: pointer;
   transition: border-color var(--motion-duration-fast) var(--motion-easing-standard);
 }
@@ -1273,63 +1270,16 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 }
 
 /* Cards -------------------------------------------------------------------- */
-/* The surface model, and this is the rule that states it. A screen is legible because its
-   blocks sit at different heights, and ADR 0169 gives the page four rungs, one job each:
-   --color-bg-canvas is what the page is made of; --color-bg-subtle, the midpoint between
-   canvas and surface, is what containers and chrome are made of — this card, the HubCard
-   body, the profile card, the page band and the sequence bar; --color-bg-surface is where
-   data is read — the
-   full DataView's table frame, dataview-card, resource-list-row and empty-state; and the
-   brand fill is kept for the one headline figure a page may carry.
-
-   Cards were frame-only for one release — border and radius with the canvas showing
-   through — and that was reversed. The argument then was sound about the DEFECT and wrong
-   about the fix: cards were painting --color-neutral-0, the far end of the primitive ramp,
-   so an app that themed its canvas got cards that did not follow, and a card dropped on
-   something already a surface repainted it. Naming SEMANTIC tokens answers the first —
-   every shipped palette declares every rung, which is what the bg family is for, and an
-   app's theme.css that moves canvas or surface redeclares subtle with them (terp guide
-   theming says so, because a token there does not recompute another) — and variant="plain"
-   already answered the second.
-
-   What frame-only cost was the thing a screen is judged on: with every block and the page a
-   rounding error apart there is no object anywhere, and the page reads as a wireframe of an
-   app. Tinting the canvas alone does not fix it either — it moves every object onto grey,
-   and a data table on a grey ground reads as disabled. That is why the containers step back
-   to the midpoint while the collection stays on surface. In the midday theme the midpoint
-   halves the step from canvas to surface, to about 1.06:1 either side, so a container's
-   edge is carried by its hairline, and the table keeps the brightest fill on the page.
-
-   Three kinds of element paint --color-neutral-0 for reasons of their own: an overlay has to
-   be opaque over whatever it covers (dialog, popover-panel, toast, the combobox list, and
-   appshell-header, which the page scrolls under); a control needs a surface of its own to
-   read as a control (input, select, the secondary button); and login-card is the one object
-   on an otherwise empty canvas.
-
-   The washes stay one step along the ramp — --color-neutral-100, or the
-   --color-interactive-* token that names the state — rather than returning to
-   --color-neutral-50. That step is now the canvas's neighbour rather than the canvas
-   itself, so a hover on a card is a step DOWN from the object and a hover on the page is a
-   step down from the page, in light; the dark themes invert both, which is the direction a
-   recess wants in each. --color-bg-inset cannot do that job — in three themes it is
-   declared AS the canvas value, so an inset named from it would be the one thing that
-   disappears.
-
-   Flat at rest (ADR 0172). The blocks are told apart by their fill and their hairline, never
-   by a shadow: a card, a hub card, a figure, a chart and the table frame all sit on the page
-   at one height. A shadow means a LAYER — something over the page that the page goes on
-   under: a tooltip, a toast, a popover, a dropdown list, a dialog, the phone's nav drawer.
-   It used to mean importance as well — the table frame raised to --shadow-md, the headline
-   figure too, everything else at --shadow-sm and the chrome at none — and three meanings on
-   one scale read as no system at all. Importance is the fill's job (the headline's brand
-   fill, the table's surface), and the chrome's edges were hairlines already. */
+/* Peer surfaces share a fill, hairline, corner and resting shadow. Use the subtle
+   fill inside a surface for headers and chrome. Plain regions borrow their host. */
 [data-terp="card"] {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-neutral-200);
+  background: var(--color-bg-surface);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
   padding: var(--space-4);
   min-width: 0;
 }
@@ -1383,6 +1333,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    absent value inherits nothing useful. */
 [data-terp="card"][data-variant="plain"] {
   background: none;
+  box-shadow: none;
   border-color: transparent;
   padding: 0;
 }
@@ -1480,7 +1431,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="code-block"] {
   margin: 0;
   padding: var(--space-3);
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   background: var(--color-neutral-100);
   overflow-x: auto;
@@ -1520,13 +1471,13 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   border: 0;
   margin: 0;
   align-self: stretch;
-  background: var(--color-neutral-200);
-  block-size: 1px;
+  background: var(--color-border-subtle);
+  block-size: var(--border-width-thin);
   inline-size: auto;
 }
 [data-terp="divider"][data-orientation="vertical"] {
   block-size: auto;
-  inline-size: 1px;
+  inline-size: var(--border-width-thin);
 }
 
 /* The actions: one item, after the title, pushed to the end of whichever line it lands on, and
@@ -1575,16 +1526,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 }
 
 /* Tabs --------------------------------------------------------------------- */
-/* The strip is one line that scrolls sideways where it does not fit. It wrapped, and a wrapped
-   strip put the second line's tabs under the first line's selected edge and the rule under the
-   second line, so on a phone it read as two strips with one tab marked between them. The
-   current tab is scrolled into the strip's view as it changes (useCurrentInView).
-
-   The rule is a 1px background on the content box's last row rather than a bottom border. A
-   scroll container clips at its padding edge, and the selected tab's 2px edge reached a pixel
-   into the border to cover it; drawn inside, the rule sits under that edge and nothing is cut.
-   The padding is room for the focus ring, which the container would clip as well, and the
-   negative margin gives the layout that room back, so the strip sits where it did. */
+/* Horizontal scrolling keeps each tab in one row. The inset makes room for keyboard focus. */
 [data-terp="tabs"] {
   display: grid;
   gap: var(--space-3);
@@ -1597,8 +1539,6 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   padding: var(--space-1);
   overflow-x: auto;
   scrollbar-width: none;
-  background: linear-gradient(var(--color-neutral-200), var(--color-neutral-200)) no-repeat
-    var(--space-1) calc(100% - var(--space-1)) / calc(100% - 2 * var(--space-1)) 1px;
 }
 [data-terp="tab-list"]::-webkit-scrollbar {
   display: none;
@@ -1610,40 +1550,25 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   line-height: 1.25;
   padding: var(--space-2) var(--space-3);
   border: 0;
-  border-block-end: 2px solid transparent;
   color: var(--color-fg-muted);
   background: transparent;
   cursor: pointer;
   flex: none;
   white-space: nowrap;
-  border-top-left-radius: var(--radius-sm);
-  border-top-right-radius: var(--radius-sm);
   transition:
     background-color var(--motion-duration-fast) var(--motion-easing-standard),
     color var(--motion-duration-fast) var(--motion-easing-standard),
     border-color var(--motion-duration-fast) var(--motion-easing-standard);
+  border-radius: var(--radius-control);
 }
 [data-terp="tab-panel"] {
   color: var(--color-neutral-900);
 }
 
 /* Module navigation -------------------------------------------------------- */
-/* Secondary tabs for a module's sub-pages, and very nearly the same object as tab
-   above: a transparent 2px edge the active item colours, muted ink the active item
-   darkens. The difference is that these are router links rather than buttons, and
-   that difference decides where the active state is keyed — see terp.state.
-
-   The edges are logical (border-block-end) to match tab and appshell-footer rather
-   than the physical borderBottom the component declared. Identical in every writing
-   mode this framework ships, and the sheet already had one convention.
-
-   One line that scrolls sideways where it does not fit, as the tab strip is and for its
-   reason: wrapped, the strip's rule sat under the second line and the first line's active
-   edge floated above it. The rule stays the nav's own border, outside the scrolling list, so
-   nothing clips it; the list's padding is the focus ring's room and its negative margin gives
-   the layout that room back. */
+/* Module links share the tab strip’s fill and focus treatment. */
 [data-terp="module-nav"] {
-  border-block-end: 1px solid var(--color-neutral-200);
+  min-width: 0;
 }
 [data-terp="module-nav-list"] {
   list-style: none;
@@ -1661,11 +1586,12 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="module-nav-link"] {
   display: inline-flex;
   align-items: center;
-  padding: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
   color: var(--color-fg-muted);
   text-decoration: none;
   white-space: nowrap;
-  border-block-end: 2px solid transparent;
+
+  border-radius: var(--radius-control);
 }
 
 /* Breadcrumbs -------------------------------------------------------------- */
@@ -1809,7 +1735,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   align-items: stretch;
   min-height: 100vh;
   font-family: var(--font-family-sans);
-  color: var(--color-neutral-900);
+  color: var(--color-fg-default);
   background: var(--color-bg-canvas);
 }
 /* The sidebar. width is a rule now rather than an inline value chosen per render, which
@@ -1830,7 +1756,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   overflow-x: hidden;
   width: var(--shell-sidebar-width-expanded);
   background: var(--color-sidebar-bg);
-  border-inline-end: 1px solid var(--color-sidebar-border);
+  border-inline-end: var(--border-width-thin) solid var(--color-sidebar-border);
   transition: width var(--motion-duration-fast) var(--motion-easing-standard);
 }
 [data-terp="appshell-sidebar"][data-collapsed="true"] {
@@ -1877,6 +1803,57 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   justify-content: center;
   padding-inline: 0;
 }
+/* Align the visible mark with the page gutter while keeping padding inside its link. */
+[data-terp="appshell-header"] > [data-terp="appshell-brand"] {
+  margin-inline-start: calc(-1 * var(--space-2));
+}
+[data-terp="appshell"][data-variant="mobile"] [data-terp="appshell-header"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 var(--space-1);
+}
+[data-variant="mobile"] [data-terp="appshell-header"] > [data-terp="appshell-brand"] {
+  --shell-brand-size: 1.5rem;
+  inline-size: 2.75rem;
+  min-height: 2.75rem;
+  justify-content: center;
+  padding: 0;
+  margin-inline-start: calc((var(--shell-brand-size) - 2.75rem) / 2);
+}
+[data-variant="mobile"] [data-terp="appshell-header"] [data-terp="appshell-brand-title"] {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+[data-variant="mobile"] [data-terp="appshell-header"] > [data-part="section-label"] {
+  grid-column: 2;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-fg-default);
+}
+[data-variant="mobile"] [data-terp="appshell-header"] > [data-terp="iconbutton"] {
+  grid-column: 3;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+}
+[data-variant="mobile"] [data-terp="appshell-header"] > [data-terp="appshell-header-group"] {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  padding-block-end: var(--space-2);
+}
+[data-variant="mobile"] [data-terp="appshell-header-group"]:empty {
+  display: none;
+}
+
 /* The brand mark's box (ADR 0098 §9). The brand link used to hand whatever it was given
    straight into a flex row, so an app's asset sized itself and an oversized one was clipped by
    the aside's overflow-x: hidden with nothing to say so — in the 4rem rail, which is exactly
@@ -1926,10 +1903,10 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-family-heading);
-  font-size: var(--font-size-base);
+  font-size: 1.0625rem;
   font-weight: var(--font-weight-heading);
   color: var(--color-sidebar-fg);
-  letter-spacing: 0;
+  letter-spacing: var(--font-letter-spacing-tight);
 }
 [data-terp="appshell-nav"] {
   flex-grow: 1;
@@ -2137,8 +2114,8 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   padding: var(--space-0) var(--shell-gutter);
   min-height: var(--shell-header-height);
   box-sizing: border-box;
-  background: var(--color-neutral-0);
-  border-block-end: 1px solid var(--color-neutral-200);
+  background: var(--color-bg-surface);
+  border-block-end: var(--border-width-thin) solid var(--color-border-subtle);
 }
 [data-terp="appshell-header-group"] {
   display: flex;
@@ -2166,7 +2143,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   padding: 0;
   color: var(--color-neutral-700);
   background: transparent;
-  border: 1px solid transparent;
+  border: var(--border-width-thin) solid transparent;
   border-radius: var(--radius-control);
   cursor: pointer;
   font-family: var(--font-family-sans);
@@ -2207,7 +2184,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 }
 [data-terp="appshell-footer"] {
   padding: var(--space-3) var(--shell-gutter);
-  border-block-start: 1px solid var(--color-neutral-200);
+  border-block-start: var(--border-width-thin) solid var(--color-border-subtle);
   color: var(--color-fg-subtle);
   font-size: var(--font-size-xs);
 }
@@ -2511,6 +2488,19 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* A detail description can carry a record reference, address or location. Keep it readable
+   on phones even when shorter overview introductions collapse. */
+@media ${MEDIUM_VIEWPORT} {
+  [data-terp="page-header"][data-record-context] [data-terp="page-meta"] {
+    display: flex;
+  }
+  [data-terp="page-header"][data-record-context] [data-terp="page-description"] {
+    display: block;
+    flex-basis: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 /* The band's CHROME, which needs no shell above it and so is not gated on one. Its height
    and its border are what make the row a band rather than a title line, and they are correct
    wherever Page renders — the workbench's specimen cards and the unit tests included.
@@ -2550,7 +2540,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   row-gap: calc((var(--shell-header-height) - 1px - var(--density-control-min-height)) / 2);
   min-height: var(--shell-header-height);
   box-sizing: border-box;
-  border-block-end: 1px solid var(--color-neutral-200);
+  border-block-end: var(--border-width-thin) solid var(--color-border-subtle);
 }
 /* The trail's line and the cluster's are at least a control tall, so the trail alone is the
    same height as a line holding the cluster, and centres in it. The trail's own list is centred
@@ -2572,52 +2562,30 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   display: flex;
   align-items: center;
 }
-/* The BLEED, which does need a shell, because the negative-margin idiom is only correct when
-   the box being escaped is appshell-main and that box pads by exactly --shell-gutter. ADR
-   0097 §2 kept "it works with no shell above it at all" as a property of the mechanism, and
-   keying this half on the shell is what keeps it: standalone the band is the same bordered
-   row at the same height, it simply does not reach past its container.
-
-   The fill comes with the bleed rather than with the chrome, and that is deliberate: this band
-   is only chrome — the app header's companion — once there is an app header above it to pair
-   with. Chrome sits on --color-bg-subtle, the container rung of ADR 0169's surface ladder, so
-   the band steps back from the white app header above it and from the data below it.
-
-   ONE rule for both variants, which is the payoff of the token rather than a tidy-up. As two
-   literals this needed a mobile twin, and a negative margin whose sign has to agree with a
-   padding declared three rules away is exactly the drift that put the trail 8px off the
-   header in the first place. */
+/* Inside the shell, align the breadcrumb and actions with the main content gutter.
+   With equal insets a single control line fills the header height in either density. */
 [data-terp="appshell-main"]
   > [data-terp="page"]:not([data-measure="narrow"])
   > [data-terp="page-header"] {
   margin: calc(-1 * var(--shell-gutter)) calc(-1 * var(--shell-gutter)) 0;
   padding-inline: var(--shell-gutter);
-  background: var(--color-bg-subtle);
+  border-block-end: 0;
+  padding-block: max(0px, calc((var(--shell-header-height) - var(--density-control-min-height)) / 2));
+  row-gap: var(--space-1);
 }
-/* The summary band (ADR 0169 §4): the page's own figures, directly under the band that names
-   the page, so what the page is about is the first thing read after its name.
-
-   The fill is --color-bg-summary, a token of its own because the record leaves the fill to the
-   theme: each palette ships it at the brand's soft tint, and an app that wants a calmer band
-   moves that one token without moving the tint the hub tiles and the selected states share.
-   The text it carries is declared against it in token-pairs.json.
-
-   A wrapping flex line. A group of figures takes whatever the line has, a lone figure stays
-   near its own measure beside it -- the grow factors are what say so, 999 against 1 -- and a
-   line of text takes a line of its own. Standalone (the workbench, a narrow form) it is a
-   rounded block on the page; inside a shell it bleeds to the content column's edges as the
-   band above it does, flush against that band's border by cancelling the page's own gap.
-
-   Its items hang from the top, and a lone figure takes the block padding a group's cells do,
-   so every label in the band reads on one line and every value on the next. Centred, a
-   headline tile with a sparkline set the group beside it 20px lower than its own label. */
+[data-terp="appshell-main"] > [data-terp="page"]:not([data-measure="narrow"]) > [data-terp="page-header"] [data-terp="page-meta"] {
+  margin-block-start: 0;
+  padding-block-end: 0;
+}
+/* Summary figures share the page ground. The published background role remains available to
+   house styles. The strip fits its contents and aligns with the title and table. */
 [data-terp="page-summary"] {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-4) var(--space-6);
   min-width: 0;
-  padding: var(--space-5) var(--space-4);
+  padding: var(--space-2) var(--space-4);
   box-sizing: border-box;
   border-radius: var(--radius-container);
   background: var(--color-bg-summary);
@@ -2629,7 +2597,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="page-summary"] > [data-terp="stat"] {
   flex: 1 1 14rem;
   max-inline-size: 22rem;
-  padding: var(--space-3) var(--space-4);
+  padding: 0;
 }
 [data-terp="page-summary"] > [data-terp="text"] {
   flex: 1 1 100%;
@@ -2642,7 +2610,6 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   margin-inline: calc(-1 * var(--shell-gutter));
   padding-inline: var(--shell-gutter);
   border-radius: 0;
-  border-block-end: 1px solid var(--color-neutral-200);
 }
 /* The content measure, and the subheader band, which are ONE declaration rather than two
    features (ADR 0097 §2). A full-width band only means anything once the column beside it is
@@ -2754,7 +2721,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
      band. */
   margin-block-start: var(--page-section-gap);
   padding-block: var(--space-2) max(var(--space-2), env(safe-area-inset-bottom));
-  border-block-start: 1px solid var(--color-neutral-200);
+  border-block-start: var(--border-width-thin) solid var(--color-border-subtle);
   background: var(--color-bg-subtle);
   font-size: var(--font-size-sm);
 }
@@ -2912,8 +2879,9 @@ html:has([data-terp="page-sequence"]) {
   min-width: 0;
   overflow: clip;
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
 }
 /* The layer the canvas is drawn in, laid over the whole host, and the framework's own element.
    The host's height comes from flex growth inside a column that is only min-height tall, so a
@@ -2956,7 +2924,7 @@ html:has([data-terp="page-sequence"]) {
   inline-size: min(24rem, 42%);
   box-sizing: border-box;
   background: var(--color-bg-surface);
-  border-inline-start: 1px solid var(--color-neutral-200);
+  border-inline-start: var(--border-width-thin) solid var(--color-border-subtle);
   padding: var(--space-3);
   overflow: auto;
   overscroll-behavior: contain;
@@ -2966,7 +2934,7 @@ html:has([data-terp="page-sequence"]) {
     inset-block-start: 52%;
     inline-size: 100%;
     border-inline-start: 0;
-    border-block-start: 1px solid var(--color-neutral-200);
+    border-block-start: var(--border-width-thin) solid var(--color-border-subtle);
   }
   [data-terp="canvas-host-layer"]:has(+ [data-terp="canvas-host-panel"]) {
     inset-inline-end: 0;
@@ -3010,30 +2978,32 @@ html:has([data-terp="page-sequence"]) {
   padding: var(--space-6);
   background: var(--color-bg-canvas);
   font-family: var(--font-family-sans);
-  color: var(--color-neutral-900);
+  color: var(--color-fg-default);
 }
 [data-terp="login-card"] {
   width: 100%;
   max-width: 24rem;
+  overflow-wrap: anywhere;
   display: grid;
-  gap: var(--space-4);
-  padding: var(--space-6);
-  background: var(--color-neutral-0);
-  border: 1px solid var(--color-neutral-200);
+  gap: var(--space-6);
+  padding: clamp(var(--space-6), 3vw, var(--space-8));
+  background: var(--color-bg-surface);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
 }
 [data-terp="login-brand"] {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  color: var(--color-neutral-900);
+  color: var(--color-fg-default);
 }
 [data-terp="login-title"] {
   margin: 0;
   font-family: var(--font-family-heading);
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);
-  letter-spacing: 0;
+  letter-spacing: var(--font-letter-spacing-tight);
 }
 [data-terp="login-form"],
 [data-terp="login-sso"] {
@@ -3059,7 +3029,7 @@ html:has([data-terp="page-sequence"]) {
 }
 [data-terp="login-separator-rule"] {
   flex: 1;
-  border-block-start: 1px solid var(--color-neutral-200);
+  border-block-start: var(--border-width-thin) solid var(--color-border-subtle);
 }
 [data-terp="login-error"] {
   margin: 0;
@@ -3084,9 +3054,10 @@ html:has([data-terp="page-sequence"]) {
   gap: var(--space-4);
   padding: var(--space-4);
   max-width: 32rem;
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-neutral-200);
+  background: var(--color-bg-surface);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
 }
 /* The initials tile, once. This was two rules — profile-avatar and user-menu-avatar —
    of eleven declarations each, identical but for a width, a height and a font size,
@@ -3229,10 +3200,11 @@ html:has([data-terp="page-sequence"]) {
   height: 100%;
   min-height: 10rem;
   padding: var(--space-4);
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-neutral-200);
+  background: var(--color-bg-surface);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
-  color: var(--color-neutral-900);
+  box-shadow: var(--shadow-surface);
+  color: var(--color-fg-default);
   box-sizing: border-box;
   transition: border-color var(--motion-duration-fast) var(--motion-easing-standard);
 }
@@ -3261,10 +3233,11 @@ html:has([data-terp="page-sequence"]) {
   color: var(--color-fg-accent);
 }
 [data-terp="hubcard-title"] {
-  color: var(--color-neutral-900);
+  color: var(--color-fg-default);
   font-family: var(--font-family-heading);
-  font-size: var(--font-size-base);
+  font-size: 1.0625rem;
   font-weight: var(--font-weight-heading);
+  letter-spacing: var(--font-letter-spacing-tight);
 }
 /* neutral-600 rather than fg-muted, and it is not the tinted-surface case: this text
    sits on the card's own neutral-0 and measures 7.58 / 7.94 / 7.50 / 7.60 / 18.42. */
@@ -3274,7 +3247,7 @@ html:has([data-terp="page-sequence"]) {
   line-height: 1.5;
 }
 [data-terp="hubcard-stat"] {
-  color: var(--color-neutral-900);
+  color: var(--color-fg-default);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
 }
@@ -3353,17 +3326,7 @@ html:has([data-terp="page-sequence"]) {
    dissolves the flush-to-the-edge problem rather than padding around it: the table's
    own frame is the edge now, and --density-cell-pad-x is already the inset from it.
 
-   The alternative considered was keeping the outer card and adding inline padding to
-   the table inside it. Rejected: it fixes the symptom by making the card thicker,
-   leaves the toolbar inside a surface, and leaves two nested frames whenever the view
-   is empty (the empty state's dashed frame inside the card's solid one).
-
-   What the slot carries is the surface itself — a fill, a border and a radius. The
-   collection is where data is read, so under ADR 0169's surface ladder it keeps
-   --color-bg-surface while the containers around it step back to --color-bg-subtle: the
-   table is the brightest object on the page by rule. It was raised by --shadow-md as well,
-   and no longer is: a block at rest is flat (ADR 0172), and the fill already says it. None of that moves the ownership settled above: the frame is the
-   table's, not the view's.
+   The table slot shares the resting card surface. Its toolbar and pager sit on the page.
 
    Keyed on [data-variant="full"] rather than the bare marker for the reason the
    previous rule gave and which still holds: [data-variant="embedded"] must declare
@@ -3373,8 +3336,9 @@ html:has([data-terp="page-sequence"]) {
 [data-terp="dataview"][data-variant="full"] > [data-terp="dataview-error"],
 [data-terp="dataview"][data-variant="full"] > [data-terp="dataview-skeleton"] {
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
 }
 /* The horizontal scroll container the reset's scrollbar comment already names. A
    marker rather than [data-terp="dataview"] > div, which also matches the toolbar.
@@ -3538,9 +3502,13 @@ html:has([data-terp="page-sequence"]) {
    zero-diff in LTR, the one place logical properties cost nothing here. 16rem is
    a fixed design width, not a caller measurement, so it is rule-side. */
 [data-terp="dataview-toolbar-search"] > [data-terp="input"] {
+  border-color: var(--color-border-subtle);
   padding: 0 var(--space-6);
   width: 16rem;
   max-width: 100%;
+}
+[data-terp="dataview-toolbar-search"] > input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
 }
 /* The clear-search button, the package's fourth bare-glyph icon button.
    Deliberately NOT merged into the combobox clear button's selector list: that
@@ -3617,25 +3585,76 @@ input[data-terp="input"][type="password"]::-ms-reveal {
    and align-items: center, so sharing it would move these two apart. */
 [data-terp="dataview-toolbar-layout"] {
   display: inline-flex;
-  gap: var(--space-1);
+  gap: 0;
+  background: var(--color-bg-inset);
+  border-radius: calc(var(--radius-control) + 2px);
+  padding: 2px;
 }
-/* The two toggles at rest, which is to say INACTIVE. 2rem stays a literal, pager
-   reasoning. Their border is the control boundary every bordered control shares,
-   --color-border-strong, which control-boundary-on-surface and control-boundary-on-canvas
-   in token-pairs.json hold at the 3:1 SC 1.4.11 asks of it in every theme. */
+/* The shared track groups both views. The selected fill carries the state. */
 [data-terp="dataview-toolbar-layout"] > [data-terp="iconbutton"] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 2rem;
+  min-height: calc(var(--density-control-min-height) - 4px);
   padding: var(--space-1) var(--space-2);
   background: transparent;
-  border: 1px solid var(--color-border-strong);
+  border: var(--border-width-thin) solid transparent;
   border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--color-fg-subtle);
 }
 
+[data-terp="dataview-toolbar"] [data-terp="menu-trigger"] {
+  min-height: var(--density-control-min-height);
+  box-sizing: border-box;
+}
+[data-terp="appshell-header-group"] [data-terp="menu-trigger"][aria-label],
+[data-terp="dataview-toolbar"] [data-terp="menu-trigger"] {
+  border-color: transparent;
+  color: var(--color-fg-muted);
+}
+[data-terp="login-form"] { gap: var(--space-4); }
+/* A text input's intrinsic width can size the card past its phone gutter. */
+[data-terp="login-form"] input[data-terp="input"] {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+[data-terp="login-form"] :is([data-terp="input"], [data-terp="button"]) { min-height: 2.625rem; }
+
+@media (max-width: 480px) {
+  [data-terp="dataview-toolbar"] {
+    --density-control-min-height: max(2.75rem, var(--density-comfortable-control-min-height));
+  }
+  [data-terp="dataview-toolbar-search"] {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  [data-terp="dataview-toolbar-search"] > [data-terp="input"] {
+    width: 100%;
+  }
+  [data-terp="dataview-toolbar"]:has(> [data-terp="dataview-toolbar-search"]) > [data-terp="dataview-toolbar-spacer"] {
+    display: none;
+  }
+  [data-terp="dataview-toolbar-layout"] > [data-terp="iconbutton"] {
+    min-width: 2.5rem;
+  }
+  [data-terp="appshell-header-group"] [data-terp="menu-trigger"][aria-label] {
+    min-height: 2.5rem;
+    min-width: 2.5rem;
+  }
+  [data-terp="login-form"] input { font-size: 1rem; }
+}
+
+/* A linked record title reads like the row's label. The anchor stays in the tab order;
+   secondary links and buttons keep their own targets and treatments. */
+:is([data-terp="dataview-row"], [data-terp="dataview-card"]):has(${recordAnchor}) {
+  cursor: pointer;
+}
+${recordLinkWrapper}, ${recordAnchor} {
+  color: var(--color-fg-default);
+  font-weight: var(--font-weight-semibold);
+  text-decoration: none;
+}
 /* DataView: the table ------------------------------------------------------ */
 /* Cells are reached from the ROW rather than from the table. A
    "tbody td" descendant selector would also match the expanded row's cell,
@@ -3667,14 +3686,15 @@ input[data-terp="input"][type="password"]::-ms-reveal {
   position: relative;
   padding: var(--space-2) var(--density-cell-pad-x);
   text-align: left;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-caption);
   font-weight: var(--font-weight-semibold);
   color: var(--color-fg-muted);
-  background: var(--color-neutral-50);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  border-bottom: 1px solid var(--color-neutral-200);
+  background: var(--color-bg-subtle);
+  text-transform: none;
+  letter-spacing: 0;
+  border-bottom: var(--border-width-thin) solid var(--color-border-subtle);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 /* The header row's outer corners, which the fill above made visible. The full variant's frame
    carries the radius and deliberately no overflow: hidden — clipping it would trap the
@@ -3713,11 +3733,13 @@ input[data-terp="input"][type="password"]::-ms-reveal {
 }
 [data-terp="dataview-row"] > td {
   padding: var(--density-cell-pad-y) var(--density-cell-pad-x);
-  border-bottom: 1px solid var(--color-neutral-100);
+  border-bottom: var(--border-width-thin) solid var(--color-border-subtle);
   font-size: var(--font-size-sm);
-  color: var(--color-neutral-900);
+  color: var(--color-fg-default);
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: var(--font-line-height-base);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The row marker was conditional on the row being clickable, which made every
@@ -3875,8 +3897,9 @@ th[data-terp="dataview-actions-cell"] > span {
   gap: var(--space-2);
   padding: var(--density-cell-pad-y) var(--density-cell-pad-x);
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
 }
 [data-terp="dataview-card"][data-clickable="true"] {
   cursor: pointer;
@@ -3917,7 +3940,7 @@ th[data-terp="dataview-actions-cell"] > span {
   min-width: 0;
 }
 [data-terp="dataview-card-expanded"] {
-  border-block-start: 1px solid var(--color-neutral-200);
+  border-block-start: var(--border-width-thin) solid var(--color-border-subtle);
   padding-block-start: var(--space-2);
 }
 /* The auto-composed body: what the columns' mobileSlot meta produces when the
@@ -3927,59 +3950,38 @@ th[data-terp="dataview-actions-cell"] > span {
   gap: var(--space-1);
 }
 [data-terp="dataview-card-heading"] {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 [data-terp="dataview-card-title"] {
   font-weight: var(--font-weight-medium);
+  font-size: .9375rem;
 }
-/* The status slot is a PLACE, not a pill. It used to wear one -- a neutral-100 fill, space-2
-   of inline padding and a full radius -- around whatever the status column rendered, and what
-   a status column renders is usually a Badge, which is a pill already: so the card showed a
-   badge inside a slightly wider grey capsule, and a slot carrying a badge AND a date (one cell,
-   two things) put both in it. The fill could only ever be seen as that stray margin.
-
-   Bare now: the column's own content decides how it looks. Plain text still reads as
-   secondary, at the size it had, in --color-fg-muted rather than the neutral-700 it sat in on
-   its own fill: without that fill the text lands on whichever tone wash the card took, and
-   fg-muted is the ink declared and measured against all five (see the meta rule below). */
-[data-terp="dataview-card-status"] {
-  display: inline-flex;
-  align-items: center;
-  font-size: var(--font-size-sm);
-  color: var(--color-fg-muted);
+/* Share the label track across the facts of one card. Long values wrap in their own track. */
+[data-terp="dataview-card-fields"] > dl {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
 }
-/* Subtitle and date share one name because they share every declaration. Two
-   markers would suggest the sheet distinguishes them, and it does not.
-
-   The ink is --color-fg-muted rather than the --color-fg-subtle every other
-   subdued surface in this sheet takes, and that is a contrast fix rather than a
-   preference. A card's background is whichever soft tone getRowTone returned, and
-   subtle fails WCAG AA against three of the six surfaces this text can land on:
-   measured, light neutral-100 4.34, light info-soft 4.46 and light danger-soft
-   4.35. fg-muted is 6.10 at its worst across all five themes, and carries the
-   same value as --color-neutral-600 in every one of them, so this costs nothing
-   but the name.
-
-   Worth knowing HOW that was found, because the lesson is about the lane rather
-   than the colour. The numbers in the next sentence are the raw
-   --color-neutral-500 step this rule originally carried — four failures rather
-   than three, because midnight's neutral-500 (#7d8590) sits below the fg-subtle
-   its palette lifts it to (#8b949e) and took info-soft to 4.12. This layout had
-   no specimen at all, so the pairing had never been rendered for axe to measure;
-   the first card specimen failed immediately.
-   And axe reported exactly ONE of the four failures — the light danger-soft one
-   — because the specimen paints the danger and warning tones and midnight's two
-   failures are on info and success. Fixing what axe named would have left three
-   real failures standing behind tones no specimen renders, which is why the fix
-   is the token and why all five tone washes are now declared pairings. */
 [data-terp="dataview-card-meta"] {
-  font-size: var(--font-size-sm);
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: baseline;
   color: var(--color-fg-muted);
+  font-size: var(--font-size-caption);
+  overflow-wrap: anywhere;
 }
-
+[data-terp="dataview-card-status"] {
+  font-weight: var(--font-weight-medium);
+}
+[data-terp="dataview-card-meta"] > dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--color-fg-default);
+  font-variant-numeric: tabular-nums;
+}
 /* The expand toggle, and the panel row it opens ---------------------------- */
 /* The toggle wears the shared iconbutton marker rather than a name of its own,
    which is the third time the package has met this exact control: a bare
@@ -4015,7 +4017,7 @@ th[data-terp="dataview-actions-cell"] > span {
 [data-terp="dataview-expanded-cell"] {
   padding: var(--density-cell-pad-y) var(--space-4);
   background: var(--color-neutral-100);
-  border-block-end: 1px solid var(--color-neutral-200);
+  border-block-end: var(--border-width-thin) solid var(--color-border-subtle);
 }
 
 /* DataView: the pagination bar --------------------------------------------- */
@@ -4055,11 +4057,11 @@ th[data-terp="dataview-actions-cell"] > span {
   align-items: center;
   min-height: 2rem;
   padding: var(--space-1) var(--space-2);
-  background: var(--color-neutral-0);
-  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg-surface);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-control);
   cursor: pointer;
-  color: var(--color-neutral-700);
+  color: var(--color-fg-muted);
 }
 
 /* DataView: the per-row action cluster ------------------------------------- */
@@ -4089,7 +4091,7 @@ th[data-terp="dataview-actions-cell"] > span {
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
   background: transparent;
-  border: 1px solid var(--color-border-strong);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--color-neutral-700);
@@ -4203,16 +4205,12 @@ th[data-terp="dataview-actions-cell"] > span {
   gap: var(--space-3);
   padding: var(--space-3);
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-md);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
 }
 
 /* Empty / error / loading states ------------------------------------------- */
-/* Same centred block, opposite messages: empty is a dashed outline on the page
-   surface because nothing is wrong, error is a filled danger wash because
-   something is. The fill is the surface token rather than the danger one — an
-   empty collection is still the page's object, so it sits on the canvas as an
-   object does. */
 [data-terp="empty-state"] {
   display: grid;
   justify-items: center;
@@ -4221,8 +4219,9 @@ th[data-terp="dataview-actions-cell"] > span {
   text-align: center;
   color: var(--color-fg-muted);
   background: var(--color-bg-surface);
-  border: 1px dashed var(--color-neutral-300);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
 }
 /* Compact: a section's emptiness rather than the page's. Same frame and same words,
    laid out as a row — the glyph beside the text instead of above it — so two of
@@ -4373,10 +4372,10 @@ input[data-terp="input"][role="combobox"] {
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-1);
-  border: 1px solid var(--color-border-strong);
+  border: var(--border-width-thin) solid var(--color-border-strong);
   /* It wraps onto rows, so it is capped like a textarea's corner (see the text controls). */
   border-radius: min(var(--radius-control), var(--radius-container));
-  background: var(--color-neutral-0);
+  background: var(--color-bg-surface);
 }
 [data-terp="combobox-field"][data-multiple="true"] > [data-terp="input"] {
   flex: 1 1 0;
@@ -4394,7 +4393,7 @@ input[data-terp="input"][role="combobox"] {
   font-size: var(--font-size-sm);
   color: var(--color-neutral-900);
   background: var(--color-neutral-100);
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   /* Matches the control height a token sits beside, so a row of tokens and the input
      share one baseline instead of the tokens riding high. */
@@ -4458,7 +4457,7 @@ input[data-terp="input"][role="combobox"] {
   overflow-y: auto;
   padding: var(--space-1);
   background: var(--color-neutral-0);
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-default);
   border-radius: var(--radius-container);
   box-shadow: var(--shadow-lg);
 }
@@ -4515,7 +4514,7 @@ button[data-terp="input"][data-placeholder="true"] {
   justify-content: center;
   width: 2rem;
   height: 2rem;
-  border: 1px solid var(--color-border-strong);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-neutral-700);
@@ -4563,7 +4562,7 @@ button[data-terp="input"][data-placeholder="true"] {
   font-weight: var(--font-weight-normal);
   line-height: 1.25;
   min-height: 2rem;
-  border: 1px solid transparent;
+  border: var(--border-width-thin) solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-neutral-900);
@@ -4599,6 +4598,12 @@ button[data-terp="input"][data-placeholder="true"] {
    the spare space below, where a hint would have been. */
 [data-terp="field-body"] {
   align-content: start;
+}
+[data-terp="field-label-text"] > small {
+  margin-inline-start: var(--space-2);
+  color: var(--color-fg-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-normal);
 }
 [data-terp="field-label-text"] {
   font-weight: var(--font-weight-medium);
@@ -4846,8 +4851,9 @@ button[data-terp="input"][data-placeholder="true"] {
   margin: 0;
   padding: var(--space-4);
   box-sizing: border-box;
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
   background: var(--color-bg-surface);
   color: var(--color-fg-default);
 }
@@ -5233,25 +5239,13 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 
 /* Figures (ADR 0169) --------------------------------------------------------- */
-/* One figure is a tile on --color-bg-surface, the rung where data is read (ADR 0169 §3): the
-   surface, its hairline and its small shadow, as a boxed card one rung brighter. The value is
-   the largest type on the tile and the label names it, which is the order a Card with a title
-   over a line of text had backwards.
-
-   A column whose items keep their own widths (align-items: flex-start), so the delta's pill
-   and the target's meter are as wide as what they say rather than as wide as the tile; the
-   sparkline asks for the full width itself. */
+/* A figure is a label and a value; the surrounding card or page owns the surface. */
 [data-terp="stat"] {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-1);
   min-width: 0;
-  padding: var(--space-4);
-  box-sizing: border-box;
-  border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-container);
-  background: var(--color-bg-surface);
   color: var(--color-fg-default);
 }
 [data-terp="stat-label"] {
@@ -5264,7 +5258,7 @@ button[data-terp="input"][data-placeholder="true"] {
    figure in a narrow track breaks rather than widening it. */
 [data-terp="stat-value"] {
   max-inline-size: 100%;
-  font-size: var(--font-size-2xl);
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
   line-height: var(--font-line-height-tight);
   letter-spacing: var(--font-letter-spacing-tight);
@@ -5272,8 +5266,8 @@ button[data-terp="input"][data-placeholder="true"] {
   overflow-wrap: anywhere;
 }
 /* A figure with nothing to show prints a dash, and the dash is an absence rather than a number:
-   in the value's full ink and weight it read as a broken bar. A headline keeps its own ink, the
-   one its fill was measured against. */
+   in the value's full ink and weight it read as a broken bar. A headline keeps its own ink, its
+   accent on the summary surface. */
 [data-terp="stat"]:not([data-headline]) [data-terp="stat-value"][data-empty] {
   color: var(--color-fg-subtle);
   font-weight: var(--font-weight-normal);
@@ -5365,104 +5359,34 @@ button[data-terp="input"][data-placeholder="true"] {
   font-size: var(--font-size-xs);
   line-height: var(--font-line-height-snug);
 }
-/* The headline: the one figure on a page filled with the brand colour (ADR 0169 §4), every
-   word on it in the brand's contrast ink -- the primary button's pairing. The delta keeps its
-   pill, which carries its own pairing onto any fill. One shadow step up, so it also stands
-   off the page. */
-[data-terp="stat"][data-headline] {
-  border-color: var(--color-brand-primary);
-  background: var(--color-brand-primary);
-  color: var(--color-brand-primary-contrast);
+/* Emphasise the number itself. The label, trend and delta keep their own semantic colours. */
+[data-terp="stat"][data-headline] [data-terp="stat-value"] {
+  color: var(--color-fg-accent);
+  font-weight: var(--font-weight-bold);
 }
-[data-terp="stat"][data-headline] [data-terp="stat-label"],
-[data-terp="stat"][data-headline] [data-terp="stat-delta"],
-[data-terp="stat"][data-headline] [data-terp="stat-caption"] {
-  color: var(--color-brand-primary-contrast);
-}
-[data-terp="stat"][data-headline] [data-terp="stat-trend-line"] {
-  stroke: var(--color-brand-primary-contrast);
-}
-[data-terp="stat"][data-headline] [data-terp="stat-trend-area"] {
-  fill: var(--color-brand-primary-contrast);
-}
-/* A group of figures: one ruled row, unframed wherever it is placed. As many figures to a line
-   as fit -- two on a phone -- each a cell padded half a gap either side, and the group reaching
-   out by that half on both sides so the first figure's text starts on the line the content
-   around it does.
-
-   The rule before a figure is a 1px shadow outside its cell's start edge. For a figure that
-   starts a line that edge is the group's own, where overflow: hidden clips the shadow, so no
-   figure at a line's start carries a rule however the row wraps. The clip sits half a gap
-   outside the text rather than at it, which is the point of the padding: a focus ring on
-   something inside a figure has room to draw, where clipping at the text's edge cut its side
-   off -- the first version, rules drawn in the column gap, did exactly that.
-
-   9.5rem is 8rem of figure and the 1.5rem of its padding. */
 [data-terp="stat-group"] {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr));
-  row-gap: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-6);
   min-width: 0;
-  margin-inline: calc(-1 * var(--space-3));
-  overflow: hidden;
 }
-/* Every cell takes the block padding the headline's fill needs, so a row with a headline in it
-   keeps its labels on one line: padded alone, the headline's label sat 12px under the rest. */
 [data-terp="stat-group"] > [data-terp="stat"] {
-  padding: var(--space-3);
-  border: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: -1px 0 0 0 var(--color-neutral-200);
+  max-width: 100%;
 }
-/* The headline keeps its fill in a group, inset in its own padding and held off the figures
-   on either side by half a gap, so it reads as the one filled cell of the row. The group
-   reaches out by half a gap so a focus ring has room; the fill must not reach out with it, or
-   a headline that starts a line pokes past the edge every other block on the page keeps --
-   with the margin, its fill starts where the band's content does. The fill is its own
-   division, so no rule is drawn on either side of it. */
-[data-terp="stat-group"] > [data-terp="stat"][data-headline] {
-  margin-inline: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-container);
-  background: var(--color-brand-primary);
-  box-shadow: none;
+/* A simple count reads as one phrase. Figures with a chart, target or caption keep a column. */
+[data-terp="stat-group"] > [data-terp="stat"]:has(> [data-terp="stat-value"]:last-child),
+[data-terp="page-summary"] > [data-terp="stat"]:has(> [data-terp="stat-value"]:last-child) {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-2);
 }
-[data-terp="stat-group"] > [data-terp="stat"][data-headline] + [data-terp="stat"] {
-  box-shadow: none;
+[data-terp="stat-group"] > [data-terp="stat"]:has(> [data-terp="stat-value"]:not(:last-child)) {
+  flex: 1 1 10rem;
 }
-/* On a narrow screen the rows of figures, and the band they sit in, close up: a band of five
-   figures is three rows deep there, and with a full gap between them and the band's full padding
-   around them it put the page's own content half a phone's height down. The floor above stays,
-   two to a line: three were tried, and a figure such as "4 m 12 s" then broke over two lines
-   and its label over two more, which made the group taller rather than shorter. */
-@media ${NARROW_VIEWPORT} {
-  [data-terp="stat-group"] {
-    row-gap: var(--space-2);
-  }
-  [data-terp="page-summary"] {
-    padding-block: var(--space-3);
-  }
+[data-terp="stat-group"] [data-terp="stat-label"] {
+  overflow-wrap: anywhere;
 }
-/* A lone figure in a boxed card: the card is its frame, so the figure takes no tile of its own
-   -- a tile inside a box is a frame inside a frame. A group's cells keep theirs, and the
-   headline keeps its fill wherever it is. A plain card has no frame to lend, so a figure in one
-   keeps its tile. */
-[data-terp="card"]:not([data-variant]) [data-terp="stat"]:not([data-headline], [data-terp="stat-group"] > *) {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-/* In a hub card's stat row the card is the frame, so an ordinary figure has none of its own
-   there. The headline keeps its fill wherever it is. */
-[data-terp="hubcard-stat"] > [data-terp="stat"]:not([data-headline]) {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-
 /* Tooltips ----------------------------------------------------------------- */
 /* No display declaration here on purpose: the panel is hidden with the hidden
    attribute, and any author display would beat the UA's [hidden] rule and
@@ -5530,7 +5454,7 @@ button[data-terp="input"][data-placeholder="true"] {
   padding: var(--space-1) var(--space-2);
   background: transparent;
   color: var(--color-neutral-700);
-  border: 1px solid var(--color-border-strong);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-control);
   cursor: pointer;
   font-family: var(--font-family-sans);
@@ -5604,6 +5528,13 @@ button[data-terp="input"][data-placeholder="true"] {
   color: var(--color-fg-muted);
 }
 
+@media ${NARROW_VIEWPORT} {
+  [data-terp="profile-card"] :is([data-terp="menu-trigger"], [data-terp="button"]) {
+    min-inline-size: 2.75rem;
+    min-block-size: max(2.75rem, var(--density-control-min-height));
+  }
+}
+
 /* Account menu -------------------------------------------------------------- */
 /* UserMenu's root is the popover wrapper too, but unlike the two chrome toggles
    its trigger and its panel look nothing like the defaults — which is why it was
@@ -5668,7 +5599,7 @@ button[data-terp="input"][data-placeholder="true"] {
   gap: var(--space-1);
   padding: var(--space-2);
   margin-block-end: var(--space-1);
-  border-block-end: 1px solid var(--color-neutral-200);
+  border-block-end: var(--border-width-thin) solid var(--color-border-subtle);
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
 }
@@ -5749,7 +5680,7 @@ button[data-terp="input"][data-placeholder="true"] {
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
-  border: 1px solid transparent;
+  border: var(--border-width-thin) solid transparent;
   border-inline-start-width: 3px;
   background: var(--color-neutral-0);
   color: var(--color-neutral-900);
@@ -5822,7 +5753,7 @@ button[data-terp="input"][data-placeholder="true"] {
   width: 100%;
   max-width: 26rem;
   padding: 0;
-  border: 1px solid var(--color-neutral-200);
+  border: var(--border-width-thin) solid var(--color-border-default);
   border-radius: var(--radius-container);
   box-shadow: var(--shadow-lg);
   background: var(--color-neutral-0);
@@ -5922,8 +5853,8 @@ button[data-terp="input"][data-placeholder="true"] {
   padding: var(--space-1);
   font-family: var(--font-family-sans);
   color: var(--color-neutral-900);
-  background: var(--color-neutral-0);
-  border: 1px solid var(--color-neutral-200);
+  background: var(--color-bg-raised);
+  border: var(--border-width-thin) solid var(--color-border-default);
   border-radius: var(--radius-container);
   box-shadow: var(--shadow-lg);
 }
@@ -6001,7 +5932,6 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 [data-terp="button"][data-variant="secondary"]:hover:not(:disabled) {
   background: var(--color-neutral-100);
-  border-color: var(--color-border-strong);
 }
 [data-terp="button"][data-variant="ghost"]:hover:not(:disabled) {
   background: var(--color-neutral-100);
@@ -6114,9 +6044,12 @@ button[data-terp="input"][data-placeholder="true"] {
 [data-terp="input"]:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) {
   border-color: var(--color-neutral-500);
 }
-[data-terp="input"]:focus,
-[data-terp="input"]:focus-visible {
-  outline: none;
+/* The magnifier and search text identify this field. Use the surface for hover feedback. */
+[data-terp="dataview-toolbar-search"] > [data-terp="input"]:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) {
+  border-color: var(--color-border-subtle);
+  background-color: var(--color-bg-subtle);
+}
+[data-terp="input"]:focus {
   border-color: var(--color-fg-accent);
   box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
@@ -6125,16 +6058,10 @@ button[data-terp="input"][data-placeholder="true"] {
   opacity: 1;
 }
 [data-terp="input"] option {
-  color: var(--color-neutral-900);
-  background: var(--color-neutral-0);
+  color: var(--color-fg-default);
+  background: var(--color-bg-surface);
 }
 [data-terp="input"]:disabled {
-  /* background-color (not the background shorthand) so the Select's chevron,
-     drawn as a background-image, survives the disabled state.
-
-     --color-neutral-100 rather than the canvas value it used to carry: a disabled field
-     on a card with no fill would have been a hole in the page rather than a control with
-     a wash, and the enabled field beside it paints the other end of the ramp. */
   background-color: var(--color-neutral-100);
   color: var(--color-fg-subtle);
   cursor: not-allowed;
@@ -6189,36 +6116,14 @@ button[data-terp="input"][data-placeholder="true"] {
    The rail's scrollbar suppression moved from an attribute on the nav to the sidebar's,
    because collapsed is one fact and it now has one owner. */
 [data-terp="appshell-nav"] a:hover:not([aria-current="page"]) {
-  background: var(--color-sidebar-accent);
+  background: color-mix(in srgb, var(--color-sidebar-accent) 50%, transparent);
   color: var(--color-sidebar-fg);
 }
-/* The active route, and the brand is in the RAIL rather than in the fill or the ink. It used
-   to be both: --color-brand-primary-soft behind --color-fg-accent. In the three dark themes
-   that soft is a real navy against a near-black sidebar, so the one selected item outweighed
-   the page beside it — measured on midnight, the pill carried more contrast against its own
-   surface than any heading on the screen.
-
-   Moving the fill to neutral is what forced the ink to follow, and the numbers are why rather
-   than a preference: accent ink on the neutral pill measures 4.07:1 in dark and 4.36 in
-   twilight, both under AA, and axe failed every shell specimen in exactly those two themes and
-   no others. --color-sidebar-fg is the pairing the hover rule above already proves, at 9.45 in
-   its worst theme. So the accent survives as the one thing that needs no contrast bar at all.
-
-   Sharing the hover's fill is deliberate and not a collision: hovering the item you are
-   already on should change nothing, and the four signals that separate active from hover are
-   the rail, the weight, and the resting ink the hover is lifting FROM.
-
-   The rail is an inset shadow rather than a border or a pseudo-element: a border would move the
-   label by its own width on selection, and a ::before would need the link to be positioned —
-   the link is the app router's element and the shell owns only where it sits. An inset shadow
-   paints inside the existing box and follows the radius, so nothing reflows and nothing has to
-   be positioned. It is also what survives the icon rail, where the label is visually hidden and
-   a neutral fill alone would say no more than hover does. */
+/* Keep the current destination distinct from the lighter hover wash. */
 [data-terp="appshell-nav"] a[aria-current="page"] {
   background: var(--color-sidebar-accent);
   color: var(--color-sidebar-fg);
   font-weight: var(--font-weight-semibold);
-  box-shadow: inset var(--border-width-base) 0 0 var(--color-brand-primary);
 }
 [data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav"] {
   overflow-x: hidden;
@@ -6234,7 +6139,7 @@ button[data-terp="input"][data-placeholder="true"] {
 [data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav-group"] + [data-terp="appshell-nav-group"] {
   margin-block-start: var(--space-2);
   padding-block-start: var(--space-2);
-  border-block-start: 1px solid var(--color-sidebar-border);
+  border-block-start: var(--border-width-thin) solid var(--color-sidebar-border);
 }
 [data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav"]::-webkit-scrollbar {
   width: 0;
@@ -6301,13 +6206,11 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 
 /* Tabs -------------------------------------------------------------------- */
-/* Selection is a state, so it lives here rather than beside the tab's base:
-   the accent edge and label have to beat the resting colour, and aria-selected
-   is already on the element for assistive tech. */
+/* Weight and fill distinguish the selected tab from a pointer hover. */
 [data-terp="tab"][aria-selected="true"] {
   font-weight: var(--font-weight-semibold);
-  border-block-end-color: var(--color-fg-accent);
-  color: var(--color-fg-accent);
+  color: var(--color-fg-default);
+  background: var(--color-interactive-selected);
 }
 [data-terp="tab"]:hover:not(:disabled):not([aria-selected="true"]) {
   color: var(--color-neutral-900);
@@ -6319,32 +6222,11 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 
 /* Module navigation ------------------------------------------------------- */
-/* Which sub-page you are on, here for the same reason the selected tab is: the
-   accent edge and the darker ink have to beat the resting pair.
-
-   Keyed on data-active, which ModuleNav writes, and deliberately NOT on the
-   aria-current the same element also carries. That attribute has a second author:
-   TanStack's link props spread the router's own active props LAST, after the
-   caller's, so on a Link the router has the final word on aria-current. This is
-   the breadcrumb lesson in its exact form — reuse a semantic only where the
-   component is its sole author.
-
-   The two notions of "active" are not the same predicate, and they diverge in BOTH
-   directions, which is worth knowing before touching either. activeOptions
-   .includeSearch defaults to true, so the router additionally demands an exact
-   query-string match that ModuleNav does not — the router is narrower there. And
-   with exact matching the router compares through exactPathTest, which is
-   removeTrailingSlash(a) === removeTrailingSlash(b), while ModuleNav compares
-   pathname === item.to raw — so on a path with a trailing slash the ROUTER is
-   active and ModuleNav is not, and this rule withholds the accent edge from a tab
-   the router considers current. That second case is a real defect and it is older
-   than this rule: the inline styling it replaced read the same isActive, so the
-   behaviour is unchanged and only the reasoning was wrong. Fixing the predicate
-   belongs with the navigation model, because that is what decides what "active"
-   should mean. */
+/* ModuleNav selects its link from the current path. */
 [data-terp="module-nav-link"][data-active="true"] {
-  color: var(--color-neutral-900);
-  border-block-end-color: var(--color-fg-accent);
+  color: var(--color-fg-default);
+  background: var(--color-interactive-selected);
+  font-weight: var(--font-weight-semibold);
 }
 
 /* Hub cards --------------------------------------------------------------- */
@@ -6385,41 +6267,28 @@ button[data-terp="input"][data-placeholder="true"] {
   border-color: var(--color-fg-accent);
 }
 
-/* Which layout is active, expressed as more than a wash. terp.state, and keyed on the
-   real ARIA attribute — the [data-terp="tab"][aria-selected="true"] precedent — and the
-   reuse is safe in the strong sense the breadcrumb case defines: DataViewToolbar is the
-   sole author of aria-pressed on these two elements, setting it from its own layout
-   prop, and no router, wrapper or caller can reach them.
-
-   The border is the whole point of this rule, and it replaces a state that was carried
-   by colour alone. Measured over the manifest's per-theme values: the neutral-100 fill
-   against the band's transparent is 1.10 (light), 1.16 (dark), 1.09 (midnight), 1.12
-   (twilight), 1.12 (contrast) — nowhere near the 3:1 SC 1.4.11 asks of a state
-   indicator — and on two icon-only controls whose entire job is to say which layout is
-   current, an ink difference alone is also SC 1.4.1. The accent border measures 6.12 /
-   4.95 / 6.85 / 5.23 / 8.17 against its own neutral-100 fill and 6.70 / 5.75 / 7.49 /
-   5.87 / 9.14 against the band, so it clears 3:1 on both sides in every theme. It is a
-   NON-TEXT pairing, and token-pairs.json now has a section for it: active-toggle-border
-   holds the accent against the neutral-100 fill at 3:1 in every theme. The border against
-   the BAND is not a second entry — those are the same two tokens as the text pairing
-   accent-on-surface, held there to 4.5, so the numbers above are one pairing seen from two
-   sides and the stricter side already gates it. The 1.10 fill is deliberately not declared,
-   for the same reason the focus halo is not.
-
-   Deliberately NOT a box-shadow, and this one is a cascade fact rather than a taste:
-   [data-terp]:focus-visible sets box-shadow in this same layer at (0,2,0) against this
-   rule's (0,3,0), so an inset shadow here would win and a focused active toggle would
-   lose its focus ring.
-
-   No tie with the shared [data-terp="iconbutton"]:hover rule, and NOT because this one
-   out-specifies it: that rule carries :not([aria-pressed="true"]), so the two selectors
-   are mutually exclusive. Before that guard they were (0,3,0) and (0,4,0) in this same
-   layer with identical values and the !important on the wrong one, so hovering the
-   inactive toggle painted it exactly like the active one. */
+/* Selected icon-only controls use a high-contrast fill. Keep the focus outline independent. */
+[data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav"] a[aria-current="page"],
 [data-terp="dataview-toolbar-layout"] > [data-terp="iconbutton"][aria-pressed="true"] {
-  background: var(--color-neutral-100);
-  border-color: var(--color-fg-accent);
-  color: var(--color-fg-accent);
+  background: var(--color-fg-muted);
+  border-color: transparent;
+  color: var(--color-bg-surface);
+}
+
+@media (forced-colors: active) {
+  [data-terp="appshell-nav"] a[aria-current="page"],
+  [data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav"] a[aria-current="page"],
+  [data-terp="dataview-toolbar-layout"] > [data-terp="iconbutton"][aria-pressed="true"],
+  [data-terp="tab"][aria-selected="true"],
+  [data-terp="module-nav-link"][data-active="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  :is([data-terp="appshell-nav"] a, [data-terp="iconbutton"], [data-terp="tab"], [data-terp="module-nav-link"]):focus-visible {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
 }
 
 /* Breadcrumb links -------------------------------------------------------- */
@@ -6556,6 +6425,13 @@ button[data-terp="input"][data-placeholder="true"] {
 [data-terp="dataview-row"][data-clickable="true"]:focus-within td,
 [data-terp="dataview-card"][data-clickable="true"]:focus-within {
   background: var(--color-brand-primary-soft);
+}
+
+/* Keep row selection and status colours visible. Focus follows the one native record link. */
+[data-terp="dataview-row"]:not([data-tone], [data-selected]):has(${recordAnchor}:focus-visible) > td,
+[data-terp="dataview-card"]:not([data-tone]):has(${recordAnchor}:focus-visible),
+[data-terp="dataview-card"]:not([data-tone]):has(${recordAnchor}):hover {
+  background: var(--color-interactive-hover);
 }
 
 /* Combobox options. data-active is the roving keyboard/pointer highlight, which

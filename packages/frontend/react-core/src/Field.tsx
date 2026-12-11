@@ -4,7 +4,7 @@ import type { HTMLAttributes, ReactNode } from "react";
 import type { SpaceToken } from "./layout";
 import { injectTerpStyles } from "./styles";
 import { mergeDescribedBy, useControlMessages } from "./ui/controlMessages";
-import { useUiText } from "./uiText";
+import { useStrings, useUiText } from "./uiText";
 import type { UiText } from "./uiText";
 
 injectTerpStyles();
@@ -44,6 +44,12 @@ export interface FieldProps {
  */
 export function Field({ label, children, error, hint }: FieldProps) {
   const resolve = useUiText();
+  const strings = useStrings();
+  const required =
+    isValidElement<{ required?: boolean; "aria-required"?: boolean | string }>(children) &&
+    (children.props.required === true ||
+      children.props["aria-required"] === true ||
+      children.props["aria-required"] === "true");
   const labelId = `${useId()}-label`;
   // Shared with Switch / Checkbox / RadioGroup, which cannot nest inside this component and
   // so carry the same hint/error envelope themselves: one implementation of the ids, the
@@ -82,8 +88,9 @@ export function Field({ label, children, error, hint }: FieldProps) {
   return (
     <div data-terp="field">
       <label data-terp="field-label">
-        <span id={labelId} data-terp="field-label-text">
-          {resolve(label)}
+        <span data-terp="field-label-text">
+          <span id={labelId}>{resolve(label)}</span>
+          {required && <small aria-hidden="true">{strings.fieldRequired}</small>}
         </span>
         {/* The control and what the field says about it, as ONE box under the label. That is
             what lets fields side by side share two lines -- every label on one, every control

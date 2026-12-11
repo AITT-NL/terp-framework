@@ -31,6 +31,38 @@ sections, corners of controls and containers, and the palette's brand colour) an
 `frontend/layout-contract.json` (the palette it opens on, density, where the navigation sits, the content width). Note the directions that
 were offered, the one that was picked, and why.
 
+Use header navigation for a few short destinations and a sidebar for grouped areas. At phone
+width, check that the primary action, current destination and record title are easy to find.
+On an overview, give related counts short labels and put the detail link in the record title.
+Check a populated list at desktop width and at 390px and 320px in Midday and Night.
+Try the longest translated section and action labels. Tab through a form in system
+high-contrast mode and check that each focused field has a visible outline.
+Name the fields someone needs to choose a record. Cards keep each visible column with its
+label. Use `mobileSlot: "hidden"` for secondary details that belong only in the table.
+Put the address or reference needed to identify a record in the DetailPage description.
+For a decision beside reference facts, use a two-panel Grid with `stackFirst="second"` to
+lead with the decision on phones. Place its action after the information needed to take it.
+Check a search with zero matches and reach the next action with the keyboard.
+
+### Shared styling rules
+
+| Element | Framework default |
+| --- | --- |
+| Cards, standalone tables and responsive record cards | `--color-bg-surface`, `--color-border-subtle`, `--border-width-thin`, `--radius-container`, `--shadow-surface` |
+| Header and row dividers, secondary buttons, framed icon actions, labelled search | The same subtle hairline. Controls use `--radius-control`. |
+| Text fields, selects and choice controls | The same hairline width with `--color-border-strong`. Check its 3:1 contrast on both canvas and surface. |
+| Sections and groups | Page supplies `--page-section-gap`. Use a smaller Stack gap within one task. Add a Divider or a surface where spacing alone leaves grouping unclear. |
+
+Change a role once in `frontend/src/theme.css` to update its readers. Check rest, hover,
+keyboard focus, selection and error states together. Framework tests cover the shared
+styles and app lint checks token contrast. Review the grouping with real content.
+
+Choose SplitPage for rapid selection when a short detail benefits from a visible list.
+Use separate overview and detail routes for long records or work needing its own page.
+Give each region one frame. Pair a standalone table with a plain Card heading, or put an
+embedded table inside a boxed Card. Keep theme and language in account Settings. Apps
+that supply their own `/profile` screen should include both preference controls there.
+
 ## Voice
 
 How the app speaks to the people who use it: formally or not (in Dutch `u` or `je`, in German

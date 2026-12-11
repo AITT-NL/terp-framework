@@ -12,6 +12,42 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Phone header actions wrap below the navigation row, and account Settings offers larger
+  touch targets. Selects follow the shared field surface and system dropdown indicator.
+  Keyboard-focused fields retain an outline in system high-contrast mode. The sign-in
+  card and credential fields fit narrow phones.
+
+- The phone header shows the home mark, current section and navigation menu. Theme and
+  language live in account Settings. Apps that replace `/profile` can render both
+  preference controls there.
+- Cards and standalone tables share the surface fill, subtle hairline, container radius
+  and `--shadow-surface`, which defaults to flat. Field contrast is checked against the
+  actual canvas and surface, including app theme overrides.
+
+- Responsive DataView cards keep visible fields with their labels and put status in a
+  consistent position. Set `mobileSlot: "hidden"` on table-only columns. Search misses
+  show the query and a clear action. Detail pages keep record descriptions on phones.
+  Two-panel grids can put the task first on phones with `stackFirst="second"`.
+- Midday controls use the subtle header divider. Sign-in shares the app name and brand
+  with the shell, profile preferences show their selected values, and required fields
+  have a visible label. Custom framework locales should supply `fieldRequired` and
+  `dataViewNoSearchResults` (including its `{query}` placeholder).
+
+- Page summaries show related counts as compact, wrapping text. Headline figures emphasise
+  the value. The shell subheader has balanced vertical padding and the search, view switch
+  and view options share a height. Secondary buttons, framed icon controls, row actions
+  and DataView search use the soft divider colour. Keyboard focus keeps its accent ring.
+- DataView rows and responsive cards open the in-app link at the start of their title column.
+  The title retains native keyboard navigation. Selection, expansion and secondary links
+  keep their own actions.
+
+- The blank starter opens on a workspace directory drawn from the signed-in user’s visible
+  navigation. Short desktop navigation lives in the header, and the phone header includes a
+  compact home link beside the drawer control.
+- Midday and Night gain revised surfaces, accent colours and a bundled Inter font. Selected
+  navigation and view controls use fills. Keyboard outlines and system high-contrast selection
+  are preserved. Tables, card views and the sign-in form share a small elevation scale.
+
 - `useResource` and `useRecord` keep the latest read's result when requests overlap.
   Earlier successes and failures cannot replace its rows, total, error or loading state;
   changing the declared dependencies clears the previous result. A pending write still

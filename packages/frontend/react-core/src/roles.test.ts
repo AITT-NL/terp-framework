@@ -151,6 +151,9 @@ const NOT_HEADINGS: Record<string, string> = {
 
 /** What a person presses or types into. */
 const CONTROLS = [
+  '[data-terp="tab"]',
+  '[data-terp="module-nav-link"]',
+  '[data-terp="dataview-toolbar-layout"]',
   '[data-terp="button"]',
   '[data-terp="input"]',
   '[data-terp="menu-trigger"]',
@@ -181,6 +184,7 @@ const MULTI_LINE_CORNER = "min(var(--radius-control), var(--radius-container))";
 
 /** What holds content on the surface ladder. */
 const CONTAINERS = [
+  '[data-terp="resource-list-row"]',
   '[data-terp="card"]',
   '[data-terp="page-summary"]',
   '[data-terp="canvas-host"]',
@@ -196,8 +200,6 @@ const CONTAINERS = [
   '[data-terp="empty-state"]',
   '[data-terp="error-state"]',
   '[data-terp="trend-chart"], [data-terp="bar-chart"], [data-terp="proportion-bar"]',
-  '[data-terp="stat"]',
-  '[data-terp="stat-group"] > [data-terp="stat"][data-headline]',
   '[data-terp="dialog"]',
   '[data-terp="popover-panel"]',
   '[data-terp="combobox-list"]',
@@ -212,7 +214,6 @@ const MD_ON_THE_SCALE = [
   '[data-terp="toast"]',
   '[data-terp="code-block"]',
   '[data-terp="tile"]',
-  '[data-terp="resource-list-row"]',
   '[data-terp="dataview-skeleton"] > div',
   '[data-terp="dataview-toolbar"][data-variant="selection"]',
   '[data-terp="appshell-brand"]',

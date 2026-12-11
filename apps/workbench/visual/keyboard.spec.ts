@@ -397,3 +397,17 @@ test("a canvas reached by Tab shows the shared ring, drawn on its host (ADR 0179
   // Mutation: drop the host's :has() rule, and the host has no outline while the canvas is focused.
   expect(await ringOf(host)).toEqual(controlRing);
 });
+
+test("form fields keep their keyboard outline in system high contrast", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.goto("/?only=text-inputs");
+  const fields = page.locator('[data-specimen="text-inputs"] [data-terp="input"]');
+  await fields.nth(1).focus();
+  for (const [index, key] of ["Shift+Tab", "Tab", "Tab"].entries()) {
+    await page.keyboard.press(key);
+    const field = fields.nth(index);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveCSS("outline-style", "solid");
+    await expect(field).toHaveCSS("outline-width", "2px");
+  }
+});

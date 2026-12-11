@@ -387,6 +387,8 @@ export const LOCALE_NL: LocaleCatalog = {
     dataViewExpandRow: "Rij uitklappen",
     dataViewCollapseRow: "Rij inklappen",
     dataViewEmpty: "Niets om te tonen.",
+    dataViewNoSearchResults: "Geen resultaten voor ‘{query}’.",
+    fieldRequired: "Verplicht",
     dataViewLoading: "Laden…",
     dataViewRefreshing: "Bijwerken…",
     dataViewErrorTitle: "De gegevens konden niet worden geladen.",
@@ -551,7 +553,7 @@ export function useLocale(): LocaleContextValue | null {
 export interface LanguageSwitcherProps {
   /**
    * `"stacked"` (default) renders a labelled icon menu for settings panels;
-   * `"inline"` renders only the compact icon trigger used by the shell header.
+   * `"inline"` renders only a compact icon trigger for custom layouts.
    */
   variant?: "stacked" | "inline";
 }
@@ -559,7 +561,7 @@ export interface LanguageSwitcherProps {
 /**
  * The standard language control: a token-themed menu over the app's locale catalogs.
  * Renders nothing outside a {@link LocaleProvider} or when only one locale is declared,
- * so shared chrome (the shell header) can include it unconditionally.
+ * so the settings page can include it unconditionally.
  */
 export function LanguageSwitcher({ variant = "stacked" }: LanguageSwitcherProps) {
   const context = useLocale();
@@ -586,8 +588,8 @@ export function LanguageSwitcher({ variant = "stacked" }: LanguageSwitcherProps)
       // a rule for it must reach both. Deriving the owner from the conditional root marker made
       // this panel "language-switcher" when inline and "popover" when stacked.
       data-owner="language-switcher"
-      trigger={<Icon name="globe" size="1.15rem" />}
-      triggerLabel={strings.language}
+      trigger={<><Icon name="globe" size="1.15rem" />{!isInline && context.labelOf(context.locale)}</>}
+      triggerLabel={isInline ? strings.language : `${strings.language}: ${context.labelOf(context.locale)}`}
     >
       {({ close }) => (
         <>

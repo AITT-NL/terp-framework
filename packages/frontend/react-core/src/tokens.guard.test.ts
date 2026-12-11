@@ -129,10 +129,8 @@ const UNREAD_TOKENS: Record<string, string[]> = {
   // one step past that outline: a theme now retunes the boundary of every control without
   // repainting the disabled ink and the scrollbar that still read the ramp step.
   "--color-": [
-    "--color-bg-raised",
-    "--color-border-default",
-    "--color-border-subtle",
     "--color-interactive-active",
+    "--color-neutral-50",
     "--color-neutral-800",
   ],
 };
@@ -159,7 +157,7 @@ const BARE_TYPE_LITERALS: Record<string, Record<string, number>> = {
   //
   // Four `0`s again: the page-title role defaults to sm, where the tight step is worth nothing, and it
   // takes the trail's plain tracking as it did before 0.28.0 set it at xl.
-  "letter-spacing": { "0": 4, "0.04em": 1, "0.06em": 1, inherit: 1 },
+  "letter-spacing": { "0": 3, "0.06em": 1, inherit: 1 },
 };
 
 describe("design tokens", () => {

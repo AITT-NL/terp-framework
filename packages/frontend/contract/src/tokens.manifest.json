@@ -38,7 +38,7 @@
         "midnight"
       ],
       "appearance": "dark",
-      "description": "A near-black dark for low light and OLED displays: cooler neutrals, a deeper canvas than evening, and a deeper accent that holds a white label at AA. The theme the OS dark preference selects.",
+      "description": "A near-black dark for low light and OLED displays: graphite surfaces and a pale periwinkle accent with dark ink. The theme the OS dark preference selects.",
       "minimumContrast": 4.5
     },
     {
@@ -55,10 +55,10 @@
       "name": "--color-brand-primary",
       "category": "color",
       "values": {
-        "midday": "#2563eb",
+        "midday": "#374db8",
         "twilight": "#6d3fc8",
         "evening": "#1d4ed8",
-        "night": "#0b4ea8",
+        "night": "#c6d3ff",
         "contrast": "#0842a0"
       },
       "themeable": true
@@ -70,7 +70,7 @@
         "midday": "#ffffff",
         "twilight": "#ffffff",
         "evening": "#ffffff",
-        "night": "#ffffff",
+        "night": "#17214a",
         "contrast": "#ffffff"
       },
       "themeable": true
@@ -79,10 +79,10 @@
       "name": "--color-brand-primary-hover",
       "category": "color",
       "values": {
-        "midday": "#1d4ed8",
+        "midday": "#293c98",
         "twilight": "#7c4fd6",
         "evening": "#2563eb",
-        "night": "#1158c7",
+        "night": "#d9e1ff",
         "contrast": "#05275a"
       },
       "themeable": true
@@ -91,10 +91,10 @@
       "name": "--color-brand-primary-soft",
       "category": "color",
       "values": {
-        "midday": "#e4edfd",
+        "midday": "#ebeefc",
         "twilight": "#4b3f72",
         "evening": "#15304e",
-        "night": "#0c2d6b",
+        "night": "#2a3455",
         "contrast": "#e8f0fe"
       },
       "themeable": true
@@ -106,7 +106,7 @@
         "midday": "#ffffff",
         "twilight": "#3a3449",
         "evening": "#1e293b",
-        "night": "#0d1117",
+        "night": "#21242b",
         "contrast": "#ffffff"
       },
       "themeable": true
@@ -115,10 +115,10 @@
       "name": "--color-neutral-50",
       "category": "color",
       "values": {
-        "midday": "#eef1f6",
+        "midday": "#f3f3f0",
         "twilight": "#312c3f",
         "evening": "#0f172a",
-        "night": "#010409",
+        "night": "#17191e",
         "contrast": "#ffffff"
       },
       "themeable": true
@@ -127,10 +127,10 @@
       "name": "--color-neutral-100",
       "category": "color",
       "values": {
-        "midday": "#e5eaf2",
+        "midday": "#ebece9",
         "twilight": "#453e57",
         "evening": "#263449",
-        "night": "#161b22",
+        "night": "#2d313a",
         "contrast": "#f2f2f2"
       },
       "themeable": true
@@ -139,10 +139,10 @@
       "name": "--color-neutral-200",
       "category": "color",
       "values": {
-        "midday": "#d8dfea",
+        "midday": "#d9dbda",
         "twilight": "#534b68",
         "evening": "#334155",
-        "night": "#21262d",
+        "night": "#3b404a",
         "contrast": "#595959"
       },
       "themeable": true
@@ -151,10 +151,10 @@
       "name": "--color-neutral-300",
       "category": "color",
       "values": {
-        "midday": "#bcc6d6",
+        "midday": "#bdc2c6",
         "twilight": "#675e80",
         "evening": "#475569",
-        "night": "#30363d",
+        "night": "#484e59",
         "contrast": "#404040"
       },
       "themeable": true
@@ -163,10 +163,10 @@
       "name": "--color-neutral-400",
       "category": "color",
       "values": {
-        "midday": "#8d99ad",
+        "midday": "#90979f",
         "twilight": "#8579a3",
         "evening": "#64748b",
-        "night": "#484f58",
+        "night": "#696f7b",
         "contrast": "#303030"
       },
       "themeable": true
@@ -175,10 +175,10 @@
       "name": "--color-neutral-500",
       "category": "color",
       "values": {
-        "midday": "#64748b",
+        "midday": "#616b78",
         "twilight": "#b2a6ca",
         "evening": "#94a3b8",
-        "night": "#7d8590",
+        "night": "#a6adb8",
         "contrast": "#1f1f1f"
       },
       "themeable": true
@@ -187,10 +187,10 @@
       "name": "--color-neutral-600",
       "category": "color",
       "values": {
-        "midday": "#445165",
+        "midday": "#48515e",
         "twilight": "#e2ddec",
         "evening": "#ced6e0",
-        "night": "#d0d5db",
+        "night": "#d6dbe3",
         "contrast": "#141414"
       },
       "themeable": true
@@ -199,10 +199,10 @@
       "name": "--color-neutral-700",
       "category": "color",
       "values": {
-        "midday": "#334155",
+        "midday": "#373f4b",
         "twilight": "#e6e0ef",
         "evening": "#e2e8f0",
-        "night": "#dbe0e6",
+        "night": "#dce0e6",
         "contrast": "#0a0a0a"
       },
       "themeable": true
@@ -211,10 +211,10 @@
       "name": "--color-neutral-800",
       "category": "color",
       "values": {
-        "midday": "#1e293b",
+        "midday": "#2c333d",
         "twilight": "#f1edf7",
         "evening": "#f1f5f9",
-        "night": "#e0e6ec",
+        "night": "#e1e3e7",
         "contrast": "#000000"
       },
       "themeable": true
@@ -223,10 +223,10 @@
       "name": "--color-neutral-900",
       "category": "color",
       "values": {
-        "midday": "#0f172a",
+        "midday": "#21252d",
         "twilight": "#faf8fc",
         "evening": "#f1f5f9",
-        "night": "#e6ecf2",
+        "night": "#f0f0ee",
         "contrast": "#000000"
       },
       "themeable": true
@@ -235,10 +235,10 @@
       "name": "--color-status-success",
       "category": "color",
       "values": {
-        "midday": "#137538",
+        "midday": "#206641",
         "twilight": "#a1ecc7",
         "evening": "#79e7a1",
-        "night": "#a1dda9",
+        "night": "#a6e5bc",
         "contrast": "#0a5c2b"
       },
       "themeable": true
@@ -247,10 +247,10 @@
       "name": "--color-status-success-soft",
       "category": "color",
       "values": {
-        "midday": "#f0fdf4",
+        "midday": "#eaf6ee",
         "twilight": "#24493a",
         "evening": "#132f21",
-        "night": "#0c2417",
+        "night": "#21392e",
         "contrast": "#e6f4ea"
       },
       "themeable": true
@@ -286,7 +286,7 @@
         "midday": "#aa1a1a",
         "twilight": "#fccbce",
         "evening": "#fcc3c3",
-        "night": "#fcbebb",
+        "night": "#ffcac8",
         "contrast": "#96000c"
       },
       "themeable": true
@@ -355,10 +355,10 @@
       "name": "--color-focus-ring",
       "category": "color",
       "values": {
-        "midday": "rgba(37,99,235,0.35)",
+        "midday": "rgba(55, 77, 184, .24)",
         "twilight": "rgba(188,166,255,0.5)",
         "evening": "rgba(96,165,250,0.45)",
-        "night": "rgba(88,166,255,0.5)",
+        "night": "rgba(172, 185, 255, .35)",
         "contrast": "rgba(8,66,160,0.7)"
       },
       "themeable": true
@@ -367,10 +367,10 @@
       "name": "--color-bg-canvas",
       "category": "color",
       "values": {
-        "midday": "#eef1f6",
+        "midday": "#f3f3f0",
         "twilight": "#312c3f",
         "evening": "#0f172a",
-        "night": "#010409",
+        "night": "#17191e",
         "contrast": "#ffffff"
       },
       "themeable": true
@@ -379,10 +379,10 @@
       "name": "--color-bg-subtle",
       "category": "color",
       "values": {
-        "midday": "#f7f8fb",
+        "midday": "#f7f7f5",
         "twilight": "#363044",
         "evening": "#172033",
-        "night": "#070b10",
+        "night": "#24272f",
         "contrast": "#ffffff"
       },
       "themeable": true
@@ -394,7 +394,7 @@
         "midday": "#ffffff",
         "twilight": "#3a3449",
         "evening": "#1e293b",
-        "night": "#0d1117",
+        "night": "#21242b",
         "contrast": "#ffffff"
       },
       "themeable": true
@@ -406,7 +406,7 @@
         "midday": "#ffffff",
         "twilight": "#453e57",
         "evening": "#263449",
-        "night": "#161b22",
+        "night": "#292d35",
         "contrast": "#ffffff"
       },
       "themeable": true
@@ -415,10 +415,10 @@
       "name": "--color-bg-inset",
       "category": "color",
       "values": {
-        "midday": "#e5eaf2",
+        "midday": "#e8e9e6",
         "twilight": "#312c3f",
         "evening": "#0f172a",
-        "night": "#010409",
+        "night": "#111318",
         "contrast": "#f2f2f2"
       },
       "themeable": true
@@ -427,11 +427,11 @@
       "name": "--color-bg-summary",
       "category": "color",
       "values": {
-        "midday": "#e4edfd",
-        "twilight": "#4b3f72",
-        "evening": "#15304e",
-        "night": "#0d1d34",
-        "contrast": "#e8f0fe"
+        "midday": "#f3f3f0",
+        "twilight": "#312c3f",
+        "evening": "#0f172a",
+        "night": "#17191e",
+        "contrast": "#ffffff"
       },
       "themeable": true
     },
@@ -439,10 +439,10 @@
       "name": "--color-fg-default",
       "category": "color",
       "values": {
-        "midday": "#0f172a",
+        "midday": "#21252d",
         "twilight": "#faf8fc",
         "evening": "#f1f5f9",
-        "night": "#e6ecf2",
+        "night": "#f0f0ee",
         "contrast": "#000000"
       },
       "themeable": true
@@ -451,10 +451,10 @@
       "name": "--color-fg-muted",
       "category": "color",
       "values": {
-        "midday": "#445165",
+        "midday": "#48515e",
         "twilight": "#e2ddec",
         "evening": "#ced6e0",
-        "night": "#d0d5db",
+        "night": "#d6dbe3",
         "contrast": "#141414"
       },
       "themeable": true
@@ -463,10 +463,10 @@
       "name": "--color-fg-subtle",
       "category": "color",
       "values": {
-        "midday": "#56647a",
+        "midday": "#58616d",
         "twilight": "#cbc2df",
         "evening": "#b0bbca",
-        "night": "#b3b9bf",
+        "night": "#c3c9d3",
         "contrast": "#1f1f1f"
       },
       "themeable": true
@@ -475,10 +475,10 @@
       "name": "--color-fg-accent",
       "category": "color",
       "values": {
-        "midday": "#1a46c3",
+        "midday": "#3047a8",
         "twilight": "#e3daff",
         "evening": "#b7d6fd",
-        "night": "#b5d8ff",
+        "night": "#d1d7ff",
         "contrast": "#0842a0"
       },
       "themeable": true
@@ -487,10 +487,10 @@
       "name": "--color-border-default",
       "category": "color",
       "values": {
-        "midday": "#d8dfea",
+        "midday": "#d9dbda",
         "twilight": "#534b68",
         "evening": "#334155",
-        "night": "#30363d",
+        "night": "#3b404a",
         "contrast": "#595959"
       },
       "themeable": true
@@ -499,10 +499,10 @@
       "name": "--color-border-strong",
       "category": "color",
       "values": {
-        "midday": "#848b97",
+        "midday": "#858c91",
         "twilight": "#8f89a2",
         "evening": "#727d8c",
-        "night": "#61676e",
+        "night": "#737982",
         "contrast": "#404040"
       },
       "themeable": true
@@ -511,10 +511,10 @@
       "name": "--color-border-subtle",
       "category": "color",
       "values": {
-        "midday": "#e5eaf2",
+        "midday": "#e7e8e5",
         "twilight": "#453e57",
         "evening": "#263449",
-        "night": "#21262d",
+        "night": "#31353e",
         "contrast": "#767676"
       },
       "themeable": true
@@ -523,10 +523,10 @@
       "name": "--color-interactive-hover",
       "category": "color",
       "values": {
-        "midday": "#e5eaf2",
+        "midday": "#ebece9",
         "twilight": "#453e57",
         "evening": "#263449",
-        "night": "#161b22",
+        "night": "#2d313a",
         "contrast": "#f2f2f2"
       },
       "themeable": true
@@ -535,10 +535,10 @@
       "name": "--color-interactive-active",
       "category": "color",
       "values": {
-        "midday": "#d8dfea",
+        "midday": "#e0e2de",
         "twilight": "#534b68",
         "evening": "#334155",
-        "night": "#21262d",
+        "night": "#383d47",
         "contrast": "#e0e0e0"
       },
       "themeable": true
@@ -547,10 +547,10 @@
       "name": "--color-interactive-selected",
       "category": "color",
       "values": {
-        "midday": "#e4edfd",
+        "midday": "#ebeefc",
         "twilight": "#4b3f72",
         "evening": "#15304e",
-        "night": "#0c2d6b",
+        "night": "#2a3455",
         "contrast": "#e8f0fe"
       },
       "themeable": true
@@ -562,7 +562,7 @@
         "midday": "#ffffff",
         "twilight": "#3a3449",
         "evening": "#1e293b",
-        "night": "#0d1117",
+        "night": "#202329",
         "contrast": "#ffffff"
       },
       "themeable": true
@@ -571,10 +571,10 @@
       "name": "--color-sidebar-fg",
       "category": "color",
       "values": {
-        "midday": "#0f172a",
+        "midday": "#21252d",
         "twilight": "#faf8fc",
         "evening": "#f1f5f9",
-        "night": "#f0f6fc",
+        "night": "#f0f0ee",
         "contrast": "#000000"
       },
       "themeable": true
@@ -583,10 +583,10 @@
       "name": "--color-sidebar-muted",
       "category": "color",
       "values": {
-        "midday": "#475569",
+        "midday": "#48515e",
         "twilight": "#dbd4e8",
         "evening": "#c9d2dd",
-        "night": "#c7cdd4",
+        "night": "#d6dbe3",
         "contrast": "#141414"
       },
       "themeable": true
@@ -595,10 +595,10 @@
       "name": "--color-sidebar-accent",
       "category": "color",
       "values": {
-        "midday": "#eef1f6",
+        "midday": "#ebeefc",
         "twilight": "#534b68",
         "evening": "#334155",
-        "night": "#21262d",
+        "night": "#303952",
         "contrast": "#e8f0fe"
       },
       "themeable": true
@@ -607,11 +607,11 @@
       "name": "--color-sidebar-border",
       "category": "color",
       "values": {
-        "midday": "#d8dfea",
-        "twilight": "#534b68",
-        "evening": "#334155",
-        "night": "#21262d",
-        "contrast": "#595959"
+        "midday": "var(--color-border-subtle)",
+        "twilight": "var(--color-border-subtle)",
+        "evening": "var(--color-border-subtle)",
+        "night": "var(--color-border-subtle)",
+        "contrast": "var(--color-border-subtle)"
       },
       "themeable": true
     },
@@ -676,10 +676,18 @@
       "themeable": true
     },
     {
+      "name": "--shadow-surface",
+      "category": "shadow",
+      "values": {
+        "midday": "none"
+      },
+      "themeable": false
+    },
+    {
       "name": "--shadow-sm",
       "category": "shadow",
       "values": {
-        "midday": "0 1px 2px rgb(15 23 42 / 0.06)"
+        "midday": "0 1px 3px light-dark(rgb(23 28 40 / .05), rgb(0 0 0 / .17))"
       },
       "themeable": false
     },
@@ -687,7 +695,7 @@
       "name": "--shadow-md",
       "category": "shadow",
       "values": {
-        "midday": "0 4px 12px rgb(15 23 42 / 0.10)"
+        "midday": "0 3px 8px -4px light-dark(rgb(23 28 40 / .10), rgb(0 0 0 / .30)), 0 16px 38px -18px light-dark(rgb(23 28 40 / .19), rgb(0 0 0 / .38))"
       },
       "themeable": false
     },
@@ -695,7 +703,7 @@
       "name": "--shadow-lg",
       "category": "shadow",
       "values": {
-        "midday": "0 12px 32px rgb(15 23 42 / 0.18)"
+        "midday": "0 5px 12px -4px light-dark(rgb(23 28 40 / .12), rgb(0 0 0 / .38)), 0 18px 44px -12px light-dark(rgb(23 28 40 / .20), rgb(0 0 0 / .44))"
       },
       "themeable": false
     },
@@ -887,7 +895,7 @@
       "name": "--radius-md",
       "category": "radius",
       "values": {
-        "midday": "0.5rem"
+        "midday": "0.4375rem"
       },
       "themeable": false
     },
@@ -1175,7 +1183,7 @@
       "name": "--font-family-sans",
       "category": "font",
       "values": {
-        "midday": "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+        "midday": "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
       },
       "themeable": false
     },
@@ -1200,6 +1208,14 @@
       "category": "font",
       "values": {
         "midday": "0.75rem"
+      },
+      "themeable": false
+    },
+    {
+      "name": "--font-size-caption",
+      "category": "font",
+      "values": {
+        "midday": "0.8125rem"
       },
       "themeable": false
     },
@@ -1578,7 +1594,7 @@
     },
     {
       "reading": "body",
-      "$comment": "The summary band's fill (ADR 0169 §4) and the three inks it carries: a figure's value and label, and the accent a figure's trend line and a link are drawn in. Its own token rather than the brand's soft tint read directly, because the record leaves the fill to the theme: a palette that wants a calmer band moves this one token, and the tint the hub tiles and the selected states share stays where it is. Every theme ships it at its soft tint, except night, whose band is its surface with a fifth of the brand in it: night's soft tint is a saturated navy, which made the band the loudest object on every page where in the other palettes it is the quietest fill on it, about 1.1:1 from the page. The darker band also gives every ink on it more contrast than the tint did. A figure's delta is not here: it is a pill with its own soft fill, held by the badge pairings wherever a band or a card puts it.",
+      "$comment": "Shipped summaries share the page canvas. House styles may set this background independently. Values, labels, links and trends must keep their contrast on the summary surface.",
       "id": "body-on-summary",
       "label": "body text on the summary band",
       "fg": "--color-fg-default",
@@ -1724,10 +1740,10 @@
       "layer": "semantic"
     },
     {
-      "id": "active-toggle-border",
-      "label": "the border marking which layout toggle is active",
-      "fg": "--color-fg-accent",
-      "bg": "--color-neutral-100",
+      "id": "active-toggle-fill",
+      "label": "the selected layout control against its track",
+      "fg": "--color-fg-muted",
+      "bg": "--color-bg-inset",
       "layer": "semantic"
     },
     {
@@ -1776,14 +1792,14 @@
       "id": "control-boundary-on-surface",
       "label": "a control's outline on a card",
       "fg": "--color-border-strong",
-      "bg": "--color-neutral-0",
+      "bg": "--color-bg-surface",
       "layer": "semantic"
     },
     {
       "id": "control-boundary-on-canvas",
       "label": "a control's outline on the canvas",
       "fg": "--color-border-strong",
-      "bg": "--color-neutral-50",
+      "bg": "--color-bg-canvas",
       "layer": "semantic"
     },
     {

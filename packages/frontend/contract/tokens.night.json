@@ -1,67 +1,67 @@
 {
   "color": {
     "brand": {
-      "primary": { "value": "#0b4ea8" },
-      "primaryContrast": { "value": "#ffffff" },
-      "primaryHover": { "value": "#1158c7" },
-      "primarySoft": { "value": "#0c2d6b" }
+      "primary": { "value": "#c6d3ff" },
+      "primaryContrast": { "value": "#17214a" },
+      "primaryHover": { "value": "#d9e1ff" },
+      "primarySoft": { "value": "#2a3455" }
     },
     "neutral": {
-      "0": { "value": "#0d1117" },
-      "50": { "value": "#010409" },
-      "100": { "value": "#161b22" },
-      "200": { "value": "#21262d" },
-      "300": { "value": "#30363d" },
-      "400": { "value": "#484f58" },
-      "500": { "value": "#7d8590" },
-      "600": { "value": "#d0d5db" },
-      "700": { "value": "#dbe0e6" },
-      "800": { "value": "#e0e6ec" },
-      "900": { "value": "#e6ecf2" }
+      "0": { "value": "#21242b" },
+      "50": { "value": "#17191e" },
+      "100": { "value": "#2d313a" },
+      "200": { "value": "#3b404a" },
+      "300": { "value": "#484e59" },
+      "400": { "value": "#696f7b" },
+      "500": { "value": "#a6adb8" },
+      "600": { "value": "#d6dbe3" },
+      "700": { "value": "#dce0e6" },
+      "800": { "value": "#e1e3e7" },
+      "900": { "value": "#f0f0ee" }
     },
     "status": {
-      "success": { "value": "#a1dda9" },
-      "successSoft": { "value": "#0c2417" },
+      "success": { "value": "#a6e5bc" },
+      "successSoft": { "value": "#21392e" },
       "warning": { "value": "#e8cb8d" },
       "warningSoft": { "value": "#271a06" },
-      "danger": { "value": "#fcbebb" },
+      "danger": { "value": "#ffcac8" },
       "dangerSoft": { "value": "#2b0d0d" },
       "dangerFill": { "value": "#b91c1c" },
       "dangerFillContrast": { "value": "#ffffff" },
       "info": { "value": "#aed4ff" },
       "infoSoft": { "value": "#0b2545" }
     },
-    "focusRing": { "value": "rgba(88,166,255,0.5)" },
+    "focusRing": { "value": "rgba(172, 185, 255, .35)" },
     "bg": {
-      "canvas": { "value": "#010409" },
-      "subtle": { "value": "#070b10" },
-      "surface": { "value": "#0d1117" },
-      "raised": { "value": "#161b22" },
-      "inset": { "value": "#010409" },
-      "summary": { "value": "#0d1d34" }
+      "canvas": { "value": "#17191e" },
+      "subtle": { "value": "#24272f" },
+      "surface": { "value": "#21242b" },
+      "raised": { "value": "#292d35" },
+      "inset": { "value": "#111318" },
+      "summary": { "value": "#17191e" }
     },
     "fg": {
-      "default": { "value": "#e6ecf2" },
-      "muted": { "value": "#d0d5db" },
-      "subtle": { "value": "#b3b9bf" },
-      "accent": { "value": "#b5d8ff" }
+      "default": { "value": "#f0f0ee" },
+      "muted": { "value": "#d6dbe3" },
+      "subtle": { "value": "#c3c9d3" },
+      "accent": { "value": "#d1d7ff" }
     },
     "border": {
-      "default": { "value": "#30363d" },
-      "strong": { "value": "#61676e" },
-      "subtle": { "value": "#21262d" }
+      "default": { "value": "#3b404a" },
+      "strong": { "value": "#737982" },
+      "subtle": { "value": "#31353e" }
     },
     "interactive": {
-      "hover": { "value": "#161b22" },
-      "active": { "value": "#21262d" },
-      "selected": { "value": "#0c2d6b" }
+      "hover": { "value": "#2d313a" },
+      "active": { "value": "#383d47" },
+      "selected": { "value": "#2a3455" }
     },
     "sidebar": {
-      "bg": { "value": "#0d1117" },
-      "fg": { "value": "#f0f6fc" },
-      "muted": { "value": "#c7cdd4" },
-      "accent": { "value": "#21262d" },
-      "border": { "value": "#21262d" }
+      "bg": { "value": "#202329" },
+      "fg": { "value": "#f0f0ee" },
+      "muted": { "value": "#d6dbe3" },
+      "accent": { "value": "#303952" },
+      "border": { "value": "{color.border.subtle}" }
     },
     "chart": {
       "1": { "value": "#58a6ff" },

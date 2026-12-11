@@ -399,11 +399,11 @@ describe("the examples an agent copies", () => {
   it("paint their own colours where an app opens, before anyone picks a palette", () => {
     expect(opening("compliant-03", ["--color-brand-primary"])).toEqual({
       light: [["#1e40af"]],
-      dark: [["#1e3a8a"]],
+      dark: [["#cedafe"]],
     });
     expect(opening("compliant-04", ["--color-brand-primary", "--color-bg-canvas"])).toEqual({
       light: [["#1e40af"], ["#e8eef8"]],
-      dark: [["#1e3a8a"], ["#010409"]],
+      dark: [["#cedafe"], ["#17191e"]],
     });
   });
 
@@ -434,7 +434,7 @@ describe("terp/token-contrast in the boundary lint", () => {
     const [result] = await eslint.lintText(code, { filePath });
     return result.messages.map(({ ruleId, line, message }) => ({ ruleId, line, message }));
   };
-  const LIGHT = "[data-theme='night'] { --color-brand-primary: #60a5fa; }";
+  const LIGHT = "[data-theme='midday'] { --color-brand-primary: #60a5fa; }";
   const PALER = "[data-theme='evening'],\n[data-theme='dark'] { --color-brand-primary: #93c5fd; }";
 
   it("reports each finding on the import of the sheet that set the colour", async () => {
@@ -452,7 +452,7 @@ describe("terp/token-contrast in the boundary lint", () => {
   });
 
   it("is quiet on sheets whose colours reach every floor", async () => {
-    sheets("[data-theme='midday'] { --color-brand-primary: #1d4ed8; }\n", "[data-theme='night'] { --color-brand-primary: #1e40af; }\n");
+    sheets("[data-theme='midday'] { --color-brand-primary: #1d4ed8; }\n", "[data-theme='night'] { --color-brand-primary: #cedafe; }\n");
     expect(await lint(PIPELINE)).toEqual([]);
   });
 

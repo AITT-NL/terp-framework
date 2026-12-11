@@ -9,6 +9,10 @@
   native elements from the palette's roles, and the lint refuses its module class on a framework
   block and its inherited ink or type on an element that holds one (forms it does not read are
   recorded with ADR 0217).
+- **Presentation update (2026-12-10).** In §3 and §4, the shipped summary surface now takes
+  the canvas colour of each palette. Related counts wrap at their natural width. A headline
+  uses accent ink on its value. This keeps more of the working list visible on small screens
+  while preserving the summary slot, its theme token and the one-headline contract.
 - **Date:** 2026-10-03
 - **Relates:** [ADR 0158](0158-a-quantity-is-shown-one-way.md) (the chart contract kept, the
   trigger amended), [ADR 0098](0098-archetypes-measures-and-the-density-island.md) (the

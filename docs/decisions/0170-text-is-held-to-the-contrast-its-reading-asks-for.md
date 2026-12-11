@@ -107,6 +107,11 @@ ink on the surfaces error text sits on as well.
 
 ### 4. A control's outline is `--color-border-strong`, at 3:1
 
+Presentation update (2026-12-10). Framed actions identified by a label or glyph, and the
+DataView search field identified by its magnifier, use the divider role
+`--color-border-default`. Text-entry fields, selects and choice tiles retain the measured
+strong outline. Focus and validation indicators keep their own ink.
+
 Every palette already shipped `border.strong` at the control outline's value (night's a step
 lighter, contrast's black), and nothing read it. Controls read the raw step `neutral-300`
 instead, and that step is also the scrollbar, disabled ink and a decorative outline.

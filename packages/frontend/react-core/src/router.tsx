@@ -17,6 +17,7 @@ import type { ComponentType, ReactNode } from "react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ModuleManifest, NavGroup, UiText } from "@terpjs/contract";
 
+import { brandMark } from "./BrandMark";
 import { AppShell } from "./AppShell";
 import { ProfileView } from "./ProfileView";
 import type {
@@ -33,7 +34,7 @@ import {
   type LayoutDeclaration,
 } from "./layoutDeclaration";
 import { isDeclarationVisible, visibleNav } from "./nav";
-import { NavLinkContext } from "./navLink";
+import { NavLinkContext, VisibleNavContext } from "./navLink";
 import type { NavLinkRenderer } from "./navLink";
 import { PageMarkerContext } from "./pageMarker";
 import { TrailLabelsContext, TrailMemoryContext, trailMemory } from "./trailMemory";
@@ -289,7 +290,7 @@ export interface BuildAppRouterOptions {
    * did not typecheck.
    */
   logoDark?: ReactNode;
-  /** Extra header content, rendered before the theme / language controls. */
+  /** App-specific actions in the header. */
   headerActions?: ReactNode;
   /** Footer line under the content; default: a muted line with the app title. */
   footer?: ReactNode;
@@ -386,22 +387,11 @@ function DefaultUnauthorized() {
  * Build a TanStack Router from module manifests. The root route renders the {@link AppShell}
  * (logo + title brand, a role-filtered icon/label sidebar of TanStack `Link`s, the
  * {@link UserMenu} pinned at the sidebar's bottom, the sticky header with the sidebar
- * toggle and theme/language controls, and the footer) around an `<Outlet/>`; each manifest
+ * toggle, app actions and the footer) around an `<Outlet/>`; each manifest
  * route mounts its `view`, gated by the route's `role` (an unknown role is denied). The
  * built-in {@link ProfileView} mounts at {@link PROFILE_PATH} unless a manifest claims that
  * path. Wrap the returned router in `<TerpProvider><RouterProvider router={router}/></TerpProvider>`.
  */
-/**
- * A declared path as the element the shell's slot takes.
- *
- * `alt=""` because the mark is decorative here: the shell renders the app's title beside it,
- * so a name on the image would have a screen reader announce the app twice. That is also what
- * the template's own commented example does, and what an app hand-writing the option should do.
- */
-function brandMark(path: string | undefined) {
-  return path === undefined ? undefined : <img src={path} alt="" />;
-}
-
 export function buildAppRouter(
   manifests: readonly ModuleManifest[],
   options: BuildAppRouterOptions,
@@ -480,6 +470,7 @@ export function buildAppRouter(
   }
 
   function Shell() {
+    const strings = useStrings();
     const router = useRouter();
     const user = useAuth().currentUser();
     const rank = user?.role_rank ?? null;
@@ -536,6 +527,7 @@ export function buildAppRouter(
         density={layout.density}
         navPlacement={layout.navPlacement}
         activePath={pathname}
+        mobileTitle={pathname === PROFILE_PATH ? strings.settings : undefined}
         nav={nav}
         navGroups={layout.navGroups}
         renderBrandLink={({ to, children }) => (
@@ -568,14 +560,19 @@ export function buildAppRouter(
             {children}
           </Link>
         )}
-        navFooter={({ collapsed }) => (
+        navFooter={({ collapsed, closeNavigation }) => (
           <UserMenu
             collapsed={collapsed}
-            onSettings={() => void router.navigate({ to: PROFILE_PATH })}
+            onSettings={() => {
+              closeNavigation();
+              void router.navigate({ to: PROFILE_PATH });
+            }}
           />
         )}
       >
-        <Outlet />
+        <VisibleNavContext.Provider value={nav}>
+          <Outlet />
+        </VisibleNavContext.Provider>
       </AppShell>
       </TrailLabelsContext.Provider>
       </NavLinkContext.Provider>

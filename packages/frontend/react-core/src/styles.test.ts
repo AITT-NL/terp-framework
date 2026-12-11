@@ -554,7 +554,7 @@ describe("cascade structure", () => {
       "box-sizing: border-box",
     );
     expect(chrome, "the band is what separates chrome from content").toContain(
-      "border-block-end: 1px solid var(--color-neutral-200)",
+      "border-block-end: var(--border-width-thin) solid var(--color-border-subtle)",
     );
     // The block padding is ONE INSET, and the row gap is the same inset: every control's line
     // of the band at least a control tall (pinned below), with the inset at the edges and
@@ -831,53 +831,24 @@ describe("cascade structure", () => {
     );
   });
 
-  it("signals the active layout with more than a colour", () => {
-    // Two icon-only controls whose entire job is to say which layout is current, so which one
-    // is pressed cannot be carried by ink alone (SC 1.4.1) and its indicator has to clear 3:1
-    // (SC 1.4.11). Measured over the manifest's per-theme values: the neutral-100 fill against
-    // the band's transparent is 1.09-1.16 across the five themes, nowhere near it; the accent
-    // border is 4.95 at worst against its own fill and 5.75 at worst against the band.
-    //
-    // A text assertion because nothing else can hold it. The baselines DO see the border, but
-    // they cannot say why it is there — re-recording them is one keystroke, and the reason this
-    // rule carries a border rather than only a wash is exactly what a re-record erases.
-    //
-    // Keyed on aria-pressed rather than a data attribute duplicating it — the
-    // [data-terp="tab"][aria-selected="true"] precedent — and the reuse is safe in the strong
-    // sense that case defines: DataViewToolbar is the sole author of that attribute on these
-    // two elements, setting it from its own layout prop, and no router, wrapper or caller can
-    // reach them.
-    //
-    // Deliberately NOT a box-shadow: [data-terp]:focus-visible sets box-shadow in this same
-    // layer at (0,2,0) against this rule's (0,3,0), so an inset shadow here would win and a
-    // focused active toggle would lose its focus ring.
+  it("uses the contrast-gated fill for the active view and keeps the focus indicator independent", () => {
     const state = layerBody("terp.state");
-    const selector =
-      '[data-terp="dataview-toolbar-layout"] > [data-terp="iconbutton"][aria-pressed="true"]';
-    expect(declaresRuleFor(state, selector), `${selector} must be declared`).toBe(true);
+    const selector = '[data-terp="dataview-toolbar-layout"] > [data-terp="iconbutton"][aria-pressed="true"]';
+    expect(declaresRuleFor(state, selector)).toBe(true);
     const at = state.indexOf(selector);
     const block = state.slice(state.indexOf("{", at) + 1, state.indexOf("}", at));
-    expect(block, "pressed must carry a non-colour signal, not a wash alone").toContain(
-      "border-color: var(--color-fg-accent)",
-    );
-    expect(
-      block,
-      "an inset box-shadow here outranks the shared focus ring in the same layer",
-    ).not.toContain("box-shadow");
+    expect(block).toContain("background: var(--color-fg-muted)");
+    expect(block).toContain("color: var(--color-bg-surface)");
+    expect(block).toContain("border-color: transparent");
+    expect(block).not.toContain("box-shadow");
   });
 
-  it("draws a control's outline in the boundary token, never in the raw ramp step", () => {
-    // ADR 0170 §4. --color-border-strong is the outline of every control, and the contrast
-    // gate's control-boundary pairings hold it at 3:1 against the surfaces controls sit on. The
-    // gate measures tokens, not rules, so it cannot see a rule that draws an edge in
-    // --color-neutral-300 instead — the step every control used before, at 1.4 to 2.4:1, which
-    // still paints the scrollbar and disabled ink. Any border drawn in the step is refused here,
-    // with one exception: the empty state's dashed outline frames no control, and WCAG sets no
-    // ratio for a decorative edge.
+  it("keeps primitive border colours off ordinary frames", () => {
+    // Decorative action frames and input boundaries have separate semantic roles.
     const offenders = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter((rule) => /(?:^|;)\s*border[\w-]*\s*:[^;]*var\(--color-neutral-300\)/.test(rule[2]!))
       .map((rule) => rule[1]!.trim().replace(/\s+/g, " "));
-    expect(offenders).toEqual(['[data-terp="empty-state"]']);
+    expect(offenders).toEqual([]);
   });
 
   it("keeps the focus-within tint scoped to rows something will actually open", () => {
@@ -1104,7 +1075,7 @@ describe("cascade structure", () => {
       '[data-terp="detail-list"][data-layout="stacked"] [data-terp="detail-list-term"]',
       '[data-terp="detail-list"][data-layout="grid"] [data-terp="detail-list-term"]',
     ]);
-    expect(muting[0]!.body).toContain("var(--font-size-xs)");
+    expect(muting[0]!.body).toContain("var(--font-size-caption)");
     expect(muting[0]!.body).toContain("var(--font-weight-normal)");
     // And the base term rule — the one the inline layout renders — carries no colour of its own.
     const termAt = base.indexOf('[data-terp="detail-list-term"] {');
@@ -2443,6 +2414,41 @@ describe("what a review of the screens in use changed", () => {
     return match![2]!;
   };
 
+  it("uses the divider for resting action frames and the stronger edge for editable fields", () => {
+    const framed = [
+      '[data-terp="appshell-header"]',
+      '[data-terp="button"][data-variant="secondary"]',
+      '[data-terp="menu-trigger"]',
+      '[data-terp="dataview-inline-action"]',
+      '[data-terp="dataview-pager"] > [data-terp="iconbutton"]',
+      '[data-terp="calendar-header"] > [data-terp="iconbutton"]',
+      '[data-terp="dataview-toolbar-search"] > [data-terp="input"]',
+    ];
+    for (const selector of framed) {
+      expect(ruleBody(always, selector), selector).toMatch(/border[^;]*var\(--color-border-subtle\)/);
+    }
+    expect(ruleBody(always, '[data-terp="input"]')).toContain("var(--color-border-strong)");
+  });
+
+  it("gives peer surfaces the same overridable frame, including responsive and loading states", () => {
+    const surfaces = [
+      "card", "hubcard-body", "login-card", "profile-card", "dataview-card", "empty-state",
+      "resource-list-row", "canvas-host", "trend-chart", "bar-chart", "proportion-bar",
+    ].map((name) => `[data-terp="${name}"]`);
+    for (const part of ["scroll", "error", "skeleton"]) {
+      surfaces.push(`[data-terp="dataview"][data-variant="full"] > [data-terp="dataview-${part}"]`);
+    }
+    const rules = [...always.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    for (const selector of surfaces) {
+      const blocks = rules.filter((rule) => rule[1]!.split(",").some((part) => part.trim() === selector));
+      const declarations = blocks.map((rule) => rule[2]).join("\n");
+      expect(declarations, selector).toContain("background: var(--color-bg-surface)");
+      expect(declarations, selector).toContain("border: var(--border-width-thin) solid var(--color-border-subtle)");
+      expect(declarations, selector).toContain("border-radius: var(--radius-container)");
+      expect(declarations, selector).toContain("box-shadow: var(--shadow-surface)");
+    }
+  });
+
   it("lays a tab strip out as one line that scrolls, never a wrap", () => {
     for (const selector of ['[data-terp="tab-list"]', '[data-terp="module-nav-list"]']) {
       const rule = ruleBody(always, selector);
@@ -2453,11 +2459,9 @@ describe("what a review of the screens in use changed", () => {
       expect(rule, selector).toContain("padding: var(--space-1)");
       expect(rule, selector).toContain("margin: calc(-1 * var(--space-1))");
     }
-    // The tab strip's rule is drawn inside its content box: a border would be clipped by the
-    // scroll container, and the selected tab's edge with it.
     const tabList = ruleBody(always, '[data-terp="tab-list"]');
     expect(tabList).not.toContain("border-block-end");
-    expect(tabList).toContain("linear-gradient(var(--color-neutral-200), var(--color-neutral-200))");
+    expect(tabList).not.toContain("linear-gradient");
     expect(ruleBody(always, '[data-terp="tab"]')).not.toContain("margin-block-end: -1px");
     expect(ruleBody(always, '[data-terp="module-nav-link"]')).toContain("white-space: nowrap");
   });
@@ -2483,35 +2487,25 @@ describe("what a review of the screens in use changed", () => {
     expect(badge).not.toContain("anywhere");
   });
 
-  it("closes up a band's rows of figures on a narrow screen, two to a line still", () => {
-    const narrow = mediaBodies(base, NARROW_VIEWPORT);
-    const group = ruleBody(narrow, '[data-terp="stat-group"]');
-    // Mutations: the full gap kept between rows on a phone, or the band's full padding.
-    expect(group).toContain("row-gap: var(--space-2)");
-    expect(ruleBody(narrow, '[data-terp="page-summary"]')).toContain("padding-block: var(--space-3)");
-    // Two to a line stays: a third column broke a figure like "4 m 12 s" over two lines.
-    // Mutation: a narrower floor for the phone.
-    expect(group).not.toContain("grid-template-columns");
-    expect(ruleBody(always, '[data-terp="stat-group"]')).toContain(
-      "grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr))",
-    );
+  it("lets counts wrap at their natural width and leaves room for supporting detail", () => {
+    const group = ruleBody(always, '[data-terp="stat-group"]');
+    expect(group).toContain("flex-wrap: wrap");
+    expect(group).toContain("gap: var(--space-2) var(--space-6)");
+    expect(ruleBody(always, '[data-terp="page-summary"]')).toContain("padding: var(--space-2) var(--space-4)");
   });
 });
 
 describe("flat at rest (ADR 0172)", () => {
-  /** Every rule whose body reads a shadow token, by its selector. */
+  /** Rules that choose a specific elevation rather than the shared peer-surface role. */
   function shadowReaders(): string[] {
     const readers: string[] = [];
     for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      if (/var\(--shadow-/.test(match[2]!)) readers.push(match[1]!.trim().replace(/\s+/g, " "));
+      if (/var\(--shadow-(?:sm|md|lg)\)/.test(match[2]!)) readers.push(match[1]!.trim().replace(/\s+/g, " "));
     }
     return readers.sort();
   }
 
-  it("lets only a layer cast a shadow, and never a block on the page", () => {
-    // A shadow means something over the page: the six layers below. A card, a hub card, a
-    // figure, a chart, a button and the table frame are told apart by fill and hairline.
-    // Mutation: any resting block given a shadow again, or a layer that loses its own.
+  it("reserves explicit elevation steps for overlays", () => {
     expect(shadowReaders()).toEqual(
       [
         '[data-terp="appshell"][data-variant="mobile"] [data-terp="appshell-sidebar"]',
@@ -2626,7 +2620,7 @@ describe("a workspace fills the height the shell leaves it (ADR 0179)", () => {
   it("paints the host from tokens only, as a block of the page", () => {
     const host = ruleBody('[data-terp="canvas-host"]');
     expect(host).toContain("background: var(--color-bg-surface)");
-    expect(host).toContain("border: 1px solid var(--color-neutral-200)");
+    expect(host).toContain("border: var(--border-width-thin) solid var(--color-border-subtle)");
     // A container's corner (ADR 0223), which defaults to the lg step it read before.
     expect(host).toContain("border-radius: var(--radius-container)");
     expect(host).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i);

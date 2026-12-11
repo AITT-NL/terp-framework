@@ -381,6 +381,11 @@ direction and the reason
 in the brief, replace the status line with the date you wrote it, and change the brief in the
 same change as the screens whenever the design changes.
 
+Verify a populated list, a record detail and an empty search on a phone. Keep a record's
+reference in the DetailPage description. In a two-panel workflow, use
+`<Grid template="2:1" stackFirst="second">` for reference facts beside the decision panel.
+The second panel then comes first in phone reading and keyboard order.
+
 Screens compose the **`@terpjs/react-core` component surface** — catalog in
 `node_modules/@terpjs/react-core/README.md`; data collections via `DataView`
 (`node_modules/@terpjs/react-core/src/dataview/README.md`); in-terminal recipes via
@@ -505,7 +510,7 @@ sentence some readers cannot read.
 ## Theming, language & the user menu (already wired)
 
 - **Themes** — the token stylesheet carries the palettes `midday`, `twilight`, `evening`,
-  `night` and `contrast`; the **shell header's** theme toggle offers those plus `system`
+  `night` and `contrast`; the theme control in **account Settings** offers those plus `system`
   (follow the viewer's platform preference, whose dark half is `night`) and switches
   `<html data-theme>`. `light`, `dark` and `midnight` are their earlier names: still accepted
   where a theme is named, but the toggle writes the new ones. Because all
@@ -561,8 +566,8 @@ sentence some readers cannot read.
   the app opens in, and `frontend/index.html` names it in `<html lang>` for the moment before
   the bundle runs: put a different locale first and change that attribute with it.
 - **User menu** — every app gets the avatar menu (email, role, sign-out) pinned to the
-  sidebar bottom automatically; there is nothing to wire. The theme toggle and the
-  language switch are separate controls in the shell header, not entries in this menu.
+  sidebar bottom or desktop header. Choose **Settings** for theme and language. Apps
+  that replace the built-in `/profile` page should include both preference controls.
 
 {% endif -%}
 Add a module: `uv run terp new module <name>` → fill the slots → **mount it in

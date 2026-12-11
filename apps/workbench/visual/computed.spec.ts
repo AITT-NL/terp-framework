@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { THEMES } from "../src/themes";
 import { directionSheet, REFERENCE_DIRECTIONS } from "./reference-directions";
 
 // Declarations whose COMPUTED value is the contract — what neither a screenshot, a static tree
@@ -44,6 +45,27 @@ async function transitionOf(page: import("@playwright/test").Page, selector: str
     };
   }, selector);
 }
+
+test("an open account menu follows its trigger when the app font finishes loading", async ({ page }) => {
+  let releaseFont!: () => void;
+  const gate = new Promise<void>((resolve) => { releaseFont = resolve; });
+  await page.route("**/*.woff2", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.goto("/?theme=midday&only=user-menu-open", { waitUntil: "domcontentloaded" });
+  const panel = page.locator('[data-terp="popover-panel"][data-owner="user-menu"]');
+  try {
+    await expect(panel).toBeVisible();
+  } finally {
+    releaseFont();
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await expect.poll(() => panel.evaluate((element) => {
+    const trigger = document.querySelector('[data-terp="user-menu"] button')!;
+    return element.getBoundingClientRect().top - trigger.getBoundingClientRect().bottom;
+  })).toBeCloseTo(4, 1);
+});
 
 test("the sheet's transitions resolve through the published motion scale", async ({ page }) => {
   // Stated as no-preference explicitly rather than inherited, so this test and its
@@ -1546,38 +1568,27 @@ test("a zero section gap keeps the summary aligned with both edges of the header
   expect(summaryBox!.y).toBeCloseTo(headerBox!.y + headerBox!.height, 0);
 });
 
-test("a group of figures fits two to a line on a phone, and only a line's later figures carry a rule", async ({
-  page,
-}) => {
-  // The rule before a figure is a 1px shadow outside its cell's start edge, clipped where that
-  // edge is the group's own, so "no rule at a line's start" is a position against the group's
-  // edge. And the clip sits half a gap outside the figure's text, which is the room a focus
-  // ring needs.
-  await page.setViewportSize({ width: 420, height: 900 });
-  await page.goto("/?theme=midday&only=app-shell-summary-narrow");
-  await page.locator('[data-terp="stat-group"]').waitFor({ state: "visible" });
-  const layout = await page.evaluate(() => {
-    const group = document.querySelector('[data-terp="page-summary"] [data-terp="stat-group"]')!;
-    const groupBox = group.getBoundingClientRect();
-    return {
-      columns: getComputedStyle(group).gridTemplateColumns.split(" ").length,
-      overflow: getComputedStyle(group).overflowX,
-      rules: [...group.querySelectorAll(':scope > [data-terp="stat"]')].map((stat) => {
-        const box = stat.getBoundingClientRect();
-        return { inside: box.left - 1 >= groupBox.left };
-      }),
-      // How far the first figure's label starts inside the clip: the room a ring has.
-      room:
-        group.querySelector('[data-terp="stat-label"]')!.getBoundingClientRect().left - groupBox.left,
-    };
-  });
-  expect(layout.columns).toBe(2);
-  expect(layout.overflow).toBe("hidden");
-  // Four figures, two to a line: the first and third start a line, so their rules fall outside
-  // the group and are clipped; the second and fourth carry theirs.
-  expect(layout.rules.map(({ inside }) => inside)).toEqual([false, true, false, true]);
-  // The shared ring is a 2px outline 1px out, with a 3px halo: 6px it must not lose.
-  expect(layout.room).toBeGreaterThanOrEqual(6);
+test("summary figures wrap within the phone gutter without clipping focus or text", async ({ page }) => {
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/?theme=midday&only=stat-group-headline-narrow");
+    const group = page.locator('[data-terp="stat-group"]');
+    await expect(group).toBeVisible();
+    const geometry = await group.evaluate((element) => {
+      const area = element.getBoundingClientRect();
+      const bounds = Array.from(element.children, (figure) => figure.getBoundingClientRect());
+      return {
+        fits: bounds.every((b) => b.left >= area.left && b.right <= area.right + 1),
+        rows: new Set(bounds.map((b) => b.top)).size,
+        count: bounds.length,
+        overflow: getComputedStyle(element).overflowX,
+      };
+    });
+    expect(geometry.fits).toBe(true);
+    expect(geometry.overflow).toBe("visible");
+    expect(geometry.rows).toBeGreaterThan(1);
+    expect(geometry.rows).toBeLessThan(geometry.count);
+  }
 });
 
 test("a ruled grid of facts drops the rule before a row's first cell and above its first row", async ({
@@ -1652,36 +1663,22 @@ test("a chart's axis labels sit on their gridlines, and a column's label under i
   });
 });
 
-test("a headline in a group of figures keeps its fill inside the content edge, with no rule beside it", async ({
-  page,
-}) => {
-  // The group reaches out by half a gap so a focus ring has room (the test above); a filled
-  // headline reaching out with it poked its tile past the edge every other block keeps. So a
-  // headline that starts a line begins its fill where the band's content does, at the desk
-  // width and on a phone, and the fill is its own division: no rule on either side of it.
-  for (const [only, width] of [
-    ["stat-group-headline", 1280],
-    ["stat-group-headline-narrow", 420],
-  ] as const) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto(`/?theme=midday&only=${only}`);
-    await page.locator('[data-terp="stat"][data-headline]').waitFor({ state: "visible" });
-    const geometry = await page.evaluate(() => {
-      const summary = document.querySelector('[data-terp="page-summary"]')!;
-      const style = getComputedStyle(summary);
-      const contentLeft =
-        summary.getBoundingClientRect().left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
-      const headline = summary.querySelector('[data-terp="stat"][data-headline]')!;
-      return {
-        fillLeft: headline.getBoundingClientRect().left - contentLeft,
-        ownRule: getComputedStyle(headline).boxShadow,
-        nextRule: getComputedStyle(headline.nextElementSibling!).boxShadow,
-      };
-    });
-    expect(geometry.fillLeft, `${only}: the fill starts at the content edge`).toBeCloseTo(0, 0);
-    expect(geometry.ownRule, `${only}: no rule before the fill`).toBe("none");
-    expect(geometry.nextRule, `${only}: no rule after it`).toBe("none");
-  }
+test("the summary headline emphasises its value and shares the other figures' surface", async ({ page }) => {
+  await page.goto("/?theme=midday&only=stat-group-headline");
+  const headline = page.locator('[data-terp="stat"][data-headline]');
+  await expect(headline).toBeVisible();
+  const figure = await headline.evaluate((el) => {
+    const value = (stat: Element) => getComputedStyle(stat.querySelector('[data-terp="stat-value"]')!);
+    return {
+      background: getComputedStyle(el).backgroundColor,
+      shadow: getComputedStyle(el).boxShadow,
+      value: value(el).color,
+      neighbour: value(el.nextElementSibling!).color,
+    };
+  });
+  expect(figure.background).toBe("rgba(0, 0, 0, 0)");
+  expect(figure.shadow).toBe("none");
+  expect(figure.value).not.toBe(figure.neighbour);
 });
 
 test("a line's labels stand at its first, middle and last points", async ({ page }) => {
@@ -1790,53 +1787,62 @@ test("a point with no neighbour is drawn as a round dot", async ({ page }) => {
   expect(from).toBe(to);
 });
 
-test("every figure in a summary band reads its label on one line and its value on the next", async ({
-  page,
-}) => {
-  // The band hangs its items from the top and every cell takes the headline's block padding.
-  // Centred, a headline tile with a sparkline put the group beside it 20px lower than its own
-  // label; inside a row, the padded headline's label sat 12px under the rest.
-  for (const only of ["dashboard-shape", "stat-group-headline"]) {
-    await page.goto(`/?theme=midday&only=${only}`);
-    await page.locator('[data-terp="page-summary"] [data-terp="stat-value"]').first().waitFor({ state: "visible" });
-    const tops = await page.evaluate(() => {
-      const top = (marker: string) =>
-        [...document.querySelectorAll(`[data-terp="page-summary"] [data-terp="${marker}"]`)].map(
-          (element) => element.getBoundingClientRect().top,
-        );
-      return { labels: top("stat-label"), values: top("stat-value") };
-    });
-    expect(tops.labels.length).toBeGreaterThan(2);
-    for (const line of [tops.labels, tops.values]) {
-      expect(Math.max(...line) - Math.min(...line), `${only}: one line`).toBeLessThanOrEqual(1);
+test("simple counts read inline while figures with supporting detail stack vertically", async ({ page }) => {
+  await page.goto("/?theme=midday&only=dashboard-shape");
+  const figures = page.locator('[data-terp="page-summary"] [data-terp="stat"]');
+  await expect(figures.first()).toBeVisible();
+  const positions = await figures.evaluateAll((elements) => elements.map((figure) => {
+    const label = figure.querySelector('[data-terp="stat-label"]')!.getBoundingClientRect();
+    const value = figure.querySelector('[data-terp="stat-value"]')!.getBoundingClientRect();
+    const simple = figure.children.length === 2;
+    return { simple, aligned: simple ? value.left >= label.right && value.top < label.bottom : value.top >= label.bottom };
+  }));
+  expect(positions.some((p) => p.simple)).toBe(true);
+  expect(positions.some((p) => !p.simple)).toBe(true);
+  expect(positions.every((p) => p.aligned)).toBe(true);
+});
+
+test("figures in plain and boxed cards share their host surface", async ({ page }) => {
+  await page.goto("/?theme=midday&only=stat-in-card");
+  const figures = page.locator('[data-terp="card"] [data-terp="stat"]');
+  await expect(figures).toHaveCount(2);
+  for (const figure of await figures.all()) {
+    await expect(figure).toHaveCSS("border-top-width", "0px");
+    await expect(figure).toHaveCSS("box-shadow", "none");
+    await expect(figure).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  }
+});
+
+test("search, view switch and view options share a height across densities and widths", async ({ page }) => {
+  for (const only of ["dataview-full", "dataview-compact"]) {
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?theme=midday&only=${only}`);
+      const toolbar = page.locator('[data-terp="dataview-toolbar"]');
+      await expect(toolbar.locator("input")).toBeVisible();
+      const heights = await toolbar.evaluate((el) =>
+        [...el.querySelectorAll('input, [data-terp="dataview-toolbar-layout"], [data-terp="menu-trigger"]')]
+          .map((control) => control.getBoundingClientRect().height),
+      );
+      expect(heights.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(heights).size).toBe(1);
+      if (width <= 390) expect(heights[0]).toBeGreaterThanOrEqual(44);
     }
   }
 });
 
-test("a lone figure in a boxed card has no tile of its own, and keeps it in a plain card", async ({ page }) => {
-  await page.goto("/?theme=midday&only=stat-in-card");
-  await page.locator('[data-terp="stat"]').first().waitFor({ state: "visible" });
-  const frames = await page.evaluate(() =>
-    [...document.querySelectorAll('[data-terp="card"]')].map((card) => {
-      const style = getComputedStyle(card.querySelector('[data-terp="stat"]')!);
-      return {
-        variant: card.getAttribute("data-variant") ?? "boxed",
-        border: style.borderTopWidth,
-        shadow: style.boxShadow,
-        background: style.backgroundColor,
-      };
-    }),
-  );
-  const boxed = frames.find(({ variant }) => variant === "boxed")!;
-  const plain = frames.find(({ variant }) => variant === "plain")!;
-  // The box is the frame: no border, no shadow, no fill of the figure's own.
-  expect(boxed.border).toBe("0px");
-  expect(boxed.shadow).toBe("none");
-  expect(boxed.background).toBe("rgba(0, 0, 0, 0)");
-  // On the canvas a figure is still a tile: its hairline is the tile, and a block at rest casts
-  // no shadow (ADR 0172).
-  expect(plain.border).toBe("1px");
-  expect(plain.shadow).toBe("none");
+test("shell subheaders leave equal padding above and below their content", async ({ page }) => {
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/?theme=midday&only=app-shell-summary-narrow");
+    const header = page.locator('[data-terp="page-header"]');
+    await expect(header).toBeVisible();
+    const [above, below] = await header.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return [style.paddingBlockStart, style.paddingBlockEnd];
+    });
+    expect(above).toBe(below);
+  }
 });
 
 test("an identifier in a narrow table stays one chip on one line", async ({ page }) => {
@@ -2113,11 +2119,11 @@ test("the type and shape roles resolve to the scale until a theme sets them, and
   // At rest: every reader resolves the step it read before the roles existed.
   const rest = await typeAndCorners(page, watched);
   for (const css of watched) expect(rest[css], `${css} is on the catalog page`).not.toBeNull();
-  expect(rest[button]!.corner).toBe("8px");
-  expect(rest[field]!.corner).toBe("8px");
+  expect(rest[button]!.corner).toBe("7px");
+  expect(rest[field]!.corner).toBe("7px");
   expect(rest[card]!.corner).toBe("12px");
   expect(rest[badge]!.corner).toBe("12px");
-  expect(rest[alert]!.corner).toBe("8px");
+  expect(rest[alert]!.corner).toBe("7px");
   expect(rest[title]!.family).toBe(rest[body]!.family);
   expect(rest[heading]!.family).toBe(rest[body]!.family);
   expect(rest[title]!.weight).toBe("600");
@@ -2135,7 +2141,7 @@ test("the type and shape roles resolve to the scale until a theme sets them, and
   expect(roles[field]!.corner).toBe("999px");
   expect(roles[card]!.corner).toBe("0px");
   expect(roles[badge]!.corner, "a badge is a label, and keeps its step").toBe("12px");
-  expect(roles[alert]!.corner, "a message keeps its step").toBe("8px");
+  expect(roles[alert]!.corner, "a message keeps its step").toBe("7px");
   expect(roles[title]!.family).toBe("serif");
   expect(roles[heading]!.family).toBe("serif");
   expect(roles[title]!.weight).toBe("400");
@@ -2159,5 +2165,148 @@ test("the type and shape roles resolve to the scale until a theme sets them, and
   const below = await typeAndCorners(page, watched);
   await page.evaluate(() => document.body.style.removeProperty("--radius-md"));
   expect(below[alert]!.corner, "a step's own reader follows it below the root").toBe("3px");
-  expect(below[button]!.corner, "a role keeps the value it resolved on the root").toBe("8px");
+  expect(below[button]!.corner, "a role keeps the value it resolved on the root").toBe("7px");
+});
+
+test("a record keeps its reference and task panel when the viewport narrows", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto("/?theme=midday&only=detail-page");
+  const grid = page.locator('[data-specimen="detail-page"] [data-terp="grid"]').first();
+  const note = grid.getByRole("textbox", { name: "Decision note" });
+  await note.fill("Checked");
+  await expect(grid.locator(":scope > :first-child")).toContainText("Source");
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 840 });
+    await expect(grid.locator(":scope > :first-child")).toContainText("Review");
+    await expect(page.getByText("Reference CM-1042 · Central office")).toBeVisible();
+    await expect(note).toHaveValue("Checked");
+  }
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await expect(grid.locator(":scope > :first-child")).toContainText("Source");
+  await expect(note).toHaveValue("Checked");
+});
+
+for (const theme of THEMES) {
+  test(`cards, tables and controls follow shared roles in ${theme}`, async ({ page }) => {
+    await page.goto(`/?theme=${theme}`);
+    const specimen = (id: string, marker: string) =>
+      page.locator(`[data-specimen="${id}"] [data-terp="${marker}"]`).first();
+    const card = specimen("card-bare", "card");
+    const table = specimen("dataview-full", "dataview-scroll");
+    const fields = page.locator('[data-specimen="text-inputs"] [data-terp="input"]');
+    const divider = specimen("divider-orientations", "divider");
+    const secondary = page.locator('[data-specimen="button-variants"] [data-variant="secondary"]');
+    const icon = page.locator('[data-specimen="dataview-pagination"] [data-terp="dataview-pager"] [data-terp="iconbutton"]').first();
+    const search = page.locator('[data-terp="dataview-toolbar-search"] [data-terp="input"]').first();
+
+    const css = await card.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { fill: style.backgroundColor, edge: style.borderTopColor, radius: style.borderRadius };
+    });
+    await expect(table).toHaveCSS("background-color", css.fill);
+    await expect(table).toHaveCSS("border-top-color", css.edge);
+    await expect(table).toHaveCSS("border-radius", css.radius);
+    await expect(card).toHaveCSS("box-shadow", "none");
+    await expect(table).toHaveCSS("box-shadow", "none");
+    await expect(divider).toHaveCSS("background-color", css.edge);
+
+    // Distinct overrides expose a hard-coded swatch even when the shipped colours coincide.
+    await page.addStyleTag({ content: `
+      :root[data-theme] {
+        --color-bg-surface: rgb(240, 244, 249);
+        --color-fg-default: rgb(25, 48, 70);
+        --color-border-subtle: rgb(165, 175, 185);
+        --color-border-strong: rgb(62, 70, 80);
+        --border-width-thin: 2px;
+        --shadow-surface: 0 2px 6px rgb(34, 45, 54);
+      }
+    ` });
+    for (const surface of [card, table]) {
+      await expect(surface).toHaveCSS("background-color", "rgb(240, 244, 249)");
+      await expect(surface).toHaveCSS("box-shadow", "rgb(34, 45, 54) 0px 2px 6px 0px");
+    }
+    for (const framed of [card, table, secondary, icon, search]) {
+      await expect(framed).toHaveCSS("border-top-color", "rgb(165, 175, 185)");
+      await expect(framed).toHaveCSS("border-top-width", "2px");
+    }
+    for (const tag of ["input", "select", "textarea"]) {
+      const field = fields.and(page.locator(tag)).first();
+      await expect(field).toHaveCSS("border-top-width", "2px");
+      await expect(field).toHaveCSS("border-top-color", "rgb(62, 70, 80)");
+      await expect(field).toHaveCSS("background-color", "rgb(240, 244, 249)");
+      await expect(field).toHaveCSS("color", "rgb(25, 48, 70)");
+    }
+    await expect(table.locator("tbody td").first()).toHaveCSS("color", "rgb(25, 48, 70)");
+    const option = fields.and(page.locator("select")).first().locator("option").first();
+    await expect(option).toHaveCSS("background-color", "rgb(240, 244, 249)");
+    await expect(divider).toHaveCSS("background-color", "rgb(165, 175, 185)");
+    const header = specimen("app-shell-header-nav", "appshell-header");
+    await expect(header).toHaveCSS("border-bottom-color", "rgb(165, 175, 185)");
+    await expect(header).toHaveCSS("border-bottom-width", "2px");
+    const plain = page.locator('[data-specimen="card-plain"] [data-terp="card"][data-variant="plain"]');
+    const embedded = page.locator('[data-specimen="card-plain"] [data-variant="embedded"] [data-terp="dataview-scroll"]');
+    for (const region of [plain, embedded]) {
+      await expect(region).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(region).toHaveCSS("box-shadow", "none");
+    }
+  });
+}
+
+test("phone header keeps its navigation row when app actions wrap", async ({ page }) => {
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.goto("/?theme=midday&only=app-shell-mobile");
+    const header = page.locator('[data-terp="appshell-header"]');
+    const home = header.getByRole("link");
+    const menu = header.getByRole("button", { name: "Open navigation" });
+    const label = header.locator('[data-part="section-label"]');
+    const action = header.getByRole("button", { name: "Download report" });
+    for (const dir of ["ltr", "rtl"]) {
+      await page.evaluate((direction) => { document.documentElement.dir = direction; }, dir);
+      const [brand, section, toggle, firstAction] = await Promise.all(
+        [home, label, menu, action].map((element) => element.boundingBox()),
+      );
+      expect(brand!.width).toBeGreaterThanOrEqual(44);
+      expect(toggle!.width).toBeGreaterThanOrEqual(44);
+      expect(section!.width).toBeGreaterThan(60);
+      expect(toggle!.y).toBeCloseTo(brand!.y, 0);
+      const [leading, trailing] = dir === "ltr" ? [brand!, toggle!] : [toggle!, brand!];
+      expect(section!.x).toBeGreaterThanOrEqual(leading.x + leading.width);
+      expect(trailing.x).toBeGreaterThanOrEqual(section!.x + section!.width);
+      expect(firstAction!.y).toBeGreaterThanOrEqual(toggle!.y + toggle!.height);
+      expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await menu.focus();
+      await page.keyboard.press("Tab");
+      await expect(action).toBeFocused();
+    }
+  }
+});
+
+test("phone account settings use full-size touch controls", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 840 });
+  await page.goto("/?theme=midday&only=profile-view");
+  const controls = page.locator('[data-terp="profile-card"] button');
+  await expect(controls).toHaveCount(3);
+  for (const control of await controls.all()) {
+    const bounds = await control.boundingBox();
+    expect(bounds!.height).toBeGreaterThanOrEqual(44);
+    expect(bounds!.width).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test("sign-in keeps credential fields inside the card at 320px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 840 });
+  await page.goto("/?theme=midday&only=login-view");
+  const card = page.locator('[data-terp="login-card"]');
+  await expect(card).toBeVisible();
+  const geometry = await card.evaluate((element) => {
+    const view = element.closest('[data-terp="login-view"]')!.getBoundingClientRect();
+    const card = element.getBoundingClientRect();
+    const fields = Array.from(element.querySelectorAll("input"), (field) => field.getBoundingClientRect());
+    return {
+      cardFits: card.left > view.left && card.right < view.right,
+      fieldsFit: fields.length === 2 && fields.every((field) => field.left > card.left && field.right < card.right),
+    };
+  });
+  expect(geometry).toEqual({ cardFits: true, fieldsFit: true });
 });

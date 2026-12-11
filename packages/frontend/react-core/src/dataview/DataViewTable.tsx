@@ -8,6 +8,7 @@ import { DataViewExpandToggle, DataViewExpandableRow } from "./DataViewExpandabl
 import { DataViewRowActions } from "./DataViewRowActions";
 import type { DataViewRowActionsLayout } from "./DataViewRowActions";
 import { SortAscGlyph, SortDescGlyph, SortNoneGlyph } from "./glyphs";
+import { openRecordLink } from "./recordLink";
 import { barMaxima, useCellRenderer, useDataViewText } from "./internal";
 
 injectTerpStyles();
@@ -139,6 +140,7 @@ export function DataViewTable<T>(props: DataViewTableProps<T>) {
     ? []
     : props.rows.filter((row) => props.isRowExpandable?.(row) ?? true);
   const hasExpand = expandableRows.length > 0;
+  const titleColumn = props.columns.find((column) => column.meta?.mobileSlot === "title");
   const hasActions = props.rowActions !== undefined;
   const columnCount =
     props.columns.length + (hasExpand ? 1 : 0) + (props.selectionEnabled ? 1 : 0) + (hasActions ? 1 : 0);
@@ -233,7 +235,7 @@ export function DataViewTable<T>(props: DataViewTableProps<T>) {
           return (
             <RowGroup key={rowId}>
               <tr
-                onClick={clickable ? () => props.onRowClick?.(row) : undefined}
+                onClick={clickable ? () => props.onRowClick?.(row) : openRecordLink}
                 data-terp="dataview-row"
                 data-clickable={clickable || undefined}
                 data-selected={props.isSelected(rowId) || undefined}
@@ -262,7 +264,7 @@ export function DataViewTable<T>(props: DataViewTableProps<T>) {
                   </td>
                 )}
                 {props.columns.map((column) => (
-                  <td key={column.id}>
+                  <td key={column.id} data-record-title={(!clickable && column === titleColumn) || undefined}>
                     {clickable && column === props.columns[0] && (
                       <button
                         type="button"

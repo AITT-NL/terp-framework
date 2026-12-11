@@ -502,6 +502,9 @@ export interface TerpStrings {
   dataViewCollapseRow: string;
   /** DataView: the empty state when the caller passes no `emptyMessage`. */
   dataViewEmpty: string;
+  /** Filtered empty state; {query} is the current search text. */
+  dataViewNoSearchResults: string;
+  fieldRequired: string;
   /** DataView: the first load's placeholder. */
   dataViewLoading: string;
   /** DataView: shown while a refetch replaces rows already on screen. */
@@ -739,6 +742,8 @@ export const DEFAULT_STRINGS: TerpStrings = {
   dataViewExpandRow: "Expand row",
   dataViewCollapseRow: "Collapse row",
   dataViewEmpty: "Nothing to show.",
+  dataViewNoSearchResults: "No results for “{query}”.",
+  fieldRequired: "Required",
   dataViewLoading: "Loading…",
   dataViewRefreshing: "Refreshing…",
   dataViewErrorTitle: "Could not load data.",
