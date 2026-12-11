@@ -134,13 +134,17 @@ export function checkBudget(root, budgetPath, today = new Date()) {
       );
     } else if (used > count) {
       problems.push(
-        `marker '${name}' rose to ${used} (budget ${count}); justify the bump in the same change`,
+        `marker '${name}' rose to ${used} (budget ${count}); justify the bump in the same change ` +
+          "(a person approves the line: terp guide escape_hatch_budget)",
       );
     }
   }
   for (const [name, used] of Object.entries(actual)) {
     if (isGoverned(name) && !(name in budget)) {
-      problems.push(`unbudgeted marker '${name}' used ${used} time(s); add it with a justified count`);
+      problems.push(
+        `unbudgeted marker '${name}' used ${used} time(s); add it with a justified count ` +
+          "(a person approves the line: terp guide escape_hatch_budget)",
+      );
     }
   }
   // Date-only comparison (like the backend checker): a review-by dated today

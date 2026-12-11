@@ -224,12 +224,16 @@ def check_escape_hatch_budget(
                     "escape_hatch_budget",
                     where,
                     0,
-                    f"{marker!r} (x{found}) is not in the budget; add it with a justified count",
+                    f"{marker!r} (x{found}) is not in the budget; add it with a justified count "
+                    "(a person approves the line: terp guide escape_hatch_budget)",
                 )
             )
         elif found != expected:
             if found > expected:
-                detail = "rose", "justify it and raise the budget in the same change"
+                detail = "rose", (
+                    "justify it and raise the budget in the same change (a person approves "
+                    "the line: terp guide escape_hatch_budget)"
+                )
             else:
                 detail = "dropped", "lower the budget to lock in the win"
             violations.append(

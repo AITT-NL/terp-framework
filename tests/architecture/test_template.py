@@ -322,7 +322,11 @@ def test_docs_teach_venv_correct_commands() -> None:
     assert "environment.schema.json" in agents
     assert '"format": "secret"' in agents
     assert "Do not create/edit `.app.env`" in agents
-    assert "Never add an opt-out marker or raise an escape-hatch budget" in agents
+    # The boundary whole: the ban, its one exception and its limits, and who approves the line.
+    assert "- Never add an opt-out marker or raise an escape-hatch budget. Fix the underlying" in agents
+    assert "The one exception is a marker a\n  `uv run terp guide` recipe prescribes for one site" in agents
+    assert "keep it with its reason. Its budget line is a\n  proposal that a person approves, never you" in agents
+    assert "in Terp Studio the project's owner, under\n  Controles; elsewhere the reviewer of the change" in agents
     assert "leave the check red" in agents
     assert "no sanctioned construct exists" in agents
     assert "static/local replacement" in agents

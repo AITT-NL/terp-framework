@@ -12,6 +12,15 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `terp guide escape_hatch_budget` now explains each budget finding and who approves a
+  budget line: in Terp Studio the project's owner under Controles, elsewhere the reviewer
+  of the change. The backend's and the frontend's findings for a missing or raised line
+  point there, and `terp guide secrets` and `terp guide no_adhoc_config_decrypt` show the
+  decrypt site's marker. The app's `AGENTS.md` keeps a marker that a recipe prescribes,
+  with its reason, and treats its budget line as a proposal a person approves. An agent
+  that followed the secrets recipe used to meet a red budget finding whose guide only told
+  it not to add an opt-out.
+
 - `terp guide testing` opens with a route test for a scaffolded module, which the gate runs
   against `terp new module`. It shows how a module with its own permission composes the app
   in the test and grants that permission. `terp_module_db()` without models creates every
