@@ -59,6 +59,14 @@ What it cannot hold is named, here and in ADR 0177:
 * It holds where the process is steered, not what code running in it may do: such code
   can reach the network without the ``socket`` module at all.
 
+The operator's proxy (ADR 0241) is not declared here, and declaring it as infrastructure
+would let every library tunnel through it to any destination, past the name rule. The
+egress client's own transport opens its connection to the proxy inside
+:func:`admitting_proxy_hop`, which passes a lookup of the proxy's name and a connect to
+the proxy's port on that thread for that call alone. The destination it then names to
+the proxy has already met the client's exact-host allowlist. A library that reads
+``HTTPS_PROXY`` itself is held at the proxy's address as before.
+
 An audit hook cannot be removed. The hook is registered once per process and reads the
 installed guard on every event; with none installed it returns at once.
 """
@@ -71,7 +79,8 @@ import math
 import sys
 import time
 import warnings
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from threading import Lock, local
 from typing import Any
@@ -222,6 +231,41 @@ class EgressGuard:
 #: Set while the guard's own resolver runs on this thread. Its lookups, and any socket a
 #: custom resolver opens, pass straight through rather than re-entering the guard.
 _resolving = local()
+
+#: Set while the egress client's transport opens its connection to the operator's proxy on
+#: this thread: the proxy's bare name and its port (ADR 0241).
+_proxy_hop = local()
+
+
+@contextmanager
+def admitting_proxy_hop(host: str, port: int) -> Iterator[None]:
+    """Pass the egress transport's own connection to the operator's proxy, and nothing else.
+
+    Inside it, on this thread, a lookup of *host* passes and a connect to *port* passes;
+    every other event is held as always. The transport opens the connection to the proxy
+    and only that inside it, with the address ``HTTPS_PROXY`` named, so no destination a
+    request can steer is ever admitted here. The proxy's own address is not held to the
+    denylist: on a client network it is almost always private, and it is the operator's.
+    """
+    previous = getattr(_proxy_hop, "peer", None)
+    _proxy_hop.peer = (_bare_name(host), port)
+    try:
+        yield
+    finally:
+        _proxy_hop.peer = previous
+
+
+def _on_the_proxy_hop(event: str, args: tuple[Any, ...]) -> bool:
+    """Whether *event* is the egress transport's connection to the proxy (see above)."""
+    hop = getattr(_proxy_hop, "peer", None)
+    if hop is None:
+        return False
+    host, port = hop
+    if event in _LOOKUP_EVENTS:
+        name = _host_text(args[0]) if args else None
+        return name is not None and _bare_name(name) == host
+    peer = args[1] if event in _CONNECTION_EVENTS and len(args) > 1 else None
+    return isinstance(peer, tuple) and len(peer) > 1 and peer[1] == port
 
 
 class _InstalledGuard:
@@ -397,7 +441,8 @@ def _audit(event: str, args: tuple[Any, ...]) -> None:
         if isinstance(module, str) and module.partition(".")[0] in _NATIVE_EVENT_LOOPS:
             raise _unsupported(f"{module} is being imported")
     elif event.startswith("socket.") and not getattr(_resolving, "active", False):
-        installed.check_event(event, args)
+        if not _on_the_proxy_hop(event, args):
+            installed.check_event(event, args)
 
 
 # CPython pauses tracing inside an audit hook unless the hook opts in. Opting in lets a

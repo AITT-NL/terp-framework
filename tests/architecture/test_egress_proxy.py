@@ -1,0 +1,536 @@
+"""The egress client behind the operator's proxy (ADR 0241).
+
+On a host whose only way out is a forward proxy, the deployment sets ``HTTPS_PROXY`` and
+``NO_PROXY`` on the app's services. Before this, the client's transport built its HTTP
+client with ``trust_env=False`` and read neither, so every outbound call failed there and
+worked in development. These tests hold what changed and, mostly, what did not: the
+declaration is still checked first, no redirect is followed, one deadline covers the whole
+exchange, TLS is verified against the destination's name, and the proxy's credentials
+appear in no message, log context or ``repr``.
+
+The proxy here is a real one on loopback that answers ``CONNECT`` and then plays the
+destination itself, terminating the tunnel's TLS with a certificate for the destination's
+name, as an inspecting proxy does. It never dials out, so the egress guard sees no socket
+of its own, and the destination's name needs no DNS: the client must not look it up.
+"""
+
+from __future__ import annotations
+
+import base64
+import gc
+import socket
+import ssl
+import threading
+import time
+import warnings
+from collections.abc import Iterator
+
+import httpx
+import pytest
+
+from terp.capabilities.egress import (
+    EgressAttempt,
+    EgressClient,
+    EgressFailedError,
+    EgressGuard,
+    EgressPolicy,
+    EgressProxyConfigurationError,
+    EgressRefusedError,
+    EgressResponse,
+    PinnedTarget,
+    install_egress_guard,
+    uninstall_egress_guard,
+)
+from terp.capabilities.egress import guard as guard_module
+from terp.capabilities.egress._proxy import EgressProxy, is_loopback, proxy_from_environment
+
+from .test_egress import _mock_httpx
+from .test_mail import _Authority, _issue
+
+_DESTINATION = "api.example.test"
+_PUBLIC = "93.184.216.34"
+_SECRET = "s3cret-pw"
+
+
+def _never_resolve(host: str) -> list[str]:
+    raise AssertionError(f"the client looked up {host}; the proxy resolves names")
+
+
+class _Proxy:
+    """A forward proxy on loopback: it answers ``CONNECT``, then plays the destination."""
+
+    def __init__(
+        self,
+        tls: ssl.SSLContext | None,
+        *,
+        require: bytes | None = None,
+        connect_reply: bytes = b"HTTP/1.1 200 Connection established\r\n\r\n",
+        answer: bytes = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+        hold: bool = False,
+    ) -> None:
+        self.tls = tls
+        self.require = require
+        self.connect_reply = connect_reply
+        self.answer = answer
+        self.hold = hold
+        self.connects: list[tuple[str, dict[str, str]]] = []
+        self.inner: list[bytes] = []
+        self.stop = threading.Event()
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.listener.settimeout(0.2)
+        self.port = self.listener.getsockname()[1]
+        self.worker = threading.Thread(target=self._serve, daemon=True)
+        self.worker.start()
+
+    @staticmethod
+    def _head(conn: socket.socket) -> bytes:
+        data = b""
+        while b"\r\n\r\n" not in data:
+            chunk = conn.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+        return data
+
+    def _serve(self) -> None:
+        while not self.stop.is_set():
+            try:
+                conn, _ = self.listener.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            with conn:
+                conn.settimeout(5)
+                try:
+                    self._one(conn)
+                except (OSError, ssl.SSLError):
+                    pass
+
+    def _one(self, conn: socket.socket) -> None:
+        line, *fields = self._head(conn).split(b"\r\n\r\n")[0].decode("latin-1").split("\r\n")
+        headers = dict(field.split(": ", 1) for field in fields if ": " in field)
+        self.connects.append((line, headers))
+        if self.require is not None and headers.get("Proxy-Authorization", "").encode() != self.require:
+            conn.sendall(
+                b"HTTP/1.1 407 Proxy Authentication Required\r\n"
+                b'Proxy-Authenticate: Basic realm="proxy"\r\nContent-Length: 0\r\n\r\n'
+            )
+            return
+        if self.hold:
+            self.stop.wait(5)
+            return
+        conn.sendall(self.connect_reply)
+        if self.tls is None or not self.connect_reply.startswith(b"HTTP/1.1 200"):
+            return
+        with self.tls.wrap_socket(conn, server_side=True) as tunnel:
+            self.inner.append(self._head(tunnel))
+            tunnel.sendall(self.answer)
+
+    def close(self) -> None:
+        self.stop.set()
+        self.worker.join(timeout=5)
+        self.listener.close()
+
+
+@pytest.fixture
+def authority(tmp_path, monkeypatch: pytest.MonkeyPatch) -> _Authority:
+    """Certificates for the destination, and a client that trusts only their authority."""
+    issued = _issue(tmp_path, _DESTINATION, "other.example.test")
+    ca_file = tmp_path / "proxy-authority.pem"
+    ca_file.write_text(issued.ca_pem)
+    monkeypatch.setenv("SSL_CERT_FILE", str(ca_file))
+    return issued
+
+
+@pytest.fixture
+def proxies() -> Iterator[list[_Proxy]]:
+    started: list[_Proxy] = []
+    yield started
+    for proxy in started:
+        proxy.close()
+
+
+def _start(proxies: list[_Proxy], tls: ssl.SSLContext | None, **kwargs: object) -> _Proxy:
+    proxy = _Proxy(tls, **kwargs)  # type: ignore[arg-type]
+    proxies.append(proxy)
+    return proxy
+
+
+def _client(**kwargs: object) -> EgressClient:
+    policy = EgressPolicy(allowed_hosts=(_DESTINATION,), timeout_seconds=3)
+    kwargs.setdefault("resolve", _never_resolve)
+    return EgressClient(policy, **kwargs)  # type: ignore[arg-type]
+
+
+# --------------------------------------------------------------------------- #
+# through the proxy
+# --------------------------------------------------------------------------- #
+def test_an_https_request_goes_through_the_proxy_and_the_proxy_resolves_the_name(
+    authority: _Authority, proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The gap itself: with ``HTTPS_PROXY`` set, the call goes out through the proxy.
+
+    The resolver raises, so a client that still looked the name up before sending would
+    fail here: on a proxy-only network the name often does not resolve at all.
+    """
+    proxy = _start(proxies, authority.server_context(_DESTINATION))
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
+    attempts: list[EgressAttempt] = []
+
+    response = _client(observer=attempts.append).get(f"https://{_DESTINATION}/v1/rates")
+
+    assert response.status_code == 200
+    assert response.content == b"ok"
+    line, headers = proxy.connects[0]
+    assert line == f"CONNECT {_DESTINATION}:443 HTTP/1.1"
+    assert "Proxy-Authorization" not in headers  # an open proxy is sent no credentials
+    # TLS ran inside the tunnel, verified against the name; the request is the one built.
+    assert proxy.inner[0].startswith(b"GET /v1/rates HTTP/1.1\r\n")
+    assert f"Host: {_DESTINATION}".encode() in proxy.inner[0]
+    assert b"Accept-Encoding: identity" in proxy.inner[0]
+    assert [(a.host, a.status_code, a.refused) for a in attempts] == [(_DESTINATION, 200, False)]
+
+
+def test_the_proxy_is_sent_the_credentials_its_address_carries(
+    authority: _Authority, proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    expected = b"Basic " + base64.b64encode(b"runner:p@ss word")
+    proxy = _start(proxies, authority.server_context(_DESTINATION), require=expected)
+    monkeypatch.setenv("HTTPS_PROXY", f"http://runner:p%40ss%20word@127.0.0.1:{proxy.port}")
+
+    assert _client().get(f"https://{_DESTINATION}/").content == b"ok"
+    assert proxy.connects[0][1]["Proxy-Authorization"].encode() == expected
+
+
+def test_a_proxy_refusal_is_a_failure_that_names_the_proxy_and_never_its_password(
+    authority: _Authority, proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    proxy = _start(proxies, authority.server_context(_DESTINATION), require=b"Basic other")
+    monkeypatch.setenv("HTTPS_PROXY", f"http://runner:{_SECRET}@127.0.0.1:{proxy.port}")
+    attempts: list[EgressAttempt] = []
+
+    with pytest.raises(EgressFailedError) as failed:
+        _client(observer=attempts.append).get(f"https://{_DESTINATION}/")
+
+    assert failed.value.log_context["proxy"] == f"127.0.0.1:{proxy.port}"
+    assert "407" in str(failed.value.__cause__)
+    encoded = base64.b64encode(f"runner:{_SECRET}".encode()).decode()
+    for text in (str(failed.value), repr(failed.value.log_context), repr(failed.value.__cause__)):
+        assert _SECRET not in text
+        assert encoded not in text
+    assert [(a.host, a.refused) for a in attempts] == [(_DESTINATION, False)]
+
+
+def test_tls_inside_the_tunnel_is_verified_against_the_destination_name(
+    authority: _Authority, proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A certificate for another name is refused, through the proxy as directly."""
+    proxy = _start(proxies, authority.server_context("other.example.test"))
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
+
+    with pytest.raises(EgressFailedError):
+        _client().get(f"https://{_DESTINATION}/")
+    assert proxy.inner == []  # no request was sent over the unverified connection
+
+
+def test_a_redirect_through_the_proxy_is_returned_not_followed(
+    authority: _Authority, proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    proxy = _start(
+        proxies,
+        authority.server_context(_DESTINATION),
+        answer=b"HTTP/1.1 302 Found\r\nLocation: https://evil.example/\r\nContent-Length: 0\r\n\r\n",
+    )
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
+
+    response = _client().get(f"https://{_DESTINATION}/")
+
+    assert response.status_code == 302
+    assert len(proxy.connects) == 1  # no second CONNECT, to evil.example or anywhere
+
+
+def test_one_deadline_covers_a_proxy_that_never_answers(
+    proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    proxy = _start(proxies, None, hold=True)
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
+    client = EgressClient(
+        EgressPolicy(allowed_hosts=(_DESTINATION,), timeout_seconds=0.3), resolve=_never_resolve
+    )
+
+    started = time.monotonic()
+    with pytest.raises(EgressFailedError):
+        client.get(f"https://{_DESTINATION}/")
+    assert time.monotonic() - started < 2.5  # the proxy holds for five seconds
+
+
+def test_the_declaration_is_checked_before_the_proxy_hears_anything(
+    proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    proxy = _start(proxies, None)
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
+    client = EgressClient(
+        EgressPolicy(allowed_hosts=(_DESTINATION, "10.1.2.3"), timeout_seconds=1),
+        resolve=_never_resolve,
+    )
+
+    with pytest.raises(EgressRefusedError) as undeclared:
+        client.get("https://elsewhere.example/")
+    assert undeclared.value.log_context["reason"] == "host_not_allowed"
+    with pytest.raises(EgressRefusedError) as scheme:
+        client.get(f"http://{_DESTINATION}/")
+    assert scheme.value.log_context["reason"] == "scheme"
+    # An IP literal needs no lookup, so it still meets the denylist through the proxy.
+    with pytest.raises(EgressRefusedError) as private:
+        client.get("https://10.1.2.3/")
+    assert private.value.log_context["reason"] == "denied_address"
+    with pytest.raises(EgressRefusedError) as port:
+        client.get(f"https://{_DESTINATION}:99999/")
+    assert port.value.log_context["reason"] == "port"
+    assert proxy.connects == []
+
+
+def test_a_public_ip_literal_is_named_to_the_proxy_as_itself(
+    proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    proxy = _start(proxies, None, connect_reply=b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
+    client = EgressClient(EgressPolicy(allowed_hosts=(_PUBLIC,), timeout_seconds=1))
+
+    with pytest.raises(EgressFailedError) as refused:
+        client.get(f"https://{_PUBLIC}/")
+    assert proxy.connects[0][0] == f"CONNECT {_PUBLIC}:443 HTTP/1.1"
+    assert "403" in str(refused.value.__cause__)
+
+
+# --------------------------------------------------------------------------- #
+# what goes direct
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    ("url", "no_proxy"),
+    [
+        (f"https://{_DESTINATION}/", "localhost,.example.test"),  # NO_PROXY names it
+        (f"https://{_DESTINATION}:8443/", f"{_DESTINATION}:8443"),  # ... on that port
+        (f"http://{_DESTINATION}/", ""),  # plain http is not HTTPS_PROXY's to carry
+        ("https://localhost/", ""),  # the proxy's loopback is not this machine's
+    ],
+)
+def test_what_the_proxy_does_not_carry_is_resolved_checked_and_pinned_as_before(
+    monkeypatch: pytest.MonkeyPatch, url: str, no_proxy: str,
+) -> None:
+    recorded = _mock_httpx(monkeypatch, lambda _r: httpx.Response(200, content=b"direct"))
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+    monkeypatch.setenv("NO_PROXY", no_proxy)
+    looked_up: list[str] = []
+    client = EgressClient(
+        EgressPolicy(
+            allowed_hosts=(_DESTINATION, "localhost"),
+            allowed_schemes=("https", "http"),
+            allow_private_addresses=True,
+        ),
+        resolve=lambda host: looked_up.append(host) or [_PUBLIC],
+    )
+
+    assert client.get(url).content == b"direct"
+    assert looked_up == [url.split("/")[2].split(":")[0]]
+    assert recorded[0].url.host == _PUBLIC  # pinned to the address that was checked
+
+
+def test_a_sender_of_the_deployments_own_takes_the_pinned_target_and_no_proxy_is_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A supplied sender is the deployment's own way out: the environment is not read,
+    so even a value the client could not use refuses nothing."""
+    monkeypatch.setenv("HTTPS_PROXY", "socks5://proxy.example:1080")
+    seen: list[object] = []
+
+    def sender(target: object, *_args: object) -> EgressResponse:
+        seen.append(target)
+        return EgressResponse(200, {}, b"ok")
+
+    client = _client(sender=sender, resolve=lambda _host: [_PUBLIC])
+
+    assert client.get(f"https://{_DESTINATION}/").ok
+    assert seen == [PinnedTarget(url=f"https://{_DESTINATION}/", host=_DESTINATION, ip=_PUBLIC)]
+
+
+# --------------------------------------------------------------------------- #
+# the egress guard
+# --------------------------------------------------------------------------- #
+@pytest.fixture
+def _guard_off_after() -> Iterator[None]:
+    uninstall_egress_guard()
+    yield
+    uninstall_egress_guard()
+
+
+@pytest.mark.usefixtures("_guard_off_after")
+def test_the_guard_admits_the_clients_own_hop_to_the_proxy_and_nothing_else(
+    authority: _Authority, proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The proxy sits on loopback here, an address the guard refuses unless it is declared
+    infrastructure. Declaring it would let every library tunnel through it past the name
+    rule, so it is not: the client's own connection to it passes, and another's does not."""
+    proxy = _start(proxies, authority.server_context(_DESTINATION))
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
+    client = _client()
+    install_egress_guard(EgressGuard(hosts=(_DESTINATION,)))
+
+    assert client.get(f"https://{_DESTINATION}/").content == b"ok"
+    assert getattr(guard_module._proxy_hop, "peer", None) is None  # the window closed
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ResourceWarning)
+        with pytest.raises(EgressRefusedError) as outside:
+            socket.create_connection(("127.0.0.1", proxy.port), timeout=1)
+        assert outside.value.log_context["reason"] == "denied_address"
+        with guard_module.admitting_proxy_hop("proxy.example", proxy.port):
+            # Inside the window only the proxy's name and its port pass.
+            with pytest.raises(EgressRefusedError) as other_name:
+                socket.getaddrinfo("elsewhere.example", 443)
+            assert other_name.value.log_context["reason"] == "undeclared_host"
+            with pytest.raises(EgressRefusedError) as other_port:
+                socket.create_connection(("127.0.0.1", proxy.port + 1), timeout=1)
+            assert other_port.value.log_context["reason"] == "denied_address"
+        del outside, other_name, other_port
+        gc.collect()
+
+
+@pytest.mark.usefixtures("_guard_off_after")
+def test_the_guard_admits_a_lookup_of_the_proxys_own_name_in_the_window() -> None:
+    install_egress_guard(EgressGuard(), resolver=lambda _name: ["198.51.100.7"])
+    with guard_module.admitting_proxy_hop("Proxy.Example.", 3128):
+        guard_module._audit("socket.getaddrinfo", ("proxy.example", 3128, 0, 0, 0))
+        guard_module._audit("socket.connect", (object(), ("10.9.8.7", 3128)))
+    with pytest.raises(EgressRefusedError):
+        guard_module._audit("socket.getaddrinfo", ("proxy.example", 3128, 0, 0, 0))
+
+
+# --------------------------------------------------------------------------- #
+# reading HTTPS_PROXY and NO_PROXY
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("environ", [{}, {"HTTPS_PROXY": "  "}, {"https_proxy": "http://p.example:1"},
+                                     {"HTTP_PROXY": "http://p.example:1"},
+                                     {"ALL_PROXY": "http://p.example:1"}])
+def test_only_the_uppercase_https_proxy_names_a_proxy(environ: dict[str, str]) -> None:
+    """The lowercase spelling is a name an app may declare as its own variable, and
+    HTTP_PROXY and ALL_PROXY are what trust_env would read beside it: none is the operator's."""
+    assert proxy_from_environment(environ) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "address"),
+    [
+        ("proxy.example:3128", "proxy.example:3128"),  # no scheme reads as http, as curl does
+        ("http://Proxy.Example:3128/", "proxy.example:3128"),
+        ("http://10.0.0.5:8080", "10.0.0.5:8080"),
+        ("http://[fd00::5]:3128", "[fd00::5]:3128"),
+    ],
+)
+def test_a_proxy_address_is_read(value: str, address: str) -> None:
+    proxy = proxy_from_environment({"HTTPS_PROXY": value})
+    assert proxy is not None
+    assert proxy.address == address
+    assert proxy.url == f"http://{address}"
+    assert proxy.authorization is None
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ("https://proxy.example:3128", "names the https scheme"),
+        ("socks5://proxy.example:1080", "names the socks5 scheme"),
+        ("http://proxy.example", "names no port"),
+        ("http://:3128", "names no host"),
+        ("http://proxy.example:3128/path", "path, a query or a fragment"),
+        ("http://proxy.example:3128/?a=1", "path, a query or a fragment"),
+        (f"http://runner:{_SECRET}@proxy.example:99999", "cannot be read"),
+        (f"http://runner:{_SECRET}@proxy.example:port", "cannot be read"),
+        (f"http://runner:{_SECRET}@bad_host!:3128", "neither a host name nor an IP address"),
+    ],
+)
+def test_a_proxy_address_that_cannot_be_used_is_refused_with_the_remedy(
+    value: str, reason: str,
+) -> None:
+    with pytest.raises(EgressProxyConfigurationError) as refused:
+        proxy_from_environment({"HTTPS_PROXY": value})
+    message = str(refused.value)
+    assert message.startswith("HTTPS_PROXY is not a proxy address this application can use")
+    assert reason in message
+    assert "http://host:port" in message  # the remedy
+    assert _SECRET not in message
+    assert _SECRET not in repr(refused.value.log_context)
+    assert refused.value.status_code == 500
+
+
+def test_a_client_built_with_a_proxy_it_cannot_use_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", f"http://runner:{_SECRET}@proxy.example")
+    with pytest.raises(EgressProxyConfigurationError, match="names no port"):
+        _client()
+
+
+def test_the_credentials_are_decoded_and_kept_out_of_the_repr() -> None:
+    proxy = proxy_from_environment({"HTTPS_PROXY": f"http://runner:{_SECRET}@proxy.example:3128"})
+    assert proxy is not None
+    assert proxy.credentials == (b"runner", _SECRET.encode())
+    assert proxy.authorization == b"Basic " + base64.b64encode(f"runner:{_SECRET}".encode())
+    assert _SECRET not in repr(proxy)
+    assert proxy.address == "proxy.example:3128"
+
+
+@pytest.mark.parametrize(
+    ("no_proxy", "host", "port", "carried"),
+    [
+        ("", _DESTINATION, 443, True),
+        ("*", _DESTINATION, 443, False),
+        (_DESTINATION, _DESTINATION, 443, False),
+        (".example.test", _DESTINATION, 443, False),
+        ("example.test", _DESTINATION, 443, False),
+        ("*.example.test", _DESTINATION, 443, False),
+        ("ample.test", _DESTINATION, 443, True),  # a suffix only at a label boundary
+        (f"{_DESTINATION}:443", _DESTINATION, 443, False),
+        (f"{_DESTINATION}:8443", _DESTINATION, 443, True),
+        ("10.0.0.0/8", "10.1.2.3", 443, False),
+        ("10.1.2.3", "10.1.2.3", 443, False),
+        ("10.0.0.0/8:443", "10.1.2.3", 8443, True),
+        ("10.0.0.0/8", _DESTINATION, 443, True),  # a name is never resolved to match
+        ("[fd00::/8]:443", "fd00::1", 443, False),
+        ("fd00::/8", "fd00::1", 443, False),
+        (" other.test , ,example.test ", _DESTINATION, 443, False),
+        ("", "localhost", 443, False),
+        ("", "app.localhost", 443, False),
+        ("", "127.0.0.1", 443, False),
+        ("", "::1", 443, False),
+        ("", "::ffff:127.0.0.1", 443, False),
+    ],
+)
+def test_no_proxy_keeps_what_it_names_from_the_proxy(
+    no_proxy: str, host: str, port: int, carried: bool,
+) -> None:
+    proxy = proxy_from_environment({"HTTPS_PROXY": "http://proxy.example:3128", "NO_PROXY": no_proxy})
+    assert proxy is not None
+    assert proxy.carries(host, port) is carried
+
+
+@pytest.mark.parametrize(
+    ("no_proxy", "position"),
+    [("bad host", 1), ("ok.example,exa mple.test", 2), ("host.example:99999", 1),
+     ("host.example:0", 1), ("-", 1), ("a..b", 1), ("<local>", 1)],
+)
+def test_a_no_proxy_entry_that_cannot_be_read_is_refused(no_proxy: str, position: int) -> None:
+    with pytest.raises(EgressProxyConfigurationError) as refused:
+        proxy_from_environment({"HTTPS_PROXY": "http://proxy.example:3128", "NO_PROXY": no_proxy})
+    message = str(refused.value)
+    assert message.startswith(f"NO_PROXY entry {position} ")
+    assert "Correct the entry or remove it" in message
+
+
+def test_loopback_is_never_the_proxys_to_carry() -> None:
+    assert is_loopback("LOCALHOST.")
+    assert is_loopback("::ffff:127.0.0.2")
+    assert not is_loopback("10.0.0.1")
+    assert not is_loopback(_DESTINATION)
+    assert EgressProxy(host="proxy.example", port=1).carries(_DESTINATION, 443)

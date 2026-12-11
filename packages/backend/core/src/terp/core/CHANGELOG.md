@@ -110,6 +110,25 @@ decision, 0001 onwards.
 
 - Custom create forms can use `useCreateDraft` to accept one save at a time and preserve edits made while saving. New frontend modules include an editable form using the hook and tests for duplicate submission, editing during a save and retry. The list shows how to connect the form when creation is enabled.
 
+- **The egress client goes out through the proxy a proxy-only host names (ADR 0241).** On a
+  host whose only way out is a forward proxy, every call an app made through `EgressClient`
+  failed in Test and production: the transport read no proxy, and only a sender of the
+  deployment's own could route through one, which no deployment supplied. The default
+  transport now reads `HTTPS_PROXY` and `NO_PROXY`, and nothing else the environment holds,
+  when the client is built, and tunnels an `https` request through the proxy with `CONNECT`,
+  with the scheme rule and the exact-host allowlist checked first, no redirect followed, one
+  deadline over the whole exchange and TLS verified against the destination's name. The proxy
+  resolves the name, so a proxied name is neither looked up nor pinned here, and the
+  private-address check holds only an IP-literal destination. Destinations `NO_PROXY` names,
+  loopback and plain `http` go direct, resolved and pinned as before. The proxy may sit on a
+  private address; credentials in its address go to it as `Proxy-Authorization` and into no log
+  line or error. A value the client cannot read refuses it with the new
+  `EgressProxyConfigurationError` (500), which names the variable and what to write. With the
+  egress guard installed, the client's own connection to the proxy is admitted and no other
+  library's. Webhook delivery stays direct. The release jobs and `terp maintenance` use the same
+  client, so on a machine that sets `HTTPS_PROXY` they now go through it, and an inspecting
+  proxy's CA belongs in `SSL_CERT_FILE`.
+
 ## 0.52.0 — 2026-12-08
 
 ### Security

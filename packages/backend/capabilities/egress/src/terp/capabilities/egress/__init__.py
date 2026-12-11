@@ -34,6 +34,11 @@ an undeclared name, and a connection into a denied range that is not declared
 infrastructure, whichever library makes it through Python's ``socket`` module. It refuses
 to install beside uvloop, which it cannot see; ``terp.capabilities.egress.guard`` names
 what else it cannot hold (ADR 0177).
+
+On a host whose only way out is a proxy, the deployment sets ``HTTPS_PROXY`` (and
+``NO_PROXY``) and the client's default transport sends ``https`` requests through it,
+with the declaration checked first as always (ADR 0241). A value it cannot read refuses
+the client with :class:`EgressProxyConfigurationError`.
 """
 
 from __future__ import annotations
@@ -44,7 +49,11 @@ from terp.capabilities.egress.client import (
     Sender,
     send_pinned,
 )
-from terp.capabilities.egress.errors import EgressFailedError, EgressRefusedError
+from terp.capabilities.egress.errors import (
+    EgressFailedError,
+    EgressProxyConfigurationError,
+    EgressRefusedError,
+)
 from terp.capabilities.egress.guard import (
     INFRASTRUCTURE_REFRESH_SECONDS,
     EgressGuard,
@@ -71,6 +80,7 @@ __all__ = [
     "EgressGuard",
     "EgressGuardUnsupportedError",
     "EgressPolicy",
+    "EgressProxyConfigurationError",
     "EgressRefusedError",
     "EgressResponse",
     "INFRASTRUCTURE_REFRESH_SECONDS",
