@@ -302,15 +302,29 @@ class EgressClient:
         ``denied_address`` as a direct request. A name that does not resolve here is still
         sent: on a network whose only way out is the proxy, outside names often do not, and
         the proxy resolves them itself.
+
+        An IPv6 literal is not sent at all: the transport writes the ``CONNECT`` line from
+        the bare address, unbracketed, and ``address:443`` is itself an IPv6 address, so a
+        proxy could dial one that was never checked here.
         """
         check_destination(host)
+        literal = as_ip_literal(host)
         if not self._policy.allow_private_addresses:
-            literal = as_ip_literal(host)
             try:
                 addresses = [literal] if literal is not None else self._resolve(host)
             except OSError:
                 addresses = []  # the proxy's to resolve
             self._refuse_denied(host, addresses)
+        if literal is not None and ":" in literal:
+            raise EgressRefusedError(
+                "The outbound request was not permitted.",
+                log_context={
+                    "reason": "ipv6_literal_through_proxy",
+                    "host": host,
+                    "remedy": "Name the destination by a host name, or list the address in "
+                    "NO_PROXY to reach it directly (ADR 0242).",
+                },
+            )
         return _Tunnelled(url=url, host=host, proxy=proxy)
 
     def _refuse_denied(self, host: str, addresses: list[str]) -> None:

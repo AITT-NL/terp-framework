@@ -66,6 +66,10 @@ is a proxy, the host's own DNS often answers nothing for an outside name, and th
 it itself. Nothing found is pinned, because the proxy connects to the address it finds, not to
 this one. An IP-literal destination meets the denylist and the guard's address rule the same
 way. A policy with `allow_private_addresses` skips the local lookup, as it skips the denylist.
+An IPv6-literal destination is refused through the proxy (`ipv6_literal_through_proxy`, whose
+log context names the remedy: a host name, or the address in `NO_PROXY`). The transport writes
+the `CONNECT` line from the bare address, and `2001:db8::1:443` is itself an IPv6 address, so a
+proxy could dial one that was never checked here.
 
 **Two cases pass those checks, and the proxy's own destination rules hold them.** A name that
 only the proxy can resolve, to an address inside the client's network, is reached if the proxy

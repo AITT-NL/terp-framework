@@ -122,7 +122,8 @@ decision, 0001 onwards.
   whose addresses the private-address denylist refuses is refused as on a direct request; the
   proxy then resolves the name itself, and nothing is pinned. A name only the proxy resolves to
   an internal address, or one rebound between the two lookups, is the proxy's own destination
-  rules to hold. Destinations `NO_PROXY` names,
+  rules to hold. An IPv6-literal destination is refused through the proxy, with a host name or a
+  `NO_PROXY` entry as the remedy. Destinations `NO_PROXY` names,
   loopback and plain `http` go direct, resolved and pinned as before. The proxy may sit on a
   private address; credentials in its address go to it as `Proxy-Authorization` and into no log
   line or error. A value the client cannot read refuses it with the new

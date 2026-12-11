@@ -42,7 +42,8 @@ one. Nothing found is pinned, because the proxy resolves the name again and conn
 what it finds, and a name that does not resolve here is still sent. So two cases are left
 to the proxy's own destination rules: a name only the proxy resolves to an internal
 address, and DNS that answers differently between the two lookups. An IP-literal
-destination meets the same checks. One deadline covers the connection to the proxy,
+destination meets the same checks, and an IPv6 literal is refused through the proxy: name
+it by a host name, or list it in `NO_PROXY`. One deadline covers the connection to the proxy,
 its answer and the exchange inside the tunnel; redirects are not followed. Destinations
 `NO_PROXY` names, loopback destinations and plain `http` destinations are reached
 directly, resolved and pinned as before. `NO_PROXY` takes `*`, host names, domains

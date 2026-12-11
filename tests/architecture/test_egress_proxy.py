@@ -361,6 +361,47 @@ def test_a_public_ip_literal_is_named_to_the_proxy_as_itself(
     assert "403" in str(refused.value.__cause__)
 
 
+_PUBLIC_V6 = "2606:2800:220:1:248:1893:25c8:1946"
+
+
+def test_an_ipv6_literal_is_refused_through_the_proxy_with_the_remedy(
+    proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ``CONNECT`` line would carry the address unbracketed, and ``...:1946:443`` is
+    itself an IPv6 address: a proxy could dial one the denylist never saw. So it is not
+    sent, and the refusal says what to write instead."""
+    proxy = _start(proxies, None)
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
+    attempts: list[EgressAttempt] = []
+    client = EgressClient(
+        EgressPolicy(allowed_hosts=(_PUBLIC_V6,), timeout_seconds=1), observer=attempts.append
+    )
+
+    with pytest.raises(EgressRefusedError) as refused:
+        client.get(f"https://[{_PUBLIC_V6}]/")
+
+    context = refused.value.log_context
+    assert context["reason"] == "ipv6_literal_through_proxy"
+    assert context["host"] == _PUBLIC_V6
+    assert "host name" in context["remedy"] and "NO_PROXY" in context["remedy"]
+    assert str(refused.value) == "The outbound request was not permitted."
+    assert proxy.connects == []
+    assert [(a.host, a.refused) for a in attempts] == [(_PUBLIC_V6, True)]
+
+
+def test_an_ipv6_literal_no_proxy_names_goes_direct_and_pinned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The remedy works: the address named in ``NO_PROXY`` is checked and pinned here."""
+    recorded = _mock_httpx(monkeypatch, lambda _r: httpx.Response(200, content=b"direct"))
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+    monkeypatch.setenv("NO_PROXY", "2606:2800:220:1::/64")
+    client = EgressClient(EgressPolicy(allowed_hosts=(_PUBLIC_V6,), timeout_seconds=1))
+
+    assert client.get(f"https://[{_PUBLIC_V6}]/").content == b"direct"
+    assert recorded[0].url.host == _PUBLIC_V6
+
+
 # --------------------------------------------------------------------------- #
 # what goes direct
 # --------------------------------------------------------------------------- #
