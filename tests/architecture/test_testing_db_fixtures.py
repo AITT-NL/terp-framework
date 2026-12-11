@@ -31,6 +31,16 @@ from terp.core.testing import (
 )
 
 
+def test_module_database_restores_the_prior_engine_on_failure(tmp_path: pathlib.Path) -> None:
+    db = terp.core.db
+    with db._isolated_test_database(tmp_path / "outer.sqlite3") as outer:
+        with pytest.raises(RuntimeError, match="interrupted"):
+            with db._isolated_test_database(tmp_path / "inner.sqlite3") as inner:
+                assert db.get_engine() is inner
+                raise RuntimeError("interrupted")
+        assert db.get_engine() is outer
+
+
 class _RecordingConnection:
     def __init__(self, statements: list[str]) -> None:
         self._statements = statements

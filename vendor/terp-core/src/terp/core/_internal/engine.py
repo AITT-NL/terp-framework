@@ -7,6 +7,10 @@ refactored freely. Public code reaches the database only through
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
 from sqlalchemy import Engine
 from typing import Any
 
@@ -94,6 +98,20 @@ def maintenance_engine(url: str) -> Engine:
     pooled connection would still be holding open.
     """
     return _build(url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+
+
+@contextmanager
+def _isolated_test_database(path: Path) -> Iterator[Engine]:
+    """Bind all users of get_engine to a disposable database for this test."""
+    global _engine
+    previous = _engine
+    isolated = _build(f"sqlite:///{path}")
+    _engine = isolated
+    try:
+        yield isolated
+    finally:
+        _engine = previous
+        isolated.dispose()
 
 
 def reset_engine() -> None:

@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import importlib
 import pathlib
+import runpy
 import sys
 
 import pytest
@@ -31,7 +32,7 @@ _SLOTS = {
 }
 # The module's tests are part of what a scaffold owes (ADR 0119): a generated module used
 # to be born untested, because the scaffold wrote the five production files and stopped.
-_TEST_SLOTS = {"tests/invoices/__init__.py", "tests/invoices/test_invoices_module.py"}
+_TEST_SLOTS = {"tests/invoices/__init__.py", "tests/invoices/test_invoices_module.py", "tests/invoices/test_invoices_access.py"}
 
 
 def _written(paths, root: pathlib.Path) -> set[str]:
@@ -249,23 +250,22 @@ def test_every_profile_scaffold_passes_the_gate(
 
 
 @pytest.mark.parametrize(
-    ("profile", "mixins", "service_base", "row_access"),
+    ("profile", "name", "mixins", "service_base", "row_access"),
     [
-        ("shared", set(), "BaseService", "shared"),
-        ("role-gated", set(), "BaseService", "shared"),
-        ("owner-private", {"OwnedMixin"}, "BaseService", "owner"),
-        ("tenant-private", {"TenantScopedMixin"}, "TenantScopedService", "shared"),
-        ("tenant-owner", {"OwnedMixin", "TenantScopedMixin"}, "TenantScopedService", "owner"),
+        ("shared", "test_clients", set(), "BaseService", "shared"),
+        ("role-gated", "widgetsrolegated", set(), "BaseService", "shared"),
+        ("owner-private", "widgetsownerprivate", {"OwnedMixin"}, "BaseService", "owner"),
+        ("tenant-private", "middlewares", {"TenantScopedMixin"}, "TenantScopedService", "shared"),
+        ("tenant-owner", "principals", {"OwnedMixin", "TenantScopedMixin"}, "TenantScopedService", "owner"),
     ],
 )
 def test_profile_scaffolds_compile_to_the_declared_primitives(
-    tmp_path: pathlib.Path, profile: str, mixins: set[str], service_base: str, row_access: str
+    tmp_path: pathlib.Path, profile: str, name: str, mixins: set[str], service_base: str, row_access: str,
+    terp_module_db,
 ) -> None:
-    # Each profile MUST compile to enforced primitives (traits, row access, service base),
-    # and mount under create_app — the profile is UX, the primitives the contract.
-    # Unique package/module names avoid clashes on sys.path and in table metadata.
-    suffix = profile.replace("-", "")
-    package, name = f"genapp_{suffix}", f"widgets{suffix}"
+    # Each profile must mount, enforce its contract, and run its generated HTTP test even
+    # when the table class shares a name with TestClient, Middleware or Principal.
+    package = f"genapp_{profile.replace('-', '')}"
     new_module(name, root=tmp_path, package=package, profile=profile)
     sys.path.insert(0, str(tmp_path))
     try:
@@ -273,6 +273,8 @@ def test_profile_scaffolds_compile_to_the_declared_primitives(
 
         spec = importlib.import_module(f"{package}.modules.{name}.module").module
         assert create_app([spec]) is not None
+        generated = runpy.run_path(str(tmp_path / "tests" / name / f"test_{name}_access.py"))
+        generated["test_access_through_the_module_routes"](terp_module_db)
         (service,) = spec.services
         model_mro = {klass.__name__ for klass in service.model.__mro__}
         assert model_mro & {"OwnedMixin", "TenantScopedMixin"} == mixins
@@ -291,6 +293,38 @@ def test_profile_scaffolds_compile_to_the_declared_primitives(
         sys.path.remove(str(tmp_path))
         for module_name in [m for m in sys.modules if m.startswith(package)]:
             del sys.modules[module_name]
+
+
+@pytest.mark.parametrize(("rows", "scope", "profile"), [
+    ("owner", "tenant", "tenant-owner"),
+    ("owner", "application", "owner-private"),
+    ("shared", "tenant", "tenant-private"),
+    ("shared", "application", "shared"),
+])
+def test_row_choices_generate_the_named_profile(
+    tmp_path: pathlib.Path, rows: str, scope: str, profile: str
+) -> None:
+    actual, expected = tmp_path / "chosen", tmp_path / "named"
+    main(["new", "module", "invoices", "--root", str(actual),
+          "--row-access", rows, "--tenant-scope", scope])
+    paths = new_module("invoices", root=expected, profile=profile)
+    assert {p.relative_to(actual) for p in actual.rglob("*") if p.is_file()} == {
+        p.relative_to(expected) for p in paths
+    }
+    for path in paths:
+        assert (actual / path.relative_to(expected)).read_bytes() == path.read_bytes()
+
+
+@pytest.mark.parametrize("options", [
+    ["--row-access", "owner"],
+    ["--tenant-scope", "tenant"],
+    ["--profile", "shared", "--row-access", "owner", "--tenant-scope", "tenant"],
+])
+def test_ambiguous_access_choices_fail_before_scaffolding(tmp_path: pathlib.Path, options: list[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["new", "module", "invoices", "--root", str(tmp_path), *options])
+    assert exc.value.code == 2
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_role_gated_profile_writes_the_admin_policy(tmp_path: pathlib.Path) -> None:

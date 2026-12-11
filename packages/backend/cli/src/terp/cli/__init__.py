@@ -40,7 +40,7 @@ from terp.cli.jobs import render_jobs, run_job_command, run_scheduler_command, r
 from terp.cli.decisions import add_decisions_parser, add_level_argument
 from terp.cli.openapi import _load_app, export_openapi, run_openapi_command
 from terp.cli.routes import run_routes_command
-from terp.cli.profiles import DEFAULT_PROFILE, profile_names
+from terp.cli.profiles import add_profile_arguments, selected_profile
 from terp.cli.scaffold import new_module, new_module_message
 from terp.cli.schema import (
     add_schema_parser,
@@ -59,6 +59,7 @@ from terp.cli.module_roles import (
     module_role_revoke_command,
 )
 from terp.cli import (
+    guide_access,
     guide_business_rules,
     guide_capability,
     guide_deployment,
@@ -664,52 +665,7 @@ LET THE FRONTEND'S COPIES STOP TYPE-CHECKING WHEN YOU RENAME ONE
   both props stay plain `string`, exactly as before, which is why adopting is opt-in
   and skipping costs nothing.
 """,
-    "access": """\
-The access model (three layers) — profiles + the access graph
-
-- Effective access is exactly three composable layers, each an existing primitive:
-      1. module access    ModuleSpec.policy — may this principal enter the module?
-      2. endpoint access  the route's read/write requirement (mutating verb => write),
-                          plus route-level require_permission(...) dependencies
-      3. data visibility  model traits — which rows are readable / mutable?
-                          OwnedMixin (write gate), TenantScopedMixin (read filter +
-                          stamped writes), register_scope_predicate / object-authz
-- Pick a PERMISSION PROFILE instead of hand-assembling the layers:
-      terp new module invoices --profile <name>
-      shared          read VIEWER, write EDITOR (Policy.default())
-      role-gated      read VIEWER, write ADMIN
-      owner-private   + OwnedMixin: only a row's owner may update/delete
-      tenant-private  + TenantScopedMixin + TenantScopedService: rows isolated per tenant
-      tenant-owner    tenant isolation + the per-row owner write gate
-  A profile is a preset, never a mechanism: it only decides which primitives the
-  scaffold composes, so the output is ordinary gate-checked Terp code you own.
-- SEE the whole graph — who can reach which module, endpoint, and rows:
-      uv run terp inspect access --app app.main:build --app-root . --format json
-  The --app form reports the WHOLE composed surface — client modules AND every
-  discovered capability router (users / groups / audit / files / …) plus the kernel
-  health routes — reconciled against the composed route table so a served route can never hide
-  (any that is not covered is listed under omitted_routes, fail-visible). Use
-  --object/--module instead to inspect a focused, hand-passed subset.
-  One document: roles, permissions, every endpoint's method/path/requirement, each
-  declared service's model traits (owned / tenant-scoped / soft-delete), read scope,
-  write authority, and warnings (e.g. OwnedMixin gates writes only). `--format json`
-  is the stable Studio contract; declare services=(InvoiceService,) on the ModuleSpec
-  so the data layer is visualizable — an undeclared data layer is a warning.
-- RECORDING that guarded data was read — the write trail does not cover this:
-      from terp.core import emit_disclosure
-      emit_disclosure(target_type="payroll_export", target_id=str(period.id))
-      return build_export(period)          # AFTER the record, never before
-  Mutations are audited for you from the BaseService chokepoint. A read is not, and
-  cannot be: only the endpoint knows whether what it returns is guarded rather than
-  ordinary, and auto-emitting on every read would bury the reportable events under
-  list traffic. Call it where "who saw this" is the event worth answering for — an
-  export, a document download, a screen that reveals sealed values behind a grant.
-  It takes no session and commits its own row, so the trail survives a request that
-  discloses and then fails; a sink that refuses aborts the endpoint, which is the
-  point — data we cannot account for is not handed over.
-- Narrowing authority below a role, and getting a permission to a subject:
-  `terp guide permissions` (declare it, enforce it, `terp grant add`).
-""",
+    "access": guide_access.TOPIC,
     "soft-delete": """\
 Recoverable deletes (SoftDeleteMixin)
 
@@ -3420,7 +3376,9 @@ def _build_parser() -> argparse.ArgumentParser:
     new_parser = subcommands.add_parser("new", help="Scaffold a canonical module")
     new_subcommands = new_parser.add_subparsers(dest="new_command", required=True)
     module_parser = new_subcommands.add_parser(
-        "module", help="Scaffold a full-stack module (backend slots + frontend slot)"
+        "module", help="Scaffold a full-stack module (backend slots + frontend slot)",
+        description="A module is the first access-control boundary in a Terp app. Group work "
+        "by who should be able to enter it. Choose a profile for who may read and write its rows.",
     )
     module_parser.add_argument("name", help="Module name (lowercase identifier, e.g. invoices)")
     module_parser.add_argument("--root", default=".", help="App root to scaffold into (default: .)")
@@ -3430,13 +3388,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Skip the frontend slot even when a frontend app is present",
     )
-    module_parser.add_argument(
-        "--profile",
-        default=DEFAULT_PROFILE,
-        choices=profile_names(),
-        help="Permission profile the slots compile to (default: %(default)s; "
-        "see 'terp guide access')",
-    )
+    add_profile_arguments(module_parser)
     add_level_argument(module_parser)
 
     apidocs_parser = subcommands.add_parser(
@@ -4055,7 +4007,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             raise SystemExit(status)
         return
     if args.command == "new" and args.new_command == "module":
-        options = {"root": args.root, "package": args.package, "profile": args.profile}
+        options = {"root": args.root, "package": args.package, "profile": selected_profile(args, parser)}
         paths = new_module(args.name, frontend=not args.no_frontend, decisions=args.decisions, **options)
         emit(new_module_message(args.name, paths, **options))
         return
