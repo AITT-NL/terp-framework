@@ -1,0 +1,56 @@
+"""``terp guide api``: the module author's surface, rendered from the installed objects.
+
+The page exists so an author answers a signature question without reading the framework's
+source. It is only worth that while every name on it resolves, says something, and reads
+as code an author can copy, so those are what these tests hold.
+"""
+
+from __future__ import annotations
+
+import pathlib
+import sys
+
+import pytest
+
+_CLI_SRC = pathlib.Path(__file__).resolve().parents[2] / "packages" / "backend" / "cli" / "src"
+sys.path.insert(0, str(_CLI_SRC))
+
+from terp.cli import guide, guide_api  # import after sys.path setup
+
+_NAMES = [name for _title, names in guide_api.SECTIONS for name in names]
+
+
+@pytest.mark.parametrize("name", _NAMES)
+def test_every_name_on_the_page_explains_itself(name: str) -> None:
+    # A blank line under a name sends the author back to the source the page replaces.
+    assert guide_api.summary(guide_api.resolve(name)).strip()
+
+
+def test_the_page_shows_each_name_with_its_call_shape() -> None:
+    text = guide("api")
+    for name in _NAMES:
+        assert f"\n{name}" in text, name
+    assert "BaseService.create(self, session: Session, data: CreateT) -> ModelT" in text
+    assert "-> 409 conflict" in text
+    assert "SessionDep = Annotated[Session, Depends(get_session)]" in text
+    assert "OnDelete: CASCADE, RESTRICT" in text
+    assert "BaseTable  (fields: " in text
+
+
+def test_the_page_prints_code_not_reprs() -> None:
+    # A memory address or a dataclass factory marker is nothing an author can type, and a
+    # string default without its quotes reads as a name.
+    text = guide("api")
+    assert " at 0x" not in text
+    assert "<factory>" not in text
+    assert "kind: str = 'user'" in text
+
+
+def test_the_page_stays_a_quick_read() -> None:
+    # The point is a page read in one go instead of a source tree; past this it is a manual.
+    assert len(guide("api")) < 12_000
+
+
+def test_a_name_terp_core_does_not_export_is_refused() -> None:
+    with pytest.raises(LookupError, match="'NoSuchName', which terp.core does not export"):
+        guide_api.resolve("NoSuchName.method")

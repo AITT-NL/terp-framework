@@ -76,11 +76,18 @@ or `python` will not resolve.
 
 - **`uv run terp guide`** / **`uv run terp guide <topic>`** — the authoring guide.
   Run `uv run terp guide --list --format json` for the installed topic index.
-  Topics: access, aggregates, append-only, business-rules, capability, changelog, dataview, dependencies,
-    dependency-hygiene, deployment, design, environment, events, files, forms, frontend, idempotency,
-    jobs, layouts, leases, logging, mail, maintenance, migrations, module, operations, outbox,
-    ownership, package-boundaries, passwords, permissions, personal-data, policy, realtime,
+  Topics: access, aggregates, api, append-only, business-rules, capability, changelog, dataview,
+    dependencies, dependency-hygiene, deployment, design, environment, events, files, forms, frontend,
+    idempotency, jobs, layouts, leases, logging, mail, maintenance, migrations, module, operations,
+    outbox, ownership, package-boundaries, passwords, permissions, personal-data, policy, realtime,
     references, rules, secrets, security, service, soft-delete, tenancy, testing, theming.
+- **`uv run terp guide api`** — each name a module file uses (`BaseService`, `Policy`,
+  `Permission`, `Invariant`, the typed errors), with its signature and the first paragraph
+  of its docstring, generated from the installed version. Read it and the topic guides
+  instead of the framework's installed source. Then work in short loops: write a file,
+  run `uv run pytest tests/<module> -q`, and fix what it names (`uv run terp guide <rule>`
+  explains a finding). Before you finish, run `uv run terp verify --profile quick`: its
+  notes list what is still missing, such as the cases each declared rule needs.
 - **`uv run terp --version`** — which platform this app is on, and a named warning
   when the lockstep pins disagree.
 - **`uv run terp upgrade --check`** — whether a newer release covers the *whole*

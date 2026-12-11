@@ -376,7 +376,7 @@ refused by the ``request_timestamps_carry_their_offset`` rule unless its line ca
 
 
 class _Instant:
-    """Instant's mark: the refusal in front of a ``datetime``, as a ``BaseSchema`` puts it."""
+    """Marks ``Instant``: a timestamp whose text must carry its UTC offset (ADR 0208)."""
 
     __slots__ = ()
 

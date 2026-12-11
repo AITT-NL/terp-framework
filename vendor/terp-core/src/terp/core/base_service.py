@@ -44,6 +44,7 @@ from sqlmodel.sql.expression import SelectOfScalar
 
 from terp.core._commit_validation import commit_validation
 from terp.core._orm_values import _json_column_fields, _preserve_json_types
+from terp.core._service_declarations import _CONSUMED_DECLARATIONS
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 from terp.core.audit import AuditAction, audit_actor_ctx, emit_audit
 from terp.core.base_models import (
@@ -95,31 +96,6 @@ UpdateT = TypeVar("UpdateT", bound=BaseUpdateSchema)
 def _utc_now() -> datetime:
     """UTC ``now`` provider for the soft-delete stamp (private so tests can patch it)."""
     return datetime.now(UTC)
-
-
-# Every class-level declaration name any service base has claimed to consume (see
-# ``BaseService.consumes_declarations``). A declaration is only meaningful because
-# some base *reads* it; this set is what lets the kernel tell a live declaration
-# from an inert one without knowing what any capability's declaration means.
-_CONSUMED_DECLARATIONS: set[str] = set()
-
-
-def inert_declarations(service: type) -> list[str]:
-    """Declaration names *service* sets that no base in its MRO reads.
-
-    ``__init_subclass__`` refuses this at class definition, but only against the bases
-    imported so far — and the failure it guards is precisely "never imported the base",
-    so a module that skips the capability entirely can define its class before anything
-    claims the name. ``create_app`` re-runs the same question once every capability is
-    loaded, which is the first moment the answer is complete.
-    """
-    consumed = {
-        name
-        for klass in service.__mro__
-        for name in getattr(klass, "consumes_declarations", ())
-    }
-    declared = {name for klass in service.__mro__ for name in vars(klass)}
-    return sorted(declared & _CONSUMED_DECLARATIONS - consumed)
 
 
 class BaseService(Generic[ModelT, CreateT, UpdateT]):
@@ -295,6 +271,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         ).first()
 
     def get(self, session: Session, entity_id: uuid.UUID) -> ModelT:
+        """The row *entity_id* names, through the caller's row scope; else NotFoundError (404)."""
         entity = self.find(session, entity_id)
         if entity is None:
             raise NotFoundError()
@@ -681,10 +658,22 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         return self._without_managed_columns(payload)
 
     def create(self, session: Session, data: CreateT) -> ModelT:
+        """Insert a row from *data* through :meth:`_save`: audited, rule-checked, owner-stamped.
+
+        A duplicate is a unique constraint on the model, which ``_save`` turns into a 409
+        ``conflict``. A refusal that depends on other rows overrides this method: raise a
+        typed ``AppError``, else ``return super().create(session, data)``.
+        """
         entity = self.model(**self._dump(data))
         return self._save(session, entity, AuditAction.CREATED)
 
     def update(self, session: Session, entity_id: uuid.UUID, data: UpdateT) -> ModelT:
+        """Apply the fields *data* sets to the row, after the owner check and its ``version``.
+
+        A stale ``version`` is a 409 ``stale_data``. A refusal that depends on the stored
+        row or on other rows overrides this method: read the row with :meth:`get`, raise a
+        typed ``AppError``, else ``return super().update(session, entity_id, data)``.
+        """
         self._refuse_if_append_only(AuditAction.UPDATED)
         entity = self.get(session, entity_id)
         # Check per-row authorization before concurrency so an unauthorized writer gets
@@ -701,7 +690,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         return self._save(session, entity, AuditAction.UPDATED)
 
     def delete(self, session: Session, entity_id: uuid.UUID) -> None:
-        """Delete by id — a **soft** delete when the model is soft-deletable, else a hard one.
+        """Delete by id after the owner check: a **soft** delete when the model is soft-deletable.
 
         Soft-delete is auto-honored from the model trait: a
         :class:`~terp.core.SoftDeleteMixin` row is stamped ``deleted_at`` and saved

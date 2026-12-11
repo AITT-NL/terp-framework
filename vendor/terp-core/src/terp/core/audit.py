@@ -378,7 +378,9 @@ def emit_disclosure(
 
 
 def current_actor_id() -> uuid.UUID | None:
-    """Return the actor bound to the current request context, or ``None``.
+    """Return the id of the caller the current request acts for, or ``None``.
+    A service compares it with a row's ``owner_id`` or a recorded decider, for a check the
+    owner rule does not make (no one approves their own claim).
 
     The public read seam over the actor binding :func:`bind_audit_actor` installs
     per request. A consumer-registered row-scope predicate (ADR 0017) that keys read

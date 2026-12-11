@@ -47,7 +47,7 @@ from terp.core.errors import (
     PermissionDeniedError,
     build_error_envelope,
 )
-from terp.core.base_service import inert_declarations
+from terp.core._service_declarations import inert_declarations
 from terp.core.cache import CacheStore, configure_cache, is_shared_cache_store
 from terp.core.events import (
     EventDispatcher,

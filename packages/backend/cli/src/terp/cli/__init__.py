@@ -60,6 +60,7 @@ from terp.cli.module_roles import (
 )
 from terp.cli import (
     guide_access,
+    guide_api,
     guide_business_rules,
     guide_capability,
     guide_dataview,
@@ -1937,7 +1938,7 @@ not concatenate sequences), so both files have to be listed.
 }
 
 # Topics whose body is generated from a live registry (not a static recipe above).
-_GENERATED_TOPICS: tuple[str, ...] = ("changelog", "rules")
+_GENERATED_TOPICS: tuple[str, ...] = ("api", "changelog", "rules")
 
 _RULE_GUIDE_DETAILS: dict[str, str] = {
      "not_null_columns_are_backfilled": """\
@@ -2073,6 +2074,7 @@ Golden rules (the gate enforces these — follow them and it stays green):
 More:  terp guide <topic>   (topics: {_TOPIC_NAMES})
     terp guide <rule>            (the exact rule's remediation and related pattern)
        terp guide rules             (every architecture rule the gate enforces, generated)
+       terp guide api               (each name a module uses: signature + docstring, generated)
        terp --version               (which platform you are on; warns on mixed pins)
        terp guide theming           (palettes, design tokens, the brand mark)
        terp guide changelog         (what changed — read this before and after a bump)
@@ -2085,15 +2087,9 @@ More:  terp guide <topic>   (topics: {_TOPIC_NAMES})
 """
 
 
-def _clean_doc(text: str) -> str:
-    """Strip RST inline markup (``literals`` and ``:role:`targets```) for plain output."""
-    text = re.sub(r":[a-zA-Z]+:`~?(?:[\w.]+\.)?(\w+)`", r"\1", text)
-    return text.replace("``", "")
-
-
 def _rule_headline(rule: Callable[..., object]) -> str:
     """The first line of *rule*'s docstring (its one-line summary), RST-normalized."""
-    return _clean_doc(rule.__doc__.strip().splitlines()[0]).strip()
+    return guide_api.clean_doc(rule.__doc__.strip().splitlines()[0]).strip()
 
 
 def _render_rules_topic() -> str:
@@ -2272,7 +2268,7 @@ def _render_rule_guide(rule_name: str) -> str:
     }
     checker = rules.get(rule_name)
     explanation = (
-        _clean_doc(checker.__doc__.strip()).strip()
+        guide_api.clean_doc(checker.__doc__.strip()).strip()
         if checker is not None and checker.__doc__
         else rule_name
     )
@@ -2301,6 +2297,8 @@ def guide(topic: str | None = None, *, since: str | None = None) -> str:
         return _GUIDE_OVERVIEW
     if topic == "rules":
         return _render_rules_topic()
+    if topic == "api":
+        return guide_api.render()
     if topic == "changelog":
         return _render_changelog_topic(since)
     if topic in _GUIDE_TOPICS:

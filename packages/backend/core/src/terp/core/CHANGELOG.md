@@ -17,6 +17,11 @@ decision, 0001 onwards.
   in the test and grants that permission. `terp_module_db()` without models creates every
   registered table, so a composed app's capability tables exist too. The scaffolded module
   test and the `terp.core.testing` docstring no longer point at the example app's conftest.
+- `terp guide api` prints each name a module file uses, with its signature and the first
+  paragraph of its docstring, generated from the installed packages. A generated app's
+  AGENTS.md points to it. The docstrings of `BaseService.get`, `create`, `update` and
+  `delete`, `Transitions`, `Invariant` and `current_actor_id` now say what each refuses
+  and with which status.
 - The secrets and outbox guides print service overrides with BaseService's own signatures.
   A test checks every override a guide prints.
 - Phone header actions wrap below the navigation row, and account Settings offers larger

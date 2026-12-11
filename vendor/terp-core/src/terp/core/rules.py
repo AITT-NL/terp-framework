@@ -72,7 +72,9 @@ def round_to_column(
 
 @dataclass(frozen=True)
 class Invariant:
-    """Check a condition when a row is created or one of its inputs changes."""
+    """Check a condition when a row is created or one of its inputs changes.
+    A write that breaks it is a 400 validation_failed naming the rule's sentence.
+    """
 
     id: str
     condition: Condition
