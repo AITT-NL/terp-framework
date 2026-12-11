@@ -58,17 +58,18 @@ def _validate_name(name: str) -> str:
 def _row_access_py(profile: ModuleProfile) -> str:
     """The table's ``row_access`` declaration: the answer its profile means (ADR 0238).
 
-    A profile whose rows have owners declares ``RowAccess.owner()``. One whose rows have
-    none declares ``RowAccess.shared(...)`` with the profile's own sentence for why, written
-    as adjacent literals, so the lines stay short and the reason is still one literal.
+    A profile whose rows only their owner sees declares ``RowAccess.owner()``. A wider one
+    declares ``RowAccess.owner_writes(...)`` or ``RowAccess.shared(...)`` with the profile's
+    own sentence for why, written as adjacent literals, so the lines stay short and the
+    reason is still one literal.
     """
-    if profile.shared_reason is None:
+    if profile.reason is None:
         return "    row_access: ClassVar[RowAccess] = RowAccess.owner()\n"
-    lines = textwrap.wrap(profile.shared_reason, width=72)
+    lines = textwrap.wrap(profile.reason, width=72)
     pieces = [f'"{line} "' for line in lines[:-1]] + [f'"{lines[-1]}"']
     reason = "\n        ".join(pieces)
     return (
-        "    row_access: ClassVar[RowAccess] = RowAccess.shared(\n"
+        f"    row_access: ClassVar[RowAccess] = RowAccess.{profile.row_access}(\n"
         f"        reason={reason}\n"
         "    )\n"
     )

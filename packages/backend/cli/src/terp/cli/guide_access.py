@@ -21,12 +21,12 @@ The access model (three layers) — profiles + the access graph
                           OwnedMixin (write gate), TenantScopedMixin (read filter +
                           stamped writes), register_scope_predicate / object-authz
 - After choosing the module audience, answer two row-access questions:
-      Whose records can an admitted reader see?   --row-access owner | shared
+      Whose records can an admitted reader see?   --row-access owner | owner-writes | shared
       Where can they see them?                    --tenant-scope tenant | application
-  Rows every admitted reader sees but only their author changes (bookings, comments)
-  are a third answer: scaffold --row-access owner, then declare
-  RowAccess.owner_writes(reason=...) on the table and adjust the generated access
-  test, where a peer now reads the row but still cannot change it (terp guide ownership).
+  owner keeps each row to its author; shared lets every admitted caller read and change
+  every row. owner-writes is between them, for rows everyone reads and only their author
+  changes (bookings, comments): RowAccess.owner_writes(reason=...) on an OwnedMixin
+  table, with a generated test in which a peer reads the row but cannot change or delete it.
   For private records inside each tenant, use both answers:
       terp new module journals --row-access owner --tenant-scope tenant
   This selects tenant-owner. A peer in the same tenant cannot see the author's record.
@@ -37,8 +37,12 @@ The access model (three layers) — profiles + the access graph
       shared          read VIEWER, write EDITOR (Policy.default())
       role-gated      read VIEWER, write ADMIN
       owner-private   the owner sees their own rows across tenants (RowAccess.owner() + OwnedMixin)
+      owner-writes    every admitted caller reads every row; only its owner changes it
+                      (RowAccess.owner_writes(reason=...) + OwnedMixin)
       tenant-private  readers share rows within the current tenant (TenantScopedMixin + TenantScopedService)
       tenant-owner    only the owner sees and changes a row within the current tenant
+      tenant-owner-writes  within the current tenant, every admitted caller reads every row
+                      and only its owner changes it
   A profile is a preset, never a mechanism: it only decides which primitives the
   scaffold composes, so the output is ordinary gate-checked Terp code you own.
 - SEE the whole graph — who can reach which module, endpoint, and rows:

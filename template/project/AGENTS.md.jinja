@@ -135,7 +135,9 @@ or `python` will not resolve.
   Modules are the first access-control boundaries. Group work with the same audience.
   Then decide whose rows an admitted caller can see and whether switching tenants should hide them.
   With no flags, every caller the module admits shares its rows. For rows each caller
-  sees only for themselves, pass `--row-access owner --tenant-scope application`.
+  sees only for themselves, pass `--row-access owner --tenant-scope application`. For rows
+  everyone reads but only their author changes (bookings, comments), pass
+  `--row-access owner-writes --tenant-scope application`.
   `--tenant-scope tenant` needs an app that binds a tenant on each request
   (`TenantMiddleware`, which a new app does not wire): without one, a tenant-scoped
   module reads no rows and refuses every write.
