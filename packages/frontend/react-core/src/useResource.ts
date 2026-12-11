@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 
 /** An async collection: the loaded rows plus loading/error state, a reload, and a create-then-reload. */
 export interface Resource<T, TCreate> {
@@ -19,7 +19,7 @@ export interface Resource<T, TCreate> {
    * A screen that cannot tell the difference should say "N shown", not "N of 0".
    */
   total?: number;
-  /** True while the initial load or a reload is in flight. */
+  /** True while the latest list request is in flight. */
   loading: boolean;
   /** The last error message, or `null` when the most recent load succeeded. */
   error: string | null;
@@ -56,10 +56,8 @@ export interface ResourceSource<T, TCreate> {
   /**
    * Fetch the current rows -- either the rows alone, or the page the server sent.
    *
-   * `(await client.GET("/api/v1/notes/", {})).data?.items ?? []` still works and still
-   * means what it did. Returning the page instead
-   * (`(await client.GET(...)).data ?? { items: [] }`) additionally carries `total`
-   * through to {@link Resource.total}, because the envelope already has it.
+   * Return `unwrap(await client.GET(...))` to retain the page's optional total and
+   * surface HTTP failures. A source that only has rows can return the array directly.
    *
    * A union rather than a second method: one call site, one decision, and every existing
    * source keeps compiling. `Array.isArray` tells the two apart at runtime, which is
@@ -76,80 +74,93 @@ export interface ResourceSource<T, TCreate> {
  * list. Modules wrap it in a typed `useX()` hook (e.g. `useNotes`) that supplies `list`/`create` over
  * the contract client, so views stay declarative and every module fetches the same way.
  *
- * `source` may be rebuilt each render (its callbacks are read through a ref), so a module can pass
+ * `source` may be rebuilt each render (its callbacks are updated after commit), so a module can pass
  * inline closures without triggering a reload loop. Pass `deps` (e.g. a route param the query
  * closes over) to reload automatically when they change — a detail view keyed by `$id` refreshes
  * on in-place navigation instead of showing the previous record.
+ * Each dependency change starts with empty rows and a loading state. Refreshing the same
+ * collection keeps its rows visible. Only the latest read publishes its result.
  */
 export function useResource<T, TCreate = void>(
   source: ResourceSource<T, TCreate>,
   deps: readonly unknown[] = [],
 ): Resource<T, TCreate> {
-  const sourceRef = useRef(source);
-  sourceRef.current = source;
+  // Inline source functions change every render. Only the declared dependencies identify
+  // a different collection, whose reads and writes have their own lifetime.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const scope = useMemo(() => ({ source, active: true, latestRead: 0, emptyItems: [] as T[] }), deps);
+  useLayoutEffect(() => { scope.source = source; }, [scope, source]);
+  useLayoutEffect(() => {
+    scope.active = true;
+    return () => {
+      scope.active = false;
+      scope.latestRead += 1;
+    };
+  }, [scope]);
 
-  const [items, setItems] = useState<T[]>([]);
-  const [total, setTotal] = useState<number | undefined>(undefined);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [cause, setCause] = useState<unknown>(null);
+  const [page, setPage] = useState<{ scope: typeof scope; data: ResourcePage<T> }>();
+  const [failure, setFailure] = useState<{ scope: typeof scope; message: string; cause: unknown }>();
+  const [finished, setFinished] = useState<typeof scope>();
 
-  const fail = useCallback((caught: unknown) => {
-    setError(caught instanceof Error ? caught.message : String(caught));
-    setCause(caught);
-  }, []);
+  const fail = useCallback((cause: unknown) => {
+    setFailure({ scope, cause, message: cause instanceof Error ? cause.message : String(cause) });
+  }, [scope]);
 
   const reload = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setCause(null);
+    if (!scope.active) return;
+    const request = ++scope.latestRead;
+    setFinished(undefined);
+    setFailure(undefined);
     try {
-      const answer = await sourceRef.current.list();
-      // Rows alone leave the total unknown rather than zero: a source that does not
-      // report one has said nothing about how many there are, and a screen that reads
-      // `undefined` as 0 announces an empty result set over a full page of rows.
-      setItems(Array.isArray(answer) ? answer : answer.items);
-      setTotal(Array.isArray(answer) ? undefined : answer.total);
+      const answer = await scope.source.list();
+      if (request === scope.latestRead) {
+        setPage({ scope, data: Array.isArray(answer) ? { items: answer } : answer });
+      }
     } catch (caught) {
-      fail(caught);
+      if (request === scope.latestRead) fail(caught);
     } finally {
-      setLoading(false);
+      if (request === scope.latestRead) setFinished(scope);
     }
-    // The spread keys the loader to caller-declared dependencies (route params etc.).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fail, ...deps]);
+  }, [scope, fail]);
 
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+  useEffect(() => { void reload(); }, [reload]);
 
   const mutate = useCallback(
     async (operation: () => Promise<void>) => {
-      setError(null);
-      setCause(null);
+      if (!scope.active) throw new Error("This resource is no longer active.");
+      setFailure(undefined);
       try {
         await operation();
       } catch (caught) {
-        // Surface a failed write (e.g. 403 / 409 / 422) instead of silently no-op'ing, then
-        // rethrow so the caller can keep local UI state for a retry.
-        fail(caught);
+        if (scope.active) fail(caught);
         throw caught;
       }
       await reload();
     },
-    [reload, fail],
+    [scope, reload, fail],
   );
 
   const create = useCallback(
     async (input: TCreate) => {
-      const createFn = sourceRef.current.create;
+      const createFn = scope.source.create;
       if (!createFn) {
         throw new Error("This resource is read-only (no create was provided).");
       }
       await mutate(() => createFn(input));
     },
-    [mutate],
+    [scope, mutate],
   );
 
-  return { items, total, loading, error, cause, reload, create, mutate };
+  const data = page?.scope === scope ? page.data : undefined;
+  const currentFailure = failure?.scope === scope ? failure : undefined;
+  return {
+    items: data?.items ?? scope.emptyItems,
+    total: data?.total,
+    loading: finished !== scope,
+    error: currentFailure?.message ?? null,
+    cause: currentFailure ? currentFailure.cause : null,
+    reload,
+    create,
+    mutate,
+  };
 }
