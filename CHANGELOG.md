@@ -37,6 +37,15 @@ decision, 0001 onwards.
 - A generated app's AGENTS.md shows the default row access first. It says that
   `--tenant-scope tenant` needs a tenant bound on each request, which a new app does not
   wire.
+- `terp new module --row-access owner-writes` scaffolds a table that every admitted caller
+  reads and only its author changes or deletes, such as bookings or comments. It composes
+  `OwnedMixin` and declares `RowAccess.owner_writes(reason=...)`, and it pairs with either
+  tenant scope (profiles `owner-writes` and `tenant-owner-writes`). Its generated access
+  test has a peer read the author's row and be refused a change and a delete, each with a
+  403. Before, the form needed a hand edit of an owner scaffold. A module left on owner
+  access ran its checks over the caller's own rows only, so an overlap check missed another
+  caller's booking. `ModuleProfile` now names its form in `row_access` and its sentence in
+  `reason`, which replaces `shared_reason`.
 - Phone header actions wrap below the navigation row, and account Settings offers larger
   touch targets. Selects follow the shared field surface and system dropdown indicator.
   Keyboard-focused fields retain an outline in system high-contrast mode. The sign-in

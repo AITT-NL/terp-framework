@@ -26,10 +26,27 @@ _SHARED = '''
     assert client.get(path).json() == updated.json()
 '''
 
+_READ_ONLY = '''
+    page = client.get(collection)
+    assert page.status_code == 200
+    assert page.json()["items"] == [original]
+    assert client.get(path).json() == original
+    # The peer reads the author's row but may not change or delete it.
+    refused = client.patch(path, json=edit)
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "permission_denied"
+    refused = client.delete(path)
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "permission_denied"
+    assert client.get(path).json() == original
+'''
+
 
 def access_test(model: str, name: str, package: str, profile: ModuleProfile) -> str:
     owned = "OwnedMixin" in profile.model_mixins
     tenant = "TenantScopedMixin" in profile.model_mixins
+    # Under RowAccess.owner() a peer does not see the author's row; under the wider forms it does.
+    private = profile.row_access == "owner"
     role = "ADMIN" if profile.name == "role-gated" else "EDITOR"
     tenant_imports = ""
     setup = ""
@@ -74,7 +91,7 @@ def test_access_through_the_module_routes(terp_module_db) -> None:
     assert visible.json()["total"] == 1
     assert client.get(path).json() == original
 '''
-    if owned or tenant:
+    if private or tenant:
         code += _HIDDEN
     if tenant:
         code += '''
@@ -87,7 +104,10 @@ def test_access_through_the_module_routes(terp_module_db) -> None:
     # A peer has exactly the author's role in the same workspace.
     caller = peer
 '''
-    code += "    assert_hidden()\n" if owned else _SHARED
+    if private:
+        code += "    assert_hidden()\n"
+    else:
+        code += _READ_ONLY if owned else _SHARED
     if owned:
         code += '''
     caller = author

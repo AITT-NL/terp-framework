@@ -262,6 +262,9 @@ def test_every_profile_scaffold_passes_the_gate(
         ("owner-private", "widgetsownerprivate", {"OwnedMixin"}, "BaseService", "owner"),
         ("tenant-private", "middlewares", {"TenantScopedMixin"}, "TenantScopedService", "shared"),
         ("tenant-owner", "principals", {"OwnedMixin", "TenantScopedMixin"}, "TenantScopedService", "owner"),
+        ("owner-writes", "bookings", {"OwnedMixin"}, "BaseService", "owner_writes"),
+        ("tenant-owner-writes", "tenant_middlewares", {"OwnedMixin", "TenantScopedMixin"},
+         "TenantScopedService", "owner_writes"),
     ],
 )
 def test_profile_scaffolds_compile_to_the_declared_primitives(
@@ -285,15 +288,15 @@ def test_profile_scaffolds_compile_to_the_declared_primitives(
         assert model_mro & {"OwnedMixin", "TenantScopedMixin"} == mixins
         assert service_base in {klass.__name__ for klass in service.__mro__}
         # The table says who sees its rows, in the form its profile means (ADR 0238): an
-        # owner table reads only the owner's rows, and a shared one says why in a sentence
+        # owner table reads only the owner's rows, and a wider one says why in a sentence
         # the profile wrote, not a placeholder left for someone to fill in.
         declared = service.model.row_access
         assert declared.kind == row_access and declared.seen_by is None
-        if row_access == "shared":
+        if row_access == "owner":
+            assert declared.reason is None
+        else:
             assert declared.reason.startswith(f"scaffolded with the {profile} profile: ")
             assert "every row" in declared.reason
-        else:
-            assert declared.reason is None
     finally:
         sys.path.remove(str(tmp_path))
         for module_name in [m for m in sys.modules if m.startswith(package)]:
@@ -303,6 +306,8 @@ def test_profile_scaffolds_compile_to_the_declared_primitives(
 @pytest.mark.parametrize(("rows", "scope", "profile"), [
     ("owner", "tenant", "tenant-owner"),
     ("owner", "application", "owner-private"),
+    ("owner-writes", "tenant", "tenant-owner-writes"),
+    ("owner-writes", "application", "owner-writes"),
     ("shared", "tenant", "tenant-private"),
     ("shared", "application", "shared"),
 ])
@@ -364,20 +369,32 @@ def test_every_profile_message_says_the_row_access_it_wrote(
     paths = new_module("invoices", root=tmp_path, profile=profile)
     message = new_module_message("invoices", paths, profile=profile)
     models = (tmp_path / "app" / "modules" / "invoices" / "models.py").read_text(encoding="utf-8")
-    expected = "RowAccess.owner()" if "OwnedMixin" in models else "RowAccess.shared("
-    assert expected in models and expected.rstrip("(") in message
+    (expected,) = [
+        form
+        for form in ("RowAccess.owner()", "RowAccess.owner_writes(", "RowAccess.shared(")
+        if form in models
+    ]
+    assert expected.rstrip("(") in message
     assert "terp guide ownership" in message
     assert "scope predicate" not in message
 
 
-def test_a_profile_cannot_contradict_its_own_traits() -> None:
+_OWNED = {"core_model_mixins": ("OwnedMixin",)}
+
+
+@pytest.mark.parametrize(("fields", "refusal"), [
+    ({**_OWNED, "row_access": "shared", "reason": "everyone"}, "need OwnedMixin"),
+    ({"row_access": "owner"}, "need OwnedMixin"),
+    ({"row_access": "owner_writes", "reason": "everyone reads"}, "need OwnedMixin"),
+    ({"row_access": "shared"}, "give a reason"),
+    ({**_OWNED, "row_access": "owner_writes"}, "give a reason"),
+    ({**_OWNED, "row_access": "owner", "reason": "everyone"}, "give a reason"),
+])
+def test_a_profile_cannot_contradict_its_own_traits(fields: dict[str, object], refusal: str) -> None:
     from terp.cli.profiles import ModuleProfile
 
-    with pytest.raises(ValueError, match="shared_reason"):
-        ModuleProfile(name="owned", summary="", policy_imports=(), policy_expr="",
-                      core_model_mixins=("OwnedMixin",), shared_reason="everyone")
-    with pytest.raises(ValueError, match="shared_reason"):
-        ModuleProfile(name="unowned", summary="", policy_imports=(), policy_expr="")
+    with pytest.raises(ValueError, match=refusal):
+        ModuleProfile(name="contradicts", summary="", policy_imports=(), policy_expr="", **fields)
 
 
 def test_unknown_profile_fails_closed(tmp_path: pathlib.Path) -> None:
