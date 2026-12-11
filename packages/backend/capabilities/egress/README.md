@@ -31,7 +31,7 @@ On a host whose only way out is a forward proxy, the deployment sets `HTTPS_PROX
 credentials) and, where some destinations are reached directly, `NO_PROXY`. The client's
 default transport reads exactly those two names when the client is built, and nothing
 else `trust_env` would read: not the lowercase spellings, not `HTTP_PROXY` or
-`ALL_PROXY` (ADR 0241).
+`ALL_PROXY` (ADR 0242).
 
 An `https` request is then sent with `CONNECT host:port` to the proxy, and TLS is
 negotiated inside the tunnel against the destination's name. The scheme rule and the

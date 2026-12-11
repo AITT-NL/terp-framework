@@ -3,7 +3,7 @@
 HTTPX's ordinary timeout restarts for each read. The public httpcore backend
 interface lets the transport reduce that timeout before each socket operation,
 including repeated reads of headers. No abandoned request thread keeps a socket
-alive after the caller's deadline. Through the operator's proxy (ADR 0241) the same
+alive after the caller's deadline. Through the operator's proxy (ADR 0242) the same
 deadline covers the connection to the proxy, its answer to ``CONNECT`` and the TLS
 handshake inside the tunnel.
 """
@@ -72,7 +72,7 @@ class _DeadlineBackend(httpcore.SyncBackend):
     def __init__(self, deadline: Deadline, hop: tuple[str, int] | None = None) -> None:
         self.deadline = deadline
         #: The proxy's host and port, when the request goes through one: the egress guard
-        #: admits this transport's connection to it and nothing else (ADR 0241).
+        #: admits this transport's connection to it and nothing else (ADR 0242).
         self.hop = hop
 
     def connect_tcp(
@@ -104,7 +104,7 @@ class DeadlineTransport(httpx.BaseTransport):
     """One connection, no redirect or retry, with the original TLS identity.
 
     No proxy but the one the client hands it: the operator's, read from ``HTTPS_PROXY``
-    by the client (ADR 0241), never one ``trust_env`` would pick from the environment.
+    by the client (ADR 0242), never one ``trust_env`` would pick from the environment.
     Through it the destination is reached with ``CONNECT host:port`` and TLS is
     negotiated inside the tunnel against the destination's name.
     """

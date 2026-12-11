@@ -1,4 +1,4 @@
-# 0241 — Egress goes out through the operator's proxy, and the proxy resolves the name
+# 0242 — Egress goes out through the operator's proxy, and the proxy resolves the name
 
 - **Status:** Accepted on 2026-12-11 and built in the same change. Held by
   `tests/architecture/test_egress_proxy.py`: a request through a real `CONNECT` proxy on

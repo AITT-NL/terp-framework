@@ -37,7 +37,7 @@ what else it cannot hold (ADR 0177).
 
 On a host whose only way out is a proxy, the deployment sets ``HTTPS_PROXY`` (and
 ``NO_PROXY``) and the client's default transport sends ``https`` requests through it,
-with the declaration checked first as always (ADR 0241). A value it cannot read refuses
+with the declaration checked first as always (ADR 0242). A value it cannot read refuses
 the client with :class:`EgressProxyConfigurationError`.
 """
 

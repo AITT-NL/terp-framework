@@ -43,7 +43,7 @@ class EgressFailedError(AppError):
 
 
 class EgressProxyConfigurationError(AppError):
-    """500 — the environment names a proxy this application cannot use (ADR 0241).
+    """500 — the environment names a proxy this application cannot use (ADR 0242).
 
     Raised when an :class:`~terp.capabilities.egress.EgressClient` is built while
     ``HTTPS_PROXY`` or ``NO_PROXY`` holds a value it cannot read. A 500 rather than a

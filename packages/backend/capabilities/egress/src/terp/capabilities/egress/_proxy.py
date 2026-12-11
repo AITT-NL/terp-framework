@@ -1,4 +1,4 @@
-"""The operator's proxy: the way out of a host whose only way out is one (ADR 0241).
+"""The operator's proxy: the way out of a host whose only way out is one (ADR 0242).
 
 On a client network the host often reaches the internet through a forward proxy and
 nothing else. The deploy tool owns ``HTTPS_PROXY`` and ``NO_PROXY`` (an app may not
@@ -26,7 +26,7 @@ from urllib.parse import unquote, urlsplit
 from terp.capabilities.egress.errors import EgressProxyConfigurationError
 from terp.capabilities.egress.ssrf import as_ip_literal
 
-#: The two names read, and only these (ADR 0241).
+#: The two names read, and only these (ADR 0242).
 PROXY_VARIABLE = "HTTPS_PROXY"
 BYPASS_VARIABLE = "NO_PROXY"
 

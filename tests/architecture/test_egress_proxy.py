@@ -1,4 +1,4 @@
-"""The egress client behind the operator's proxy (ADR 0241).
+"""The egress client behind the operator's proxy (ADR 0242).
 
 On a host whose only way out is a forward proxy, the deployment sets ``HTTPS_PROXY`` and
 ``NO_PROXY`` on the app's services. Before this, the client's transport built its HTTP

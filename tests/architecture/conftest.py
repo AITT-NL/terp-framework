@@ -41,7 +41,7 @@ def _isolate_terp_home(tmp_path_factory, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_operator_proxy(monkeypatch):
-    """Take the developer's own proxy out of every test (ADR 0241).
+    """Take the developer's own proxy out of every test (ADR 0242).
 
     The egress client sends ``https`` through the ``HTTPS_PROXY`` its environment names,
     so on a machine behind a proxy a test that builds one would ride that proxy, and pass

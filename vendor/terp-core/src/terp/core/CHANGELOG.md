@@ -110,7 +110,7 @@ decision, 0001 onwards.
 
 - Custom create forms can use `useCreateDraft` to accept one save at a time and preserve edits made while saving. New frontend modules include an editable form using the hook and tests for duplicate submission, editing during a save and retry. The list shows how to connect the form when creation is enabled.
 
-- **The egress client goes out through the proxy a proxy-only host names (ADR 0241).** On a
+- **The egress client goes out through the proxy a proxy-only host names (ADR 0242).** On a
   host whose only way out is a forward proxy, every call an app made through `EgressClient`
   failed in Test and production: the transport read no proxy, and only a sender of the
   deployment's own could route through one, which no deployment supplied. The default

@@ -14,7 +14,7 @@ and every address it returns validated, and only the address that passed is conn
 to — the connection is **pinned** to it, so a name that resolves safely during the
 check and hostilely a millisecond later still cannot land on a private address.
 
-On a host whose only way out is the operator's proxy (``HTTPS_PROXY``, ADR 0241) an
+On a host whose only way out is the operator's proxy (``HTTPS_PROXY``, ADR 0242) an
 ``https`` request is named to the proxy instead, and the proxy resolves the name. The
 declaration is still checked first and in the same order; what changes is who resolves,
 so there is no address here to validate or pin. The exact-host allowlist is what bounds
@@ -62,7 +62,7 @@ class EgressResponse:
 
 @dataclass(frozen=True)
 class _Tunnelled:
-    """A target the operator's proxy carries (ADR 0241): named to it, and resolved by it.
+    """A target the operator's proxy carries (ADR 0242): named to it, and resolved by it.
 
     ``host`` is the name, or the IP literal, the proxy is asked to ``CONNECT`` to and TLS
     is verified against. There is no address: this process never learns one.
@@ -77,7 +77,7 @@ class _Tunnelled:
 #: Injectable so the whole client is testable with no network at all, and so a
 #: deployment with a way out of its own replaces one function rather than
 #: re-implementing the policy around it. The operator's proxy needs no sender: the
-#: default transport goes through ``HTTPS_PROXY`` itself (ADR 0241).
+#: default transport goes through ``HTTPS_PROXY`` itself (ADR 0242).
 Sender = Callable[
     [PinnedTarget, str, bytes | None, Mapping[str, str], float, int], EgressResponse
 ]
@@ -107,7 +107,7 @@ def send_pinned(
 
     A pinned target is sent directly, never through ``HTTPS_PROXY``: the caller's check of
     the address it pinned is the control, and a proxy would resolve the name again
-    (ADR 0241). The webhook delivery job is that caller.
+    (ADR 0242). The webhook delivery job is that caller.
 
     A caller that does *not* already have a policy wants :class:`EgressClient`, which
     owns the allowlist, the SSRF check and the pinning, and then calls this.
@@ -226,7 +226,7 @@ class EgressClient:
     ) -> None:
         self._policy = policy
         self._sender = sender if sender is not None else send_pinned
-        # The operator's proxy belongs to the default transport (ADR 0241). A sender given
+        # The operator's proxy belongs to the default transport (ADR 0242). A sender given
         # here is the deployment's own way out, and is handed a pinned target as before.
         # Read once, now, so a value it cannot use refuses the client rather than a call.
         self._proxy = proxy_from_environment(os.environ) if sender is None else None
@@ -244,7 +244,7 @@ class EgressClient:
         Or, where the operator's proxy carries it, name it to the proxy: the declaration
         is checked the same way, and the name is not resolved here, because the proxy
         resolves it and the address this process would find is not the one it connects
-        to (ADR 0241). An IP literal needs no resolving, so it still meets the denylist.
+        to (ADR 0242). An IP literal needs no resolving, so it still meets the denylist.
         """
         parts = urlsplit(url)
         if parts.scheme not in self._policy.allowed_schemes:

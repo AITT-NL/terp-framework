@@ -59,7 +59,7 @@ What it cannot hold is named, here and in ADR 0177:
 * It holds where the process is steered, not what code running in it may do: such code
   can reach the network without the ``socket`` module at all.
 
-The operator's proxy (ADR 0241) is not declared here, and declaring it as infrastructure
+The operator's proxy (ADR 0242) is not declared here, and declaring it as infrastructure
 would let every library tunnel through it to any destination, past the name rule. The
 egress client's own transport opens its connection to the proxy inside
 :func:`admitting_proxy_hop`, which passes a lookup of the proxy's name and a connect to
@@ -233,7 +233,7 @@ class EgressGuard:
 _resolving = local()
 
 #: Set while the egress client's transport opens its connection to the operator's proxy on
-#: this thread: the proxy's bare name and its port (ADR 0241).
+#: this thread: the proxy's bare name and its port (ADR 0242).
 _proxy_hop = local()
 
 
