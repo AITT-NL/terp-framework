@@ -286,6 +286,28 @@ def test_one_deadline_covers_a_proxy_that_never_answers(
     assert time.monotonic() - started < 2.5  # the proxy holds for five seconds
 
 
+def test_a_deadline_spent_in_the_local_lookup_names_the_host_and_the_proxy_never_its_password(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A host resolver that hangs spends a proxied request's deadline before the proxy hears it
+    (ADR 0242): the failure says which host, through which proxy, and nothing of its account."""
+    monkeypatch.setenv("HTTPS_PROXY", f"http://runner:{_SECRET}@proxy.example:3128")
+
+    def slow(host: str) -> list[str]:
+        time.sleep(0.5)  # past the deadline below
+        return _unresolvable(host)
+
+    client = EgressClient(
+        EgressPolicy(allowed_hosts=(_DESTINATION,), timeout_seconds=0.2), resolve=slow
+    )
+    with pytest.raises(EgressFailedError) as failed:
+        client.get(f"https://{_DESTINATION}/")
+    assert str(failed.value) == "The outbound request exceeded its time limit."
+    assert failed.value.log_context == {"host": _DESTINATION, "proxy": "proxy.example:3128"}
+    assert _SECRET not in repr(failed.value.log_context)
+    assert "runner" not in repr(failed.value.log_context)
+
+
 def test_the_declaration_is_checked_before_the_proxy_hears_anything(
     proxies: list[_Proxy], monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -426,7 +426,12 @@ class EgressClient:
                 )
             )
             raise
-        except EgressFailedError:
+        except EgressFailedError as failed:
+            # A deadline that ran out (in the local lookup, say) names nothing itself: say which
+            # host, and through which proxy, never its credentials.
+            failed.log_context.setdefault("host", target.host)
+            for key, value in via.items():
+                failed.log_context.setdefault(key, value)
             self._observe(
                 EgressAttempt(
                     method=method.upper(),
