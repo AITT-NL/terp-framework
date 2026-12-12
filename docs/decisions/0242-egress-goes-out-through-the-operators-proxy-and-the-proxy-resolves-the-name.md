@@ -135,6 +135,15 @@ handed a pinned target as before.
   declared name that resolves inside here is refused, through the proxy as directly. A name
   only the proxy resolves inside, or one rebound between the two lookups, is reached if the
   proxy allows it. That is a smaller promise than a pinned request's, and the README says so.
+- **A host resolver that hangs on outside names delays each proxied request until its deadline.**
+  The lookup before the tunnel has no time limit of its own. The operating system's resolver
+  takes none, and a thread the request waits on for a while and then leaves behind is the ad-hoc
+  background runtime `no_adhoc_background_runtime` refuses. So on a host whose resolver waits
+  instead of answering for an outside name, a proxied request waits as long as the resolver does.
+  One whose deadline passes meanwhile fails when the lookup returns, before the proxy hears it.
+  The remedy is a resolver that answers, even if only with "no such name". A `NO_PROXY` entry
+  does not help: a direct request resolves the name here too. A time limit on the lookup waits
+  for a sanctioned background seam to run it on; the jobs seam runs work, not a bounded wait.
 - **Webhook delivery stays direct.** `send_pinned` called with a target its caller pinned is
   never proxied: a webhook's destination is a subscriber's URL with no allowlist, so the
   private-address check is its only control, and a proxy that resolves the name would take it
