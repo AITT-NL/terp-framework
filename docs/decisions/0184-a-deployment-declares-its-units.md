@@ -424,8 +424,8 @@ version 1:
 - A bind mount, writable or read-only, is refused by the contract, and the runner's accept step
   refuses a release that carries one as unusable. Decision 7's "A read-only bind mount is
   configuration, not state, and passes" holds only for a later contract version that carries a
-  typed bind, which must restate it with its source rules, or for a bridge that later runs an app's own
-  Compose files.
+  typed bind, which must restate it with its source rules, or for a bridge that later runs an
+  app's own Compose files.
 - Decision 8's Compose plan fixtures are replaced by `terp-spec`'s `resolved-deployment`
   fixtures, which the runner runs through its accept step: `invalid-32` for the bind mount,
   `valid-04` for the anonymous volume, which the contract carries and the accept step refuses unless
@@ -435,8 +435,9 @@ version 1:
   step, which holds every release to the contract and every production plan to its escapes.
 - "The fix is a named volume declared in `volumes`" stays the end state. Until a runner release
   takes a volume's backup, the deploy-boundary refusal also names the ways open while the runner
-  takes only the bundled database's backup: a backup on the bundled database's unit where that covers the resource, a release that keeps the data outside the
-  deployment's own volumes, and an approved escape.
+  takes only the bundled database's backup: a backup on the bundled database's unit where that
+  covers the resource, a release that keeps the data outside the deployment's own volumes, and an
+  approved escape.
 
 The ADR stays Proposed.
 
