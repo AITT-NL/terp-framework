@@ -57,7 +57,8 @@ def egress_client(url: str, limit: int) -> Any:
 
     The one way the release jobs and ``terp maintenance`` reach a package index or the
     vulnerability database (ADR 0117): an allowlist of that host, a timeout and a bounded
-    read, and every address held to the SSRF denylist that only the loopback relaxes.
+    read, and every address held to the SSRF denylist that only the loopback relaxes. Through
+    an operator's proxy that is every address this machine resolves the name to (ADR 0242).
     """
     parts = urllib.parse.urlsplit(url)
     try:
@@ -68,6 +69,7 @@ def egress_client(url: str, limit: int) -> Any:
             "(terp-cli[release] brings it, and a generated app's dev group carries it)"
         ) from exc
     local = parts.hostname in ("localhost", "127.0.0.1")
+    refuse_an_unusable_proxy_setting()
     return EgressClient(
         EgressPolicy(
             allowed_hosts=(parts.hostname or "",),
@@ -77,6 +79,20 @@ def egress_client(url: str, limit: int) -> Any:
             allowed_schemes=("http", "https") if local else ("https",),
         )
     )
+
+
+def refuse_an_unusable_proxy_setting() -> None:
+    """Refuse, before an egress client is built, an ``HTTPS_PROXY`` or ``NO_PROXY`` it cannot read.
+
+    The egress client reads both when it is built (ADR 0242). On this machine they are the
+    operator's own settings, so the refusal names the variable, the entry and what to write,
+    in the sentence the proxy reading itself returns.
+    """
+    from terp.capabilities.egress import proxy_setting_problem
+
+    problem = proxy_setting_problem(os.environ)
+    if problem is not None:
+        raise ReleaseError(f"this machine's proxy setting cannot be used: {problem}")
 
 
 def release_tag(value: str) -> str:
@@ -268,6 +284,7 @@ __all__ = [
     "canonical",
     "commit_id",
     "egress_client",
+    "refuse_an_unusable_proxy_setting",
     "os_environment",
     "output_of",
     "read_document",

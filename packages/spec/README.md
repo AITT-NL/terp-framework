@@ -312,6 +312,13 @@ The document holds what the release decides, and nothing more:
 | Named and anonymous volumes, never over the app root `/srv` except `/srv/var/files` | Bind mounts, which version 1 does not carry |
 | Probes, start order (`after`), and the one-shot service the migration step runs in | The migration step's argv, and the connection that may change the schema |
 
+The variables an executor owns are named in `$defs`: `refusedEnvironmentNames` and
+`refusedEnvironmentPrefixes`. A release never sets one. Among them are the proxy names, in both
+spellings, which the executor sets from its own host's configuration where a host's only way
+out is a proxy. How every reader reads their values and `NO_PROXY`'s grammar are in
+[The executor's proxy variables](docs/proxy-variables.md); the examples each reader runs are in
+`proxy-variables.fixtures.json`.
+
 A field that does not apply is absent, never null. Collections are capped arrays with ids,
 and each variant is chosen by a discriminator. A reader refuses a field it does not know, at
 any depth. The fixtures read each document against the release that carries it (its declared

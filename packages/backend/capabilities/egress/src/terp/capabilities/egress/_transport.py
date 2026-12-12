@@ -3,19 +3,25 @@
 HTTPX's ordinary timeout restarts for each read. The public httpcore backend
 interface lets the transport reduce that timeout before each socket operation,
 including repeated reads of headers. No abandoned request thread keeps a socket
-alive after the caller's deadline.
+alive after the caller's deadline. Through the operator's proxy (ADR 0242) the same
+deadline covers the connection to the proxy, its answer to ``CONNECT`` and the TLS
+handshake inside the tunnel.
 """
 from __future__ import annotations
 
 import ssl
 import time
 from collections.abc import Iterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpcore
 import httpx  # arch-allow-no-raw-outbound-http: the sanctioned egress transport adapts the public HTTPX/httpcore transport interfaces
 
 from terp.capabilities.egress.errors import EgressFailedError
+from terp.capabilities.egress._hop import admitting_proxy_hop
+
+if TYPE_CHECKING:
+    from terp.capabilities.egress._proxy import EgressProxy
 
 
 class Deadline:
@@ -62,13 +68,33 @@ class _DeadlineStream(httpcore.NetworkStream):
 
 
 class _DeadlineBackend(httpcore.SyncBackend):
-    def __init__(self, deadline: Deadline) -> None:
+    def __init__(self, deadline: Deadline, hop: tuple[str, int] | None = None) -> None:
         self.deadline = deadline
+        #: The proxy's host and port, when the request goes through one: the egress guard
+        #: admits this transport's connection to it and nothing else (ADR 0242).
+        self.hop = hop
 
     def connect_tcp(
         self, host: str, port: int, timeout: float | None = None,
         local_address: str | None = None,
         socket_options: Any = None,
+    ) -> httpcore.NetworkStream:
+        if self.hop is None or (host.lower(), port) != self.hop:
+            return self._connect(host, port, timeout, local_address, socket_options)
+        # The proxy: its name is resolved here, inside the guard's window, and the
+        # connection is made to those addresses alone, so the window admits exactly them.
+        with admitting_proxy_hop(host, port) as hop:
+            *others, last = hop.resolve()
+            for address in others:
+                try:
+                    return self._connect(address, port, timeout, local_address, socket_options)
+                except (httpcore.ConnectError, httpcore.ConnectTimeout):
+                    continue  # the next address, as create_connection would
+            return self._connect(last, port, timeout, local_address, socket_options)
+
+    def _connect(
+        self, host: str, port: int, timeout: float | None, local_address: str | None,
+        socket_options: Any,
     ) -> httpcore.NetworkStream:
         stream = super().connect_tcp(
             host, port, timeout=self.deadline.remaining(timeout),
@@ -89,15 +115,29 @@ class _ResponseStream(httpx.SyncByteStream):
 
 
 class DeadlineTransport(httpx.BaseTransport):
-    """One connection, no proxy/redirect/retry, with the original TLS identity."""
+    """One connection, no redirect or retry, with the original TLS identity.
 
-    def __init__(self, deadline: Deadline) -> None:
+    No proxy but the one the client hands it: the operator's, read from ``HTTPS_PROXY``
+    by the client (ADR 0242), never one ``trust_env`` would pick from the environment.
+    Through it the destination is reached with ``CONNECT host:port`` and TLS is
+    negotiated inside the tunnel against the destination's name.
+    """
+
+    def __init__(self, deadline: Deadline, proxy: EgressProxy | None = None) -> None:
         self.pool = httpcore.ConnectionPool(
-            # Keep the deployment's verified CA selection (SSL_CERT_FILE/DIR),
-            # while the Client disables environment proxies that would unpin it.
+            # Keep the deployment's verified CA selection (SSL_CERT_FILE/DIR), which is
+            # where an inspecting proxy's CA is trusted, while the Client disables the
+            # environment proxies that would unpin a request nobody routed.
             ssl_context=httpx.create_ssl_context(verify=True, trust_env=True),
-            network_backend=_DeadlineBackend(deadline),
+            network_backend=_DeadlineBackend(
+                deadline, None if proxy is None else (proxy.host, proxy.port),
+            ),
             max_connections=1, max_keepalive_connections=0,
+            proxy=None if proxy is None else httpcore.Proxy(
+                url=proxy.url,
+                headers=None if proxy.authorization is None
+                else [(b"Proxy-Authorization", proxy.authorization)],
+            ),
         )
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:

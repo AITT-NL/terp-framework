@@ -956,6 +956,32 @@ def test_routes_mounted_with_no_provider_refuse_as_not_configured() -> None:
         assert response.json()["detail"] == "Single sign-on is not configured for this deployment."
 
 
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [("NO_PROXY", "intranet.example,exa mple.test"), ("HTTPS_PROXY", "http://proxy.example")],
+)
+def test_a_proxy_setting_the_egress_client_cannot_read_is_the_uniform_502_on_the_login_route(
+    monkeypatch: pytest.MonkeyPatch, variable: str, value: str,
+) -> None:
+    """The client for a provider host is built on the first login, so a setting the boot
+    check would have refused reaches this route where no boot check ran. It is the same
+    502 as any other egress error, and the operator's network detail stays out of it."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+    monkeypatch.setenv(variable, value)
+    module = build_oidc_module([_config()], lambda _s, _c: None, state_store=InMemoryStateStore())
+    app = FastAPI()
+    register_error_handlers(app)
+    app.include_router(module.router, prefix="/oidc")
+    app.dependency_overrides[get_session] = lambda: None
+
+    response = TestClient(app).get("/oidc/idp/authorize")
+
+    assert response.status_code == 502, response.text
+    assert response.json()["code"] == ProviderUnavailableError.code
+    for detail in ("exa mple", "intranet", "proxy.example", "NO_PROXY", "HTTPS_PROXY"):
+        assert detail not in response.text
+
+
 def test_no_provider_is_refused_unless_the_app_says_it_may_have_none() -> None:
     with pytest.raises(ValueError, match="allow_no_provider=True"):
         build_oidc_module([], lambda session, claims: None)
