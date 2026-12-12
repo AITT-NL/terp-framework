@@ -16,6 +16,8 @@
   compose profile is the deployment.
 - **Date:** 2026-10-13 (drafted); brought into this repository with its implementation on
   2026-10-21. 0182 and 0183 are reserved for other records.
+- **Amended 2026-12-12:** decisions 7 and 8 no longer reach a bind mount; see the amendment after
+  decision 8.
 - **Relates:** amends [ADR 0110](0110-an-app-declares-which-parts-of-its-dev-topology-are-load-bearing.md)
   decision 5 (dev stays dev, now held from both files) and, for this file only, decision 3's
   never-red list (an unknown key is refused here) and
@@ -412,6 +414,32 @@ without a digest, one on a foreign registry, and a profile service `terp release
 Plan fixtures for decision 7's deploy-boundary check sit there too: a writable bind mount and an
 anonymous volume, each refused; a read-only bind mount, which passes; and the base file with an
 override that removes `db`, whose unmounted `db-data` passes.
+
+**Amendment on 2026-12-12: no bind mount reaches the deploy boundary.** Decision 7 and decision 8
+were written against the Compose resolved plan. The resolved deployment that replaced it
+([ADR 0215](0215-a-release-carries-the-deployment-it-runs.md)) carries volume mounts and
+anonymous mounts only, in contract version 1, and a bind mount is not among them. So, from
+version 1:
+
+- A bind mount, writable or read-only, is refused by the contract, and the runner's accept step
+  refuses a release that carries one as unusable. Decision 7's "A read-only bind mount is
+  configuration, not state, and passes" holds only for a later contract version that carries a
+  typed bind, which must restate it with its source rules, or for a bridge that later runs an
+  app's own Compose files.
+- Decision 8's Compose plan fixtures are replaced by `terp-spec`'s `resolved-deployment`
+  fixtures, which the runner runs through its accept step: `invalid-32` for the bind mount,
+  `valid-04` for the anonymous volume, which the contract carries and the accept step refuses unless
+  an approved escape covers it, `valid-02` and `valid-06` for a deployment without `db`, and
+  `invalid-66` for a listed volume that no service mounts, which the contract refuses.
+- The deploy-boundary check of "Where this stands", item 3, is then built in the runner's accept
+  step, which holds every release to the contract and every production plan to its escapes.
+- "The fix is a named volume declared in `volumes`" stays the end state. Until a runner release
+  takes a volume's backup, the deploy-boundary refusal also names the ways open while the runner
+  takes only the bundled database's backup: a backup on the bundled database's unit where that
+  covers the resource, a release that keeps the data outside the deployment's own volumes, and an
+  approved escape.
+
+The ADR stays Proposed.
 
 `terp-spec` is only a development dependency of the framework, so neither the harness nor the
 CLI can load the spec at run time. `terp-arch`, where the reader and both rules live,
