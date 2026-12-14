@@ -28,6 +28,12 @@ export interface PageProps {
    * parent's name as a stand-in, which is a wrong heading for as long as it shows.
    */
   title: UiText | null;
+  /**
+   * Keep a lone page heading available to assistive technology without taking
+   * space above the body. Parents, actions, metadata or a summary always keep
+   * the visible band so a link or control can never be hidden by this option.
+   */
+  titleVisibility?: "visible" | "visually-hidden";
   /** Ancestor breadcrumb trail, outermost first; the current page's crumb is appended automatically. */
   breadcrumbs?: readonly BreadcrumbItem[];
   /** Link renderer for ancestor crumbs; defaults to the surrounding router's `Link` (see {@link Breadcrumbs}). */
@@ -143,6 +149,7 @@ export interface PageProps {
  */
 export function Page({
   title,
+  titleVisibility,
   breadcrumbs,
   renderLink,
   actions,
@@ -266,6 +273,8 @@ export function Page({
   // this `false` before the figures arrive, and an empty band would still take its padding.
   const hasSummary =
     showsBody && summary !== undefined && summary !== null && summary !== false && summary !== "";
+  const hideTitle =
+    titleVisibility === "visually-hidden" && trail.length === 1 && !hasActions && !hasMeta && !hasSummary;
   return (
     <HeadlineContext.Provider value={headlineRegistry}>
       <article
@@ -282,6 +291,7 @@ export function Page({
             DOM traversal and would see it. */}
         <header
           data-terp="page-header"
+          data-title-hidden={hideTitle || undefined}
           data-has-meta={metaAttribute}
           data-record-context={(slotOwner === "DetailPage" && hasDescription) || undefined}
         >

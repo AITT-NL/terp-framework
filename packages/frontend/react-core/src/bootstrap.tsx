@@ -142,6 +142,8 @@ export interface RenderTerpAppOptions {
    * a slot that existed and was unreachable from the entry point every app uses.
    */
   headerActions?: ReactNode;
+  /** Keep a compact action beside the phone menu. Defaults to a separate wrapping row. */
+  mobileHeaderActions?: "inline" | "row";
   /**
    * Per-code overrides and additions for the error copy an app shows
    * ({@link ErrorMessagesProvider}), which win over the platform's own wording for its codes
@@ -405,6 +407,7 @@ export function renderTerpApp(options: RenderTerpAppOptions): void {
     logo: options.logo,
     logoDark: options.logoDark,
     headerActions: options.headerActions,
+    mobileHeaderActions: options.mobileHeaderActions,
     footer: options.footer,
     contentWidth: options.contentWidth,
     density: options.density,

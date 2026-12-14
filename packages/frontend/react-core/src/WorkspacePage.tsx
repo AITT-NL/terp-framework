@@ -63,6 +63,12 @@ export interface CanvasHostProps {
    */
   label: UiText;
   /**
+   * Remove the card frame and extend the drawing through the workspace's side
+   * gutters. With only a visually hidden title the drawing also fills the
+   * available height. Inset floating controls inside the drawing itself.
+   */
+  edgeToEdge?: boolean;
+  /**
    * Optional named panel at the inline end of the drawing. The caller owns its contents
    * and visibility, so the toggle can live in the page actions. Supplying an id lets the
    * toggle reference the panel with aria-controls. Setting sidePanel to null closes it.
@@ -96,10 +102,10 @@ export interface CanvasHostProps {
  * drawn around the canvas would be clipped with it, so the host draws the framework's focus
  * ring on itself while the canvas has keyboard focus. It renders no inline style.
  */
-export function CanvasHost({ label, children, sidePanel }: CanvasHostProps) {
+export function CanvasHost({ label, children, sidePanel, edgeToEdge }: CanvasHostProps) {
   const resolve = useUiText();
   return (
-    <section data-terp="canvas-host" aria-label={resolve(label)}>
+    <section data-terp="canvas-host" data-edge-to-edge={edgeToEdge || undefined} aria-label={resolve(label)}>
       {/* The layer is what gives the canvas a definite box. The host's own height comes from
           flex growth, which a child's percentage height cannot resolve against, and a canvas
           library's root is positioned by the library's own sheet rather than by ours. The

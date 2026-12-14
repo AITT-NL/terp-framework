@@ -292,6 +292,8 @@ export interface BuildAppRouterOptions {
   logoDark?: ReactNode;
   /** App-specific actions in the header. */
   headerActions?: ReactNode;
+  /** Keep a compact action beside the phone menu. Defaults to a separate wrapping row. */
+  mobileHeaderActions?: "inline" | "row";
   /** Footer line under the content; default: a muted line with the app title. */
   footer?: ReactNode;
   /**
@@ -522,6 +524,7 @@ export function buildAppRouter(
         logo={brandMark(layout.brand?.logo) ?? options.logo}
         logoDark={brandMark(layout.brand?.logoDark) ?? options.logoDark}
         headerActions={options.headerActions}
+        mobileHeaderActions={options.mobileHeaderActions}
         footer={options.footer}
         contentWidth={layout.contentWidth}
         density={layout.density}
