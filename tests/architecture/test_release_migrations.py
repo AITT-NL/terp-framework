@@ -327,6 +327,25 @@ def test_a_zip_archive_that_declares_a_history_is_refused_and_one_that_does_not_
     assert kept.zipped["opt/corrupt.zip"] == {}, "an archive whose directory cannot be read holds nothing"
 
 
+def test_a_file_is_a_zip_archive_where_its_last_65_633_bytes_hold_an_end_record_signature() -> None:
+    """sign decides what ends like a zip archive the way zipfile and zipimport look for one, in the
+    last 65,633 bytes, and not by ``zipfile.is_zipfile``, whose answer changes with the Python that
+    runs sign. An archive with the longest comment zipfile reads is read like any other."""
+    signature = b"PK\x05\x06"
+    raw = io.BytesIO()
+    with zipfile.ZipFile(raw, "w") as archive:
+        archive.writestr("x-1.0.dist-info/entry_points.txt", b"[console_scripts]\nx = x:main\n")
+        archive.comment = b"#" * 65_535
+    _, kept = _read_layers(layer(
+        ("opt/at-the-edge", signature + bytes(65_633 - len(signature))),
+        ("opt/past-the-edge", signature + bytes(65_634 - len(signature))),
+        ("opt/shorter", signature + bytes(40_000)),
+        ("opt/commented.zip", raw.getvalue()),
+    ))
+    assert sorted(kept.zipped) == ["opt/at-the-edge", "opt/commented.zip", "opt/shorter"]
+    assert kept.zipped["opt/commented.zip"] == {"x-1.0.dist-info/entry_points.txt": b"[console_scripts]\nx = x:main\n"}
+
+
 @pytest.mark.parametrize("damage", ["zstandard", "crc"])
 def test_an_entry_points_member_sign_cannot_read_is_refused(damage: str) -> None:
     """The image's own Python may read what sign's cannot: Python 3.14 reads a member compressed
