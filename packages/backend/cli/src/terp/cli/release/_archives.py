@@ -26,7 +26,7 @@ _END = b"PK\x05\x06"
 
 #: The last bytes of a file in which a reader looks for that signature: zipimport looks in the
 #: last 65,633 (a comment of up to 65,535 bytes, the 22-byte record, and the 56 and 20 bytes of
-#: the two records a ZIP64 archive puts before it), zipfile in the last 65,557, fewer.
+#: the two records a ZIP64 archive puts before it). zipfile searches a shorter window.
 _SEARCHED = 65_535 + 22 + 56 + 20
 
 

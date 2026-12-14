@@ -345,6 +345,20 @@ def test_a_file_is_a_zip_archive_where_its_last_65_633_bytes_hold_an_end_record_
     assert sorted(kept.zipped) == ["opt/at-the-edge", "opt/commented.zip", "opt/shorter"]
     assert kept.zipped["opt/commented.zip"] == {"x-1.0.dist-info/entry_points.txt": b"[console_scripts]\nx = x:main\n"}
 
+    # One trailing byte puts the signature 65,558 bytes from the end, still in zipfile's
+    # search window on Python 3.13. Check what the running interpreter can read.
+    trailing = raw.getvalue() + b"!"
+    _, kept = _read_layers(layer(("opt/trailing.zip", trailing)))
+    member = "x-1.0.dist-info/entry_points.txt"
+    try:
+        reader = zipfile.ZipFile(io.BytesIO(trailing))
+    except zipfile.BadZipFile:
+        expected = {}
+    else:
+        with reader:
+            expected = {member: reader.read(member)}
+    assert kept.zipped["opt/trailing.zip"] == expected
+
 
 @pytest.mark.parametrize("damage", ["zstandard", "crc"])
 def test_an_entry_points_member_sign_cannot_read_is_refused(damage: str) -> None:
