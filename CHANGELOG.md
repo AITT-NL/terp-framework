@@ -12,6 +12,11 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `terp release sign` decides itself which files of an image are zip archives: those whose last
+  65,633 bytes hold the signature of an end of central directory record, where zipfile and
+  zipimport look for one. It asked `zipfile.is_zipfile()`, whose answer for a file that only ends
+  like an archive changed in Python 3.14.11 and 3.15.3 (CPython gh-161094), so the same image read
+  differently depending on the Python that ran `sign`.
 - `terp guide testing` opens with a route test for a scaffolded module, which the gate runs
   against `terp new module`. It shows how a module with its own permission composes the app
   in the test and grants that permission. `terp_module_db()` without models creates every
