@@ -30,9 +30,8 @@ _END = b"PK\x05\x06"
 _SEARCHED = 65_535 + 22 + 56 + 20
 
 
-def _ends_like_an_archive(data: bytes) -> bool:
-    """Whether *data* ends like a zip archive: its last :data:`_SEARCHED` bytes hold the signature
-    of an end of central directory record, where zipfile and zipimport look for one.
+def _archive_end_record(data: bytes) -> int:
+    """Offset of the last end record signature in the readers' search window, or -1.
 
     sign decides this itself rather than asking :func:`zipfile.is_zipfile`, whose answer depends
     on the Python that runs sign: for a record that names a central directory starting before the
@@ -41,7 +40,7 @@ def _ends_like_an_archive(data: bytes) -> bool:
     Python reads, and in no version does zipfile or zipimport read a member of a file without
     that signature where it looks.
     """
-    return data.find(_END, max(len(data) - _SEARCHED, 0)) >= 0
+    return data.rfind(_END, max(len(data) - _SEARCHED, 0))
 
 
 def _member(path: str, archive: zipfile.ZipFile, info: zipfile.ZipInfo, limit: int) -> bytes:
@@ -66,11 +65,16 @@ def _member(path: str, archive: zipfile.ZipFile, info: zipfile.ZipInfo, limit: i
 
 def zipped(path: str, data: bytes, limit: int) -> dict[str, bytes] | None:
     """At most *limit* bytes of each ``entry_points.txt`` the zip archive *data* at *path* holds,
-    or ``None`` for a file that does not end like one (:func:`_ends_like_an_archive`). An archive
-    whose central directory cannot be read holds nothing, as for importlib.metadata, since a file
-    can end like a zip archive and be none."""
-    if not _ends_like_an_archive(data):
+    or ``None`` for a file without an end record signature in the readers' search window."""
+    end_record = _archive_end_record(data)
+    if end_record < 0:
         return None
+    if len(data) - end_record > 22 + 65_535:
+        # Trailing bytes can put the record in Python 3.13's search window but beyond a
+        # newer reader's. Keep the complete record and its comment at their original offsets.
+        comment_start = end_record + 22
+        comment_size = int.from_bytes(data[comment_start - 2 : comment_start], "little")
+        data = data[:comment_start + comment_size]
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
         infos = archive.infolist()
