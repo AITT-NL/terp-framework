@@ -29,6 +29,12 @@ _END = b"PK\x05\x06"
 #: the two records a ZIP64 archive puts before it). zipfile searches a shorter window.
 _SEARCHED = 65_535 + 22 + 56 + 20
 
+#: The last bytes of a file in which zipfile, and so importlib.metadata, looks for that signature:
+#: Python 3.13 looks in the last 65,558, one byte further than a newer zipfile's 65,557 (a comment
+#: of up to 65,535 bytes and the 22-byte record). No zipfile reads a record further from the end.
+_ZIPFILE_SEARCHED = (1 << 16) + 22
+_NEWER_ZIPFILE_SEARCHED = 65_535 + 22
+
 
 def _archive_end_record(data: bytes) -> int:
     """Offset of the last end record signature in the readers' search window, or -1.
@@ -69,7 +75,11 @@ def zipped(path: str, data: bytes, limit: int) -> dict[str, bytes] | None:
     end_record = _archive_end_record(data)
     if end_record < 0:
         return None
-    if len(data) - end_record > 22 + 65_535:
+    distance = len(data) - end_record
+    if distance > _ZIPFILE_SEARCHED:
+        # zipimport looks this far back, but no zipfile does, so importlib.metadata reads nothing.
+        return {}
+    if distance > _NEWER_ZIPFILE_SEARCHED:
         # Trailing bytes can put the record in Python 3.13's search window but beyond a
         # newer reader's. Keep the complete record and its comment at their original offsets.
         comment_start = end_record + 22
