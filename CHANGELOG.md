@@ -12,6 +12,10 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `terp inspect module notes` lists the files, declarations, tests, tables, migration
+  history and shared entries that go with a module. `terp inspect cut notes,tasks`
+  separates dependencies that cross a proposed boundary from those inside it, with
+  source locations at both ends. Both commands accept `--json` (ADR 0243).
 - `terp guide testing` opens with a route test for a scaffolded module, which the gate runs
   against `terp new module`. It shows how a module with its own permission composes the app
   in the test and grants that permission. `terp_module_db()` without models creates every

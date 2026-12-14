@@ -136,6 +136,19 @@ Two read-only commands build on `terp inspect control-plane` (ADR 0002, item 7).
 
 Neither command moves a file, changes a declaration or touches the data.
 
+**Implementation of decision 3.** Both commands take `--app-root` and print text
+or `--json`. A cut reports `crossing` and `inside` separately. The module name
+comes from the manifest. The directory still names its migration history and
+tests. The commands import the same trusted declarations and models as the
+control-plane and schema inspections. They read the composition root as source
+so inspection runs no startup migration check. They include unmounted manifests
+and direct subscriptions in files the app imports only at startup.
+
+Until decisions 1 and 2 land, a route, permission claim, event emitter or job
+handler identifies its module where available. Otherwise the dotted prefix is
+a convention, including for schedules. The report gives locations in the
+existing shared catalogs. It adds no naming check and moves no authority.
+
 ### 4. A module is the first of six kinds of unit
 
 Decisions 1 to 3 are the first step, and they stand on their own. The six kinds share

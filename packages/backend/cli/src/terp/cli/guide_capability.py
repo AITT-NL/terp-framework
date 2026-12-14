@@ -37,6 +37,15 @@ Using capabilities
       create_app(specs, principal_provider=..., control_plane=...,
                  audit_sink=persist_audit, event_dispatcher=dispatch_in_process,
                  permission_enforcer=enforce_permission, discover_capabilities=True)
+- Before moving an app module, run these from the project root:
+      terp inspect module notes
+      terp inspect cut notes,tasks --json
+  The first lists the module's files, authority, tests, translations, tables, migration
+  history and entries in shared files. The second separates the dependencies that cross
+  the boundary in either direction from those inside it. Check both ends of each edge.
+  An event can have a subscriber outside any module. Both commands read manifests,
+  catalogs and models without starting the app. Use --app-root for another project.
+  Select app modules by ModuleSpec.name. For capabilities use terp inspect capabilities.
 - You can always drop to native FastAPI/SQLModel — the same gate rules still apply.
 - Outbound HTTP is a capability concern, never a module concern: importing httpx /
   httpx2 / requests / urllib.request / urllib3 / aiohttp in a module is refused by the

@@ -1,0 +1,168 @@
+"""The files a module owns and the entries it shares with the rest of the app."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from terp.arch._ast import parse
+from terp.arch.rules._support import _ALLOW_TOKEN_RE, _file_comments
+from terp.arch.rules.migrations import (
+    _is_revision_file,
+    _module_constant,
+    _parent_revisions,
+)
+from terp.arch.rules.structure import _tests_roots
+
+
+def _files(root, directory):
+    return sorted(
+        path.relative_to(root).as_posix()
+        for path in directory.rglob("*")
+        if path.is_file()
+        and not path.is_symlink()
+        and path.suffix not in {".pyc", ".pyo"}
+        and not {"__pycache__", "node_modules", ".pytest_cache"}
+        & set(path.relative_to(root).parts)
+    )
+
+
+def _tests(root, package, label):
+    paths = []
+    for tests in _tests_roots(root / package):
+        paths.extend(_files(root, tests / label))
+        for pattern in (f"test_{label}.py", f"test_{label}_*.py"):
+            paths.extend(
+                p.relative_to(root).as_posix()
+                for p in tests.glob(pattern)
+                if p.is_file()
+            )
+    return sorted(paths)
+
+
+def _migration(root, tree):
+    history = []
+    for path in sorted(tree.versions_path.glob("*.py")):
+        if _is_revision_file(path):
+            source = parse(path)
+            revision = _module_constant(source, "revision")
+            parent = _module_constant(source, "down_revision")
+            history.append(
+                {
+                    "file": path.relative_to(root).as_posix(),
+                    "revision": revision[0] if revision else None,
+                    "parents": list(_parent_revisions(parent[0])) if parent else [],
+                }
+            )
+    return {"label": tree.label, "history": history}
+
+
+def _json(path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def _authz(root, module):
+    entries = _json(root / "authz-surface.json").get("modules", [])
+    return [
+        f"authz-surface.json#/modules/{index}"
+        for index, entry in enumerate(entries)
+        if entry["name"] == module
+    ]
+
+
+def _marker(budget, token, path, line):
+    return {"budget": budget, "marker": token, "source": f"{path}:{line}"}
+
+
+def _backend_markers(root, files):
+    for path in files:
+        if path.endswith(".py"):
+            for line, comment in _file_comments(
+                (root / path).read_text(encoding="utf-8")
+            ):
+                for token in _ALLOW_TOKEN_RE.findall(comment):
+                    yield _marker("escape-hatch-budget.json", token, path, line)
+
+
+# The frontend budget counts markers inside comments, never examples in strings.
+_JS = re.compile(
+    r"""(?P<comment>//[^\n]*|/\*.*?\*/)|(?P<quote>["'\x60])(?:\\.|(?!(?P=quote))[^\\])*(?P=quote)""",
+    re.S,
+)
+_MARKER = re.compile(r"(terp-allow-[a-z0-9-]+)(?::.*)?\s*(?:\*/)?\s*$")
+_ID = re.compile(r"""\bid\s*:\s*["']([^"']+)["']""")
+_DESCRIPTOR = re.compile(
+    r"""\bid\s*:\s*["']([^"']+)["']\s*,\s*message\s*:|<Trans\b[^>]*?\bid\s*=\s*["']([^"']+)["']"""
+)
+
+
+def _frontend(root, files, module, operations):
+    messages = _json(root / "frontend/i18n.json").get("locales", {})
+    keys = {key for locale in messages.values() for key in locale.get("messages", {})}
+    translations = {
+        key for key in keys if key.startswith(module + ".") or key in operations
+    }
+    markers = []
+    for path in files:
+        if Path(path).suffix not in {
+            ".ts",
+            ".tsx",
+            ".mts",
+            ".cts",
+            ".js",
+            ".jsx",
+            ".mjs",
+            ".cjs",
+        }:
+            continue
+        text = (root / path).read_text(encoding="utf-8")
+        # A new source-locale descriptor need not have a target catalog entry yet.
+        code = _JS.sub(lambda m: " " if m["comment"] else m[0], text)
+        translations.update(keys.intersection(_ID.findall(code)))
+        translations.update(
+            descriptor or tag for descriptor, tag in _DESCRIPTOR.findall(code)
+        )
+        if "terp-allow-" in text:
+            for comment in _JS.finditer(text):
+                if comment["comment"]:
+                    start = text.count("\n", 0, comment.start()) + 1
+                    for line, content in enumerate(comment[0].splitlines(), start):
+                        if match := _MARKER.search(content):
+                            markers.append(
+                                _marker(
+                                    "frontend/escape-hatch-budget.json",
+                                    match[1],
+                                    path,
+                                    line,
+                                )
+                            )
+    return sorted(translations), markers
+
+
+def inventory(root, package, module, tree, graph):
+    backend = _files(root, tree.path.parent)
+    frontend = _files(root, root / "frontend/src/modules" / tree.label)
+    declarations = graph.declarations(module)
+    translations, markers = _frontend(
+        root, frontend, module, declarations["operations"]
+    )
+    regenerate = ["openapi.json"]
+    if frontend:
+        regenerate.append("frontend/src/routes.gen.d.ts")
+    return {
+        "module": module,
+        "backend": backend,
+        "frontend": frontend,
+        "tests": _tests(root, package, tree.label),
+        "declarations": declarations,
+        "translations": translations,
+        "tables": sorted(
+            t["name"] for t in graph.tables.values() if graph.table_owner(t) == module
+        ),
+        "migration": _migration(root, tree),
+        "mounts": sorted(graph.sources.mounts.get(module, ())),
+        "budgets": [*_backend_markers(root, backend), *markers],
+        "authz": _authz(root, module),
+        "regenerate": regenerate,
+    }
