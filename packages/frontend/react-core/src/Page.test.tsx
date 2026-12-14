@@ -15,6 +15,27 @@ import { Button } from "./ui/Button";
 afterEach(cleanup);
 
 describe("Page", () => {
+  it("can take a lone title out of the layout while retaining its h1", () => {
+    const view = render(<OverviewPage title="Tasks" titleVisibility="visually-hidden">Body</OverviewPage>);
+    const band = () => screen.getByRole("heading", { name: "Tasks", level: 1 }).closest("header");
+    expect(band()).toHaveAttribute("data-title-hidden");
+    view.rerender(<OverviewPage title="Tasks">Body</OverviewPage>);
+    expect(band()).not.toHaveAttribute("data-title-hidden");
+  });
+
+  it("keeps navigation and actions visible even when the title alone would be hidden", () => {
+    const view = render(
+      <Page title="Tasks" titleVisibility="visually-hidden" actions={<Button>Add</Button>}>Body</Page>,
+    );
+    expect(screen.getByRole("button").closest("header")).not.toHaveAttribute("data-title-hidden");
+    view.rerender(
+      <Page title="Tasks" titleVisibility="visually-hidden" breadcrumbs={[{ label: "Home", to: "/" }]}>
+        Body
+      </Page>,
+    );
+    expect(screen.getByRole("link").closest("header")).not.toHaveAttribute("data-title-hidden");
+  });
+
   it("renders the h1 title, the actions slot, and the body", () => {
     render(
       <Page title="Tasks" actions={<Button>New</Button>}>

@@ -48,6 +48,17 @@ also carries JSDoc, so your editor shows the same guidance inline. **Never deep-
   `theme.css` sets one, and moving a step in `:root` still moves every role left unset. A
   component of the app's own reads the same roles in its CSS Module, so it follows the house as
   the framework's components do.
+- **Full-width workspaces** can use `<CanvasHost edgeToEdge>` to remove the
+  frame and span the shell's content column. With a visually hidden heading
+  and no sequence bar, the host also reaches the shell header and bottom edge.
+  Keep a comfortable inset around floating tools inside the drawing.
+- **Phone actions** normally wrap below the navigation. Set
+  `mobileHeaderActions="inline"` for one compact control that fits beside the
+  menu. Check the narrowest supported viewport with long translated labels.
+- **Title visibility** defaults to a visible page heading. Where the body already
+  identifies the view, set `titleVisibility="visually-hidden"` on a page to keep
+  the accessible heading and free the space above the body. Parent breadcrumbs,
+  actions, badges, descriptions and summaries keep the band visible.
 - **Page hierarchy** can be set for the whole app in `:root`. Set `--page-title-size` to
   size the current page heading independently of its breadcrumb links. Set `--page-section-gap`
   to space the direct sections of a page. The defaults are `var(--font-size-sm)` and

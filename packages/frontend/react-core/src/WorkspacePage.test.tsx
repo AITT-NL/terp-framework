@@ -47,6 +47,17 @@ describe("WorkspacePage (ADR 0179)", () => {
 });
 
 describe("CanvasHost", () => {
+  it("only removes the frame on request and keeps the drawing mounted", () => {
+    const drawing = <svg data-testid="surface" />;
+    const { rerender } = render(<CanvasHost label="Map">{drawing}</CanvasHost>);
+    const host = screen.getByRole("region", { name: "Map" });
+    const surface = screen.getByTestId("surface");
+    expect(host).not.toHaveAttribute("data-edge-to-edge");
+    rerender(<CanvasHost label="Map" edgeToEdge>{drawing}</CanvasHost>);
+    expect(host).toHaveAttribute("data-edge-to-edge", "true");
+    expect(screen.getByTestId("surface")).toBe(surface);
+  });
+
   it("toggles a named panel without remounting the drawing", () => {
     const drawing = <svg data-testid="drawing" />;
     const panel = { label: "Properties", id: "properties", content: <p>Width</p> };
