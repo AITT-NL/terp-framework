@@ -20,6 +20,29 @@ ENTRY_POINTS = "entry_points.txt"
 #: refused by name.
 MOST_MEMBERS = 100_000
 
+#: The signature of an end of central directory record, which zipfile and zipimport look for
+#: first.
+_END = b"PK\x05\x06"
+
+#: The last bytes of a file in which a reader looks for that signature: zipimport looks in the
+#: last 65,633 (a comment of up to 65,535 bytes, the 22-byte record, and the 56 and 20 bytes of
+#: the two records a ZIP64 archive puts before it), zipfile in the last 65,557, fewer.
+_SEARCHED = 65_535 + 22 + 56 + 20
+
+
+def _ends_like_an_archive(data: bytes) -> bool:
+    """Whether *data* ends like a zip archive: its last :data:`_SEARCHED` bytes hold the signature
+    of an end of central directory record, where zipfile and zipimport look for one.
+
+    sign decides this itself rather than asking :func:`zipfile.is_zipfile`, whose answer depends
+    on the Python that runs sign: for a record that names a central directory starting before the
+    file, Python 3.13 answers True, 3.14.0 to 3.14.10 and 3.15.0 to 3.15.2 raise ``ValueError``,
+    and 3.14.11 and 3.15.3 answer False (CPython gh-161094). What matters is what the image's own
+    Python reads, and in no version does zipfile or zipimport read a member of a file without
+    that signature where it looks.
+    """
+    return data.find(_END, max(len(data) - _SEARCHED, 0)) >= 0
+
 
 def _member(path: str, archive: zipfile.ZipFile, info: zipfile.ZipInfo, limit: int) -> bytes:
     """At most *limit* bytes of the member *info* of the archive at *path*.
@@ -43,14 +66,11 @@ def _member(path: str, archive: zipfile.ZipFile, info: zipfile.ZipInfo, limit: i
 
 def zipped(path: str, data: bytes, limit: int) -> dict[str, bytes] | None:
     """At most *limit* bytes of each ``entry_points.txt`` the zip archive *data* at *path* holds,
-    or ``None`` for a file that is no zip archive. An archive whose central directory cannot be
-    read holds nothing, as for importlib.metadata, since a file can end like a zip archive and be
-    none."""
-    try:
-        if not zipfile.is_zipfile(io.BytesIO(data)):
-            return None
-    except Exception:  # 3.14 checks the directory an end record names and raises where 3.13 answers True
-        return {}  # either way it ends like an archive whose directory cannot be read: it holds nothing
+    or ``None`` for a file that does not end like one (:func:`_ends_like_an_archive`). An archive
+    whose central directory cannot be read holds nothing, as for importlib.metadata, since a file
+    can end like a zip archive and be none."""
+    if not _ends_like_an_archive(data):
+        return None
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
         infos = archive.infolist()
