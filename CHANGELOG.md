@@ -12,6 +12,15 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `terp guide escape_hatch_budget` now explains each budget finding and who approves a
+  budget line: in Terp Studio the project's owner under Controles, elsewhere the reviewer
+  of the change. The backend's and the frontend's findings for a missing or raised line
+  point there, and `terp guide secrets` and `terp guide no_adhoc_config_decrypt` show the
+  decrypt site's marker. The app's `AGENTS.md` keeps a marker that a recipe prescribes,
+  with its reason, and treats its budget line as a proposal a person approves. An agent
+  that followed the secrets recipe used to meet a red budget finding whose guide only told
+  it not to add an opt-out.
+
 - `terp guide access` maps row access and tenant scope together when choosing a
   profile. Its tenant owner-writes example selects `tenant-owner-writes`, and it
   explains why tenant middleware alone does not isolate an application-scoped
@@ -140,6 +149,47 @@ decision, 0001 onwards.
   an unchanged draft, and a refused save preserves the draft for retry.
 
 - Custom create forms can use `useCreateDraft` to accept one save at a time and preserve edits made while saving. New frontend modules include an editable form using the hook and tests for duplicate submission, editing during a save and retry. The list shows how to connect the form when creation is enabled.
+
+- **The egress client goes out through the proxy a proxy-only host names (ADR 0242).** On a
+  host whose only way out is a forward proxy, every call an app made through `EgressClient`
+  failed in Test and production: the transport read no proxy, and only a sender of the
+  deployment's own could route through one, which no deployment supplied. The default
+  transport now reads `HTTPS_PROXY` and `NO_PROXY`, and nothing else the environment holds,
+  when the client is built, and tunnels an `https` request through the proxy with `CONNECT`,
+  with the scheme rule and the exact-host allowlist checked first, no redirect followed, one
+  deadline over the whole exchange and TLS verified against the destination's name. Before
+  the tunnel, the egress guard in force holds the name and the client resolves it, so a name
+  whose addresses the private-address denylist refuses is refused as on a direct request; the
+  proxy then resolves the name itself, and nothing is pinned. A name only the proxy resolves to
+  an internal address, or one rebound between the two lookups, is the proxy's own destination
+  rules to hold. An IPv6-literal destination is refused through the proxy, with a host name or a
+  `NO_PROXY` entry as the remedy. `NO_PROXY` is read by the grammar terp-spec 0.54.0 states for
+  every reader, which the deploy tool that writes it applies too. Destinations `NO_PROXY` names,
+  loopback and plain `http` go direct, resolved and pinned as before. The proxy may sit on a
+  private address; credentials in its address go to it as `Proxy-Authorization` and into no log
+  line or error. `create_app` reads both values once before the app serves (a boot check), so
+  outside `ENVIRONMENT=local` a value the client cannot read refuses the start with a sentence
+  that names the variable, the entry and what to write. A client built anyway refuses with the
+  new `EgressProxyConfigurationError` (500), whose message is generic and whose log context
+  carries that sentence; OIDC answers it with its uniform 502. **A new stop on a deployed app:**
+  in staging or production, an `HTTPS_PROXY` or `NO_PROXY` the client cannot read now stops the
+  start, also for an app that never calls out through the proxy, because the boot check reads
+  the environment and not the app's calls. Write `HTTPS_PROXY` as `http://host:port`, and
+  correct or remove the `NO_PROXY` entry the refusal names. With the egress guard installed,
+  the client's own connection to the proxy, to the proxy's own addresses, is admitted and no
+  other library's. Webhook delivery stays direct. The release jobs and `terp maintenance` use
+  the same client, so on a machine that sets `HTTPS_PROXY` they now go through it, and an
+  inspecting proxy's CA belongs in `SSL_CERT_FILE`. **A new stop on a developer machine:** where
+  `HTTPS_PROXY` or `NO_PROXY` holds a value the client cannot read (no port, an `https://` or
+  SOCKS proxy, a `NO_PROXY` entry such as `10.*` or `<local>`), `terp release` now stops with
+  `this machine's proxy setting cannot be used: ...`, and `terp maintenance` reports the
+  vulnerability database and the registries as not reached with the same sentence. The remedy is
+  in it: write `HTTPS_PROXY` as `http://host:port`, and correct or remove the `NO_PROXY` entry it
+  names. The contracts move to terp-spec 0.54.0, and every pin with them: it reserves the proxy
+  names in both spellings (`https_proxy`, `http_proxy`, `no_proxy` and `all_proxy` beside the
+  uppercase four), states `NO_PROXY`'s grammar (`packages/spec/docs/proxy-variables.md`) and
+  ships the examples each reader runs as `proxy-variables.fixtures.json`, in the wheel and the npm
+  package alike. Release `spec-v0.54.0` before the framework release that pins it.
 
 ## 0.52.0 — 2026-12-08
 

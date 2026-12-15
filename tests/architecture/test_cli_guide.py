@@ -305,6 +305,47 @@ def test_outbound_http_rule_guide_is_truthful_and_preserves_the_feature() -> Non
     assert "no_raw_outbound_http" in guide_choices()
 
 
+def test_escape_hatch_budget_guide_names_who_approves_the_line_and_where() -> None:
+    """The budget finding's own `fix` is `terp guide escape_hatch_budget`. It must say what
+    each finding means and that the line is a person's decision, with the route in Terp
+    Studio, instead of only the rule's name and the generic "do not add an opt-out"."""
+    text = guide("escape_hatch_budget")
+    head = " ".join(text.split("Related authoring pattern")[0].split())  # wrapping aside
+    # The rule itself, from the standalone check's docstring rather than its bare name.
+    assert "must match the checked-in budget" in head
+    assert "is not in the budget" in head and "rose to N (budget M)" in head
+    assert "unbudgeted marker '<marker>' used N time(s)" in head  # the frontend's wording
+    assert "is a proposal: a person approves it, never its author" in head
+    # The check alone keeps no history, so the guide never promises it stays red.
+    assert "passes once the line matches, whoever wrote it" in head
+    assert "stays red until that person" not in head
+    assert "In Terp Studio, the project's owner, under Controles" in head
+    assert "writes the line once the owner approves" in head
+    assert "Studio's own check stays red until the owner has approved that count" in head
+    assert "Elsewhere, the reviewer of the change approves the line in the diff" in head
+    assert "dropped to N (budget M)" in head and "needs no approval" in head
+    assert "terp guide secrets" in head
+    assert "do not add an opt-out merely to turn it green" not in head
+
+
+def test_secrets_guide_shows_the_decrypt_marker_and_who_budgets_it() -> None:
+    text = " ".join(guide("secrets").split())  # wrapping aside
+    assert "# arch-allow-no-adhoc-config-decrypt: the one registered decrypt site" in text
+    assert "is a person's to approve, never its author's" in text
+    assert "elsewhere the reviewer of the change (`terp guide escape_hatch_budget`)" in text
+    assert "stays red" not in text.split("ROTATING")[0]
+
+
+def test_the_decrypt_rule_guide_sends_its_reader_to_the_secrets_recipe() -> None:
+    """The rule's own `fix` is `terp guide no_adhoc_config_decrypt`; its topic is the broad
+    capability guide, so the rule names the recipe that prescribes its one marker."""
+    head = " ".join(guide("no_adhoc_config_decrypt").split("Related authoring pattern")[0].split())
+    assert "@register_decrypt_call_site" in head and "`terp guide secrets`" in head
+    assert "# arch-allow-no-adhoc-config-decrypt: <reason>" in head
+    assert "It is the only marker this rule takes" in head
+    assert "terp guide escape_hatch_budget" in head
+
+
 def test_jobs_guide_refuses_to_trade_ownership_for_scheduled_maintenance() -> None:
     text = guide("jobs")
     assert "CANNOT update or delete a user's OwnedMixin row" in text
