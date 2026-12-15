@@ -99,6 +99,10 @@ describe("checkBudget", () => {
       '{ "terp-allow-token-styled-elements": 1 }',
     );
     expect(check(root).join("\n")).toMatch(/rose to 2/);
+    // Terp Studio reads the marker and its count from these exact words to put the line to the
+    // project's owner (its budget_requests.py): keep their shape, or change Studio with them.
+    expect(check(root).join("\n")).toMatch(/marker 'terp-allow-token-styled-elements' rose to 2 \(budget 1\)/);
+    expect(check(root).join("\n")).toMatch(/a person approves the line: terp guide escape_hatch_budget/);
   });
 
   it("fails when a marker dropped below its budget (lock in the win)", () => {
@@ -109,6 +113,9 @@ describe("checkBudget", () => {
   it("fails on an unbudgeted marker", () => {
     const root = appRoot({ "a/x.tsx": MARKED }, "{}");
     expect(check(root).join("\n")).toMatch(/unbudgeted marker/);
+    // The shape Terp Studio reads (see the rise above): the marker, then how often it is used.
+    expect(check(root).join("\n")).toMatch(/unbudgeted marker 'terp-allow-token-styled-elements' used 1 time\(s\)/);
+    expect(check(root).join("\n")).toMatch(/a person approves the line: terp guide escape_hatch_budget/);
   });
 
   it("fails closed on a missing budget file", () => {
