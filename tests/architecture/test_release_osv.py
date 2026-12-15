@@ -113,6 +113,22 @@ def test_the_egress_client_is_https_or_loopback_http() -> None:
     assert local.allowed_schemes == ("http", "https") and local.allow_private_addresses is True
 
 
+def test_a_proxy_setting_the_egress_client_cannot_read_is_the_jobs_own_refusal(monkeypatch) -> None:
+    """``terp release`` and ``terp maintenance`` build their egress client per URL, and it
+    reads ``HTTPS_PROXY`` and ``NO_PROXY`` (ADR 0242). A value it cannot read is the CLI's
+    refusal, with the remedy, rather than an uncaught error."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+    monkeypatch.setenv("NO_PROXY", "<local>")
+    with pytest.raises(ReleaseError) as refused:
+        _common.egress_client("https://api.osv.dev/v1/querybatch", 10)
+    assert str(refused.value).startswith(
+        "this machine's proxy setting cannot be used: NO_PROXY entry 1 ('<local>') is not one"
+    )
+    assert "Correct the entry or remove it" in str(refused.value)
+    with pytest.raises(ReleaseError, match="^this machine's proxy setting cannot be used"):
+        _osv.query_batch("https://api.osv.dev", ["pkg:pypi/x@1"])
+
+
 def test_without_the_egress_capability_the_database_is_not_asked(monkeypatch) -> None:
     import builtins
 

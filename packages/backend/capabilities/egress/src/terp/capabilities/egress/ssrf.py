@@ -104,9 +104,11 @@ def as_ip_literal(host: str) -> str | None:
 def resolve_host(host: str) -> list[str]:
     """Every address *host* resolves to (all A / AAAA records).
 
-    Raises :class:`OSError` when the name does not resolve; every caller treats that as
+    Raises :class:`OSError` when the name does not resolve. A pinned request treats that as
     a refusal rather than an attempt, so an unresolvable name can never fall back to an
-    ambiguous or attacker-controlled lookup at send time.
+    ambiguous or attacker-controlled lookup at send time. Through the operator's proxy an
+    unresolvable name is tunnelled instead, because the proxy resolves it and this process
+    pins nothing (ADR 0242).
     """
     infos = socket.getaddrinfo(host, None)
     return [info[4][0] for info in infos]

@@ -5,7 +5,8 @@ reads what the registry holds over the OCI distribution API, through the platfor
 egress client (:mod:`terp.capabilities.egress`): an allowlist of exactly the release registry,
 a timeout, a bounded read, no redirect followed but the one a blob store answers with, and
 every address checked against the SSRF denylist, which only a registry on this machine's
-loopback relaxes. Whatever comes back is accepted only when its SHA-256 is the digest asked
+loopback relaxes (through an operator's proxy, every address this machine resolves the name
+to: ADR 0242). Whatever comes back is accepted only when its SHA-256 is the digest asked
 for, so a registry that answers wrongly is a refusal, never a different image.
 """
 
@@ -20,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from terp.cli.release._common import ReleaseError
+from terp.cli.release._common import ReleaseError, refuse_an_unusable_proxy_setting
 
 #: The manifest kinds a release image may be: an index (choose the platform) or one image.
 INDEX_TYPES = frozenset(
@@ -80,6 +81,7 @@ def egress_getter(host: str, *, http: bool) -> Getter:
         own = parts.netloc == host
         key = (parts.hostname or "", own, limit)
         if key not in clients:
+            refuse_an_unusable_proxy_setting()
             clients[key] = EgressClient(
                 EgressPolicy(
                     allowed_hosts=(key[0],),

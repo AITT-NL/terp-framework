@@ -263,6 +263,13 @@ def test_a_layer_is_read_under_the_layer_s_limit_after_a_manifest(monkeypatch) -
         get("http://127.0.0.1:5000/v2/x/blobs/sha256:z", {}, 32)
 
 
+def test_a_proxy_setting_the_egress_client_cannot_read_is_a_refusal_before_the_registry(monkeypatch) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", "socks5://proxy.example:1080")
+    get = _registry.egress_getter("registry.example", http=False)
+    with pytest.raises(ReleaseError, match="this machine's proxy setting cannot be used: HTTPS_PROXY is not"):
+        get("https://registry.example/v2/x/manifests/r1", {}, 10)
+
+
 def test_without_the_egress_capability_no_registry_is_read(monkeypatch) -> None:
     import sys
 
