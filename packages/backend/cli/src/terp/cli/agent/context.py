@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from . import guidance, validator
 from .local import checked_text
 
 EDITABLE = ("models.py", "schemas.py", "service.py", "router.py")
@@ -31,17 +32,21 @@ def read_source(path: Path) -> str:
     return checked_text(raw.decode("utf-8").replace("\r\n", "\n"))
 
 
-def snapshot(root: Path, package: str, module: str) -> dict[str, str]:
+def snapshot(root: Path, package: str, module: str, *, schema_only: bool = False) -> dict[str, str]:
     if not all(re.fullmatch(r"[a-z_][a-z0-9_]*", part) for part in (package, module)):
         raise ValueError("Use lowercase Python identifiers for the package and module.")
     folder = root.resolve(strict=True) / package / "modules" / module
-    return {name: read_source(folder / name) for name in (*EDITABLE, "module.py")}
+    names = ("schemas.py",) if schema_only else (*EDITABLE, "module.py")
+    return {name: read_source(folder / name) for name in names}
 
 
 def build_request(
-    model: str, action: str, task: str, sources: dict[str, str], targets: list[str]
+    model: str, action: str, task: str, sources: dict[str, str], targets: list[str],
+    *, field: str | None = None, profile: str = "auto", limit: int = 6144,
 ) -> dict[str, Any]:
-    if action == "review":
+    if field is not None:
+        instruction = validator.instruction(field)
+    elif action == "review":
         instruction = (
             "Review the module. Report concrete bugs, authorization risks and missing tests "
             "with file and line evidence. Use plain text. Do not claim tests were run."
@@ -61,9 +66,9 @@ def build_request(
     return {
         "model": model,
         "temperature": 0.2,
-        "max_tokens": 6144,
+        **guidance.inference(model, profile, limit),
         "messages": [
-            {"role": "system", "content": _SYSTEM + "\n" + instruction},
+            {"role": "system", "content": _SYSTEM + "\n" + guidance.reference() + "\n" + instruction},
             {"role": "user", "content": content},
         ],
     }

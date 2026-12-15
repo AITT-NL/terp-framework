@@ -29,6 +29,8 @@ decision, 0001 onwards.
 - The optional [local coding agent](docs/local-coding-agent.md) prepares reviewable Python
   patches for scaffolded modules. Preview the request offline, use a local model for an
   implementation, review or repair, and run the existing verification checks separately.
+  Requests include installed API guidance and support a single field validator shared by
+  both input schemas, model-specific inference options and a completion budget.
 
 - `terp release sign` decides itself which files of an image are zip archives: those whose last
   65,633 bytes hold the signature of an end of central directory record, where zipfile and

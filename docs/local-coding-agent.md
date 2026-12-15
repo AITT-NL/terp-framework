@@ -29,6 +29,29 @@ Choose an access profile deliberately with `terp guide access`. The create comma
 runs `terp new module`, including its normal filesystem writes. Follow its mounting
 and migration instructions. For an existing module, skip creation.
 
+## Give the model a smaller change
+
+Run `terp agent context` to print the same offline reference included in the system
+prompt. It reads schema defaults and signatures from installed packages. No model or
+application import is needed to print it. You can paste it into another coding tool.
+
+```sh
+terp agent implement rooms "Strip outer whitespace and reject blank names" --validator name --dry-run
+terp agent implement rooms "Strip outer whitespace and reject blank names" --validator name --output name.patch
+```
+
+In validator mode only `schemas.py` goes to the model. The answer supplies the
+body of a single function. The CLI generates the import and pre-validation methods
+in the matching Create and Update classes and emits a diff. The field must already
+exist in both classes. Review the body as arbitrary code before applying the diff.
+Try null, omission, oversized values and valid updates in an isolated test environment.
+
+`--inference auto` recognizes Qwen and Inkling at the start of the final model ID
+component. It requests disabled thinking on Qwen and low reasoning on Inkling.
+Use `--inference generic` to omit both optional parameters or explicitly select
+`qwen` or `inkling` for an alias. Server support varies. `--max-tokens` accepts
+128 through 8192 and defaults to 6144. A truncated reply is always refused.
+
 ## Preview and propose
 
 ```sh
