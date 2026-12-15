@@ -90,7 +90,8 @@ def test_refuse_ambiguous_edits(schema):
     for field in ("other", "class", "x.y"):
         with pytest.raises(ValueError):
             validator.render(src, field, _FUNCTION)
-    for code in (src + "validate_name = 0\n", src.replace("RoomUpdate", "FileUpdate"), src + src):
+    duplicate = src.replace("    name: str", "    name: str\n    name: str", 1)
+    for code in (src + "validate_name = 0\n", src.replace("RoomUpdate", "FileUpdate"), src + src, duplicate):
         with pytest.raises(ValueError):
             validator.render(code, "name", _FUNCTION)
     with pytest.raises(ValueError, match="imports"):

@@ -47,7 +47,7 @@ def render(source: str, field: str, answer: str) -> str:
         tree = ast.parse(source)
         body = _body(answer)
         result = _insert(tree, source, field, body)
-        compile(result, "schemas.py", "exec")
+        compile(result, "schemas.py", "exec", dont_inherit=True)
     except (SyntaxError, RecursionError):
         raise ValueError("Invalid validator or schemas.py syntax.") from None
     return result
@@ -65,10 +65,10 @@ def _insert(tree: ast.Module, source: str, field: str, body: str) -> str:
             and node.name.endswith(suffix) and len(node.bases) == 1
             and isinstance(node.bases[0], ast.Name) and node.bases[0].id == base
         ]
-        if len(candidates) != 1 or not any(
+        if len(candidates) != 1 or sum(
             isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and n.target.id == field
             for n in candidates[0].body
-        ):
+        ) != 1:
             raise ValueError("Expected the field on exactly one scaffolded Create and Update pair.")
         positions.append((candidates[0].name.removesuffix(suffix), candidates[0].end_lineno))
     if positions[0][0] != positions[1][0]:

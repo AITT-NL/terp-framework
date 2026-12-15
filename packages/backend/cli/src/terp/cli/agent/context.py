@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import difflib
 import json
 import re
@@ -94,7 +93,9 @@ def proposal(
         rest = rest.strip()
         source = checked_text(source).rstrip("\n") + "\n"
         try:
-            ast.parse(source)
+            # Parsing alone accepts invalid module-level return and await statements.
+            # Compile without executing, using the proposed file's own future flags.
+            compile(source, name, "exec", dont_inherit=True)
         except (SyntaxError, RecursionError):
             raise ValueError(f"Invalid proposed Python in {name}.") from None
         if not sources[name].endswith("\n"):

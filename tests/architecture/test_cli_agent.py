@@ -158,6 +158,9 @@ def test_bad_answer(monkeypatch, reply):
     '<file name="models.py">\nx=2\n</file>\ntrailing',
     '<file name="models.py">\nx=1\n</file>',
     '<file name="models.py">\nx=\n</file>',
+    '<file name="models.py">\nreturn 1\n</file>',
+    '<file name="models.py">\nawait save()\n</file>',
+    '<file name="models.py">\ndef save(x, x): pass\n</file>',
 ])
 def test_invalid_proposal(reply):
     with pytest.raises(ValueError):
