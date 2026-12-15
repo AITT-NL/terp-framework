@@ -105,11 +105,12 @@ def _schemas_py(model: str) -> str:
     return f'''\
 """``{model}`` DTOs — compose the kernel schema bases and cap every input string.
 
-Match editable table defaults on Create. For a non-null quantity with default 1,
-use quantity: int = 1 on Create and Update and quantity: int on Read. Updates
-exclude unset fields, so omission preserves the stored value. Allow None only
-when the column can be cleared. Keep business bounds on the table so a refusal
-carries the rule ID even on a partial update.
+Match editable table defaults on Create. Repeat string caps on both input
+schemas. For example, use label: str = Field(default="", max_length=80) on
+the table, Create and Update, and label: str on Read. Updates exclude unset
+fields, so omission preserves the stored value. Allow None only when the
+column can be cleared. Keep business bounds on the table so a refusal carries
+the rule ID even on a partial update.
 """
 
 from __future__ import annotations
