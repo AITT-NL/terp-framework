@@ -103,7 +103,13 @@ class {model}({bases}, table=True):
 
 def _schemas_py(model: str) -> str:
     return f'''\
-"""``{model}`` DTOs — compose the kernel schema bases; cap every input string."""
+"""``{model}`` DTOs — compose the kernel schema bases and cap every input string.
+
+Match editable defaults on Create. For example, given quantity: int = Field(default=1)
+on the table, use quantity: int = 1 on Create, quantity: int | None = None on Update
+and quantity: int on Read. Keep declared business bounds on the table so a refusal
+carries the rule ID even on a partial update.
+"""
 
 from __future__ import annotations
 
@@ -154,7 +160,11 @@ class {model}Service({base}[{model}, {model}Create, {model}Update]):
 def _router_py(model: str, name: str, package: str) -> str:
     singular = _singular(name).lower()
     return f'''\
-"""``{name}`` router — thin CRUD over :class:`{model}Service` using kernel seams only."""
+"""``{name}`` router — thin CRUD over :class:`{model}Service` using kernel seams only.
+
+Read tests/{name}/test_{name}_access.py before writing route tests. Reuse its
+terp_module_db setup and pass a caller to create_app via principal_provider.
+"""
 
 from __future__ import annotations
 
@@ -206,8 +216,12 @@ def delete_{singular}(item_id: uuid.UUID, session: SessionDep) -> None:
 _DECISIONS = {
     DecisionLevel.DECLARATION_FIRST: (
         "Decisions()",
-        "Declaration-first (`terp guide business-rules`): name each business decision its\n"
-        "    # owner reviews, a rule its table declares by its id and one made in code as Custom(...).",
+        "Declaration-first (`terp guide business-rules`). For example, on a table with\n"
+        "    # a decimal discount_pct, import Invariant, Rules and col from terp.core in models.py.\n"
+        "    # rules: ClassVar[Rules] = Rules(\n"
+        '    #     Invariant("quotes.discount", col("discount_pct") <= 25, says="Discounts cannot exceed 25%."),\n'
+        "    # )\n"
+        '    # List each rule ID here as in Decisions("quotes.discount"). Use Custom(...) for code decisions.',
     ),
     DecisionLevel.SELECTIVE: (
         "Decisions.selective()",

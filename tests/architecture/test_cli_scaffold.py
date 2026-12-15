@@ -227,6 +227,14 @@ def test_the_manifest_records_the_modules_decision_level(
     main(["new", "module", "billing", "--root", str(tmp_path), *(["--decisions", chosen] if chosen else [])])
     manifest = (tmp_path / "app/modules/billing/module.py").read_text()
     assert expression in manifest and "from terp.core import Decisions, ModuleSpec, Policy" in manifest
+    if expression == "decisions=Decisions()":
+        assert 'Invariant("quotes.discount", col("discount_pct") <= 25' in manifest
+        assert 'Decisions("quotes.discount")' in manifest
+    else:
+        assert "quotes.discount" not in manifest
+    router = (tmp_path / "app/modules/billing/router.py").read_text()
+    access_test = "tests/billing/test_billing_access.py"
+    assert access_test in router and (tmp_path / access_test).is_file()
     assert {v.rule for v in check_app(tmp_path, package="app")} == {"tables_have_migrations"}
 
 
