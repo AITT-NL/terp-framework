@@ -56,9 +56,11 @@ def build_request(
             "Repair the reported failure." if action == "repair" else "Implement the requested change."
         )
         instruction += (
-            " Return only complete replacements for exactly these files: " + ", ".join(targets)
-            + '. For each file, use <file name="filename.py"> on its own line, then the entire '
-            "Python source, then </file> on its own line. No markdown or explanations."
+            f" Return {len(targets)} complete file blocks, one per target, including unchanged lines."
+            " Use these exact opening tags, each on its own line:\n"
+            + "\n".join(f'<file name="{name}">' for name in targets)
+            + "\nAfter each opening tag write the full Python file, then </file> on its own line"
+            " before the next block. No markdown or explanations."
         )
     content = json.dumps({"task": checked_text(task), "sources": sources}, ensure_ascii=False)
     if len(content.encode()) > _LIMIT:
@@ -90,7 +92,7 @@ def proposal(
         name = match[1]
         remaining.remove(name)
         rest = rest.strip()
-        source = checked_text(source) + "\n"
+        source = checked_text(source).rstrip("\n") + "\n"
         try:
             ast.parse(source)
         except (SyntaxError, RecursionError):
@@ -101,6 +103,8 @@ def proposal(
         changes.extend(difflib.unified_diff(
             sources[name].splitlines(True), source.splitlines(True), f"a/{path}", f"b/{path}"
         ))
-    if remaining or not changes:
-        raise ValueError("The proposal is incomplete or unchanged.")
+    if remaining:
+        raise ValueError("The proposal is incomplete. Missing " + ", ".join(sorted(remaining)) + ".")
+    if not changes:
+        raise ValueError("The proposal is unchanged.")
     return "".join(changes)

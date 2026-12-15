@@ -168,8 +168,10 @@ def test_incomplete_or_unterminated():
     block = '<file name="models.py">\nx=2\n</file>'
     inline = block.replace(">\n", ">")
     assert "+x=2" in context.proposal("p", {"models.py": "x=1\n"}, ["models.py"], inline)
-    with pytest.raises(ValueError, match="incomplete"):
+    with pytest.raises(ValueError, match=r"incomplete\. Missing schemas\.py"):
         context.proposal("p", {"models.py": "x=1\n"}, ["models.py", "schemas.py"], block)
+    with pytest.raises(ValueError, match="unchanged"):
+        context.proposal("p", {"models.py": "x=2\n"}, ["models.py"], block.replace("</", "\n</"))
     with pytest.raises(ValueError, match="newline"):
         context.proposal("p", {"models.py": "x=1"}, ["models.py"], block)
 

@@ -49,6 +49,14 @@ def test_installed_context_and_profiles(schema, capsys):
         main([*args[:-1], "unknown", "--model", "a"])
 
 
+def test_two_file_prompt_names_both_blocks(schema, capsys):
+    main(["agent", "implement", "rooms", "List rooms by name", "--dry-run", "--model", "a",
+          "--file", "router.py", "--file", "service.py"])
+    prompt = json.loads(capsys.readouterr().out)["messages"][0]["content"]
+    assert "2 complete file blocks" in prompt
+    assert '<file name="router.py">' in prompt and '<file name="service.py">' in prompt
+
+
 def test_one_function_becomes_two_validators_in_a_diff(schema, monkeypatch, capsys):
     before = schema.read_text(encoding="utf-8")
     monkeypatch.setattr(agent, "complete", lambda *args: _FUNCTION)
