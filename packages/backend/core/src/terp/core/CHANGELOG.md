@@ -12,6 +12,12 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `terp guide business-rules` gives a coverage checklist and five proposed examples
+  for a nullable date comparison. It shows each column changed alone from a
+  comparison that already holds, distinguishes null handling from crossing another
+  column, and keeps boundary inputs specific to their rule. The printed records
+  are checked by the example inspector and executed through service writes.
+
 - `terp guide testing` opens with a route test for a scaffolded module, which the gate runs
   against `terp new module`. It shows how a module with its own permission composes the app
   in the test and grants that permission. `terp_module_db()` without models creates every
