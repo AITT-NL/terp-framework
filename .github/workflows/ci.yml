@@ -304,6 +304,7 @@ jobs:
           tests/architecture/test_rules_surface_review.py
           tests/architecture/test_rule_data.py
           tests/architecture/test_declared_invariants.py
+          tests/architecture/test_declared_comparisons.py
           tests/architecture/test_declared_transitions.py
           tests/architecture/test_transition_permissions.py
           tests/architecture/test_rule_audit.py

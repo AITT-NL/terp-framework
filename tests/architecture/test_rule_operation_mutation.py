@@ -331,10 +331,15 @@ def test_recorded_expense_update_detects_a_relaxed_limit_on_the_real_write_path(
             "json",
         )
     )
-    assert report["counts"] == {"detected": 4}
-    (update,) = [
-        row for row in report["rules"][0]["mutations"] if "operationEvidence" in row
-    ]
+    assert report["counts"] == {"detected": 5}
+    evidenced = {
+        row["edit"]: row
+        for row in report["rules"][0]["mutations"]
+        if "operationEvidence" in row
+    }
+    # The relaxed limit, and the reversed bound that also accepts it, run the update.
+    assert sorted(evidenced) == ["condition.left.limit+1", "condition.left.reverse"]
+    update = evidenced["condition.left.limit+1"]
     assert (
         update["proposed"] == ["expenses.above-without-receipt"]
         and not update["confirmed"]

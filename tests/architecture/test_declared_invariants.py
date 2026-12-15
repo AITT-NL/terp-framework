@@ -21,6 +21,7 @@ from terp.core import (
     BaseService,
     BaseTable,
     BaseUpdateSchema,
+    Derived,
     Invariant,
     OwnedMixin,
     PermissionDeniedError,
@@ -307,18 +308,16 @@ def test_bad_declarations_fail_on_definition():
 @pytest.mark.parametrize(
     ("declare", "written"),
     [
-        (lambda: col("ends_at") < col("starts_at"), "col('ends_at') < col('starts_at')"),
-        (lambda: col("starts_at") <= col("ends_at"), "col('starts_at') <= col('ends_at')"),
-        (lambda: col("amount") > 0, "col('amount') > 0"),
-        (lambda: 0 < col("amount"), "col('amount') > 0"),
         (lambda: col("status") >= "draft", "col('status') >= 'draft'"),
+        (lambda: "draft" < col("status"), "col('status') > 'draft'"),
         (lambda: col("amount") <= True, "col('amount') <= True"),
+        (lambda: col("amount") > None, "col('amount') > None"),
     ],
 )
 def test_a_form_the_rule_language_lacks_is_refused_with_its_vocabulary(declare, written):
-    # A cheap model writes the comparison it would write in Python. The refusal quotes
-    # that line and names both what a condition can say and where the rest goes, instead
-    # of a bare "not supported" or a binding error about decimal precision.
+    # A cheap model writes the comparison it would write in Python. Ordering text, a bool
+    # and None are no constant a column is ordered against: the refusal quotes that line
+    # and names both what a condition can say and where the rest goes (ADR 0241).
     with pytest.raises(TypeError) as refused:
         declare()
     message = str(refused.value)
@@ -338,14 +337,19 @@ def test_python_equality_on_a_column_names_equals_instead():
         Invariant("cap", 25, "Bound.")
 
 
-def test_a_bound_on_an_integer_column_says_where_it_goes():
+def test_a_calculation_on_an_integer_column_says_where_it_goes():
+    # An integer bound is declarable (ADR 0241); arithmetic stays on decimal columns.
+    reg = registry()
+    table = Table(
+        "integer_calculation",
+        reg.metadata,
+        Column("id", Integer, primary_key=True),
+        Column("amount", Integer, nullable=False),
+        Column("total", Numeric(5, 2), nullable=False),
+    )
+    model = type("integer_calculation", (), {"rules": Rules(Derived("total", "total", col("amount"), "Sum."))})
     with pytest.raises(ValueError, match="is typed Integer.*checked in the service"):
-        _mapped(
-            registry(),
-            "integer_bound",
-            Column("amount", Integer, nullable=False),
-            Invariant("cap", col("amount") >= 1, "Bound."),
-        )
+        reg.map_imperatively(model, table)
 
 def _mapped(reg, name, amount, rule):
     table = Table(name, reg.metadata, Column("id", Integer, primary_key=True), amount)
@@ -360,7 +364,7 @@ def _mapped(reg, name, amount, rule):
         ("typo", Numeric(5, 2), False, 10, "unknown column"),
         ("amount", Numeric(), False, 10, "bounded decimal"),
         ("amount", Numeric(16, 2), False, 10, "bounded decimal"),
-        ("amount", Numeric(5, 2), True, 10, "non-nullable"),
+        ("amount", Numeric(5, 2), True, 10, "nullable column amount. Say what an empty amount means"),
         ("amount", Numeric(5, 2), False, 2.5, "exact decimal limit"),
     ],
 )

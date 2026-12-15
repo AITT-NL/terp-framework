@@ -20,7 +20,7 @@ from sqlalchemy.types import UserDefinedType
 
 from terp.cli import rule_examples
 from terp.cli.rule_historical_examples import bound_edit
-from terp.cli.rules_surface import _DecimalBound
+from terp.cli.rule_steps import Bound as _DecimalBound
 from terp.cli.schema import build_schema_graph
 from terp.core.rules import example_content_hash
 
@@ -211,6 +211,7 @@ def test_only_rules_in_the_inspected_graph_contribute_examples(tmp_path, monkeyp
         "transitions": [],
         "null_tests": [],
         "text_comparisons": [],
+        "column_comparisons": [],
         "formula_disagreements": [],
     }
 

@@ -1,24 +1,28 @@
-"""Find mutually exclusive standalone decimal bounds in the live declarations."""
+"""Find mutually exclusive standalone bounds in the live declarations."""
 
 from collections import defaultdict
 from operator import itemgetter
 
 from terp.cli.rule_consistency import invariant_relationships, transition_reachability
-from terp.cli.rules_surface import ARTIFACT, _decimal_bound, holds_modules, live_rules
+from terp.cli.rule_steps import ordered_bound, rendered
+from terp.cli.rules_surface import ARTIFACT, holds_modules, live_rules
 
 
 def _compare_bounds(rules):
+    """Each column's strongest floor and ceiling, read as the last value each accepts, so a
+    strict bound compares as the inclusive one a step inside it (ADR 0241)."""
     groups = defaultdict(lambda: {">=": [], "<=": []})
     checked, undecided = [], []
     for key, rule in sorted(rules.items()):
         if rule["kind"] != "invariant":
             continue
-        bound = _decimal_bound(rule)
-        if bound is None:
+        bound = ordered_bound(rule)
+        if bound is None or bound.last is None:
             undecided.append(key)
             continue
         checked.append(key)
-        groups[rule["table"], bound.field][bound.operator].append((bound.limit, key))
+        side = "<=" if bound.ceiling else ">="
+        groups[rule["table"], bound.field][side].append((bound.last, key))
 
     conflicts = []
     for (table, field), sides in sorted(groups.items()):
@@ -28,19 +32,22 @@ def _compare_bounds(rules):
         floor, floor_id = max(sides[">="], key=itemgetter(0))
         ceiling, ceiling_id = min(sides["<="], key=itemgetter(0))
         if floor > ceiling:
-            scale = rules[floor_id]["columns"][field]["scale"]
+            column = rules[floor_id]["columns"][field]
             conflicts.append(
                 {
                     "table": table,
                     "field": field,
-                    "floor": {"ruleId": floor_id, "value": format(floor, f".{scale}f")},
-                    "ceiling": {
-                        "ruleId": ceiling_id,
-                        "value": format(ceiling, f".{scale}f"),
-                    },
+                    "floor": {"ruleId": floor_id, "value": _written(floor, column)},
+                    "ceiling": {"ruleId": ceiling_id, "value": _written(ceiling, column)},
                 }
             )
     return checked, undecided, conflicts
+
+
+def _written(value, column):
+    if column["type"] == "decimal":
+        return format(value, f".{column['scale']}f")
+    return rendered(value)
 
 
 def verify_bounds(root, note_prefix):

@@ -7,11 +7,12 @@ refactored freely. Public code reaches the database only through
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, event
 from typing import Any
 
 from sqlalchemy.pool import NullPool
@@ -61,6 +62,16 @@ def _engine_options(database_url: str) -> dict[str, object]:
     return options
 
 
+def _enable_sqlite_references(connection: sqlite3.Connection, _record: object) -> None:
+    """SQLite ignores the foreign key pragma inside a transaction."""
+    previous = connection.autocommit
+    try:
+        connection.autocommit = True
+        connection.execute("PRAGMA foreign_keys=ON").close()
+    finally:
+        connection.autocommit = previous
+
+
 def _build(url: str, **options: Any) -> Engine:
     """The one call to ``create_engine`` in the platform.
 
@@ -73,7 +84,12 @@ def _build(url: str, **options: Any) -> Engine:
     and an error no service handles is written to the log with its traceback; the
     parameters are the row's values, a declared personal field's among them (ADR 0190).
     """
-    return create_engine(url, hide_parameters=True, **options)
+    engine = create_engine(url, hide_parameters=True, **options)
+    if engine.dialect.name == "sqlite":
+        # A pool can replace a connection at any time. Each new one starts with its
+        # own setting, including the connections used by terp_module_db.
+        event.listen(engine, "connect", _enable_sqlite_references)
+    return engine
 
 
 def get_engine() -> Engine:
