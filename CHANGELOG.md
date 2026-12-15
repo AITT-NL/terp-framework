@@ -12,6 +12,12 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Terp enables foreign keys on every SQLite connection it opens, including those
+  used by `terp_module_db`. SQLite now rejects orphan writes and applies the
+  declared action when a referenced row is deleted. Tests using related models
+  should create their tables together. Existing SQLite databases can check for
+  older inconsistencies with `PRAGMA foreign_key_check`.
+
 - `terp release sign` decides itself which files of an image are zip archives: those whose last
   65,633 bytes hold the signature of an end of central directory record, where zipfile and
   zipimport look for one. It asked `zipfile.is_zipfile()`, whose answer for a file that only ends
