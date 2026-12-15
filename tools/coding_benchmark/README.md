@@ -39,6 +39,21 @@ go to stderr. A failing score exits 1. A rejected candidate exits 2. A timeout i
 recorded as 124. A score measures these checks only. Also inspect design requirements
 such as using the inherited list method and preserving the scope of the change.
 
+## Run a Studio or OpenCode trial
+
+Start a fresh disposable project from `base/` for each trial, with the same installed
+framework and development dependencies. Keep the scoring script and acceptance
+tests outside that checkout. To reproduce the two-file filter request, run
+`python tools/coding_benchmark/run.py prompt filter --chat` and paste the output in
+a new agent conversation. The same option works for the one-file tasks. Use
+`--bare` to omit the API hints. The chat prompt presumes file tools are available.
+
+Restrict tools independently of the prompt. A request to limit reads or avoid shell
+commands cannot enforce permissions. Record tool calls, compactions, timeouts and
+whether Studio verified the checkpoint. Review the entire change and reject edits
+outside the target files. Copy only those files to the answer folder, then use
+the same review and scoring steps. Run models one at a time for latency comparisons.
+
 ## Compare runs fairly
 
 Record the framework revision, provider, exact model and quantization, context and
@@ -49,6 +64,10 @@ Count missing, malformed, truncated and unsafe answers as failures in the denomi
 Report first-attempt success separately from reviewed repairs and record the feedback
 and attempts allowed. Repeat trials before drawing conclusions about model quality.
 
+Scoring passes through only executable lookup, system root and locale settings.
+It points home and temporary directories at the scratch directory and ignores inherited
+pytest options, automatic plugin loading and external conftest files. A collection-only
+setting in the parent environment cannot stand in for running the tests.
 For a negative control, copy the requested files unchanged from
 `base/app/modules/tickets`. Each task should fail behavior checks even when static
 checks pass. Recheck these controls when updating the scaffold or its dependencies.

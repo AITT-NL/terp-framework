@@ -6,6 +6,7 @@ import argparse
 import difflib
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -36,14 +37,36 @@ def prompt(task: str, bare: bool) -> str:
     return "\n".join(parts)
 
 
+def chat_prompt(task: str, bare: bool) -> str:
+    """A fresh worktree already contains the inputs. Name them instead of pasting them."""
+    names, request = TASKS[task]
+    paths = " and ".join((MODULE / name).as_posix() for name in names)
+    if len(names) == 1:
+        start = f"Read {paths} once. Edit only that file with the edit tool."
+        end = "Stop after the edit."
+    else:
+        start = f"Read {paths} once each. Edit only those two files with the edit tool."
+        end = "Stop after the two edits."
+    parts = [start, "Do not glob, grep, use shell or read more files."]
+    if not bare:
+        parts.append("The required API is provided here.")
+    parts.append(request)
+    if not bare:
+        parts.append(GUIDE[task])
+        if task == "filter":
+            parts.append("Use Query(None, min_length=1, max_length=200) directly on the argument.")
+    return " ".join([*parts, end, "Tests are run by the reviewer."])
+
+
 def candidate(task: str, folder: Path) -> dict[str, str]:
     """Accept just the replacement files. Never copy a model's checkout or configuration."""
     names, _ = TASKS[task]
-    if folder.resolve(strict=True) != folder.absolute() or {p.name for p in folder.iterdir()} != set(names):
+    resolved = folder.resolve(strict=True)
+    if resolved != Path(os.path.abspath(folder)) or {p.name for p in resolved.iterdir()} != set(names):
         raise ValueError(f"Expected a plain folder containing only {', '.join(names)}")
     files = {}
     for name in names:
-        path = folder.absolute() / name
+        path = resolved / name
         if path.resolve(strict=True) != path or not path.is_file() or path.stat().st_nlink != 1:
             raise ValueError("Expected regular unlinked files")
         with path.open("rb") as stream:
@@ -79,13 +102,20 @@ def score(task: str, files: dict[str, str], reviewed: str, label: str) -> dict:
         "lint": [python, "-m", "ruff", "check", "--isolated", "--no-cache", "--select", "E9,F", "app"],
         "architecture": [python, "-c", "from terp.cli import main; main()", "check", "--format", "json"],
         "tests": [
-            python, "-X", "utf8", "-m", "pytest", "-p", "terp.core._testing_module",
+            python, "-X", "utf8", "-m", "pytest", "-c", "pyproject.toml", "--noconftest",
+            "-p", "terp.core._testing_module",
             "tests/tickets", f"acceptance.py::Test{task.title()}", "-q", "--tb=short", "--show-capture=no",
         ],
     }
     outcomes = {}
+    # Ambient pytest options such as --collect-only or -k can turn missing behavior green.
+    # Only load the fixture's explicit plugin, even on a developer's full workstation.
+    allowed = {"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "LANG", "LC_ALL", "LC_CTYPE"}
+    env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
+    env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
     start = monotonic()
     with tempfile.TemporaryDirectory() as temp:
+        env.update(dict.fromkeys(("HOME", "USERPROFILE", "TMP", "TEMP", "TMPDIR"), temp))
         root = Path(temp) / "trial"
         shutil.copytree(BASE, root, ignore=shutil.ignore_patterns("__pycache__", ".*"))
         shutil.copyfile(HERE / "acceptance.py", root / "acceptance.py")
@@ -95,7 +125,7 @@ def score(task: str, files: dict[str, str], reviewed: str, label: str) -> dict:
             try:
                 # Fixed commands and reviewed content only. Diagnostics stay on stderr.
                 code = subprocess.run(  # noqa: S603
-                    argv, cwd=root, stdout=sys.stderr, timeout=120, check=False
+                    argv, cwd=root, env=env, stdout=sys.stderr, timeout=120, check=False
                 ).returncode
             except subprocess.TimeoutExpired:
                 code = 124
@@ -115,6 +145,7 @@ def main() -> None:
         sub.add_argument("task", choices=TASKS)
         if action == "prompt":
             sub.add_argument("--bare", action="store_true", help="Omit the framework hints")
+            sub.add_argument("--chat", action="store_true", help="Give a coding agent a scoped file-edit task")
         else:
             sub.add_argument("folder", type=Path)
         if action == "score":
@@ -122,7 +153,8 @@ def main() -> None:
             sub.add_argument("--label", required=True, help="Model and experiment identifier")
     args = parser.parse_args()
     if args.action == "prompt":
-        print(prompt(args.task, args.bare))
+        render = chat_prompt if args.chat else prompt
+        print(render(args.task, args.bare))
         return
     try:
         files = candidate(args.task, args.folder)
