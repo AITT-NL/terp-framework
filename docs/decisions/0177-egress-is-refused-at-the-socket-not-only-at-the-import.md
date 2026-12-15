@@ -5,6 +5,9 @@
   whichever library raises them, and refuses to install in a process that runs uvloop, which
   raises none. Held by `tests/architecture/test_egress_guard.py`.
 - **Date:** 2026-10-06
+- **Amended by:** [ADR 0242](0242-egress-goes-out-through-the-operators-proxy-and-the-proxy-resolves-the-name.md)
+  (2026-12-11): the guard admits the client's own connection to the proxy, to the addresses the
+  proxy's name resolved to, and checks a tunnelled destination's name before the tunnel.
 - **Relates:** [ADR 0117](0117-the-egress-capability-the-rule-was-already-naming.md) (the egress
   capability and its client), [ADR 0136](0136-a-security-rule-does-not-stop-at-the-module-tree.md)
   (the rule's scope), [ADR 0006](0006-cross-cutting-controls-and-opinionation-policy.md) (two-layer

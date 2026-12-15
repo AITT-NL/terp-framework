@@ -391,11 +391,17 @@ def test_the_named_lists_are_sorted_described_and_coherent() -> None:
         assert values and values == sorted(values) and len(values) == len(set(values)), name
         assert definition.get("description", "").strip(), f"$defs/{name}: say what it lists"
     name = _VARIABLE["properties"]["name"]["pattern"]
-    for refused in _DEFS["refusedEnvironmentNames"]:
+    written = [refused for refused in _DEFS["refusedEnvironmentNames"] if refused.isupper()]
+    for refused in written:
         assert re.search(name, refused), f"{refused}: a refused name is one a document could write"
         assert not refused.startswith(tuple(_DEFS["refusedEnvironmentPrefixes"])), (
             f"{refused}: a prefix already refuses it"
         )
+    # The rest are the lowercase spellings of the proxy names: the pattern keeps them out of
+    # a document, and an executor that takes a name from elsewhere refuses them by this list.
+    spelled = set(_DEFS["refusedEnvironmentNames"]) - set(written)
+    assert spelled == {proxy.lower() for proxy in written if proxy.endswith("_PROXY")}
+    assert not any(re.search(name, lowercase) for lowercase in spelled)
     for prefix in _DEFS["refusedEnvironmentPrefixes"]:
         assert re.search(name, f"{prefix}X"), prefix
     for executor_owned in ("PATH", "HOME", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"):

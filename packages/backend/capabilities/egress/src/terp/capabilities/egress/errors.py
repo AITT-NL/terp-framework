@@ -1,9 +1,11 @@
-"""The two things that can go wrong on the way out, as typed errors.
+"""The two things that can go wrong on the way out, as typed errors, and the setting
+that stops the way out from being taken at all.
 
-Both are ``AppError`` subclasses, so a failed outbound call reaches a client through
+Each is an ``AppError`` subclass, so a failed outbound call reaches a client through
 the same envelope as every other failure rather than as whichever exception the
 transport happened to raise. The distinction between them is who has to act: a refusal
-is the application's own declaration saying no, and a failure is the far end.
+is the application's own declaration saying no, a failure is the far end, and a proxy
+configuration error is the environment the process was started in.
 """
 
 from __future__ import annotations
@@ -40,4 +42,23 @@ class EgressFailedError(AppError):
     default_message = "An outbound request did not complete."
 
 
-__all__ = ["EgressFailedError", "EgressRefusedError"]
+class EgressProxyConfigurationError(AppError):
+    """500 — the environment names a proxy this application cannot use (ADR 0242).
+
+    Raised when an :class:`~terp.capabilities.egress.EgressClient` is built while
+    ``HTTPS_PROXY`` or ``NO_PROXY`` holds a value it cannot read. A 500 rather than a
+    502, like a mail relay nobody configured: nothing upstream failed, the process was
+    started with a setting it cannot act on. ``create_app`` reads both values before the
+    app serves (a boot check), so outside ``ENVIRONMENT=local`` the process does not
+    start. The message is the generic default, because it may reach a client; the
+    sentence for the operator, naming the variable, the entry and what to write instead,
+    is ``log_context["problem"]``. Neither repeats ``HTTPS_PROXY``'s value, which may carry
+    credentials.
+    """
+
+    status_code = 500
+    code = "egress_proxy_misconfigured"
+    default_message = "Outbound requests are not configured correctly for this application."
+
+
+__all__ = ["EgressFailedError", "EgressProxyConfigurationError", "EgressRefusedError"]
