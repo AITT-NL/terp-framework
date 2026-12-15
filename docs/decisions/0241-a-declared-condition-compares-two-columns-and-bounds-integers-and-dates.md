@@ -1,8 +1,7 @@
 # 0241 — A declared condition compares two columns, and bounds integers and dates
 
-- **Status:** Proposed on 2026-12-11, awaiting the owner's review. Nothing is built. The owner
-  asked for a design to review before any of it is built. Each decision below is open until
-  the review accepts, changes or drops it.
+- **Status:** Accepted on 2026-12-11, when the owner asked for it to be built. Built as
+  described under *What is built*.
 - **Date:** 2026-12-11.
 - **Relates:** extends [ADR 0230](0230-a-declared-business-rule-holds-every-write-that-touches-it-and-its-owner-accepts-each-revision.md)
   (the rule kinds, when an invariant is judged, and whose verdict a refusal is) and the design
@@ -127,27 +126,56 @@ its edge cases either, which is what `terp verify` does for a declared bound.
    vocabulary. It still names the service for what stays outside, under *Not done*.
    `terp guide business-rules`, `col`'s docstring and `terp guide api` say the same.
 
-## What would be built
+## What is built
 
-- **terp-core.** `ColumnRef`'s comparison operators accept a column or a typed constant, and
-  `Comparison` holds an operand on each side. The binder types each operand from its mapped
-  column and refuses what decisions 1, 2 and 4 refuse. The evaluator compares in three-valued
-  logic, and the record writes both sides and the typed literal.
-- **terp-cli.** Each module that reads a condition as a column against a decimal or text
-  constant learns the new forms or reports them as undecided: examples, bounds, consistency,
-  mutants and their evidence, the record diff, `check-data` and the schema text.
-- **terp-spec.** The schema does not change. A patch release adds:
-  - a fixture with a two-column comparison and a nullable guarded operand;
-  - the null rule of decision 4 in `docs/business-rules.md`.
-- **Evidence before acceptance.**
-  - Write tests for each type, through HTTP and a custom service, on SQLite and PostgreSQL,
-    as the decimal invariants have now.
-  - A booking table whose confirmed examples kill every mutant of `ends_at > starts_at`.
-  - The booking task rerun with the smaller model, checking whether the rule now lands in
-    the declared set with its examples listed.
+- **terp-core.** `ColumnRef`'s four comparison operators accept a column, a decimal, an
+  integer, a date or a datetime, and `Comparison` reads the columns on both sides. The binder
+  types each operand from its mapped column and refuses what decisions 1, 2 and 4 refuse,
+  naming the constant or the `.is_null()` test it needs. An integer constant must fit the
+  column's type, capped at the record's exact integers. A datetime constant must be aware and
+  hold its UTC instant. The evaluator is Kleene's three-valued logic, and only a true
+  condition passes. A naive datetime a service writes is read as UTC, as `UtcDateTime` stores
+  it (ADR 0205). The record writes the second column, or the typed literal, with a datetime as
+  its UTC instant.
+- **terp-cli.** A new module, `rule_steps`, holds each type's step and reads a bound as the
+  last value it accepts. Every tool that reads a condition uses it:
+  - *Examples.* A bound that is not an inclusive decimal one is reported in `boundaries`
+    from the condition's leaves. A two-column comparison is reported in a new
+    `column_comparisons` list: equal, one step apart on the side that changes the outcome,
+    and each column moved alone on update. Two decimals step by the finer scale.
+  - *Bounds and review.* `bound_conflicts` and the moved-bound note compare last accepted
+    values. A note says when a changed bound accepts the same values, such as `< 10` and
+    `<= 9` on an integer.
+  - *Consistency.* A typed constant partitions its column. A column in a two-column comparison
+    also takes its type's origin and a step either side. A group with a two-column comparison
+    is undecided, and keeps only the `variable` verdicts a row on that grid proves. The
+    historical-edit case reads that verdict.
+  - *Mutants.* A bound gets inclusive against exclusive, the limit a step either way and the
+    direction reversed. A decimal bound's limit still moves by 1, as before. The reversed
+    mutant is new for decimal bounds too. A column comparison gets inclusive against
+    exclusive and its operands swapped; reversing it would be the same edit. The normal form
+    reads a strict bound and a negation as their inclusive twins. A witness search with a
+    column comparison that finds no row reports `unresolved`, not `equivalent`.
+  - *Text.* `terp inspect schema` and the review render `<`, `>` and each typed literal.
+  - `terp rules check-data` needed no change: it judges a stored row through the core binding.
+- **Guidance.** The refusal, `col`'s docstring (which `terp guide api` prints) and
+  `terp guide business-rules` state the new vocabulary, the nullable form and the examples
+  each form asks for.
+- **Evidence.**
+  - `tests/architecture/test_declared_comparisons.py` covers each type through HTTP and a
+    service write, with check-data and the record against the contract. Its write tests
+    passed on SQLite and on PostgreSQL 17.
+  - `tests/architecture/test_column_comparison_rule_tools.py` covers each tool. In it, the
+    two examples a column comparison asks for, equal and one step apart, kill both mutants
+    of `ends_at > starts_at`.
 
 ## Not done
 
+- **The spec patch.** The schema needed no change, so the fixture with a two-column
+  comparison and the prose for decision 4's null rule wait for the next spec release. Until
+  then the null rule is stated here and in `terp guide business-rules`.
+- **The smaller model's rerun.** Whether the booking task now lands its rule in the declared
+  set, with its examples listed, is measured after this ships.
 - **Arithmetic on dates.** "Due within 30 days of issue" is `due_on <= issued_on + 30 days`.
   It needs an interval literal and date arithmetic, which the spec's grammar does not have.
   That is a spec change, and the most likely next request. Until then it stays in the

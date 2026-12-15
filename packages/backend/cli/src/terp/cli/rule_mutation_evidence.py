@@ -1,5 +1,6 @@
 """Run independent, typed expression examples and look for distinguishing inputs."""
 
+from datetime import date
 from decimal import Context, Decimal, localcontext
 from itertools import islice, product
 from math import prod
@@ -8,7 +9,8 @@ from terp.cli.rule_condition_examples import _candidate, _condition
 from terp.cli.rule_consistency import _domain
 from terp.cli.rule_decimal_examples import decimal_column
 from terp.cli.rule_mutants import formula_value
-from terp.core._rule_expressions import Comparison
+from terp.cli.rule_steps import ORIGIN, rendered
+from terp.core._rule_expressions import ColumnRef, Comparison
 from terp.core._rule_invariants import _matches, leaves
 from terp.core._rule_transitions import _state_name
 
@@ -135,25 +137,20 @@ def result(rule, body, row):
 
 
 def _json_values(row):
-    return {k: format(v, "f") if isinstance(v, Decimal) else v for k, v in row.items()}
+    return {k: rendered(v) if isinstance(v, (Decimal, date)) else v for k, v in row.items()}
 
 
-def _partition(column, literals):
-    values = _domain(column, literals)
+def _partition(column, literals, paired=False):
+    values = _domain(column, literals, paired)
     if column["type"] == "decimal":
         return sorted(
             values, key=lambda x: (x is not None, x.copy_abs() if x else 0, x or 0)
         )
-    others = values - literals - {None}
-    values -= others
-    if others:
+    sentinels = {value for value in values if type(value) is object}
+    values -= sentinels
+    if sentinels:
         # A concrete present value from the same truth partition as the sentinel.
-        present = {
-            "date": "2000-01-01",
-            "datetime": "2000-01-01T00:00:00Z",
-            "integer": 0,
-            "boolean": False,
-        }.get(column["type"], "")
+        present = ORIGIN.get(column["type"], "")
         if present in literals:
             present = next(
                 chr(n)
@@ -183,17 +180,20 @@ def condition_witness(rule, edited, peers, editable):
             guards.append(_condition(peer["body"]["condition"]))
             fields.update(peer["columns"])
     literals = {name: set() for name in fields}
+    paired = set()
     size = 0
     for cond in (original, variant, *guards):
         for leaf in leaves(cond):
             size += 1
-            if isinstance(leaf, Comparison):
+            if isinstance(leaf, Comparison) and isinstance(leaf.limit, ColumnRef):
+                paired.update(leaf.fields)
+            elif isinstance(leaf, Comparison):
                 literals[leaf.field].add(leaf.limit)
     if any(
         fields[k]["type"] == "text" and vals == {""} for k, vals in literals.items()
     ):
         return "unresolved", None
-    domains = [_partition(col, literals[k]) for k, col in fields.items()]
+    domains = [_partition(col, literals[k], k in paired) for k, col in fields.items()]
     if prod(map(len, domains)) * size > 100_000:
         return "unresolved", None
     masked = False
@@ -213,7 +213,9 @@ def condition_witness(rule, edited, peers, editable):
             "scope": "peer-masked admission",
             "reason": "The refusal detail may still change.",
         }
-    return "equivalent", None
+    # A grid with a column comparison finds a row where two columns are equal or apart;
+    # finding none proves no equivalence (ADR 0241).
+    return ("unresolved", None) if paired else ("equivalent", None)
 
 
 def formula_witness(rule, edited, plan, columns, editable):
