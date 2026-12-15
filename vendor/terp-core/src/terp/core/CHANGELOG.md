@@ -12,6 +12,11 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `terp guide access` maps row access and tenant scope together when choosing a
+  profile. Its tenant owner-writes example selects `tenant-owner-writes`, and it
+  explains why tenant middleware alone does not isolate an application-scoped
+  table. The printed mapping and command are checked against the scaffold.
+
 - `terp release sign` decides itself which files of an image are zip archives: those whose last
   65,633 bytes hold the signature of an end of central directory record, where zipfile and
   zipimport look for one. It asked `zipfile.is_zipfile()`, whose answer for a file that only ends
