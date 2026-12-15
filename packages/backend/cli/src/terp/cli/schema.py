@@ -357,14 +357,14 @@ def _condition_text(node: dict) -> str:
         return f"not ({_condition_text(node['arg'])})"
     if op == "is_null":
         return f"{_condition_text(node['arg'])} is null"
-    if op in ("==", "!=", "<=", ">="):
+    if op in ("==", "!=", "<", "<=", ">", ">="):
         return f"{_condition_text(node['left'])} {op} {_condition_text(node['right'])}"
     if op == "col":
         return node["name"]
     if op == "text":
         return repr(node["value"])
-    if op == "decimal":
-        return node["value"]
+    if op in ("decimal", "integer", "date", "datetime"):
+        return str(node["value"])
     return json.dumps(node, ensure_ascii=False, sort_keys=True)
 
 
