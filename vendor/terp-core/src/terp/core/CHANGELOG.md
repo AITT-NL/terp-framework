@@ -27,6 +27,9 @@ decision, 0001 onwards.
   in the test and grants that permission. `terp_module_db()` without models creates every
   registered table, so a composed app's capability tables exist too. The scaffolded module
   test and the `terp.core.testing` docstring no longer point at the example app's conftest.
+- `terp maintenance` finds the Windows npm launcher when checking frontend versions.
+  Registry checks use absolute directories on PATH and validate the scoped package
+  name before starting npm.
 - `terp guide api` prints each name a module file uses, with its signature and the first
   paragraph of its docstring, generated from the installed packages. A generated app's
   AGENTS.md points to it. The docstrings of `BaseService.get`, `create`, `update` and
