@@ -32,6 +32,7 @@ dependencies = [
 # or a scheduler engine into apps that only use inspect/check/migrate. Deployments can select
 # one process role, while `jobs` is the convenient complete jobs-process bundle.
 [project.optional-dependencies]
+agent = ["terp-cap-egress==0.52.0"]
 worker = ["terp-cap-outbox==0.52.0"]
 scheduler = ["terp-cap-scheduler-apscheduler==0.52.0"]
 jobs = [

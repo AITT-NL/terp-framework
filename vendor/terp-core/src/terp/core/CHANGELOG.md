@@ -17,6 +17,10 @@ decision, 0001 onwards.
   explains why tenant middleware alone does not isolate an application-scoped
   table. The printed mapping and command are checked against the scaffold.
 
+- The optional [local coding agent](docs/local-coding-agent.md) prepares reviewable Python
+  patches for scaffolded modules. Preview the request offline, use a local model for an
+  implementation, review or repair, and run the existing verification checks separately.
+
 - `terp release sign` decides itself which files of an image are zip archives: those whose last
   65,633 bytes hold the signature of an end of central directory record, where zipfile and
   zipimport look for one. It asked `zipfile.is_zipfile()`, whose answer for a file that only ends

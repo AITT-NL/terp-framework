@@ -37,10 +37,12 @@ from terp.cli.fmt import changed_python_files, run_fmt_command
 from terp.cli.leases import reap_leases_command, render_leases
 from terp.cli.reseal import reseal_command
 from terp.cli.jobs import render_jobs, run_job_command, run_scheduler_command, run_worker_command
-from terp.cli.decisions import add_decisions_parser, add_level_argument
+from terp.cli._project_arguments import add_module_parser, add_verify_arguments
+from terp.cli.agent import add_agent_parser, run_agent
+from terp.cli.decisions import add_decisions_parser
 from terp.cli.openapi import _load_app, export_openapi, run_openapi_command
 from terp.cli.routes import run_routes_command
-from terp.cli.profiles import add_profile_arguments, selected_profile
+from terp.cli.profiles import selected_profile
 from terp.cli.scaffold import new_module, new_module_message
 from terp.cli.schema import (
     add_schema_parser,
@@ -3342,22 +3344,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
 
     new_parser = subcommands.add_parser("new", help="Scaffold a canonical module")
-    new_subcommands = new_parser.add_subparsers(dest="new_command", required=True)
-    module_parser = new_subcommands.add_parser(
-        "module", help="Scaffold a full-stack module (backend slots + frontend slot)",
-        description="A module is the first access-control boundary in a Terp app. Group work "
-        "by who should be able to enter it. Choose a profile for who may read and write its rows.",
-    )
-    module_parser.add_argument("name", help="Module name (lowercase identifier, e.g. invoices)")
-    module_parser.add_argument("--root", default=".", help="App root to scaffold into (default: .)")
-    module_parser.add_argument("--package", default="app", help="Top-level Python package (default: app)")
-    module_parser.add_argument(
-        "--no-frontend",
-        action="store_true",
-        help="Skip the frontend slot even when a frontend app is present",
-    )
-    add_profile_arguments(module_parser)
-    add_level_argument(module_parser)
+    add_module_parser(new_parser)
 
     apidocs_parser = subcommands.add_parser(
         "api-docs", help="Generate the public-API reference + .pyi from the live kernel"
@@ -3500,35 +3487,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "verify",
         help="Run the project's whole verification profile (the one-command gate)",
     )
-    verify_parser.add_argument(
-        "--profile",
-        choices=profile_ids(),
-        default="quick",
-        help="Which checks run: quick (static enforcement), full (+ tests, AppSec "
-        "baseline, build), release (+ docs drift, conformance; default: quick)",
-    )
-    verify_parser.add_argument("--root", default=".", help="Project root (default: .)")
-    verify_parser.add_argument(
-        "--only",
-        action="append",
-        default=[],
-        metavar="CHECK",
-        help="Run only the named check(s) of the profile (repeatable) — the seam a "
-        "driving tool uses for change-scoped reruns",
-    )
-    verify_parser.add_argument(
-        "--list",
-        action="store_true",
-        help="Print the profile's check manifest without running anything",
-    )
-    verify_parser.add_argument(
-        "--format",
-        choices=("text", "json", "assurance"),
-        default="text",
-        help="Output format: text (human), json (the terp_verify envelope), or "
-        "assurance (the release-assurance claim, assurance-profile.schema.json; "
-        "requires --profile release; default: text)",
-    )
+    add_verify_arguments(verify_parser)
 
     user_parser = subcommands.add_parser(
         "user", help="Manage users (e.g. bootstrap the first administrator)"
@@ -3767,6 +3726,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print the translated chain and exit without running it",
     )
+    add_agent_parser(subcommands)
     return parser
 
 
@@ -3775,6 +3735,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     use_utf8_output()
     parser = _build_parser()
     args = parser.parse_args(argv)
+    if args.command == "agent":
+        run_agent(args)
+        return
     if args.command == "inspect" and args.inspect_command == "control-plane":
         emit(inspect_control_plane(args.object, modules=args.module, fmt=args.format))
         return
