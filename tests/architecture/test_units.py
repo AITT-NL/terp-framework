@@ -183,14 +183,14 @@ def test_real_manifest(monkeypatch, tmp_path):
 
 def test_conversation_preset_and_ui_use_the_same_plan():
     root = Path(__file__).parents[2] / "packages/frontend/react-core/src"
-    fixture = root / "fixtures/conversation"
+    preset = Path(__file__).parents[2] / "presets/chat-sidebar"
+    fixture = preset / "units"
     manifests = [
         json.loads(p.read_bytes())
         for p in fixture.glob("*.json")
-        if p.name != "plan.json"
     ]
     plan = resolve(manifests)
-    assert plan == json.loads((fixture / "plan.json").read_bytes())
+    assert plan == json.loads((preset / "plan.json").read_bytes())
     assert plan["omitted"] == {"attachment": "missing unit files"}
     assert plan["placements"]["conversation.composer"] == ["message_queue"]
     with_files = resolve(

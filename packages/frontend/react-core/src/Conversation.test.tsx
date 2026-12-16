@@ -9,7 +9,7 @@ import { Conversation, type ConversationProps } from "@terpjs/react-core/convers
 import { ConversationContext } from "@terpjs/react-core/conversations/context";
 import { ConversationQueue } from "@terpjs/react-core/conversations/queue";
 import { readConversationRun } from "@terpjs/react-core/conversations/run";
-import plan from "./fixtures/conversation/plan.json";
+import plan from "../../../../presets/chat-sidebar/plan.json";
 
 afterEach(cleanup);
 
