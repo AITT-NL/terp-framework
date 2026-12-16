@@ -12,6 +12,11 @@ Route operations (what a route does for the person calling it, ADR 0102)
   from the table suffix. Keep pre-existing table names only in the registry's LEGACY_TABLES
   tuple and remove retired entries. Never rename stored permissions, jobs or histories by
   changing source alone. A name from another file cannot satisfy that import.
+- Import authority from control_plane.app_modules and pass module_authority=authority
+  to ControlPlane. This is the ModuleAuthority.from_modules(...) registry for the app.
+  At startup a registered module must use the same declaration file in its ModuleOwnership.
+  If they differ, correct the registration or the module import. Older apps can omit
+  module_authority while updating the template.
 - To migrate literal operations in control_plane/app_operations.py, preview the diff with
   terp module migrate notes. Add --apply after review, then run terp inspect module notes,
   terp check and the module tests. Existing imports keep working through re-exports.
