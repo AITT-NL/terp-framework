@@ -379,3 +379,50 @@ def test_realtime_is_a_frontend_review_item_not_a_backend_requirement(project):
     transfer._write(bundle, data)
     _, preview = transfer.add_plan(target, bundle)
     assert preview["realtimeClients"] == [client]
+
+
+def test_verify_uses_real_export_and_preview_in_separate_apps(project, monkeypatch, capsys):
+    import subprocess
+
+    source, bundle, target = project
+    before = [snapshot(root) for root in (source, target)]
+    calls = []
+
+    def export(argv, **kwargs):
+        calls.append((argv, kwargs))
+        path = argv[argv.index("notes") + 1]
+        main(["module", "export", "notes", path, "--apply", "--root", str(source)])
+        capsys.readouterr()
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(subprocess, "run", export)
+    main(["module", "verify", "notes", "--root", str(source), "--portable", str(target)])
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "preflight-only"
+    assert report["module"] == "notes"
+    assert "frontend/src/modules/notes/module.tsx" in report["files"]
+    assert "app/main.py" in report["files"]
+    assert report["review"]["order"] == ["access", "notes"]
+    assert report["review"]["regenerate"] == ["openapi.json"]
+    assert [snapshot(root) for root in (source, target)] == before
+    (argv, kwargs), = calls
+    assert "-I" in argv and "-B" in argv and kwargs["cwd"] == source
+    from pathlib import Path
+    assert not Path(argv[argv.index("notes") + 1]).exists()
+
+
+def test_verify_refuses_to_claim_success_after_export_failure(project, monkeypatch):
+    import subprocess
+
+    source, _, target = project
+    args = ["module", "verify", "notes", "--root", str(source), "--portable"]
+    with pytest.raises(SystemExit, match="different"):
+        main(args + [str(source)])
+    with pytest.raises(SystemExit, match="directory"):
+        main(args + [str(target / "absent")])
+    monkeypatch.setattr(
+        subprocess, "run",
+        lambda *args, **kw: subprocess.CompletedProcess(args, 1, stderr="No such module"),
+    )
+    with pytest.raises(SystemExit, match="No such module"):
+        main(args + [str(target)])

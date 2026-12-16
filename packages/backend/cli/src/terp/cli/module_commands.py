@@ -19,6 +19,15 @@ def add_module_parser(commands):
     group = commands.add_parser("module", help="Manage app modules")
     actions = group.add_subparsers(dest="action", required=True)
     add_transfer_parsers(actions)
+    verify = actions.add_parser(
+        "verify", help="Preflight one source transfer against another trusted app"
+    )
+    verify.add_argument("name")
+    verify.add_argument("--root", type=Path, default=Path("."))
+    verify.add_argument(
+        "--portable", metavar="RECEIVER", type=Path, required=True,
+        help="Preview installation against this app without changing its source",
+    )
     migrate = actions.add_parser(
         "migrate", help="Split out a module's app-owned operation declarations"
     )
@@ -244,6 +253,10 @@ def run_module(args):
         from terp.cli.unit_commands import run_unit
 
         return run_unit(args)
+    if args.action == "verify":
+        from terp.cli.module_portable import verify
+
+        return verify(args)
     if args.action in {"export", "add"}:
         from terp.cli.module_transfer import transfer
 
