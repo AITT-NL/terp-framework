@@ -1167,7 +1167,7 @@ def _terp_frontend_manifests(project_root: pathlib.Path) -> list[pathlib.Path]:
     """
     manifests: list[pathlib.Path] = []
     for path in sorted(project_root.rglob("package.json")):
-        if _MANIFEST_SKIP_DIRS & set(path.parts):
+        if _MANIFEST_SKIP_DIRS & set(path.relative_to(project_root).parts):
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -1201,7 +1201,7 @@ def _legacy_scope_problems(project_root: pathlib.Path) -> list[str]:
     """
     problems: list[str] = []
     for path in sorted(project_root.rglob("package.json")):
-        if _MANIFEST_SKIP_DIRS & set(path.parts):
+        if _MANIFEST_SKIP_DIRS & set(path.relative_to(project_root).parts):
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
