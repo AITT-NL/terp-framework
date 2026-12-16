@@ -106,3 +106,29 @@ def test_catalog_ignores_regular_files_and_rejects_malformed_version(catalog):
     write(catalog / "source-copy/transfer.json", {"compatibility": {"terp-core": True}})
     with pytest.raises(SystemExit, match="compatibility"):
         main(["unit", "catalog", str(catalog)])
+
+
+def test_preset_cannot_hide_a_changed_export_in_a_local_copy(catalog):
+    from terp.cli.unit_catalog import catalog as discover
+    from terp.cli.units import resolve
+
+    export = catalog / "source-copy/unit.json"
+    document = json.loads(export.read_bytes())
+    document["requires"] = []
+    write(export, document)
+    preset = {
+        "schemaVersion": 1,
+        "kind": "preset",
+        "name": "warehouse",
+        "members": {"inventory": {}},
+    }
+    # Sort the preset before the source. Directory order must never change this check.
+    root = catalog / "a-recipe"
+    write(root / "units/inventory.json", document)
+    write(root / "units/warehouse.json", preset)
+    write(root / "plan.json", resolve([document, preset]))
+    assert discover(catalog)[-1]["plan"]["order"] == ["inventory", "warehouse"]
+    document["requires"] = ["stockrooms"]
+    write(export, document)
+    with pytest.raises(ValueError, match="Stale.*inventory"):
+        discover(catalog)
