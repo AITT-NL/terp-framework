@@ -36,6 +36,8 @@ class ControlPlane:
     operations: OperationCatalog = field(default_factory=OperationCatalog.default)
     schedules: ScheduleCatalog = field(default_factory=ScheduleCatalog.default)
     job_system_actor_id: uuid.UUID | None = None
+    #: Updated templates name the registry files the app chose. A legacy app can opt in one module at a time.
+    module_authority: ModuleAuthority | None = None
 
     @classmethod
     def default(cls) -> ControlPlane:
@@ -45,7 +47,18 @@ class ControlPlane:
     def validation_errors(self, specs: Sequence[ModuleSpec]) -> tuple[str, ...]:
         """Return every control-plane reference error in *specs*."""
         errors: list[str] = []
+        registered = (
+            {file.__name__.split(".")[-1]: file for file in self.module_authority.registries}
+            if self.module_authority is not None else None
+        )
         for spec in specs:
+            if registered is not None:
+                if spec.ownership is None and spec.name in registered:
+                    errors.append(f"Module {spec.name!r} has a registered file. Declare ownership in ModuleSpec.")
+                elif spec.ownership is not None and registered.get(spec.name) is not spec.ownership.registry:
+                    errors.append(
+                        f"Module {spec.name!r} must use the exact file the app registers in control_plane/app_modules.py."
+                    )
             if spec.ownership is not None:
                 errors.extend(spec.ownership.validation_errors(spec.name, spec.services))
             errors.extend(self._policy_errors(spec))
@@ -188,6 +201,7 @@ class ModuleAuthority:
     itself. The catalogs still own uniqueness and value checks.
     """
 
+    registries: tuple[ModuleType, ...] = ()
     operations: tuple[OperationDefinition, ...] = ()
     permissions: tuple[Permission, ...] = ()
     events: tuple[EventDefinition, ...] = ()
@@ -215,6 +229,7 @@ class ModuleAuthority:
                 yield from values
 
         return cls(
+            registries=files,
             operations=tuple(collect("OPERATIONS", OperationDefinition)),
             permissions=tuple(collect("PERMISSIONS", Permission)),
             events=tuple(collect("EVENTS", EventDefinition)),

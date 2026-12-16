@@ -217,3 +217,71 @@ def test_scaffold_keeps_the_entire_owner_before_the_last_separator(tmp_path):
         in (tmp_path / "app/modules/sales__orders/models.py").read_text()
     )
     assert not check_module_names_match(tmp_path / "app")
+
+
+def test_registered_file_must_match_the_manifest_at_boot():
+    from terp.core import ControlPlane, ModuleAuthority, ModuleSpec, Policy, create_app
+    from terp.core.module_names import ModuleOwnership
+
+    registry = ModuleType("control_plane.modules.notes")
+    for kind in ("OPERATIONS", "PERMISSIONS", "EVENTS", "JOBS", "SCHEDULES"):
+        setattr(registry, "NOTES_" + kind, ())
+    authority = ModuleAuthority.from_modules(registry)
+    plane = ControlPlane(module_authority=authority)
+
+    def spec(file):
+        return ModuleSpec(
+            name="notes",
+            policy=Policy.default(),
+            ownership=ModuleOwnership("app.modules.notes", file, "notes")
+            if file
+            else None,
+        )
+
+    create_app([spec(registry)], control_plane=plane)
+    with pytest.raises(RuntimeError, match=r"notes.*ownership"):
+        create_app([spec(None)], control_plane=plane)
+    with pytest.raises(RuntimeError, match=r"notes.*register"):
+        create_app([spec(ModuleType(registry.__name__))], control_plane=plane)
+    with pytest.raises(RuntimeError, match=r"notes.*register"):
+        create_app(
+            [spec(registry)],
+            control_plane=ControlPlane(module_authority=ModuleAuthority()),
+        )
+    # Unmigrated applications can still use the shared catalog.
+    create_app([spec(None)], control_plane=ControlPlane())
+
+
+def test_no_opaque_or_missing_ownership_in_a_registered_module(tmp_path):
+    from terp.arch import check_module_names_match
+
+    module = tmp_path / "app/modules/notes/module.py"
+    module.parent.mkdir(parents=True)
+    file = tmp_path / "control_plane/modules/notes.py"
+    file.parent.mkdir(parents=True)
+    file.write_text("NOTES_OPERATIONS = ()\n")
+    for code in [
+        "module = make_spec()",
+        "module = ModuleSpec(name=NAME)",
+        "module = ModuleSpec('notes')",
+    ]:
+        module.write_text(code)
+        assert any(
+            "ownership" in err.message
+            for err in check_module_names_match(tmp_path / "app")
+        )
+
+
+@pytest.mark.parametrize("name", ["Notes", "class", "café"])
+def test_name_must_also_be_usable_as_a_manifest_and_import(tmp_path, name):
+    from terp.arch import check_module_names_match
+    from terp.core.module_names import ModuleOwnership
+
+    directory = tmp_path / "app/modules" / name
+    directory.mkdir(parents=True)
+    (directory / "module.py").write_text(f"module = ModuleSpec(name={name!r})")
+    registry = ModuleType("control_plane.modules." + name)
+    assert check_module_names_match(tmp_path / "app")
+    assert ModuleOwnership("app.modules." + name, registry, name).validation_errors(
+        name, ()
+    )
