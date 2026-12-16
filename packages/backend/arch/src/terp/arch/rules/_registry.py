@@ -35,49 +35,57 @@ def _registry_declared_names(registry: pathlib.Path) -> frozenset[str]:
     return frozenset(declared)
 
 
-def _dotted(node: ast.expr) -> str | None:
-    """Flatten a ``Name`` / dotted ``Attribute`` expression to ``a.b.c``, else ``None``."""
-    parts: list[str] = []
-    while isinstance(node, ast.Attribute):
-        parts.append(node.attr)
-        node = node.value
-    if not isinstance(node, ast.Name):
-        return None
-    parts.append(node.id)
-    return ".".join(reversed(parts))
-
-
 class Registry:
     """Map a local name back to its original control-plane module and member."""
 
     def __init__(self, root: pathlib.Path, tree: ast.Module):
         self.base = root.parent
         self.imports_permissions = False
-        self.names: dict[str, str] = {}
+        self.names: dict[ast.Name, str] = {}
         self.declared: dict[pathlib.Path, frozenset[str]] = {}
-        for node in ast.walk(tree):
+        self._visit(tree, {})
+
+    def _visit(self, node, names):
+        # A local import cannot change the meaning of a decorator in a sibling
+        # function. Decorators and default arguments execute in the outer scope.
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            local = names.copy()
+            for child in ast.iter_child_nodes(node):
+                self._visit(child, local if isinstance(child, ast.stmt) else names)
+            return
+        if isinstance(node, ast.Name):
+            self.names[node] = names.get(node.id, "")
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    self.imports_permissions |= alias.name == "control_plane.permissions"
-                    first = alias.name.split(".")[0]
-                    self.names[alias.asname or first] = (
-                        alias.name if alias.asname else first
+                    self.imports_permissions |= (
+                        alias.name == "control_plane.permissions"
                     )
+                    first = alias.name.split(".")[0]
+                    names[alias.asname or first] = alias.name if alias.asname else first
             elif isinstance(node, ast.ImportFrom) and not node.level:
                 for alias in node.names:
-                    self.imports_permissions |= node.module == "control_plane.permissions" or (
-                        node.module == "control_plane" and alias.name == "permissions"
+                    self.imports_permissions |= (
+                        node.module == "control_plane.permissions"
+                        or (
+                            node.module == "control_plane"
+                            and alias.name == "permissions"
+                        )
                     )
-                    self.names[alias.asname or alias.name] = (
-                        f"{node.module}.{alias.name}"
-                    )
+                    names[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+
+        for child in ast.iter_child_nodes(node):
+            self._visit(child, names)
 
     def problem(self, reference: ast.expr) -> str | None:
-        dotted = _dotted(reference)
-        if not dotted:
+        parts = []
+        while isinstance(reference, ast.Attribute):
+            parts.append(reference.attr)
+            reference = reference.value
+        if not isinstance(reference, ast.Name):
             return None
-        name, dot, suffix = dotted.partition(".")
-        full = self.names.get(name, "") + dot + suffix
+        # A later import can rebind the same alias after a decorator has run.
+        full = ".".join([self.names[reference], *reversed(parts)])
         if not full.startswith("control_plane."):
             return None
         module, _, member = full.rpartition(".")

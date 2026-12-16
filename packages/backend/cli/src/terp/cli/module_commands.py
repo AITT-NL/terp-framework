@@ -36,7 +36,7 @@ def _assignments(tree):
             yield target.id, node
 
 
-def _split(source, name):
+def _split(source, name, *, allow_empty=False):
     """Only move top-level literal declarations. Never evaluate an existing app."""
     tree = ast.parse(source)
     assignments = list(_assignments(tree))
@@ -73,8 +73,13 @@ def _split(source, name):
             or not all(isinstance(v, ast.Constant) for v in values)
         ):
             raise ValueError(f"{key} must have one registration and literal arguments")
+        if (
+            isinstance(item, ast.AnnAssign)
+            and ast.unparse(item.annotation) != "OperationDefinition"
+        ):
+            raise ValueError(f"Review the custom annotation of {key} before moving it")
         moves[key] = item
-    if not moves:
+    if not moves and not (allow_empty and not names):
         raise ValueError(f"No registered literal {name}.* operations to move")
     lines = source.splitlines(keepends=True)
     moved = []
@@ -100,15 +105,15 @@ def _split(source, name):
 
     original = ast.get_source_segment(source, catalog)
     result = "".join(lines)
-    if result.count(original) != 1 or "#" in original:
+    if moves and (result.count(original) != 1 or "#" in original):
         raise ValueError("Cannot identify the APP_OPERATIONS tuple unambiguously")
-    updated = result.replace(original, group(False))
+    updated = result.replace(original, group(False)) if moves else source
     prefix = name.upper()
     unit = "\n".join(
         [
             f'"""Operations registered by the app for {name}."""',
             "",
-            "from terp.core import OperationDefinition",
+            "from terp.core import OperationDefinition" if moves else "",
             "",
             *moved,
             "",
@@ -217,7 +222,12 @@ def plan(root, name):
         return changes
     if not modules.is_file() or not (plane / "modules").is_dir():
         raise ValueError("Update the project template before migrating its operations")
-    catalog, unit = _split(legacy.read_text(encoding="utf-8"), name)
+    from terp.cli.schema import project_package
+
+    manifest = root / project_package(root) / "modules" / name / "module.py"
+    catalog, unit = _split(
+        legacy.read_text(encoding="utf-8"), name, allow_empty=manifest.is_file()
+    )
     registered = registration(modules.read_text(encoding="utf-8"), name)
     changes = {modules: registered, legacy: catalog}
     changes[target] = _bind(root, name, unit, changes)
@@ -242,7 +252,12 @@ def run_module(args):
                 )
             )
         if args.apply:
-            for path, content in changes.items():
-                path.write_text(content, encoding="utf-8")
+            from terp.cli.module_files import apply_files
+
+            apply_files(
+                args.root,
+                {path: text.encode() for path, text in changes.items()},
+                shared={p for p in changes if p.exists()},
+            )
     except (OSError, ValueError, SyntaxError) as error:
         raise SystemExit(f"Cannot migrate {args.name!r}: {error}") from None
