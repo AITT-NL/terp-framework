@@ -56,7 +56,9 @@ function safe(value: unknown, depth = 1): boolean {
   if (typeof value === "string") {
     return !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ud800-\udfff]/u.test(value);
   }
-  if (typeof value !== "object" || value === null) return true;
+  if (value === null || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "object") return false;
   return depth <= 64 && Object.entries(value).every(([key, item]) =>
     safe(key) && safe(item, depth + 1));
 }

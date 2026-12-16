@@ -323,6 +323,9 @@ describe("untranslated UI coverage", () => {
   });
 
   it.each([
+    '<Conversation transcriptLabel="Chat history" />',
+    '<Conversation workingLabel="Thinking" />',
+    '<Conversation messages={[{authorLabel: "Assistant"}]} />',
     '<>{"Save changes"}</>',
     '<Text>{ready ? "Ready" : "Waiting"}</Text>',
     '<Page title={ready && "Ready"} />',

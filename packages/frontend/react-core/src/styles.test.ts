@@ -216,6 +216,12 @@ describe("injectTerpStyles", () => {
 // cascade, and the visual baselines only capture resting state, so a broken focus ring, a
 // broken disabled treatment or an ignored reduced-motion preference all render as a passing
 // suite. These assertions are cheap precisely because they read the sheet as text.
+it("keeps the plain text of a conversation readable inside a narrow sidebar", () => {
+  const block = css.split('[data-terp="conversation-text"] {')[1]?.split("}")[0];
+  expect(block).toContain("white-space: pre-wrap");
+  expect(block).toContain("overflow-wrap: anywhere");
+});
+
 describe("cascade structure", () => {
   it("declares the layer order the rules depend on, before any rule", () => {
     // Without this statement the layers would be ordered by first appearance, which is the

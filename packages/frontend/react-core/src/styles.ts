@@ -568,6 +568,12 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   border-radius: min(var(--radius-control), var(--radius-container));
 }
 
+/* Plain messages and queued drafts preserve indentation in a narrow sidebar. */
+[data-terp="conversation-text"] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Stack -------------------------------------------------------------------- */
 /* direction, gap and wrap are closed sets, so they are attributes with a rule
    each. align and justify are not: they take any alignment keyword CSS

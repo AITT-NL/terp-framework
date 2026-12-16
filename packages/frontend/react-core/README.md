@@ -383,6 +383,11 @@ its point and the settings from the preset. The surface refuses an unknown
 point or a missing component. Inspect `plan.omitted` for optional extensions
 that the resolver could not place.
 
+Each message has a stable `id`, a localizable `authorLabel` and `content`.
+Plain text preserves line breaks and indentation and wraps long tokens.
+A custom element controls its own formatting. Use localizable text for
+`transcriptLabel` and the optional `workingLabel`.
+
 The [sidebar example](src/fixtures/conversation/) resolves the `recorded`
 provider of `assistant@1` and two independent extensions. Use
 `ConversationContext` for a context meter and `ConversationQueue` for queued

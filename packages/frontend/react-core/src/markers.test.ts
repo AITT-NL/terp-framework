@@ -119,6 +119,7 @@ const MARKERS = [
   "combobox-token-remove",
   "control-field",
   "control-label",
+  "conversation-text",
   "dataview",
   "dataview-actions-cell",
   "dataview-card",

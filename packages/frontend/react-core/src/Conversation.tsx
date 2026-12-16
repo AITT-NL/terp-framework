@@ -19,7 +19,7 @@ export interface ConversationExtensionProps {
 
 export interface ConversationProps {
   /** Stable ids let the surface preserve focus while updating a message in place. */
-  messages: readonly { id: string; author: UiText; content: ReactNode }[];
+  messages: readonly { id: string; authorLabel: UiText; content: ReactNode }[];
   transcriptLabel: UiText;
   workingLabel?: UiText;
   composer: ConversationComposerProps;
@@ -58,8 +58,10 @@ export function Conversation({
       <Stack role="log" aria-label={resolve(transcriptLabel)} aria-live="polite" gap={3}>
         {messages.map(message => (
           <Stack key={message.id} as="article" gap={1}>
-            <strong>{resolve(message.author)}</strong>
-            {message.content}
+            <strong>{resolve(message.authorLabel)}</strong>
+            {typeof message.content === "string"
+              ? <span data-terp="conversation-text">{message.content}</span>
+              : message.content}
           </Stack>
         ))}
       </Stack>

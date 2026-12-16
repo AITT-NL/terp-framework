@@ -16,7 +16,7 @@ export function ConversationQueue({label, queued, onRemove}: ConversationQueuePr
     <Stack as="ol" aria-label={resolve(label)} gap={1}>
       {queued.map(item => (
         <Stack as="li" key={item.id} direction="row" gap={2} wrap>
-          <span>{item.text}</span>
+          <span data-terp="conversation-text">{item.text}</span>
           <Button type="button" size="sm" variant="secondary" onClick={() => onRemove(item.id)}>
             {resolve(item.removeLabel)}
           </Button>

@@ -18,7 +18,7 @@ const recorded = readConversationRun(fixtures.streams[0].events, validate);
 const removed = vi.fn();
 const props: ConversationProps = {
   messages: recorded.items.map(item => ({
-    id: item.id, author: "Assistant", content: item.kind === "text" ? item.text : null,
+    id: item.id, authorLabel: "Assistant", content: item.kind === "text" ? item.text : null,
   })),
   transcriptLabel: "Conversation",
   composer: {messageLabel: "Message", sendLabel: "Send", draft: "Hi", onDraftChange: vi.fn(), onSend: vi.fn()},
@@ -45,6 +45,19 @@ describe("resolved conversation extensions", () => {
     expect(screen.queryByRole("list")).toBeNull();
     fireEvent.click(screen.getByRole("button", {name: "Send"}));
     expect(props.composer.onSend).toHaveBeenCalledWith("Hi");
+  });
+  it("preserves plain text in messages and queued drafts while letting rich content own its layout", () => {
+    const plain = "  line one\n    line two " + "x".repeat(256);
+    render(<Conversation {...props} messages={[
+      { id: "plain", authorLabel: "Me", content: plain },
+      { id: "rich", authorLabel: "Assistant", content: <pre>code</pre> },
+    ]} />);
+    const [message, rich] = screen.getAllByRole("article");
+    const selector = '[data-terp="conversation-text"]';
+    expect(message.querySelector(selector)?.textContent).toBe(plain);
+    expect(screen.getByRole("listitem").querySelector(selector)?.textContent).toBe("Next");
+    expect(rich.querySelector(selector)).toBeNull();
+    expect(rich.querySelector("pre")?.textContent).toBe("code");
   });
   it("rejects unresolved or contradictory registrations by name", () => {
     expect(() => render(<Conversation {...props} extensions={{}} />)).toThrow(/context_meter.*conversation.header/);

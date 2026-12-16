@@ -426,6 +426,8 @@ const UI_TEXT_ATTRIBUTES = new Set([
   "errorMessage",
   "messageLabel",
   "sendLabel",
+  "transcriptLabel",
+  "workingLabel",
   "loadingText",
   "noOptionsText",
   "placeholder",
@@ -441,6 +443,7 @@ const UI_TEXT_ATTRIBUTES = new Set([
 ]);
 const UI_TEXT_PROPERTIES = new Set([
   "actions",
+  "authorLabel",
   "alt",
   "aria-description",
   "aria-label",
@@ -470,6 +473,8 @@ const UI_TEXT_PROPERTIES = new Set([
   "errorMessage",
   "messageLabel",
   "sendLabel",
+  "transcriptLabel",
+  "workingLabel",
   "lastPage",
   "loading",
   "loadingText",
