@@ -71,7 +71,7 @@ def spec_wiring(package, name):
 def check_mounted(text, package, required, capabilities):
     """ModuleSpec.requires refers to mounted specs, not merely installed files."""
     from terp.cli.footprint_sources import _mount_entries
-    from terp.core._internal.discovery import iter_capability_specs
+    from importlib.metadata import entry_points
 
     tree = ast.parse(text)
     # The caller already checked that _mount can edit exactly this list.
@@ -98,7 +98,7 @@ def check_mounted(text, package, required, capabilities):
             or isinstance(enabled, ast.Constant)
             and enabled.value is None
         ):
-            available = iter_capability_specs()
+            selected = capabilities
         else:
             if not isinstance(enabled, (ast.List, ast.Tuple, ast.Set)) or not all(
                 isinstance(item, ast.Constant) and isinstance(item.value, str)
@@ -107,8 +107,32 @@ def check_mounted(text, package, required, capabilities):
                 raise ValueError(
                     "Review computed capability_names before adding a module"
                 )
-            available = iter_capability_specs([item.value for item in enabled.elts])
-        mounted.update(spec.name for spec in available if spec.name in capabilities)
+            selected = capabilities.intersection(item.value for item in enabled.elts)
+        # Terp capability distributions register their same-named spec.
+        # Read only the active entry points. Never load an unrelated plugin
+        # merely to preview a source transfer.
+        seen = set()
+        for point in entry_points(group="terp.capabilities"):
+            if point.name not in selected:
+                continue
+            distribution = "terp-cap-" + point.name.replace("_", "-")
+            if (
+                point.name in seen
+                or point.dist is None
+                or point.dist.name.lower().replace("_", "-") != distribution
+            ):
+                raise ValueError(
+                    f"Review ambiguous capability entry point {point.name!r}"
+                )
+            seen.add(point.name)
+            if (
+                point.name in required
+                and getattr(point.load(), "name", None) != point.name
+            ):
+                raise ValueError(
+                    f"Capability {point.name!r} must mount a matching module spec"
+                )
+        mounted.update(seen)
     if missing := required - mounted:
         raise ValueError(
             f"The receiving create_app must mount these required specs before adding: {sorted(missing)}"
