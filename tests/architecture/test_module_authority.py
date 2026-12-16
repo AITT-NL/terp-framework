@@ -361,3 +361,137 @@ def test_module_write_restores_both_new_files_and_shared_edits(tmp_path, monkeyp
         module_files.apply_files(tmp_path, files)
     with pytest.raises(ValueError, match="unsafe"):
         module_files.apply_files(tmp_path, {tmp_path / "../elsewhere": b"file"})
+
+
+@pytest.mark.parametrize(
+    "old",
+    [
+        "(_orders)",
+        "((_orders)),",
+        "\n    (\n        _orders  # keep\n    )\n",
+        "_é, (_orders)",
+    ],
+)
+def test_scaffold_grouped_name_is_still_one_registry_per_argument(old):
+    import ast
+    from terp.cli.scaffold_authority import registration
+
+    before = f"authority = ModuleAuthority.from_modules({old})\n"
+    result = registration(before, "notes")
+
+    def arguments(text):
+        return [ast.unparse(arg) for arg in ast.parse(text).body[-1].value.args]
+
+    assert arguments(result) == [*arguments(before), "_notes"]
+    assert result.count("# keep") == old.count("# keep")
+
+
+def test_mkdir_failure_rolls_back_only_directories_that_were_created(
+    tmp_path, monkeypatch
+):
+    from pathlib import Path
+    from terp.cli.module_files import apply_files
+
+    mkdir = Path.mkdir
+    leaf = tmp_path / "nested/last"
+
+    def fail(path, *args, **kwargs):
+        if path == leaf:
+            raise OSError("no space")
+        return mkdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", fail)
+    with pytest.raises(OSError, match="no space"):
+        apply_files(
+            tmp_path, {tmp_path / "app/new/a.py": b"data", leaf / "b.py": b"data"}
+        )
+    assert not list(tmp_path.iterdir())
+
+
+def test_rollback_reports_cleanup_failure_and_continues(tmp_path, monkeypatch):
+    from pathlib import Path
+    from terp.cli.module_files import apply_files
+
+    mkdir = Path.mkdir
+
+    def fail(path, *args, **kwargs):
+        if path.name == "last":
+            (path.parent / "other").write_text("preserve")
+            raise OSError("no space")
+        return mkdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", fail)
+    with pytest.raises(OSError, match="no space") as caught:
+        apply_files(tmp_path, {tmp_path / "one/a": b"x", tmp_path / "two/last/b": b"y"})
+    assert (tmp_path / "two/other").read_text() == "preserve"
+    assert not (tmp_path / "one").exists()
+    assert "two" in caught.value.__notes__[0]
+
+
+@pytest.mark.parametrize(
+    "kind", ["OPERATIONS", "PERMISSIONS", "EVENTS", "JOBS", "SCHEDULES"]
+)
+def test_split_preserves_public_constant_names(kind):
+    from terp.cli.module_commands import _split
+
+    name = "NOTES_" + kind
+    with pytest.raises(ValueError, match=name):
+        _split(
+            f"{name} = OperationDefinition('notes.read','Read')\nAPP_OPERATIONS = ({name},)\n",
+            "notes",
+        )
+
+
+@pytest.mark.parametrize(
+    "check,call",
+    [
+        (check_policy_refs_resolve, "require_permission(reg.READ)"),
+        (check_operations_reference_catalog, "operation(definition=reg.READ)"),
+    ],
+)
+def test_method_globals_skip_class_bindings_and_annotations_are_not_values(
+    tmp_path, check, call
+):
+    folder = tmp_path / "control_plane/modules"
+    folder.mkdir(parents=True)
+    (folder / "orders.py").write_text("READ: Permission = declared\n")
+    (folder / "notes.py").write_text("READ: Permission\n")
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "router.py").write_text(
+        "from control_plane.modules import notes as reg\n"
+        f"{call}\n"
+        "class Route:\n"
+        "    from control_plane.modules import orders as reg\n"
+        f"    def show(self, default={call}):\n"
+        f"        return {call}\n"
+    )
+    issues = check(app)
+    assert len(issues) == 2 and all("notes.py" in issue.message for issue in issues)
+
+
+def test_registry_resolves_unpacking_and_ignores_dynamic_callees(tmp_path):
+    import ast
+    from terp.arch.rules._registry import Registry
+
+    plane = tmp_path / "control_plane"
+    plane.mkdir()
+    (plane / "permissions.py").write_text("READ, WRITE = grants\n")
+    root = tmp_path / "app"
+    tree = ast.parse("from control_plane import permissions as p\np.READ\nget().WRITE")
+    registry = Registry(root, tree)
+    assert registry.problem(tree.body[1].value) is None
+    assert registry.problem(tree.body[2].value) is None
+
+
+def test_scaffold_exposes_failed_cleanup(tmp_path, monkeypatch):
+    from terp.cli import module_files
+
+    def fail(*args, **kwargs):
+        error = OSError("no space")
+        error.add_note("Could not roll back one")
+        raise error
+
+    monkeypatch.setattr(module_files, "apply_files", fail)
+    with pytest.raises(SystemExit, match="Could not roll back one"):
+        new_module("notes", root=tmp_path)

@@ -28,7 +28,11 @@ def _registry_declared_names(registry: pathlib.Path) -> frozenset[str]:
                         for element in target.elts
                         if isinstance(element, ast.Name)
                     )
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and node.value is not None
+            and isinstance(node.target, ast.Name)
+        ):
             declared.add(node.target.id)
         elif isinstance(node, ast.ImportFrom):
             declared.update(alias.asname or alias.name for alias in node.names)
@@ -45,13 +49,20 @@ class Registry:
         self.declared: dict[pathlib.Path, frozenset[str]] = {}
         self._visit(tree, {})
 
-    def _visit(self, node, names):
+    def _visit(self, node, names, enclosing=None):
         # A local import cannot change the meaning of a decorator in a sibling
         # function. Decorators and default arguments execute in the outer scope.
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            local = names.copy()
+            # A class body supplies names to decorators and defaults, but
+            # methods close over the nearest non-class namespace.
+            outer = names if enclosing is None else enclosing
+            local = outer.copy()
+            parent = outer if isinstance(node, ast.ClassDef) else None
             for child in ast.iter_child_nodes(node):
-                self._visit(child, local if isinstance(child, ast.stmt) else names)
+                if isinstance(child, ast.stmt):
+                    self._visit(child, local, parent)
+                else:
+                    self._visit(child, names, enclosing)
             return
         if isinstance(node, ast.Name):
             self.names[node] = names.get(node.id, "")
@@ -75,7 +86,7 @@ class Registry:
                     names[alias.asname or alias.name] = f"{node.module}.{alias.name}"
 
         for child in ast.iter_child_nodes(node):
-            self._visit(child, names)
+            self._visit(child, names, enclosing)
 
     def problem(self, reference: ast.expr) -> str | None:
         parts = []
