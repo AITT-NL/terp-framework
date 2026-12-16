@@ -10,7 +10,14 @@ from pathlib import Path
 
 from terp.cli._output import emit
 from terp.cli.module_compatibility import compatibility, requirements
-from terp.cli.module_files import apply_files
+from terp.cli.module_files import apply_files, describe_failure
+from terp.cli.module_source import (
+    _factory,
+    check_owned_paths,
+    check_test_owners,
+    require_mounts,
+    spec_wiring,
+)
 from terp.cli.routes import _run_npm
 from terp.cli.scaffold_authority import registration
 from terp.cli.unit_commands import imports, inspect_module, manifest
@@ -151,6 +158,7 @@ def export_plan(root, directory, name):
         for field in ("backend", "authority", "frontend", "tests")
         for path in report[field]
     ]
+    check_owned_paths(root, package, name, keys)
     data = _payload(root, package, name, keys)
     versions = compatibility(
         root, _path(root, "pyproject.toml"), bool(report["frontend"])
@@ -171,7 +179,10 @@ def export_plan(root, directory, name):
                 if key.endswith((".ts", ".tsx")) and b"useRealtimeChannel" in data[key]
             ),
             "sharedFixtures": _shared_fixtures(root, package, report),
-            "wiring": _wiring(data[f"{package}/modules/{name}/module.py"]),
+            "wiring": sorted(
+                spec_wiring(package, name)
+                | set(_wiring(data[f"{package}/modules/{name}/module.py"]))
+            ),
             "edges": report["edges"],
             "budgets": report["budgets"],
             "regenerate": report["regenerate"],
@@ -188,7 +199,10 @@ def _wiring(source):
     """Report app decisions the installer must not make on the app's behalf."""
     keys = set()
     for node in ast.walk(ast.parse(source)):
-        if not isinstance(node, ast.Call) or ast.unparse(node.func) != "ModuleSpec":
+        if (
+            not isinstance(node, ast.Call)
+            or ast.unparse(node.func).split(".")[-1] != "ModuleSpec"
+        ):
             continue
         fields = {keyword.arg: keyword.value for keyword in node.keywords}
         if "permissions" in fields and ast.unparse(fields["permissions"]) not in (
@@ -199,45 +213,16 @@ def _wiring(source):
         if "emits" in fields and ast.unparse(fields["emits"]) not in ("()", "[]"):
             keys.add("event_dispatcher")
         access = fields.get("access")
-        if isinstance(access, ast.Call) and any(
-            k.arg == "assignable" and ast.unparse(k.value) != "False"
-            for k in access.keywords
+        if isinstance(access, ast.Call) and (
+            len(access.args) > 1
+            and ast.unparse(access.args[1]) != "False"
+            or any(
+                k.arg == "assignable" and ast.unparse(k.value) != "False"
+                for k in access.keywords
+            )
         ):
             keys.add("module_rank_resolver")
     return sorted(keys)
-
-
-def _factory(tree, slot):
-    """Require one direct use of the list in the same scope as its definition."""
-    for scope in ast.walk(tree):
-        if (
-            not isinstance(scope, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef))
-            or slot not in scope.body
-        ):
-            continue
-        rest = scope.body[scope.body.index(slot) + 1 :]
-        uses = [
-            node
-            for statement in rest
-            for node in ast.walk(statement)
-            if isinstance(node, ast.Name) and node.id == "modules"
-        ]
-        if len(uses) != 1:
-            break
-        for statement in rest:
-            if not isinstance(
-                statement, (ast.Assign, ast.AnnAssign, ast.Return, ast.Expr)
-            ):
-                continue
-            call = statement.value
-            if not isinstance(call, ast.Call) or ast.unparse(call.func) != "create_app":
-                continue
-            specs = [kw.value for kw in call.keywords if kw.arg == "specs"]
-            if call.args + specs == uses:
-                return call
-    raise ValueError(
-        "Expected the modules list to be passed directly to one create_app call"
-    )
 
 
 def _mount(text, package, name, wiring):
@@ -273,9 +258,22 @@ def _mount(text, package, name, wiring):
     if not all(isinstance(item, ast.Name) for item in items.elts):
         raise ValueError("Review computed modules list manually")
     call = _factory(tree, node)
-    supplied = {
-        kw.arg for kw in call.keywords if ast.unparse(kw.value) not in ("None", "False")
-    }
+    disabled = {"None", "False"}
+    for assignment in ast.walk(tree):
+        if (
+            isinstance(assignment, (ast.Assign, ast.AnnAssign))
+            and isinstance(assignment.value, ast.Constant)
+            and assignment.value.value in (None, False)
+        ):
+            targets = (
+                assignment.targets
+                if isinstance(assignment, ast.Assign)
+                else [assignment.target]
+            )
+            disabled.update(
+                target.id for target in targets if isinstance(target, ast.Name)
+            )
+    supplied = {kw.arg for kw in call.keywords if ast.unparse(kw.value) not in disabled}
     missing = set(wiring) - supplied
     if missing:
         raise ValueError(
@@ -338,11 +336,14 @@ def _verify_source(directory, package, unit, data):
 
     name = unit["name"]
     folder = directory / package / "modules" / name
-    missing = set(imports(directory / key for key in data)) - set(
-        unit.get("requires", ())
-    )
+    dependencies = set(imports(directory / key for key in data))
+    missing = dependencies - set(unit.get("requires", ()))
     if missing:
         raise ValueError(f"Undeclared capability imports: {sorted(missing)}")
+    if any(
+        unit.get("requiredKinds", {}).get(cap) != "capability" for cap in dependencies
+    ):
+        raise ValueError("Missing capability kinds. Re-export this module.")
     if set(_files(directory, folder)) - data.keys():
         raise ValueError("Unlisted source in the exported module")
     errors = check_module_names_match(directory / package)
@@ -428,16 +429,20 @@ def add_plan(root, directory):
         bool(meta["locales"]),
         expected=meta["compatibility"],
     )
-    result = resolve([*_installed(root, package), unit])
+    check_test_owners(root, package, name, data)
+    installed = list(_installed(root, package))
     registry = "control_plane/app_modules.py"
     main = f"{package}/main.py"
     data[registry] = registration(
         _path(root, registry).read_text(encoding="utf-8"), name
     ).encode()
-    wiring = _wiring(data[f"{package}/modules/{name}/module.py"])
-    data[main] = _mount(
-        _path(root, main).read_text(encoding="utf-8"), package, name, wiring
+    wiring = set(meta["review"]["wiring"]) | set(
+        _wiring(data[f"{package}/modules/{name}/module.py"])
     )
+    source = _path(root, main).read_text(encoding="utf-8")
+    data[main] = _mount(source, package, name, wiring)
+    require_mounts(root, package, source, meta["review"], unit, installed)
+    result = resolve([*installed, unit])
     if meta["locales"]:
         data["frontend/i18n.json"] = _merge_locales(root, name, meta["locales"])
         _check_routes(root, directory, name, data)
@@ -479,4 +484,6 @@ def transfer(args):
         if args.apply:
             _write(target, data)
     except (OSError, ValueError, KeyError, TypeError, SyntaxError) as error:
-        raise SystemExit(f"Cannot {args.action} module: {error}") from None
+        raise SystemExit(
+            f"Cannot {args.action} module: {describe_failure(error)}"
+        ) from None

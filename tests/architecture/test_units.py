@@ -10,6 +10,7 @@ from terp.cli.units import resolve, swap, validate
 
 fixtures = json.loads((spec_dir() / "unit-manifest.fixtures.json").read_text())
 conversation, assistant, recorded, notes, upload, sidebar = fixtures["valid"]
+notes = {k: v for k, v in notes.items() if k != "requiredKinds"}
 
 
 def test_contract_and_graph():
@@ -178,7 +179,12 @@ def test_real_manifest(monkeypatch, tmp_path):
     )
     assert done.returncode == 0, done.stderr
     item = json.loads(done.stdout)
-    assert item == dict(notes, requires=["access", "eventbus"], tables=["note"])
+    assert item == dict(
+        notes,
+        requires=["access", "eventbus"],
+        requiredKinds={"access": "capability", "eventbus": "capability"},
+        tables=["note"],
+    )
 
 
 def test_conversation_preset_and_ui_use_the_same_plan():
@@ -198,6 +204,12 @@ def test_conversation_preset_and_ui_use_the_same_plan():
     )
     assert "attachment" in with_files["placements"]["conversation.composer"]
     assert not with_files["omitted"]
+    wrong_kind = resolve(
+        [*manifests, dict(schemaVersion=1, kind="module", name="files")]
+    )
+    assert wrong_kind["omitted"] == {
+        "attachment": "missing capability files (found module)"
+    }
     source = (root / "conversations" / "conversationRun.ts").read_text()
     assert "import " not in source
 
@@ -250,3 +262,20 @@ def test_order_does_not_depend_on_the_order_of_input_files():
     expected = resolve(fixtures["valid"], cut=["conversation", "sidebar"])
     for ordered in permutations(fixtures["valid"]):
         assert resolve(ordered, cut=["sidebar", "conversation"]) == expected
+
+
+def test_expected_dependency_kind_prevents_an_unrelated_module_satisfying_a_capability():
+    item = dict(upload, requiredKinds={"files": "capability"})
+    files = dict(schemaVersion=1, name="files", kind="module")
+    graph = [conversation, assistant, recorded, files]
+    assert resolve([*graph, item])["omitted"] == {
+        "upload": "missing capability files (found module)"
+    }
+    with pytest.raises(ValueError, match="capability files"):
+        resolve([*graph, dict(item, optional=False)])
+    real = dict(files, kind="capability")
+    assert ["upload", "files"] in resolve([*graph[:-1], real, item])["edges"]
+    with pytest.raises(ValueError, match="requires"):
+        validate(dict(item, requires=[]))
+    with pytest.raises(ValueError, match="Invalid unit"):
+        validate(dict(item, requiredKinds={"files": "not_a_kind"}))
