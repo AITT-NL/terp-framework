@@ -139,3 +139,14 @@ The catalogue is for discovery. A listing does not verify payloads, establish
 publisher identity or execute installation. Inspect a source directory and
 use `terp module add <directory>` in the receiver to check the actual copy.
 To use the sidebar preset, follow its [example](../presets/chat-sidebar/README.md).
+
+A preset with an embedded copy of a module declaration is checked against any
+same-named export in this catalogue. A changed declaration requires a new plan.
+This check only rejects stale copies. The listing cannot install the preset.
+
+A module's Python imports of Terp capabilities also record the dependency kind.
+An app module with the same name cannot supply a missing capability. For explicit
+`ModuleSpec.requires`, the receiving factory must mount the required specs.
+Review nonliteral capability filters and expanded factory options manually.
+Keep tests in `tests/<module>/` when two module names would otherwise claim
+the same flat test file. Export refuses linked source trees.
