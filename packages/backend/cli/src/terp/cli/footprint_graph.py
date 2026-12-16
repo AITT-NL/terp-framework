@@ -113,7 +113,8 @@ class Graph:
                         (event.name, module, self.sources.field(module, "subscribes"))
                     )
         for event, subscriber, source in subs:
-            for publisher in self.owners("events", event) or {None}:
+            publishers = self.claims.get(("events", event)) or self.owners("events", event)
+            for publisher in publishers or {None}:
                 origin = (
                     self.sources.field(publisher, "emits")
                     if publisher
@@ -142,11 +143,13 @@ class Graph:
         def target(name):
             if name not in self.handlers:
                 raise ValueError(f"Job {name!r} is missing from the control plane")
-            owner = next(iter(self.owners("jobs", name)), None)
-            source = self.handlers[name][1] or self.sources.declaration(
-                self.catalogs["jobs"][name], name
+            owner, source = self.handlers[name]
+            if source is not None:
+                return _end(owner, source)
+            return _end(
+                next(iter(self.owners("jobs", name)), None),
+                self.sources.declaration(self.catalogs["jobs"][name], name),
             )
-            return _end(owner, source)
 
         for name, references in producers.items():
             for producer in references:
