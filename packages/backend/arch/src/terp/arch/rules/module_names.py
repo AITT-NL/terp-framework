@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import keyword
 import ast
 from pathlib import Path
 
@@ -109,6 +110,13 @@ def check_module_names_match(app_root, *, package="app"):
 
         if name.startswith("_"):
             issue(path, 1, "Use a module name without a leading underscore.")
+        elif (
+            not name.isidentifier()
+            or not name.isascii()
+            or not name.islower()
+            or keyword.iskeyword(name)
+        ):
+            issue(path, 1, "Use a lowercase, importable ASCII module name.")
         tree = parse(path)
         imports = {
             alias.asname or alias.name: alias.name
@@ -118,9 +126,11 @@ def check_module_names_match(app_root, *, package="app"):
             for alias in node.names
         }
         source = root.parent / "control_plane/modules" / (name + ".py")
+        seen_spec = False
         for spec in ast.walk(tree):
             if not isinstance(spec, ast.Call) or base_name(spec.func) != "ModuleSpec":
                 continue
+            seen_spec = True
             fields = {k.arg: k.value for k in spec.keywords}
             declared = _text(fields.get("name", next(iter(spec.args), None)))
             if declared is not None and declared != name:
@@ -161,5 +171,11 @@ def check_module_names_match(app_root, *, package="app"):
                     f"Declare this module's sets in control_plane/modules/{name}.py.",
                 )
         if source.is_file():
+            if not seen_spec:
+                issue(
+                    path,
+                    1,
+                    "Use a direct ModuleSpec with explicit ownership for a registered module.",
+                )
             _catalog_problems(directory, source, issue)
     return found

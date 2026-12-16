@@ -261,5 +261,103 @@ def test_import_of_missing_permissions_registry_still_fails_without_a_policy(tmp
     app = tmp_path / "app"
     app.mkdir()
     (app / "router.py").write_text("import control_plane.permissions as grants\n")
-    finding, = check_policy_refs_resolve(app)
+    (finding,) = check_policy_refs_resolve(app)
     assert "control_plane/permissions.py" in finding.message
+
+
+def test_unrelated_local_import_cannot_redirect_a_registry_check(tmp_path):
+    registry = tmp_path / "control_plane/modules"
+    registry.mkdir(parents=True)
+    (registry / "orders.py").write_text("READ = declared\n")
+    (registry / "notes.py").write_text("OTHER = declared\n")
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "router.py").write_text(
+        "from control_plane.modules import notes as reg\n"
+        "@operation(reg.READ)\n"
+        "def view(): pass\n"
+        "def other():\n"
+        "    from control_plane.modules import orders as reg\n"
+        "    return require_permission(reg.READ)\n"
+        "def third():\n"
+        "    from elsewhere import reg\n"
+        "from control_plane.modules import orders as reg\n"
+        "operation(reg.READ)\n"
+    )
+    (issue,) = check_operations_reference_catalog(app)
+    assert "notes.py" in issue.message
+    assert not check_policy_refs_resolve(app)
+
+
+@pytest.mark.parametrize("name", ["Orders", "café", "orderItems"])
+def test_scaffold_refuses_names_the_manifest_cannot_encode(tmp_path, name):
+    with pytest.raises(SystemExit, match="lowercase"):
+        new_module(name, root=tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
+def test_empty_old_template_migrates_once_without_inventing_operations(tmp_path):
+    from terp.cli import main
+
+    cp = tmp_path / "control_plane"
+    (cp / "modules").mkdir(parents=True)
+    (cp / "app_modules.py").write_text("authority = ModuleAuthority.from_modules()\n")
+    old = "from terp.core import OperationDefinition\nAPP_OPERATIONS: tuple[OperationDefinition, ...] = ()\n"
+    (cp / "app_operations.py").write_text(old)
+    module = tmp_path / "app/modules/orders/module.py"
+    module.parent.mkdir(parents=True)
+    module.write_text("module = ModuleSpec(name='orders')\n")
+    main(["module", "migrate", "orders", "--root", str(tmp_path), "--apply"])
+    assert "ORDERS_OPERATIONS = ()" in (cp / "modules/orders.py").read_text()
+    assert (cp / "app_operations.py").read_text() == old
+    assert (cp / "app_modules.py").read_text().count("_orders") == 2
+
+
+def test_migration_refuses_an_annotation_that_cannot_move(tmp_path):
+    from terp.cli.module_commands import _split
+
+    with pytest.raises(ValueError, match="annotation"):
+        _split(
+            "from elsewhere import Op\nA: Op = OperationDefinition('notes.get','get')\nAPP_OPERATIONS=(A,)\n",
+            "notes",
+        )
+
+
+def test_scaffold_preflights_every_path_before_registering(tmp_path):
+    cp = tmp_path / "control_plane"
+    cp.mkdir()
+    original = "authority = ModuleAuthority.from_modules()\n"
+    (cp / "app_modules.py").write_text(original)
+    (tmp_path / "tests").write_text("not a directory")
+    with pytest.raises((SystemExit, OSError)):
+        new_module("notes", root=tmp_path)
+    assert not (tmp_path / "app").exists()
+    assert not (cp / "modules/notes.py").exists()
+    assert (cp / "app_modules.py").read_text() == original
+
+
+def test_module_write_restores_both_new_files_and_shared_edits(tmp_path, monkeypatch):
+    from terp.cli import module_files
+
+    a, b = tmp_path / "catalog", tmp_path / "mount"
+    a.write_bytes(b"original")
+    b.write_bytes(b"unchanged")
+    original_replace = module_files.os.replace
+
+    def fail_second(source, target):
+        if target == b:
+            raise OSError("injected write failure")
+        original_replace(source, target)
+
+    monkeypatch.setattr(module_files.os, "replace", fail_second)
+    files = {a: b"replaced", b: b"later", tmp_path / "new/child/source.py": b"file"}
+    with pytest.raises(OSError, match="injected"):
+        module_files.apply_files(tmp_path, files, shared={a, b})
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == {
+        "catalog": b"original",
+        "mount": b"unchanged",
+    }
+    with pytest.raises(FileExistsError, match="overwrite"):
+        module_files.apply_files(tmp_path, files)
+    with pytest.raises(ValueError, match="unsafe"):
+        module_files.apply_files(tmp_path, {tmp_path / "../elsewhere": b"file"})
