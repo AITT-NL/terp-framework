@@ -2,7 +2,7 @@
 
 - **Status:** Proposed.
 - **Date:** 2026-12-14.
-- **Relates:** amends [ADR 0002](0002-control-plane-and-auditable-module-authority.md)
+- **Relates:** proposes an amendment to [ADR 0002](0002-control-plane-and-auditable-module-authority.md)
   on how the app divides its control plane into files. Extends the operation sets of
   [ADR 0126](0126-a-capability-publishes-its-operation-set.md) and the division between
   template and app in [ADR 0130](0130-an-apps-own-operations-live-outside-the-template-catalog.md).
@@ -73,18 +73,37 @@ agents should be able to make two such changes independently.
 
 ### 1. Authority stays in `control_plane/`, one file per module
 
-The app declares a module's authority in `control_plane/<module>.py`. For example,
-`control_plane/notes.py` exports the typed sets `NOTES_OPERATIONS`, `NOTES_PERMISSIONS`,
-`NOTES_EVENTS`, `NOTES_JOBS` and `NOTES_SCHEDULES`. A schedule belongs here for the same
-reason a job does. It has a name and points at a typed job the app must have
-registered.[^schedules]
+The app declares a module's authority in `control_plane/modules/<module>.py`. For example,
+`control_plane/modules/notes.py` exports the typed sets `NOTES_OPERATIONS`,
+`NOTES_PERMISSIONS`, `NOTES_EVENTS`, `NOTES_JOBS` and `NOTES_SCHEDULES`. A schedule belongs
+here for the same reason a job does. It has a name and points at a typed job the app must
+have registered.[^schedules]
+
+The per-module files have a directory of their own because a module name is any lowercase
+identifier. Directly under `control_plane/`, a module called `operations` would share the
+template-owned catalog's file, and one called `app_operations`, `events` or `security`
+would share a file the app already keeps for another purpose.[^template] Inside
+`control_plane/modules/`, a module name maps to exactly one file. The only other file there
+is the package's empty `__init__.py`. `terp new module` accepts any identifier today, so
+`__init__` would pass. The change that lands this decision therefore refuses a module name
+that starts with an underscore, both in the scaffold and in the check of decision 2. Its
+regression test scaffolds a module named `__init__` and expects a refusal that names the rule.
 
 The app owns the per-module files and says which sets to include. The template owns
 the catalogs and folds in each set whole, as it does for a capability's operations
 under ADR 0126. Each capability that declares jobs publishes a `*_JOBS` set.
 The `policy_refs_resolve` and `operations_reference_catalog` rules resolve a reference
 against the registry it came from, which may be any Python module under `control_plane/`.
-A name found in a different file cannot satisfy the reference.
+A name found in a different file cannot satisfy the reference. For each rule, a
+regression test imports a name that exists only in a different control-plane file.
+The build check must refuse that reference and accept it when the import names the
+file that exports it.
+
+The change that lands this decision carries a regression test. It scaffolds a module
+named `operations`, applies a template update, and checks three things. The module's
+declarations survive in `control_plane/modules/operations.py`. The template's
+`control_plane/operations.py` is the template's own. The catalog registers each of the
+module's operations exactly once.
 
 Only the division into files changes in ADR 0002. The app still defines the roles and
 registers the authority, all in one directory for review. The module imports typed
@@ -98,6 +117,18 @@ keys start with the declaring module's `ModuleSpec.name` followed by a dot. The 
 label is the module name itself. A reference keeps the declaring module's name. The
 subscription in `tasks` still names `notes.note.created`.[^notes]
 
+A module therefore has one name. Its directory under `app/modules/`, its
+`ModuleSpec.name`, the stem of its file in `control_plane/modules/` and its migration
+label must be identical, and `terp inspect module <name>` takes that name. Today the
+build rule and migration discovery read the directory while boot reads the spec, and
+the two can differ.[^edges] The build rule and the boot check each refuse a module whose
+names differ, and the refusal gives both names and the remedy. For example, “The module
+in `app/modules/notes/` declares `ModuleSpec(name="memo")`. Rename the directory to
+`memo` or name the spec `notes`.” The change that lands this decision carries a
+regression test. Its fixture module has the directory `notes` and the spec name `memo`,
+and the build rule and the boot check each refuse it with one message that names both.
+A second fixture whose four names agree passes both checks.
+
 For table names the rule starts with **new tables only**. Record the existing names
 against their owners on upgrade. That list can only shrink. No table has to be renamed.
 The prefix on a new table must identify its owner unambiguously, even when a module name
@@ -108,8 +139,12 @@ A build rule checks each module on its own. The same check runs at boot against 
 declarations being composed, including translation keys when the frontend starts.
 Each refusal gives the offending name, the module and the remedy. For example, “The
 `notes` module declares the job `tasks.digest`. Name it `notes.digest` or refer to the
-job declared for `tasks`.” At composition every refusal joins the one answer of
-[ADR 0222](0222-a-refused-start-names-every-refusal-at-once.md).
+job declared for `tasks`.” Backend naming refusals reached during `create_app`'s
+declaration checks join the
+boot report described by [ADR 0222](0222-a-refused-start-names-every-refusal-at-once.md).
+The frontend reports a translation-key refusal at its own startup. A regression test
+starts each with a valid backend job and a wrongly prefixed frontend key. The backend
+starts, and the frontend refuses with the key, its declaring module and the remedy.
 
 For the names this rule covers, two conforming modules can now clash only on the module
 name. Existing table names must still be compared. Capabilities need a separate pass.
@@ -127,12 +162,24 @@ Two read-only commands build on `terp inspect control-plane` (ADR 0002, item 7).
   It identifies the entries in shared files, including the mount, the markers counted
   against each budget and the outputs to regenerate. It shows both ends of every edge in
   and out, through `requires`, event subscriptions, foreign keys and jobs, including the
-  schedules that enqueue them.
+  schedules that enqueue them. A reference to a permission or an operation declared for
+  another module is an edge too. A route can import a sibling's permission from
+  `control_plane/` without importing the sibling, and removing that sibling would leave
+  the route with a broken reference.
 - **`terp inspect cut <a>,<b>`** puts the named modules on one side and the rest of the
   app on the other. It lists every edge crossing that line, in either direction, and
   where each end is declared. For `terp inspect cut notes,tasks` the subscription in
   `tasks` stays inside. The one in `app/webhooks.py` crosses. A reader looking only at
   `requires` would miss it.[^notes]
+
+The change that lands these commands carries a regression test. Its fixture has a route
+in one module that guards itself with a permission declared in
+`control_plane/modules/<other>.py` and has no other edge to that module: no `requires`, no
+import of it, no event, job or foreign key. `terp inspect module` for either module
+reports the edge with both ends, the consuming route and the permission's declaration.
+`terp inspect cut` with only one of the two modules reports it as crossing, and with
+both reports it as internal. The same fixture repeated with an operation reference
+gives the same results.
 
 Neither command moves a file, changes a declaration or touches the data.
 
@@ -173,7 +220,12 @@ catalogue or a repository of its own.
 To **add**, insert a unit and check the graph. To **swap**, show that both providers
 pass the same interface's conformance suite. A **split** is a plan for a cut through the
 graph. A **merge** takes the union of two sets of units. Under the common naming rule
-only unit names can clash.
+only unit names can clash, with the one exception decision 2 keeps: a table name recorded
+before the rule. A merge compares each recorded table name with every table name in
+the other input. The merge test pairs a recorded name with the same name owned by a
+different module, first as a recorded table and then as a new table that follows its
+owner's prefix rule. In both cases the merge must refuse in either input order and
+name the table and both owners.
 
 A shared surface knows its extension points and none of its features. Each feature is
 an extension that says what it needs and which points it fills. Composition refuses an
@@ -204,9 +256,11 @@ and then composition says which one and why. Nothing goes missing silently (ADR 
   An upgrade that changes one must account for the stored names too.[^stored]
 - The runtime changes little for decision 1. The duplicate checks stay. Boot still
   refuses a shadow, a reference with the right name and a different value.[^shadows]
-- Each control ships with its build and runtime halves, a catalog entry, compliant and
-  violating corpus cases, a rule page and a `terp guide` topic. The template, the
-  scaffold and the example app adopt the same form in the change that requires it.
+- Each control ships with its build check, a catalog entry recording runtime applicability,
+  compliant and violating corpus cases, a rule page and a `terp guide` topic. Observable
+  invariants also get a fail-closed runtime check. Decision 1 checks the source of an
+  import at build time. Boot checks the resulting typed reference against the app's catalog.
+  The template, the scaffold and the example app adopt the same form in the change that requires it.
 
 ## What waits
 
@@ -219,7 +273,7 @@ and then composition says which one and why. Nothing goes missing silently (ADR 
   decision 3, proposes `[claude]`, `[agui]` and an app's own assistant as providers.
 - **When ADR 0192's `Conversation` family grows beyond the composer**, pilot extension
   points there.[^composer] Its own attachments, effort, context fill, questions and queue
-  ship as extensions. Decision 9 stands. Terp Studio keeps its own UI, imports no
+  ship as extensions. Under decision 9, the workbench keeps its own UI, imports no
   framework UI and proves conformance against the spec's fixtures.
 - **When there is an outside publisher**, decide packaged modules, version ranges and
   trust tiers.
@@ -227,8 +281,8 @@ and then composition says which one and why. Nothing goes missing silently (ADR 
   [ADR 0181](0181-terp-supplies-the-inside-of-a-deployable.md) to plan separate databases
   or a merger of live apps, including mapping identities and re-encrypting secrets.
 
-[^scaffold]: [`cli/scaffold.py:350`](../../packages/backend/cli/src/terp/cli/scaffold.py#L350-L385),
-    [`cli/scaffold.py:412`](../../packages/backend/cli/src/terp/cli/scaffold.py#L412-L432),
+[^scaffold]: [`cli/scaffold.py:364`](../../packages/backend/cli/src/terp/cli/scaffold.py#L364-L399),
+    [`cli/scaffold.py:426`](../../packages/backend/cli/src/terp/cli/scaffold.py#L426-L446),
     [`app/main.py.jinja:4`](../../template/project/app/main.py.jinja#L4-L8),
     [`rules/structure.py:117`](../../packages/backend/arch/src/terp/arch/rules/structure.py#L117-L125)
     and [`tests/test_notes_api.py:1`](../../apps/example/tests/test_notes_api.py#L1).
@@ -246,8 +300,8 @@ and then composition says which one and why. Nothing goes missing silently (ADR 
     [`openapi.json:4545`](../../apps/example/openapi.json#L4545-L4547),
     [`notes/module.tsx:8`](../../apps/example/frontend/src/modules/notes/module.tsx#L8-L10)
     and [`routes.gen.d.ts:14`](../../apps/example/frontend/src/routes.gen.d.ts#L1-L14).
-[^views]: [`cli/__init__.py:2835`](../../packages/backend/cli/src/terp/cli/__init__.py#L2834-L2844),
-    [`cli/__init__.py:2665`](../../packages/backend/cli/src/terp/cli/__init__.py#L2660-L2667),
+[^views]: [`cli/__init__.py:2767`](../../packages/backend/cli/src/terp/cli/__init__.py#L2766-L2776),
+    [`cli/__init__.py:2597`](../../packages/backend/cli/src/terp/cli/__init__.py#L2592-L2599),
     [`cli/schema.py:144`](../../packages/backend/cli/src/terp/cli/schema.py#L144-L154)
     and [`cli/schema.py:267`](../../packages/backend/cli/src/terp/cli/schema.py#L267-L277).
 [^template]: [`copier.yml:34`](../../template/copier.yml#L34-L42),
@@ -282,8 +336,8 @@ and then composition says which one and why. Nothing goes missing silently (ADR 
     [`auth/router.py:449`](../../packages/backend/capabilities/auth/src/terp/capabilities/auth/router.py#L449-L470),
     [`auth/operations.py:31`](../../packages/backend/capabilities/auth/src/terp/capabilities/auth/operations.py#L31)
     and [`groups/models.py:31`](../../packages/backend/capabilities/groups/src/terp/capabilities/groups/models.py#L30-L32).
-[^trust]: [`cli/__init__.py:2331`](../../packages/backend/cli/src/terp/cli/__init__.py#L2331-L2336),
-    [`cli/__init__.py:2403`](../../packages/backend/cli/src/terp/cli/__init__.py#L2403-L2405)
+[^trust]: [`cli/__init__.py:2263`](../../packages/backend/cli/src/terp/cli/__init__.py#L2263-L2268),
+    [`cli/__init__.py:2335`](../../packages/backend/cli/src/terp/cli/__init__.py#L2335-L2337)
     and [`test_release_versions.py:3`](../../tests/architecture/test_release_versions.py#L3-L8).
 [^stored]: [`access/models.py:47`](../../packages/backend/capabilities/access/src/terp/capabilities/access/models.py#L40-L47),
     [`outbox/queue.py:61`](../../packages/backend/capabilities/outbox/src/terp/capabilities/outbox/queue.py#L59-L85)

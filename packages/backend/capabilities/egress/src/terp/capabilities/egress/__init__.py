@@ -34,17 +34,29 @@ an undeclared name, and a connection into a denied range that is not declared
 infrastructure, whichever library makes it through Python's ``socket`` module. It refuses
 to install beside uvloop, which it cannot see; ``terp.capabilities.egress.guard`` names
 what else it cannot hold (ADR 0177).
+
+On a host whose only way out is a proxy, the deployment sets ``HTTPS_PROXY`` (and
+``NO_PROXY``) and the client's default transport sends ``https`` requests through it,
+with the declaration checked first as always (ADR 0242). ``create_app`` reads both once
+before the app serves, so a value the client cannot read refuses a deployed start; a client
+built anyway refuses with :class:`EgressProxyConfigurationError`. A tool run on the operator's
+own machine asks :func:`proxy_setting_problem` first, and prints the sentence it returns.
 """
 
 from __future__ import annotations
 
+from terp.capabilities.egress._proxy import proxy_setting_problem
 from terp.capabilities.egress.client import (
     EgressClient,
     EgressResponse,
     Sender,
     send_pinned,
 )
-from terp.capabilities.egress.errors import EgressFailedError, EgressRefusedError
+from terp.capabilities.egress.errors import (
+    EgressFailedError,
+    EgressProxyConfigurationError,
+    EgressRefusedError,
+)
 from terp.capabilities.egress.guard import (
     INFRASTRUCTURE_REFRESH_SECONDS,
     EgressGuard,
@@ -71,6 +83,7 @@ __all__ = [
     "EgressGuard",
     "EgressGuardUnsupportedError",
     "EgressPolicy",
+    "EgressProxyConfigurationError",
     "EgressRefusedError",
     "EgressResponse",
     "INFRASTRUCTURE_REFRESH_SECONDS",
@@ -82,6 +95,7 @@ __all__ = [
     "install_egress_guard",
     "installed_egress_guard",
     "is_denied_address",
+    "proxy_setting_problem",
     "resolve_host",
     "send_pinned",
     "uninstall_egress_guard",
