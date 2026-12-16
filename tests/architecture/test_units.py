@@ -179,3 +179,53 @@ def test_real_manifest(monkeypatch, tmp_path):
     assert done.returncode == 0, done.stderr
     item = json.loads(done.stdout)
     assert item == dict(notes, requires=["access"], tables=["note"])
+
+
+def test_settings_are_compared_as_json_including_nested_booleans():
+    first = dict(sidebar, members={"notes": {"visible": [True], "limit": 2}})
+    other = dict(sidebar, name="also", members={"notes": {"limit": 2, "visible": [1]}})
+    units = fixtures["valid"][:-1]
+    for pair in [(first, other), (other, first)]:
+        with pytest.raises(ValueError, match="Conflicting preset settings for 'notes'"):
+            resolve([*units, *pair])
+    other["members"]["notes"]["visible"] = [True]
+    assert (
+        resolve([*units, other, first])["settings"]["notes"]
+        == first["members"]["notes"]
+    )
+
+
+@pytest.mark.parametrize(
+    "source,issue",
+    [
+        ('{"name":"old","schemaVersion":1,"kind":"module","name":"new"}', "Duplicate"),
+        (
+            '{"schemaVersion":1,"kind":"preset","name":"x","members":{"a":{"max":NaN}}}',
+            "JSON",
+        ),
+        (
+            '{"schemaVersion":1,"kind":"preset","name":"x","members":{"a":{"max":1e9999}}}',
+            "JSON",
+        ),
+        (
+            '{"schemaVersion":1,"kind":"preset","name":"x","members":{"a":{"limit":1,"limit":2}}}',
+            "Duplicate",
+        ),
+        ("[]", "object"),
+    ],
+)
+def test_cli_refuses_ambiguous_documents(tmp_path, source, issue):
+    from terp.cli import main
+
+    path = tmp_path / "module.json"
+    path.write_text(source)
+    with pytest.raises(SystemExit, match=issue):
+        main(["unit", "resolve", str(path)])
+
+
+def test_order_does_not_depend_on_the_order_of_input_files():
+    from itertools import permutations
+
+    expected = resolve(fixtures["valid"], cut=["conversation", "sidebar"])
+    for ordered in permutations(fixtures["valid"]):
+        assert resolve(ordered, cut=["sidebar", "conversation"]) == expected
