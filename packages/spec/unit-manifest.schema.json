@@ -38,6 +38,22 @@
       },
       "minItems": 0
     },
+    "requiredKinds": {
+      "type": "object",
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*(?![\\s\\S])": {
+          "enum": [
+            "capability",
+            "interface",
+            "provider",
+            "module",
+            "extension",
+            "preset"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "needs": {
       "type": "array",
       "uniqueItems": true,

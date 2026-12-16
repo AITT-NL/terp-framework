@@ -39,7 +39,10 @@
       ],
       "legacyTables": [
         "note"
-      ]
+      ],
+      "requiredKinds": {
+        "conversation": "capability"
+      }
     },
     {
       "schemaVersion": 1,
@@ -146,6 +149,17 @@
         "a",
         "a"
       ]
+    },
+    {
+      "schemaVersion": 1,
+      "name": "client",
+      "kind": "module",
+      "requires": [
+        "files"
+      ],
+      "requiredKinds": {
+        "files": "storage"
+      }
     }
   ]
 }
