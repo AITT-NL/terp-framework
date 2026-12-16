@@ -99,13 +99,25 @@ _REGEX_PREFIXES = {
     "typeof", "void", "delete",
 }
 _CONTROL_CONDITIONS = {"if", "while", "for", "with", "switch", "catch"}
+_LINE_TERMINATOR = re.compile(r"[\r\n\u2028\u2029]")
+_STATEMENT_END = re.compile(r"""(?:[\w$]|[)\]}"'\x60]|\+\+|--)\Z""")
+_OPERAND_PREFIXES = _REGEX_PREFIXES | {"await", "new", "in", "instanceof", "extends"}
 _STRING_ID = re.compile(r"""(["'])(.+)\1""", re.S)
 
 
 def _js_tokens(text):
     previous = None
+    before_previous = None
+    previous_end = 0
     control_head = False
+    function_head = None
+    type_parameters = 0
+    declaration_prefix = False
+    function_body = None
+    annotated_bodies = set()
+    predicate_separator = False
     parentheses = []
+    braces = []
     offset = 0
     while match := _JS_TOKEN.search(text, offset):
         if match[0] == "/" and previous in _REGEX_PREFIXES:
@@ -114,15 +126,83 @@ def _js_tokens(text):
         # Prefix negation still expects an operand. A postfix non-null assertion
         # still ends one. In either case, keep the preceding slash context.
         if match.lastgroup != "comment" and token != "!":
+            statement_depth = braces[-1][0] if braces else 0
+            in_statement_list = len(parentheses) == statement_depth
+            statement_start = in_statement_list and (
+                previous in {None, ";"} or (previous == "{" and braces)
+            )
+            if token in {"function", "export", "default", "async"} and not statement_start:
+                statement_start = (
+                    in_statement_list
+                    and previous not in _OPERAND_PREFIXES
+                    and _STATEMENT_END.search(previous) is not None
+                    and _LINE_TERMINATOR.search(text, previous_end, match.start()) is not None
+                )
+            depth = (len(parentheses), len(braces))
+            if token == ":" and (previous == ")" or (previous is None and function_body == depth)):
+                annotated_bodies.add(depth)
+            elif token in {";", ")", "}"} or (token == "=>" and previous != ")"):
+                annotated_bodies.discard(depth)
+            if token == "function" and (statement_start or declaration_prefix):
+                function_head = depth
+            elif depth == function_head:
+                if token == "<":
+                    type_parameters += 1
+                elif token == ">" and type_parameters:
+                    type_parameters -= 1
+                elif token == ":" and not type_parameters:
+                    function_head = None
             if token == "(":
-                parentheses.append(control_head)
-            elif token == ")" and parentheses and parentheses.pop():
-                # A statement can start with a regex after a control condition.
+                declaration = depth == function_head and not type_parameters
+                parentheses.append((control_head, declaration))
+                if declaration:
+                    function_head = None
+            elif token == ")" and parentheses:
+                condition, declaration = parentheses.pop()
+                if declaration:
+                    function_body = (len(parentheses), len(braces))
+                if condition or declaration:
+                    token = None
+            elif token == "{":
+                # A return annotation can contain a type literal in a
+                # conditional constraint or after a type predicate's `is`.
+                after_type = not predicate_separator and previous not in {
+                    ":", "=>", "|", "&", "<", ",", "[", "?", "extends", "keyof",
+                }
+                declaration = function_body == depth and after_type
+                annotated = depth in annotated_bodies and after_type
+                if declaration:
+                    function_body = None
+                if annotated:
+                    annotated_bodies.remove(depth)
+                closes_statement = (
+                    declaration or previous is None or control_head and previous == "catch"
+                    or previous in {"try", "finally", "do"}
+                )
+                # Methods and function expressions can also contain declarations.
+                has_statements = closes_statement or annotated or previous in {"=>", ")"}
+                statement_depth = len(parentheses) if has_statements else None
+                braces.append((statement_depth, closes_statement))
+            elif token == ";" and function_body == depth:
+                function_body = None
+            elif token == "}" and braces and braces.pop()[1]:
+                # The next statement can start with a regex after a block.
                 token = None
             elif token == "else" and previous != ".":
                 token = None
             control_head = token in _CONTROL_CONDITIONS and previous != "."
-            previous = token
+            declaration_prefix = token in {"export", "default", "async"} and (
+                statement_start or declaration_prefix
+            )
+            # A predicate starts with its subject after `:` or `asserts`.
+            predicate_separator = (
+                token == "is"
+                and depth in annotated_bodies
+                and before_previous in {":", "asserts"}
+                and re.fullmatch(r"[\w$]+", previous or "") is not None
+            )
+            before_previous, previous = previous, token
+            previous_end = match.end()
         yield match
         offset = match.end()
 
@@ -130,7 +210,7 @@ def _js_tokens(text):
 def _translation_ids(text, catalog_keys):
     tokens = [match[0] for match in _js_tokens(text) if match.lastgroup != "comment"]
     groups = []
-    trans_depth = None
+    trans_depths = []
     for index, token in enumerate(tokens):
         if token in {"{", "[", "("}:
             groups.append((token, set()))
@@ -139,9 +219,9 @@ def _translation_ids(text, catalog_keys):
             if opening == "{" and token == "}" and ("message", None) in properties:
                 yield from (value for key, value in properties if key == "id")
         elif token == "<Trans":
-            trans_depth = len(groups)
-        elif token == ">" and trans_depth == len(groups):
-            trans_depth = None
+            trans_depths.append(len(groups))
+        elif token == ">" and trans_depths and trans_depths[-1] == len(groups):
+            trans_depths.pop()
         elif token in {"id", "'id'", '"id"', "message", "'message'", '"message"'}:
             key = token.strip("\"'")
             separator, *value = tokens[index + 1 : index + 3] or [None]
@@ -152,7 +232,13 @@ def _translation_ids(text, catalog_keys):
                 if groups and groups[-1][0] == "{" and tokens[index - 1] in {"{", ","}:
                     if key == "message" or literal:
                         groups[-1][1].add((key, literal[2] if literal else None))
-            elif separator == "=" and token == "id" and trans_depth == len(groups):
+            elif (
+                separator == "=" and token == "id"
+                and trans_depths and trans_depths[-1] == len(groups)
+            ):
+                expression = tokens[index + 2 : index + 5]
+                if len(expression) == 3 and expression[0] == "{" and expression[2] == "}":
+                    literal = _STRING_ID.fullmatch(expression[1])
                 if literal:
                     yield literal[2]
 

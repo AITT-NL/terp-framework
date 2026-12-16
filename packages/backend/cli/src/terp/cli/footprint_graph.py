@@ -113,11 +113,12 @@ class Graph:
                         (event.name, module, self.sources.field(module, "subscribes"))
                     )
         for event, subscriber, source in subs:
-            publishers = self.claims.get(("events", event)) or self.owners("events", event)
-            for publisher in publishers or {None}:
+            emitters = self.claims.get(("events", event))
+            publishers = emitters or self.owners("events", event) or {None}
+            for publisher in publishers:
                 origin = (
                     self.sources.field(publisher, "emits")
-                    if publisher
+                    if emitters
                     else self.sources.declaration(
                         self.catalogs["events"].get(event), event
                     )
@@ -166,7 +167,7 @@ class Graph:
 
     def _column(self, table, column):
         owner = self.table_owner(table)
-        key = (owner, table["model"])
+        key = (owner, table["name"])
         source = self.sources.columns.get((*key, column)) or self.sources.columns.get(
             (*key, None)
         )

@@ -184,9 +184,16 @@ raise AssertionError("Read outside registrations without running the file")
 class Order:
     label_id: int  # arch-allow-an-example: counted
     note = "# arch-allow-not-real: ignored"
+    from types import SimpleNamespace
+    __table__ = SimpleNamespace(name="purchase")
 """,
     )
-    write("sample_app/modules/labels/other.py", "class Price:\n    pass\n")
+    write(
+        "sample_app/modules/labels/other.py",
+        "class Price:\n"
+        "    from types import SimpleNamespace\n"
+        '    __table__ = SimpleNamespace(name="item")\n',
+    )
     write(
         "sample_app/modules/orders/migrations/versions/one.py",
         """\
@@ -220,6 +227,9 @@ const catalogRef = {id: "legacy.reference"};
 const fakeCatalogRef = 'id: "legacy.fake.reference"';
 // const removed = {id: "discarded", message: "Retired"};
 const count = <Trans id="legacy.count" />;
+const summary = <Trans id={"legacy.summary"} />;
+const nested = <Trans {...{render: <Trans id="nested-inner" />}} id={"nested-outer"} />;
+const dynamic = <Trans id={"legacy.dynamic" + suffix} />;
 """,
     )
     write("frontend/src/modules/orders/style.module.css", "")
@@ -273,7 +283,14 @@ const count = <Trans id="legacy.count" />;
             ],
         },
     ]
-    monkeypatch.setattr(schema, "import_declared_models", lambda *a, **kw: trees)
+    def import_models(*args, **kwargs):
+        from importlib import import_module
+
+        for tree in trees[:2]:
+            import_module(f"{tree.import_path}.other")
+        return trees
+
+    monkeypatch.setattr(schema, "import_declared_models", import_models)
     monkeypatch.setattr(schema, "build_schema_graph", lambda trees: {"tables": tables})
     monkeypatch.setattr(registry, "_HANDLERS", {})
     monkeypatch.setattr(sys, "path", sys.path.copy())
@@ -348,6 +365,9 @@ def test_files_markers_and_directory_are_distinct_from_the_spec_name(project, ca
         "legacy.count",
         "legacy.name",
         "legacy.reference",
+        "legacy.summary",
+        "nested-inner",
+        "nested-outer",
         "orders.title",
         "ratio.asserted",
         "ratio.caption",
@@ -386,6 +406,30 @@ def test_mount_resolves_manifest_alias_at_each_factory_call(project, capsys, cal
     assert price["mounts"] == ["sample_app/main.py:5"]
     orders = inspect(project, capsys, "module", "orders", "--json")
     assert orders["mounts"] == (["sample_app/main.py:5"] if call_again else [])
+
+
+def test_mount_follows_only_called_nested_factories(project, capsys):
+    (project / "sample_app/main.py").write_text(
+        "from terp.core import create_app as compose\n"
+        "from sample_app.modules.labels.module import module as price\n"
+        "from sample_app.modules.orders.module import module as orders\n"
+        "def build():\n"
+        "    def unused():\n"
+        "        return compose([orders])\n"
+        "    def mount():\n"
+        "        return compose([selected])\n"
+        "    selected = price\n"
+        "    return mount()\n"
+        "app = build()\n"
+        'raise AssertionError("Inspection must never start the app")\n',
+        encoding="utf-8",
+    )
+
+    price = inspect(project, capsys, "module", "price", "--json")
+    orders = inspect(project, capsys, "module", "orders", "--json")
+    assert price["mounts"] == ["sample_app/main.py:8"]
+    assert orders["mounts"] == []
+    assert "sample_app.main" not in sys.modules
 
 
 def test_mount_uses_import_binding_at_each_direct_call(project, capsys):
@@ -608,6 +652,46 @@ def test_callable_handler_and_alias_keep_original_locations(project, capsys):
     assert report["declarations"]["jobs"]["price.refresh"] == "sample_app/plane.py:11"
 
 
+def test_cut_locates_a_partial_handler_for_an_unprefixed_shared_job(project, capsys):
+    handler = "sample_app/modules/labels/work.py"
+    with (project / handler).open("a", encoding="utf-8") as file:
+        file.write(
+            "\ndef recount(context, payload, *, batch_size):\n"
+            '    raise AssertionError("Inspection must never run the job")\n'
+        )
+    plane = project / "sample_app/plane.py"
+    source = plane.read_text(encoding="utf-8")
+    plane.write_text(
+        "from functools import partial\n"
+        + source.replace("import refresh\n", "import recount, refresh\n")
+        .replace(
+            "plane = ControlPlane(",
+            'RECOUNT = JobDefinition("recount", Payload, partial(recount, batch_size=10))\n'
+            "plane = ControlPlane(",
+        )
+        .replace("JobCatalog((REFRESH,))", "JobCatalog((REFRESH, RECOUNT))"),
+        encoding="utf-8",
+    )
+    producer = "sample_app/modules/orders/submit.py"
+    (project / producer).write_text(
+        "from sample_app.plane import RECOUNT\n"
+        "from terp.core import enqueue\n"
+        "async def submit(context):\n"
+        "    await enqueue(context, job=RECOUNT, payload={})\n",
+        encoding="utf-8",
+    )
+
+    report = inspect(project, capsys, "cut", "price", "--json")
+    assert [edge for edge in report["crossing"] if edge["name"] == "recount"] == [
+        {
+            "kind": "job",
+            "name": "recount",
+            "from": {"module": "orders", "source": f"{producer}:4"},
+            "to": {"module": "price", "source": f"{handler}:4"},
+        },
+    ]
+
+
 def test_cut_uses_handler_module_for_a_job_declared_by_its_producer(project, capsys, monkeypatch):
     (project / "sample_app/helpers.py").write_text(
         "from functools import wraps\n"
@@ -669,14 +753,18 @@ def test_cut_uses_handler_module_for_a_job_declared_by_its_producer(project, cap
             sys.modules.pop(name, None)
 
 
-def test_cut_uses_emitter_when_another_module_owns_the_event(project, capsys, monkeypatch):
+@pytest.mark.parametrize("has_emitter", [True, False])
+def test_cut_uses_emitter_or_event_catalog_location(project, capsys, monkeypatch, has_emitter):
     from terp.cli import schema
     from terp.core.migrations import MigrationTree
 
     module = project / "sample_app/modules/catalog/module.py"
     module.parent.mkdir(parents=True)
     module.write_text(
-        'from terp.core import ModuleSpec\nmodule = ModuleSpec(name="catalog")\n',
+        "from terp.core import ModuleSpec, Policy\n"
+        "from control_plane.modules.catalog import OTHER\n"
+        'module = ModuleSpec(name="catalog", policy=Policy.default(),\n'
+        "                    emits=[OTHER])\n",
         encoding="utf-8",
     )
     schema.import_declared_models().append(
@@ -691,30 +779,52 @@ def test_cut_uses_emitter_when_another_module_owns_the_event(project, capsys, mo
         "from terp.core import BaseSchema, EventDefinition\n"
         "class EventPayload(BaseSchema):\n"
         "    pass\n"
-        'UPDATE = EventDefinition("price.changed", EventPayload)\n',
+        'UPDATE = EventDefinition("price.changed", EventPayload)\n'
+        'OTHER = EventDefinition("catalog.other", EventPayload)\n',
         encoding="utf-8",
     )
     plane = project / "sample_app/plane.py"
     plane.write_text(
-        plane.read_text(encoding="utf-8").replace(
+        plane.read_text(encoding="utf-8")
+        .replace(
             'UPDATE = EventDefinition("price.changed", Payload)',
-            "from control_plane.modules.catalog import UPDATE",
-        ),
+            "from control_plane.modules.catalog import OTHER, UPDATE",
+        )
+        .replace("EventCatalog((UPDATE,))", "EventCatalog((UPDATE, OTHER))"),
         encoding="utf-8",
     )
+    if not has_emitter:
+        manifest = project / "sample_app/modules/labels/module.py"
+        manifest.write_text(
+            manifest.read_text(encoding="utf-8").replace(", emits=[UPDATE]", ""),
+            encoding="utf-8",
+        )
     imports = ("control_plane", "control_plane.modules", "control_plane.modules.catalog")
     for name in imports:
         monkeypatch.delitem(sys.modules, name, raising=False)
     try:
-        cut = inspect(project, capsys, "cut", "price", "--json")
-        assert {
-            "kind": "subscription",
-            "name": "price.changed",
-            "from": {"module": "price", "source": "sample_app/modules/labels/module.py:10"},
-            "to": {"module": "orders", "source": "sample_app/modules/orders/module.py:4"},
-        } in cut["crossing"]
+        origin = (
+            {"module": "price", "source": "sample_app/modules/labels/module.py:10"}
+            if has_emitter
+            else {"module": "catalog", "source": f"{declaration}:4"}
+        )
+        cut = inspect(project, capsys, "cut", origin["module"], "--json")
+        assert [
+            edge for edge in cut["crossing"]
+            if edge["kind"] == "subscription" and edge["to"]["module"] == "orders"
+        ] == [
+            {
+                "kind": "subscription",
+                "name": "price.changed",
+                "from": origin,
+                "to": {"module": "orders", "source": "sample_app/modules/orders/module.py:4"},
+            }
+        ]
         catalog = inspect(project, capsys, "module", "catalog", "--json")
-        assert catalog["declarations"]["events"] == {"price.changed": f"{declaration}:4"}
+        assert catalog["declarations"]["events"] == {
+            "catalog.other": f"{declaration}:5",
+            "price.changed": f"{declaration}:4",
+        }
         assert inspect(project, capsys, "module", "price", "--json")["declarations"]["events"] == {}
     finally:
         for name in reversed(imports):
@@ -737,15 +847,16 @@ def test_foreign_key_into_a_capability_and_unmapped_target(project, capsys):
 
 
 @pytest.mark.parametrize(
-    "kind,registry",
+    "kind,registry,permission_name",
     [
-        ("permission", "modules.orders"),
-        ("operation", "modules.orders"),
-        ("operation", "operations"),
+        ("permission", "modules.orders", '"orders.read"'),
+        ("permission", "modules.orders", "READ_NAME"),
+        ("operation", "modules.orders", '"orders.read"'),
+        ("operation", "operations", '"orders.read"'),
     ],
 )
 def test_route_references_have_both_ends_without_other_edges(
-    project, capsys, monkeypatch, kind, registry
+    project, capsys, monkeypatch, kind, registry, permission_name
 ):
     from terp.cli import schema
 
@@ -760,8 +871,14 @@ def test_route_references_have_both_ends_without_other_edges(
     file = "control_plane/" + registry.replace(".", "/") + ".py"
     (project / file).write_text(
         "from terp.core import EDITOR, OperationDefinition, Permission\n"
-        'READ = Permission("orders.read", min_role=EDITOR)\n'
+        'READ_NAME = "orders.read"\n'
+        f"READ = Permission({permission_name}, min_role=EDITOR)\n"
         'SHOW = OperationDefinition("orders.show", "Show orders")\n'
+        'READ_NAME = "orders.preview"\n'
+        'temporary = Permission(READ_NAME, min_role=EDITOR)\n'
+        'temporary = READ\n'
+        'def passthrough(permission): return permission\n'
+        'REGISTERED = passthrough(READ)\n'
     )
     (project / "sample_app/plane.py").write_text(
         "from terp.core import ControlPlane, OperationCatalog, PermissionModel\n"
@@ -776,10 +893,10 @@ def test_route_references_have_both_ends_without_other_edges(
         (
             '@router.get("/", dependencies=[Depends(require_permission(READ))])',
             "orders.read",
-            2,
+            3,
         )
         if kind == "permission"
-        else ('@router.get("/")\n@operation(SHOW)', "orders.show", 3)
+        else ('@router.get("/")\n@operation(SHOW)', "orders.show", 4)
     )
     (project / "sample_app/modules/labels/module.py").write_text(
         "from fastapi import APIRouter, Depends\n"
@@ -801,7 +918,8 @@ def test_route_references_have_both_ends_without_other_edges(
         for module in ("price", "orders"):
             report = inspect(project, capsys, "module", module, "--json")
             assert report["edges"] == [expected]
-            assert (name in report["declarations"][kind + "s"]) == (module == "orders")
+            declarations = report["declarations"][kind + "s"]
+            assert declarations == ({name: expected["to"]["source"]} if module == "orders" else {})
             assert inspect(project, capsys, "cut", module, "--json")["crossing"] == [
                 expected
             ]
@@ -813,19 +931,517 @@ def test_route_references_have_both_ends_without_other_edges(
                 del sys.modules[key]
 
 
-def test_mount_preserves_source_locations_through_variadic_factory(project, capsys):
+@pytest.mark.parametrize("conversion", ["list", "tuple"])
+@pytest.mark.parametrize("fixed", [False, True])
+def test_mount_preserves_source_locations_through_variadic_factory(project, capsys, conversion, fixed):
+    parameters = "first, *specs" if fixed else "*specs"
+    sequence = "(first, *specs)" if fixed else "specs"
     (project / "sample_app/main.py").write_text(
         "from terp.core import create_app\n"
         "from sample_app.modules.labels.module import module as price\n"
         "from sample_app.modules.orders.module import module as orders\n"
-        "def build(*specs):\n"
-        "    return create_app(list(specs))\n"
+        f"def build({parameters}):\n"
+        f"    mounted = {conversion}({sequence})\n"
+        "    return create_app(mounted)\n"
         "base = [price]\n"
         "app = build(*base,\n"
         "            orders)\n"
         "raise AssertionError('Do not start the app')\n"
     )
-    for name, line in (("price", 6), ("orders", 8)):
+    for name, line in (("price", 7), ("orders", 9)):
         assert inspect(project, capsys, "module", name, "--json")["mounts"] == [
             f"sample_app/main.py:{line}"
         ]
+
+
+@pytest.mark.parametrize("use_assignments", [False, True])
+def test_reports_use_binding_at_each_loaded_subscription(project, capsys, use_assignments):
+    plane = project / "sample_app/plane.py"
+    plane.write_text(
+        plane.read_text(encoding="utf-8")
+        .replace('PERMIT = Permission', 'RESTOCK = EventDefinition("price.restocked", Payload)\nPERMIT = Permission')
+        .replace('EventCatalog((UPDATE,))', 'EventCatalog((UPDATE, RESTOCK))'),
+        encoding="utf-8",
+    )
+    path = "sample_app/modules/orders/module.py"
+    source = (
+        "from terp.capabilities.eventbus import subscribe\n"
+        "from sample_app.plane import UPDATE as selected\n"
+        "def passthrough(fn): return fn\n"
+        "@passthrough\n"
+        "@subscribe(selected)\n"
+        "def changed(event): pass\n"
+        "from sample_app.plane import RESTOCK as selected\n"
+        "@subscribe(selected)\n"
+        "def restocked(event): pass\n"
+    )
+    if use_assignments:
+        source = source.replace("from sample_app.plane import UPDATE as selected", "selected = UPDATE")
+        source = source.replace("from sample_app.plane import RESTOCK as selected", "selected: object = catalog.RESTOCK")
+        source = "import sample_app.plane as catalog\n" + source
+    with (project / path).open("a", encoding="utf-8") as file:
+        file.write(source)
+    offset = int(use_assignments)
+    module = inspect(project, capsys, "module", "orders", "--json")
+    cut = inspect(project, capsys, "cut", "price,orders", "--json")
+    for edges in (module["edges"], cut["inside"]):
+        assert [(edge["name"], edge["to"]) for edge in edges if edge["kind"] == "subscription"] == [
+            ("price.changed", {"module": "orders", "source": f"{path}:{10 + offset}"}),
+            ("price.restocked", {"module": "orders", "source": f"{path}:{13 + offset}"}),
+        ]
+
+
+def test_cut_uses_each_functions_local_event_and_job_imports(project, capsys):
+    plane = project / "sample_app/plane.py"
+    source = plane.read_text(encoding="utf-8")
+    plane.write_text(
+        source.replace('PERMIT = Permission', 'RESTOCK = EventDefinition("price.restocked", Payload)\nPERMIT = Permission')
+        .replace('OP = OperationDefinition', 'RECOUNT = JobDefinition("price.recount", Payload, refresh)\nOP = OperationDefinition')
+        .replace('EventCatalog((UPDATE,))', 'EventCatalog((UPDATE, RESTOCK))')
+        .replace('JobCatalog((REFRESH,))', 'JobCatalog((REFRESH, RECOUNT))'),
+        encoding="utf-8",
+    )
+    (project / "sample_app/outside.py").write_text(
+        "from terp.capabilities.eventbus import subscribe as listen\n"
+        "from terp.core import enqueue\n"
+        "def register_first():\n"
+        "    from .plane import UPDATE as event, REFRESH as job\n"
+        "    listen(event)\n"
+        "    enqueue(None, job=job, payload={})\n"
+        "def register_second():\n"
+        "    from .plane import RESTOCK as event, RECOUNT as job\n"
+        "    listen(event)\n"
+        "    enqueue(None, job=job, payload={})\n"
+        'raise AssertionError("Read startup registrations without running the file")\n',
+        encoding="utf-8",
+    )
+    report = inspect(project, capsys, "cut", "price", "--json")
+    assert {
+        (edge["name"], edge["to"]["source"])
+        for edge in report["crossing"]
+        if edge["kind"] == "subscription" and edge["to"]["module"] is None
+    } == {
+        ("price.changed", "sample_app/outside.py:5"),
+        ("price.restocked", "sample_app/outside.py:9"),
+    }
+    assert {
+        (edge["name"], edge["from"]["source"])
+        for edge in report["crossing"]
+        if edge["kind"] == "job" and edge["from"]["module"] is None
+    } == {
+        ("price.refresh", "sample_app/outside.py:6"),
+        ("price.recount", "sample_app/outside.py:10"),
+    }
+
+
+def test_cut_locates_foreign_keys_for_same_named_models(project):
+    labels = project / "sample_app/modules/labels"
+    orders = project / "sample_app/modules/orders"
+    versions = labels / "migrations/versions"
+    versions.mkdir(parents=True)
+    (versions / "one.py").write_text('revision = "labels_one"\ndown_revision = None\n')
+    for package in (labels.parent, labels, orders):
+        (package / "__init__.py").touch()
+    (labels / "models.py").write_text(
+        "from typing import ClassVar\n"
+        "from terp.core import BaseTable, RowAccess\n"
+        "class Label(BaseTable, table=True):\n"
+        '    __tablename__ = "footprint_label"\n'
+        '    row_access: ClassVar[RowAccess] = RowAccess.shared(reason="Fixture labels are shared.")\n',
+        encoding="utf-8",
+    )
+    for filename, table in (("models.py", "footprint_purchase"), ("archive.py", "footprint_archive")):
+        (orders / filename).write_text(
+            "from typing import ClassVar\n"
+            "from terp.core import BaseTable, OnDelete, Ref, RowAccess\n"
+            "class Entry(BaseTable, table=True):\n"
+            f"    __tablename__ = {table!r}\n"
+            '    row_access: ClassVar[RowAccess] = RowAccess.shared(reason="Fixture entries are shared.")\n'
+            '    label_id: int = Ref("footprint_label.id", on_delete=OnDelete.NO_ACTION)\n'
+            + ("from .archive import Entry as ArchivedEntry\n" if filename == "models.py" else ""),
+            encoding="utf-8",
+        )
+    done = run_python(
+        project, "-c", "from terp.cli import main; main()",
+        "inspect", "cut", "orders", "--app-root", str(project),
+        "--object", "sample_app.plane:plane", "--json",
+    )
+    assert done.returncode == 0, done.stderr or done.stdout
+    report = json.loads(done.stdout)
+    assert {
+        (edge["name"], edge["from"]["source"], edge["to"]["source"])
+        for edge in report["crossing"]
+        if edge["kind"] == "foreign_key"
+    } == {
+        (f"{table}.label_id -> footprint_label.id", f"sample_app/modules/orders/{file}:6",
+         "sample_app/modules/labels/models.py:3")
+        for table, file in (("footprint_archive", "archive.py"), ("footprint_purchase", "models.py"))
+    }
+
+
+@pytest.mark.parametrize("manager", ["with", "async with"])
+def test_cut_resolves_startup_function_aliases_without_importing_the_file(project, capsys, manager):
+    outside = "sample_app/outside.py"
+    (project / outside).write_text(
+        "from . import plane as catalog\n"
+        "from terp.capabilities.eventbus import subscribe as listen\n"
+        "from terp.core import enqueue\n"
+        "async def start(context):\n"
+        "    @listen(event)\n"
+        "    def handle(message):\n"
+        "        return None\n"
+        "    await enqueue(context, job=job, payload={})\n"
+        "event = catalog.UPDATE\n"
+        "job = catalog.REFRESH\n"
+        "def shadowed(context, event):\n"
+        "    job = None\n"
+        "    listen(event)\n"
+        "    enqueue(context, job=job, payload={})\n"
+        "async def managed(context, provider):\n"
+        "    from .plane import REFRESH as job\n"
+        f"    {manager} provider() as job, provider(job):\n"
+        "        await enqueue(context, job=job, payload={})\n"
+        'raise AssertionError("Inspection imported the startup file")\n',
+        encoding="utf-8",
+    )
+
+    report = inspect(project, capsys, "cut", "price", "--json")
+    assert "sample_app.outside" not in sys.modules
+    assert [
+        edge for edge in report["crossing"]
+        if edge["kind"] in {"job", "subscription"}
+        and None in (edge["from"]["module"], edge["to"]["module"])
+    ] == [
+        {
+            "kind": "job",
+            "name": "price.refresh",
+            "from": {"module": None, "source": f"{outside}:8"},
+            "to": {"module": "price", "source": "sample_app/modules/labels/work.py:1"},
+        },
+        {
+            "kind": "subscription",
+            "name": "price.changed",
+            "from": {"module": "price", "source": "sample_app/modules/labels/module.py:10"},
+            "to": {"module": None, "source": f"{outside}:5"},
+        },
+    ]
+
+
+@pytest.mark.parametrize("target", ["job", "job: object"])
+def test_cut_uses_startup_binding_on_assignment_rhs(project, capsys, target):
+    outside = "sample_app/outside.py"
+    (project / outside).write_text(
+        "from terp.core import enqueue\n"
+        "async def start(context):\n"
+        "    from .plane import REFRESH as job\n"
+        f"    {target} = await enqueue(context, job=job, payload={{}})\n"
+        "    await enqueue(context, job=job, payload={})\n"
+        'raise AssertionError("Inspection imported the startup file")\n',
+        encoding="utf-8",
+    )
+
+    report = inspect(project, capsys, "cut", "price", "--json")
+    assert "sample_app.outside" not in sys.modules
+    assert [
+        edge for edge in report["crossing"]
+        if edge["kind"] == "job" and edge["from"]["module"] is None
+    ] == [
+        {
+            "kind": "job",
+            "name": "price.refresh",
+            "from": {"module": None, "source": f"{outside}:4"},
+            "to": {"module": "price", "source": "sample_app/modules/labels/work.py:1"},
+        },
+    ]
+
+
+def test_cut_resolves_startup_method_aliases_without_importing_the_file(project, capsys):
+    outside = "sample_app/outside.py"
+    (project / outside).write_text(
+        "from . import plane as catalog\n"
+        "from terp.capabilities.eventbus import subscribe as listen\n"
+        "from terp.core import enqueue\n"
+        "class Startup:\n"
+        "    from .plane import UPDATE as event\n"
+        "    event = None\n"
+        "    job = None\n"
+        "    async def start(self, context):\n"
+        "        @listen(event)\n"
+        "        def handle(message):\n"
+        "            return None\n"
+        "        await enqueue(context, job=job, payload={})\n"
+        "    async def shadowed(self, context, event):\n"
+        "        job = None\n"
+        "        listen(event)\n"
+        "        await enqueue(context, job=job, payload={})\n"
+        "event = catalog.UPDATE\n"
+        "job = catalog.REFRESH\n"
+        'raise AssertionError("Inspection imported the startup file")\n',
+        encoding="utf-8",
+    )
+
+    report = inspect(project, capsys, "cut", "price", "--json")
+    assert "sample_app.outside" not in sys.modules
+    assert [
+        edge for edge in report["crossing"]
+        if edge["kind"] in {"job", "subscription"}
+        and None in (edge["from"]["module"], edge["to"]["module"])
+    ] == [
+        {
+            "kind": "job",
+            "name": "price.refresh",
+            "from": {"module": None, "source": f"{outside}:12"},
+            "to": {"module": "price", "source": "sample_app/modules/labels/work.py:1"},
+        },
+        {
+            "kind": "subscription",
+            "name": "price.changed",
+            "from": {"module": "price", "source": "sample_app/modules/labels/module.py:10"},
+            "to": {"module": None, "source": f"{outside}:9"},
+        },
+    ]
+
+
+def test_cut_ignores_startup_loop_targets_that_shadow_catalog_aliases(project, capsys):
+    outside = "sample_app/outside.py"
+    (project / outside).write_text(
+        "from .plane import REFRESH as job, UPDATE as event\n"
+        "from terp.capabilities.eventbus import subscribe as listen\n"
+        "from terp.core import enqueue\n"
+        "async def register(context, jobs, events):\n"
+        "    for job in jobs:\n"
+        "        await enqueue(context, job=job, payload={})\n"
+        "    async for _, event in events:\n"
+        "        listen(event)\n"
+        "async def direct(context):\n"
+        "    listen(event)\n"
+        "    await enqueue(context, job=job, payload={})\n"
+        "async def unpacked(context, selection):\n"
+        "    job, event = selection\n"
+        "    listen(event)\n"
+        "    await enqueue(context, job=job, payload={})\n"
+        'raise AssertionError("Inspection imported the startup file")\n',
+        encoding="utf-8",
+    )
+
+    report = inspect(project, capsys, "cut", "price", "--json")
+    assert "sample_app.outside" not in sys.modules
+    assert [
+        edge for edge in report["crossing"]
+        if edge["kind"] in {"job", "subscription"}
+        and None in (edge["from"]["module"], edge["to"]["module"])
+    ] == [
+        {
+            "kind": "job",
+            "name": "price.refresh",
+            "from": {"module": None, "source": f"{outside}:11"},
+            "to": {"module": "price", "source": "sample_app/modules/labels/work.py:1"},
+        },
+        {
+            "kind": "subscription",
+            "name": "price.changed",
+            "from": {"module": "price", "source": "sample_app/modules/labels/module.py:10"},
+            "to": {"module": None, "source": f"{outside}:10"},
+        },
+    ]
+
+
+@pytest.mark.parametrize(
+    "comprehension",
+    [
+        "[await enqueue(context, job=job, payload={}) for job in jobs]",
+        "{await enqueue(context, job=job, payload={}) for job in jobs}",
+        "{index: await enqueue(context, job=job, payload={}) for index, job in jobs}",
+        "(await enqueue(context, job=job, payload={}) for job in jobs)",
+        "[item for job in jobs for item in (await enqueue(context, job=job, payload={}),)]",
+        "[lambda: (job := candidate) for candidate in jobs]",
+    ],
+)
+def test_cut_ignores_startup_comprehension_targets(project, capsys, comprehension):
+    outside = "sample_app/outside.py"
+    (project / outside).write_text(
+        "from .plane import REFRESH as job\n"
+        "from terp.core import enqueue\n"
+        "async def start(context, jobs):\n"
+        f"    pending = {comprehension}\n"
+        "    await enqueue(context, job=job, payload={})\n"
+        'raise AssertionError("Inspection imported the startup file")\n',
+        encoding="utf-8",
+    )
+
+    report = inspect(project, capsys, "cut", "price", "--json")
+    assert "sample_app.outside" not in sys.modules
+    assert [
+        edge for edge in report["crossing"]
+        if edge["kind"] == "job" and edge["from"]["module"] is None
+    ] == [
+        {
+            "kind": "job",
+            "name": "price.refresh",
+            "from": {"module": None, "source": f"{outside}:5"},
+            "to": {"module": "price", "source": "sample_app/modules/labels/work.py:1"},
+        },
+    ]
+
+
+@pytest.mark.parametrize("default", [False, True])
+def test_cut_resolves_lambda_defaults_in_the_enclosing_scope(project, capsys, default):
+    outside = "sample_app/outside.py"
+    parameter = "job=enqueue(context, job=job, payload={})" if default else "job"
+    (project / outside).write_text(
+        "from .plane import REFRESH as job\n"
+        "from terp.core import enqueue\n"
+        "async def start(context, items):\n"
+        f"    pending = [lambda {parameter}: (\n"
+        "        enqueue(context, job=job, payload={})\n"
+        "    ) for item in items]\n"
+        "    await enqueue(context, job=job, payload={})\n"
+        'raise AssertionError("Inspection imported the startup file")\n',
+        encoding="utf-8",
+    )
+
+    report = inspect(project, capsys, "cut", "price", "--json")
+    assert "sample_app.outside" not in sys.modules
+    assert [
+        edge for edge in report["crossing"]
+        if edge["kind"] == "job" and edge["from"]["module"] is None
+    ] == [
+        {
+            "kind": "job",
+            "name": "price.refresh",
+            "from": {"module": None, "source": f"{outside}:{line}"},
+            "to": {"module": "price", "source": "sample_app/modules/labels/work.py:1"},
+        }
+        for line in ((4, 7) if default else (7,))
+    ]
+
+
+def test_cut_ignores_startup_comprehension_rebindings(project, capsys):
+    outside = "sample_app/outside.py"
+    (project / outside).write_text(
+        "from .plane import REFRESH as job\n"
+        "from terp.core import enqueue\n"
+        "async def start(context, jobs):\n"
+        "    pending = [job := candidate for candidate in jobs]\n"
+        "    if pending:\n"
+        "        await enqueue(context, job=job, payload={})\n"
+        "async def direct(context):\n"
+        "    await enqueue(context, job=job, payload={})\n"
+        'raise AssertionError("Inspection imported the startup file")\n',
+        encoding="utf-8",
+    )
+
+    report = inspect(project, capsys, "cut", "price", "--json")
+    assert "sample_app.outside" not in sys.modules
+    assert [
+        edge for edge in report["crossing"]
+        if edge["kind"] == "job" and edge["from"]["module"] is None
+    ] == [
+        {
+            "kind": "job",
+            "name": "price.refresh",
+            "from": {"module": None, "source": f"{outside}:8"},
+            "to": {"module": "price", "source": "sample_app/modules/labels/work.py:1"},
+        },
+    ]
+
+
+@pytest.mark.parametrize(
+    "annotation, result",
+    [
+        ("", "ratio"),
+        (": number", "ratio"),
+        (": is", "ratio"),
+        (": value is is", 'typeof value === "number" && ratio > 0'),
+        (
+            ": value is { count: number }",
+            'typeof (value as { count?: unknown } | null)?.count === "number" && ratio > 0',
+        ),
+        (": number | {count: number}", "ratio"),
+        (": () => { count: number }", "() => ({count: ratio})"),
+        (": { get(): number }", "{get: () => ratio}"),
+        (
+            ": T extends { count: number } ? number : string",
+            "ratio as unknown as (T extends { count: number } ? number : string)",
+        ),
+    ],
+)
+def test_translation_scan_handles_regex_after_declaration_in_method(project, capsys, annotation, result):
+    (project / "frontend/src/modules/orders/page.tsx").write_text(
+        "type is = number;\n"
+        "class Prices<T> {\n"
+        "    total() { return 10; }\n"
+        f"    ratio(value: unknown){annotation} {{\n"
+        "        function prepare() {}\n"
+        r'        /\{id: "fake.method", message: "Example"\}/.test("");' "\n"
+        '        const ratio = this.total() / ({id: "ratio.method", message: "Ratio"}.id.length) / 2;\n'
+        f"        return {result};\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    orders = inspect(project, capsys, "module", "orders", "--json")
+    assert orders["translations"] == ["orders.title", "ratio.method"]
+
+
+def test_translation_scan_handles_arrow_body_statements_and_following_division(project, capsys):
+    (project / "frontend/src/modules/orders/page.tsx").write_text(
+        "const ratio = ((): number => {\n"
+        "    const seed = 10\n"
+        "    function prepare() {}\n"
+        r'    /\{id: "fake.arrow", message: "Example"\}/.test("");' "\n"
+        "    return seed;\n"
+        '})() / ({id: "ratio.arrow", message: "Ratio"}.id.length) / 2;\n'
+        'const direct = (() => {} / ({id: "direct.arrow", message: "Ratio"}.id.length) / 2);\n',
+        encoding="utf-8",
+    )
+
+    orders = inspect(project, capsys, "module", "orders", "--json")
+    assert orders["translations"] == ["direct.arrow", "orders.title", "ratio.arrow"]
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        "const seed = 1\nfunction prepare() {}\n",
+        "function constrained<T extends {count: number}>() {}\n",
+    ],
+    ids=["semicolonless", "generic-constraint"],
+)
+def test_translation_scan_handles_regex_after_function_declaration(project, capsys, declaration):
+    (project / "frontend/src/modules/orders/page.tsx").write_text(
+        declaration
+        + r'/\{id: "fake.regex", message: "Example"\}/.test("");' + "\n"
+        + 'const ratio = 10 / ({id: "ratio.caption", message: "Ratio"}.id.length) / 2;\n',
+        encoding="utf-8",
+    )
+
+    orders = inspect(project, capsys, "module", "orders", "--json")
+    assert orders["translations"] == ["orders.title", "ratio.caption"]
+
+
+def test_translation_scan_distinguishes_control_blocks_from_object_literals(project, capsys):
+    (project / "frontend/src/modules/orders/page.tsx").write_text(
+        "if (enabled) { run(); }\n"
+        r'/\{id: "fake.block", message: "Example"\}/.test(input);' "\n"
+        'const caption = {id: "block.caption", message: "Caption"};\n'
+        'const ratio = {valueOf: () => 10} / ({id: "block.ratio", message: "Ratio"}, 2) / scale;\n'
+        "function prepare(check = () => true) {}\n"
+        r'/\{id: "fake.function", message: "Example"\}/.test(input);' "\n"
+        "export default async function exported() {}\n"
+        r'/\{id: "fake.exported", message: "Example"\}/.test(input);' "\n"
+        "function ready(): void {}\n"
+        r'/\{id: "fake.typed", message: "Example"\}/.test(input);' "\n"
+        "function details(): {count: number} { return {count: 1}; }\n"
+        r'/\{id: "fake.typed.object", message: "Example"\}/.test(input);' "\n"
+        "function overloaded(): void;\n"
+        "function overloaded() {}\n"
+        'const heading = {id: "function.heading", message: "Heading"};\n'
+        'const fraction = function () {} / ({id: "function.ratio", message: "Ratio"}, 2) / scale;\n',
+        encoding="utf-8",
+    )
+    orders = inspect(project, capsys, "module", "orders", "--json")
+    assert orders["translations"] == [
+        "block.caption", "block.ratio", "function.heading", "function.ratio", "orders.title"
+    ]
