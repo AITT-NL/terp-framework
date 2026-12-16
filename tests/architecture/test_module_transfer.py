@@ -1,6 +1,7 @@
 """Plan before copying. The receiving app owns the source and grants the authority."""
 
 import json
+from importlib.metadata import version
 
 import pytest
 
@@ -57,6 +58,10 @@ def project(tmp_path, monkeypatch):
     }
     monkeypatch.setattr(transfer, "inspect_module", lambda root, name: report)
     for root in (source, target):
+        for name in ("@terpjs/contract", "@terpjs/react-core"):
+            write(root, f"frontend/node_modules/{name}/package.json", json.dumps({
+                "name": name, "version": version("terp-core"),
+            }))
         locale = {
             "sourceLocale": "en",
             "locales": {"en": {}, "nl": {"messages": {"other.title": "Andere"}}},
@@ -78,7 +83,7 @@ def project(tmp_path, monkeypatch):
     write(
         target,
         "pyproject.toml",
-        '[project]\ndependencies=["terp-cap-access==1","terp-core"]\n',
+        '[project]\ndependencies=["terp-cap-access","terp-core"]\n',
     )
     write(
         target,
@@ -118,7 +123,7 @@ def test_round_trip(project, capsys):
     assert old == snapshot(target)
     main(install + ["--apply"])
     for file in original:
-        if file.as_posix() not in (
+        if "node_modules" not in file.parts and file.as_posix() not in (
             "frontend/i18n.json",
             shared.relative_to(source).as_posix(),
         ):
@@ -426,3 +431,89 @@ def test_verify_refuses_to_claim_success_after_export_failure(project, monkeypat
     )
     with pytest.raises(SystemExit, match="No such module"):
         main(args + [str(target)])
+
+def test_refuse_different_framework_release(project):
+    bundle, target = exported(project)
+    write(target, "pyproject.toml", '[project]\ndependencies=["terp-cap-access","terp-core==0.0.1"]\n')
+    original = snapshot(target)
+    with pytest.raises(ValueError, match="terp-core"):
+        transfer.add_plan(target, bundle)
+    assert snapshot(target) == original
+
+
+def test_skip_inactive_dependency_and_recognize_normalized_names(project):
+    bundle, target = exported(project)
+    write(target, "pyproject.toml", """[project]
+dependencies = ["terp-cap-access; python_version < '2'", "terp-core"]
+""")
+    before = snapshot(target)
+    with pytest.raises(ValueError, match="missing unit access"):
+        transfer.add_plan(target, bundle)
+    assert snapshot(target) == before
+    write(target, "pyproject.toml", '[project]\ndependencies=["Terp_cap_Access"]\n')
+    assert transfer.add_plan(target, bundle)[1]["order"] == ["access", "notes"]
+
+
+def test_preview_stops_if_the_installed_capability_is_missing(project, monkeypatch):
+    from terp.cli import module_compatibility as check
+
+    bundle, target = exported(project)
+    for versions, issue in [
+        ({}, "Install terp-core"),
+        ({"terp-core": "1", "terp-cli": "2"}, "Installed terp-cli"),
+        ({"terp-core": "1"}, "Install terp-cap-access"),
+    ]:
+        monkeypatch.setattr(check, "installed_terp_versions", lambda: versions)
+        with pytest.raises(ValueError, match=issue):
+            transfer.add_plan(target, bundle)
+
+
+@pytest.mark.parametrize("side", ["producer", "receiver"])
+@pytest.mark.parametrize("package", ["@terpjs/contract", "@terpjs/react-core"])
+def test_frontend_installation_must_match_the_active_release(project, side, package):
+    source, bundle, target = project
+    root = source if side == "producer" else target
+    file = root / "frontend/node_modules" / package / "package.json"
+    if root == target:
+        exported(project)
+    for broken in [None, {"name": "other"}, {"name": package, "version": "0.0.0"}]:
+        if broken is None:
+            file.unlink()
+        else:
+            file.write_text(json.dumps(broken))
+        before = snapshot(target)
+        with pytest.raises(ValueError, match=package):
+            if root == target:
+                transfer.add_plan(target, bundle)
+            else:
+                transfer.export_plan(source, bundle, "notes")
+        assert snapshot(target) == before
+
+
+def test_receiver_checks_the_transfer_record_and_does_not_trust_preview_text(project):
+    bundle, target = exported(project)
+    path = bundle / "transfer.json"
+    meta = json.loads(path.read_text())
+    actual = meta.pop("compatibility")
+    assert actual["terp-core"] == actual["@terpjs/contract"] == actual["@terpjs/react-core"]
+    before = snapshot(target)
+    path.write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match="Re-export"):
+        transfer.add_plan(target, bundle)
+    meta["compatibility"] = {"terp-core": "0.0.1"}
+    path.write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match="Align releases"):
+        transfer.add_plan(target, bundle)
+    meta["compatibility"] = actual
+    meta["review"]["compatibility"] = {}
+    path.write_text(json.dumps(meta))
+    assert transfer.add_plan(target, bundle)[1]["compatibility"] == actual
+    assert snapshot(target) == before
+
+
+def test_backend_only_needs_no_node_installation(tmp_path):
+    from terp.cli.module_compatibility import compatibility
+
+    assert compatibility(tmp_path, tmp_path / "pyproject.toml", False) == {
+        "terp-core": version("terp-core")
+    }

@@ -12,6 +12,11 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Preview a source module against another trusted app with
+  `terp module verify inventory --portable ../receiver`. Transfers now record
+  and check the active framework release. Install frontend dependencies in
+  both apps and re-export earlier bundles before adding them.
+
 - Import the new conversation pilot from `@terpjs/react-core/conversations`.
   Its `/context`, `/queue` and `/run` entries are independent. The existing
   `ConversationComposer` remains available from the package root.

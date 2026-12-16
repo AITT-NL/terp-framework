@@ -6,10 +6,10 @@ import ast
 import hashlib
 import json
 import re
-import tomllib
 from pathlib import Path
 
 from terp.cli._output import emit
+from terp.cli.module_compatibility import compatibility, requirements
 from terp.cli.module_files import apply_files
 from terp.cli.routes import _run_npm
 from terp.cli.scaffold_authority import registration
@@ -152,12 +152,17 @@ def export_plan(root, directory, name):
         for path in report[field]
     ]
     data = _payload(root, package, name, keys)
+    versions = compatibility(
+        root, _path(root, "pyproject.toml"), bool(report["frontend"])
+    )
     meta = {
         "package": package,
+        "compatibility": versions,
         "files": _hashes(data),
         "manifest": hashlib.sha256(_json(dict(sorted(unit.items())))).hexdigest(),
         "locales": _locales(root, name) if report["frontend"] else {},
         "review": {
+            "compatibility": versions,
             # A client hook can be optional. Flag its source for review without
             # forcing a backend-only installation to mount a channel.
             "realtimeClients": sorted(
@@ -314,12 +319,12 @@ def _merge_locales(root, name, incoming):
 def _installed(root, package):
     """Read the trusted destination only. Never load the incoming Python files."""
     path = _path(root, "pyproject.toml")
-    project = tomllib.loads(path.read_text(encoding="utf-8"))["project"]
-    for dependency in project.get("dependencies", ()):
-        cap = re.match(r"terp-cap-([a-z0-9-]+)(?=[ =<>@~!\[]|$)", dependency)
-        if cap:
+    for name, _ in requirements(path):
+        if name.startswith("terp-cap-"):
             yield dict(
-                schemaVersion=1, kind="capability", name=cap[1].replace("-", "_")
+                schemaVersion=1,
+                kind="capability",
+                name=name.removeprefix("terp-cap-").replace("-", "_"),
             )
     for source in sorted((root / package / "modules").glob("*/module.py")):
         yield manifest(root, inspect_module(root, source.parent.name))
@@ -413,6 +418,16 @@ def add_plan(root, directory):
         if _path(root, key).exists():
             raise ValueError(f"Refusing to overwrite {key}")
     _verify_source(directory, package, unit, data)
+    if not isinstance(meta.get("compatibility"), dict):
+        raise ValueError(
+            "Missing transfer compatibility. Re-export with the current CLI."
+        )
+    versions = compatibility(
+        root,
+        _path(root, "pyproject.toml"),
+        bool(meta["locales"]),
+        expected=meta["compatibility"],
+    )
     result = resolve([*_installed(root, package), unit])
     registry = "control_plane/app_modules.py"
     main = f"{package}/main.py"
@@ -426,7 +441,7 @@ def add_plan(root, directory):
     if meta["locales"]:
         data["frontend/i18n.json"] = _merge_locales(root, name, meta["locales"])
         _check_routes(root, directory, name, data)
-    return data, {**meta["review"], "order": result["order"]}
+    return data, {**meta["review"], "compatibility": versions, "order": result["order"]}
 
 
 def _write(root, data):

@@ -26,6 +26,7 @@ dependencies = [
     # Validate rule review records against the published declaration contract.
     "terp-spec==0.55.0",
     "jsonschema>=4.26.0",
+    "packaging>=24",  # Evaluate active application dependency markers and pins.
 ]
 
 # Job-process adapters stay optional: the base CLI must not install the table-owning outbox
@@ -44,7 +45,6 @@ jobs = [
 # them both commands refuse to run, and never skip a verification.
 release = [
     "cryptography>=46",
-    "packaging>=24",
     "terp-cap-egress==0.52.0",
 ]
 

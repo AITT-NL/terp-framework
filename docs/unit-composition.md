@@ -76,3 +76,51 @@ budgets. The command leaves the shared test setup, role grants and budgets
 alone. Refresh the listed generated files and access snapshot, then run the
 receiving app's tests and verification gate. Plan any data movement separately.
 The command copies revisions and never executes them or moves data.
+
+## Check a transfer before installing it
+
+From a trusted source app, run the following against an existing trusted receiver.
+Use the receiving release's CLI and an environment that can inspect both apps.
+
+```sh
+terp module verify inventory --portable ../receiver
+```
+
+The command exports into a temporary directory in a separate Python process.
+This keeps two packages both named `app` and their model registries apart.
+It then runs the ordinary `add` preview against the receiver, removes the
+temporary export and prints the files, review items and remaining checks.
+A refusal exits unsuccessfully. A successful result says `preflight-only`.
+No source is installed, migrations applied or tests run by this preview.
+As with other inspection commands, trusted app imports can have side effects.
+
+### Compatibility
+
+Run export and add with matching installed Terp releases. The source directory
+records `compatibility` in `transfer.json`. Re-export older bundles. The checks
+compare the active Python environment's lockstep distributions, evaluate project
+dependency markers and check applicable framework and capability pins. A disabled
+dependency cannot supply a required capability. The independently released
+standard retains its own version. Frontend transfers also require installed
+`@terpjs/contract` and `@terpjs/react-core` on both sides, at that same release.
+Workspace installations hoisted into an ancestor are supported.
+
+The preview uses the active interpreter for both apps. It does not activate the
+receiver's virtual environment. Repeat the add preview in the actual receiver
+environment. The comparison covers the installed framework packages and active
+declarations. It cannot certify third-party Python or npm packages, arbitrary
+imports into shared app code, feature settings or the meaning of the data.
+Review these in a disposable copy before adopting the module. Matching versions
+also cannot establish provenance.
+
+### Rehearse a clean install in the framework checkout
+
+After `npm ci`, with Copier, uv and Python 3.15 available, run
+`bash tools/check_module_portability.sh`. The trial renders two fresh apps
+and a small Python environment from this checkout. Both frontends use the
+checkout's installed npm workspace. It creates a module and a SQLite revision,
+compares the preview against the installed files and module manifest, refuses
+a second install and upgrades an empty database. It regenerates the receiving
+app's schema, access surface, client and routes, runs the module tests, checks
+types and lint, and builds the UI. The scaffold's list has no data connection.
+An app with a connected list also needs a signed-in browser test against its API.
