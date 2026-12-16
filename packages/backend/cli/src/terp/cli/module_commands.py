@@ -7,6 +7,7 @@ import difflib
 from pathlib import Path
 
 from terp.cli._output import emit
+from terp.cli.module_files import describe_failure
 from terp.cli.scaffold import _validate_name
 from terp.cli.scaffold_authority import registration
 
@@ -63,6 +64,9 @@ def _split(source, name, *, allow_empty=False):
         raise ValueError("Expected one APP_OPERATIONS tuple of named constants")
     catalog = catalogs[0]
     names = [node.id for node in catalog.elts]
+    prefix = name.upper()
+    groups = ("PERMISSIONS", "EVENTS", "JOBS", "SCHEDULES")
+    reserved = {f"{prefix}_{kind}" for kind in ("OPERATIONS", *groups)}
     moves = {}
     for key, item in assignments:
         call = item.value
@@ -92,6 +96,10 @@ def _split(source, name, *, allow_empty=False):
             and ast.unparse(item.annotation) != "OperationDefinition"
         ):
             raise ValueError(f"Review the custom annotation of {key} before moving it")
+        if key in reserved:
+            raise ValueError(
+                f"Rename {key} before moving it. Its name is reserved for a registry group."
+            )
         moves[key] = item
     if not moves and not (allow_empty and not names):
         raise ValueError(f"No registered literal {name}.* operations to move")
@@ -122,7 +130,6 @@ def _split(source, name, *, allow_empty=False):
     if moves and (result.count(original) != 1 or "#" in original):
         raise ValueError("Cannot identify the APP_OPERATIONS tuple unambiguously")
     updated = result.replace(original, group(False)) if moves else source
-    prefix = name.upper()
     unit = "\n".join(
         [
             f'"""Operations registered by the app for {name}."""',
@@ -132,10 +139,7 @@ def _split(source, name, *, allow_empty=False):
             *moved,
             "",
             f"{prefix}_OPERATIONS = " + group(True),
-            *(
-                f"{prefix}_{kind} = ()"
-                for kind in ("PERMISSIONS", "EVENTS", "JOBS", "SCHEDULES")
-            ),
+            *(f"{prefix}_{kind} = ()" for kind in groups),
             "",
         ]
     )
@@ -215,6 +219,48 @@ def _bind(root, name, unit, changes):
     return unit
 
 
+def _require_registered(path, name):
+    """Existing declarations may be intentionally disabled. Never opt them in."""
+    problem = ValueError(
+        f"Explicitly register {name} in {path} before binding an existing declaration file."
+    )
+    if not path.is_file():
+        raise problem
+    tree = ast.parse(path.read_bytes())
+    # Only accept a direct top-level import and one explicit registry call.
+    # A reassignment or computed catalog requires human review.
+    aliases = {}
+    calls = []
+    for stmt in tree.body:
+        if isinstance(stmt, ast.ImportFrom) and stmt.level == 0:
+            for alias in stmt.names:
+                key = alias.asname or alias.name
+                if key in aliases or key in {"*", "authority"}:
+                    raise problem
+                aliases[key] = (stmt.module, alias.name)
+        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
+            continue
+        elif (
+            isinstance(stmt, ast.Assign)
+            and len(stmt.targets) == 1
+            and ast.unparse(stmt.targets[0]) == "authority"
+            and isinstance(stmt.value, ast.Call)
+            and ast.unparse(stmt.value.func) == "ModuleAuthority.from_modules"
+            and aliases.get("ModuleAuthority") == ("terp.core", "ModuleAuthority")
+            and all(
+                isinstance(arg, ast.Name)
+                and aliases.get(arg.id, (None,))[0] == "control_plane.modules"
+                for arg in stmt.value.args
+            )
+            and not stmt.value.keywords
+        ):
+            calls.append([aliases.get(ast.unparse(arg)) for arg in stmt.value.args])
+        else:
+            raise problem
+    if len(calls) != 1 or calls[0].count(("control_plane.modules", name)) != 1:
+        raise problem
+
+
 def plan(root, name):
     _validate_name(name)
     plane = root / "control_plane"
@@ -231,6 +277,7 @@ def plan(root, name):
         unit = _bind(root, name, original, changes)
         if not changes:
             raise ValueError(f"Refusing to overwrite {target}")
+        _require_registered(modules, name)
         if unit != original:
             changes[target] = unit
         return changes
@@ -286,4 +333,6 @@ def run_module(args):
                 shared={p for p in changes if p.exists()},
             )
     except (OSError, ValueError, SyntaxError) as error:
-        raise SystemExit(f"Cannot migrate {args.name!r}: {error}") from None
+        raise SystemExit(
+            f"Cannot migrate {args.name!r}: {describe_failure(error)}"
+        ) from None

@@ -165,6 +165,9 @@ def test_bind_existing_module_without_renaming_tables(tmp_path):
     versions.mkdir(parents=True)
     plane = tmp_path / "control_plane/modules/notes.py"
     plane.parent.mkdir(parents=True)
+    (plane.parent.parent / "app_modules.py").write_text(
+        '"""Registries."""\nfrom terp.core import ModuleAuthority\nfrom control_plane.modules import notes as _notes\nauthority = ModuleAuthority.from_modules(_notes)\n'
+    )
     plane.write_text("NOTES_OPERATIONS = ()\n")
     module.write_text("# custom\nmodule = ModuleSpec(\n    name='notes',\n)\n")
     (module.parent / "models.py").write_text(
@@ -285,3 +288,63 @@ def test_name_must_also_be_usable_as_a_manifest_and_import(tmp_path, name):
     assert ModuleOwnership("app.modules." + name, registry, name).validation_errors(
         name, ()
     )
+
+
+@pytest.mark.parametrize(
+    "registry",
+    [
+        "",
+        "authority = ModuleAuthority.from_modules()\n",
+        "from custom import ModuleAuthority\nfrom control_plane.modules import notes as _notes\nauthority = ModuleAuthority.from_modules(_notes)\n",
+        "from terp.core import ModuleAuthority\nfrom control_plane.modules import notes as _notes\nauthority = ModuleAuthority.from_modules(_notes, choose())\n",
+        "from control_plane.modules import notes as _notes, tasks as _notes\nauthority = ModuleAuthority.from_modules(_notes)\n",
+        "from control_plane.modules import orders as _notes\nauthority = ModuleAuthority.from_modules(_notes)\n",
+        "from control_plane.modules import notes as _notes\n_notes = other\nauthority = ModuleAuthority.from_modules(_notes)\n",
+        "authority = ModuleAuthority.from_modules(_notes)\nfrom control_plane.modules import notes as _notes\n",
+    ],
+)
+def test_migration_requires_existing_registry_to_be_bound_before_write(
+    tmp_path, registry
+):
+    from terp.cli import main
+
+    cp = tmp_path / "control_plane"
+    (cp / "modules").mkdir(parents=True)
+    (cp / "modules/notes.py").write_text("NOTES_OPERATIONS = ()\n")
+    if registry:
+        if "import ModuleAuthority" not in registry:
+            registry = "from terp.core import ModuleAuthority\n" + registry
+        (cp / "app_modules.py").write_text(registry)
+    path = tmp_path / "app/modules/notes/module.py"
+    path.parent.mkdir(parents=True)
+    path.write_text("module = ModuleSpec(name='notes')\n")
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*.py")}
+    with pytest.raises(SystemExit, match="register.*notes"):
+        main(["module", "migrate", "notes", "--root", str(tmp_path), "--apply"])
+    assert before == {p: p.read_bytes() for p in tmp_path.rglob("*.py")}
+
+
+def test_migrations_ancestor_cannot_hide_a_new_table(tmp_path):
+    from terp.arch.rules.migrations import _declared_tablenames
+
+    root = tmp_path / "migrations/receiver/app/modules/notes"
+    (root / "migrations").mkdir(parents=True)
+    (root / "models.py").write_text("class Note:\n    __tablename__='notes__note'\n")
+    (root / "migrations/history.py").write_text("__tablename__='example'\n")
+    assert [row[0] for row in _declared_tablenames(root)] == ["notes__note"]
+
+
+@pytest.mark.parametrize(
+    "name", ["warehouse_inventory_transaction_items", "x" * 61, "x" * 181]
+)
+def test_scaffold_refuses_identifiers_that_would_fail_at_deploy(tmp_path, name):
+    from terp.cli.scaffold import new_module
+
+    plane = tmp_path / "control_plane"
+    plane.mkdir()
+    (plane / "app_modules.py").write_text(
+        "authority = ModuleAuthority.from_modules()\n"
+    )
+    with pytest.raises(SystemExit, match="63|180"):
+        new_module(name, root=tmp_path)
+    assert not (tmp_path / "app").exists()

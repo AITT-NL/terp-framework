@@ -8,6 +8,11 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
+def describe_failure(error: Exception) -> str:
+    """Preserve rollback warnings when the CLI converts errors to SystemExit."""
+    return "\n".join((str(error), *getattr(error, "__notes__", ())))
+
+
 def _replace(path: Path, data: bytes) -> None:
     """Replace a shared file without truncating it or following a hard link."""
     with NamedTemporaryFile(dir=path.parent, delete=False) as staged:
@@ -36,29 +41,31 @@ def apply_files(root: Path, files: dict[Path, bytes], *, shared=()) -> None:
             if path not in shared:
                 raise FileExistsError(f"Refusing to overwrite {path}")
             originals[path] = path.read_bytes()
-    created, replaced, directories = [], [], []
+    undo = []
     try:
         # Publish references to new files only after all of them exist.
         for path, data in files.items():
             if path in originals:
                 continue
             parent = path.parent
+            missing = []
             while not parent.exists():
-                directories.append(parent)
+                missing.append(parent)
                 parent = parent.parent
-            path.parent.mkdir(parents=True, exist_ok=True)
+            for directory in reversed(missing):
+                directory.mkdir()
+                undo.append((Path.rmdir, directory))
             with path.open("xb") as out:
-                created.append(path)
+                undo.append((Path.unlink, path))
                 out.write(data)
         for path, old in originals.items():
             if files[path] != old:
                 _replace(path, files[path])
-                replaced.append(path)
-    except OSError:
-        for path in reversed(replaced):
-            _replace(path, originals[path])
-        for path in created:
-            path.unlink()
-        for directory in sorted(directories, key=lambda p: -len(p.parts)):
-            directory.rmdir()
+                undo.append((_replace, path, old))
+    except OSError as failure:
+        for action, path, *args in reversed(undo):
+            try:
+                action(path, *args)
+            except OSError as cleanup:
+                failure.add_note(f"Could not roll back {path}: {cleanup}")
         raise
