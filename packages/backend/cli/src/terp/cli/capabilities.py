@@ -312,7 +312,7 @@ def app_sources(root: pathlib.Path | str) -> str:
     """
     parts = []
     for path in sorted(pathlib.Path(root).rglob("*.py")):
-        if any(part in _SKIP_DIRS for part in path.parts) or not path.is_file():
+        if any(part in _SKIP_DIRS for part in path.relative_to(root).parts) or not path.is_file():
             continue
         try:
             parts.append(path.read_text(encoding="utf-8", errors="ignore"))
