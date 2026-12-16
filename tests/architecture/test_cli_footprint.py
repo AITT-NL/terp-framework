@@ -432,6 +432,25 @@ def test_mount_follows_only_called_nested_factories(project, capsys):
     assert "sample_app.main" not in sys.modules
 
 
+def test_class_bindings_do_not_change_top_level_mounts(project, capsys):
+    (project / "sample_app/main.py").write_text(
+        "from terp.core import create_app\n"
+        "from sample_app.modules.labels.module import module as selected\n"
+        "class Config:\n"
+        "    from sample_app.modules.orders.module import module as selected\n"
+        "    modules = [selected]\n"
+        "    inner = create_app(modules)\n"
+        "app = create_app([selected])\n"
+        'raise AssertionError("Inspection must never start the app")\n',
+        encoding="utf-8",
+    )
+    price = inspect(project, capsys, "module", "price", "--json")
+    orders = inspect(project, capsys, "module", "orders", "--json")
+    assert price["mounts"] == ["sample_app/main.py:7"]
+    assert orders["mounts"] == ["sample_app/main.py:5"]
+    assert "sample_app.main" not in sys.modules
+
+
 def test_mount_uses_import_binding_at_each_direct_call(project, capsys):
     (project / "sample_app/main.py").write_text(
         "from terp.core import create_app as compose\n"
@@ -767,9 +786,10 @@ def test_cut_uses_emitter_or_event_catalog_location(project, capsys, monkeypatch
         "                    emits=[OTHER])\n",
         encoding="utf-8",
     )
-    schema.import_declared_models().append(
-        MigrationTree("catalog", "sample_app.modules.catalog", module.parent / "migrations")
-    )
+    # Defer model discovery until inspection has installed the app's import path.
+    discover = schema.import_declared_models
+    catalog_tree = MigrationTree("catalog", "sample_app.modules.catalog", module.parent / "migrations")
+    monkeypatch.setattr(schema, "import_declared_models", lambda *a, **kw: [*discover(*a, **kw), catalog_tree])
     declaration = "control_plane/modules/catalog.py"
     path = project / declaration
     path.parent.mkdir(parents=True)
@@ -981,13 +1001,15 @@ def test_reports_use_binding_at_each_loaded_subscription(project, capsys, use_as
         source = "import sample_app.plane as catalog\n" + source
     with (project / path).open("a", encoding="utf-8") as file:
         file.write(source)
-    offset = int(use_assignments)
+    lines = (project / path).read_text(encoding="utf-8").splitlines()
+    decorators = [line for line, text in enumerate(lines, start=1) if text == "@subscribe(selected)"]
+    assert len(decorators) == 2
     module = inspect(project, capsys, "module", "orders", "--json")
     cut = inspect(project, capsys, "cut", "price,orders", "--json")
     for edges in (module["edges"], cut["inside"]):
         assert [(edge["name"], edge["to"]) for edge in edges if edge["kind"] == "subscription"] == [
-            ("price.changed", {"module": "orders", "source": f"{path}:{10 + offset}"}),
-            ("price.restocked", {"module": "orders", "source": f"{path}:{13 + offset}"}),
+            ("price.changed", {"module": "orders", "source": f"{path}:{decorators[0]}"}),
+            ("price.restocked", {"module": "orders", "source": f"{path}:{decorators[1]}"}),
         ]
 
 
@@ -1347,11 +1369,61 @@ def test_cut_ignores_startup_comprehension_rebindings(project, capsys):
 
 
 @pytest.mark.parametrize(
+    "binding",
+    [
+        "job = select_job()",
+        "job: object = select_job()",
+        "job = None",
+        "(job,) = (select_job(),)",
+        "if (job := select_job()): pass",
+        "for job in (select_job(),): pass",
+        "with factory() as job: pass",
+    ],
+)
+def test_cut_invalidates_rebound_startup_job_without_importing(project, capsys, binding):
+    plane = project / "sample_app/plane.py"
+    plane.write_text(
+        plane.read_text(encoding="utf-8")
+        .replace("OP = OperationDefinition", 'RECOUNT = JobDefinition("price.recount", Payload, refresh)\nOP = OperationDefinition')
+        .replace("JobCatalog((REFRESH,))", "JobCatalog((REFRESH, RECOUNT))"),
+        encoding="utf-8",
+    )
+    outside = "sample_app/outside.py"
+    (project / outside).write_text(
+        "from .plane import REFRESH as job, REFRESH as unchanged, RECOUNT\n"
+        "from terp.core import enqueue\n"
+        "def select_job(): return RECOUNT\n"
+        f"{binding}\n"
+        "async def start(context):\n"
+        "    await enqueue(context, job=job, payload={})\n"
+        "    await enqueue(context, job=unchanged, payload={})\n"
+        'raise AssertionError("Inspection imported the startup file")\n',
+        encoding="utf-8",
+    )
+    report = inspect(project, capsys, "cut", "price", "--json")
+    assert "sample_app.outside" not in sys.modules
+    assert [
+        edge for edge in report["crossing"]
+        if edge["kind"] == "job" and edge["from"]["module"] is None
+    ] == [
+        {
+            "kind": "job",
+            "name": "price.refresh",
+            "from": {"module": None, "source": f"{outside}:7"},
+            "to": {"module": "price", "source": "sample_app/modules/labels/work.py:1"},
+        }
+    ]
+
+
+@pytest.mark.parametrize(
     "annotation, result",
     [
         ("", "ratio"),
         (": number", "ratio"),
         (": is", "ratio"),
+        (": asserts is", ""),
+        (": asserts is is { count: number }", ""),
+        (": asserts value is { count: number }", ""),
         (": value is is", 'typeof value === "number" && ratio > 0'),
         (
             ": value is { count: number }",
@@ -1367,11 +1439,12 @@ def test_cut_ignores_startup_comprehension_rebindings(project, capsys):
     ],
 )
 def test_translation_scan_handles_regex_after_declaration_in_method(project, capsys, annotation, result):
+    parameter = "is" if annotation.startswith(": asserts is") else "value"
     (project / "frontend/src/modules/orders/page.tsx").write_text(
         "type is = number;\n"
         "class Prices<T> {\n"
         "    total() { return 10; }\n"
-        f"    ratio(value: unknown){annotation} {{\n"
+        f"    ratio({parameter}: unknown){annotation} {{\n"
         "        function prepare() {}\n"
         r'        /\{id: "fake.method", message: "Example"\}/.test("");' "\n"
         '        const ratio = this.total() / ({id: "ratio.method", message: "Ratio"}.id.length) / 2;\n'
@@ -1437,11 +1510,13 @@ def test_translation_scan_distinguishes_control_blocks_from_object_literals(proj
         r'/\{id: "fake.typed.object", message: "Example"\}/.test(input);' "\n"
         "function overloaded(): void;\n"
         "function overloaded() {}\n"
+        'const options = {function: () => 10};\n'
+        'const size = options.function() / ({id: "property.size", message: "Size"}.id.length) / 2;\n'
         'const heading = {id: "function.heading", message: "Heading"};\n'
         'const fraction = function () {} / ({id: "function.ratio", message: "Ratio"}, 2) / scale;\n',
         encoding="utf-8",
     )
     orders = inspect(project, capsys, "module", "orders", "--json")
     assert orders["translations"] == [
-        "block.caption", "block.ratio", "function.heading", "function.ratio", "orders.title"
+        "block.caption", "block.ratio", "function.heading", "function.ratio", "orders.title", "property.size"
     ]

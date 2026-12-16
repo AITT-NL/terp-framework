@@ -150,8 +150,6 @@ def _js_tokens(text):
                     type_parameters += 1
                 elif token == ">" and type_parameters:
                     type_parameters -= 1
-                elif token == ":" and not type_parameters:
-                    function_head = None
             if token == "(":
                 declaration = depth == function_head and not type_parameters
                 parentheses.append((control_head, declaration))
@@ -194,11 +192,13 @@ def _js_tokens(text):
             declaration_prefix = token in {"export", "default", "async"} and (
                 statement_start or declaration_prefix
             )
-            # A predicate starts with its subject after `:` or `asserts`.
+            # In `: asserts is`, `is` is the subject itself. Only a
+            # subsequent `is` can introduce a type literal in that case.
             predicate_separator = (
                 token == "is"
                 and depth in annotated_bodies
                 and before_previous in {":", "asserts"}
+                and (before_previous, previous) != (":", "asserts")
                 and re.fullmatch(r"[\w$]+", previous or "") is not None
             )
             before_previous, previous = previous, token
