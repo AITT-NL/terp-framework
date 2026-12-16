@@ -382,7 +382,7 @@ def new_module(
             f"refusing to overwrite existing frontend module directory: {frontend_destination}"
         )
 
-    from terp.cli.module_files import apply_files
+    from terp.cli.module_files import apply_files, describe_failure
 
     files = plan_authority(root_path, name)
     registered = bool(files)
@@ -400,7 +400,7 @@ def new_module(
         apply_files(root_path, {p: text.encode() for p, text in files.items()},
                     shared={root_path / "control_plane/app_modules.py"})
     except (ValueError, OSError) as exc:
-        raise SystemExit(f"Cannot scaffold {name!r}: {exc}") from None
+        raise SystemExit(f"Cannot scaffold {name!r}: {describe_failure(exc)}") from None
     return list(files)
 
 
