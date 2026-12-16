@@ -112,7 +112,11 @@ with sqlite3.connect("../receiver.db") as db:
     db.execute("SELECT id, name FROM inventory__inventory LIMIT 1")
 PY
 fi
-python -m pytest -q tests
+# Both roots are allowed by the transfer inventory. An explicit tests
+# argument alone silently drops tests under the application package.
+test_roots=(tests)
+if [[ -d app/tests ]]; then test_roots+=(app/tests); fi
+python -m pytest -q "${test_roots[@]}"
 cd frontend
 for script in generate routes typecheck lint test build; do
     npm run "$script"
