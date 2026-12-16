@@ -23,6 +23,7 @@
  * Usage:
  *   terp-routes                      # write src/routes.gen.d.ts
  *   terp-routes --check              # exit non-zero when the committed file is stale
+ *   terp-routes --check-add <file>   # inspect a candidate manifest without writing
  *   terp-routes --out <file> --modules-dir <dir>
  */
 
@@ -287,6 +288,29 @@ export function generateRouteTable(modulesDir) {
   return renderRouteTable(routes);
 }
 
+/** Check a candidate against the actual app manifests. A generated type table
+ * merges duplicate paths, so comparing the two tables would hide collisions. */
+function checkAddition(modulesDir, candidate) {
+  const owners = new Map();
+  for (const file of [...moduleFiles(modulesDir), candidate]) {
+    const label = path.relative(modulesDir, file).split(path.sep).join("/");
+    const { routes, problems } = extractRoutes(fs.readFileSync(file, "utf8"), label);
+    if (problems.length) throw new Error(problems.join("\n"));
+    for (const route of routes) {
+      // Parameter spelling and trailing slashes do not distinguish destinations.
+      const key = canonicalPath(route.path).replace(/:[A-Za-z_][A-Za-z0-9_]*/g, ":")
+        .replace(/\/+$/, "").toLowerCase();
+      if (file === candidate && owners.has(key)) {
+        throw new Error(
+          `Route '${route.path}' in ${label} is already claimed by ${owners.get(key)}. ` +
+          "Choose a distinct route, update links and export again.",
+        );
+      }
+      owners.set(key, label);
+    }
+  }
+}
+
 /** Parse `--flag value` / `--flag` argv into a plain object. */
 function parseArgs(argv) {
   const options = { out: "src/routes.gen.d.ts", modulesDir: "src/modules", check: false };
@@ -310,6 +334,10 @@ function parseArgs(argv) {
 
 /** The CLI: write the table, or (with --check) refuse a stale committed copy. */
 export function run(argv, { cwd = process.cwd(), log = console.log } = {}) {
+  if (argv[0] === "--check-add" && argv.length === 2) {
+    checkAddition(path.resolve(cwd, "src/modules"), path.resolve(cwd, argv[1]));
+    return 0;
+  }
   const options = parseArgs(argv);
   const outPath = path.resolve(cwd, options.out);
   const rendered = generateRouteTable(path.resolve(cwd, options.modulesDir));

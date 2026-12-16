@@ -348,3 +348,32 @@ describe("the CLI's write and --check modes", () => {
     expect(() => run(["--nope"], { cwd: root, log: () => {} })).toThrow(/unknown argument/);
   });
 });
+
+describe("checking a module before adding its source", () => {
+  function check(installed, incoming) {
+    const cwd = appWithModules({ home: manifest(installed) });
+    const target = path.join(cwd, "incoming.tsx");
+    fs.writeFileSync(target, 'throw new Error("never import the candidate");\n' + manifest(incoming));
+    const status = run(["--check-add", target], { cwd });
+    expect(fs.existsSync(path.join(cwd, "src/routes.gen.d.ts"))).toBe(false);
+    return status;
+  }
+
+  it("checks paths without running incoming code or writing a route table", () => {
+    expect(check('{path:"/"}', '{path:"/notes"}')).toBe(0);
+  });
+
+  it.each([
+    ["/", "/"],
+    ["/projects/:id", "/projects/$projectId"],
+    ["/notes/", "/notes"],
+  ])("rejects a second owner of %s and names the existing manifest", (current, added) => {
+    expect(() => check(`{path:"${current}"}`, `{path:"${added}"}`)).toThrow(/already.*home/);
+  });
+
+  it("refuses an unreadable route on either side", () => {
+    expect(() => check('{path:"/"}', "{path:computed}")).toThrow(/plain string/);
+    expect(() => check("{path:computed}", '{path:"/"}')).toThrow(/plain string/);
+    expect(() => check('{path:"/"}', '{path:"/notes"},{path:"/notes"}')).toThrow(/already/);
+  });
+});

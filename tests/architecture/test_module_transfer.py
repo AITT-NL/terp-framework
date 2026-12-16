@@ -80,6 +80,12 @@ def project(tmp_path, monkeypatch):
         "pyproject.toml",
         '[project]\ndependencies=["terp-cap-access==1","terp-core"]\n',
     )
+    write(
+        target,
+        "frontend/package.json",
+        json.dumps({"scripts": {"routes": "terp-routes"}}),
+    )
+    monkeypatch.setattr(transfer, "_run_npm", lambda argv, **kw: (0, ""))
     return source, bundle, target
 
 
@@ -317,3 +323,45 @@ def test_bad_translation_inventory(project, value, issue):
     write(bundle, "transfer.json", json.dumps(dict(info, locales=value)))
     with pytest.raises(ValueError, match=issue):
         transfer.add_plan(target, bundle)
+
+
+def test_frontend_collision_stops_add_before_files_change(project, monkeypatch):
+    bundle, target = exported(project)
+    calls = []
+
+    def collision(argv, **kwargs):
+        calls.append((argv, kwargs["cwd"]))
+        return (2, "Path / already owned by home")
+
+    monkeypatch.setattr(transfer, "_run_npm", collision)
+    before = snapshot(target)
+    with pytest.raises(SystemExit, match="already owned by home"):
+        main(["module", "add", str(bundle), "--root", str(target), "--apply"])
+    assert snapshot(target) == before
+    assert calls == [
+        (
+            [
+                "npm",
+                "--prefix",
+                "frontend",
+                "--ignore-scripts",
+                "run",
+                "routes",
+                "--",
+                "--check-add",
+                str(bundle / "frontend/src/modules/notes/module.tsx"),
+            ],
+            target,
+        )
+    ]
+
+
+def test_route_check_needs_a_single_manifest_and_the_standard_parser(project):
+    source, bundle, target = project
+    with pytest.raises(ValueError, match="one frontend manifest"):
+        transfer._check_routes(target, bundle, "notes", {})
+    write(target, "frontend/package.json", '{"scripts":{"routes":"custom"}}')
+    with pytest.raises(ValueError, match="custom frontend"):
+        transfer._check_routes(
+            target, bundle, "notes", {"frontend/src/modules/notes/module.ts": b""}
+        )

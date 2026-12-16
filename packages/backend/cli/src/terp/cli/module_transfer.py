@@ -11,6 +11,7 @@ from pathlib import Path
 
 from terp.cli._output import emit
 from terp.cli.module_files import apply_files
+from terp.cli.routes import _run_npm
 from terp.cli.scaffold_authority import registration
 from terp.cli.unit_commands import imports, inspect_module, manifest
 from terp.cli.units import read_document, resolve, validate
@@ -340,6 +341,38 @@ def _verify_source(directory, package, unit, data):
         raise ValueError(f"Table inventory disagrees with {name!r}'s manifest")
 
 
+def _check_routes(root, directory, name, data):
+    """Use the receiving app's TypeScript parser. Only read incoming source."""
+    manifests = [
+        f"frontend/src/modules/{name}/module.{ext}"
+        for ext in ("tsx", "ts")
+        if f"frontend/src/modules/{name}/module.{ext}" in data
+    ]
+    if len(manifests) != 1:
+        raise ValueError(f"Expected one frontend manifest for {name!r}")
+    config = read_document(_path(root, "frontend/package.json"))
+    if config.get("scripts", {}).get("routes") != "terp-routes":
+        raise ValueError(
+            "Review custom frontend routes manually. Expected terp-routes."
+        )
+    status, output = _run_npm(
+        [
+            "npm",
+            "--prefix",
+            "frontend",
+            "--ignore-scripts",
+            "run",
+            "routes",
+            "--",
+            "--check-add",
+            str(directory / manifests[0]),
+        ],
+        cwd=root,
+    )
+    if status:
+        raise ValueError("Frontend route check failed. " + output.strip())
+
+
 def add_plan(root, directory):
     from terp.cli.schema import project_package
 
@@ -385,6 +418,7 @@ def add_plan(root, directory):
     )
     if meta["locales"]:
         data["frontend/i18n.json"] = _merge_locales(root, name, meta["locales"])
+        _check_routes(root, directory, name, data)
     return data, {**meta["review"], "order": result["order"]}
 
 
