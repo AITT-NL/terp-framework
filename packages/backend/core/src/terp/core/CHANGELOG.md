@@ -12,6 +12,10 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- A `ResourceList` sharing a row with a tall panel keeps the create field at
+  its usual height. On narrow screens the field and button can wrap, and an
+  unbroken value stays inside the list.
+
 - Discover reviewed local module exports and resolved presets with
   `terp unit catalog DIRECTORY`. The catalogue reads declarations only.
 

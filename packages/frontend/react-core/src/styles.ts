@@ -4181,15 +4181,23 @@ th[data-terp="dataview-actions-cell"] > span {
    the form above and the rows below. Adding margin: 0 here would move the rows. */
 [data-terp="resource-list"] {
   display: grid;
+  align-content: start;
+  /* A native input's intrinsic width and unbroken values must not set
+     the minimum size of a page or of a list sharing a row with a panel. */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: var(--space-4);
   max-width: 40rem;
 }
 [data-terp="resource-list-create"] {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 [data-terp="resource-list-create"] > [data-terp="input"] {
-  flex: 1;
+  min-width: 0;
+  flex: 1 1 9rem;
 }
 [data-terp="resource-list-error"] {
   color: var(--color-status-danger);

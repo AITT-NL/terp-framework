@@ -2670,3 +2670,14 @@ describe("a workspace fills the height the shell leaves it (ADR 0179)", () => {
     ).toEqual(ring);
   });
 });
+
+it("lets ResourceList fit a narrow pane with a translated action and unbroken names", () => {
+  const block = (selector: string) => css.split(selector + " {")[1]?.split("}")[0];
+  const list = block('[data-terp="resource-list"]');
+  expect(list).toContain("min-width: 0");
+  expect(list).toContain("minmax(0, 1fr)");
+  expect(list).toContain("align-content: start");
+  expect(list).toContain("overflow-wrap: anywhere");
+  expect(block('[data-terp="resource-list-create"]')).toContain("flex-wrap: wrap");
+  expect(block('[data-terp="resource-list-create"] > [data-terp="input"]')).toContain("min-width: 0");
+});
