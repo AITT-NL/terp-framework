@@ -50,7 +50,7 @@ def _validate_name(name: str) -> str:
     """A module name must be a lowercase, importable identifier (no dots / spaces)."""
     if name.startswith("_"):
         raise SystemExit(f"invalid module name {name!r}: a leading underscore is reserved")
-    if not name.isidentifier() or keyword.iskeyword(name):
+    if not name.isascii() or not name.islower() or not name.isidentifier() or keyword.iskeyword(name):
         raise SystemExit(
             f"invalid module name {name!r}: use a lowercase Python identifier "
             "(e.g. 'invoices')"
@@ -382,39 +382,26 @@ def new_module(
             f"refusing to overwrite existing frontend module directory: {frontend_destination}"
         )
 
-    authority = plan_authority(root_path, name)
-    destination.mkdir(parents=True)
-    created: list[pathlib.Path] = []
-    for path, text in authority.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        created.append(path)
-    for filename, content in _files(name, package, module_profile, level, bool(authority)).items():
-        path = destination / filename
-        path.write_text(content, encoding="utf-8")
-        created.append(path)
+    from terp.cli.module_files import apply_files
 
-    # A module with no tests used to be the *default* shape, because the scaffold emitted
-    # the five production files and nothing else (ADR 0119). Write the test package in the
-    # same breath, so the module a generated project starts from is conformant rather than
-    # owing a debt nobody mentioned.
-    tests_destination = root_path / "tests" / name
-    tests_destination.mkdir(parents=True, exist_ok=True)
-    for filename, content in _test_files(name, package, module_profile, bool(authority)).items():
-        path = tests_destination / filename
-        if path.exists():
-            continue  # never clobber a test someone already wrote
-        path.write_text(content, encoding="utf-8")
-        created.append(path)
-
+    files = plan_authority(root_path, name)
+    registered = bool(files)
+    for filename, text in _files(name, package, module_profile, level, registered).items():
+        files[destination / filename] = text
+    # An existing app can have tests for a module before it has the module.
+    for filename, text in _test_files(name, package, module_profile, registered).items():
+        path = root_path / "tests" / name / filename
+        if not path.exists():
+            files[path] = text
     if emit_frontend:
-        frontend_destination.mkdir(parents=True)
-        for filename, content in frontend_files(name, _pascal(name), _model_name(name)).items():
-            path = frontend_destination / filename
-            path.write_text(content, encoding="utf-8")
-            created.append(path)
-
-    return created
+        for filename, text in frontend_files(name, _pascal(name), _model_name(name)).items():
+            files[frontend_destination / filename] = text
+    try:
+        apply_files(root_path, {p: text.encode() for p, text in files.items()},
+                    shared={root_path / "control_plane/app_modules.py"})
+    except (ValueError, OSError) as exc:
+        raise SystemExit(f"Cannot scaffold {name!r}: {exc}") from None
+    return list(files)
 
 
 def new_module_message(

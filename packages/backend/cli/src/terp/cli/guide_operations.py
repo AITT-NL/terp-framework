@@ -10,6 +10,8 @@ Route operations (what a route does for the person calling it, ADR 0102)
 - To migrate literal operations in control_plane/app_operations.py, preview the diff with
   terp module migrate notes. Add --apply after review, then run terp inspect module notes,
   terp check and the module tests. Existing imports keep working through re-exports.
+  If the original template catalog is empty, the command registers an existing module
+  with empty sets. It never grants operations by default during migration.
   Move custom permission, job, schedule and event catalogs explicitly. Preserve stored names.
 - Declare typed operations in your control plane (never bare strings or a value built
   inline at the call site):
