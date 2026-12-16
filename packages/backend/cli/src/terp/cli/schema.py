@@ -176,8 +176,15 @@ def project_package(root: pathlib.Path) -> str:
     packages = sorted(
         path.parent.name
         for path in root.glob("*/modules")
-        if path.is_dir() and path.parent.name.isidentifier() and path.parent.name != "control_plane"
+        if path.is_dir() and path.parent.name.isidentifier()
     )
+    if len(packages) > 1 and "control_plane" in packages:
+        # Per-module declarations are flat files. App modules are directories.
+        if not any(
+            path.is_dir() and path.name.isidentifier() and path.name != "__pycache__"
+            for path in (root / "control_plane" / "modules").iterdir()
+        ):
+            packages.remove("control_plane")
     if len(packages) > 1:
         raise IncompleteRuleDiscovery(f"Cannot identify one app package among {', '.join(packages)}")
     return packages[0] if packages else "app"
