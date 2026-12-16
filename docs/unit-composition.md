@@ -16,3 +16,43 @@ dependencies before consumers. Check `omitted` for optional extensions and
 The [manifest contract](../packages/spec/docs/unit-manifest.md) defines the six
 kinds. A provider swap requires a trusted conformance runner. The resolver
 never runs a command provided by a unit.
+
+## Copy a module as source
+
+Work with two trusted, reviewed apps. Run these commands in the source app.
+
+```sh
+terp inspect module notes
+terp module export notes ../notes-source
+terp module export notes ../notes-source --apply
+```
+
+Read the exported source, including the control-plane declarations and migration
+history. The directory includes `unit.json`, the inventory and review items in
+`transfer.json`, and the source files in their app-relative locations. The hashes
+catch a changed file during a local handoff. They cannot establish who wrote it.
+Do not install an untrusted export. Inspection imports the source application,
+and adding inspects modules already in the trusted destination. The installer
+does not run incoming code.
+
+In the receiving app, preview the proposed copy before applying it.
+
+```sh
+terp module add ../notes-source
+terp module add ../notes-source --apply
+```
+
+The two apps need matching package names, compatible locale catalogs and
+the template's explicit registration and mount lists. The resolver checks
+module dependencies and the capabilities declared directly in the receiving
+project's dependencies. A capability used by an import also counts. The
+preview names missing app wiring. In particular, an app adopting the example
+`notes` module supplies event dispatch, permission enforcement and per-module
+role resolution. Review those decisions in the receiving app.
+
+The receiving app now owns the source, tests, translations and registrations.
+Check the listed shared pytest fixtures, event subscribers and exception
+budgets. The command leaves the shared test setup, role grants and budgets
+alone. Refresh the listed generated files and access snapshot, then run the
+receiving app's tests and verification gate. Plan any data movement separately.
+The command copies revisions and never executes them or moves data.

@@ -12,11 +12,13 @@ from terp.cli.scaffold_authority import registration
 
 
 def add_module_parser(commands):
+    from terp.cli.module_transfer import add_transfer_parsers
     from terp.cli.unit_commands import add_unit_parser
 
     add_unit_parser(commands)
     group = commands.add_parser("module", help="Manage app modules")
     actions = group.add_subparsers(dest="action", required=True)
+    add_transfer_parsers(actions)
     migrate = actions.add_parser(
         "migrate", help="Split out a module's app-owned operation declarations"
     )
@@ -232,6 +234,10 @@ def run_module(args):
         from terp.cli.unit_commands import run_unit
 
         return run_unit(args)
+    if args.action in {"export", "add"}:
+        from terp.cli.module_transfer import transfer
+
+        return transfer(args)
     try:
         changes = plan(args.root, args.name)
         for path, content in changes.items():

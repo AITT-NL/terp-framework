@@ -178,4 +178,4 @@ def test_real_manifest(monkeypatch, tmp_path):
     )
     assert done.returncode == 0, done.stderr
     item = json.loads(done.stdout)
-    assert item == dict(notes, requires=["access"], tables=["note"])
+    assert item == dict(notes, requires=["access", "eventbus"], tables=["note"])

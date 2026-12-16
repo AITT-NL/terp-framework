@@ -1,0 +1,397 @@
+"""Plan a source copy between two reviewed applications, using their unit graph."""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+import re
+import tomllib
+from pathlib import Path
+
+from terp.cli._output import emit
+from terp.cli.scaffold_authority import registration
+from terp.cli.unit_commands import imports, inspect_module, manifest
+from terp.cli.units import resolve, validate
+
+
+def add_transfer_parsers(actions):
+    export = actions.add_parser(
+        "export", help="Copy a module into a new source directory"
+    )
+    export.add_argument("name")
+    export.add_argument("directory", type=Path)
+    install = actions.add_parser(
+        "add", help="Copy reviewed module source into this application"
+    )
+    install.add_argument("directory", type=Path)
+    for parser in (export, install):
+        parser.add_argument("--root", type=Path, default=Path("."))
+        parser.add_argument(
+            "--apply", action="store_true", help="Write the reviewed changes"
+        )
+
+
+def _json(data):
+    return (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode()
+
+
+def _path(root, key):
+    """Reject alternate spellings and links in both the payload and destination."""
+    parts = key.split("/")
+    if any(not p or p.startswith(".") or "\\" in p or ":" in p for p in parts):
+        raise ValueError(f"Unsafe path {key!r}")
+    path = root
+    for part in parts:
+        path = path / part
+        if path.is_symlink():
+            raise ValueError(f"Cannot copy through symbolic link {path}")
+    return path
+
+
+def _allowed(key, package, name):
+    return (
+        key == f"control_plane/modules/{name}.py"
+        or key.startswith(
+            (
+                f"{package}/modules/{name}/",
+                f"frontend/src/modules/{name}/",
+                f"tests/{name}/",
+                f"{package}/tests/{name}/",
+            )
+        )
+        or re.fullmatch(rf"(?:{package}/)?tests/test_{name}(?:_\w+)?\.py", key)
+    )
+
+
+def _payload(directory, package, name, keys):
+    result = {}
+    for key in keys:
+        path = _path(directory, key)
+        if not _allowed(key, package, name):
+            raise ValueError(f"File outside {name!r}: {key}")
+        result[key] = path.read_bytes()
+    for required in (
+        f"{package}/modules/{name}/module.py",
+        f"control_plane/modules/{name}.py",
+    ):
+        if required not in result:
+            raise ValueError(f"Missing source file {required}")
+    return result
+
+
+def _hashes(files):
+    return {
+        key: hashlib.sha256(data).hexdigest() for key, data in sorted(files.items())
+    }
+
+
+def _locales(root, name):
+    path = _path(root, "frontend/i18n.json")
+    if not path.is_file():
+        raise ValueError("A frontend transfer needs frontend/i18n.json")
+    catalog = json.loads(path.read_bytes())
+    locales = catalog["locales"]
+    return {
+        "sourceLocale": catalog["sourceLocale"],
+        "locales": {
+            lang: {
+                "messages": {
+                    k: v
+                    for k, v in entry.get("messages", {}).items()
+                    if k.startswith(name + ".")
+                },
+                "allowIdentical": [
+                    k
+                    for k in entry.get("allowIdentical", [])
+                    if k.startswith(name + ".")
+                ],
+            }
+            for lang, entry in locales.items()
+        },
+    }
+
+
+def _shared_fixtures(root, package, report):
+    """Report direct uses of shared pytest fixtures without copying app-wide setup."""
+    fixtures = set()
+    for prefix in ("", package + "/"):
+        setup = _path(root, prefix + "tests/conftest.py")
+        if setup.is_file():
+            fixtures.update(
+                node.name
+                for node in ast.parse(setup.read_bytes()).body
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            )
+    return sorted(
+        fixtures.intersection(
+            arg.arg
+            for key in report["tests"]
+            if key.endswith(".py")
+            for test in ast.walk(ast.parse(_path(root, key).read_bytes()))
+            if isinstance(test, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and test.name.startswith("test_")
+            for arg in (*test.args.args, *test.args.kwonlyargs)
+        )
+    )
+
+
+def export_plan(root, directory, name):
+    from terp.cli.schema import project_package
+
+    if directory.exists() or directory.is_symlink():
+        raise ValueError(f"Choose a new directory for the export: {directory}")
+    report = inspect_module(root, name)
+    unit = manifest(root, report)
+    package = project_package(root)
+    keys = [
+        path
+        for field in ("backend", "authority", "frontend", "tests")
+        for path in report[field]
+    ]
+    data = _payload(root, package, name, keys)
+    meta = {
+        "package": package,
+        "files": _hashes(data),
+        "manifest": hashlib.sha256(_json(dict(sorted(unit.items())))).hexdigest(),
+        "locales": _locales(root, name) if report["frontend"] else {},
+        "review": {
+            "sharedFixtures": _shared_fixtures(root, package, report),
+            "wiring": _wiring(data[f"{package}/modules/{name}/module.py"]),
+            "edges": report["edges"],
+            "budgets": report["budgets"],
+            "regenerate": report["regenerate"],
+            "access": report["authz"],
+        },
+    }
+    _verify_source(root, package, unit, data)
+    data["unit.json"] = _json(dict(sorted(unit.items())))
+    data["transfer.json"] = _json(meta)
+    return data, meta["review"]
+
+
+def _wiring(source):
+    """Report app decisions the installer must not make on the app's behalf."""
+    keys = set()
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call) or ast.unparse(node.func) != "ModuleSpec":
+            continue
+        fields = {keyword.arg: keyword.value for keyword in node.keywords}
+        if "permissions" in fields:
+            keys.add("permission_enforcer")
+        if "emits" in fields:
+            keys.add("event_dispatcher")
+        access = fields.get("access")
+        if isinstance(access, ast.Call) and any(
+            k.arg == "assignable" and ast.unparse(k.value) != "False"
+            for k in access.keywords
+        ):
+            keys.add("module_rank_resolver")
+    return sorted(keys)
+
+
+def _mount(text, package, name, wiring):
+    """Only update the template's explicit modules list."""
+    key = name + "_module"
+    tree = ast.parse(text)
+    supplied = {
+        kw.arg
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call) and ast.unparse(call.func) == "create_app"
+        for kw in call.keywords
+        if ast.unparse(kw.value) != "None"
+    }
+    missing = set(wiring) - supplied
+    if missing:
+        raise ValueError(
+            f"Wire create_app for {name!r} before adding it: {', '.join(sorted(missing))}"
+        )
+    slots = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and ast.unparse(node.targets[0]) == "modules"
+    ]
+    if len(slots) != 1 or not isinstance(slots[0].value, ast.List) or key in text:
+        raise ValueError(
+            f"Cannot mount {name!r} safely. Expected one explicit modules list."
+        )
+    node = slots[0]
+    items = node.value
+    if not all(isinstance(item, ast.Name) for item in items.elts):
+        raise ValueError("Review computed modules list manually")
+    lines = text.splitlines(keepends=True)
+    index = items.lineno - 1
+    row = lines[index].encode()
+    pos = items.col_offset + 1
+    lines[index] = (row[:pos] + (key + ", ").encode() + row[pos:]).decode()
+    lines.insert(
+        node.lineno - 1,
+        " " * node.col_offset
+        + f"from {package}.modules.{name}.module import module as {key}\n",
+    )
+    result = "".join(lines)
+    ast.parse(result)
+    return result.encode()
+
+
+def _merge_locales(root, name, incoming):
+    obj = json.loads(_path(root, "frontend/i18n.json").read_bytes())
+    if obj["sourceLocale"] != incoming["sourceLocale"]:
+        raise ValueError(
+            "Review different source locales before installing translations"
+        )
+    if set(obj["locales"]) != set(incoming["locales"]):
+        raise ValueError("Review missing translations for different locale sets")
+    for lang, values in incoming["locales"].items():
+        locale = obj["locales"][lang]
+        for key in [*values["messages"], *values["allowIdentical"]]:
+            if not key.startswith(name + ".") or key in locale.get("messages", {}):
+                raise ValueError(f"Cannot add translation {key!r} for {name!r}")
+        if values["messages"]:
+            locale.setdefault("messages", {}).update(values["messages"])
+        if values["allowIdentical"]:
+            locale.setdefault("allowIdentical", []).extend(values["allowIdentical"])
+    return _json(obj)
+
+
+def _installed(root, package):
+    """Read the trusted destination only. Never load the incoming Python files."""
+    path = _path(root, "pyproject.toml")
+    project = tomllib.loads(path.read_text(encoding="utf-8"))["project"]
+    for dependency in project.get("dependencies", ()):
+        cap = re.match(r"terp-cap-([a-z0-9-]+)(?=[ =<>@~!\[]|$)", dependency)
+        if cap:
+            yield dict(
+                schemaVersion=1, kind="capability", name=cap[1].replace("-", "_")
+            )
+    for source in sorted((root / package / "modules").glob("*/module.py")):
+        yield manifest(root, inspect_module(root, source.parent.name))
+
+
+def _verify_source(directory, package, unit, data):
+    """Cross-check the source inventory against its declared table ownership."""
+    from terp.arch.rules.migrations import _declared_tablenames
+    from terp.arch.rules.module_names import check_module_names_match
+    from terp.cli.footprint_files import _files
+
+    name = unit["name"]
+    folder = directory / package / "modules" / name
+    missing = set(imports(directory / key for key in data)) - set(
+        unit.get("requires", ())
+    )
+    if missing:
+        raise ValueError(f"Undeclared capability imports: {sorted(missing)}")
+    if set(_files(directory, folder)) - data.keys():
+        raise ValueError("Unlisted source in the exported module")
+    errors = check_module_names_match(directory / package)
+    if errors:
+        raise ValueError(errors[0].message)
+    tables = sorted(table for table, _, _ in _declared_tablenames(folder))
+    if tables != sorted(unit["tables"]):
+        raise ValueError(f"Table inventory disagrees with {name!r}'s manifest")
+
+
+def add_plan(root, directory):
+    from terp.cli.schema import project_package
+
+    if directory.is_symlink():
+        raise ValueError("Use a source directory without symbolic links")
+    unit = validate(json.loads(_path(directory, "unit.json").read_bytes()))
+    name = unit["name"]
+    meta = json.loads(_path(directory, "transfer.json").read_bytes())
+    package = project_package(root)
+    if unit["kind"] != "module" or meta["package"] != package:
+        raise ValueError(f"Expected a module for package {package!r}")
+    for folder in (
+        f"{package}/modules/{name}",
+        f"frontend/src/modules/{name}",
+        f"tests/{name}",
+    ):
+        if _path(root, folder).exists():
+            raise ValueError(f"Module path already exists: {folder}")
+    data = _payload(directory, package, name, meta["files"])
+    if (
+        _hashes(data) != meta["files"]
+        or hashlib.sha256(_json(dict(sorted(unit.items())))).hexdigest()
+        != meta["manifest"]
+    ):
+        raise ValueError("Source changed since export. Review and export again.")
+    for key in data:
+        if _path(root, key).exists():
+            raise ValueError(f"Refusing to overwrite {key}")
+    _verify_source(directory, package, unit, data)
+    result = resolve([*_installed(root, package), unit])
+    registry = "control_plane/app_modules.py"
+    main = f"{package}/main.py"
+    data[registry] = registration(
+        _path(root, registry).read_text(encoding="utf-8"), name
+    ).encode()
+    wiring = _wiring(data[f"{package}/modules/{name}/module.py"])
+    data[main] = _mount(
+        _path(root, main).read_text(encoding="utf-8"), package, name, wiring
+    )
+    if meta["locales"]:
+        data["frontend/i18n.json"] = _merge_locales(root, name, meta["locales"])
+    return data, {**meta["review"], "order": result["order"]}
+
+
+def _write(root, data):
+    """Preflight is complete. Restore earlier files if an ordinary write fails."""
+    before = {}
+    created = []
+    directories = []
+    try:
+        for key, content in data.items():
+            path = _path(root, key)
+            parent = path.parent
+            while not parent.exists() and parent not in directories:
+                directories.append(parent)
+                parent = parent.parent
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists() and (
+                key in ("control_plane/app_modules.py", "frontend/i18n.json")
+                or re.fullmatch(r"\w+/main\.py", key)
+            ):
+                before[path] = path.read_bytes()
+                path.write_bytes(content)
+            else:
+                with path.open("xb") as out:
+                    created.append(path)
+                    out.write(content)
+    except OSError:
+        for path, content in before.items():
+            path.write_bytes(content)
+        for path in created:
+            path.unlink()
+        for directory in sorted(directories, key=lambda p: -len(p.parts)):
+            directory.rmdir()
+        raise
+
+
+def transfer(args):
+    try:
+        root = args.root.resolve()
+        directory = args.directory.absolute()
+        if args.action == "export":
+            data, review = export_plan(root, directory, args.name)
+            target = directory
+        else:
+            data, review = add_plan(root, directory)
+            target = root
+        emit(
+            json.dumps(
+                {
+                    "action": args.action,
+                    "apply": args.apply,
+                    "files": sorted(data),
+                    "review": review,
+                },
+                indent=2,
+            )
+        )
+        if args.apply:
+            _write(target, data)
+    except (OSError, ValueError, KeyError, TypeError, SyntaxError) as error:
+        raise SystemExit(f"Cannot {args.action} module: {error}") from None

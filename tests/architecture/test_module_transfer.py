@@ -1,0 +1,258 @@
+"""Plan before copying. The receiving app owns the source and grants the authority."""
+
+import json
+
+import pytest
+
+from terp.cli import main
+from terp.cli import module_transfer as transfer
+
+
+def write(root, key, text):
+    path = root / key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def snapshot(root):
+    return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    source, bundle, target = (tmp_path / n for n in ("source", "bundle", "target"))
+    folder = "app/modules/notes/"
+    module = folder + "module.py"
+    registry = "control_plane/modules/notes.py"
+    write(
+        source,
+        module,
+        "from control_plane.modules import notes as registry\n"
+        "module = ModuleSpec(name='notes', ownership=ModuleOwnership(__package__, registry, migration_label='notes'))\n",
+    )
+    model = folder + "models.py"
+    write(
+        source,
+        model,
+        "import terp.capabilities.access\nclass Note:\n    __tablename__ = 'notes__note'\n",
+    )
+    write(source, registry, "NOTES_OPERATIONS = ()\n")
+    test = "tests/test_notes_api.py"
+    write(source, test, "def test_note(): pass\n")
+    view = "frontend/src/modules/notes/module.tsx"
+    write(source, view, "export const note = 1;\n")
+    report = {
+        "module": "notes",
+        "backend": [module, model],
+        "authority": [registry],
+        "frontend": [view],
+        "tests": [test],
+        "migration": {"label": "notes"},
+        "edges": [],
+        "tables": ["notes__note"],
+        "authz": [],
+        "regenerate": ["openapi.json"],
+        "budgets": [],
+    }
+    monkeypatch.setattr(transfer, "inspect_module", lambda root, name: report)
+    for root in (source, target):
+        locale = {
+            "sourceLocale": "en",
+            "locales": {"en": {}, "nl": {"messages": {"other.title": "Andere"}}},
+        }
+        if root == source:
+            locale["locales"]["nl"]["messages"]["notes.title"] = "Notes"
+            locale["locales"]["nl"]["allowIdentical"] = ["notes.title"]
+        write(root, "frontend/i18n.json", json.dumps(locale))
+    write(
+        target,
+        "app/main.py",
+        "def build():\n    modules = [login_module]\n    return create_app(modules)\n",
+    )
+    write(
+        target,
+        "control_plane/app_modules.py",
+        "authority = ModuleAuthority.from_modules()\n",
+    )
+    write(
+        target,
+        "pyproject.toml",
+        '[project]\ndependencies=["terp-cap-access==1","terp-core"]\n',
+    )
+    return source, bundle, target
+
+
+def exported(project):
+    source, bundle, target = project
+    data, _ = transfer.export_plan(source, bundle, "notes")
+    transfer._write(bundle, data)
+    return bundle, target
+
+
+def test_round_trip(project, capsys):
+    source, bundle, target = project
+    export = ["module", "export", "notes", str(bundle), "--root", str(source)]
+    install = ["module", "add", str(bundle), "--root", str(target)]
+    shared = write(source, "tests/conftest.py", "def app_client(): pass\n")
+    write(source, "tests/test_notes_api.py", "def test_note(app_client): pass\n")
+    original = snapshot(source)
+    main(export)
+    assert not bundle.exists()
+    preview = json.loads(capsys.readouterr().out)
+    assert not preview["apply"]
+    assert preview["review"]["sharedFixtures"] == ["app_client"]
+    main(export + ["--apply"])
+    assert snapshot(source) == original
+    assert "other.title" not in (bundle / "transfer.json").read_text()
+    with pytest.raises(SystemExit, match="new directory"):
+        main(export + ["--apply"])
+    old = snapshot(target)
+    main(install)
+    assert old == snapshot(target)
+    main(install + ["--apply"])
+    for file in original:
+        if file.as_posix() not in (
+            "frontend/i18n.json",
+            shared.relative_to(source).as_posix(),
+        ):
+            assert (target / file).read_bytes() == original[file]
+    assert "notes_module" in (target / "app/main.py").read_text()
+    assert (
+        "import notes as _notes"
+        in (target / "control_plane/app_modules.py").read_text()
+    )
+    assert json.loads((target / "frontend/i18n.json").read_bytes())["locales"]["nl"][
+        "messages"
+    ] == {"notes.title": "Notes", "other.title": "Andere"}
+    with pytest.raises(SystemExit, match="already exists"):
+        main(install + ["--apply"])
+
+
+def test_refuse_before_edit(project):
+    bundle, target = exported(project)
+    write(target, "pyproject.toml", "[project]\n")
+    original = snapshot(target)
+    with pytest.raises(ValueError, match="missing unit access"):
+        transfer.add_plan(target, bundle)
+    assert snapshot(target) == original
+    write(bundle, "tests/test_notes_api.py", "changed")
+    with pytest.raises(ValueError, match="changed"):
+        transfer.add_plan(target, bundle)
+
+
+@pytest.mark.parametrize(
+    "file,issue",
+    [
+        ("app/modules/notes/../bad.py", "Unsafe"),
+        ("tests/test_unrelated.py", "outside"),
+        ("app/modules/notes/.git/config", "Unsafe"),
+        ("frontend/src/modules/notes/a\\b", "Unsafe"),
+        ("/absolute/example", "Unsafe"),
+    ],
+)
+def test_refuse_external_files(tmp_path, file, issue):
+    with pytest.raises(ValueError, match=issue):
+        transfer._payload(tmp_path, "app", "notes", [file])
+
+
+def test_defend_every_boundary(project):
+    bundle, target = exported(project)
+    other = target.parent / "link"
+    other.symlink_to(bundle)
+    with pytest.raises(ValueError, match="symbolic"):
+        transfer.add_plan(target, other)
+    (target / "tests").symlink_to(bundle)
+    with pytest.raises(ValueError, match="symbolic"):
+        transfer.add_plan(target, bundle)
+    (target / "tests").unlink()
+    write(target, "tests/test_notes_api.py", "mine")
+    with pytest.raises(ValueError, match="overwrite"):
+        transfer.add_plan(target, bundle)
+    with pytest.raises(ValueError, match="Missing source"):
+        transfer._payload(target, "app", "notes", [])
+    info = json.loads((bundle / "transfer.json").read_text())
+    write(bundle, "transfer.json", json.dumps(dict(info, package="wrong")))
+    with pytest.raises(ValueError, match="Expected a module"):
+        transfer.add_plan(target, bundle)
+
+
+def test_missing_or_mismatched_metadata(project):
+    source, _, target = project
+    catalog = source / "frontend/i18n.json"
+    incoming = transfer._locales(source, "notes")
+    catalog.unlink()
+    with pytest.raises(ValueError, match="i18n"):
+        transfer._locales(source, "notes")
+    for changed, issue in [
+        (dict(incoming, sourceLocale="de"), "source locales"),
+        (dict(incoming, locales={}), "locale sets"),
+    ]:
+        with pytest.raises(ValueError, match=issue):
+            transfer._merge_locales(target, "notes", changed)
+    incoming["locales"]["nl"]["messages"]["other.id"] = "bad"
+    with pytest.raises(ValueError, match="translation"):
+        transfer._merge_locales(target, "notes", incoming)
+
+
+def test_preflight_wiring_and_mount():
+    requirements = transfer._wiring(
+        "module = ModuleSpec(name='notes', permissions=(READ,), emits=[WRITE], access=ModuleAccess(assignable=True))"
+    )
+    assert requirements == [
+        "event_dispatcher",
+        "module_rank_resolver",
+        "permission_enforcer",
+    ]
+    for text, keys, issue in [
+        ("modules = []", requirements, "module_rank_resolver"),
+        ("modules = dynamic()", [], "explicit"),
+        ("modules = [build()]", [], "computed"),
+    ]:
+        with pytest.raises(ValueError, match=issue):
+            transfer._mount(text, "app", "notes", keys)
+
+
+def test_rollback_on_failed_write(tmp_path):
+    path = write(tmp_path, "app/main.py", "original")
+    write(tmp_path, "tests/existing.py", "preserve")
+    old = snapshot(tmp_path)
+    with pytest.raises(FileExistsError):
+        transfer._write(
+            tmp_path,
+            {
+                "app/main.py": b"edit",
+                "app/modules/new/test.py": b"new",
+                "tests/existing.py": b"bad",
+            },
+        )
+    assert snapshot(tmp_path) == old and path.read_text() == "original"
+    assert not (tmp_path / "app/modules").exists()
+
+
+def test_recheck_source_without_executing_it(project, monkeypatch):
+    bundle, target = exported(project)
+    unit = json.loads((bundle / "unit.json").read_text())
+    files = json.loads((bundle / "transfer.json").read_text())["files"]
+
+    def verify(**changes):
+        transfer._verify_source(bundle, "app", dict(unit, **changes), files)
+
+    with pytest.raises(ValueError, match="Undeclared"):
+        verify(requires=[])
+    with pytest.raises(ValueError, match="inventory"):
+        verify(tables=[])
+    extra = write(
+        bundle, "app/modules/notes/extra.py", "raise RuntimeError('must never import')"
+    )
+    with pytest.raises(ValueError, match="Unlisted"):
+        verify()
+    extra.unlink()
+    write(bundle, "app/modules/notes/module.py", "module=ModuleSpec(name='wrong')\n")
+    with pytest.raises(ValueError, match="wrong"):
+        verify()
+    write(
+        target, "app/modules/existing/module.py", "module=ModuleSpec(name='existing')\n"
+    )
+    monkeypatch.setattr(transfer, "manifest", lambda root, report: unit)
+    assert list(transfer._installed(target, "app"))[-1] == unit

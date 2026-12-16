@@ -1,5 +1,6 @@
 """Read manifests or derive one from an inspected, trusted application."""
 
+import ast
 import json
 from argparse import Namespace
 from pathlib import Path
@@ -37,6 +38,24 @@ def inspect_module(root, name):
     )
 
 
+def imports(files):
+    """Include capabilities referenced in source even without a requires edge."""
+    for path in files:
+        if path.suffix != ".py":
+            continue
+        tree = ast.parse(path.read_bytes())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                modules = [node.module + "." + alias.name for alias in node.names]
+            else:
+                continue
+            for module in modules:
+                if module.startswith("terp.capabilities."):
+                    yield module.split(".")[2]
+
+
 def manifest(root, report):
     from terp.arch.rules.module_names import check_module_names_match
     from terp.cli.schema import project_package
@@ -51,8 +70,6 @@ def manifest(root, report):
         )
     # Read the recorded exception list, never classify a new table as legacy just
     # because its name does not conform.
-    import ast
-
     source = ast.parse((root / report["authority"][0]).read_text(encoding="utf-8"))
     legacy = next(
         (
@@ -63,7 +80,13 @@ def manifest(root, report):
         ),
         (),
     )
-    requires = set()
+    requires = set(
+        imports(
+            root / file
+            for key in ("backend", "authority", "tests")
+            for file in report.get(key, ())
+        )
+    )
     for edge in report["edges"]:
         start, end = edge["from"]["module"], edge["to"]["module"]
         if edge["kind"] == "subscription":

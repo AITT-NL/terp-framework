@@ -12,6 +12,10 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Preview a source copy between compatible apps with `terp module export notes
+  ../notes-source` and `terp module add ../notes-source`. Review the declarations,
+  app wiring and test fixtures first. Both commands require `--apply` to write.
+
 - `terp unit manifest notes` prints a module's unit declaration. Combine JSON
   declarations with `terp unit resolve` and inspect a proposed split with
   `--cut notes,tasks`. This uses the unit manifest in terp-spec 0.55.0.
