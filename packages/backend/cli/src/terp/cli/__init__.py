@@ -3871,7 +3871,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         if status:
             raise SystemExit(status)
         return
-    if args.command == "module":
+    if args.command in {"module", "unit"}:
         run_module(args)
         return
     if args.command == "new" and args.new_command == "module":

@@ -12,6 +12,9 @@ from terp.cli.scaffold_authority import registration
 
 
 def add_module_parser(commands):
+    from terp.cli.unit_commands import add_unit_parser
+
+    add_unit_parser(commands)
     group = commands.add_parser("module", help="Manage app modules")
     actions = group.add_subparsers(dest="action", required=True)
     migrate = actions.add_parser(
@@ -225,6 +228,10 @@ def plan(root, name):
 
 
 def run_module(args):
+    if args.command == "unit":
+        from terp.cli.unit_commands import run_unit
+
+        return run_unit(args)
     try:
         changes = plan(args.root, args.name)
         for path, content in changes.items():

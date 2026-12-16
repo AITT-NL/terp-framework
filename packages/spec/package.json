@@ -1,6 +1,6 @@
 {
   "name": "@terpjs/spec",
-  "version": "0.54.0",
+  "version": "0.55.0",
   "description": "The contracts Terp's programs read: the deployment, workbench and layout declarations, the resolved deployment, the finding and check-report formats, the assurance profile and the conversation stream. Data only: consumers resolve the root via require.resolve('@terpjs/spec/package.json').",
   "files": [
     "VERSION",
@@ -16,6 +16,8 @@
     "proxy-variables.fixtures.json",
     "workbench-declaration.schema.json",
     "workbench-declaration.fixtures.json",
+    "unit-manifest.schema.json",
+    "unit-manifest.fixtures.json",
     "conversation-events.schema.json",
     "conversation-events.fixtures.json",
     "dependency-audit.schema.json",

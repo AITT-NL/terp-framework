@@ -12,6 +12,10 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `terp unit manifest notes` prints a module's unit declaration. Combine JSON
+  declarations with `terp unit resolve` and inspect a proposed split with
+  `--cut notes,tasks`. This uses the unit manifest in terp-spec 0.55.0.
+
 - Registered modules now check their directory, manifest, declaration file,
   migration label and local names at build and startup. Frontends check module
   translation keys. Use `notes__note` for a new table in `notes`. Preview
