@@ -414,6 +414,7 @@ def test_mount_resolves_manifest_alias_at_each_factory_call(project, capsys, cal
         ("[price]", "modules += [orders]", "alias", ["sample_app/main.py:6"]),
         ("(price,)", "modules += (orders,)", "modules", ["sample_app/main.py:6"]),
         ("(price,)", "modules += (orders,)", "alias", []),
+        ("(price,)", "modules *= 0", "alias", []),
     ],
 )
 def test_mount_tracks_unconditional_sequence_extension(
@@ -541,6 +542,8 @@ def test_mount_uses_callable_binding_after_reassignment(project, capsys, call, r
         ("*([price],)", ["sample_app/main.py:6"]),
         ("*(), [price]", ["sample_app/main.py:6"]),
         ("*choose(), *([price],)", []),
+        ("list(choose())", []),
+        ("tuple(*([price],))", ["sample_app/main.py:6"]),
     ],
 )
 def test_mount_resolves_direct_call_arguments(project, capsys, argument, expected):
@@ -562,6 +565,32 @@ def test_mount_resolves_direct_call_arguments(project, capsys, argument, expecte
     assert "sample_app.main" not in sys.modules
 
 
+@pytest.mark.parametrize(
+    "start, finish",
+    [("[", "]"), ("tuple([", "])"), ("[*(", ")]"), ("(specs := [", "])")],
+)
+@pytest.mark.parametrize("first", ["(selected := price)", "selected"])
+def test_mount_captures_each_element_before_later_rebinding(
+    project, capsys, start, finish, first
+):
+    (project / "sample_app/main.py").write_text(
+        "from terp.core import create_app as compose\n"
+        "from sample_app.modules.labels.module import module as price\n"
+        "from sample_app.modules.orders.module import module as orders\n"
+        "selected = price\n"
+        f"app = compose({start}\n"
+        f"    {first},\n"
+        "    (selected := orders),\n"
+        f"{finish}, principal_provider=provider)\n"
+        'raise AssertionError("Inspection must never start the app")\n',
+        encoding="utf-8",
+    )
+    for name, line in [("price", 6), ("orders", 7)]:
+        report = inspect(project, capsys, "module", name, "--json")
+        assert report["mounts"] == [f"sample_app/main.py:{line}"]
+    assert "sample_app.main" not in sys.modules
+
+
 @pytest.mark.parametrize("keep_alias", [False, True])
 @pytest.mark.parametrize(
     "replacement, orders_mounts",
@@ -570,7 +599,7 @@ def test_mount_resolves_direct_call_arguments(project, capsys, argument, expecte
             "def build():\n    return compose([orders])\napp = build()\n",
             ["sample_app/main.py:8"],
         ),
-        ("class build:\n    pass\n", []),
+        ("class build(object):\n    pass\n", []),
     ],
 )
 def test_mount_fallback_uses_final_factory_bindings(
@@ -1421,6 +1450,12 @@ def test_cut_uses_each_functions_local_event_and_job_imports(project, capsys):
             "from types import SimpleNamespace\n"
             "caps = SimpleNamespace(eventbus=SimpleNamespace(subscribe=lambda event: None))",
         ),
+        (
+            "caps.eventbus.subscribe",
+            "import terp.capabilities as caps\nfrom terp.capabilities.eventbus import subscribe",
+            "from types import SimpleNamespace\n"
+            "caps = SimpleNamespace(eventbus=SimpleNamespace(subscribe=lambda event: None))",
+        ),
     ],
 )
 def test_cut_uses_startup_subscription_binding_at_each_call(
@@ -1960,4 +1995,20 @@ def test_translation_scan_distinguishes_control_blocks_from_object_literals(proj
     orders = inspect(project, capsys, "module", "orders", "--json")
     assert orders["translations"] == [
         "block.caption", "block.ratio", "function.heading", "function.ratio", "orders.title", "property.size"
+    ]
+
+
+def test_loaded_lambda_handler_preserves_subscription_site(project, capsys):
+    path = "sample_app/modules/orders/module.py"
+    source = project / path
+    with source.open("a", encoding="utf-8") as file:
+        file.write(
+            "from terp.capabilities.eventbus import subscribe\n"
+            "from sample_app.plane import UPDATE\n"
+            "subscribe(UPDATE)(lambda event: None)\n"
+        )
+    line = len(source.read_text(encoding="utf-8").splitlines())
+    view = inspect(project, capsys, "cut", "price,orders", "--json")
+    assert [edge["to"] for edge in view["inside"] if edge["kind"] == "subscription"] == [
+        {"module": "orders", "source": f"{path}:{line}"}
     ]

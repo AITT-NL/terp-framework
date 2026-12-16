@@ -29,14 +29,14 @@ class _Mount:
 _UNKNOWN_SPREAD = object()
 
 
-def _mount_value(expr, assigned, resolve):
+def _mount_value(expr, assigned, resolve, values):
+    if isinstance(expr, ast.NamedExpr):
+        return values[expr.value]
     if isinstance(expr, ast.Name) and expr.id in assigned:
         return assigned[expr.id]
     if isinstance(expr, (ast.List, ast.Tuple)):
         sequence = list if isinstance(expr, ast.List) else tuple
-        return sequence(
-            _mount_arguments(expr.elts, lambda entry: _mount_value(entry, assigned, resolve))
-        )
+        return sequence(_mount_arguments(expr.elts, values.get))
     if (
         isinstance(expr, ast.Call)
         and isinstance(expr.func, ast.Name)
@@ -45,7 +45,7 @@ def _mount_value(expr, assigned, resolve):
         and len(expr.args) == 1
         and not expr.keywords
     ):
-        entries = _mount_value(expr.args[0], assigned, resolve)
+        entries = next(_mount_arguments(expr.args, values.get), None)
         if isinstance(entries, (list, tuple)):
             return list(entries) if expr.func.id == "list" else tuple(entries)
         return None
@@ -132,7 +132,18 @@ def _mount_entries(tree, package):
         for statement in factory.body:
             yield from visit(statement, assigned, imports, (*active, factory))
 
+    # Preserve evaluation order. Re-reading siblings after traversing the
+    # whole list would use a later rebinding for every reference in it.
+    evaluated = {}
+
     def visit(node, assigned, imports, active=()):
+        yield from scan(node, assigned, imports, active)
+        if isinstance(node, ast.expr):
+            evaluated[node] = _mount_value(
+                node, assigned, lambda ref: _resolve(ref, imports, assigned), evaluated
+            )
+
+    def scan(node, assigned, imports, active):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             imported = _bindings(node, package)
             imports.update(imported)
@@ -156,7 +167,7 @@ def _mount_entries(tree, package):
             ]
             # Defaults use definition-time bindings. Closures use bindings at the call.
             values = {
-                param.arg: _mount_value(expr, assigned, resolve)
+                param.arg: evaluated[expr]
                 for param, expr in defaults
                 if expr is not None
             }
@@ -182,8 +193,7 @@ def _mount_entries(tree, package):
             for argument in (*node.args, *(kw.value for kw in node.keywords)):
                 expr = argument.value if isinstance(argument, ast.Starred) else argument
                 yield from visit(expr, assigned, imports, active)
-                value_expr = expr.target if isinstance(expr, ast.NamedExpr) else expr
-                values[expr] = _mount_value(value_expr, assigned, resolve)
+                values[expr] = evaluated[expr]
             if isinstance(function, function_nodes):
                 called.add(function)
                 if function not in active:
@@ -204,14 +214,14 @@ def _mount_entries(tree, package):
             yield from visit(child, assigned, imports, active)
         if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            value = _mount_value(node.value, assigned, resolve)
+            value = evaluated.get(node.value)
             for target in targets:
                 for name in ast.walk(target):
                     if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store):
                         assigned[name.id] = value if name is target else None
         elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
-            current = _mount_value(node.target, assigned, resolve)
-            added = _mount_value(node.value, assigned, resolve)
+            current = evaluated[node.target]
+            added = evaluated.get(node.value)
             if isinstance(node.op, ast.Add) and isinstance(current, list):
                 if isinstance(added, (list, tuple)):
                     current.extend(added)

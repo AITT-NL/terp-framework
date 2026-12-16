@@ -24,6 +24,9 @@ def _bindings(tree, package):
             module = importlib.util.resolve_name(
                 "." * node.level + (node.module or ""), package
             )
+            # Loading a submodule also binds it on its parent package.
+            if module == _EVENTBUS or module.startswith(_EVENTBUS + "."):
+                names[_EVENTBUS] = _EVENTBUS
             for alias in node.names:
                 path = f"{module}.{alias.name}"
                 names[alias.asname or alias.name] = path
@@ -34,7 +37,7 @@ def _bindings(tree, package):
                 names[alias.asname or alias.name.split(".")[0]] = (
                     alias.name if alias.asname else alias.name.split(".")[0]
                 )
-                if alias.name == _EVENTBUS:
+                if alias.name == _EVENTBUS or alias.name.startswith(_EVENTBUS + "."):
                     # Either import spelling makes the child available on its parent.
                     names[_EVENTBUS] = _EVENTBUS
     return names
