@@ -1,6 +1,6 @@
 # 0002 - Control plane and auditable module authority
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0243](0243-a-module-is-a-declared-unit.md) proposes giving each module one file in the app's `control_plane/modules/`.
 - **Date:** 2026-06-24
 - **Context phase:** Phase A (control-plane spine + centralized permission model)
 - **Supersedes/relates:** [AGENTIC_PLATFORM_DESIGN.md](../../AGENTIC_PLATFORM_DESIGN.md),
