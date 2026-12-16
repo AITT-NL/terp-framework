@@ -10,9 +10,10 @@ import tomllib
 from pathlib import Path
 
 from terp.cli._output import emit
+from terp.cli.module_files import apply_files
 from terp.cli.scaffold_authority import registration
 from terp.cli.unit_commands import imports, inspect_module, manifest
-from terp.cli.units import resolve, validate
+from terp.cli.units import read_document, resolve, validate
 
 
 def add_transfer_parsers(actions):
@@ -90,7 +91,7 @@ def _locales(root, name):
     path = _path(root, "frontend/i18n.json")
     if not path.is_file():
         raise ValueError("A frontend transfer needs frontend/i18n.json")
-    catalog = json.loads(path.read_bytes())
+    catalog = read_document(path)
     locales = catalog["locales"]
     return {
         "sourceLocale": catalog["sourceLocale"],
@@ -177,9 +178,12 @@ def _wiring(source):
         if not isinstance(node, ast.Call) or ast.unparse(node.func) != "ModuleSpec":
             continue
         fields = {keyword.arg: keyword.value for keyword in node.keywords}
-        if "permissions" in fields:
+        if "permissions" in fields and ast.unparse(fields["permissions"]) not in (
+            "()",
+            "[]",
+        ):
             keys.add("permission_enforcer")
-        if "emits" in fields:
+        if "emits" in fields and ast.unparse(fields["emits"]) not in ("()", "[]"):
             keys.add("event_dispatcher")
         access = fields.get("access")
         if isinstance(access, ast.Call) and any(
@@ -190,22 +194,43 @@ def _wiring(source):
     return sorted(keys)
 
 
+def _factory(tree, slot):
+    """Require one direct use of the list in the same scope as its definition."""
+    for scope in ast.walk(tree):
+        if (
+            not isinstance(scope, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef))
+            or slot not in scope.body
+        ):
+            continue
+        rest = scope.body[scope.body.index(slot) + 1 :]
+        uses = [
+            node
+            for statement in rest
+            for node in ast.walk(statement)
+            if isinstance(node, ast.Name) and node.id == "modules"
+        ]
+        if len(uses) != 1:
+            break
+        for statement in rest:
+            if not isinstance(
+                statement, (ast.Assign, ast.AnnAssign, ast.Return, ast.Expr)
+            ):
+                continue
+            call = statement.value
+            if not isinstance(call, ast.Call) or ast.unparse(call.func) != "create_app":
+                continue
+            specs = [kw.value for kw in call.keywords if kw.arg == "specs"]
+            if call.args + specs == uses:
+                return call
+    raise ValueError(
+        "Expected the modules list to be passed directly to one create_app call"
+    )
+
+
 def _mount(text, package, name, wiring):
     """Only update the template's explicit modules list."""
     key = name + "_module"
     tree = ast.parse(text)
-    supplied = {
-        kw.arg
-        for call in ast.walk(tree)
-        if isinstance(call, ast.Call) and ast.unparse(call.func) == "create_app"
-        for kw in call.keywords
-        if ast.unparse(kw.value) != "None"
-    }
-    missing = set(wiring) - supplied
-    if missing:
-        raise ValueError(
-            f"Wire create_app for {name!r} before adding it: {', '.join(sorted(missing))}"
-        )
     slots = [
         node
         for node in ast.walk(tree)
@@ -213,7 +238,20 @@ def _mount(text, package, name, wiring):
         and len(node.targets) == 1
         and ast.unparse(node.targets[0]) == "modules"
     ]
-    if len(slots) != 1 or not isinstance(slots[0].value, ast.List) or key in text:
+    if (
+        len(slots) != 1
+        or not isinstance(slots[0].value, ast.List)
+        or any(
+            (isinstance(ref, ast.Name) and ref.id == key)
+            or (isinstance(ref, ast.alias) and (ref.asname or ref.name) == key)
+            or (isinstance(ref, ast.arg) and ref.arg == key)
+            or (
+                isinstance(ref, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                and ref.name == key
+            )
+            for ref in ast.walk(tree)
+        )
+    ):
         raise ValueError(
             f"Cannot mount {name!r} safely. Expected one explicit modules list."
         )
@@ -221,6 +259,15 @@ def _mount(text, package, name, wiring):
     items = node.value
     if not all(isinstance(item, ast.Name) for item in items.elts):
         raise ValueError("Review computed modules list manually")
+    call = _factory(tree, node)
+    supplied = {
+        kw.arg for kw in call.keywords if ast.unparse(kw.value) not in ("None", "False")
+    }
+    missing = set(wiring) - supplied
+    if missing:
+        raise ValueError(
+            f"Wire create_app for {name!r} before adding it: {', '.join(sorted(missing))}"
+        )
     lines = text.splitlines(keepends=True)
     index = items.lineno - 1
     row = lines[index].encode()
@@ -237,7 +284,7 @@ def _mount(text, package, name, wiring):
 
 
 def _merge_locales(root, name, incoming):
-    obj = json.loads(_path(root, "frontend/i18n.json").read_bytes())
+    obj = read_document(_path(root, "frontend/i18n.json"))
     if obj["sourceLocale"] != incoming["sourceLocale"]:
         raise ValueError(
             "Review different source locales before installing translations"
@@ -289,7 +336,7 @@ def _verify_source(directory, package, unit, data):
     if errors:
         raise ValueError(errors[0].message)
     tables = sorted(table for table, _, _ in _declared_tablenames(folder))
-    if tables != sorted(unit["tables"]):
+    if tables != sorted(unit.get("tables", ())):
         raise ValueError(f"Table inventory disagrees with {name!r}'s manifest")
 
 
@@ -298,9 +345,9 @@ def add_plan(root, directory):
 
     if directory.is_symlink():
         raise ValueError("Use a source directory without symbolic links")
-    unit = validate(json.loads(_path(directory, "unit.json").read_bytes()))
+    unit = validate(read_document(_path(directory, "unit.json")))
     name = unit["name"]
-    meta = json.loads(_path(directory, "transfer.json").read_bytes())
+    meta = read_document(_path(directory, "transfer.json"))
     package = project_package(root)
     if unit["kind"] != "module" or meta["package"] != package:
         raise ValueError(f"Expected a module for package {package!r}")
@@ -311,7 +358,11 @@ def add_plan(root, directory):
     ):
         if _path(root, folder).exists():
             raise ValueError(f"Module path already exists: {folder}")
+    if not isinstance(meta["files"], dict) or not isinstance(meta["locales"], dict):
+        raise ValueError("Invalid transfer inventory")
     data = _payload(directory, package, name, meta["files"])
+    if any(key.startswith("frontend/") for key in data) != bool(meta["locales"]):
+        raise ValueError("Translation inventory disagrees with frontend sources")
     if (
         _hashes(data) != meta["files"]
         or hashlib.sha256(_json(dict(sorted(unit.items())))).hexdigest()
@@ -338,36 +389,14 @@ def add_plan(root, directory):
 
 
 def _write(root, data):
-    """Preflight is complete. Restore earlier files if an ordinary write fails."""
-    before = {}
-    created = []
-    directories = []
-    try:
-        for key, content in data.items():
-            path = _path(root, key)
-            parent = path.parent
-            while not parent.exists() and parent not in directories:
-                directories.append(parent)
-                parent = parent.parent
-            path.parent.mkdir(parents=True, exist_ok=True)
-            if path.exists() and (
-                key in ("control_plane/app_modules.py", "frontend/i18n.json")
-                or re.fullmatch(r"\w+/main\.py", key)
-            ):
-                before[path] = path.read_bytes()
-                path.write_bytes(content)
-            else:
-                with path.open("xb") as out:
-                    created.append(path)
-                    out.write(content)
-    except OSError:
-        for path, content in before.items():
-            path.write_bytes(content)
-        for path in created:
-            path.unlink()
-        for directory in sorted(directories, key=lambda p: -len(p.parts)):
-            directory.rmdir()
-        raise
+    paths = {_path(root, key): content for key, content in data.items()}
+    shared = {
+        root / key
+        for key in data
+        if key in ("control_plane/app_modules.py", "frontend/i18n.json")
+        or re.fullmatch(r"\w+/main\.py", key)
+    }
+    apply_files(root, paths, shared=shared)
 
 
 def transfer(args):

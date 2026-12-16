@@ -205,7 +205,11 @@ def test_preflight_wiring_and_mount():
         "permission_enforcer",
     ]
     for text, keys, issue in [
-        ("modules = []", requirements, "module_rank_resolver"),
+        (
+            "modules = []\napp = create_app(modules)",
+            requirements,
+            "module_rank_resolver",
+        ),
         ("modules = dynamic()", [], "explicit"),
         ("modules = [build()]", [], "computed"),
     ]:
@@ -256,3 +260,60 @@ def test_recheck_source_without_executing_it(project, monkeypatch):
     )
     monkeypatch.setattr(transfer, "manifest", lambda root, report: unit)
     assert list(transfer._installed(target, "app"))[-1] == unit
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "modules = []\napp = create_app([login])",
+        "modules = []\ncheck = current()\napp = custom_factory(modules)",
+        "modules = []\ndef build(): return create_app(modules)",
+        "modules = []\nmodules.clear()\napp = create_app(modules)",
+        "if debug:\n    modules = []\napp = create_app(modules)",
+        "modules = []\napp = create_app(modules)\nother = create_app(modules)",
+        "modules = []\napp = create_app(modules)\ndef build(): return create_app([], permission_enforcer=other)",
+        "modules = []\napp = create_app(modules, permission_enforcer=None)",
+    ],
+)
+def test_preflight_validates_the_actual_mount(project, body, monkeypatch):
+    bundle, target = exported(project)
+    write(target, "app/main.py", body)
+    old = snapshot(target)
+    monkeypatch.setattr(
+        transfer,
+        "_wiring",
+        lambda _: ["permission_enforcer"] if "permission_enforcer" in body else [],
+    )
+    with pytest.raises(ValueError, match="create_app"):
+        transfer.add_plan(target, bundle)
+    assert snapshot(target) == old
+
+
+def test_mount_keyword_and_comment():
+    text = "# notes_module is planned\nmodules = []\napp = create_app(specs=modules, permission_enforcer=check)"
+    assert b"[notes_module," in transfer._mount(
+        text, "app", "notes", ["permission_enforcer"]
+    )
+    assert transfer._wiring("module = ModuleSpec(permissions=(), emits=[])") == []
+
+
+@pytest.mark.parametrize("file", ["unit.json", "transfer.json", "frontend/i18n.json"])
+def test_add_rejects_duplicate_members_before_writing(project, file):
+    bundle, target = exported(project)
+    path = (target if file.startswith("frontend/") else bundle) / file
+    path.write_text('{"extra":1,"extra":2,' + path.read_text()[1:])
+    old = snapshot(target)
+    with pytest.raises(ValueError, match="Duplicate"):
+        transfer.add_plan(target, bundle)
+    assert snapshot(target) == old
+
+
+@pytest.mark.parametrize(
+    "value,issue", [([], "Invalid transfer"), ({}, "Translation inventory")]
+)
+def test_bad_translation_inventory(project, value, issue):
+    bundle, target = exported(project)
+    info = json.loads((bundle / "transfer.json").read_text())
+    write(bundle, "transfer.json", json.dumps(dict(info, locales=value)))
+    with pytest.raises(ValueError, match=issue):
+        transfer.add_plan(target, bundle)

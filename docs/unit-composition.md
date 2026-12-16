@@ -43,7 +43,10 @@ terp module add ../notes-source --apply
 ```
 
 The two apps need matching package names, compatible locale catalogs and
-the template's explicit registration and mount lists. The resolver checks
+the template's explicit registration and mount lists. Pass the list directly
+to one `create_app` call in the same scope. The installer checks the wiring
+on that call. Review computed lists or custom app factories manually.
+The resolver checks
 module dependencies and the capabilities declared directly in the receiving
 project's dependencies. A capability used by an import also counts. The
 preview names missing app wiring. In particular, an app adopting the example
