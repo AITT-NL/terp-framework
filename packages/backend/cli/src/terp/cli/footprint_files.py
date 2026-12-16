@@ -91,10 +91,70 @@ _JS = re.compile(
     re.S,
 )
 _MARKER = re.compile(r"(terp-allow-[a-z0-9-]+)(?::.*)?\s*(?:\*/)?\s*$")
-_ID = re.compile(r"""\bid\s*:\s*["']([^"']+)["']""")
-_DESCRIPTOR = re.compile(
-    r"""\bid\s*:\s*["']([^"']+)["']\s*,\s*message\s*:|<Trans\b[^>]*?\bid\s*=\s*["']([^"']+)["']"""
-)
+_JS_TOKEN = re.compile(_JS.pattern + r"|<Trans\b|=>|\+\+|--|#?[\w$]+|[^\s]", re.S)
+_JS_REGEX = re.compile(r"/(?:\\[^\r\n]|\[(?:\\[^\r\n]|[^\]\\\r\n])*\]|[^/\[\\\r\n])+/[a-zA-Z]*")
+_REGEX_PREFIXES = {
+    None, "(", "[", "{", "=", ":", ",", ";", "?", "~", "+", "-",
+    "*", "/", "%", "&", "|", "^", "=>", "return", "throw", "yield", "case",
+    "typeof", "void", "delete",
+}
+_CONTROL_CONDITIONS = {"if", "while", "for", "with", "switch", "catch"}
+_STRING_ID = re.compile(r"""(["'])(.+)\1""", re.S)
+
+
+def _js_tokens(text):
+    previous = None
+    control_head = False
+    parentheses = []
+    offset = 0
+    while match := _JS_TOKEN.search(text, offset):
+        if match[0] == "/" and previous in _REGEX_PREFIXES:
+            match = _JS_REGEX.match(text, match.start()) or match
+        token = match[0]
+        # Prefix negation still expects an operand. A postfix non-null assertion
+        # still ends one. In either case, keep the preceding slash context.
+        if match.lastgroup != "comment" and token != "!":
+            if token == "(":
+                parentheses.append(control_head)
+            elif token == ")" and parentheses and parentheses.pop():
+                # A statement can start with a regex after a control condition.
+                token = None
+            elif token == "else" and previous != ".":
+                token = None
+            control_head = token in _CONTROL_CONDITIONS and previous != "."
+            previous = token
+        yield match
+        offset = match.end()
+
+
+def _translation_ids(text, catalog_keys):
+    tokens = [match[0] for match in _js_tokens(text) if match.lastgroup != "comment"]
+    groups = []
+    trans_depth = None
+    for index, token in enumerate(tokens):
+        if token in {"{", "[", "("}:
+            groups.append((token, set()))
+        elif token in {"}", "]", ")"} and groups:
+            opening, properties = groups.pop()
+            if opening == "{" and token == "}" and ("message", None) in properties:
+                yield from (value for key, value in properties if key == "id")
+        elif token == "<Trans":
+            trans_depth = len(groups)
+        elif token == ">" and trans_depth == len(groups):
+            trans_depth = None
+        elif token in {"id", "'id'", '"id"', "message", "'message'", '"message"'}:
+            key = token.strip("\"'")
+            separator, *value = tokens[index + 1 : index + 3] or [None]
+            literal = _STRING_ID.fullmatch(value[0]) if value and key == "id" else None
+            if separator == ":":
+                if literal and literal[2] in catalog_keys:
+                    yield literal[2]
+                if groups and groups[-1][0] == "{" and tokens[index - 1] in {"{", ","}:
+                    if key == "message" or literal:
+                        groups[-1][1].add((key, literal[2] if literal else None))
+            elif separator == "=" and token == "id" and trans_depth == len(groups):
+                if literal:
+                    yield literal[2]
 
 
 def _frontend(root, files, module, operations):
@@ -118,14 +178,10 @@ def _frontend(root, files, module, operations):
             continue
         text = (root / path).read_text(encoding="utf-8")
         # A new source-locale descriptor need not have a target catalog entry yet.
-        code = _JS.sub(lambda m: " " if m["comment"] else m[0], text)
-        translations.update(keys.intersection(_ID.findall(code)))
-        translations.update(
-            descriptor or tag for descriptor, tag in _DESCRIPTOR.findall(code)
-        )
+        translations.update(_translation_ids(text, keys))
         if "terp-allow-" in text:
-            for comment in _JS.finditer(text):
-                if comment["comment"]:
+            for comment in _js_tokens(text):
+                if comment.lastgroup == "comment":
                     start = text.count("\n", 0, comment.start()) + 1
                     for line, content in enumerate(comment[0].splitlines(), start):
                         if match := _MARKER.search(content):
