@@ -6,7 +6,11 @@ each kind and examples a reader must reject. This format carries data only.
 A manifest cannot choose a command to execute.
 
 A unit has a unique lowercase `name`, a `kind` and `schemaVersion` 1. Omitted
-collections are empty. `requires` names concrete units. `needs` names versioned
+collections are empty. `requires` names concrete units. An optional `requiredKinds` map narrows those names to the required kinds.
+For example, a consumer of the files capability declares `"requires": ["files"]`
+and `"requiredKinds": {"files": "capability"}`. A module called files cannot
+supply that capability. Each key must also appear in `requires`.
+`needs` names versioned
 interfaces such as `assistant@1`. Every dependency must be satisfied by the set
 the caller supplies. No unit is fetched by resolving its name.
 

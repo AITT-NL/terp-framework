@@ -48,6 +48,8 @@ def _pascal(name: str) -> str:
 
 def _validate_name(name: str) -> str:
     """A module name must be a lowercase, importable identifier (no dots / spaces)."""
+    if len(name) > 180:
+        raise SystemExit("A module name must fit the 180-character unit manifest limit")
     if name.startswith("_"):
         raise SystemExit(f"invalid module name {name!r}: a leading underscore is reserved")
     if not name.isascii() or not name.islower() or not name.isidentifier() or keyword.iskeyword(name):
@@ -86,6 +88,8 @@ def _models_py(model: str, name: str, profile: ModuleProfile, registered: bool =
     if registered:
         suffix = "_".join(part for part in table.split("_") if part)
         table = name + "__" + suffix
+    if len(table) > 63:
+        raise SystemExit(f"Use a shorter module name. Generated table {table!r} exceeds 63 bytes on PostgreSQL.")
     return f'''\
 """``{name}`` table model — composes the kernel ``BaseTable`` (UUID + timestamps + OCC)."""
 
@@ -394,7 +398,7 @@ def new_module(
             f"refusing to overwrite existing frontend module directory: {frontend_destination}"
         )
 
-    from terp.cli.module_files import apply_files
+    from terp.cli.module_files import apply_files, describe_failure
 
     files = plan_authority(root_path, name)
     registered = bool(files)
@@ -412,7 +416,7 @@ def new_module(
         apply_files(root_path, {p: text.encode() for p, text in files.items()},
                     shared={root_path / "control_plane/app_modules.py"})
     except (ValueError, OSError) as exc:
-        raise SystemExit(f"Cannot scaffold {name!r}: {exc}") from None
+        raise SystemExit(f"Cannot scaffold {name!r}: {describe_failure(exc)}") from None
     return list(files)
 
 
