@@ -124,10 +124,13 @@ build rule and migration discovery read the directory while boot reads the spec,
 the two can differ.[^edges] The build rule and the boot check each refuse a module whose
 names differ, and the refusal gives both names and the remedy. For example, “The module
 in `app/modules/notes/` declares `ModuleSpec(name="memo")`. Rename the directory to
-`memo` or name the spec `notes`.” The change that lands this decision carries a
-regression test. Its fixture module has the directory `notes` and the spec name `memo`,
-and the build rule and the boot check each refuse it with one message that names both.
-A second fixture whose four names agree passes both checks.
+`memo` or name the spec `notes`.” The change that lands this decision uses a fixture
+whose four names are all `notes` and verifies that it passes both checks. Three separate
+fixtures each change one name to `memo`, leaving the other three as `notes`. One changes
+`ModuleSpec.name`, one changes the control-plane filename to `memo.py`, and one changes
+the migration label. Each fixture is otherwise valid. The build rule and the boot check
+must each refuse every mismatched fixture with a message that identifies the mismatched
+field, gives both names and states the remedy.
 
 For table names the rule starts with **new tables only**. Record the existing names
 against their owners on upgrade. That list can only shrink. No table has to be renamed.
@@ -177,9 +180,10 @@ in one module that guards itself with a permission declared in
 `control_plane/modules/<other>.py` and has no other edge to that module: no `requires`, no
 import of it, no event, job or foreign key. `terp inspect module` for either module
 reports the edge with both ends, the consuming route and the permission's declaration.
-`terp inspect cut` with only one of the two modules reports it as crossing, and with
-both reports it as internal. The same fixture repeated with an operation reference
-gives the same results.
+Run `terp inspect cut` once with each module selected on its own. In each run the
+crossing list includes the edge with both ends. With both modules selected, the edge
+is absent from the crossing list. Repeat the fixture with an operation reference in
+place of the permission reference and make the same assertions for both commands.
 
 Neither command moves a file, changes a declaration or touches the data.
 
