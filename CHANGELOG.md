@@ -12,6 +12,25 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `terp guide escape_hatch_budget` now explains each budget finding and who approves a
+  budget line: in Terp Studio the project's owner under Controles, elsewhere the reviewer
+  of the change. The backend's and the frontend's findings for a missing or raised line
+  point there, and `terp guide secrets` and `terp guide no_adhoc_config_decrypt` show the
+  decrypt site's marker. The app's `AGENTS.md` keeps a marker that a recipe prescribes,
+  with its reason, and treats its budget line as a proposal a person approves. An agent
+  that followed the secrets recipe used to meet a red budget finding whose guide only told
+  it not to add an opt-out.
+
+- `terp guide access` maps row access and tenant scope together when choosing a
+  profile. Its tenant owner-writes example selects `tenant-owner-writes`, and it
+  explains why tenant middleware alone does not isolate an application-scoped
+  table. The printed mapping and command are checked against the scaffold.
+
+- `terp release sign` decides itself which files of an image are zip archives: those whose last
+  65,633 bytes hold the signature of an end of central directory record, where zipfile and
+  zipimport look for one. It asked `zipfile.is_zipfile()`, whose answer for a file that only ends
+  like an archive changed in Python 3.14.11 and 3.15.3 (CPython gh-161094), so the same image read
+  differently depending on the Python that ran `sign`.
 - `terp guide testing` opens with a route test for a scaffolded module, which the gate runs
   against `terp new module`. It shows how a module with its own permission composes the app
   in the test and grants that permission. `terp_module_db()` without models creates every
@@ -23,10 +42,27 @@ decision, 0001 onwards.
   `delete`, `Transitions`, `Invariant` and `current_actor_id` now say what each refuses
   and with which status.
 - A declared condition the rule language cannot express is refused where it is written:
-  `<`, `>`, a column on both sides, `==` on a column, and a bound on an integer, date or
-  time column. The message lists what a condition can say and says such a rule belongs in
-  the service. `terp guide business-rules` states the same limits, then lists in order the
+  `==` on a column, and a text, boolean or empty constant on either side of `<`, `<=`, `>`
+  or `>=`. The message lists what a condition can say and says such a rule belongs in the
+  service. `terp guide business-rules` states the same limits, then lists in order the
   steps from a declared rule to its examples.
+- A declared condition compares a decimal, integer, date or datetime column with a
+  constant or with another column of its type, through `<`, `<=`, `>` and `>=` (ADR 0241):
+  `col("ends_at") > col("starts_at")`, `col("capacity") >= 1`,
+  `col("opens_on") >= date(2026, 1, 1)`. Before, only `<=` and `>=` against a decimal
+  constant were declarable, so a rule such as "a booking ends after it starts" was checked
+  in the service, with no owner sentence, examples or mutants. A constant must fit its
+  column: an integer within its range, a date, an aware datetime. Ordering a text or
+  boolean column, or two columns of different types, is refused when the table is mapped.
+  A comparison on a nullable column needs an `.is_null()` test of that column in the same
+  condition, and a row the condition cannot decide because a compared value is empty is
+  refused. The record writes the second column or the typed literal the rules contract
+  already defines; an existing record does not change. `terp verify` asks for each new form's examples: a bound's last accepted value
+  and the first value past it, and for two columns, the columns equal, one step apart and
+  each moved alone on update (`column_comparisons` in verify JSON). Bound conflicts, the
+  review of a moved bound and the mutants read integer, date and datetime bounds and strict
+  operators. Every bound also gets a reversed mutant, so `terp rules mutate` reports one
+  more per bound. Consistency reports a condition that compares two columns as undecided.
 - The secrets and outbox guides print service overrides with BaseService's own signatures.
   A test checks every override a guide prints.
 - `terp new module` lists two more steps: run the module's tests after each change, and
@@ -109,6 +145,47 @@ decision, 0001 onwards.
   an unchanged draft, and a refused save preserves the draft for retry.
 
 - Custom create forms can use `useCreateDraft` to accept one save at a time and preserve edits made while saving. New frontend modules include an editable form using the hook and tests for duplicate submission, editing during a save and retry. The list shows how to connect the form when creation is enabled.
+
+- **The egress client goes out through the proxy a proxy-only host names (ADR 0242).** On a
+  host whose only way out is a forward proxy, every call an app made through `EgressClient`
+  failed in Test and production: the transport read no proxy, and only a sender of the
+  deployment's own could route through one, which no deployment supplied. The default
+  transport now reads `HTTPS_PROXY` and `NO_PROXY`, and nothing else the environment holds,
+  when the client is built, and tunnels an `https` request through the proxy with `CONNECT`,
+  with the scheme rule and the exact-host allowlist checked first, no redirect followed, one
+  deadline over the whole exchange and TLS verified against the destination's name. Before
+  the tunnel, the egress guard in force holds the name and the client resolves it, so a name
+  whose addresses the private-address denylist refuses is refused as on a direct request; the
+  proxy then resolves the name itself, and nothing is pinned. A name only the proxy resolves to
+  an internal address, or one rebound between the two lookups, is the proxy's own destination
+  rules to hold. An IPv6-literal destination is refused through the proxy, with a host name or a
+  `NO_PROXY` entry as the remedy. `NO_PROXY` is read by the grammar terp-spec 0.54.0 states for
+  every reader, which the deploy tool that writes it applies too. Destinations `NO_PROXY` names,
+  loopback and plain `http` go direct, resolved and pinned as before. The proxy may sit on a
+  private address; credentials in its address go to it as `Proxy-Authorization` and into no log
+  line or error. `create_app` reads both values once before the app serves (a boot check), so
+  outside `ENVIRONMENT=local` a value the client cannot read refuses the start with a sentence
+  that names the variable, the entry and what to write. A client built anyway refuses with the
+  new `EgressProxyConfigurationError` (500), whose message is generic and whose log context
+  carries that sentence; OIDC answers it with its uniform 502. **A new stop on a deployed app:**
+  in staging or production, an `HTTPS_PROXY` or `NO_PROXY` the client cannot read now stops the
+  start, also for an app that never calls out through the proxy, because the boot check reads
+  the environment and not the app's calls. Write `HTTPS_PROXY` as `http://host:port`, and
+  correct or remove the `NO_PROXY` entry the refusal names. With the egress guard installed,
+  the client's own connection to the proxy, to the proxy's own addresses, is admitted and no
+  other library's. Webhook delivery stays direct. The release jobs and `terp maintenance` use
+  the same client, so on a machine that sets `HTTPS_PROXY` they now go through it, and an
+  inspecting proxy's CA belongs in `SSL_CERT_FILE`. **A new stop on a developer machine:** where
+  `HTTPS_PROXY` or `NO_PROXY` holds a value the client cannot read (no port, an `https://` or
+  SOCKS proxy, a `NO_PROXY` entry such as `10.*` or `<local>`), `terp release` now stops with
+  `this machine's proxy setting cannot be used: ...`, and `terp maintenance` reports the
+  vulnerability database and the registries as not reached with the same sentence. The remedy is
+  in it: write `HTTPS_PROXY` as `http://host:port`, and correct or remove the `NO_PROXY` entry it
+  names. The contracts move to terp-spec 0.54.0, and every pin with them: it reserves the proxy
+  names in both spellings (`https_proxy`, `http_proxy`, `no_proxy` and `all_proxy` beside the
+  uppercase four), states `NO_PROXY`'s grammar (`packages/spec/docs/proxy-variables.md`) and
+  ships the examples each reader runs as `proxy-variables.fixtures.json`, in the wheel and the npm
+  package alike. Release `spec-v0.54.0` before the framework release that pins it.
 
 ## 0.52.0 — 2026-12-08
 

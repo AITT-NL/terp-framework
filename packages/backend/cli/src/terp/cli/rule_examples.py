@@ -23,10 +23,10 @@ from terp.cli.rule_formula_examples import (
     formula_plans,
 )
 from terp.cli.rule_historical_examples import bound_edit, by_status, condition_history
+from terp.cli.rule_steps import inclusive_decimal_bound
 from terp.cli.rule_transition_examples import transition_coverage
 from terp.cli.rules_approvals import APPROVALS, _decisions
 from terp.cli.rules_surface import (
-    _decimal_bound,
     _current,
     _index,
     _inspect_json,
@@ -182,7 +182,7 @@ def _by_rule(examples):
 
 def _boundary_rows(key, bound, column, examples):
     coverage = []
-    field, operator, limit = bound
+    field, operator, limit = bound.field, bound.operator, bound.limit
     for target, at_limit, description in decimal_targets(column, operator, limit):
         outcome = "accepted" if at_limit else "refused"
         matches = [e for e in examples if _exercises(e, column, target, outcome)]
@@ -204,7 +204,7 @@ def boundary_coverage(rules, examples):
     by_rule = _by_rule(examples)
     coverage = []
     for key, rule in sorted(rules.items()):
-        bound = _decimal_bound(rule)
+        bound = inclusive_decimal_bound(rule)
         if bound is None:
             continue
         column = decimal_column(bound.field, rule["columns"][bound.field])
@@ -319,8 +319,7 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
     historical = []
     transitions = []
     other_issues = defaultdict(list)
-    null_tests = []
-    text_comparisons = []
+    leaves = defaultdict(list)
     formulas = []
     disagreements = []
     for table, declarations in tables:
@@ -364,14 +363,13 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
                 continue
             candidates, issues = condition_candidates(rule, checked, soft_delete)
             other_issues["invariant_disagreements"].extend(issues)
-            bound = _decimal_bound(rule)
+            bound = inclusive_decimal_bound(rule)
             if bound is None or calculations:
-                nulls, comparisons, targets = condition_coverage(
-                    rule, candidates, calculations
-                )
+                criteria = condition_coverage(rule, candidates, calculations)
+                targets = criteria.pop("boundaries")
                 boundaries.extend(targets)
-                null_tests.extend(nulls)
-                text_comparisons.extend(comparisons)
+                for name, items in criteria.items():
+                    leaves[name].extend(items)
                 if bound is None:
                     history = condition_history(
                         rule, checked, editable, comparable, soft_delete, calculations
@@ -419,8 +417,10 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
         ),
         "boundaries": sorted(boundaries, key=lambda item: item["ruleId"]),
         "historical_edits": sorted(historical, key=lambda item: item["ruleId"]),
-        "null_tests": sorted(null_tests, key=lambda item: item["ruleId"]),
-        "text_comparisons": sorted(text_comparisons, key=lambda item: item["ruleId"]),
+        **{
+            name: sorted(leaves[name], key=lambda item: item["ruleId"])
+            for name in ("null_tests", "text_comparisons", "column_comparisons")
+        },
         "transitions": sorted(transitions, key=lambda item: item["ruleId"]),
     }
 
@@ -476,6 +476,7 @@ def verify_examples(root, note_prefix):
                 "transitions": [],
                 "null_tests": [],
                 "text_comparisons": [],
+                "column_comparisons": [],
                 "formulas": [],
                 "formula_disagreements": [],
             }

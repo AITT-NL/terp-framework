@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 
 import pytest
 
@@ -6181,6 +6182,13 @@ def test_escape_hatch_budget_rejects_unbudgeted_marker(tmp_path: pathlib.Path) -
     violations = check_escape_hatch_budget(app, budget_path=budget)
     assert _rule_names(violations) == {"escape_hatch_budget"}
     assert "is not in the budget" in violations[0].message
+    # Who adds the line is a person, and the finding says where that is explained.
+    assert "a person approves the line: terp guide escape_hatch_budget" in violations[0].message
+    # Terp Studio reads the marker and its count from these exact words to put the line to the
+    # project's owner (its budget_requests.py): keep their shape, or change Studio with them.
+    assert re.search(
+        r"'arch-allow-no-internal-imports' \(x1\) is not in the budget", violations[0].message
+    )
 
 
 def test_escape_hatch_budget_rejects_a_rise(tmp_path: pathlib.Path) -> None:
@@ -6196,6 +6204,9 @@ def test_escape_hatch_budget_rejects_a_rise(tmp_path: pathlib.Path) -> None:
     violations = check_escape_hatch_budget(app, budget_path=budget)
     assert _rule_names(violations) == {"escape_hatch_budget"}
     assert "rose to 2" in violations[0].message
+    assert "a person approves the line: terp guide escape_hatch_budget" in violations[0].message
+    # The shape Terp Studio reads (see the test above): marker, then the count, then the budget.
+    assert re.search(r"'arch-allow-no-internal-imports' rose to 2 \(budget 1\)", violations[0].message)
 
 
 def test_escape_hatch_budget_rejects_a_stale_entry(tmp_path: pathlib.Path) -> None:
