@@ -121,7 +121,7 @@ and a small Python environment from this checkout. Both frontends use the
 checkout's installed npm workspace. It creates a module and a SQLite revision,
 compares the preview against the installed files and module manifest, refuses
 a second install and upgrades an empty database. It regenerates the receiving
-app's schema, access surface, client and routes, runs the module tests, checks
+app's schema, access surface, client and routes, runs the receiving app tests, checks
 types and lint, and builds the UI. The scaffold's list has no data connection.
 An app with a connected list also needs a signed-in browser test against its API.
 
@@ -139,3 +139,25 @@ The catalogue is for discovery. A listing does not verify payloads, establish
 publisher identity or execute installation. Inspect a source directory and
 use `terp module add <directory>` in the receiver to check the actual copy.
 To use the sidebar preset, follow its [example](../presets/chat-sidebar/README.md).
+
+### Rehearse your own full-stack export
+
+The same checkout can exercise a **trusted** export. Review its source first.
+This runs the module's code, migrations and tests with your local privileges.
+Use a development environment with test configuration. The disposable app
+and SQLite database isolate the test data, but do not sandbox code.
+
+```sh
+bash tools/check_module_portability.sh --trusted-export ../inventory
+```
+
+The trial targets the default frontend-enabled template and its capabilities.
+A module that needs extra dependencies, hooks or fixtures may require a
+different receiver. Inspect the failure before adapting that receiver. The
+trial leaves the supplied export alone and removes its temporary project on
+exit. It compares all copied source bytes and the reconstituted manifest,
+checks duplicate rejection, exercises the receiving app's full test directory,
+then generates and tests the frontend. A missing shared TypeScript import can
+pass the transfer preview and fail type checking here. A page outside its
+archetype's allowed layout can compile and fail lint here. Keep authenticated
+browser checks and production database checks in the app's own test plan.
