@@ -179,7 +179,12 @@ def test_real_manifest(monkeypatch, tmp_path):
     )
     assert done.returncode == 0, done.stderr
     item = json.loads(done.stdout)
-    assert item == dict(notes, requires=["access", "eventbus"], tables=["note"])
+    assert item == dict(
+        notes,
+        requires=["access", "eventbus"],
+        requiredKinds={"access": "capability", "eventbus": "capability"},
+        tables=["note"],
+    )
 
 
 def test_settings_are_compared_as_json_including_nested_booleans():
