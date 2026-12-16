@@ -201,6 +201,48 @@ def _bind(root, name, unit, changes):
     return unit
 
 
+def _require_registered(path, name):
+    """Existing declarations may be intentionally disabled. Never opt them in."""
+    problem = ValueError(
+        f"Explicitly register {name} in {path} before binding an existing declaration file."
+    )
+    if not path.is_file():
+        raise problem
+    tree = ast.parse(path.read_bytes())
+    # Only accept a direct top-level import and one explicit registry call.
+    # A reassignment or computed catalog requires human review.
+    aliases = {}
+    calls = []
+    for stmt in tree.body:
+        if isinstance(stmt, ast.ImportFrom) and stmt.level == 0:
+            for alias in stmt.names:
+                key = alias.asname or alias.name
+                if key in aliases or key in {"*", "authority"}:
+                    raise problem
+                aliases[key] = (stmt.module, alias.name)
+        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
+            continue
+        elif (
+            isinstance(stmt, ast.Assign)
+            and len(stmt.targets) == 1
+            and ast.unparse(stmt.targets[0]) == "authority"
+            and isinstance(stmt.value, ast.Call)
+            and ast.unparse(stmt.value.func) == "ModuleAuthority.from_modules"
+            and aliases.get("ModuleAuthority") == ("terp.core", "ModuleAuthority")
+            and all(
+                isinstance(arg, ast.Name)
+                and aliases.get(arg.id, (None,))[0] == "control_plane.modules"
+                for arg in stmt.value.args
+            )
+            and not stmt.value.keywords
+        ):
+            calls.append([aliases.get(ast.unparse(arg)) for arg in stmt.value.args])
+        else:
+            raise problem
+    if len(calls) != 1 or calls[0].count(("control_plane.modules", name)) != 1:
+        raise problem
+
+
 def plan(root, name):
     _validate_name(name)
     plane = root / "control_plane"
@@ -217,6 +259,7 @@ def plan(root, name):
         unit = _bind(root, name, original, changes)
         if not changes:
             raise ValueError(f"Refusing to overwrite {target}")
+        _require_registered(modules, name)
         if unit != original:
             changes[target] = unit
         return changes
