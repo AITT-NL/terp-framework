@@ -6,7 +6,7 @@ from argparse import Namespace
 from pathlib import Path
 
 from terp.cli._output import emit
-from terp.cli.units import resolve, validate
+from terp.cli.units import read_document, resolve, validate
 
 
 def add_unit_parser(commands):
@@ -111,9 +111,7 @@ def run_unit(args):
             root = args.app_root.resolve()
             result = manifest(root, inspect_module(root, args.name))
         else:
-            units = [
-                json.loads(path.read_text(encoding="utf-8")) for path in args.files
-            ]
+            units = [read_document(path) for path in args.files]
             result = resolve(units, cut=args.cut.split(",") if args.cut else ())
         emit(json.dumps(result, indent=2, sort_keys=True))
     except (ValueError, OSError) as exc:

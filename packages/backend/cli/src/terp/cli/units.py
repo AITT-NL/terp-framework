@@ -18,6 +18,25 @@ def _validator():
     return Draft202012Validator(schema)
 
 
+def read_document(path):
+    """Do not silently replace a declaration, setting or file in a JSON object."""
+
+    def unique(pairs):
+        values = {}
+        for key, value in pairs:
+            if key in values:
+                raise ValueError(f"Duplicate key {key!r} in {path}")
+            values[key] = value
+        return values
+
+    document = json.loads(path.read_bytes(), object_pairs_hook=unique)
+    if not isinstance(document, dict):
+        raise ValueError(f"Expected a JSON object in {path}")
+    # Python's parser also accepts non-standard constants and overflowing exponents.
+    json.dumps(document, allow_nan=False)
+    return document
+
+
 def validate(unit):
     """Check one unit independently before comparing it with its neighbours."""
     error = next(_validator().iter_errors(unit), None)
@@ -146,7 +165,12 @@ def resolve(units, *, cut=()):
         for member, values in known[name].get("members", {}).items():
             if member in omitted:
                 continue
-            if settings.setdefault(member, values) != values:
+            # Python treats True and 1 as equal, even inside containers. Preset
+            # settings must agree in both type and value, independent of key order.
+            previous = settings.setdefault(member, values)
+            if json.dumps(previous, sort_keys=True, allow_nan=False) != json.dumps(
+                values, sort_keys=True, allow_nan=False
+            ):
                 raise ValueError(f"Conflicting preset settings for {member!r}")
     links = [[a, b] for a, dependencies in edges.items() for b in sorted(dependencies)]
     return {

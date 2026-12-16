@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import keyword
 from dataclasses import dataclass
 from types import ModuleType
 
@@ -18,7 +19,13 @@ class ModuleOwnership:
         directory = self.package.split(".")[-1]
         parent, _, registry = self.registry.__name__.rpartition(".")
         problems = []
-        if not directory.isidentifier() or directory.startswith("_"):
+        if (
+            not directory.isidentifier()
+            or directory.startswith("_")
+            or not directory.isascii()
+            or not directory.islower()
+            or keyword.iskeyword(directory)
+        ):
             problems.append(
                 f"Module directory {directory!r} must use a public identifier."
             )
