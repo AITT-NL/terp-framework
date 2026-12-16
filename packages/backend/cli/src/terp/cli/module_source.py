@@ -72,6 +72,7 @@ def check_mounted(text, package, required, capabilities):
     """ModuleSpec.requires refers to mounted specs, not merely installed files."""
     from terp.cli.footprint_sources import _mount_entries
     from importlib.metadata import entry_points
+    from terp.core import ModuleSpec
 
     tree = ast.parse(text)
     # The caller already checked that _mount can edit exactly this list.
@@ -125,10 +126,15 @@ def check_mounted(text, package, required, capabilities):
                     f"Review ambiguous capability entry point {point.name!r}"
                 )
             seen.add(point.name)
-            if (
-                point.name in required
-                and getattr(point.load(), "name", None) != point.name
-            ):
+            if point.name not in required:
+                continue
+            try:
+                spec = point.load()
+            except Exception as error:
+                raise ValueError(
+                    f"Cannot load the required capability {point.name!r}"
+                ) from error
+            if not isinstance(spec, ModuleSpec) or spec.name != point.name:
                 raise ValueError(
                     f"Capability {point.name!r} must mount a matching module spec"
                 )

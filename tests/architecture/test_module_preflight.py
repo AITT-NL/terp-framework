@@ -238,3 +238,35 @@ def test_profile_needs_one_matching_capability_distribution(monkeypatch, issue):
             {"groups"},
             {"groups"},
         )
+
+
+def test_entry_point_returning_unrelated_object_is_not_a_module(monkeypatch):
+    import importlib.metadata
+    from types import SimpleNamespace
+    from terp.cli.module_source import check_mounted
+
+    point = SimpleNamespace(
+        name="groups",
+        dist=SimpleNamespace(name="terp-cap-groups"),
+        load=lambda: SimpleNamespace(name="groups"),
+    )
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda **kwargs: [point])
+    with pytest.raises(ValueError, match="matching module"):
+        check_mounted(
+            "modules=[]\napp=create_app(modules,discover_capabilities=True)",
+            "app",
+            {"groups"},
+            {"groups"},
+        )
+
+    def unloadable():
+        raise ImportError("unavailable package")
+
+    point.load = unloadable
+    with pytest.raises(ValueError, match="load.*groups"):
+        check_mounted(
+            "modules=[]\napp=create_app(modules,discover_capabilities=True)",
+            "app",
+            {"groups"},
+            {"groups"},
+        )
