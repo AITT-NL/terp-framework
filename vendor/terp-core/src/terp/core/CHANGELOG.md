@@ -12,6 +12,9 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Discover reviewed local module exports and resolved presets with
+  `terp unit catalog DIRECTORY`. The catalogue reads declarations only.
+
 - Preview a source module against another trusted app with
   `terp module verify inventory --portable ../receiver`. Transfers now record
   and check the active framework release. Install frontend dependencies in

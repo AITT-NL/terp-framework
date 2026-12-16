@@ -12,6 +12,10 @@ from terp.cli.units import read_document, resolve, validate
 def add_unit_parser(commands):
     group = commands.add_parser("unit", help="Inspect and resolve unit manifests")
     actions = group.add_subparsers(dest="action", required=True)
+    listing = actions.add_parser(
+        "catalog", help="List local source exports and resolved presets without importing code"
+    )
+    listing.add_argument("directory", type=Path)
     manifest = actions.add_parser(
         "manifest", help="Write an app module's manifest as JSON"
     )
@@ -107,7 +111,11 @@ def manifest(root, report):
 
 def run_unit(args):
     try:
-        if args.action == "manifest":
+        if args.action == "catalog":
+            from terp.cli.unit_catalog import catalog
+
+            result = catalog(args.directory)
+        elif args.action == "manifest":
             root = args.app_root.resolve()
             result = manifest(root, inspect_module(root, args.name))
         else:

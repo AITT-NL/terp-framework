@@ -37,6 +37,13 @@ def read_document(path):
     return document
 
 
+def same_document(left, right):
+    """Object order is irrelevant, but booleans and numbers must stay distinct."""
+    return json.dumps(left, sort_keys=True, allow_nan=False) == json.dumps(
+        right, sort_keys=True, allow_nan=False
+    )
+
+
 def validate(unit):
     """Check one unit independently before comparing it with its neighbours."""
     error = next(_validator().iter_errors(unit), None)
@@ -168,9 +175,7 @@ def resolve(units, *, cut=()):
             # Python treats True and 1 as equal, even inside containers. Preset
             # settings must agree in both type and value, independent of key order.
             previous = settings.setdefault(member, values)
-            if json.dumps(previous, sort_keys=True, allow_nan=False) != json.dumps(
-                values, sort_keys=True, allow_nan=False
-            ):
+            if not same_document(previous, values):
                 raise ValueError(f"Conflicting preset settings for {member!r}")
     placements = {}
     for name in order:

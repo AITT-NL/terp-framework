@@ -124,3 +124,18 @@ a second install and upgrades an empty database. It regenerates the receiving
 app's schema, access surface, client and routes, runs the module tests, checks
 types and lint, and builds the UI. The scaffold's list has no data connection.
 An app with a connected list also needs a signed-in browser test against its API.
+
+## Find source modules and presets locally
+
+Point `terp unit catalog` at a directory of reviewed exports or presets.
+Try `terp unit catalog presets` from the framework checkout. Each immediate
+child can contain either a module export (`unit.json` and `transfer.json`)
+or a preset (`units/*.json` and its checked `plan.json`). The catalogue reads
+JSON only. It reports required units and declared versions for an export,
+and resolves each preset independently, including optional omissions.
+Duplicate names, links, mixed formats and stale plans stop the listing.
+
+The catalogue is for discovery. A listing does not verify payloads, establish
+publisher identity or execute installation. Inspect a source directory and
+use `terp module add <directory>` in the receiver to check the actual copy.
+To use the sidebar preset, follow its [example](../presets/chat-sidebar/README.md).
