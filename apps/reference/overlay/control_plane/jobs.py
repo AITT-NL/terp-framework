@@ -10,10 +10,11 @@ from __future__ import annotations
 
 from terp.core import JobCatalog
 
-from terp.capabilities.mail import MAIL_SEND
+from terp.capabilities.mail import MAIL_JOBS
 
 from app.modules.notices.jobs import SNAPSHOT_TAKE
+from control_plane.app_modules import authority
 
-job_catalog = JobCatalog([MAIL_SEND, SNAPSHOT_TAKE])
+job_catalog = JobCatalog([*MAIL_JOBS, SNAPSHOT_TAKE, *authority.jobs])
 
 __all__ = ["job_catalog"]
