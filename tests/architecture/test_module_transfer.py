@@ -365,3 +365,17 @@ def test_route_check_needs_a_single_manifest_and_the_standard_parser(project):
         transfer._check_routes(
             target, bundle, "notes", {"frontend/src/modules/notes/module.ts": b""}
         )
+
+
+def test_realtime_is_a_frontend_review_item_not_a_backend_requirement(project):
+    source, bundle, target = project
+    client = "frontend/src/modules/notes/Notices.tsx"
+    write(source, client, 'import { useRealtimeChannel } from "@terpjs/react-core";')
+    report = transfer.inspect_module(source, "notes")
+    report["frontend"].append(client)
+    data, review = transfer.export_plan(source, bundle, "notes")
+    assert review["realtimeClients"] == [client]
+    assert "realtime" not in json.loads(data["unit.json"])["requires"]
+    transfer._write(bundle, data)
+    _, preview = transfer.add_plan(target, bundle)
+    assert preview["realtimeClients"] == [client]

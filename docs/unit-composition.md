@@ -46,8 +46,8 @@ The two apps need matching package names, compatible locale catalogs and
 the template's explicit registration and mount lists. Pass the list directly
 to one `create_app` call in the same scope. The installer checks the wiring
 on that call. Review computed lists or custom app factories manually.
-The resolver checks module dependencies and the capabilities declared directly in the receiving
-project's dependencies. A capability used by an import also counts. The
+The resolver checks module dependencies and the capabilities declared
+directly in the receiving project's dependencies. A capability used by an import also counts. The
 preview names missing app wiring. In particular, an app adopting the example
 `notes` module supplies event dispatch, permission enforcement and per-module
 role resolution. Review those decisions in the receiving app.
@@ -60,6 +60,15 @@ source, give notes a separate path such as `/notes`, adjust navigation and
 links, then export again. A locale change also requires reviewing existing
 source messages and target translations. Run the frontend linter after
 updating the catalogs.
+
+Review `realtimeClients` in the preview. It lists TypeScript files that
+mention `useRealtimeChannel`. This is a pointer for review. It can include
+comments and cannot find every wrapper. For example, notes listens to
+`system.notices`. To keep live notices, install `terp-cap-realtime`, register
+the channel and operations, and configure the receiving app's identity and
+session providers. See `apps/example/app/main.py` and `apps/example/app/realtime.py`.
+If the app does not use this feature, remove the subscription and alert from
+its copy. The notes API works independently of the notification channel.
 
 The receiving app now owns the source, tests, translations and registrations.
 Check the listed shared pytest fixtures, event subscribers and exception
