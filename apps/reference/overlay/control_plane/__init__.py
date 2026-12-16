@@ -10,12 +10,14 @@ from terp.core import (
     AuditPolicy,
     ControlPlane,
     CorsPolicy,
+    EventCatalog,
     PermissionModel,
     RateLimit,
     SecurityConfig,
     get_settings,
 )
 
+from control_plane.app_modules import authority
 from control_plane.jobs import job_catalog
 from control_plane.operations import operation_catalog
 from control_plane.schedules import schedule_catalog
@@ -41,7 +43,8 @@ from control_plane.schedules import schedule_catalog
 NON_PRODUCTION_CREDENTIAL_RATE_LIMIT = RateLimit(requests=1_000, window_seconds=60)
 
 control_plane = ControlPlane(
-    permissions=PermissionModel.default(),
+    permissions=PermissionModel(permissions=authority.permissions),
+    events=EventCatalog(authority.events),
     security=SecurityConfig(
         # The browser origins that may call the API are each environment's own, so they are
         # read from BACKEND_CORS_ORIGINS when the app is composed (ADR 0210). An environment
