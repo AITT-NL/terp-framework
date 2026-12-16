@@ -44,3 +44,22 @@ describe("the recorded Assistant contract", () => {
     expect(acceptsConversationEvent(event, matchesSchema)).toBe(false);
   });
 });
+
+describe("failed conversation replay", () => {
+  const prefix = fixtures.streams[0].events.slice(0, 4);
+  for (const [label, events, rule] of [
+    ["truncated", prefix, "ends-with-one-terminal"],
+    ["invalid", [...prefix, { type: "TEXT_MESSAGE_CONTENT", delta: "rejected" }], "events-are-valid"],
+    ["wrong message", [...prefix, { type: "TEXT_MESSAGE_CONTENT", messageId: "unknown", delta: "rejected" }], "text-message-lifecycle"],
+  ] as const) {
+    it("keeps the accepted text of a " + label + " run", () => {
+      expect(() => readConversationRun(events, matchesSchema)).toThrowError(expect.objectContaining({
+        at: prefix.length, rule,
+        partial: expect.objectContaining({
+          outcome: "error", error: expect.objectContaining({ code: rule }),
+          items: [{ kind: "text", id: "msg-1", text: "Hello world." }],
+        }),
+      }));
+    });
+  }
+});

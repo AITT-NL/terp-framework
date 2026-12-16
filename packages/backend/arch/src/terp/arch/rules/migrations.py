@@ -462,7 +462,7 @@ def _declared_tablenames(root: pathlib.Path) -> Iterator[tuple[str, pathlib.Path
     sub-package is read the same way as one with a single ``models.py``.
     """
     for path in sorted(root.rglob("*.py")):
-        if "migrations" in path.parts:
+        if "migrations" in path.relative_to(root).parts:
             continue
         try:
             tree = parse(path)

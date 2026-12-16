@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ast
+import io
+import tokenize
 from pathlib import Path
 
 
@@ -36,27 +38,25 @@ def registration(text: str, name: str) -> str:
             "authority = ModuleAuthority.from_modules(...) using explicit module names."
         )
     lines = text.splitlines(keepends=True)
-    # Append at the closing parenthesis without replacing the existing arguments or comments.
-    index = call.end_lineno - 1
+    # AST offsets of a Name exclude grouping parentheses. Insert after the
+    # last argument's final token so ((_orders)) remains a module, never a tuple.
+    segment = ast.get_source_segment(text, call)
+    tokens = [
+        t
+        for t in tokenize.generate_tokens(io.StringIO(segment).readline)
+        if t.type
+        not in {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.ENDMARKER}
+    ]
+    token = tokens[-2]
+    if token.string == ",":
+        token = tokens[-3]
+    row, offset = token.end
+    index = call.lineno + row - 2
     line = lines[index]
-    end = len(line.encode()[: call.end_col_offset - 1].decode())
-    prefix = line[:end]
-    if call.args:
-        arg = call.args[-1]
-        if arg.end_lineno == call.end_lineno:
-            before = len(line.encode()[: arg.end_col_offset].decode())
-            prefix = prefix[:before] + ", " + key + prefix[before:]
-        else:
-            row = lines[arg.end_lineno - 1]
-            pos = len(row.encode()[: arg.end_col_offset].decode())
-            if not row[pos:].lstrip().startswith(","):
-                lines[arg.end_lineno - 1] = row[:pos] + "," + row[pos:]
-            prefix = f"    {key},\n" + prefix
-    elif call.lineno == call.end_lineno:
-        prefix += key
-    else:
-        prefix = f"    {key},\n" + prefix
-    lines[index] = prefix + line[end:]
+    if row == 1:
+        offset += len(line.encode()[: call.col_offset].decode())
+    separator = ", " if call.args else ""
+    lines[index] = line[:offset] + separator + key + line[offset:]
     lines.insert(
         slots[0].lineno - 1, f"from control_plane.modules import {name} as {key}\n"
     )
@@ -95,7 +95,9 @@ def plan_authority(root: Path, name: str) -> dict[Path, str]:
     """Legacy and standalone scaffolds still work before the project template upgrade."""
     app = root / "control_plane/app_modules.py"
     if any(p.is_symlink() for p in (app, app.parent, app.parent / "modules")):
-        raise SystemExit("refusing to write through a symbolic link under control_plane")
+        raise SystemExit(
+            "refusing to write through a symbolic link under control_plane"
+        )
     if not app.is_file():
         return {}
     file = app.parent / "modules" / (name + ".py")
