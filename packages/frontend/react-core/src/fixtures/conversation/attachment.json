@@ -8,5 +8,8 @@
   "requires": [
     "files"
   ],
-  "optional": true
+  "optional": true,
+  "requiredKinds": {
+    "files": "capability"
+  }
 }

@@ -46,7 +46,12 @@ export interface ConversationRun {
 }
 
 export class ConversationStreamError extends Error {
-  constructor(readonly at: number, readonly rule: string) {
+  constructor(
+    readonly at: number,
+    readonly rule: string,
+    /** Only the accepted prefix. Never expose the rejected event or resume this run. */
+    readonly partial?: Readonly<ConversationRun>,
+  ) {
     super(`Conversation event ${at} violates ${rule}`);
   }
 }
@@ -81,11 +86,15 @@ export function acceptsConversationEvent(value: unknown, matchesSchema: Conversa
   });
 }
 
-/** Read one complete run in wire order. A malformed prefix never becomes a transcript. */
+/** Read one complete run in wire order. An error carries the accepted prefix as a failed run. */
 export function readConversationRun(events: readonly unknown[], matchesSchema: ConversationEventValidator): ConversationRun {
   const run: ConversationRun = {
     items: [], outcome: null, usage: [], context: null, handoff: null, interrupt: null, error: null,
   };
+  const failure = (at: number, rule: string) => new ConversationStreamError(at, rule, {
+    ...run, outcome: "error", interrupt: null,
+    error: { code: rule, message: `Conversation event ${at} violates ${rule}` },
+  });
   let first: Event | undefined;
   const items = new Map<string, ConversationItem>();
   const names = new Map<string, string>();
@@ -94,7 +103,7 @@ export function readConversationRun(events: readonly unknown[], matchesSchema: C
   const calls = new Map<string, "open" | "ended" | "answered">();
   const add = (item: ConversationItem) => { items.set(item.id, item); run.items.push(item); };
   for (const [at, raw] of events.entries()) {
-    if (!acceptsConversationEvent(raw, matchesSchema)) throw new ConversationStreamError(at, "events-are-valid");
+    if (!acceptsConversationEvent(raw, matchesSchema)) throw failure(at, "events-are-valid");
     const e = raw as Event;
     const { type, messageId: id, toolCallId: call } = e;
     const broken: string[] = [];
@@ -129,7 +138,7 @@ export function readConversationRun(events: readonly unknown[], matchesSchema: C
         broken.push("closed-before-finish");
       }
     }
-    if (broken.length) throw new ConversationStreamError(at, broken.sort()[0]);
+    if (broken.length) throw failure(at, broken.sort()[0]);
 
     const text = items.get(id);
     const tool = items.get(call);
@@ -185,7 +194,7 @@ export function readConversationRun(events: readonly unknown[], matchesSchema: C
         break;
     }
   }
-  if (!events.length) throw new ConversationStreamError(0, "starts-with-run-started");
-  if (run.outcome === null) throw new ConversationStreamError(events.length, "ends-with-one-terminal");
+  if (!events.length) throw failure(0, "starts-with-run-started");
+  if (run.outcome === null) throw failure(events.length, "ends-with-one-terminal");
   return run;
 }

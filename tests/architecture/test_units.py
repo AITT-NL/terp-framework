@@ -198,6 +198,8 @@ def test_conversation_preset_and_ui_use_the_same_plan():
     )
     assert "attachment" in with_files["placements"]["conversation.composer"]
     assert not with_files["omitted"]
+    wrong_kind = resolve([*manifests, dict(schemaVersion=1,kind="module",name="files")])
+    assert wrong_kind["omitted"] == {"attachment":"missing capability files (found module)"}
     source = (root / "conversationRun.ts").read_text()
     assert "import " not in source
 
