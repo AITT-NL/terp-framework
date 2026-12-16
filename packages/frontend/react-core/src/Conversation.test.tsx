@@ -5,10 +5,10 @@ import Ajv2020 from "@redocly/ajv/dist/2020";
 import schema from "@terpjs/spec/conversation-events.schema.json";
 import fixtures from "@terpjs/spec/conversation-events.fixtures.json";
 
-import { Conversation, type ConversationProps } from "./Conversation";
-import { ConversationContext } from "./ConversationContext";
-import { ConversationQueue } from "./ConversationQueue";
-import { readConversationRun } from "./conversationRun";
+import { Conversation, type ConversationProps } from "@terpjs/react-core/conversations";
+import { ConversationContext } from "@terpjs/react-core/conversations/context";
+import { ConversationQueue } from "@terpjs/react-core/conversations/queue";
+import { readConversationRun } from "@terpjs/react-core/conversations/run";
 import plan from "./fixtures/conversation/plan.json";
 
 afterEach(cleanup);

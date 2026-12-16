@@ -12,6 +12,10 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Import the new conversation pilot from `@terpjs/react-core/conversations`.
+  Its `/context`, `/queue` and `/run` entries are independent. The existing
+  `ConversationComposer` remains available from the package root.
+
 - React apps can render a controlled `Conversation` with independent queue
   and context extensions. The unit resolver reports extension placements and
   optional omissions. `readConversationRun` validates and replays a recorded

@@ -6,6 +6,10 @@
   "exports": {
     ".": "./src/index.ts",
     "./layout.manifest.json": "./src/layout.manifest.json",
+    "./conversations": "./src/conversations/Conversation.tsx",
+    "./conversations/context": "./src/conversations/ConversationContext.tsx",
+    "./conversations/queue": "./src/conversations/ConversationQueue.tsx",
+    "./conversations/run": "./src/conversations/conversationRun.ts",
     "./testing": "./src/testing.ts"
   },
   "types": "./src/index.ts",

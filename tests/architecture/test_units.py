@@ -198,7 +198,7 @@ def test_conversation_preset_and_ui_use_the_same_plan():
     )
     assert "attachment" in with_files["placements"]["conversation.composer"]
     assert not with_files["omitted"]
-    source = (root / "conversationRun.ts").read_text()
+    source = (root / "conversations" / "conversationRun.ts").read_text()
     assert "import " not in source
 
 

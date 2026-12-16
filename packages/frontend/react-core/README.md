@@ -374,6 +374,21 @@ the server accepts it. The caller owns the conversation, run and provider connec
 
 ### A conversation composed from units
 
+Import only the parts your app uses. Each UI entry uses the public component
+root, so the same tokens, stylesheet and localization context apply. The
+logic-only reader can run without React. The existing composer stays at
+the package root.
+
+```ts
+import { Conversation } from "@terpjs/react-core/conversations";
+import { ConversationContext } from "@terpjs/react-core/conversations/context";
+import { ConversationQueue } from "@terpjs/react-core/conversations/queue";
+import { readConversationRun } from "@terpjs/react-core/conversations/run";
+```
+
+A plain app imports none of these entries. Implement an app-specific extension
+in the app, then register it with the same map as a built-in extension.
+
 `Conversation` accepts a labelled transcript, message content, the controlled
 `composer` props, an optional working label, a resolved `plan` and an
 `extensions` map of React components. It renders the points

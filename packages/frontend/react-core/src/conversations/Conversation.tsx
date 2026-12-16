@@ -1,8 +1,6 @@
 import type { ComponentType, ReactNode } from "react";
 
-import { ConversationComposer, type ConversationComposerProps } from "./ConversationComposer";
-import { Stack } from "./layout";
-import { useUiText, type UiText } from "./uiText";
+import { ConversationComposer, Stack, useUiText, type ConversationComposerProps, type UiText } from "@terpjs/react-core";
 
 /** The part of a resolved unit plan that supplies the surface's extension points. */
 export interface ConversationPlan {

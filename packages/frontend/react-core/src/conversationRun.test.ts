@@ -2,7 +2,7 @@ import Ajv2020 from "@redocly/ajv/dist/2020";
 import schema from "@terpjs/spec/conversation-events.schema.json";
 import fixtures from "@terpjs/spec/conversation-events.fixtures.json";
 import { describe, expect, it } from "vitest";
-import { acceptsConversationEvent, readConversationRun } from "./conversationRun";
+import { acceptsConversationEvent, readConversationRun } from "@terpjs/react-core/conversations/run";
 
 const matchesSchema = new Ajv2020({strict: false}).compile(schema);
 

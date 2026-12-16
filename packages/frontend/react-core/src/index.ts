@@ -89,14 +89,6 @@ export type {
   SplitPaneRole,
   SplitListWidth,
 } from "./SplitPage";
-export { Conversation } from "./Conversation";
-export type { ConversationProps, ConversationPlan, ConversationPoint, ConversationExtensionProps } from "./Conversation";
-export { ConversationQueue } from "./ConversationQueue";
-export type { ConversationQueueProps } from "./ConversationQueue";
-export { ConversationContext } from "./ConversationContext";
-export type { ConversationContextProps } from "./ConversationContext";
-export { acceptsConversationEvent, readConversationRun, ConversationStreamError } from "./conversationRun";
-export type { ConversationEventValidator, ConversationItem, ConversationRun } from "./conversationRun";
 export { ConversationComposer } from "./ConversationComposer";
 export type { ConversationComposerProps } from "./ConversationComposer";
 export { CanvasHost, WorkspacePage } from "./WorkspacePage";

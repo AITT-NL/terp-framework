@@ -1,4 +1,4 @@
-import { useUiText, type UiText } from "./uiText";
+import { useUiText, type UiText } from "@terpjs/react-core";
 
 export interface ConversationContextProps {
   label: UiText;

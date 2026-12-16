@@ -663,13 +663,9 @@ describe("data-terp markers", () => {
     // added for bundle size, plus tree-shaking, would remove it silently and the first
     // symptom would be Markdown's blocks collapsing into one grid item. So the property
     // itself is what this pins.
-    // One way into this package's MODULES, which is the property. Two kinds of subpath do not
-    // weaken it. Data: `./layout.manifest.json` is JSON a tool reads out of node_modules, no
-    // module imports it, and importing JSON loads no JavaScript at all. And a code subpath that
-    // imports nothing from this package — `./testing`, the test-setup polyfill (ADR 0155) —
-    // loads no component and no rule, so it cannot render anything without the sheet. Asserted
-    // by what each further code entry imports rather than by key count, so that publishing a
-    // second way into the components is what fails, and a self-contained module is not.
+    // A component subpath must enter through the public package root like
+    // an app. A relative import could reach a primitive without its sheet.
+    // Standalone readers and the testing polyfill need no component import.
     const codeEntries = Object.entries(manifest.exports).filter(([, target]) =>
       /\.(ts|tsx|js|mjs|cjs)$/.test(target),
     );
@@ -677,9 +673,12 @@ describe("data-terp markers", () => {
     for (const [subpath, target] of codeEntries.filter(([key]) => key !== ".")) {
       const text = sources[target.replace(/^\.\/src\//, "./")];
       expect(text, `${subpath} points at ${target}, not a module in src/`).toBeDefined();
+      if (target.endsWith(".tsx")) {
+        expect(stripComments(text ?? ""), subpath).toMatch(/from\s+["']@terpjs\/react-core["']/);
+      }
       expect(
         stripComments(text ?? ""),
-        `${subpath} imports from this package, which makes it a second way into its modules`,
+        `${subpath} bypasses the public component entry`,
       ).not.toMatch(/(?:from|import)\s*\(?\s*["']\.{1,2}\//);
     }
     expect(

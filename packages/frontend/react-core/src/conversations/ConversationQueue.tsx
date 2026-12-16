@@ -1,6 +1,4 @@
-import { Stack } from "./layout";
-import { Button } from "./ui/Button";
-import { useUiText, type UiText } from "./uiText";
+import { Button, Stack, useUiText, type UiText } from "@terpjs/react-core";
 
 export interface ConversationQueueProps {
   label: UiText;
