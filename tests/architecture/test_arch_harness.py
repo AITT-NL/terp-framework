@@ -3599,6 +3599,9 @@ def test_operations_reference_catalog(tmp_path: pathlib.Path) -> None:
         "operations_reference_catalog"
     }
 
+    _write(tmp_path, "control_plane/operations.py",
+           "NOTES_DELETE = OperationDefinition('notes.delete', 'Delete')\n"
+           "NOTES_LIST = OperationDefinition('notes.list', 'List')\n")
     # Typed catalog constants (Name / Attribute) are clean at both call sites, and a
     # route declaring no operation at all is not this rule's concern -- that is
     # routes_declare_operation's question, not drift's.

@@ -52,6 +52,7 @@ def test_cut_separates_two_handlers_of_the_same_event():
 def test_example_names_the_unprefixed_table_and_each_shared_declaration():
     view = json.loads(example("module", "notes", "--json"))
     assert view["tables"] == ["note"]
+    assert view["authority"] == ["control_plane/modules/notes.py"]
     assert view["tests"] == ["tests/test_notes_api.py"]
     assert "frontend/src/modules/notes/module.tsx" in view["frontend"]
     assert "app/modules/notes/router.py" in view["backend"]
@@ -67,14 +68,14 @@ def test_example_names_the_unprefixed_table_and_each_shared_declaration():
     declarations = view["declarations"]
     assert len(declarations["operations"]) == 5
     assert declarations["operations"]["notes.list_notes"] == location(
-        "control_plane/operations.py", "NOTES_LIST ="
+        "control_plane/modules/notes.py", "NOTES_LIST ="
     )
     assert declarations["events"] == {
-        "notes.note.created": location("control_plane/events.py", "NOTE_CREATED =")
+        "notes.note.created": location("control_plane/modules/notes.py", "NOTE_CREATED =")
     }
     assert declarations["permissions"] == {
         "notes.delete": location(
-            "control_plane/permissions.py", "NOTES_DELETE_PERMISSION ="
+            "control_plane/modules/notes.py", "NOTES_DELETE_PERMISSION ="
         )
     }
     assert {e["to"]["module"] for e in view["edges"]} == {"access", "tasks", None}

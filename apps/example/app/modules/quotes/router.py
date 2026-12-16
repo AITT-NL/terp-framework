@@ -4,7 +4,7 @@ from terp.core import build_crud_router
 
 from app.modules.quotes.schemas import QuoteCreate, QuoteRead, QuoteUpdate
 from app.modules.quotes.service import QuoteService
-from control_plane.operations import (
+from control_plane.modules.quotes import (
     QUOTES_CREATE,
     QUOTES_DELETE,
     QUOTES_GET,

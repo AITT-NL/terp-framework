@@ -5,15 +5,16 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from types import ModuleType
 
 from terp.core.audit import AuditPolicy
-from terp.core.events import EventCatalog
-from terp.core.jobs import JobCatalog
+from terp.core.events import EventCatalog, EventDefinition
+from terp.core.jobs import JobCatalog, JobDefinition
 from terp.core.module_spec import ModuleSpec
-from terp.core.operations import OperationCatalog
+from terp.core.operations import OperationCatalog, OperationDefinition
 from terp.core.passwords import PasswordPolicy
-from terp.core.permissions import PermissionModel
-from terp.core.scheduling import ScheduleCatalog
+from terp.core.permissions import Permission, PermissionModel
+from terp.core.scheduling import ScheduleCatalog, ScheduleDefinition
 from terp.core.security import SecurityConfig
 
 
@@ -176,4 +177,48 @@ class ControlPlane:
         ]
 
 
-__all__ = ["ControlPlane"]
+
+@dataclass(frozen=True)
+class ModuleAuthority:
+    """The five catalogs' inputs from the files the app explicitly registers.
+
+    There is no discovery. An extra file or a business module cannot register
+    itself. The catalogs still own uniqueness and value checks.
+    """
+
+    operations: tuple[OperationDefinition, ...] = ()
+    permissions: tuple[Permission, ...] = ()
+    events: tuple[EventDefinition, ...] = ()
+    jobs: tuple[JobDefinition, ...] = ()
+    schedules: tuple[ScheduleDefinition, ...] = ()
+
+    @classmethod
+    def from_modules(cls, *files: ModuleType) -> ModuleAuthority:
+        """Read all five typed sets from each control_plane.modules.<name>."""
+        seen = set()
+        for file in files:
+            parent, _, name = file.__name__.rpartition(".")
+            if parent != "control_plane.modules" or name.startswith("_") or name in seen:
+                raise ValueError(
+                    f"Register {file.__name__!r} once, from control_plane.modules.<name>"
+                )
+            seen.add(name)
+
+        def collect(kind, expected):
+            for file in files:
+                key = file.__name__.split(".")[-1].upper() + "_" + kind
+                values = vars(file).get(key)
+                if not isinstance(values, tuple) or not all(isinstance(v, expected) for v in values):
+                    raise ValueError(f"{file.__name__}.{key} must be a tuple of {expected.__name__}")
+                yield from values
+
+        return cls(
+            operations=tuple(collect("OPERATIONS", OperationDefinition)),
+            permissions=tuple(collect("PERMISSIONS", Permission)),
+            events=tuple(collect("EVENTS", EventDefinition)),
+            jobs=tuple(collect("JOBS", JobDefinition)),
+            schedules=tuple(collect("SCHEDULES", ScheduleDefinition)),
+        )
+
+
+__all__ = ["ControlPlane", "ModuleAuthority"]

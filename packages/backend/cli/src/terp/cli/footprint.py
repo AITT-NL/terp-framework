@@ -124,6 +124,7 @@ def _lines(view):
         "backend",
         "frontend",
         "tests",
+        "authority",
         "mounts",
         "tables",
         "translations",

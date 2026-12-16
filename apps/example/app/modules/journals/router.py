@@ -17,7 +17,7 @@ from terp.core import Page, PaginationDep, SessionDep, operation
 
 from app.modules.journals.schemas import JournalCreate, JournalRead, JournalUpdate
 from app.modules.journals.service import JournalService
-from control_plane.operations import (
+from control_plane.modules.journals import (
     JOURNALS_CREATE,
     JOURNALS_DELETE,
     JOURNALS_GET,

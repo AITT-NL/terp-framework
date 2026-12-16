@@ -4,7 +4,7 @@ from terp.core import Decisions, ModuleSpec, Policy
 
 from app.modules.quotes.router import router
 from app.modules.quotes.service import QuoteService
-from control_plane.permissions import QUOTES_APPROVE, QUOTES_PLACE
+from control_plane.modules.quotes import QUOTES_APPROVE, QUOTES_PLACE
 
 module = ModuleSpec(
     name="quotes",

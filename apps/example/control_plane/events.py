@@ -10,31 +10,10 @@ boot, so an event name can never drift in as a bare string.
 
 from __future__ import annotations
 
-import uuid
+from terp.core import EventCatalog
 
-from sqlmodel import Field
+from control_plane.app_modules import authority
 
-from terp.core import BaseSchema, EventCatalog, EventDefinition, EventVisibility
+event_catalog = EventCatalog(authority.events)
 
-
-class NoteCreatedPayload(BaseSchema):
-    """The hint payload carried by :data:`NOTE_CREATED` (id + title only).
-
-    Its fields are **auto-extracted from the Note row** by
-    ``EventEmittingService`` (validated ``from_attributes``), so declaring them here
-    is the whole payload contract — the module writes no payload-building code.
-    """
-
-    id: uuid.UUID
-    title: str = Field(max_length=200)
-
-
-NOTE_CREATED = EventDefinition(
-    name="notes.note.created",
-    payload_schema=NoteCreatedPayload,
-    visibility=EventVisibility.INTERNAL,
-)
-
-event_catalog = EventCatalog([NOTE_CREATED])
-
-__all__ = ["NOTE_CREATED", "NoteCreatedPayload", "event_catalog"]
+__all__ = ["event_catalog"]

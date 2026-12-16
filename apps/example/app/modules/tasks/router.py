@@ -10,7 +10,7 @@ from terp.core import Page, PaginationDep, SessionDep, operation
 
 from app.modules.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
 from app.modules.tasks.service import TaskService
-from control_plane.operations import (
+from control_plane.modules.tasks import (
     TASKS_CREATE,
     TASKS_DELETE,
     TASKS_GET,

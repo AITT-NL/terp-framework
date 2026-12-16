@@ -40,6 +40,11 @@ def _run_rule(rule: str, app_root: pathlib.Path) -> list:
     deployment-declaration rules take the project root and the case's
     ``datastore-table.json`` and ``system-package-table.json``.
     """
+    if rule in {"operations_reference_catalog", "policy_refs_resolve"}:
+        # These fixtures carry the sibling registry that the deployed app imports.
+        registry = app_root / "control_plane"
+        if registry.is_dir():
+            registry.rename(app_root.parent / "control_plane")
     if rule == "escape_hatch_budget":
         return arch.check_escape_hatch_budget(
             app_root, budget_path=app_root / "escape-hatch-budget.json"

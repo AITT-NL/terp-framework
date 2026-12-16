@@ -53,7 +53,7 @@ def test_singularize_and_model_name() -> None:
 
 @pytest.mark.parametrize(
     ("name", "model"),
-    [("s", "S"), ("false", "FalseRecord"), ("_2fa", "Module2fa"), ("_", "Module")],
+    [("s", "S"), ("false", "FalseRecord")],
 )
 def test_generated_python_compiles_for_edge_names(
     tmp_path: pathlib.Path, name: str, model: str

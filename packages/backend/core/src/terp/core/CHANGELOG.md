@@ -12,6 +12,13 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Updated templates register each module's app-owned declarations in
+  `control_plane/app_modules.py`. `terp new module` writes five operation definitions
+  and the other four sets in `control_plane/modules/<name>.py`. The catalog checks
+  resolve each import in its declaring file. A leading underscore is reserved.
+  Preview a move from a shared operation catalog with `terp module migrate notes`
+  and review the diff before adding `--apply`. Custom catalogs need a manual review.
+
 - `terp inspect module notes` lists the files, declarations, tests, tables, migration
   history and shared entries that go with a module. `terp inspect cut notes,tasks`
   separates dependencies that cross a proposed boundary from those inside it, with

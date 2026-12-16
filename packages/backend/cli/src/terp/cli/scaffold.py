@@ -24,6 +24,7 @@ from collections.abc import Sequence
 from terp.cli.decisions import project_level
 from terp.cli.profiles import DEFAULT_PROFILE, ModuleProfile, get_profile
 from terp.cli.scaffold_access_test import access_test
+from terp.cli.scaffold_authority import plan_authority
 from terp.cli.scaffold_frontend import frontend_files
 from terp.core.decisions import DecisionLevel
 
@@ -47,6 +48,8 @@ def _pascal(name: str) -> str:
 
 def _validate_name(name: str) -> str:
     """A module name must be a lowercase, importable identifier (no dots / spaces)."""
+    if name.startswith("_"):
+        raise SystemExit(f"invalid module name {name!r}: a leading underscore is reserved")
     if not name.isidentifier() or keyword.iskeyword(name):
         raise SystemExit(
             f"invalid module name {name!r}: use a lowercase Python identifier "
@@ -157,8 +160,14 @@ class {model}Service({base}[{model}, {model}Create, {model}Update]):
 '''
 
 
-def _router_py(model: str, name: str, package: str) -> str:
+def _router_py(model: str, name: str, package: str, registered: bool) -> str:
     singular = _singular(name).lower()
+    authority = (
+        f", operation\nfrom control_plane.modules import {name} as registry" if registered else ""
+    )
+
+    def marker(action: str) -> str:
+        return f"@operation(registry.{name.upper()}_{action})\n" if registered else ""
     return f'''\
 """``{name}`` router — thin CRUD over :class:`{model}Service` using kernel seams only.
 
@@ -172,7 +181,7 @@ import uuid
 
 from fastapi import APIRouter
 
-from terp.core import Page, PaginationDep, SessionDep
+from terp.core import Page, PaginationDep, SessionDep{authority}
 
 from {package}.modules.{name}.schemas import {model}Create, {model}Read, {model}Update
 from {package}.modules.{name}.service import {model}Service
@@ -182,7 +191,7 @@ _service = {model}Service()
 
 
 @router.get("/", response_model=Page[{model}Read])
-def list_{name}(session: SessionDep, pagination: PaginationDep) -> Page[{model}Read]:
+{marker('LIST')}def list_{name}(session: SessionDep, pagination: PaginationDep) -> Page[{model}Read]:
     rows, total = _service.list(session, skip=pagination.skip, limit=pagination.limit)
     return Page[{model}Read].of(
         [{model}Read.model_validate(row) for row in rows], total, pagination
@@ -190,24 +199,24 @@ def list_{name}(session: SessionDep, pagination: PaginationDep) -> Page[{model}R
 
 
 @router.post("/", response_model={model}Read, status_code=201)
-def create_{singular}(payload: {model}Create, session: SessionDep) -> {model}Read:
+{marker('CREATE')}def create_{singular}(payload: {model}Create, session: SessionDep) -> {model}Read:
     return {model}Read.model_validate(_service.create(session, payload))
 
 
 @router.get("/{{item_id}}", response_model={model}Read)
-def get_{singular}(item_id: uuid.UUID, session: SessionDep) -> {model}Read:
+{marker('GET')}def get_{singular}(item_id: uuid.UUID, session: SessionDep) -> {model}Read:
     return {model}Read.model_validate(_service.get(session, item_id))
 
 
 @router.patch("/{{item_id}}", response_model={model}Read)
-def update_{singular}(
+{marker('UPDATE')}def update_{singular}(
     item_id: uuid.UUID, payload: {model}Update, session: SessionDep
 ) -> {model}Read:
     return {model}Read.model_validate(_service.update(session, item_id, payload))
 
 
 @router.delete("/{{item_id}}", status_code=204)
-def delete_{singular}(item_id: uuid.UUID, session: SessionDep) -> None:
+{marker('DELETE')}def delete_{singular}(item_id: uuid.UUID, session: SessionDep) -> None:
     _service.delete(session, item_id)
 '''
 
@@ -300,19 +309,19 @@ def _test_py(model: str, name: str, package: str) -> str:
     return _TEST_PY.format(model=model, name=name, package=package)
 
 
-def _files(name: str, package: str, profile: ModuleProfile, level: DecisionLevel) -> dict[str, str]:
+def _files(name: str, package: str, profile: ModuleProfile, level: DecisionLevel, registered: bool = False) -> dict[str, str]:
     model = _model_name(name)
     return {
         "__init__.py": "",
         "models.py": _models_py(model, name, profile),
         "schemas.py": _schemas_py(model),
         "service.py": _service_py(model, name, package, profile),
-        "router.py": _router_py(model, name, package),
+        "router.py": _router_py(model, name, package, registered),
         "module.py": _module_py(name, package, profile, level),
     }
 
 
-def _test_files(name: str, package: str, profile: ModuleProfile) -> dict[str, str]:
+def _test_files(name: str, package: str, profile: ModuleProfile, registered: bool = False) -> dict[str, str]:
     """The module's test package, written to ``<project>/tests/<name>/``.
 
     Not into the module directory: this platform keeps a project's tests in one tree,
@@ -323,7 +332,7 @@ def _test_files(name: str, package: str, profile: ModuleProfile) -> dict[str, st
     return {
         "__init__.py": "",
         f"test_{name}_module.py": _test_py(_model_name(name), name, package),
-        f"test_{name}_access.py": access_test(_model_name(name), name, package, profile),
+        f"test_{name}_access.py": access_test(_model_name(name), name, package, profile, registered),
     }
 
 
@@ -373,9 +382,14 @@ def new_module(
             f"refusing to overwrite existing frontend module directory: {frontend_destination}"
         )
 
+    authority = plan_authority(root_path, name)
     destination.mkdir(parents=True)
     created: list[pathlib.Path] = []
-    for filename, content in _files(name, package, module_profile, level).items():
+    for path, text in authority.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        created.append(path)
+    for filename, content in _files(name, package, module_profile, level, bool(authority)).items():
         path = destination / filename
         path.write_text(content, encoding="utf-8")
         created.append(path)
@@ -386,7 +400,7 @@ def new_module(
     # owing a debt nobody mentioned.
     tests_destination = root_path / "tests" / name
     tests_destination.mkdir(parents=True, exist_ok=True)
-    for filename, content in _test_files(name, package, module_profile).items():
+    for filename, content in _test_files(name, package, module_profile, bool(authority)).items():
         path = tests_destination / filename
         if path.exists():
             continue  # never clobber a test someone already wrote

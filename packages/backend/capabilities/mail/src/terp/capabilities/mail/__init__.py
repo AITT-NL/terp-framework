@@ -58,7 +58,10 @@ from terp.capabilities.mail.settings import (
     parse_address,
 )
 
+MAIL_JOBS = (MAIL_SEND,)
+
 __all__ = [
+    "MAIL_JOBS",
     "MAIL_SEND",
     "MAX_RECIPIENTS",
     "CapturingMailTransport",

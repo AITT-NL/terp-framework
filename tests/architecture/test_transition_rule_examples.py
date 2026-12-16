@@ -17,7 +17,7 @@ def test_worked_quote_moves_are_advisory_until_the_exact_examples_are_confirmed(
     tmp_path,
 ):
     app = Path(__file__).resolve().parents[2] / "apps/example"
-    for relative in ("app/modules/quotes/models.py", "control_plane/permissions.py"):
+    for relative in ("app/modules/quotes/models.py", "control_plane/modules/quotes.py"):
         target = tmp_path / relative
         target.parent.mkdir(parents=True)
         for folder in target.parents:

@@ -10,6 +10,7 @@ import ast
 import pathlib
 
 from terp.arch._ast import base_name, iter_python_files, parse
+from terp.arch.rules._registry import Registry
 from terp.arch.rules._support import (
     ArchViolation,
     _POLICY_AUTHZ_KEYWORDS,
@@ -223,72 +224,6 @@ def check_public_modules_are_read_only(
 
 
 
-_REGISTRY_MODULE = "control_plane.permissions"
-
-
-def _registry_declared_names(registry: pathlib.Path) -> frozenset[str]:
-    """The authority names ``control_plane/permissions.py`` declares at top level.
-
-    Simple assignments (``BILLING_READ = Permission(...)``), annotated assignments,
-    and names imported into the registry (e.g. the kernel's ``VIEWER``) all count —
-    the registry is the single place an app's authority vocabulary is spelled out.
-    """
-    tree = parse(registry)
-    declared: set[str] = set()
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    declared.add(target.id)
-                elif isinstance(target, ast.Tuple | ast.List):
-                    declared.update(
-                        element.id for element in target.elts if isinstance(element, ast.Name)
-                    )
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            declared.add(node.target.id)
-        elif isinstance(node, ast.ImportFrom):
-            declared.update(alias.asname or alias.name for alias in node.names)
-    return frozenset(declared)
-
-
-def _dotted(node: ast.expr) -> str | None:
-    """Flatten a ``Name`` / dotted ``Attribute`` expression to ``a.b.c``, else ``None``."""
-    parts: list[str] = []
-    while isinstance(node, ast.Attribute):
-        parts.append(node.attr)
-        node = node.value
-    if not isinstance(node, ast.Name):
-        return None
-    parts.append(node.id)
-    return ".".join(reversed(parts))
-
-
-def _registry_bindings(tree: ast.Module) -> tuple[frozenset[str], dict[str, str]]:
-    """How a file names the registry: (module-alias prefixes, member-name map).
-
-    ``from control_plane import permissions as perms`` yields the prefix ``perms``;
-    ``import control_plane.permissions`` yields ``control_plane.permissions``;
-    ``from control_plane.permissions import BILLING_READ as CAN_READ`` maps the local
-    name ``CAN_READ`` to the registry member ``BILLING_READ``.
-    """
-    prefixes: set[str] = set()
-    members: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name == _REGISTRY_MODULE:
-                    prefixes.add(alias.asname or _REGISTRY_MODULE)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0:
-            if node.module == "control_plane":
-                for alias in node.names:
-                    if alias.name == "permissions":
-                        prefixes.add(alias.asname or "permissions")
-            elif node.module == _REGISTRY_MODULE:
-                for alias in node.names:
-                    members[alias.asname or alias.name] = alias.name
-    return frozenset(prefixes), members
-
-
 def _authority_references(tree: ast.Module) -> list[ast.expr]:
     """Every typed-authority expression cited in *tree*.
 
@@ -308,8 +243,10 @@ def _authority_references(tree: ast.Module) -> list[ast.expr]:
                 if keyword.arg in _POLICY_AUTHZ_KEYWORDS
                 and isinstance(keyword.value, ast.Name | ast.Attribute)
             )
-        if name == "require_permission" and node.args:
-            first = node.args[0]
+        if name == "require_permission":
+            first = node.args[0] if node.args else next(
+                (kw.value for kw in node.keywords if kw.arg == "permission"), None
+            )
             if isinstance(first, ast.Name | ast.Attribute):
                 references.append(first)
     return references
@@ -438,56 +375,25 @@ def check_permission_gated_reads_disclose(
 def check_policy_refs_resolve(
     app_root: str | pathlib.Path, *, package: str = "app"
 ) -> list[ArchViolation]:
-    """Every typed authority a ``Policy`` cites resolves in ``control_plane/permissions.py``.
-
-    The build-time half of control-plane registry resolution: boot validation
-    (``ControlPlane.validation_errors``) already refuses an undeclared authority at
-    runtime; this rule catches the same drift at the gate, before the app ever boots.
-    Any reference that traces to the app's authority registry — ``perms.BILLING_READ``
-    via a module alias, or a name imported from ``control_plane.permissions`` — must
-    name something the registry actually declares. References the scan cannot trace to
-    the registry (kernel defaults such as ``Roles.EDITOR``, locally built objects) are
-    left to the runtime check, so the rule stays precise, never heuristic.
-    """
+    """Resolve each app authority in the control-plane file that supplied it."""
     root = pathlib.Path(app_root)
-    registry = root.parent / "control_plane" / "permissions.py"
-    declared = _registry_declared_names(registry) if registry.is_file() else None
     violations: list[ArchViolation] = []
     for path in iter_python_files(root):
         tree = parse(path)
+        registry = Registry(root, tree)
         rel = _rel(path, root)
-        prefixes, members = _registry_bindings(tree)
-        if not prefixes and not members:
-            continue
-        if declared is None:
+        if registry.imports_permissions and not (root.parent / "control_plane/permissions.py").is_file():
             violations.append(
                 ArchViolation(
-                    "policy_refs_resolve",
-                    rel,
-                    1,
+                    "policy_refs_resolve", rel, 1,
                     "imports control_plane.permissions, but the app declares no "
                     "control_plane/permissions.py authority registry",
                 )
             )
             continue
         for reference in _authority_references(tree):
-            member: str | None = None
-            if isinstance(reference, ast.Name):
-                member = members.get(reference.id)
-            else:
-                dotted = _dotted(reference)
-                if dotted is not None and "." in dotted:
-                    prefix, _, attr = dotted.rpartition(".")
-                    if prefix in prefixes:
-                        member = attr
-            if member is not None and member not in declared:
+            if problem := registry.problem(reference):
                 violations.append(
-                    ArchViolation(
-                        "policy_refs_resolve",
-                        rel,
-                        reference.lineno,
-                        f"authority reference {member!r} does not resolve: "
-                        "control_plane/permissions.py declares no such name",
-                    )
+                    ArchViolation("policy_refs_resolve", rel, reference.lineno, problem)
                 )
     return violations

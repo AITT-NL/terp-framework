@@ -12,7 +12,7 @@ A route can say what it does for the person calling it, but only by citing a typ
 
 ## How Terp realises this
 
-OperationDefinition constants from the control-plane operations catalog, cited via the operation(...) route-level marker and the *_operation= keywords a canonical CRUD factory accepts.
+OperationDefinition constants from the control-plane operations catalog, cited via the operation(...) route-level marker and the *_operation= keywords a canonical CRUD factory accepts. An import from control_plane must resolve in the exact file named by the import, including control_plane/modules/<name>.py.
 
 ## If you really need an exception
 

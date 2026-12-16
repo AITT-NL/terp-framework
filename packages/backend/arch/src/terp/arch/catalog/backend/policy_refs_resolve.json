@@ -16,7 +16,7 @@
       "ref": "validation_errors"
     }
   ],
-  "reference": "control_plane/permissions.py is the registry; aliased references like perms.BILLING_READ must resolve there, kernel defaults like Roles.EDITOR are left to ControlPlane.validation_errors at boot.",
+  "reference": "Each permission or policy reference resolves in the file imported from control_plane, including control_plane/modules/<name>.py. Kernel defaults are checked at boot.",
   "opt_out": "# arch-allow-policy-refs-resolve: <reason>",
   "runtime": {
     "applicability": "required",

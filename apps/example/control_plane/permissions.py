@@ -20,21 +20,13 @@ quote requires ``quotes.place``. The quote model binds each grant to its move.
 
 from __future__ import annotations
 
-from terp.core import EDITOR, LabelCoverage, Permission, PermissionModel
+from terp.core import LabelCoverage, PermissionModel
 
-#: Deleting a note — the destructive half of ``notes``, separated from "may write".
-NOTES_DELETE_PERMISSION = Permission(
-    "notes.delete",
-    min_role=EDITOR,
-    label="Delete a note someone else wrote",
-)
-
-QUOTES_APPROVE = Permission("quotes.approve", min_role=EDITOR, label="Approve or reopen a quote")
-QUOTES_PLACE = Permission("quotes.place", min_role=EDITOR, label="Place an approved quote")
+from control_plane.app_modules import authority
 
 permission_model = PermissionModel(
-    permissions=(NOTES_DELETE_PERMISSION, QUOTES_APPROVE, QUOTES_PLACE),
+    permissions=authority.permissions,
     label_coverage=LabelCoverage.STRICT,
 )
 
-__all__ = ["NOTES_DELETE_PERMISSION", "QUOTES_APPROVE", "QUOTES_PLACE", "permission_model"]
+__all__ = ["permission_model"]

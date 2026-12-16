@@ -5,7 +5,7 @@ mutations require EDITOR. The composition root mounts the router behind a guard
 derived from this policy.
 
 The delete route then adds a **named permission** on top of that write tier (see
-``control_plane/permissions.py``), which is why ``requires`` names the ``access``
+``control_plane/modules/notes.py``), which is why ``requires`` names the ``access``
 capability: the route imports ``require_permission`` from it, and the declared edge
 (ADR 0087) is what says out loud that this module does not work without it. The boot
 refuses to mount a module whose declared dependency is not installed, so the
@@ -22,8 +22,8 @@ from terp.core import ModuleAccess, ModuleSpec, Policy
 
 from app.modules.notes.router import router
 from app.modules.notes.service import NoteService
-from control_plane.events import NOTE_CREATED
-from control_plane.permissions import NOTES_DELETE_PERMISSION
+from control_plane.modules.notes import NOTE_CREATED
+from control_plane.modules.notes import NOTES_DELETE_PERMISSION
 
 module = ModuleSpec(
     name="notes",

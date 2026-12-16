@@ -17,7 +17,7 @@ from terp.core import (
     col,
 )
 
-from control_plane.permissions import QUOTES_APPROVE, QUOTES_PLACE
+from control_plane.modules.quotes import QUOTES_APPROVE, QUOTES_PLACE
 
 
 def net_margin(revenue, material_cost, labour_cost):

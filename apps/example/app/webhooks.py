@@ -18,7 +18,7 @@ from terp.core import EventEnvelope
 from terp.capabilities.eventbus import current_event_session, subscribe
 from terp.capabilities.webhooks import enqueue_webhook_deliveries
 
-from control_plane.events import NOTE_CREATED
+from control_plane.modules.notes import NOTE_CREATED
 
 
 @subscribe(NOTE_CREATED)
