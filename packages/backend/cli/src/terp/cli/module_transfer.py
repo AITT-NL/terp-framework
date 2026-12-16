@@ -158,6 +158,13 @@ def export_plan(root, directory, name):
         "manifest": hashlib.sha256(_json(dict(sorted(unit.items())))).hexdigest(),
         "locales": _locales(root, name) if report["frontend"] else {},
         "review": {
+            # A client hook can be optional. Flag its source for review without
+            # forcing a backend-only installation to mount a channel.
+            "realtimeClients": sorted(
+                key
+                for key in report["frontend"]
+                if key.endswith((".ts", ".tsx")) and b"useRealtimeChannel" in data[key]
+            ),
             "sharedFixtures": _shared_fixtures(root, package, report),
             "wiring": _wiring(data[f"{package}/modules/{name}/module.py"]),
             "edges": report["edges"],
