@@ -17,6 +17,7 @@ from __future__ import annotations
 from terp.core import Misfire, ScheduleCatalog, ScheduleDefinition
 
 from app.modules.notices.jobs import SNAPSHOT_TAKE
+from control_plane.app_modules import authority
 
 #: On the hour. A snapshot an hour is often enough to see the job run in a workbench left
 #: open, and rare enough that the upstream never notices it. A snapshot taken late is still
@@ -29,6 +30,6 @@ SNAPSHOT_HOURLY = ScheduleDefinition(
     misfire=Misfire.RUN_ONCE,
 )
 
-schedule_catalog = ScheduleCatalog((SNAPSHOT_HOURLY,))
+schedule_catalog = ScheduleCatalog((SNAPSHOT_HOURLY, *authority.schedules))
 
 __all__ = ["SNAPSHOT_HOURLY", "schedule_catalog"]
