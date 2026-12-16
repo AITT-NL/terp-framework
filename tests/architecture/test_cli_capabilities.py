@@ -336,3 +336,11 @@ def test_the_json_manifest_carries_both_halves(tmp_path: pathlib.Path) -> None:
     leases = [c for c in document["capabilities"] if c["name"] == "leases"][0]
     assert "build_holder_router" in leases["seams"]
     assert "build_holder_router" in leases["unwired_seams"]
+
+
+def test_capability_scan_excludes_build_output_only_below_app_root(tmp_path):
+    root = tmp_path / "build" / "receiver"
+    (root / "build").mkdir(parents=True)
+    (root / "main.py").write_text("APP = 'DatabaseLeaseStore'\n", encoding="utf-8")
+    (root / "build/generated.py").write_text("EXCLUDED = True\n", encoding="utf-8")
+    assert app_sources(root).strip() == "APP = 'DatabaseLeaseStore'"
