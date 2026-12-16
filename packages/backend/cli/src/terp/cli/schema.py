@@ -176,7 +176,7 @@ def project_package(root: pathlib.Path) -> str:
     packages = sorted(
         path.parent.name
         for path in root.glob("*/modules")
-        if path.is_dir() and path.parent.name.isidentifier()
+        if path.is_dir() and path.parent.name.isidentifier() and path.parent.name != "control_plane"
     )
     if len(packages) > 1:
         raise IncompleteRuleDiscovery(f"Cannot identify one app package among {', '.join(packages)}")

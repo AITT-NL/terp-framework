@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from pathlib import PurePosixPath
 
 from terp.cli.capabilities import CAPABILITIES
 
-from terp.core.routing import declared_operation, iter_declaring_routes
+from terp.core.routing import (
+    declared_operation,
+    iter_declaring_routes,
+    route_permission_names,
+)
 
 
 def _end(module, source):
@@ -53,7 +58,17 @@ class Graph:
                 self.claims["jobs", job.name].add(owner)
 
     def owners(self, kind, name):
+        obj = self.catalogs[kind].get(name)
+        location = self.sources.declaration(obj, name)
+        if location:
+            file = PurePosixPath(location.partition(":")[0])
+            if file.parent == PurePosixPath("control_plane/modules"):
+                return {file.stem}
         prefix = name.partition(".")[0]
+        # An operation decorator identifies a consumer. Shared catalogs
+        # can still identify an owner by the operation's dotted name.
+        if kind == "operations" and prefix in self.specs:
+            return {prefix}
         return self.claims.get((kind, name)) or (
             {prefix} if prefix in self.specs else set()
         )
@@ -65,6 +80,26 @@ class Graph:
                 if module in self.owners(kind, name):
                     result[kind][name] = self.sources.declaration(obj, name)
         return result
+
+    def _route_references(self):
+        for module, spec in self.specs.items():
+            for route in iter_declaring_routes(
+                spec.router.routes if spec.router else ()
+            ):
+                refs = {("permissions", name) for name in route_permission_names(route)}
+                if operation := declared_operation(route.endpoint):
+                    refs.add(("operations", operation.id))
+                for kind, name in sorted(refs):
+                    for owner in sorted(self.owners(kind, name) - {module}):
+                        target = self.sources.declaration(
+                            self.catalogs[kind].get(name), name
+                        )
+                        yield _edge(
+                            kind.removesuffix("s"),
+                            name,
+                            _end(module, self.sources.handler(route.endpoint)[1]),
+                            _end(owner, target),
+                        )
 
     def _subscriptions(self):
         # Prefer the actual registration. A manifest subscription without a
@@ -149,6 +184,7 @@ class Graph:
                         self.sources.field(dependency) or capabilities.get(dependency),
                     ),
                 )
+        yield from self._route_references()
         yield from self._subscriptions()
         yield from self._jobs()
         for table in self.tables.values():

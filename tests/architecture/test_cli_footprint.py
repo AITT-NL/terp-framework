@@ -83,6 +83,7 @@ def test_example_names_the_unprefixed_table_and_each_shared_declaration():
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     """Two app modules, a job with two producers and a subscriber outside both."""
+    from terp.capabilities.eventbus import registry
     from terp.cli import schema
     from terp.core.migrations import MigrationTree
 
@@ -253,6 +254,7 @@ const count = <Trans id="legacy.count" />;
     ]
     monkeypatch.setattr(schema, "import_declared_models", lambda *a, **kw: trees)
     monkeypatch.setattr(schema, "build_schema_graph", lambda trees: {"tables": tables})
+    monkeypatch.setattr(registry, "_HANDLERS", {})
     monkeypatch.setattr(sys, "path", sys.path.copy())
     yield tmp_path
     for name in list(sys.modules):
@@ -416,3 +418,80 @@ def test_foreign_key_into_a_capability_and_unmapped_target(project, capsys):
     assert "Cannot locate referenced table 'item'" in inspect(
         project, capsys, "cut", "orders", status=1
     )
+
+
+@pytest.mark.parametrize(
+    "kind,registry",
+    [
+        ("permission", "modules.orders"),
+        ("operation", "modules.orders"),
+        ("operation", "operations"),
+    ],
+)
+def test_route_references_have_both_ends_without_other_edges(
+    project, capsys, monkeypatch, kind, registry
+):
+    from terp.cli import schema
+
+    monkeypatch.setattr(schema, "build_schema_graph", lambda trees: {"tables": []})
+    directory = project / "control_plane/modules"
+    directory.mkdir(parents=True)
+    for name in list(sys.modules):
+        if name == "control_plane" or name.startswith("control_plane."):
+            monkeypatch.delitem(sys.modules, name)
+    (directory.parent / "__init__.py").touch()
+    (directory / "__init__.py").touch()
+    file = "control_plane/" + registry.replace(".", "/") + ".py"
+    (project / file).write_text(
+        "from terp.core import EDITOR, OperationDefinition, Permission\n"
+        'READ = Permission("orders.read", min_role=EDITOR)\n'
+        'SHOW = OperationDefinition("orders.show", "Show orders")\n'
+    )
+    (project / "sample_app/plane.py").write_text(
+        "from terp.core import ControlPlane, OperationCatalog, PermissionModel\n"
+        f"from control_plane.{registry} import READ, SHOW\n"
+        "plane = ControlPlane(operations=OperationCatalog((SHOW,)), "
+        "permissions=PermissionModel(permissions=(READ,)))\n"
+    )
+    (project / "sample_app/modules/orders/module.py").write_text(
+        'from terp.core import ModuleSpec\nmodule = ModuleSpec(name="orders")\n'
+    )
+    reference, name, line = (
+        (
+            '@router.get("/", dependencies=[Depends(require_permission(READ))])',
+            "orders.read",
+            2,
+        )
+        if kind == "permission"
+        else ('@router.get("/")\n@operation(SHOW)', "orders.show", 3)
+    )
+    (project / "sample_app/modules/labels/module.py").write_text(
+        "from fastapi import APIRouter, Depends\n"
+        "from terp.core import ModuleSpec, operation, Policy\n"
+        "from terp.capabilities.access import require_permission\n"
+        f"from control_plane.{registry} import READ, SHOW\n"
+        "router = APIRouter()\n"
+        f"{reference}\n"
+        "def read(): return []\n"
+        'module = ModuleSpec(name="price", router=router, policy=Policy.default())\n'
+    )
+    expected = {
+        "kind": kind,
+        "name": name,
+        "from": {"module": "price", "source": "sample_app/modules/labels/module.py:6"},
+        "to": {"module": "orders", "source": f"{file}:{line}"},
+    }
+    try:
+        for module in ("price", "orders"):
+            report = inspect(project, capsys, "module", module, "--json")
+            assert report["edges"] == [expected]
+            assert (name in report["declarations"][kind + "s"]) == (module == "orders")
+            assert inspect(project, capsys, "cut", module, "--json")["crossing"] == [
+                expected
+            ]
+        both = inspect(project, capsys, "cut", "price,orders", "--json")
+        assert both["inside"] == [expected] and not both["crossing"]
+    finally:
+        for key in list(sys.modules):
+            if key == "control_plane" or key.startswith("control_plane."):
+                del sys.modules[key]

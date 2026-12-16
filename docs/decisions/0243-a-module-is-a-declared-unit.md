@@ -191,9 +191,11 @@ control-plane and schema inspections. They read the composition root as source
 so inspection runs no startup migration check. They include unmounted manifests
 and direct subscriptions in files the app imports only at startup.
 
-Until decisions 1 and 2 land, a route, permission claim, event emitter or job
-handler identifies its module where available. Otherwise the dotted prefix is
-a convention, including for schedules. The report gives locations in the
+A declaration in `control_plane/modules/<name>.py` belongs to that module.
+Routes refer to operations and permissions through the endpoint and its resolved
+dependency tree. For shared catalogs, operation ids with a known module prefix
+identify their owner. Otherwise the inspector uses route and manifest claims,
+event emitters and job handlers before falling back to a naming convention. The report gives locations in the
 existing shared catalogs. It adds no naming check and moves no authority.
 
 ### 4. A module is the first of six kinds of unit
