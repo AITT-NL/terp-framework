@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@terpjs/contract/tokens.css";
 import { Button, Stack, TerpMark } from "@terpjs/react-core";
@@ -44,6 +44,13 @@ function update(state: State, action: Action): State {
 }
 
 function Demo() {
+  const main = useRef<HTMLElement>(null);
+  function composerAction(action: Action) {
+    // Restore focus before the initiating button disappears or becomes disabled.
+    // Incoming replies and sample prompts must not steal it from other controls.
+    main.current?.querySelector<HTMLTextAreaElement>("aside textarea")?.focus();
+    dispatch(action);
+  }
   const [draft, setDraft] = useState("");
   const [{ messages, running, queued }, dispatch] = useReducer(update, {
     messages: [{ id: "hello", authorLabel: "Assistant", content: "I can walk you through this inventory transfer. Choose a sample question to begin." }],
@@ -58,7 +65,7 @@ function Demo() {
   }, [running]);
 
   useEffect(() => {
-    const log = document.querySelector<HTMLElement>('aside [role="log"]');
+    const log = main.current?.querySelector<HTMLElement>('aside [role="log"]');
     if (log) log.scrollTop = log.scrollHeight;
   }, [messages]);
 
@@ -69,7 +76,7 @@ function Demo() {
   return (
     <>
       <header><TerpMark /><strong>Terp</strong><span> / </span>Module transfer</header>
-      <main>
+      <main ref={main}>
         <section>
           <div className="overline">Transfer preview</div>
           <h1>Inventory</h1>
@@ -98,7 +105,7 @@ function Demo() {
           heading={<>
             <div className="heading"><h2>Transfer assistant</h2><span>Recorded</span></div>
             {!running && queued.length > 0 && (
-              <Button variant="secondary" onClick={() => dispatch({ type: "resume" })}>Resume queue</Button>
+              <Button variant="secondary" onClick={() => composerAction({ type: "resume" })}>Resume queue</Button>
             )}
           </>}
           label="Transfer assistant"
@@ -110,12 +117,12 @@ function Demo() {
             label: "Queued questions", queued: queued.map((item, index) => ({
               ...item, removeLabel: "Remove question " + (index + 1),
             })),
-            onRemove: id => dispatch({ type: "remove", id }),
+            onRemove: id => composerAction({ type: "remove", id }),
           }}
           composer={{
             draft, onDraftChange: setDraft, messageLabel: "Message", sendLabel: busy ? "Queue" : "Send",
-            onSend(text) { submit(text); setDraft(""); },
-            stop: running ? { label: "Stop", onStop: () => dispatch({ type: "stop" }) } : undefined,
+            onSend(text) { composerAction({ type: "submit", draft: { id: crypto.randomUUID(), text } }); setDraft(""); },
+            stop: running ? { label: "Stop", onStop: () => composerAction({ type: "stop" }) } : undefined,
           }}
         />
       </main>

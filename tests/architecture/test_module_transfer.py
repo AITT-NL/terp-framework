@@ -57,6 +57,7 @@ def project(tmp_path, monkeypatch):
         "budgets": [],
     }
     monkeypatch.setattr(transfer, "inspect_module", lambda root, name: report)
+    monkeypatch.setattr(transfer, "spec_wiring", lambda *args: set())
     for root in (source, target):
         for name in ("@terpjs/contract", "@terpjs/react-core"):
             write(root, f"frontend/node_modules/{name}/package.json", json.dumps({
@@ -255,6 +256,8 @@ def test_recheck_source_without_executing_it(project, monkeypatch):
 
     with pytest.raises(ValueError, match="Undeclared"):
         verify(requires=[])
+    with pytest.raises(ValueError, match="capability kinds"):
+        verify(requiredKinds={})
     with pytest.raises(ValueError, match="inventory"):
         verify(tables=[])
     extra = write(
@@ -517,3 +520,41 @@ def test_backend_only_needs_no_node_installation(tmp_path):
     assert compatibility(tmp_path, tmp_path / "pyproject.toml", False) == {
         "terp-core": version("terp-core")
     }
+
+
+def test_same_named_app_module_cannot_supply_a_capability(project, monkeypatch):
+    bundle, target = exported(project)
+    write(target, "pyproject.toml", "[project]\n")
+    monkeypatch.setattr(
+        transfer,
+        "_installed",
+        lambda *_: iter([dict(schemaVersion=1, name="access", kind="module")]),
+    )
+    before = snapshot(target)
+    with pytest.raises(SystemExit, match="capability access"):
+        main(["module", "add", str(bundle), "--root", str(target), "--apply"])
+    assert snapshot(target) == before
+
+
+def test_add_requires_actual_mounts_for_spec_requires(project, monkeypatch):
+    source, _, target = project
+    report = transfer.inspect_module(source, "notes")
+    report["edges"] = [
+        {
+            "kind": "requires",
+            "from": {"module": "notes"},
+            "to": {"module": "stockrooms"},
+        }
+    ]
+    bundle, _ = exported(project)
+    original = transfer._installed
+
+    def installed(*args):
+        yield from original(*args)
+        yield dict(schemaVersion=1, kind="module", name="stockrooms")
+
+    monkeypatch.setattr(transfer, "_installed", installed)
+    before = snapshot(target)
+    with pytest.raises(SystemExit, match="mount.*stockrooms"):
+        main(["module", "add", str(bundle), "--root", str(target), "--apply"])
+    assert before == snapshot(target)

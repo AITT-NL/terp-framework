@@ -84,13 +84,14 @@ def manifest(root, report):
         ),
         (),
     )
-    requires = set(
+    capabilities = set(
         imports(
             root / file
             for key in ("backend", "authority", "tests")
             for file in report.get(key, ())
         )
     )
+    requires = capabilities.copy()
     for edge in report["edges"]:
         start, end = edge["from"]["module"], edge["to"]["module"]
         if edge["kind"] == "subscription":
@@ -103,6 +104,11 @@ def manifest(root, report):
             name=name,
             kind="module",
             requires=sorted(requires),
+            **(
+                {"requiredKinds": dict.fromkeys(sorted(capabilities), "capability")}
+                if capabilities
+                else {}
+            ),
             tables=report["tables"],
             legacyTables=sorted(legacy),
         )

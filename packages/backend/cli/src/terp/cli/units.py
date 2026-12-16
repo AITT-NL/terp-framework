@@ -50,6 +50,8 @@ def validate(unit):
     if error:
         raise ValueError(f"Invalid unit at {error.json_path}: {error.message}")
     name = unit["name"]
+    if set(unit.get("requiredKinds", ())) - set(unit.get("requires", ())):
+        raise ValueError(f"{name!r} must list every typed dependency in requires")
     for field in ("suite", "contract"):
         if field in unit and not unit[field].startswith(
             name + ("." if field == "suite" else "@")
@@ -106,8 +108,11 @@ def _links(unit, known, contracts, providers):
     """Return concrete edges and the named requirements which cannot be resolved."""
     links, missing = set(), []
     for name in sorted(set(unit.get("requires", ())) | set(unit.get("members", ()))):
+        expected = unit.get("requiredKinds", {}).get(name)
         if name not in known:
             missing.append(f"unit {name}")
+        elif expected and known[name]["kind"] != expected:
+            missing.append(f"{expected} {name} (found {known[name]['kind']})")
         else:
             links.add(name)
     for contract in unit.get("provides", ()):
