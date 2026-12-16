@@ -205,3 +205,36 @@ def test_cannot_create_flat_test_ambiguity_by_combining_apps(tmp_path):
     with pytest.raises(ValueError, match="ambiguous"):
         check_test_owners(tmp_path, "app", "inventory_item", [])
     check_test_owners(tmp_path, "app", "stock", [])
+
+
+@pytest.mark.parametrize(
+    "issue", ["duplicate", "missing", "wrong distribution", "wrong spec"]
+)
+def test_profile_needs_one_matching_capability_distribution(monkeypatch, issue):
+    import importlib.metadata
+    from types import SimpleNamespace
+    from terp.cli.module_source import check_mounted
+
+    point = SimpleNamespace(
+        name="groups",
+        dist=SimpleNamespace(name="terp-cap-groups"),
+        load=lambda: SimpleNamespace(
+            name="other" if issue == "wrong spec" else "groups"
+        ),
+    )
+    if issue == "missing":
+        point.dist = None
+    elif issue == "wrong distribution":
+        point.dist.name = "terp-cap-files"
+    monkeypatch.setattr(
+        importlib.metadata,
+        "entry_points",
+        lambda **kwargs: [point, point] if issue == "duplicate" else [point],
+    )
+    with pytest.raises(ValueError, match="entry point|matching module"):
+        check_mounted(
+            "modules=[]\napp=create_app(modules,discover_capabilities=True)",
+            "app",
+            {"groups"},
+            {"groups"},
+        )
