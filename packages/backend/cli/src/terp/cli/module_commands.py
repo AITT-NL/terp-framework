@@ -123,6 +123,79 @@ def _split(source, name):
     return updated, unit
 
 
+def _bind(root, name, unit, changes):
+    """Upgrade the conventional manifest without changing unrelated code or existing tables."""
+    from terp.arch.rules.migrations import _declared_tablenames
+    from terp.arch.rules.module_names import existing_tables, owned_table
+    from terp.cli.schema import project_package
+
+    directory = root / project_package(root) / "modules" / name
+    path = directory / "module.py"
+    if any(
+        part.is_symlink()
+        for part in (path, directory, directory.parent, directory.parent.parent)
+    ):
+        raise ValueError(f"Refusing a symbolic link in the manifest path {path}")
+    if not path.exists():
+        return unit
+    source = path.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    specs = [node for key, node in _assignments(tree) if key == "module"]
+    problem = f"Review {path} manually. Expected one module = ModuleSpec(name={name!r}, ...) without ownership."
+    if len(specs) != 1:
+        raise ValueError(problem)
+    node = specs[0]
+    call = node.value
+    if (
+        not isinstance(call, ast.Call)
+        or ast.unparse(call.func) != "ModuleSpec"
+        or call.args
+    ):
+        raise ValueError(problem)
+    fields = {k.arg: k.value for k in call.keywords}
+    label = fields.get("name")
+    if (
+        not isinstance(label, ast.Constant)
+        or label.value != name
+        or None in fields
+        or "ownership" in fields
+        or "ModuleOwnership" in source
+        or "_module_registry" in source
+        or "LEGACY_TABLES" in unit
+    ):
+        raise ValueError(problem)
+    old = ast.get_source_segment(source, call)
+    if not old.startswith("ModuleSpec(") or source.count(old) != 1:
+        raise ValueError(problem)
+    binding = f'ownership=ModuleOwnership(__package__, _module_registry, migration_label="{name}"), '
+    lines = source.replace(
+        old, "ModuleSpec(" + binding + old[len("ModuleSpec(") :]
+    ).splitlines(True)
+    lines.insert(
+        node.lineno - 1,
+        (
+            "from terp.core.module_names import ModuleOwnership\n"
+            f"from control_plane.modules import {name} as _module_registry\n\n"
+        ),
+    )
+    changes[path] = "".join(lines).replace(
+        binding + "\n", "\n    " + binding.rstrip() + "\n"
+    )
+    legacy = {
+        key
+        for key, _, _ in _declared_tablenames(directory)
+        if not owned_table(name, key)
+    }
+    unknown = sorted(legacy - existing_tables(directory))
+    if unknown:
+        raise ValueError(
+            f"Tables absent from {name}'s history: {unknown}. Use {name}__<table> for new tables."
+        )
+    if legacy:
+        unit = unit.rstrip() + f"\n\nLEGACY_TABLES = {tuple(sorted(legacy))!r}\n"
+    return unit
+
+
 def plan(root, name):
     _validate_name(name)
     plane = root / "control_plane"
@@ -134,12 +207,21 @@ def plan(root, name):
     ):
         raise ValueError("Refusing to edit a symbolic link under control_plane")
     if target.exists():
-        raise ValueError(f"Refusing to overwrite {target}")
+        changes = {}
+        original = target.read_text(encoding="utf-8")
+        unit = _bind(root, name, original, changes)
+        if not changes:
+            raise ValueError(f"Refusing to overwrite {target}")
+        if unit != original:
+            changes[target] = unit
+        return changes
     if not modules.is_file() or not (plane / "modules").is_dir():
         raise ValueError("Update the project template before migrating its operations")
     catalog, unit = _split(legacy.read_text(encoding="utf-8"), name)
     registered = registration(modules.read_text(encoding="utf-8"), name)
-    return {target: unit, modules: registered, legacy: catalog}
+    changes = {modules: registered, legacy: catalog}
+    changes[target] = _bind(root, name, unit, changes)
+    return changes
 
 
 def run_module(args):

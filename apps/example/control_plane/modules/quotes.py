@@ -30,3 +30,6 @@ QUOTES_PERMISSIONS = (QUOTES_APPROVE, QUOTES_PLACE)
 QUOTES_EVENTS = ()
 QUOTES_JOBS = ()
 QUOTES_SCHEDULES = ()
+
+# Existing migration history. Remove an entry when its table leaves.
+LEGACY_TABLES = ('sales_quote',)

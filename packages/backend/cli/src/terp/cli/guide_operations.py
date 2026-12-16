@@ -6,7 +6,12 @@ Route operations (what a route does for the person calling it, ADR 0102)
 - After a template update, terp new module notes creates control_plane/modules/notes.py.
   The app registers the file in control_plane/app_modules.py. It exports NOTES_OPERATIONS,
   NOTES_PERMISSIONS, NOTES_EVENTS, NOTES_JOBS and NOTES_SCHEDULES as tuples. Import each
-  constant from its declaring file. A name from another file cannot satisfy that import.
+  constant from its declaring file. ModuleOwnership binds __package__, the registry and
+  migration_label to ModuleSpec.name. All four names must agree (ADR 0243). For example,
+  notes owns notes.write and notes__note. The final double underscore separates the owner
+  from the table suffix. Keep pre-existing table names only in the registry's LEGACY_TABLES
+  tuple and remove retired entries. Never rename stored permissions, jobs or histories by
+  changing source alone. A name from another file cannot satisfy that import.
 - To migrate literal operations in control_plane/app_operations.py, preview the diff with
   terp module migrate notes. Add --apply after review, then run terp inspect module notes,
   terp check and the module tests. Existing imports keep working through re-exports.

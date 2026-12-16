@@ -58,3 +58,6 @@ NOTES_PERMISSIONS = (NOTES_DELETE_PERMISSION,)
 NOTES_EVENTS = (NOTE_CREATED,)
 NOTES_JOBS = ()
 NOTES_SCHEDULES = ()
+
+# Existing migration history. Remove an entry when its table leaves.
+LEGACY_TABLES = ('note',)

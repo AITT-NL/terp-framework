@@ -20,12 +20,15 @@ from __future__ import annotations
 
 from terp.core import ModuleAccess, ModuleSpec, Policy
 
+from terp.core.module_names import ModuleOwnership
+from control_plane.modules import notes as registry
 from app.modules.notes.router import router
 from app.modules.notes.service import NoteService
 from control_plane.modules.notes import NOTE_CREATED
 from control_plane.modules.notes import NOTES_DELETE_PERMISSION
 
 module = ModuleSpec(
+    ownership=ModuleOwnership(__package__, registry, migration_label="notes"),
     name="notes",
     router=router,
     services=(NoteService,),

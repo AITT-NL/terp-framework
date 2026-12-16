@@ -78,10 +78,14 @@ def _row_access_py(profile: ModuleProfile) -> str:
     )
 
 
-def _models_py(model: str, name: str, profile: ModuleProfile) -> str:
+def _models_py(model: str, name: str, profile: ModuleProfile, registered: bool = False) -> str:
     core_imports = ", ".join(("BaseTable", *sorted((*profile.core_model_mixins, "RowAccess"))))
     extra_imports = "".join(f"{line}\n" for line in profile.model_import_lines)
     bases = ", ".join(("BaseTable", *profile.model_mixins))
+    table = _singular(name)
+    if registered:
+        suffix = "_".join(part for part in table.split("_") if part)
+        table = name + "__" + suffix
     return f'''\
 """``{name}`` table model — composes the kernel ``BaseTable`` (UUID + timestamps + OCC)."""
 
@@ -97,7 +101,7 @@ from sqlmodel import Field
 class {model}({bases}, table=True):
     """``id`` / ``created_at`` / ``updated_at`` / ``version`` are inherited — never redeclared."""
 
-    __tablename__ = "{_singular(name)}"
+    __tablename__ = "{table}"
     # Who sees and changes these rows (`terp guide ownership`): the answer the profile means.
 {_row_access_py(profile)}
     name: str = Field(max_length=200, index=True)
@@ -245,10 +249,18 @@ _DECISIONS = {
 }
 
 
-def _module_py(name: str, package: str, profile: ModuleProfile, level: DecisionLevel) -> str:
+def _module_py(name: str, package: str, profile: ModuleProfile, level: DecisionLevel, registered: bool = False) -> str:
     model = _model_name(name)
     core_imports = ", ".join(sorted((*profile.policy_imports, "Decisions")))
     expression, comment = _DECISIONS[level]
+    imports = (
+        f"from terp.core.module_names import ModuleOwnership\nfrom control_plane.modules import {name} as registry\n"
+        if registered else ""
+    )
+    owner = (
+        f'    ownership=ModuleOwnership(__package__, registry, migration_label="{name}"),\n'
+        if registered else ""
+    )
     return f'''\
 """``{name}`` manifest — the entire public surface; profile ``{profile.name}``."""
 
@@ -256,12 +268,12 @@ from __future__ import annotations
 
 from terp.core import {core_imports}
 
-from {package}.modules.{name}.router import router
+{imports}from {package}.modules.{name}.router import router
 from {package}.modules.{name}.service import {model}Service
 
 module = ModuleSpec(
     name="{name}",
-    router=router,
+{owner}    router=router,
     policy={profile.policy_expr},
     services=({model}Service,),
     # {comment}
@@ -313,11 +325,11 @@ def _files(name: str, package: str, profile: ModuleProfile, level: DecisionLevel
     model = _model_name(name)
     return {
         "__init__.py": "",
-        "models.py": _models_py(model, name, profile),
+        "models.py": _models_py(model, name, profile, registered),
         "schemas.py": _schemas_py(model),
         "service.py": _service_py(model, name, package, profile),
         "router.py": _router_py(model, name, package, registered),
-        "module.py": _module_py(name, package, profile, level),
+        "module.py": _module_py(name, package, profile, level, registered),
     }
 
 

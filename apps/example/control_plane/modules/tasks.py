@@ -21,3 +21,6 @@ TASKS_PERMISSIONS = ()
 TASKS_EVENTS = ()
 TASKS_JOBS = ()
 TASKS_SCHEDULES = ()
+
+# Existing migration history. Remove an entry when its table leaves.
+LEGACY_TABLES = ('task',)

@@ -31,3 +31,6 @@ JOURNALS_PERMISSIONS = ()
 JOURNALS_EVENTS = ()
 JOURNALS_JOBS = ()
 JOURNALS_SCHEDULES = ()
+
+# Existing migration history. Remove an entry when its table leaves.
+LEGACY_TABLES = ('journal',)

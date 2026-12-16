@@ -1,0 +1,27 @@
+{
+  "id": "backend/module_names_match",
+  "surface": "backend",
+  "title": "Each declaration identifies its owning module",
+  "intent": "A module must keep its identity when moved. A mismatched directory, catalog, migration label or declared name can attach another module’s data or authority to it.",
+  "layer": "static-bespoke",
+  "enforcement": [
+    {
+      "kind": "build-time",
+      "tool": "terp.arch",
+      "ref": "check_module_names_match"
+    },
+    {
+      "kind": "runtime",
+      "tool": "terp.core",
+      "ref": "validation_errors"
+    }
+  ],
+  "reference": "Use the same module name in the manifest, declaration file and migration label. Start local declarations with the module name and a dot. New table names use a double underscore as their separator.",
+  "opt_out": "# arch-allow-module-names-match: <reason>",
+  "runtime": {
+    "applicability": "required",
+    "rationale": "Boot checks each declared module's ownership, typed sets and service tables before mounting routes. Source-only facts, including the location of files, also have a build check."
+  },
+  "guide_topic": "operations",
+  "corpus": true
+}

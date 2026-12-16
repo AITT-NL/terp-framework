@@ -12,6 +12,13 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Registered modules now check their directory, manifest, declaration file,
+  migration label and local names at build and startup. Frontends check module
+  translation keys. Use `notes__note` for a new table in `notes`. Preview
+  `terp module migrate notes` to bind a conventional manifest and record the
+  existing table names from its migration history. Remove entries from
+  `LEGACY_TABLES` when their models leave. No migration or stored name changes.
+
 - Updated templates register each module's app-owned declarations in
   `control_plane/app_modules.py`. `terp new module` writes five operation definitions
   and the other four sets in `control_plane/modules/<name>.py`. The catalog checks

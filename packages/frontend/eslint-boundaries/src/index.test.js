@@ -44,7 +44,7 @@ describe("terpBoundaries", () => {
       "export function Widget() {",
       "  const client = useTerpClient();",
       "  void client;",
-      '  return <><Button><Trans id="widget.ok" message="OK" /></Button><Select /><Textarea /></>;',
+      '  return <><Button><Trans id="widgets.ok" message="OK" /></Button><Select /><Textarea /></>;',
       "}",
     ].join("\n");
     expect(await lint(code)).toEqual([]);
@@ -267,7 +267,7 @@ describe("terpBoundaries", () => {
       .toEqual([expect.stringContaining(".lane sets color, text-transform, which a children attribute inside this element would inherit")]);
     // The app's own text, in each spelling the lint reads as text, takes ink and type.
     const imports = 'import { Fragment } from "react"; import * as React from "react"; import { Trans } from "@terpjs/react-core"; ';
-    for (const body of ["{t}", '<Trans id="w.note" message="Nothing yet" />', "<Fragment key={t}><strong>{t}</strong></Fragment>",
+    for (const body of ["{t}", '<Trans id="widgets.note" message="Nothing yet" />', "<Fragment key={t}><strong>{t}</strong></Fragment>",
       "<React.Fragment key={t}>{t}</React.Fragment>", "{items.map((i) => <li key={i}>{i}</li>)}", "{text(label)}"]) {
       expect(await lint(imports + prefix + `export const W = ({ t, items, text, label }) => <ul className={layout.lane}>${body}</ul>;`), body)
         .toEqual([]);
@@ -1015,7 +1015,7 @@ describe("terpBoundaries", () => {
     const code = [
       'import { Trans } from "@terpjs/react-core";',
       "// terp-allow-token-styled-elements: native button needed for a browser extension host",
-      'export const W = () => <button><Trans id="widget.action" message="Action" /></button>;',
+      'export const W = () => <button><Trans id="widgets.action" message="Action" /></button>;',
     ].join("\n");
     expect(await lint(code)).toEqual([]);
   });
@@ -1030,7 +1030,7 @@ describe("terpBoundaries", () => {
     const code = [
       'import { Trans } from "@terpjs/react-core";',
       "// terp-allow-no-unsafe-target-blank: external vendor requires opener for a handshake",
-      'export const W = () => <a href="https://example.com" target="_blank"><Trans id="widget.docs" message="Docs" /></a>;',
+      'export const W = () => <a href="https://example.com" target="_blank"><Trans id="widgets.docs" message="Docs" /></a>;',
     ].join("\n");
     expect(await lint(code)).toEqual([]);
   });

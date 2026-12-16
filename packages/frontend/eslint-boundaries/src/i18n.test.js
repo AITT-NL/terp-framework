@@ -413,14 +413,14 @@ describe("untranslated UI coverage", () => {
     const messages = await lintWithCatalog(
       {
         sourceLocale: "en",
-        locales: { en: {}, nl: { messages: { "save.done": "Opgeslagen" } } },
+        locales: { en: {}, nl: { messages: { "widgets.save.done": "Opgeslagen" } } },
       },
       [
         'import { useToast, useUiText } from "@terpjs/react-core";',
         "export function SaveButton({ error }) {",
         "  const toast = useToast();",
         "  const text = useUiText();",
-        '  toast.success(text({ id: "save.done", message: "Saved" }));',
+        '  toast.success(text({ id: "widgets.save.done", message: "Saved" }));',
         "  toast.error(error.message);",
         "  return null;",
         "}",
@@ -428,4 +428,13 @@ describe("untranslated UI coverage", () => {
     );
     expect(messages).toEqual([]);
   });
+});
+
+
+it("refuses a module's foreign key even when every translation is present", async () => {
+  const messages = await lintWithCatalog(
+    { sourceLocale: "en", locales: { en: {}, nl: { messages: { "notes.title": "Notities" } } } },
+    'export const title = { id: "notes.title", message: "Notes" };',
+  );
+  expect(messages.some(({ message }) => /widgets.*notes.title.*widgets\./.test(message))).toBe(true);
 });

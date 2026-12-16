@@ -32,6 +32,7 @@ from fastapi import APIRouter
 from terp.core.decisions import Decisions
 from terp.core.events import EventDefinition
 from terp.core.jobs import JobDefinition
+from terp.core.module_names import ModuleOwnership
 from terp.core.security import RateLimit
 from terp.core.routing import MUTATING_METHODS
 from terp.core.permissions import (
@@ -438,6 +439,7 @@ class ModuleSpec:
     rate_limit: tuple[tuple[str, RateLimit], ...] = ()
     #: The business decisions the module's owner reviews, and its level (ADR 0233).
     decisions: Decisions | None = None
+    ownership: ModuleOwnership | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.rate_limit, Mapping):

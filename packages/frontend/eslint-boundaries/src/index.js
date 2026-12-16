@@ -865,6 +865,13 @@ const localeCatalogsComplete = {
         });
         return;
       }
+      const owner = /(?:^|\/)src\/modules\/([^/]+)\//.exec(context.filename.replaceAll("\\", "/"))?.[1];
+      if (owner && !descriptor.id.startsWith(owner + ".")) {
+        context.report({
+          node,
+          message: `Module '${owner}' declares translation '${descriptor.id}'. Start the key with '${owner}.'`,
+        });
+      }
       if (declaration === undefined) {
         context.report({
           node,

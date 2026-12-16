@@ -46,6 +46,8 @@ class ControlPlane:
         """Return every control-plane reference error in *specs*."""
         errors: list[str] = []
         for spec in specs:
+            if spec.ownership is not None:
+                errors.extend(spec.ownership.validation_errors(spec.name, spec.services))
             errors.extend(self._policy_errors(spec))
             errors.extend(self._event_errors(spec))
             errors.extend(self._job_errors(spec))

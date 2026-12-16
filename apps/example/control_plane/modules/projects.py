@@ -29,3 +29,6 @@ PROJECTS_PERMISSIONS = ()
 PROJECTS_EVENTS = ()
 PROJECTS_JOBS = ()
 PROJECTS_SCHEDULES = ()
+
+# Existing migration history. Remove an entry when its table leaves.
+LEGACY_TABLES = ('project',)

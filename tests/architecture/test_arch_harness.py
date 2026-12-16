@@ -7309,3 +7309,14 @@ def test_the_declaration_rules_have_no_marker_and_no_budget_key(tmp_path: pathli
     budget.write_text(json.dumps({"arch-allow-deployment-declaration-is-readable": 1}), encoding="utf-8")
     violations = check_escape_hatch_budget(app, budget_path=budget)
     assert violations and all("names no rule with a governed opt-out" in v.message for v in violations)
+
+
+def test_module_names_match(tmp_path: pathlib.Path) -> None:
+    from terp.arch import check_module_names_match
+
+    app = tmp_path / "app"
+    path = "modules/notes/module.py"
+    _write(app, path, 'module = ModuleSpec(name="memo")\n')
+    assert _rule_names(check_module_names_match(app)) == {"module_names_match"}
+    _write(app, path, 'module = ModuleSpec(name="notes")\n')
+    assert not check_module_names_match(app)
