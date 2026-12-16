@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "name": "message_queue",
+  "kind": "extension",
+  "fills": [
+    "conversation.composer"
+  ]
+}

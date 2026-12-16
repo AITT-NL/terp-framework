@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "name": "sidebar",
+  "kind": "preset",
+  "members": {
+    "conversation": {},
+    "context_meter": {},
+    "message_queue": {},
+    "attachment": {}
+  }
+}

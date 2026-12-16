@@ -1,0 +1,31 @@
+import Ajv2020 from "@redocly/ajv/dist/2020";
+import schema from "@terpjs/spec/conversation-events.schema.json";
+import fixtures from "@terpjs/spec/conversation-events.fixtures.json";
+import { describe, expect, it } from "vitest";
+import { acceptsConversationEvent, readConversationRun } from "./conversationRun";
+
+const matchesSchema = new Ajv2020({strict: false}).compile(schema);
+
+describe("the recorded Assistant contract", () => {
+  for (const sample of fixtures.events) {
+    it(sample.id, () => {
+      expect(acceptsConversationEvent(sample.event, matchesSchema)).toBe(sample.expect === "valid");
+    });
+  }
+  for (const sample of fixtures.streams) {
+    it(sample.id, () => {
+      const read = () => readConversationRun(sample.events, matchesSchema);
+      if (sample.expect === "valid") expect(read()).toStrictEqual(sample.reads);
+      else expect(read).toThrowError(expect.objectContaining({at: sample.at, rule: sample.rule}));
+    });
+  }
+  it("limits the depth and size of an individual event before display", () => {
+    const event = {type: "CUSTOM", name: "local.data", value: {} as unknown};
+    for (let i=0; i<schema.$defs.maxEventDepth.const; i++) event.value = [event.value];
+    expect(acceptsConversationEvent(event, matchesSchema)).toBe(false);
+    event.value = "é".repeat(schema.$defs.maxEventBytes.const/2);
+    expect(acceptsConversationEvent(event, matchesSchema)).toBe(false);
+    event.value = "\ud801";
+    expect(acceptsConversationEvent(event, matchesSchema)).toBe(false);
+  });
+});

@@ -1,0 +1,60 @@
+{
+  "crossing": [],
+  "edges": [
+    [
+      "context_meter",
+      "conversation"
+    ],
+    [
+      "conversation",
+      "recorded"
+    ],
+    [
+      "message_queue",
+      "conversation"
+    ],
+    [
+      "recorded",
+      "assistant"
+    ],
+    [
+      "sidebar",
+      "context_meter"
+    ],
+    [
+      "sidebar",
+      "conversation"
+    ],
+    [
+      "sidebar",
+      "message_queue"
+    ]
+  ],
+  "omitted": {
+    "attachment": "missing unit files"
+  },
+  "order": [
+    "assistant",
+    "recorded",
+    "conversation",
+    "context_meter",
+    "message_queue",
+    "sidebar"
+  ],
+  "placements": {
+    "conversation.composer": [
+      "message_queue"
+    ],
+    "conversation.header": [
+      "context_meter"
+    ]
+  },
+  "providers": {
+    "assistant@1": "recorded"
+  },
+  "settings": {
+    "context_meter": {},
+    "conversation": {},
+    "message_queue": {}
+  }
+}

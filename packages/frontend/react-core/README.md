@@ -371,3 +371,29 @@ multiline draft with send, optional stop and inline error feedback. Pass the cur
 `draft`, `onDraftChange`, `onSend`, and the two localizable labels `messageLabel` and
 `sendLabel`. Set `sendDisabled` while a submission is pending and clear the draft after
 the server accepts it. The caller owns the conversation, run and provider connection.
+
+### A conversation composed from units
+
+`Conversation` accepts a labelled transcript, message content, the controlled
+`composer` props, an optional working label, a resolved `plan` and an
+`extensions` map of React components. It renders the points
+`conversation.header`, `conversation.composer` and `conversation.footer` in
+that order. Supply components by the extension names in the plan. Each receives
+its point and the settings from the preset. The surface refuses an unknown
+point or a missing component. Inspect `plan.omitted` for optional extensions
+that the resolver could not place.
+
+The [sidebar example](src/fixtures/conversation/) resolves the `recorded`
+provider of `assistant@1` and two independent extensions. Use
+`ConversationContext` for a context meter and `ConversationQueue` for queued
+drafts. The app supplies their state, translated labels and actions. Removing
+an extension from the plan removes its UI. An optional attachment extension
+needs the files capability. The example records its absence in the plan.
+
+`readConversationRun(events, matchesSchema)` replays one complete run. The
+second argument is a validator for the pinned `conversation-events.schema.json`
+from `@terpjs/spec`. The reader also checks bounds and stream order. It returns
+a transcript, tool states, usage, interruptions and outcome. A refused stream
+raises `ConversationStreamError` with the event index and rule. Use the
+content appropriate to the app for each item. Keep provider connections,
+credentials and persistence in the app's backend.

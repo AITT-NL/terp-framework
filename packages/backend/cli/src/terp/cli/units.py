@@ -148,11 +148,16 @@ def resolve(units, *, cut=()):
                 continue
             if settings.setdefault(member, values) != values:
                 raise ValueError(f"Conflicting preset settings for {member!r}")
+    placements = {}
+    for name in order:
+        for point in known[name].get("fills", ()):
+            placements.setdefault(point, []).append(name)
     links = [[a, b] for a, dependencies in edges.items() for b in sorted(dependencies)]
     return {
         "order": order,
         "providers": providers,
         "settings": settings,
+        "placements": placements,
         "omitted": omitted,
         "edges": links,
         "crossing": [[a, b] for a, b in links if (a in selected) != (b in selected)],

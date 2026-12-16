@@ -12,6 +12,11 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- React apps can render a controlled `Conversation` with independent queue
+  and context extensions. The unit resolver reports extension placements and
+  optional omissions. `readConversationRun` validates and replays a recorded
+  run using the app's event schema validator.
+
 - Preview a source copy between compatible apps with `terp module export notes
   ../notes-source` and `terp module add ../notes-source`. Review the declarations,
   app wiring and test fixtures first. Both commands require `--apply` to write.

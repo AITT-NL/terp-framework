@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "name": "attachment",
+  "kind": "extension",
+  "fills": [
+    "conversation.composer"
+  ],
+  "requires": [
+    "files"
+  ],
+  "optional": true
+}
