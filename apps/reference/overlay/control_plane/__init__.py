@@ -43,6 +43,7 @@ from control_plane.schedules import schedule_catalog
 NON_PRODUCTION_CREDENTIAL_RATE_LIMIT = RateLimit(requests=1_000, window_seconds=60)
 
 control_plane = ControlPlane(
+    module_authority=authority,
     permissions=PermissionModel(permissions=authority.permissions),
     events=EventCatalog(authority.events),
     security=SecurityConfig(
