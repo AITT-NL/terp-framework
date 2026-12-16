@@ -87,7 +87,7 @@ def _backend_markers(root, files):
 
 # The frontend budget counts markers inside comments, never examples in strings.
 _JS = re.compile(
-    r"""(?P<comment>//[^\n]*|/\*.*?\*/)|(?P<quote>["'\x60])(?:\\.|(?!(?P=quote))[^\\])*(?P=quote)""",
+    r"""(?P<comment>//[^\n]*|/\*.*?\*/)|(?P<quote>["'])(?:\\.|(?!(?P=quote))[^\\])*(?P=quote)""",
     re.S,
 )
 _MARKER = re.compile(r"(terp-allow-[a-z0-9-]+)(?::.*)?\s*(?:\*/)?\s*$")
@@ -103,26 +103,51 @@ _LINE_TERMINATOR = re.compile(r"[\r\n\u2028\u2029]")
 _STATEMENT_END = re.compile(r"""(?:[\w$]|[)\]}"'\x60]|\+\+|--)\Z""")
 _OPERAND_PREFIXES = _REGEX_PREFIXES | {"await", "new", "in", "instanceof", "extends"}
 _STRING_ID = re.compile(r"""(["'])(.+)\1""", re.S)
+_TEMPLATE_CHUNK = re.compile(r"(?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:(?P<interpolation>\$\{)|`|\\?\Z)")
+_DIVISION_OPERAND = re.compile(r"[^\S\r\n\u2028\u2029]*(?!(?:in|instanceof|as|satisfies)\b)[\w$]")
 
 
-def _js_tokens(text):
-    previous = None
+def _js_tokens(text, offset=0, *, interpolation=False):
+    previous = "(" if interpolation else None
     before_previous = None
     previous_end = 0
     control_head = False
     function_head = None
+    sync_head = False
     type_parameters = 0
     declaration_prefix = False
     function_body = None
+    sync_body = False
+    sync_arrow_head = False
+    sync_arrow_body = False
+    async_parameter = False
     annotated_bodies = set()
     predicate_separator = False
     parentheses = []
     braces = []
-    offset = 0
+    await_operand = False
+    await_identifier = False
     while match := _JS_TOKEN.search(text, offset):
-        if match[0] == "/" and previous in _REGEX_PREFIXES:
-            match = _JS_REGEX.match(text, match.start()) or match
+        after_await = previous == "await" and before_previous != "." and not await_identifier
+        if match[0] == "/" and (previous in _REGEX_PREFIXES or after_await):
+            regex = _JS_REGEX.match(text, match.start())
+            # After an await expression, a regex cannot be followed directly
+            # by another operand on the same line. Here await is an identifier.
+            if regex and not (after_await and _DIVISION_OPERAND.match(text, regex.end())):
+                match = regex
         token = match[0]
+        if interpolation and token == "}" and not braces:
+            return match.end()
+        offset = match.end()
+        yield match
+        if token == "`":
+            while True:
+                chunk = _TEMPLATE_CHUNK.match(text, offset)
+                yield chunk
+                offset = chunk.end()
+                if chunk.lastgroup != "interpolation":
+                    break
+                offset = yield from _js_tokens(text, offset, interpolation=True)
         # Prefix negation still expects an operand. A postfix non-null assertion
         # still ends one. In either case, keep the preceding slash context.
         if match.lastgroup != "comment" and token != "!":
@@ -143,23 +168,35 @@ def _js_tokens(text):
                 annotated_bodies.add(depth)
             elif token in {";", ")", "}"} or (token == "=>" and previous != ")"):
                 annotated_bodies.discard(depth)
-            if token == "function" and (statement_start or declaration_prefix):
+            if token == "function" and (
+                statement_start or declaration_prefix or previous in _OPERAND_PREFIXES
+                or previous == "async"
+            ):
                 function_head = depth
+                head_declaration = statement_start or declaration_prefix
+                sync_head = previous != "async" or (
+                    _LINE_TERMINATOR.search(text, previous_end, match.start()) is not None
+                )
             elif depth == function_head:
-                if token == "<":
+                if token == ":" and not type_parameters:
+                    function_head = None
+                elif token == "<":
                     type_parameters += 1
                 elif token == ">" and type_parameters:
                     type_parameters -= 1
             if token == "(":
-                declaration = depth == function_head and not type_parameters
-                parentheses.append((control_head, declaration))
-                if declaration:
+                function = depth == function_head and not type_parameters
+                kind = (head_declaration, sync_head) if function else None
+                # An opening parenthesis in operand position has no async modifier.
+                parentheses.append((control_head, kind, previous in _REGEX_PREFIXES))
+                if function:
                     function_head = None
             elif token == ")" and parentheses:
-                condition, declaration = parentheses.pop()
-                if declaration:
+                condition, kind, sync_arrow_head = parentheses.pop()
+                if kind is not None:
                     function_body = (len(parentheses), len(braces))
-                if condition or declaration:
+                    body_declaration, sync_body = kind
+                if condition or kind is not None and body_declaration:
                     token = None
             elif token == "{":
                 # A return annotation can contain a type literal in a
@@ -167,20 +204,22 @@ def _js_tokens(text):
                 after_type = not predicate_separator and previous not in {
                     ":", "=>", "|", "&", "<", ",", "[", "?", "extends", "keyof",
                 }
-                declaration = function_body == depth and after_type
+                function = function_body == depth and after_type
                 annotated = depth in annotated_bodies and after_type
-                if declaration:
+                if function:
                     function_body = None
                 if annotated:
                     annotated_bodies.remove(depth)
                 closes_statement = (
-                    declaration or previous is None or control_head and previous == "catch"
-                    or previous in {"try", "finally", "do"}
+                    function and body_declaration or previous is None
+                    or control_head and previous == "catch" or previous in {"try", "finally", "do"}
                 )
-                # Methods and function expressions can also contain declarations.
-                has_statements = closes_statement or annotated or previous in {"=>", ")"}
+                has_statements = function or closes_statement or annotated or previous in {"=>", ")"}
                 statement_depth = len(parentheses) if has_statements else None
-                braces.append((statement_depth, closes_statement))
+                synchronous = (function and sync_body) or (previous == "=>" and sync_arrow_body)
+                if not (function or annotated or previous in {"=>", ")"}):
+                    synchronous = braces[-1][2] if braces else False
+                braces.append((statement_depth, closes_statement, synchronous))
             elif token == ";" and function_body == depth:
                 function_body = None
             elif token == "}" and braces and braces.pop()[1]:
@@ -188,6 +227,14 @@ def _js_tokens(text):
                 token = None
             elif token == "else" and previous != ".":
                 token = None
+            sync_arrow_body = token == "=>" and (
+                (previous == ")" and sync_arrow_head)
+                or (not async_parameter and re.fullmatch(r"[\w$]+", previous or "") is not None)
+            )
+            async_parameter = (
+                previous == "async"
+                and _LINE_TERMINATOR.search(text, previous_end, match.start()) is None
+            )
             control_head = token in _CONTROL_CONDITIONS and previous != "."
             declaration_prefix = token in {"export", "default", "async"} and (
                 statement_start or declaration_prefix
@@ -201,10 +248,16 @@ def _js_tokens(text):
                 and (before_previous, previous) != (":", "asserts")
                 and re.fullmatch(r"[\w$]+", previous or "") is not None
             )
+            # Grouping preserves the operand context of a simple declaration or return.
+            await_identifier = token == "await" and braces and braces[-1][2] and await_operand
+            await_operand = (
+                token == "return"
+                or (token == "=" and before_previous in {"const", "let", "var"})
+                or (token == "(" and await_operand)
+            )
             before_previous, previous = previous, token
-            previous_end = match.end()
-        yield match
-        offset = match.end()
+            previous_end = offset
+    return len(text)
 
 
 def _translation_ids(text, catalog_keys):

@@ -408,6 +408,36 @@ def test_mount_resolves_manifest_alias_at_each_factory_call(project, capsys, cal
     assert orders["mounts"] == (["sample_app/main.py:5"] if call_again else [])
 
 
+@pytest.mark.parametrize(
+    "setup, extension, argument, orders_mounts",
+    [
+        ("[price]", "modules += [orders]", "alias", ["sample_app/main.py:6"]),
+        ("(price,)", "modules += (orders,)", "modules", ["sample_app/main.py:6"]),
+        ("(price,)", "modules += (orders,)", "alias", []),
+    ],
+)
+def test_mount_tracks_unconditional_sequence_extension(
+    project, capsys, setup, extension, argument, orders_mounts
+):
+    (project / "sample_app/main.py").write_text(
+        "from terp.core import create_app\n"
+        "from sample_app.modules.labels.module import module as price\n"
+        "from sample_app.modules.orders.module import module as orders\n"
+        f"modules = {setup}\n"
+        "alias = modules\n"
+        f"{extension}\n"
+        f"app = create_app({argument})\n"
+        'raise AssertionError("Inspection must never start the app")\n',
+        encoding="utf-8",
+    )
+
+    price = inspect(project, capsys, "module", "price", "--json")
+    orders = inspect(project, capsys, "module", "orders", "--json")
+    assert price["mounts"] == ["sample_app/main.py:4"]
+    assert orders["mounts"] == orders_mounts
+    assert "sample_app.main" not in sys.modules
+
+
 def test_mount_follows_only_called_nested_factories(project, capsys):
     (project / "sample_app/main.py").write_text(
         "from terp.core import create_app as compose\n"
@@ -467,6 +497,103 @@ def test_mount_uses_import_binding_at_each_direct_call(project, capsys):
     orders = inspect(project, capsys, "module", "orders", "--json")
     assert price["mounts"] == ["sample_app/main.py:3"]
     assert orders["mounts"] == ["sample_app/main.py:6"]
+
+
+@pytest.mark.parametrize(
+    "call, reassignment",
+    [
+        ("compose([price])", "compose = helper"),
+        ("compose([price])", "compose, = (helper,)"),
+        ("compose([price])", "(compose := helper)"),
+        ("compose([price], principal_provider=(compose := helper))", ""),
+        (
+            "compose([price], principal_provider=((price := orders), (compose := helper))[1])",
+            "",
+        ),
+    ],
+)
+def test_mount_uses_callable_binding_after_reassignment(project, capsys, call, reassignment):
+    (project / "sample_app/main.py").write_text(
+        "from builtins import len as helper\n"
+        "from terp.core import create_app as compose\n"
+        "from sample_app.modules.labels.module import module as price\n"
+        "from sample_app.modules.orders.module import module as orders\n"
+        "compose = compose\n"
+        f"app = {call}\n"
+        f"{reassignment}\n"
+        "size = compose([orders])\n"
+        'raise AssertionError("Inspection must never start the app")\n',
+        encoding="utf-8",
+    )
+
+    price = inspect(project, capsys, "module", "price", "--json")
+    orders = inspect(project, capsys, "module", "orders", "--json")
+    assert price["mounts"] == ["sample_app/main.py:6"]
+    assert orders["mounts"] == []
+    assert "sample_app.main" not in sys.modules
+
+
+@pytest.mark.parametrize(
+    "argument, expected",
+    [
+        ("modules := [price]", ["sample_app/main.py:6"]),
+        ("specs=(modules := [price])", ["sample_app/main.py:6"]),
+        ("*([price],)", ["sample_app/main.py:6"]),
+        ("*(), [price]", ["sample_app/main.py:6"]),
+        ("*choose(), *([price],)", []),
+    ],
+)
+def test_mount_resolves_direct_call_arguments(project, capsys, argument, expected):
+    (project / "sample_app/main.py").write_text(
+        "from terp.core import create_app as compose\n"
+        "from sample_app.modules.labels.module import module as price\n"
+        "def provider(): pass\n"
+        "def choose(): return ()\n"
+        "app = compose(\n"
+        f"    {argument},\n"
+        "    principal_provider=provider,\n"
+        ")\n"
+        'raise AssertionError("Inspection must never start the app")\n',
+        encoding="utf-8",
+    )
+
+    report = inspect(project, capsys, "module", "price", "--json")
+    assert report["mounts"] == expected
+    assert "sample_app.main" not in sys.modules
+
+
+@pytest.mark.parametrize("keep_alias", [False, True])
+@pytest.mark.parametrize(
+    "replacement, orders_mounts",
+    [
+        (
+            "def build():\n    return compose([orders])\napp = build()\n",
+            ["sample_app/main.py:8"],
+        ),
+        ("class build:\n    pass\n", []),
+    ],
+)
+def test_mount_fallback_uses_final_factory_bindings(
+    project, capsys, keep_alias, replacement, orders_mounts
+):
+    alias = "saved = build" if keep_alias else ""
+    (project / "sample_app/main.py").write_text(
+        "from terp.core import create_app as compose\n"
+        "from sample_app.modules.labels.module import module as price\n"
+        "from sample_app.modules.orders.module import module as orders\n"
+        "def build():\n"
+        "    return compose([price])\n"
+        f"{alias}\n"
+        f"{replacement}"
+        'raise AssertionError("Inspection must never start the app")\n',
+        encoding="utf-8",
+    )
+
+    price = inspect(project, capsys, "module", "price", "--json")
+    orders = inspect(project, capsys, "module", "orders", "--json")
+    assert price["mounts"] == (["sample_app/main.py:5"] if keep_alias else [])
+    assert orders["mounts"] == orders_mounts
+    assert "sample_app.main" not in sys.modules
 
 
 @pytest.mark.parametrize(
@@ -560,6 +687,87 @@ def test_translation_scan_handles_regex_after_else_and_division_after_member(pro
     ]
 
 
+def test_translation_scan_handles_await_regex_and_division(project, capsys):
+    (project / "frontend/src/modules/orders/page.tsx").write_text(
+        "async function ratios() {\n"
+        r'    await /\{id: "fake.await", message: "Example"\}/;' "\n"
+        r'    const check = await /\{id: "fake.await.instance", message: "Example"\}/ instanceof RegExp;' "\n"
+        '    const ratio = await total() / ({id: "ratio.await", message: "Ratio"}.id.length) / 2;\n'
+        '    return stats.await / ({id: "ratio.member", message: "Ratio"}.id.length) / 2;\n'
+        "}\n"
+        "async function subtract() {\n"
+        r'    return await /\{id: "fake.await.subtract", message: "Example"\}/ - 2;' "\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    orders = inspect(project, capsys, "module", "orders", "--json")
+    assert orders["translations"] == ["orders.title", "ratio.await", "ratio.member"]
+
+    (project / "frontend/src/modules/orders/script.js").write_text(
+        "function ratio(await) {\n"
+        "    async function check() {\n"
+        r'        const pattern = await /\{id: "fake.await.nested", message: "Example"\}/;' "\n"
+        r'        const grouped = (await /\{id: "fake.await.grouped", message: "Example"\}/);' "\n"
+        "    }\n"
+        r'    const checkArrow = async () => await /\{id: "fake.await.arrow", message: "Example"\}/;' "\n"
+        '    const ratio = await / ({id: "ratio.initializer", message: "Ratio"}.id.length) / -2;\n'
+        '    const result = ((await / ({id: "ratio.grouped", message: "Ratio"}.id.length) / -2));\n'
+        '    return await / ({id: "ratio.caption", message: "Ratio"}.id.length) / 2;\n'
+        "}\n"
+        "function negativeRatio(await) {\n"
+        '    return await / ({id: "ratio.negative", message: "Ratio"}.id.length) / -2;\n'
+        "}\n"
+        "const arrowRatio = (await) => {\n"
+        '    return await / ({id: "ratio.arrow", message: "Ratio"}.id.length) / -2;\n'
+        "};\n"
+        "const singleRatio = await => {\n"
+        '    return await / ({id: "ratio.single", message: "Ratio"}.id.length) / -2;\n'
+        "};\n"
+        "const checkSingleArrow = async /* comment */ value => {\n"
+        r'    return await /\{id: "fake.await.single.arrow", message: "Example"\}/ - 2;' "\n"
+        "};\n"
+        "const checkBlockArrow = async () => {\n"
+        r'    return await /\{id: "fake.await.block.arrow", message: "Example"\}/ - 2;' "\n"
+        "};\n"
+        "const expressionRatio = function (await) {\n"
+        "    const check = async function () {\n"
+        r'        return await /\{id: "fake.await.expression", message: "Example"\}/ - 2;' "\n"
+        "    };\n"
+        '    return await / ({id: "ratio.expression", message: "Ratio"}.id.length) / -2;\n'
+        "};\n",
+        encoding="utf-8",
+    )
+    orders = inspect(project, capsys, "module", "orders", "--json")
+    assert orders["translations"] == [
+        "orders.title",
+        "ratio.arrow",
+        "ratio.await",
+        "ratio.caption",
+        "ratio.expression",
+        "ratio.grouped",
+        "ratio.initializer",
+        "ratio.member",
+        "ratio.negative",
+        "ratio.single",
+    ]
+
+
+def test_translation_scan_reads_only_expressions_in_templates(project, capsys):
+    (project / "frontend/src/modules/orders/page.tsx").write_text(
+        'export const caption = `literal {id: "fake.template", message: "Example"} '
+        r'\${{id: "fake.escaped", message: "Example"}} '
+        '${format({id: "template.caption", message: "Caption"})} '
+        '${`nested {id: "fake.nested", message: "Example"} '
+        r'${/\{id: "fake.interpolation", message: "Example"\}/.test(input) '
+        '? "" : format({id: "template.nested", message: "Nested"})}`}`;\n',
+        encoding="utf-8",
+    )
+
+    orders = inspect(project, capsys, "module", "orders", "--json")
+    assert orders["translations"] == ["orders.title", "template.caption", "template.nested"]
+
+
 def test_schema_discovers_control_plane_as_the_app_package(tmp_path):
     from terp.cli.rule_examples import EXAMPLES
 
@@ -622,22 +830,108 @@ def test_registered_handlers_and_direct_enqueue_are_counted_once(project, capsys
         file.write("""\
 from terp.capabilities.access import module as access
 from terp.capabilities.eventbus import subscribe
-from terp.core import enqueue
+from terp.core import enqueue as submit
 def passthrough(fn):
     return fn
 @passthrough
 @subscribe(UPDATE)
 def handle(event):
-    enqueue(None, job=REFRESH, payload={})
-    queue.enqueue(event)
+    submit(None, job=REFRESH, payload={})
+    queue.enqueue(job=REFRESH)
+class LocalQueue:
+    def enqueue(self, *, job): pass
+queue = LocalQueue()
 """)
     report = inspect(project, capsys, "cut", "price,orders", "--json")
-    targets = {edge["kind"]: edge for edge in report["inside"]}
     assert len(report["inside"]) == 5
     assert [edge["to"] for edge in report["inside"] if edge["kind"] == "subscription"] == [
         {"module": "orders", "source": "sample_app/modules/orders/module.py:11"}
     ]
-    assert targets["job"]["from"]["source"].endswith("orders/module.py:13")
+    assert [edge["from"] for edge in report["inside"] if edge["kind"] == "job"] == [
+        {"module": "orders", "source": "sample_app/modules/orders/module.py:13"}
+    ]
+
+
+@pytest.mark.parametrize("second_handler", [False, True])
+@pytest.mark.parametrize("replacement", ["", "def first(event): pass\n", "class first: pass\n"])
+def test_direct_subscriptions_use_registration_sites(project, capsys, second_handler, replacement):
+    path = "sample_app/modules/orders/module.py"
+    with (project / path).open("a", encoding="utf-8") as file:
+        file.write(
+            "from terp.capabilities.eventbus import subscribe as listen\n"
+            "def first(event): pass\n"
+            "def second(event): pass\n"
+            "listen(UPDATE)(first)\n"
+        )
+        if second_handler:
+            file.write("listen(UPDATE)(second)\n")
+        file.write(replacement)
+
+    expected = [
+        {
+            "kind": "subscription",
+            "name": "price.changed",
+            "from": {"module": "price", "source": "sample_app/modules/labels/module.py:10"},
+            "to": {"module": "orders", "source": f"{path}:{line}"},
+        }
+        for line in ((8, 9) if second_handler else (8,))
+    ]
+    module = inspect(project, capsys, "module", "orders", "--json")
+    cut = inspect(project, capsys, "cut", "price,orders", "--json")
+    for edges in (module["edges"], cut["inside"]):
+        assert [edge for edge in edges if edge["kind"] == "subscription"] == expected
+
+
+@pytest.mark.parametrize("register_second_event", [False, True])
+def test_rebound_direct_subscription_uses_the_imported_handlers_registration_site(
+    project, capsys, register_second_event
+):
+    with (project / "sample_app/modules/labels/work.py").open("a", encoding="utf-8") as file:
+        file.write("\ndef handle(event): pass\n")
+    plane = project / "sample_app/plane.py"
+    plane.write_text(
+        plane.read_text(encoding="utf-8")
+        .replace(
+            "PERMIT = Permission",
+            'RESTOCK = EventDefinition("price.restocked", Payload)\nPERMIT = Permission',
+        )
+        .replace("EventCatalog((UPDATE,))", "EventCatalog((UPDATE, RESTOCK))")
+        + "\nfrom sample_app.modules.labels.work import handle\n",
+        encoding="utf-8",
+    )
+    (project / "sample_app/outside.py").write_text("", encoding="utf-8")
+    registration = "sample_app/modules/orders/module.py"
+    with (project / registration).open("a", encoding="utf-8") as file:
+        file.write(
+            "from terp.capabilities.eventbus import subscribe\n"
+            "from sample_app.plane import handle\n"
+            "def choose_event(): return UPDATE\n"
+            "selected = None\n"
+            "selected = choose_event()\n"
+            "subscribe(selected)(handle)\n"
+            "selected = None\n"
+        )
+        if register_second_event:
+            file.write("from sample_app.plane import RESTOCK\nsubscribe(RESTOCK)(handle)\n")
+
+    expected = [{
+        "kind": "subscription",
+        "name": "price.changed",
+        "from": {"module": "price", "source": "sample_app/modules/labels/module.py:10"},
+        "to": {"module": "orders", "source": f"{registration}:10"},
+    }]
+    if register_second_event:
+        expected.append({
+            "kind": "subscription",
+            "name": "price.restocked",
+            "from": {"module": "price", "source": "sample_app/plane.py:10"},
+            "to": {"module": "orders", "source": f"{registration}:13"},
+        })
+    module = inspect(project, capsys, "module", "price", "--json")
+    cut = inspect(project, capsys, "cut", "price", "--json")
+    for edges in (module["edges"], cut["crossing"]):
+        assert [edge for edge in edges if edge["kind"] == "subscription"] == expected
+    assert cut["inside"] == []
 
 
 def test_catalog_location_for_native_handler_and_missing_job(project, capsys):
@@ -1013,6 +1307,40 @@ def test_reports_use_binding_at_each_loaded_subscription(project, capsys, use_as
         ]
 
 
+def test_loaded_subscription_does_not_use_an_alias_rebound_by_a_call(project, capsys):
+    plane = project / "sample_app/plane.py"
+    plane.write_text(
+        plane.read_text(encoding="utf-8")
+        .replace('PERMIT = Permission', 'RESTOCK = EventDefinition("price.restocked", Payload)\nPERMIT = Permission')
+        .replace('EventCatalog((UPDATE,))', 'EventCatalog((UPDATE, RESTOCK))'),
+        encoding="utf-8",
+    )
+    path = "sample_app/modules/orders/module.py"
+    (project / path).write_text(
+        "from terp.core import ModuleSpec, Policy\n"
+        "from terp.capabilities.eventbus import subscribe\n"
+        "from sample_app.plane import UPDATE, RESTOCK\n"
+        "def select_event(): return RESTOCK\n"
+        "selected = UPDATE\n"
+        "selected = select_event()\n"
+        "@subscribe(selected)\n"
+        "def restocked(event): pass\n"
+        'module = ModuleSpec(name="orders", policy=Policy.default(), subscribes=[RESTOCK])\n',
+        encoding="utf-8",
+    )
+
+    expected = [{
+        "kind": "subscription",
+        "name": "price.restocked",
+        "from": {"module": "price", "source": "sample_app/plane.py:10"},
+        "to": {"module": "orders", "source": f"{path}:7"},
+    }]
+    module = inspect(project, capsys, "module", "orders", "--json")
+    cut = inspect(project, capsys, "cut", "price,orders", "--json")
+    for edges in (module["edges"], cut["inside"]):
+        assert [edge for edge in edges if edge["kind"] == "subscription"] == expected
+
+
 def test_cut_uses_each_functions_local_event_and_job_imports(project, capsys):
     plane = project / "sample_app/plane.py"
     source = plane.read_text(encoding="utf-8")
@@ -1054,6 +1382,119 @@ def test_cut_uses_each_functions_local_event_and_job_imports(project, capsys):
         ("price.refresh", "sample_app/outside.py:6"),
         ("price.recount", "sample_app/outside.py:10"),
     }
+
+
+@pytest.mark.parametrize("eventbus_loaded", [False, True])
+@pytest.mark.parametrize(
+    "callee, import_statement, replacement",
+    [
+        ("listen", "from terp.capabilities.eventbus import subscribe as listen", "def listen(event): pass"),
+        ("subscribe", "from terp.capabilities.eventbus import subscribe", "def subscribe(event): pass"),
+        (
+            "bus.subscribe",
+            "import terp.capabilities.eventbus as bus",
+            "class LocalBus:\n    def subscribe(self, event): pass\nbus = LocalBus()",
+        ),
+        (
+            "terp.capabilities.eventbus.subscribe",
+            "import terp.capabilities.eventbus",
+            "from types import SimpleNamespace\n"
+            "bus = SimpleNamespace(subscribe=lambda event: None)\n"
+            "terp = SimpleNamespace(capabilities=SimpleNamespace(eventbus=bus))",
+        ),
+        (
+            "caps.eventbus.subscribe",
+            "import terp.capabilities as caps\nimport terp.capabilities.eventbus",
+            "from types import SimpleNamespace\n"
+            "bus = SimpleNamespace(subscribe=lambda event: None)\n"
+            "caps = SimpleNamespace(eventbus=bus)",
+        ),
+        (
+            "caps.eventbus.subscribe",
+            "import terp.capabilities as caps\nimport terp.capabilities.eventbus as bus",
+            "from types import SimpleNamespace\n"
+            "caps = SimpleNamespace(eventbus=SimpleNamespace(subscribe=lambda event: None))",
+        ),
+        (
+            "caps.eventbus.subscribe",
+            "import terp.capabilities as caps\nfrom terp.capabilities import eventbus",
+            "from types import SimpleNamespace\n"
+            "caps = SimpleNamespace(eventbus=SimpleNamespace(subscribe=lambda event: None))",
+        ),
+    ],
+)
+def test_cut_uses_startup_subscription_binding_at_each_call(
+    project, capsys, monkeypatch, callee, import_statement, replacement, eventbus_loaded
+):
+    outside = "sample_app/outside.py"
+    (project / outside).write_text(
+        "from .plane import UPDATE\n"
+        f"{import_statement}\n"
+        "def handle(event): pass\n"
+        f"{callee}(UPDATE)(handle)\n"
+        f"{replacement}\n"
+        f"{callee}(UPDATE)\n"
+        'raise AssertionError("Inspection imported the startup file")\n',
+        encoding="utf-8",
+    )
+
+    eventbus = "terp.capabilities.eventbus"
+    capabilities = sys.modules["terp.capabilities"]
+    if not eventbus_loaded:
+        for name in tuple(sys.modules):
+            if name == eventbus or name.startswith(eventbus + "."):
+                monkeypatch.delitem(sys.modules, name)
+        monkeypatch.delattr(capabilities, "eventbus", raising=False)
+        assert eventbus not in sys.modules
+        assert "eventbus" not in vars(capabilities)
+
+    report = inspect(project, capsys, "cut", "price,orders", "--json")
+    assert "sample_app.outside" not in sys.modules
+    if not eventbus_loaded:
+        assert eventbus not in sys.modules
+        assert "eventbus" not in vars(capabilities)
+    registration_line = 4 + import_statement.count("\n")
+    assert report["crossing"] == [
+        {
+            "kind": "subscription",
+            "name": "price.changed",
+            "from": {"module": "price", "source": "sample_app/modules/labels/module.py:10"},
+            "to": {"module": None, "source": f"{outside}:{registration_line}"},
+        }
+    ]
+
+
+@pytest.mark.parametrize("eventbus_loaded", [False, True])
+def test_cut_resolves_assigned_startup_subscriber(project, capsys, monkeypatch, eventbus_loaded):
+    with (project / "sample_app/plane.py").open("a", encoding="utf-8") as file:
+        file.write("\ndef subscribe(event):\n    return lambda handler: handler\n")
+    outside = "sample_app/outside.py"
+    (project / outside).write_text(
+        "from .plane import UPDATE, subscribe\n"
+        "from terp.capabilities.eventbus import subscribe as register\n"
+        "def start():\n"
+        "    listen = register\n"
+        "    def handle(event): pass\n"
+        "    listen(UPDATE)(handle)\n"
+        "    subscribe(UPDATE)(handle)\n"
+        "    listen = subscribe\n"
+        "    listen(UPDATE)(handle)\n"
+        'raise AssertionError("Inspection imported the startup file")\n',
+        encoding="utf-8",
+    )
+    if not eventbus_loaded:
+        monkeypatch.delitem(sys.modules, "terp.capabilities.eventbus", raising=False)
+
+    report = inspect(project, capsys, "cut", "price,orders", "--json")
+    assert "sample_app.outside" not in sys.modules
+    assert report["crossing"] == [
+        {
+            "kind": "subscription",
+            "name": "price.changed",
+            "from": {"module": "price", "source": "sample_app/modules/labels/module.py:10"},
+            "to": {"module": None, "source": f"{outside}:6"},
+        }
+    ]
 
 
 def test_cut_locates_foreign_keys_for_same_named_models(project):

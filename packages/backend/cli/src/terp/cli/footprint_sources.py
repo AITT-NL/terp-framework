@@ -10,13 +10,14 @@ from __future__ import annotations
 import ast
 import inspect
 import sys
+from collections import defaultdict
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
 from terp.arch._ast import base_name, iter_python_files, parse
 from terp.cli.footprint_bindings import _bindings, _call_name, _resolve, _source_calls
-from terp.core import EventDefinition, JobDefinition, ModuleSpec
+from terp.core import EventDefinition, JobDefinition, ModuleSpec, create_app
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,10 @@ def _mount_value(expr, assigned, resolve):
     if isinstance(expr, ast.Name) and expr.id in assigned:
         return assigned[expr.id]
     if isinstance(expr, (ast.List, ast.Tuple)):
-        return tuple(_mount_arguments(expr.elts, lambda entry: _mount_value(entry, assigned, resolve)))
+        sequence = list if isinstance(expr, ast.List) else tuple
+        return sequence(
+            _mount_arguments(expr.elts, lambda entry: _mount_value(entry, assigned, resolve))
+        )
     if (
         isinstance(expr, ast.Call)
         and isinstance(expr.func, ast.Name)
@@ -41,16 +45,19 @@ def _mount_value(expr, assigned, resolve):
         and len(expr.args) == 1
         and not expr.keywords
     ):
-        return _mount_value(expr.args[0], assigned, resolve)
+        entries = _mount_value(expr.args[0], assigned, resolve)
+        if isinstance(entries, (list, tuple)):
+            return list(entries) if expr.func.id == "list" else tuple(entries)
+        return None
     ref = resolve(expr)
-    return ref if isinstance(ref, ModuleSpec) else None
+    return ref if isinstance(ref, ModuleSpec) or ref is create_app else None
 
 
 def _mount_arguments(expressions, value_of):
     for expr in expressions:
         if isinstance(expr, ast.Starred):
             entries = value_of(expr.value)
-            if isinstance(entries, tuple):
+            if isinstance(entries, (list, tuple)):
                 yield from entries
             else:
                 yield _UNKNOWN_SPREAD
@@ -59,9 +66,8 @@ def _mount_arguments(expressions, value_of):
             yield _Mount(expr.lineno, value) if isinstance(value, ModuleSpec) else value
 
 
-def _module_entries(expr, assigned, resolve):
-    entries = _mount_value(expr, assigned, resolve)
-    if isinstance(entries, tuple):
+def _module_entries(entries):
+    if isinstance(entries, (list, tuple)):
         for entry in entries:
             if isinstance(entry, _Mount):
                 yield entry.line, entry.spec
@@ -127,9 +133,6 @@ def _mount_entries(tree, package):
             yield from visit(statement, assigned, imports, (*active, factory))
 
     def visit(node, assigned, imports, active=()):
-        if isinstance(node, ast.ClassDef):
-            assigned = assigned.copy()
-            imports = imports.copy()
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             imported = _bindings(node, package)
             imports.update(imported)
@@ -138,7 +141,7 @@ def _mount_entries(tree, package):
             return
 
         def resolve(expr):
-            return _resolve(expr, imports, {})
+            return _resolve(expr, imports, assigned)
 
         if isinstance(node, function_nodes):
             for child in ast.iter_child_nodes(node):
@@ -161,35 +164,68 @@ def _mount_entries(tree, package):
             assigned[node.name] = node
             return
 
+        if isinstance(node, ast.ClassDef):
+            for child in ast.iter_child_nodes(node):
+                if child not in node.body:
+                    yield from visit(child, assigned, imports, active)
+            class_values, class_imports = assigned.copy(), imports.copy()
+            for statement in node.body:
+                yield from visit(statement, class_values, class_imports, active)
+            assigned[node.name] = None
+            return
+
+        if isinstance(node, ast.Call):
+            yield from visit(node.func, assigned, imports, active)
+            function = resolve(node.func)
+            # Later arguments may rebind the callable or names used by earlier arguments.
+            values = {}
+            for argument in (*node.args, *(kw.value for kw in node.keywords)):
+                expr = argument.value if isinstance(argument, ast.Starred) else argument
+                yield from visit(expr, assigned, imports, active)
+                value_expr = expr.target if isinstance(expr, ast.NamedExpr) else expr
+                values[expr] = _mount_value(value_expr, assigned, resolve)
+            if isinstance(function, function_nodes):
+                called.add(function)
+                if function not in active:
+                    yield from visit_factory(function, active, node, values.get)
+            elif function is create_app:
+                keyword = next(
+                    (kw.value for kw in node.keywords if kw.arg in {"modules", "specs"}),
+                    None,
+                )
+                if keyword is None:
+                    modules = next(_mount_arguments(node.args, values.get), None)
+                else:
+                    modules = values[keyword]
+                yield from _module_entries(modules)
+            return
+
         for child in ast.iter_child_nodes(node):
             yield from visit(child, assigned, imports, active)
-        if isinstance(node, ast.Call):
-            factory = assigned.get(node.func.id) if isinstance(node.func, ast.Name) else None
-            if isinstance(factory, function_nodes):
-                called.add(factory)
-                if factory not in active:
-                    yield from visit_factory(
-                        factory, active, node,
-                        lambda expr: _mount_value(expr, assigned, resolve),
-                    )
-            elif _call_name(node, imports) == "create_app":
-                modules = next(
-                    (kw.value for kw in node.keywords if kw.arg in {"modules", "specs"}),
-                    next(iter(node.args), None),
-                )
-                yield from _module_entries(modules, assigned, resolve)
-        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             value = _mount_value(node.value, assigned, resolve)
             for target in targets:
-                if isinstance(target, ast.Name):
-                    assigned[target.id] = value
+                for name in ast.walk(target):
+                    if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store):
+                        assigned[name.id] = value if name is target else None
+        elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
+            current = _mount_value(node.target, assigned, resolve)
+            added = _mount_value(node.value, assigned, resolve)
+            if isinstance(node.op, ast.Add) and isinstance(current, list):
+                if isinstance(added, (list, tuple)):
+                    current.extend(added)
+            elif isinstance(node.op, ast.Add) and isinstance(current, tuple) and isinstance(added, tuple):
+                assigned[node.target.id] = current + added
+            else:
+                assigned[node.target.id] = None
 
     for statement in tree.body:
         yield from visit(statement, module_values, module_imports)
-    # An external entry point can call an exposed factory after module loading.
-    for factory, (_, enclosing_values, _) in tuple(factory_scopes.items()):
-        if enclosing_values is module_values and factory not in called:
+    # An external entry point can call a factory still bound after module loading.
+    for factory in module_values.values():
+        if isinstance(factory, function_nodes) and factory not in called:
+            called.add(factory)
             yield from visit_factory(factory, ())
 
 
@@ -205,7 +241,8 @@ class Sources:
         self.fields = {}
         self.mounts = {}
         self.subscriptions = set()
-        self._subscription_decorators = {}
+        self._subscription_sites = set()
+        self._unresolved_subscriptions = {}
         self.enqueues = set()
         self.columns = {}
         for folder in (root / package, root / "control_plane"):
@@ -222,12 +259,22 @@ class Sources:
                 )
         registry = sys.modules.get("terp.capabilities.eventbus")
         if registry:
+            unmatched = defaultdict(list)
             for name, handlers in registry.registered_handlers().items():
                 for handler in handlers:
-                    owner, source = self.handler(handler)
-                    source = self._subscription_decorators.get(
-                        (name, owner, source), source
-                    )
+                    identity = id(handler)
+                    if (name, identity) in self._subscription_sites:
+                        continue
+                    location = self.handler(handler)
+                    if (name, location) not in self._subscription_sites:
+                        unmatched[identity, location].append(name)
+            for (identity, location), entries in unmatched.items():
+                unresolved = self._unresolved_subscriptions
+                candidates = unresolved.get(identity, set()) | unresolved.get(location, set())
+                for name in entries:
+                    owner, source = location
+                    if len(entries) == len(candidates) == 1:
+                        ((owner, source),) = candidates
                     self.subscriptions.add((name, owner, source))
 
     def _manifest(self, tree, file):
@@ -289,8 +336,13 @@ class Sources:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             for decorator in node.decorator_list
         }
+        applied_calls = {
+            node.func: node.args[0]
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Call) and node.args
+        }
         for node, bindings, visible in _source_calls(tree.body, package, namespace, {}, module_scope=True):
-            func = _call_name(node, bindings)
+            func = _call_name(node, bindings, visible)
             kwargs = {kw.arg: kw.value for kw in node.keywords}
             arg = next(iter(node.args), None)
             source = f"{file}:{node.lineno}"
@@ -314,7 +366,20 @@ class Sources:
                 if isinstance(event, EventDefinition):
                     self.subscriptions.add((event.name, owner, source))
                     start = decorator_starts.get(node, source)
-                    self._subscription_decorators[event.name, owner, start] = source
+                    self._subscription_sites.add((event.name, (owner, start)))
+                if loaded and node in applied_calls:
+                    handler = _resolve(applied_calls[node], bindings, visible)
+                    if isinstance(handler, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        start = next(iter(handler.decorator_list), handler).lineno
+                        handler_key = (owner, f"{file}:{start}")
+                    elif callable(handler):
+                        handler_key = id(handler)
+                    else:
+                        continue
+                    if isinstance(event, EventDefinition):
+                        self._subscription_sites.add((event.name, handler_key))
+                    else:
+                        self._unresolved_subscriptions.setdefault(handler_key, set()).add((owner, source))
             elif func == "enqueue":
                 job = _resolve(kwargs.get("job"), bindings, visible)
                 if isinstance(job, JobDefinition):
