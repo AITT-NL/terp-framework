@@ -6,10 +6,18 @@ import ast
 import importlib.util
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from types import ModuleType
 
 from terp.arch._ast import base_name
-from terp.core import enqueue
+from terp.cli.footprint_scope import (
+    _ASSIGNMENTS,
+    _COMPREHENSIONS,
+    _DEFINITION_SCOPES,
+    _FUNCTIONS,
+    _scope_nodes,
+)
+from terp.core import EventDefinition, enqueue
 
 _EVENTBUS = "terp.capabilities.eventbus"
 _UNLOADED_EVENTBUS = object()
@@ -45,6 +53,8 @@ def _bindings(tree, package):
 
 def _resolve(expr, bindings, namespace):
     """Resolve a string literal or a reference without evaluating app code."""
+    while isinstance(expr, ast.NamedExpr):
+        expr = expr.value
     if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
         return expr.value
     if isinstance(expr, ast.Attribute):
@@ -96,47 +106,32 @@ def _call_name(call, bindings, namespace=None):
     return None if name in {"subscribe", "enqueue"} else name
 
 
-_ASSIGNMENTS = (ast.Assign, ast.AnnAssign, ast.NamedExpr)
-_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
-_DEFINITION_SCOPES = (*_FUNCTIONS, ast.ClassDef)
-_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+@dataclass(frozen=True)
+class _Subscription:
+    event: EventDefinition | None
 
 
-def _scope_nodes(nodes, *, descend_comprehensions=False):
-    for node in nodes:
-        value = node.value if isinstance(node, _ASSIGNMENTS) else None
-        if value is not None:
-            # Python evaluates the right-hand side before binding the targets.
-            yield from _scope_nodes(
-                (value,), descend_comprehensions=descend_comprehensions
-            )
-        if not isinstance(node, _DEFINITION_SCOPES):
-            yield node
-        if isinstance(node, _COMPREHENSIONS) and not descend_comprehensions:
-            continue
-        children = ast.iter_child_nodes(node)
-        if isinstance(node, _DEFINITION_SCOPES):
-            children = (child for child in children if child not in node.body)
-        elif isinstance(node, ast.Lambda):
-            # Defaults belong to this scope. The body has its own bindings.
-            children = iter((node.args,))
-        elif isinstance(node, (ast.For, ast.AsyncFor)):
-            # Python evaluates the iterable before binding the target.
-            children = iter((node.iter, node.target, *node.body, *node.orelse))
-        yield from _scope_nodes(
-            (child for child in children if child is not value),
-            descend_comprehensions=descend_comprehensions,
-        )
-        if isinstance(node, _DEFINITION_SCOPES):
-            # Headers, defaults and decorators see the binding before the definition.
-            yield node
+def _subscription_event(call, values):
+    event = next(
+        (kw.value for kw in call.keywords if kw.arg == "event"),
+        next(iter(call.args), None),
+    )
+    value = values.get(event)
+    return value if isinstance(value, EventDefinition) else None
 
 
-def _comprehension_calls(node, package, namespace, bindings, class_parent, rebound):
+def _comprehension_calls(
+    node, package, namespace, bindings, class_parent, rebound, decorators
+):
     first, *rest = node.generators
     # The first iterable is evaluated in the enclosing scope.
     yield from _source_calls(
-        (first.iter,), package, namespace, bindings, class_parent=class_parent
+        (first.iter,),
+        package,
+        namespace,
+        bindings,
+        class_parent=class_parent,
+        decorators=decorators,
     )
     namespace, bindings = class_parent or (namespace, bindings)
     targets = rebound | {
@@ -156,13 +151,41 @@ def _comprehension_calls(node, package, namespace, bindings, class_parent, rebou
         package,
         {name: value for name, value in namespace.items() if name not in targets},
         bindings | dict.fromkeys(targets, ""),
+        decorators=decorators,
     )
 
 
 def _source_calls(
-    body, package, namespace, inherited, *, module_scope=False, class_parent=None
+    body,
+    package,
+    namespace,
+    inherited,
+    *,
+    module_scope=False,
+    class_parent=None,
+    decorators=None,
 ):
-    nodes = list(_scope_nodes(body))
+    if decorators is None:
+        decorators = {}
+
+    def reference(expr, visible):
+        value = _resolve(expr, bindings, visible)
+        return decorators.get(id(value), value)
+
+    replay_nodes = list(_scope_nodes(body))
+    # Even an unreachable assignment makes a name local in a function.
+    nodes = (
+        replay_nodes
+        if module_scope or class_parent is not None
+        else list(_scope_nodes(body, replay=False))
+    )
+    bare_decorators = {
+        decorator
+        for node in nodes
+        if isinstance(node, _FUNCTIONS)
+        for decorator in node.decorator_list
+        if not isinstance(decorator, ast.Call)
+    }
     imports = {
         node: _bindings(node, package)
         for node in nodes
@@ -177,8 +200,7 @@ def _source_calls(
             if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store)
         }
         for node in nodes
-        if isinstance(node, _ASSIGNMENTS)
-        and node.value is not None
+        if isinstance(node, _ASSIGNMENTS) and node.value is not None
         for targets in (
             node.targets if isinstance(node, ast.Assign) else [node.target],
         )
@@ -188,7 +210,9 @@ def _source_calls(
     comprehension_rebindings = {
         node: {
             child.target.id
-            for child in _scope_nodes((node,), descend_comprehensions=True)
+            for child in _scope_nodes(
+                (node,), descend_comprehensions=True, replay=False
+            )
             if isinstance(child, ast.NamedExpr)
         }
         for node in nodes
@@ -227,10 +251,18 @@ def _source_calls(
     declared = {
         name: path for aliases in imports.values() for name, path in aliases.items()
     }
-    definitions = Counter(node.name for node in nodes if isinstance(node, _DEFINITION_SCOPES))
+    definitions = Counter(
+        node.name for node in nodes if isinstance(node, _DEFINITION_SCOPES)
+    )
     assigned_names.update(definitions.keys() - outer_names)
-    writes = definitions + Counter(name for targets in assignments.values() for name in targets)
-    for targets in (*imports.values(), *unknown_targets.values(), *comprehension_rebindings.values()):
+    writes = definitions + Counter(
+        name for targets in assignments.values() for name in targets
+    )
+    for targets in (
+        *imports.values(),
+        *unknown_targets.values(),
+        *comprehension_rebindings.values(),
+    ):
         writes.update(iter(targets))
     bindings = inherited.copy()
     if class_parent is None:
@@ -245,8 +277,42 @@ def _source_calls(
     else:
         namespace = namespace.copy()
     assigned = {}
+    values = {}
+    call_names = {}
     deferred = []
-    for node in nodes:
+    branches = []
+    for node in replay_nodes:
+        if isinstance(node, tuple) and isinstance(
+            node[0], (ast.If, ast.IfExp, ast.BoolOp)
+        ):
+            _, arm = node
+            if arm == "body":
+                branches.append((assigned.copy(), bindings.copy(), namespace.copy()))
+            elif arm == "orelse":
+                before = branches.pop()
+                branches.append((assigned, bindings, namespace))
+                assigned, bindings, namespace = before
+            else:
+                body_values, body_bindings, body_namespace = branches.pop()
+                for name in assigned.keys() | body_values.keys():
+                    left, right = body_values.get(name), assigned.get(name)
+                    if left is right or (
+                        isinstance(left, _Subscription)
+                        and isinstance(right, _Subscription)
+                        and left.event is right.event
+                    ):
+                        assigned[name] = left
+                    else:
+                        assigned[name] = None
+                for name in bindings.keys() | body_bindings.keys():
+                    if bindings.get(name) != body_bindings.get(name):
+                        bindings[name] = ""
+                namespace = {
+                    name: value
+                    for name, value in namespace.items()
+                    if name in body_namespace
+                }
+            continue
         if node in imports:
             bindings.update(imports[node])
             for name in imports[node]:
@@ -260,13 +326,16 @@ def _source_calls(
             # A later write can hide this function from the loaded namespace.
             assigned[node.name] = (
                 namespace.get(node.name, node)
-                if module_scope and writes[node.name] == 1 else node
+                if module_scope and writes[node.name] == 1
+                else node
             )
         if isinstance(node, (*_FUNCTIONS, ast.Lambda)):
             deferred.append((node, None))
             continue
-        if node not in assignments and not isinstance(
-            node, (ast.Call, ast.ClassDef, *_COMPREHENSIONS)
+        if (
+            node not in assignments
+            and node not in bare_decorators
+            and not isinstance(node, (tuple, ast.Call, ast.ClassDef, *_COMPREHENSIONS))
         ):
             continue
         visible = namespace
@@ -279,41 +348,74 @@ def _source_calls(
                 and (name not in declared or bindings[name] == declared[name])
             }
         visible = visible | assigned
-        if isinstance(node, ast.Call):
-            yield node, bindings, visible
+        if isinstance(node, tuple):
+            call, operand = node
+            values[operand] = (
+                _Subscription(_subscription_event(operand, values))
+                if call_names.get(operand) == "subscribe"
+                else reference(operand, visible)
+            )
+            if operand is call.func:
+                call_names[call] = _call_name(call, bindings, visible)
+        elif isinstance(node, ast.Call):
+            yield node, call_names[node], values, bindings, visible
+        elif node in bare_decorators:
+            decorator = reference(node, visible)
+            if isinstance(decorator, _Subscription) and decorator.event is not None:
+                values[node] = decorator
+                yield node, None, values, bindings, visible
         elif isinstance(node, _COMPREHENSIONS):
             rebound = comprehension_rebindings[node]
             yield from _comprehension_calls(
-                node, package, visible, bindings, class_parent, rebound
+                node, package, visible, bindings, class_parent, rebound, decorators
             )
             assigned.update(dict.fromkeys(rebound))
         elif isinstance(node, ast.ClassDef):
             deferred.append((node, class_parent or (visible, bindings.copy())))
             assigned[node.name] = (
                 namespace.get(node.name, node)
-                if module_scope and writes[node.name] == 1 else node
+                if module_scope and writes[node.name] == 1
+                else node
             )
         else:
-            # A single assignment can supply a constructed object from the loaded module.
-            assigned.update(
-                (
-                    name,
-                    namespace.get(name)
-                    if module_scope and writes[name] == 1 and isinstance(value, ast.Call)
-                    else _resolve(value, bindings, visible),
-                )
-                for name, value in assignments[node].items()
-            )
+            for name, value in assignments[node].items():
+                if call_names.get(value) == "subscribe":
+                    assigned[name] = _Subscription(_subscription_event(value, values))
+                    if (
+                        module_scope
+                        and writes[name] == 1
+                        and callable(namespace.get(name))
+                    ):
+                        decorators[id(namespace[name])] = assigned[name]
+                elif module_scope and writes[name] == 1 and isinstance(value, ast.Call):
+                    # A single assignment can use the constructed object from a loaded module.
+                    assigned[name] = namespace.get(name)
+                else:
+                    assigned[name] = _resolve(value, bindings, visible)
 
     # Headers, defaults and decorators use statement-order bindings. Function
     # and lambda bodies skip the class namespace and use the enclosing lexical scope.
-    final_values = namespace if module_scope and namespace else namespace | assigned
+    if module_scope and namespace:
+        # Loaded globals contain the actual decorators. Keep the event binding
+        # recovered from source for deferred bodies that may never have run.
+        final_values = namespace | {
+            name: value
+            for name, value in assigned.items()
+            if isinstance(value, _Subscription) and callable(namespace.get(name))
+        }
+    else:
+        final_values = namespace | assigned
     parent = class_parent or (final_values, bindings)
     for node, class_body_scope in deferred:
         if class_body_scope is not None:
             visible, scope = class_body_scope
             yield from _source_calls(
-                node.body, package, visible, scope, class_parent=parent
+                node.body,
+                package,
+                visible,
+                scope,
+                class_parent=parent,
+                decorators=decorators,
             )
         else:
             visible, scope = parent
@@ -331,4 +433,5 @@ def _source_calls(
                     if name not in parameters
                 },
                 scope | dict.fromkeys(parameters, ""),
+                decorators=decorators,
             )

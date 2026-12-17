@@ -216,12 +216,16 @@ class Graph:
             elif start:
                 inside.append(edge)
 
+        def location(source):
+            path, _, line = (source or "").rpartition(":")
+            return (path, int(line)) if line.isdecimal() else (source or "", 0)
+
         def order(edge):
             return (
                 edge["kind"],
                 edge["name"],
-                edge["from"]["source"] or "",
-                edge["to"]["source"] or "",
+                location(edge["from"]["source"]),
+                location(edge["to"]["source"]),
             )
 
         return sorted(crossing, key=order), sorted(inside, key=order)
