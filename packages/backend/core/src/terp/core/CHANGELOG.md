@@ -12,10 +12,6 @@ decision, 0001 onwards.
 
 ## Unreleased
 
-- `terp check` now recognizes a literal `name=` in `FilterField` declarations.
-  Forwarding a filter declared this way previously triggered a false
-  `forwarded_filters_are_declared` finding.
-
 - `terp guide escape_hatch_budget` now explains each budget finding and who approves a
   budget line: in Terp Studio the project's owner under Controles, elsewhere the reviewer
   of the change. The backend's and the frontend's findings for a missing or raised line
@@ -24,6 +20,10 @@ decision, 0001 onwards.
   with its reason, and treats its budget line as a proposal a person approves. An agent
   that followed the secrets recipe used to meet a red budget finding whose guide only told
   it not to add an opt-out.
+
+- `terp check` now recognizes a literal `name=` in `FilterField` declarations.
+  Forwarding a filter declared this way previously triggered a false
+  `forwarded_filters_are_declared` finding.
 
 - `terp guide access` maps row access and tenant scope together when choosing a
   profile. Its tenant owner-writes example selects `tenant-owner-writes`, and it
