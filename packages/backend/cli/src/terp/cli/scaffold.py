@@ -105,10 +105,10 @@ def _schemas_py(model: str) -> str:
     return f'''\
 """``{model}`` DTOs — compose the kernel schema bases and cap every input string.
 
-Match editable defaults on Create. For example, given quantity: int = Field(default=1)
-on the table, use quantity: int = 1 on Create, quantity: int | None = None on Update
-and quantity: int on Read. Keep declared business bounds on the table so a refusal
-carries the rule ID even on a partial update.
+Match editable defaults on Create. On Update, omitted fields are excluded from
+the patch. For a required column, use a default factory so the field can be
+omitted without accepting null. Allow None only when the column can be cleared.
+Keep business bounds on the table so a refusal carries the rule ID on partial updates.
 """
 
 from __future__ import annotations
@@ -126,7 +126,7 @@ class {model}Create(BaseSchema):
 
 
 class {model}Update(BaseUpdateSchema):
-    name: str | None = Field(default=None, max_length=200)
+    name: str = Field(default_factory=str, max_length=200)
     # `version: int` is inherited and required (optimistic concurrency).
 
 
