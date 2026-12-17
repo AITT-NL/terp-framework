@@ -100,7 +100,7 @@ def test_mounted_identity_and_unused_helpers(monkeypatch):
     accounts = ModuleType("custom.auth")
     accounts.me = ModuleSpec(name="me", policy=Policy.default())
     monkeypatch.setitem(sys.modules, "custom.auth", accounts)
-    head = "from custom.auth import me as account\n"
+    head = "from terp.core import create_app\nfrom custom.auth import me as account\n"
     body = "modules=[account]\napp=create_app(modules)"
     assert check_mounted(head + body, "custom", {"me"}, set()) == {"me"}
     with pytest.raises(ValueError, match="mount.*me"):
@@ -143,7 +143,10 @@ def test_explicit_template_spec_with_no_module_directory(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(tmp_path))
     (tmp_path / "sample").mkdir()
     (tmp_path / "sample/auth.py").touch()
-    source = "from sample.auth import me_module\nmodules=[me_module]\napp=create_app(modules)"
+    source = (
+        "from terp.core import create_app\nfrom sample.auth import me_module\n"
+        "modules=[me_module]\napp=create_app(modules)"
+    )
     review = {
         "edges": [
             {"kind": "requires", "from": {"module": "stock"}, "to": {"module": "me"}}
