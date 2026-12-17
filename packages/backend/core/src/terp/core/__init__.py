@@ -34,6 +34,7 @@ from terp.core.aggregation import (
     resolve_time_zone,
 )
 from terp.core.aggregation_http import StatisticsQueryDep, group_model
+from terp.core.aggregation_totals import totals_by_id
 from terp.core.base_service import BaseService
 from terp.core._transition_authority import bind_transition_principal
 from terp.core.row_access import RowAccess
@@ -242,13 +243,7 @@ from terp.core.secrets import (
     register_decrypt_call_site,
     sealing_domains,
 )
-from terp.core.security import (
-    CorsPolicy,
-    RateLimit,
-    SecurityConfig,
-    SecurityHeaders,
-    client_ip,
-)
+from terp.core.security import CorsPolicy, RateLimit, SecurityConfig, SecurityHeaders, client_ip
 from terp.core.throttling import (
     InMemoryThrottleStore,
     ThrottleStore,
@@ -493,6 +488,7 @@ __all__ = [
     "sealing_domains",
     "settings",
     "settle_schedule",
+    "totals_by_id",
     "trigger_schedule",
     "undeclared_references",
     "unreachable_reference_actions",

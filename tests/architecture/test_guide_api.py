@@ -15,9 +15,36 @@ import pytest
 _CLI_SRC = pathlib.Path(__file__).resolve().parents[2] / "packages" / "backend" / "cli" / "src"
 sys.path.insert(0, str(_CLI_SRC))
 
-from terp.cli import guide, guide_api  # import after sys.path setup
+from terp.cli import guide, guide_api, main  # import after sys.path setup
 
 _NAMES = [name for _title, names in guide_api.SECTIONS for name in names]
+
+
+def test_selected_entries_show_the_installed_signatures_in_request_order(capsys) -> None:
+    names = ["Measure", "Dimension", "FilterField", "BaseService.aggregate", "AggregateGroup", "totals_by_id"]
+    main(["guide", "api", "--only", *names, "Measure"])
+    text = capsys.readouterr().out
+    assert text.count("Measure(") == 1
+    assert text.index("Measure(name:") < text.index("Dimension(name:") < text.index("FilterField(name:")
+    assert "InstrumentedAttribute" in text
+    assert "AggregateGroup  (fields: dimensions, measures, series)" in text
+    assert "totals_by_id(session:" in text and "BaseService.aggregate(" in text
+    assert "BaseService.create" not in text
+    assert len(text) < len(guide("api")) // 5
+    assert "totals_by_id(session" in guide("aggregates")
+
+
+@pytest.mark.parametrize("args", [
+    ["service", "--only", "Measure"],
+    ["api", "--list", "--only", "Measure"],
+    ["api", "--since", "0.1.0", "--only", "Measure"],
+    ["api", "--format", "json", "--only", "Measure"],
+    ["api", "--only", "Measure", "BaseService.__dict__"],
+])
+def test_only_refuses_unrelated_options_and_unknown_names(args, capsys) -> None:
+    with pytest.raises(SystemExit, match="guide api"):
+        main(["guide", *args])
+    assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("name", _NAMES)

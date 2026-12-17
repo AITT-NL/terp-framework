@@ -36,6 +36,13 @@ decision, 0001 onwards.
   in the test and grants that permission. `terp_module_db()` without models creates every
   registered table, so a composed app's capability tables exist too. The scaffolded module
   test and the `terp.core.testing` docstring no longer point at the example app's conftest.
+- `terp guide api --only Measure Dimension FilterField` now prints just the
+  selected signatures and summaries from the installed Framework.
+- `terp.core.totals_by_id` returns a sum or count for each UUID on a parent
+  page, including zero for missing groups. It uses a declared dimension and
+  IN filter on the same column and batches the scoped reads at the service's
+  group limit. See `terp guide aggregates`.
+
 - `terp guide api` prints each name a module file uses, with its signature and the first
   paragraph of its docstring, generated from the installed packages. A generated app's
   AGENTS.md points to it. The docstrings of `BaseService.get`, `create`, `update` and
