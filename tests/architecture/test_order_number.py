@@ -1,0 +1,181 @@
+"""Only additive changes on a complete tenant-private scaffold can be proposed."""
+
+import hashlib
+import json
+import sqlite3
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from terp.cli import main, order_number
+from terp.cli.proposal import stock_schemas
+from tests.architecture.test_exact_filter import commit, project, run
+from tests.architecture.test_exact_filter import proposal as exact_filter
+
+VERSIONS = Path("app/modules/tickets/migrations/versions")
+
+
+def proposal(apply=None):
+    return order_number.propose(SimpleNamespace(module="tickets", apply=apply))
+
+
+def migrate(*args):
+    return run(
+        sys.executable,
+        "-c",
+        "from terp.cli import main; main()",
+        "migrate",
+        *args,
+        "--database-url",
+        "sqlite:///demo.db",
+    )
+
+
+@pytest.fixture
+def initial(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
+    project()
+    migrate("make", "tickets")
+    commit()
+    return next(VERSIONS.glob("*.py"))
+
+
+def test_rehearsal_preserves_earlier_values_and_rejects_replayed_approval(
+    initial, capsys
+):
+    capsys.readouterr()
+    main(["rules", "order-number", "tickets"])
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "preview" and "--- /dev/null" in result["diff"]
+    assert result == proposal()
+    assert not run("git", "status", "--porcelain")
+    assert len(result["paths"]) == 7
+    migrate("upgrade")
+    with sqlite3.connect("demo.db") as db:
+        db.execute(
+            """INSERT INTO ticket VALUES (?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,?,1,'Existing')""",
+            ("a" * 32, "b" * 32),
+        )
+        original = db.execute("SELECT * FROM ticket").fetchall()
+    old = Path("demo.db").read_bytes()
+    Path("change.txt").write_text("workspace edit")
+    with pytest.raises(ValueError, match="stale"):
+        proposal(result["revision"])
+    assert not Path(result["paths"][-1]).exists()
+    applied = proposal(proposal()["revision"])
+    assert applied["status"] == "applied"
+    assert Path("demo.db").read_bytes() == old
+    assert proposal()["diff"] == ""
+    with pytest.raises(ValueError, match="stale"):
+        proposal(applied["revision"])
+    migrate("upgrade")
+    with sqlite3.connect("demo.db") as db:
+        assert db.execute("SELECT * FROM ticket").fetchall() == [(*original[0], None)]
+    migrate("downgrade", "--label", "tickets", "--revision", result["inputs"]["parent"])
+    with sqlite3.connect("demo.db") as db:
+        assert db.execute("SELECT * FROM ticket").fetchall() == original
+
+
+def test_refuse_drift_or_ambiguous_migration_history(initial, tmp_path):
+    pending = proposal()
+    path = Path(pending["paths"][-1])
+    other = VERSIONS / "separate.py"
+    other.write_text("raise RuntimeError('never execute a migration during review')\n")
+    with pytest.raises(ValueError, match="history"):
+        proposal()
+    other.unlink()
+    original = initial.read_text()
+    initial.write_text(original.replace("length=200", "length=3"))
+    with pytest.raises(ValueError, match="history"):
+        proposal()
+    initial.write_text(original)
+    path.symlink_to(tmp_path / "absent")
+    with pytest.raises(ValueError):
+        proposal()
+    path.unlink()
+    ignore = Path(".gitignore")
+    old = ignore.read_text()
+    ignore.write_text(old + "*_add_order_number.py\n")
+    with pytest.raises(ValueError, match="path"):
+        proposal()
+    ignore.write_text(old)
+    for file in (
+        "frontend/src/modules/tickets/TicketsList.tsx",
+        "app/modules/tickets/models.py",
+        "app/modules/tickets/router.py",
+        "app/modules/tickets/schemas.py",
+    ):
+        target = Path(file)
+        text = target.read_text()
+        target.write_text(text + "\n")
+        with pytest.raises(ValueError, match="custom"):
+            proposal()
+        target.write_text(text)
+    assert not path.exists()
+    assert not run("git", "status", "--porcelain")
+    proposal(pending["revision"])
+    path.write_text(path.read_text().replace("length=64", "length=8"))
+    with pytest.raises(ValueError, match="history"):
+        proposal()
+
+
+def test_localized_labels_and_invalid_requests(initial):
+    path = Path("frontend/i18n.json")
+    path.write_text(
+        '{"sourceLocale":"nl","locales":{"nl":{},"en":{"messages":{"tickets.title":"Tickets"}}}}\n'
+    )
+    preview = proposal()
+    assert "Ordernummer" in preview["diff"] and "Order number" in preview["diff"]
+    assert proposal(preview["revision"])["status"] == "applied"
+    assert proposal()["status"] == "unchanged"
+    assert (
+        json.loads(path.read_text())["locales"]["en"]["messages"]["tickets.order.save"]
+        == "Save"
+    )
+    with pytest.raises(SystemExit):
+        main(["rules", "order-number", "../tickets"])
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_keep_the_original_patch_contract_on_both_scaffolds(initial, legacy):
+    schema = Path("app/modules/tickets/schemas.py")
+    current, previous = stock_schemas("Ticket")
+    assert schema.read_text() == current
+    # Pin the complete earlier output independently of the recognition code.
+    assert hashlib.sha256(previous.encode()).hexdigest() == (
+        "71f571dc675f0438d3ca428d2c6961c117281af18751a4075c4271e085f8534b"
+    )
+    if legacy:
+        schema.write_text(previous)
+        commit()
+    before = schema.read_text()
+    assert exact_filter()["status"] == "preview"
+    assert schema.read_text() == before
+    result = proposal()
+    assert proposal(result["revision"])["status"] == "applied"
+    assert proposal()["status"] == "unchanged"
+    lines = schema.read_text().splitlines(keepends=True)
+    added = [line for line in lines if line.startswith("    order_number: ")]
+    assert added == [
+        "    order_number: str | None = Field(default=None, max_length=64)\n",
+        "    order_number: str | None = Field(default=None, max_length=64)\n",
+        "    order_number: str | None\n",
+    ]
+    assert "".join(line for line in lines if line not in added) == before
+
+
+def test_neither_command_accepts_a_hybrid_schema(initial):
+    schema = Path("app/modules/tickets/schemas.py")
+    custom = schema.read_text().replace(
+        "name: str = Field(default_factory=str, max_length=200)",
+        "name: str | None = Field(default=None, max_length=200)",
+    )
+    schema.write_text(custom)
+    for action in (proposal, exact_filter):
+        with pytest.raises(ValueError, match="custom"):
+            action()
+    assert schema.read_text() == custom

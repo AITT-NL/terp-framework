@@ -35,10 +35,16 @@ def add_rules_parser(commands):
         help="Check stored business-rule data and measure example coverage with targeted edits",
         epilog="To declare or review a rule, run terp guide business-rules.",
     )
+    from terp.cli.date_order import add_date_parser
+    from terp.cli.exact_filter import add_filter_parser
+    from terp.cli.order_number import add_order_parser
     from terp.cli.rule_mutation import add_mutation_parser
 
     children = rules.add_subparsers(dest="rules_command", required=True)
     add_mutation_parser(children)
+    add_date_parser(children)
+    add_filter_parser(children)
+    add_order_parser(children)
     check = children.add_parser(
         "check-data",
         help="Report stored rule violations across tenants, without changing rows",
@@ -159,7 +165,9 @@ def _plans(root, package):
     if loaded is not None and package_dir not in (
         Path(path).resolve() for path in getattr(loaded, "__path__", ())
     ):
-        raise ScanError("A different application package is loaded. Run the scan in a fresh process.")
+        raise ScanError(
+            "A different application package is loaded. Run the scan in a fresh process."
+        )
     graph = project_schema(str(root), package, reviewing=True)
     require_loaded_models(graph)
     owners = {
@@ -190,7 +198,8 @@ def _text(report):
         )
         for finding in rule["findings"]:
             reasons = [
-                item["reason"] + (" (" + item["column"] + ")" if "column" in item else "")
+                item["reason"]
+                + (" (" + item["column"] + ")" if "column" in item else "")
                 for item in finding["issues"]
             ]
             lines.append(f"  {finding['row_id']}  {', '.join(reasons)}")
@@ -218,7 +227,22 @@ def run_check_data(args):
     emit(json.dumps(report, indent=2) if args.format == "json" else _text(report))
     return int(any(rule["failed_rows"] for rule in report["rules"]))
 
+
 def run_rules(args):
+    if args.rules_command == "order-number":
+        from terp.cli.order_number import propose
+        from terp.cli.proposal import run_proposal
+
+        return run_proposal(propose, args)
+    if args.rules_command == "exact-filter":
+        from terp.cli.exact_filter import propose
+        from terp.cli.proposal import run_proposal
+
+        return run_proposal(propose, args)
+    if args.rules_command == "date-order":
+        from terp.cli.date_order import run_date_order
+
+        return run_date_order(args)
     if args.rules_command == "mutate":
         from terp.cli.rule_mutation import run_mutation
 

@@ -3,6 +3,26 @@
 TOPIC = """\
 Data collections (DataView)
 
+In a multilingual app, translate the generated module title in frontend/i18n.json first.
+For an untouched generated module with a list screen, preview an exact name filter
+from the Git root with `terp rules exact-filter tickets --field name`. Review the
+JSON diff, then repeat with --apply REVISION. The name query is optional and
+matches literally, including spaces, case, % and _. Clearing it omits the query.
+Add --sort-name asc or --sort-name desc for name order across all pages.
+The database determines text ordering. Ties use creation time and record ID.
+On a previously generated filter, omit this option to preserve the order or
+use --sort-name default to restore the original creation order. Changing the
+order requires a new preview and confirmation.
+Regenerate the typed client with `terp verify --profile full --only api-client`
+before checking the app. A customized list or service needs an individual review.
+
+To add an optional order number instead, run `terp rules order-number tickets`.
+This needs a stock tenant-private module with its original list and a single
+generated initial migration. Review before repeating with --apply REVISION.
+Applying only writes files. Rehearse the migration and recovery on a disposable
+database with existing rows. Confirm old clients, tenant isolation and clearing
+the field, then run the full profile. A populated column blocks downgrade.
+
 - DataView is the single sanctioned surface for data collections — a raw <table> is
   refused by the boundary lint. It gives search, sorting, pagination, column management,
   selection + batch actions, row actions, expandable rows, and persisted view
