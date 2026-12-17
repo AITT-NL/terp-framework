@@ -12,6 +12,10 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `terp check` now recognizes a literal `name=` in `FilterField` declarations.
+  Forwarding a filter declared this way previously triggered a false
+  `forwarded_filters_are_declared` finding.
+
 - `terp guide escape_hatch_budget` now explains each budget finding and who approves a
   budget line: in Terp Studio the project's owner under Controles, elsewhere the reviewer
   of the change. The backend's and the frontend's findings for a missing or raised line
