@@ -6995,6 +6995,7 @@ _UNOWNED = "class Category(BaseTable, table=True):\n"
 
 #: Each refused shape, and the words its finding must say about it.
 _ROW_ACCESS_REFUSED = {
+    "owned-related": (_OWNED + "    row_access = RowAccess.related(read=[Relation('id')])\n", "must declare RowAccess.owner"),
     "no declaration": (_OWNED + "    note: str = Field(max_length=50)\n", "does not say who sees"),
     "an answer bound elsewhere": (
         "EVERYONE = RowAccess.shared(reason='reference data')\n\n\n"

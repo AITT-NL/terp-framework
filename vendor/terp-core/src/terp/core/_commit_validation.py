@@ -12,6 +12,8 @@ from sqlmodel import Session
 
 from terp.core._write_journal import WriteJournal, _findings, _TransactionWrites
 from terp.core.config import get_settings
+from terp.core.errors import PermissionDeniedError
+from terp.core.request_authorization import write_checks
 
 
 _logger = logging.getLogger("terp.core.writes")
@@ -87,6 +89,17 @@ class CommitValidation(WriteJournal):
         if (refused := self._journal(session).refused) is not None:
             raise refused
 
+    def commit(self, session: Session, *, strict: bool = False) -> None:
+        self.raise_refused(session)
+        # A public transaction wrapper must never allow a dirty, unsaved object
+        # through, even on deployments where ordinary validation runs in report mode.
+        if strict and session.in_transaction():
+            self._journal(session).validating = True
+        session.commit()
+
+    def require_at_commit(self, session: Session, check: Callable[[Session], bool]) -> None:
+        self._journal(session).checks.append(check)
+
     def _before_commit(self, session: Session) -> None:
         if session.in_nested_transaction():
             return  # A released savepoint contributes to the parent's journal.
@@ -95,14 +108,28 @@ class CommitValidation(WriteJournal):
             raise journal.refused
         if journal.refusal:
             raise UnvalidatedWriteError(journal.refusal)
-        if self._refuse():
-            session.flush()  # arch-allow-mutations-emit-audit: materialize pending changes in their owning transaction
+        validate = journal.validating or self._refuse()
+        session.flush()  # arch-allow-mutations-emit-audit: materialize pending changes in their owning transaction
+        journal.committing = True
+        self._authorize(session, journal)
+        if validate:
             self._check(journal)
             journal.validating = True
+
+    @staticmethod
+    def _authorize(session: Session, journal: _TransactionWrites) -> None:
+        # A supplied check runs without the service's write privileges.
+        from terp.core.base_service import _checking_grants
+
+        with _checking_grants():
+            if not all(check(session) for check in (*write_checks(session), *journal.checks)):
+                raise PermissionDeniedError()
 
     def _final_flush(self, session: Session, flush: UOWTransaction) -> None:
         # A later commit listener can still stage work for SQLAlchemy's final flush.
         journal = self._journal(session)
+        if journal.committing:
+            self._authorize(session, journal)
         if journal.validating:
             self._check(journal)
 
@@ -117,6 +144,7 @@ class CommitValidation(WriteJournal):
         if nested := session.get_nested_transaction():
             parent = self._journal(session, nested.parent)
             parent.changes.extend(changes)
+            parent.checks.extend(journal.checks)
             parent.refused = parent.refused or journal.refused
         elif changes and (self.reports or not journal.validating):
             rows = _findings(changes)

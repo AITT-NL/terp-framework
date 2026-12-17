@@ -101,6 +101,7 @@ _read_only_request: ContextVar[bool] = ContextVar(
 # one audited, atomic unit and there is no double-commit / half-committed footgun.
 # Separate from the allow flag (which forbid_session_writes toggles) so the depth is
 # never disturbed by re-arming the guard around a hook.
+_write_session: ContextVar[Session | None] = ContextVar("terp_write_session", default=None)
 _write_depth: ContextVar[int] = ContextVar("terp_session_write_depth", default=0)
 
 
@@ -161,10 +162,6 @@ _UNSCOPED_READ_REMEDY = (
 def allow_session_writes() -> Iterator[None]:
     """Open the dynamic scope in which a :class:`WriteGuardedSession` accepts writes.
 
-    :meth:`terp.core.BaseService._save` / ``_remove`` wrap their persistence in
-    this scope; everything they call while persisting (the audit sink, an
-    ``_after_write`` hook) inherits it. Token-based reset keeps nested writes
-    correct and restores the previous state even if the body raises.
     """
     token = _write_allowed.set(True)
     try:
@@ -177,23 +174,14 @@ def allow_session_writes() -> Iterator[None]:
 def enter_write_unit(session: Session | None = None) -> Iterator[bool]:
     """Open the audited write scope and join the current unit of work; yield outermost-ness.
 
-    The re-entrant chokepoint scope :meth:`terp.core.BaseService._save` / ``_remove``
-    wrap their persistence in (ADR 0038): it opens :func:`allow_session_writes` *and*
-    bumps a depth counter, yielding ``True`` only for the **outermost** write. The
-    outermost write owns the single ``commit``; a nested write (an ``_after_write``
-    that calls ``self._save``) yields ``False`` and stages into the same transaction,
-    so every write — however nested — lands as one audited, atomic unit and a partial
-    commit is impossible. Token-based reset restores both the allow flag and the depth
-    even if the body raises (the rollback then unwinds the whole unit), so nothing
-    leaks across writes sharing a worker thread.
-
-    Given its *session*, a nested write that raises holds its refusal against the
-    session's transaction (ADR 0230): what it staged before refusing (the row, its audit
-    record) is still in the session, so a caller that catches the refusal and carries on
-    would otherwise commit it. The transaction's commit raises the refusal again, in
-    every environment, unless a savepoint around the write was rolled back.
+    The outer unit alone commits. Nested refusals stay with their transaction
+    until rollback, even when the caller catches them (ADRs 0038, 0230).
     """
     outermost = _write_depth.get() == 0
+    owner = _write_session.get()
+    if not outermost and owner is not None and session is not None and session is not owner:
+        raise UnauditedWriteError("Nested writes must use the same session")
+    session_token = _write_session.set(session if outermost else owner)
     depth_token = _write_depth.set(_write_depth.get() + 1)
     allow_token = _write_allowed.set(True)
     try:
@@ -205,26 +193,39 @@ def enter_write_unit(session: Session | None = None) -> Iterator[bool]:
     finally:
         _write_allowed.reset(allow_token)
         _write_depth.reset(depth_token)
+        _write_session.reset(session_token)
 
 
 @contextlib.contextmanager
 def forbid_session_writes() -> Iterator[None]:
     """Re-close the write scope for the duration of the block (re-arm the guard).
 
-    The inverse of :func:`allow_session_writes`. ``BaseService`` wraps the subclass
-    ``_after_write`` hook in this so that, although the hook runs *inside* the write,
-    a **raw** ``session.add`` / ``commit`` there still fails closed — closing the F5
-    seam where the open write scope silently re-admitted an unaudited write. The hook
-    may still ``emit`` an event (which never touches the session) or call
-    ``self._save`` / ``self._remove`` (which re-open the scope for their own audited
-    write); only a bare session mutation is refused. Token-based reset restores the
-    previous state even if the body raises.
+    Service writes may still nest. Raw writes in hooks remain forbidden.
     """
     token = _write_allowed.set(False)
     try:
         yield
     finally:
         _write_allowed.reset(token)
+
+
+@contextlib.contextmanager
+def write_transaction(session: Session) -> Iterator[None]:
+    """Group service writes and DTO construction. Never open raw writes to the caller.
+
+    The outer unit alone commits. Nested failures poison it even if caught.
+    Only transaction-backed audit and outbox sinks can roll back with the rows.
+    """
+    with enter_write_unit(session) as outer:
+        try:
+            with forbid_session_writes():
+                yield
+            if outer:
+                commit_validation.commit(session, strict=True)
+        except BaseException:
+            if outer:
+                session.rollback()
+            raise
 
 
 @contextlib.contextmanager

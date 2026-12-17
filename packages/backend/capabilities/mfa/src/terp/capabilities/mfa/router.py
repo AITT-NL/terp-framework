@@ -21,6 +21,7 @@ from typing import Final
 from fastapi import APIRouter, Depends
 
 from terp.core import (
+    write_transaction,
     AuthenticationError,
     ModuleSpec,
     PermissionDeniedError,
@@ -141,12 +142,13 @@ def begin_enrolment(
     # moment one crosses the boundary: an authenticator app cannot be enrolled without
     # it. It is not stored in this form and no read DTO can return it again.
     caller = _caller(principal)
-    return _service.begin_enrolment(
-        session,
-        caller.id,
-        account=str(caller.id),
-        issuer=active_mfa_issuer(),
-    )
+    with write_transaction(session):
+        return _service.begin_enrolment(
+            session,
+            caller.id,
+            account=str(caller.id),
+            issuer=active_mfa_issuer(),
+        )
 
 
 @router.post("/confirm", response_model=MfaEnrolmentRead)
@@ -157,9 +159,10 @@ def confirm_enrolment(
     principal: Principal | None = Depends(get_principal),
 ) -> MfaEnrolmentRead:
     caller = _caller(principal)
-    return MfaEnrolmentRead.model_validate(
-        _service.confirm_enrolment(session, caller.id, payload.code)
-    )
+    with write_transaction(session):
+        return MfaEnrolmentRead.model_validate(
+            _service.confirm_enrolment(session, caller.id, payload.code)
+        )
 
 
 @router.delete("/", status_code=204)

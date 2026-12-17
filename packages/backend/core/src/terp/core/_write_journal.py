@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 from weakref import WeakKeyDictionary
 
 from sqlalchemy import event, inspect
@@ -83,6 +83,8 @@ def _findings(changes: list[_Change]) -> list[str]:
 @dataclass
 class _TransactionWrites:
     changes: list[_Change] = field(default_factory=list)
+    checks: list[Callable[[Session], bool]] = field(default_factory=list)
+    committing: bool = False
     validating: bool = False
     refusal: str = ""
     refused: Exception | None = None

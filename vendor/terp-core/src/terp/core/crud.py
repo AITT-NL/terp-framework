@@ -15,13 +15,13 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from fastapi import APIRouter
-from sqlmodel import SQLModel
+from sqlmodel import SQLModel, Session
 
 from terp.core.base_models import BaseTable, BaseUpdateSchema
-from terp.core.base_service import BaseService
+from terp.core.base_service import BaseService, write_transaction
 from terp.core.rules import validate_rule_inputs
 from terp.core.db import SessionDep
 from terp.core.operations import OperationDefinition
@@ -79,6 +79,7 @@ def build_crud_router[
     read_schema: type[ReadT],
     create_schema: type[CreateT],
     update_schema: type[UpdateT],
+    project: Callable[[Session, ModelT], ReadT] | None = None,
     tags: Sequence[str] | None = None,
     list_operation: OperationDefinition | None = None,
     create_operation: OperationDefinition | None = None,
@@ -114,20 +115,34 @@ def build_crud_router[
     entity = _entity_name(read_schema)
     collection = _plural(entity)
 
+    def read(session, row):
+        value = row if project is None else project(session, row)
+        return read_schema.model_validate(value)
+
     def list_items(session, pagination):
         rows, total = service.list(session, skip=pagination.skip, limit=pagination.limit)
         return page_model.of(
-            [read_schema.model_validate(row) for row in rows], total, pagination
+            [read(session, row) for row in rows], total, pagination
         )
 
     def create_item(payload, session):
-        return read_schema.model_validate(service.create(session, payload))
+        with write_transaction(session):
+            row = service.create(session, payload)
+            session.refresh(row)
+            result = read(session, row)
+            result.model_dump(mode="json")
+            return result
 
     def get_item(item_id, session):
-        return read_schema.model_validate(service.get(session, item_id))
+        return read(session, service.get(session, item_id))
 
     def update_item(item_id, payload, session):
-        return read_schema.model_validate(service.update(session, item_id, payload))
+        with write_transaction(session):
+            row = service.update(session, item_id, payload)
+            session.refresh(row)
+            result = read(session, row)
+            result.model_dump(mode="json")
+            return result
 
     def delete_item(item_id, session):
         service.delete(session, item_id)

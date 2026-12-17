@@ -3,7 +3,7 @@
   "packages": {
     "core": {
       "base_query_not_overridden": 1,
-      "mutations_emit_audit": 7,
+      "mutations_emit_audit": 6,
       "no_adhoc_background_runtime": 1,
       "no_adhoc_middleware": 5,
       "no_app_instantiation": 1,

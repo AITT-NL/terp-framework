@@ -14,17 +14,13 @@ chokepoint **owns the commit** and is **re-entrant** (ADR 0038): the outermost
 ``_save`` / ``_remove`` commits once, and a nested write (an ``_after_write`` that
 calls ``self._save``) joins that same transaction, so every write — however nested
 — lands as one audited, atomic unit with no double-commit or half-committed graph.
-The same
-chokepoint **auto-honors model traits**: it excludes / soft-deletes a
+The same chokepoint **auto-honors model traits**: it excludes / soft-deletes a
 :class:`~terp.core.SoftDeleteMixin` row (ADR 0010) and stamps the request actor on
 a :class:`~terp.core.ActorStampedMixin` row (ADR 0012), both with zero module code.
 It also exposes an ``_after_write`` hook (after the row + audit are staged, before
 the commit) that a subclass overrides to fold an in-transaction side effect — e.g.
 emitting a domain event (ADR 0008) — into the same atomic unit of work.
 
-Evidence (ADR 0001, Decision 5): ``notes`` uses it wholesale (just ``model =
-Note``); ``tasks`` adds only a ``list`` status filter (soft-delete and ``delete``
-are auto-honored traits) — create/update are inherited unchanged.
 """
 
 from __future__ import annotations
@@ -82,11 +78,18 @@ from terp.core.pagination import (
 from terp.core.personal import _integrity_detail, _personal_in_flight
 from terp.core.rules import validate_row_rules, validate_rule_inputs, validate_service_inputs
 from terp.core.scoping import apply_row_scope
+from terp.core.relations import require_relation
 from terp.core._internal.session_guard import (
     enter_write_unit,
     forbid_session_writes,
+    read_only_request as _read_only_request,
     record_write,
+    write_transaction as write_transaction,
 )
+
+def _checking_grants():
+    return _read_only_request(True)
+
 
 ModelT = TypeVar("ModelT", bound=BaseTable)
 CreateT = TypeVar("CreateT", bound=SQLModel)
@@ -469,16 +472,12 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         commit). Subclasses doing a custom mutation (e.g. soft-delete) call this
         instead of touching the session directly — the ``terp.arch``
         ``mutations_emit_audit`` rule enforces that. The commit is owned here and is
-        **re-entrant** (ADR 0038): only the outermost write commits, so a nested
-        ``_save`` (from an ``_after_write``) joins the same transaction rather than
-        committing a second time — one write, one atomic, audited unit.
+        **re-entrant** (ADR 0038). Only the outermost service or write_transaction commits.
 
         Actor-stamping is auto-honored here too (ADR 0012): when the row's model
         composes :class:`~terp.core.ActorStampedMixin`, the request actor (from
         ``audit_actor_ctx``) is written to ``created_by_id`` once on insert and to
-        ``modified_by_id`` on every save (a soft-delete records *who* deleted) — a
-        module hand-writes no stamping code (the ``no_manual_actor_stamping`` rule
-        forbids it).
+        ``modified_by_id`` on every save, including a soft delete.
 
         Object-level ownership is auto-honored too (ADR 0029): an
         :class:`~terp.core.OwnedMixin` row's ``owner_id`` is stamped to the actor once
@@ -521,6 +520,8 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         with enter_write_unit(session) as outermost:
             try:
                 session.add(entity)
+                require_relation(session, entity, creating=action is AuditAction.CREATED,
+                                 deleting=action is AuditAction.DELETED, retain=False)
                 if state is not None and state.persistent:
                     _preserve_json_types(state)
                 judged = validate_row_rules(session, entity)
@@ -537,8 +538,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                     # Flush nested writes for constraint errors. The outer write commits (ADR 0038).
                     session.flush()
                     return entity
-                commit_validation.raise_refused(session)  # a caught nested refusal (ADR 0230)
-                session.commit()
+                commit_validation.commit(session)
             except IntegrityError as exc:
                 # A unique / referential constraint violation becomes a uniform
                 # 409 envelope instead of a leaked 500, whether it surfaces during
@@ -581,6 +581,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         held: set[str] = set()
         with enter_write_unit(session) as outermost:
             try:
+                require_relation(session, entity, deleting=True, retain=False)
                 held |= _personal_in_flight(session, entity)
                 emit_audit(
                     session,
@@ -599,8 +600,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                     # the single commit to the outermost _save/_remove (ADR 0038).
                     session.flush()
                     return
-                commit_validation.raise_refused(session)  # a caught nested refusal (ADR 0230)
-                session.commit()
+                commit_validation.commit(session)
             except IntegrityError as exc:
                 # A referential constraint (e.g. a row still referenced by an FK)
                 # becomes a uniform 409 envelope instead of a leaked 500, whether it
@@ -676,11 +676,9 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         """
         self._refuse_if_append_only(AuditAction.UPDATED)
         entity = self.get(session, entity_id)
-        # Check per-row authorization before concurrency so an unauthorized writer gets
-        # a 403 for any submitted version. The audited chokepoint (_save) re-checks centrally, covering
-        # every write path (create's stamp, delete, a bespoke _save); this is the early,
-        # ordered check so authorization precedes concurrency (ADR 0029).
+        # Check rights before disclosing a version conflict (ADR 0029).
         self._authorize_object_write(entity, AuditAction.UPDATED)
+        require_relation(session, entity, retain=False)
         # Optimistic concurrency: reject a stale write; never assign the client version.
         if entity.version != data.version:
             raise StaleDataError()
@@ -704,6 +702,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         # A denied delete must leave no dirty state for a later authorized write to
         # flush. In particular a batch may catch the denial and keep this session.
         self._authorize_object_write(entity, AuditAction.DELETED)
+        require_relation(session, entity, deleting=True, retain=False)
         if issubclass(self.model, SoftDeleteMixin):
             entity.deleted_at = _utc_now()  # type: ignore[attr-defined]
             self._save(session, entity, AuditAction.DELETED)

@@ -348,12 +348,43 @@ def _register_rules(mapper: Mapper, model: type) -> None:
     _revisions[model] = {binding.rule.id: binding.record()["contentHash"] for binding in bound}
 
 
+def transition_rules(model: type):
+    return tuple(binding.rule for binding in _bound.get(model, ())
+                 if isinstance(binding, BoundTransitions))
+
+
+def available_transitions(session: Session, row, *, column: str = "status") -> list[str]:
+    """Authorized destinations for a visible row, subject to all column rules.
+
+    This is a presentation hint for the owning module's normal PATCH policy.
+    Custom actions with stricter policies must narrow it. Saving still checks
+    the current row, version, invariants and grants independently.
+    """
+    from terp.core._transition_authority import allows_transition, may_edit
+    from terp.core.errors import PermissionDeniedError
+    from terp.core.relations import require_relation
+
+    model = type(row)
+    if not may_edit(session, row):
+        return []
+    try:
+        require_relation(session, row, retain=False)
+    except PermissionDeniedError:
+        return []
+    choices = [
+        {target for (source, target), grant in rule.moves.items()
+         if source == getattr(row, column)
+         and (grant is None or allows_transition(session, model, grant))}
+        for rule in transition_rules(model) if rule.column == column
+    ]
+    return sorted(set.intersection(*choices)) if choices else []
+
+
 def transition_permissions(model: type):
-    for binding in _bound.get(model, ()):
-        if isinstance(binding, BoundTransitions):
-            for permission in binding.rule.moves.values():
-                if permission is not None:
-                    yield binding.rule.id, permission
+    for rule in transition_rules(model):
+        for permission in rule.moves.values():
+            if permission is not None:
+                yield rule.id, permission
 
 
 def declared_rules(model: type) -> list[dict]:

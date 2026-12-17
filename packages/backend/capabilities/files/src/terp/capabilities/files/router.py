@@ -45,6 +45,7 @@ from fastapi.responses import StreamingResponse
 from starlette.datastructures import UploadFile
 
 from terp.core import (
+    write_transaction,
     ADMIN,
     ModuleSpec,
     Page,
@@ -257,14 +258,13 @@ async def upload_file(request: Request, session: SessionDep) -> FileRead:
     # the write path never holds the whole upload in memory. A sync handler runs in the
     # threadpool, so the blocking copy never stalls the event loop.
     file.file.seek(0)
-    return FileRead.model_validate(
-        _service.store(
-            session,
-            filename=filename,
-            content_type=content_type,
-            source=file.file,
-            max_bytes=active_upload_limit(),
-        )
+    return _service.store(
+        session,
+        filename=filename,
+        content_type=content_type,
+        source=file.file,
+        max_bytes=active_upload_limit(),
+        project=FileRead.model_validate,
     )
 
 
@@ -328,7 +328,8 @@ def link_file(
 def update_file(
     file_id: uuid.UUID, payload: FileUpdate, session: SessionDep
 ) -> FileRead:
-    return FileRead.model_validate(_service.update(session, file_id, payload))
+    with write_transaction(session):
+        return FileRead.model_validate(_service.update(session, file_id, payload))
 
 
 @router.delete("/{file_id}", status_code=204)

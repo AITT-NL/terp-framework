@@ -50,12 +50,14 @@ from __future__ import annotations
 import hashlib
 import logging
 import uuid
+from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import BinaryIO, ClassVar
 
 from sqlmodel import Session, SQLModel
 
-from terp.core import AuditAction, BaseService, NotFoundError, ValidationFailedError
+from terp.core import AuditAction, BaseService, NotFoundError, ValidationFailedError, write_transaction
 from terp.core._internal.row_reader import vouched_owner_read  # arch-allow-no-internal-imports: a file served through a declared reference or an app-signed link was authorized before its row is read, and its reader is not its owner; vouching is _internal so app modules cannot read past the owner filter
 
 from terp.capabilities.files.content_types import (
@@ -165,7 +167,7 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
     # installed at the composition root (register_storage_backend).
     storage_profile: ClassVar[str] = DEFAULT_STORAGE_PROFILE
 
-    def store(
+    def store[T](
         self,
         session: Session,
         *,
@@ -174,7 +176,8 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
         source: BinaryIO,
         profile: str | None = None,
         max_bytes: int | None = None,
-    ) -> File:
+        project: Callable[[File], T] | None = None,
+    ) -> File | T:
         """Persist one uploaded file: bytes into the profile's backend, metadata into the DB.
 
         The deployment's content-type allowlist is checked **first** (a disallowed type
@@ -230,18 +233,21 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
                     open_stream=lambda: backend.open(key),
                 )
             )
-            return self.create(
-                session,
-                FileCreate(
-                    filename=filename,
-                    content_type=content_type,
-                    size=reader.size,
-                    sha256=reader.hexdigest(),
-                    storage_key=key,
-                    storage_profile=selected,
-                    scan_state=verdict,
-                ),
-            )
+            # Keep response construction and commit inside blob compensation.
+            with write_transaction(session) if project is not None else nullcontext():
+                row = self.create(
+                    session,
+                    FileCreate(
+                        filename=filename,
+                        content_type=content_type,
+                        size=reader.size,
+                        sha256=reader.hexdigest(),
+                        storage_key=key,
+                        storage_profile=selected,
+                        scan_state=verdict,
+                    ),
+                )
+                return row if project is None else project(row)
         except Exception:
             # The upload's own failure is what the caller is told and what the log carries:
             # a cleanup that fails too (the same broken root, say) is logged beside it,

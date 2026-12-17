@@ -19,6 +19,7 @@ import uuid
 from fastapi import APIRouter, Request
 
 from terp.core import (
+    write_transaction,
     ControlPlane,
     ErrorDetail,
     ModuleAccess,
@@ -272,9 +273,10 @@ def create_grant(
     payload: GrantCreate, request: Request, session: SessionDep
 ) -> GrantRead:
     _refuse_undeclared(request, payload.permission)
-    return GrantRead.model_validate(
-        _service.grant(session, payload.subject_id, payload.permission)
-    )
+    with write_transaction(session):
+        return GrantRead.model_validate(
+            _service.grant(session, payload.subject_id, payload.permission)
+        )
 
 
 @router.delete("/grants/{grant_id}", status_code=204)
@@ -301,9 +303,10 @@ def assign_module_role(
     # first reading whether a row exists.
     plane, specs = _declarations(request)
     validate_assignment(plane, specs, module, payload.role_rank)
-    return ModuleRoleRead.model_validate(
-        _module_roles.assign(session, subject_id, module, payload.role_rank)
-    )
+    with write_transaction(session):
+        return ModuleRoleRead.model_validate(
+            _module_roles.assign(session, subject_id, module, payload.role_rank)
+        )
 
 
 @router.delete("/subjects/{subject_id}/module-roles/{module}", status_code=204)

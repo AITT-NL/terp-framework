@@ -6,6 +6,7 @@ import {
   useRealtimeChannel,
 } from "@terpjs/react-core";
 
+import { NoteEditor } from "./NoteEditor";
 import { useNotes } from "./useNotes";
 
 interface SystemNotice {
@@ -37,6 +38,7 @@ export function NotesList() {
         <ResourceList
           resource={notes}
           createPlaceholder={{ id: "notes.create", message: "New note title" }}
+          renderActions={(note) => <NoteEditor note={note} reload={notes.reload} />}
           renderItem={(note) => <strong>{note.title}</strong>}
         />
       </Stack>

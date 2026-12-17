@@ -268,6 +268,17 @@ def test_store_compensates_the_blob_when_the_row_write_fails(
     assert not any(p for p in storage_root.rglob("*") if p.is_file())
 
 
+def test_store_compensates_a_failed_response(session: Session, storage_root: Path) -> None:
+    def fail(row):
+        raise ValueError("projection refused")
+
+    service = FileService()
+    with pytest.raises(ValueError, match="projection refused"):
+        _store(service, session, project=fail)
+    assert service.list(session, skip=0, limit=1)[1] == 0
+    assert not any(p for p in storage_root.rglob("*") if p.is_file())
+
+
 def test_load_returns_the_row_and_bytes(session: Session, storage_root: Path) -> None:
     service = FileService()
     row = _store(service, session)

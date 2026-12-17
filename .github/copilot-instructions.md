@@ -57,6 +57,15 @@ a guard to make a change pass:
   (`runtime.applicability`, ADR 0084) and tests fail closed on a missing or
   contradictory classification.
 
+## Reviewing shared record changes
+
+Check existing consumers, the rendered module, both sets of agent instructions and an
+executable example. Look for DTO projection inside `write_transaction` and a denial
+in `assert_permission_matrix` for every restricted mutation. Review both endpoints
+of a `RowAccess.related` path and who can edit the link. Verify authority again when
+saving. The UI can use `available_transitions` and `useVersionedEditor` to show the
+current choices and preserve the draft while the record changes.
+
 ## Frontend conventions
 
 Frontend UI composes the **`@terpjs/react-core` component surface** — see the catalog in

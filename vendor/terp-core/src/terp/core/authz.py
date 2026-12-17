@@ -235,6 +235,7 @@ def rows_json(spec: ModuleSpec) -> dict[str, dict[str, object]]:
         access = effective_row_access(model)
         rows[model.__table__.fullname] = {
             "access": None if access is None else access.kind,
+            **({"relations": access.relations.record()} if access and access.relations else {}),
             "seen_by": None if access is None or access.seen_by is None else access.seen_by.name,
             "reason": None if access is None else access.reason,
         }

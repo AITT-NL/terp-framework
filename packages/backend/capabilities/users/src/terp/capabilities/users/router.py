@@ -14,6 +14,7 @@ import uuid
 from fastapi import APIRouter, Depends, Query
 
 from terp.core import (
+    write_transaction,
     ModuleAccess,
     ModuleSpec,
     Page,
@@ -82,7 +83,8 @@ def list_users(
 @router.post("/", response_model=UserRead, status_code=201)
 @operation(USERS_PROVISION)
 def provision_user(payload: UserProvision, session: SessionDep) -> UserRead:
-    return UserRead.model_validate(_service.create(session, payload))
+    with write_transaction(session):
+        return UserRead.model_validate(_service.create(session, payload))
 
 
 @router.get("/{user_id}", response_model=UserRead)
@@ -99,14 +101,15 @@ def update_user(
     session: SessionDep,
     principal: Principal | None = Depends(get_principal),
 ) -> UserRead:
-    return UserRead.model_validate(
-        _service.update(
-            session,
-            user_id,
-            payload,
-            actor_id=principal.id if principal is not None else None,
+    with write_transaction(session):
+        return UserRead.model_validate(
+            _service.update(
+                session,
+                user_id,
+                payload,
+                actor_id=principal.id if principal is not None else None,
+            )
         )
-    )
 
 
 @router.post("/{user_id}/deactivate", response_model=UserRead)
@@ -116,20 +119,22 @@ def deactivate_user(
     session: SessionDep,
     principal: Principal | None = Depends(get_principal),
 ) -> UserRead:
-    return UserRead.model_validate(
-        _service.set_active(
-            session,
-            user_id,
-            active=False,
-            actor_id=principal.id if principal is not None else None,
+    with write_transaction(session):
+        return UserRead.model_validate(
+            _service.set_active(
+                session,
+                user_id,
+                active=False,
+                actor_id=principal.id if principal is not None else None,
+            )
         )
-    )
 
 
 @router.post("/{user_id}/reactivate", response_model=UserRead)
 @operation(USERS_REACTIVATE)
 def reactivate_user(user_id: uuid.UUID, session: SessionDep) -> UserRead:
-    return UserRead.model_validate(_service.set_active(session, user_id, active=True))
+    with write_transaction(session):
+        return UserRead.model_validate(_service.set_active(session, user_id, active=True))
 
 
 @router.post("/{user_id}/reset-password", response_model=UserRead)
@@ -137,9 +142,10 @@ def reactivate_user(user_id: uuid.UUID, session: SessionDep) -> UserRead:
 def reset_user_password(
     user_id: uuid.UUID, payload: UserPasswordReset, session: SessionDep
 ) -> UserRead:
-    return UserRead.model_validate(
-        _service.reset_password(session, user_id, payload.password)
-    )
+    with write_transaction(session):
+        return UserRead.model_validate(
+            _service.reset_password(session, user_id, payload.password)
+        )
 
 
 module = ModuleSpec(

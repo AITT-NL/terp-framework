@@ -11,7 +11,7 @@ import uuid
 
 from fastapi import APIRouter
 
-from terp.core import Page, PaginationDep, SessionDep, operation
+from terp.core import Page, PaginationDep, SessionDep, operation, write_transaction
 
 from terp.capabilities.files import FileLinkRead, FileService
 
@@ -49,7 +49,8 @@ def list_notices(session: SessionDep, pagination: PaginationDep) -> Page[NoticeR
 @router.post("/", response_model=NoticeRead, status_code=201)
 @operation(NOTICES_CREATE)
 def create_notice(payload: NoticeCreate, session: SessionDep) -> NoticeRead:
-    return NoticeRead.model_validate(_notices.create(session, payload))
+    with write_transaction(session):
+        return NoticeRead.model_validate(_notices.create(session, payload))
 
 
 # Before `/{notice_id}`: routes match in order, and "snapshots" is not a UUID.

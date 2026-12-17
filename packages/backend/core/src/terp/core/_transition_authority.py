@@ -15,7 +15,7 @@ from starlette.requests import HTTPConnection
 from terp.core.audit import bind_audit_actor, current_actor_id
 from terp.core.db import SessionDep
 from terp.core.errors import PermissionDeniedError
-from terp.core.module_spec import ModuleSpec, decide_requirement
+from terp.core.module_spec import ModuleSpec, decide, decide_requirement
 from terp.core.permissions import AuthorizationRequirement, Permission, PermissionModel
 from terp.core.request_authorization import declared_rank_only
 from terp.core.routing import iter_declaring_routes
@@ -45,11 +45,13 @@ def _model_modules(specs: Sequence[ModuleSpec]) -> dict[type, dict[str, ModuleSp
 def transition_owners(
     specs: Sequence[ModuleSpec], enforcer: PermissionEnforcer | None
 ) -> tuple[dict[type, ModuleSpec], str | None]:
-    from terp.core.rules import transition_permissions
+    from terp.core.rules import transition_permissions, transition_rules
 
     owners = {}
     errors = set()
     for model, modules in _model_modules(specs).items():
+        if len(modules) == 1 and transition_rules(model):
+            owners[model] = next(iter(modules.values()))
         for rule_id, permission in transition_permissions(model):
             if len(modules) != 1:
                 errors.add(
@@ -57,7 +59,6 @@ def transition_owners(
                 )
                 continue
             owner = next(iter(modules.values()))
-            owners[model] = owner
             if permission not in owner.permissions:
                 errors.add(
                     f"{rule_id} requires {permission.name!r}; module {owner.name!r} must declare the same Permission in ModuleSpec.permissions"
@@ -81,27 +82,28 @@ class TransitionAuthority:
         session: Session,
         model: type,
         principal: Principal,
-        permission: Permission,
+        permission: Permission | None,
     ) -> bool:
         owner = self.owners.get(model)
         enforcer = self.enforcer
-        if owner is None or enforcer is None:
+        if owner is None:
             return False
         resolver = self.module_rank
+
+        def holds(name: str) -> bool:
+            return enforcer is not None and enforcer(session, principal.id, name)
+
+        rank = (
+            None if resolver is None or owner.access is None or not owner.access.assignable
+            else lambda: declared_rank_only(resolver(session, principal.id, owner.name), self.permissions)
+        )
+        registered = self.permissions.has_role(principal.role)
+        if permission is None:
+            return decide(owner.policy, method="PATCH", role=principal.role,
+                          role_is_registered=registered, holds_permission=holds, module_rank=rank).allowed
         return decide_requirement(
             AuthorizationRequirement.from_permission(permission),
-            role=principal.role,
-            role_is_registered=self.permissions.has_role(principal.role),
-            holds_permission=lambda name: enforcer(session, principal.id, name),
-            module_rank=(
-                None
-                if resolver is None
-                or owner.access is None
-                or not owner.access.assignable
-                else lambda: declared_rank_only(
-                    resolver(session, principal.id, owner.name), self.permissions
-                )
-            ),
+            role=principal.role, role_is_registered=registered, holds_permission=holds, module_rank=rank,
         ).allowed
 
 
@@ -157,6 +159,19 @@ def allows_transition(session: Session, model: type, permission: Permission) -> 
         and current.principal is not None
         and current_actor_id() == current.principal.id
         and current.authority.allows(session, model, current.principal, permission)
+    )
+
+
+def may_edit(session: Session, row) -> bool:
+    from terp.core.audit import AuditAction
+    from terp.core.object_authz import apply_object_authz
+
+    current = _binding.get()
+    return (
+        current is not None and current.session is session and current.principal is not None
+        and current_actor_id() == current.principal.id
+        and current.authority.allows(session, type(row), current.principal, None)
+        and apply_object_authz(type(row), row, current.principal.id, AuditAction.UPDATED)
     )
 
 

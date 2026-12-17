@@ -140,12 +140,12 @@ Add a module (the "10-minute module")
      class InvoiceService(BaseService[Invoice, InvoiceCreate, InvoiceUpdate]):
          model = Invoice
 
-4) router.py   thin HTTP layer (convert rows to the Read DTO)
+4) router.py   use write_transaction from terp.core for writes and projection
      @router.post("/", response_model=InvoiceRead, status_code=201)
      def create_invoice(payload: InvoiceCreate, session: SessionDep) -> InvoiceRead:
-         return InvoiceRead.model_validate(_service.create(session, payload))
-   Register every route with a route decorator or add_api_route. A plain Starlette route
-   (router.add_route), a Starlette WebSocket route or a Mount is served without the
+         with write_transaction(session):
+             return InvoiceRead.model_validate(_service.create(session, payload))
+   Use decorators or add_api_route. A plain Starlette route, WebSocket route or Mount lacks the
    router's dependencies, so the deny-by-default guard never runs for it, and the boot
    refuses one. A route anyone may call declares route_policy(Policy.public(reason=...)).
 

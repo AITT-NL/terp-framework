@@ -27,6 +27,7 @@ from fastapi import Request
 from sqlmodel import Session
 from starlette.requests import HTTPConnection
 
+from terp.core.request_authorization import bind_credential_check
 from terp.core import (
     AuthenticationError,
     Principal,
@@ -97,8 +98,10 @@ def build_get_principal(
             claims = decode_access_token(token)
         except AuthenticationError:
             return None
-        if token_validator is not None and not token_validator(session, claims):
-            return None
+        if token_validator is not None:
+            if not token_validator(session, claims):
+                return None
+            bind_credential_check(connection, lambda active: token_validator(active, claims))
         return Principal(id=claims.subject, role=claims.role, kind=str(claims.kind))
 
     if token_validator is not None:

@@ -16,7 +16,7 @@ import uuid
 
 from fastapi import APIRouter
 
-from terp.core import ADMIN, ModuleSpec, Page, PaginationDep, Policy, SessionDep, operation
+from terp.core import write_transaction, ADMIN, ModuleSpec, Page, PaginationDep, Policy, SessionDep, operation
 
 from terp.capabilities.webhooks.operations import (
     WEBHOOKS_CREATE_SUBSCRIPTION,
@@ -56,7 +56,8 @@ def create_subscription(
     payload: WebhookSubscriptionCreate, session: SessionDep
 ) -> WebhookSubscriptionRead:
     validate_webhook_target(payload.target_url)
-    return WebhookSubscriptionRead.model_validate(_service.create(session, payload))
+    with write_transaction(session):
+        return WebhookSubscriptionRead.model_validate(_service.create(session, payload))
 
 
 @router.get("/subscriptions/{subscription_id}", response_model=WebhookSubscriptionRead)
@@ -74,9 +75,10 @@ def update_subscription(
 ) -> WebhookSubscriptionRead:
     if payload.target_url is not None:
         validate_webhook_target(payload.target_url)
-    return WebhookSubscriptionRead.model_validate(
-        _service.update(session, subscription_id, payload)
-    )
+    with write_transaction(session):
+        return WebhookSubscriptionRead.model_validate(
+            _service.update(session, subscription_id, payload)
+        )
 
 
 @router.delete("/subscriptions/{subscription_id}", status_code=204)
