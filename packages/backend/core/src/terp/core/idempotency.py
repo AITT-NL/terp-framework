@@ -22,6 +22,7 @@ is an opt-in adapter a consumer wires at ``create_app(...)``.
 
 from __future__ import annotations
 
+import json
 import math
 import time
 import uuid
@@ -30,6 +31,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Lock
 from typing import Literal, TypeVar
+
+from terp.core.errors import ConflictError
 
 _Endpoint = TypeVar("_Endpoint", bound=Callable)
 _REPLAY_AUTHORIZER = "__terp_idempotency_authorizer__"
@@ -66,6 +69,17 @@ def no_idempotency(endpoint: _Endpoint) -> _Endpoint:
     return endpoint
 
 
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Ambiguous JSON object")
+    return fields
+
+
+def _invalid_constant(value: str) -> None:
+    raise ValueError("Non-standard JSON number")
+
+
 @dataclass(frozen=True)
 class StoredResponse:
     """The completed first response of an idempotent execution, kept for replay.
@@ -78,6 +92,29 @@ class StoredResponse:
     status_code: int
     headers: tuple[tuple[str, str], ...]
     body: bytes
+
+    def require_json_uuid(self, field: str = "id", *, status_code: int = 201) -> uuid.UUID:
+        """Identify the original row for a replay check. This grants no access.
+
+        For a JSON object with a top-level UUID field, require the expected
+        response status and an unambiguous identifier. The authorizer still
+        checks all live grants, row scope and disclosure conditions. Other
+        response shapes can use the original body and headers directly.
+        """
+        refusal = "The stored response does not identify the expected row."
+        if self.status_code != status_code:
+            raise ConflictError(refusal)
+        try:
+            data = json.loads(
+                self.body.decode("utf-8"), object_pairs_hook=_unique_fields,
+                parse_constant=_invalid_constant,
+            )
+            value = data.get(field) if isinstance(data, dict) else None
+            if not isinstance(value, str):
+                raise ConflictError(refusal)
+            return uuid.UUID(value)
+        except (ValueError, RecursionError):
+            raise ConflictError(refusal) from None
 
 
 def get_idempotency_response() -> StoredResponse | None:

@@ -190,6 +190,9 @@ def _router_py(model: str, name: str, package: str, registered: bool) -> str:
 Read tests/{name}/test_{name}_access.py before writing route tests. Reuse its
 terp_module_db setup and pass a caller to create_app via principal_provider.
 
+Stored responses require explicit replay authorization. See ``terp guide
+idempotency`` before adding ``idempotent_replay`` to a write route.
+
 Register static GET routes before /{{item_id}}. For a count within the caller's
 scope, use _, total = _service.list(session, skip=0, limit=1). Both pagination
 arguments are required. The total counts all matching rows before pagination.
