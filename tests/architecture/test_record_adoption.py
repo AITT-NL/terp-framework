@@ -27,6 +27,10 @@ ADOPTION = {
         "apps/example/frontend/src/modules/notes/NoteEditor.tsx",
         "packages/frontend/react-core/src/useVersionedEditor.test.tsx",
     ),
+    "clearOnReload": (
+        "packages/frontend/react-core/src/admin/UserDetail.tsx",
+        "packages/frontend/react-core/src/useResource.races.test.tsx",
+    ),
 }
 
 

@@ -55,6 +55,8 @@ export function UserDetail() {
 
   const user = useRecord<UserRead>(
     {
+      // Do not offer the previous role or active state after a lifecycle change.
+      clearOnReload: true,
       get: async () =>
         unwrap(
           await client.GET("/api/v1/users/{user_id}", {
