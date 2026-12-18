@@ -1,11 +1,16 @@
 """Deterministic single edits to a rule record for the advisory pilot."""
 
 from dataclasses import dataclass
-from decimal import Context, Decimal, localcontext
-
+from datetime import UTC, datetime, timedelta
+from decimal import Context, localcontext
 
 from terp.cli.rule_decimal_examples import decimal_column
+from terp.cli.rule_steps import literal_node, literal_value, shifted
 from terp.core._rule_expressions import _quantize
+
+_FLIP = {"<": "<=", "<=": "<", ">": ">=", ">=": ">"}
+_REVERSE = {"<": ">", "<=": ">=", ">": "<", ">=": "<="}
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 @dataclass(frozen=True)
@@ -28,21 +33,41 @@ def _replace(tree, path, replacement):
     return {**tree, side: _replace(tree[side], rest, replacement)}
 
 
-def _alternatives(node, rule):
-    op = node["op"]
-    if op in ("<=", ">="):
+def _ordered(node, rule):
+    """A bound's mutants: inclusive against exclusive, the limit a step either way and the
+    direction reversed; a column comparison's: inclusive against exclusive and its
+    operands swapped (ADR 0241)."""
+    op, right = node["op"], node["right"]
+    if right["op"] == "col":
+        yield "exclusive" if op in ("<=", ">=") else "inclusive", {**node, "op": _FLIP[op]}
+        yield "swap", {**node, "left": right, "right": node["left"]}
+        return
+    if op in ("<=", ">=") and right["op"] == "decimal":
+        # A decimal bound keeps the exclusive form it had before the other types joined
+        # it: the negated opposite, which has the normal form of the strict operator.
         opposite = ">=" if op == "<=" else "<="
         yield "exclusive", dict(op="not", arg={**node, "op": opposite})
-        field = node["left"]["name"]
-        column = decimal_column(field, rule["columns"][field])
-        with localcontext(Context(prec=32)):
-            for step in (-1, 1):
-                value = Decimal(node["right"]["value"]) + step
-                if column.decimal(value) is not None:
-                    yield (
-                        f"limit{step:+d}",
-                        {**node, "right": dict(op="decimal", value=format(value, "f"))},
-                    )
+    else:
+        yield "exclusive" if op in ("<=", ">=") else "inclusive", {**node, "op": _FLIP[op]}
+    field = node["left"]["name"]
+    column = rule["columns"][field]
+    limit = literal_value(right)
+    for step in (-1, 1):
+        if right["op"] == "decimal":
+            with localcontext(Context(prec=32)):
+                value = limit + step
+            moved = value if decimal_column(field, column).decimal(value) is not None else None
+        else:
+            moved = shifted(limit, column, step)
+        if moved is not None:
+            yield f"limit{step:+d}", {**node, "right": literal_node(moved, column)}
+    yield "reverse", {**node, "op": _REVERSE[op]}
+
+
+def _alternatives(node, rule):
+    op = node["op"]
+    if op in _FLIP:
+        yield from _ordered(node, rule)
     elif op in ("==", "!="):
         yield "invert", {**node, "op": "!=" if op == "==" else "=="}
     elif op == "is_null":
@@ -148,15 +173,36 @@ def _condition_key(node, columns, negated=False):
         )
     if op == "is_null":
         return (op, negated, node["arg"]["name"])
-    field = node["left"]["name"]
-    literal = node["right"]["value"]
+    field, right = node["left"]["name"], node["right"]
     if op in ("==", "!="):
-        return ("equal", (op == "!=") != negated, field, literal)
-    with localcontext(Context(prec=32)):
-        ticks = int(Decimal(literal).scaleb(columns[field]["scale"]))
+        return ("equal", (op == "!=") != negated, field, right["value"])
+    if right["op"] == "col":
+        # left OP right as smaller <= or < larger; negation swaps both sides and strictness.
+        smaller, larger = (field, right["name"]) if op in ("<", "<=") else (right["name"], field)
+        strict = op in ("<", ">")
+        if negated:
+            smaller, larger, strict = larger, smaller, not strict
+        return ("<" if strict else "<=", smaller, larger)
+    ticks = _ticks(right, columns[field])
+    # A strict bound is the inclusive one a step inside it.
+    if op in ("<", ">"):
+        op, ticks = ("<=", ticks - 1) if op == "<" else (">=", ticks + 1)
     if negated:
         return (">=", field, ticks + 1) if op == "<=" else ("<=", field, ticks - 1)
     return (op, field, ticks)
+
+
+def _ticks(literal, column):
+    """A literal as a count of its column's steps, so equal bounds have equal keys."""
+    value = literal_value(literal)
+    if literal["op"] == "decimal":
+        with localcontext(Context(prec=32)):
+            return int(value.scaleb(column["scale"]))
+    if literal["op"] == "date":
+        return value.toordinal()
+    if literal["op"] == "datetime":
+        return (value - _EPOCH) // timedelta(microseconds=1)
+    return value
 
 
 def normal_form(rule, body):

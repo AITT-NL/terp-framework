@@ -37,6 +37,15 @@ Using capabilities
       create_app(specs, principal_provider=..., control_plane=...,
                  audit_sink=persist_audit, event_dispatcher=dispatch_in_process,
                  permission_enforcer=enforce_permission, discover_capabilities=True)
+- Before moving an app module, run these from the project root:
+      terp inspect module notes
+      terp inspect cut notes,tasks --json
+  The first lists the module's files, authority, tests, translations, tables, migration
+  history and entries in shared files. The second separates the dependencies that cross
+  the boundary in either direction from those inside it. Check both ends of each edge.
+  An event can have a subscriber outside any module. Both commands read manifests,
+  catalogs and models without starting the app. Use --app-root for another project.
+  Select app modules by ModuleSpec.name. For capabilities use terp inspect capabilities.
 - You can always drop to native FastAPI/SQLModel — the same gate rules still apply.
 - Outbound HTTP is a capability concern, never a module concern: importing httpx /
   httpx2 / requests / urllib.request / urllib3 / aiohttp in a module is refused by the
@@ -56,7 +65,11 @@ Using capabilities
   refusals included — reaches the optional `observer=` hook, which is where metering
   and egress auditing attach. A sanctioned internal target is a declared
   `allow_private_addresses=True`, visible in the composition root, never a quiet
-  exception inside the client.
+  exception inside the client. On a host whose only way out is a proxy, the
+  deployment sets HTTPS_PROXY (and NO_PROXY) and the default transport sends https
+  through it, the declaration and the denylist checked first and the name resolved
+  again by the proxy (ADR 0242). Write no proxy handling of your own, and never set those names in the
+  app: they are the deployment's.
 - A vendor SDK builds its own HTTP client, so neither the rule (it reads YOUR imports)
   nor EgressClient sees its traffic. Hold the whole process to the declaration at the
   socket, in the composition root the web process and the worker both run:

@@ -95,7 +95,8 @@ class {model}({bases}, table=True):
     """``id`` / ``created_at`` / ``updated_at`` / ``version`` are inherited — never redeclared."""
 
     __tablename__ = "{_singular(name)}"
-    # Who sees and changes these rows (`terp guide ownership`): the answer the profile means.
+    # For assignees, participants or inherited visibility, see RowAccess.related
+    # in `terp guide ownership`. Test link mutations and cross-tenant denials too.
 {_row_access_py(profile)}
     name: str = Field(max_length=200, index=True)
 '''
@@ -103,7 +104,15 @@ class {model}({bases}, table=True):
 
 def _schemas_py(model: str) -> str:
     return f'''\
-"""``{model}`` DTOs — compose the kernel schema bases; cap every input string."""
+"""``{model}`` DTOs — compose the kernel schema bases and cap every input string.
+
+Match editable table defaults on Create. Repeat string caps on both input
+schemas. For example, use label: str = Field(default="", max_length=80) on
+the table, Create and Update, and label: str on Read. Updates exclude unset
+fields, so omission preserves the stored value. Allow None only when the
+column can be cleared. Keep business bounds on the table so a refusal carries
+the rule ID even on a partial update.
+"""
 
 from __future__ import annotations
 
@@ -120,7 +129,7 @@ class {model}Create(BaseSchema):
 
 
 class {model}Update(BaseUpdateSchema):
-    name: str | None = Field(default=None, max_length=200)
+    name: str = Field(default_factory=str, max_length=200)
     # `version: int` is inherited and required (optimistic concurrency).
 
 
@@ -154,7 +163,15 @@ class {model}Service({base}[{model}, {model}Create, {model}Update]):
 def _router_py(model: str, name: str, package: str) -> str:
     singular = _singular(name).lower()
     return f'''\
-"""``{name}`` router — thin CRUD over :class:`{model}Service` using kernel seams only."""
+"""``{name}`` router — thin CRUD over :class:`{model}Service` using kernel seams only.
+
+Read tests/{name}/test_{name}_access.py before writing route tests. Reuse its
+terp_module_db setup and pass a caller to create_app via principal_provider.
+
+Register static GET routes before /{{item_id}}. For a count within the caller's
+scope, use _, total = _service.list(session, skip=0, limit=1). Both pagination
+arguments are required. The total counts all matching rows before pagination.
+"""
 
 from __future__ import annotations
 
@@ -162,7 +179,7 @@ import uuid
 
 from fastapi import APIRouter
 
-from terp.core import Page, PaginationDep, SessionDep
+from terp.core import Page, PaginationDep, SessionDep, WriteSessionDep
 
 from {package}.modules.{name}.schemas import {model}Create, {model}Read, {model}Update
 from {package}.modules.{name}.service import {model}Service
@@ -180,7 +197,7 @@ def list_{name}(session: SessionDep, pagination: PaginationDep) -> Page[{model}R
 
 
 @router.post("/", response_model={model}Read, status_code=201)
-def create_{singular}(payload: {model}Create, session: SessionDep) -> {model}Read:
+def create_{singular}(payload: {model}Create, session: WriteSessionDep) -> {model}Read:
     return {model}Read.model_validate(_service.create(session, payload))
 
 
@@ -191,7 +208,7 @@ def get_{singular}(item_id: uuid.UUID, session: SessionDep) -> {model}Read:
 
 @router.patch("/{{item_id}}", response_model={model}Read)
 def update_{singular}(
-    item_id: uuid.UUID, payload: {model}Update, session: SessionDep
+    item_id: uuid.UUID, payload: {model}Update, session: WriteSessionDep
 ) -> {model}Read:
     return {model}Read.model_validate(_service.update(session, item_id, payload))
 
@@ -206,8 +223,12 @@ def delete_{singular}(item_id: uuid.UUID, session: SessionDep) -> None:
 _DECISIONS = {
     DecisionLevel.DECLARATION_FIRST: (
         "Decisions()",
-        "Declaration-first (`terp guide business-rules`): name each business decision its\n"
-        "    # owner reviews, a rule its table declares by its id and one made in code as Custom(...).",
+        "Declaration-first (`terp guide business-rules`). For example, on a table with\n"
+        "    # a decimal discount_pct, import Invariant, Rules and col from terp.core in models.py.\n"
+        "    # rules: ClassVar[Rules] = Rules(\n"
+        '    #     Invariant("quotes.discount", col("discount_pct") <= 25, says="Discounts cannot exceed 25%."),\n'
+        "    # )\n"
+        '    # List each rule ID here as in Decisions("quotes.discount"). Use Custom(...) for code decisions.',
     ),
     DecisionLevel.SELECTIVE: (
         "Decisions.selective()",

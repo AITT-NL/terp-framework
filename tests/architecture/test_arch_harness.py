@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 
 import pytest
 
@@ -1935,6 +1936,9 @@ def test_mutations_emit_audit(tmp_path: pathlib.Path) -> None:
     app = tmp_path / "app"
     # A raw session write in a module bypasses the audited BaseService chokepoint.
     _write(app, "modules/notes/service.py", "session.add(note)\nsession.commit()\n")
+    assert _rule_names(check_mutations_emit_audit(app)) == {"mutations_emit_audit"}
+
+    _write(app, "modules/notes/service.py", "def save(conn: WriteSessionDep):\n    conn.commit()\n")
     assert _rule_names(check_mutations_emit_audit(app)) == {"mutations_emit_audit"}
 
     # session.delete is the same drift, and a differently-named session var too.
@@ -6181,6 +6185,13 @@ def test_escape_hatch_budget_rejects_unbudgeted_marker(tmp_path: pathlib.Path) -
     violations = check_escape_hatch_budget(app, budget_path=budget)
     assert _rule_names(violations) == {"escape_hatch_budget"}
     assert "is not in the budget" in violations[0].message
+    # Who adds the line is a person, and the finding says where that is explained.
+    assert "a person approves the line: terp guide escape_hatch_budget" in violations[0].message
+    # Terp Studio reads the marker and its count from these exact words to put the line to the
+    # project's owner (its budget_requests.py): keep their shape, or change Studio with them.
+    assert re.search(
+        r"'arch-allow-no-internal-imports' \(x1\) is not in the budget", violations[0].message
+    )
 
 
 def test_escape_hatch_budget_rejects_a_rise(tmp_path: pathlib.Path) -> None:
@@ -6196,6 +6207,9 @@ def test_escape_hatch_budget_rejects_a_rise(tmp_path: pathlib.Path) -> None:
     violations = check_escape_hatch_budget(app, budget_path=budget)
     assert _rule_names(violations) == {"escape_hatch_budget"}
     assert "rose to 2" in violations[0].message
+    assert "a person approves the line: terp guide escape_hatch_budget" in violations[0].message
+    # The shape Terp Studio reads (see the test above): marker, then the count, then the budget.
+    assert re.search(r"'arch-allow-no-internal-imports' rose to 2 \(budget 1\)", violations[0].message)
 
 
 def test_escape_hatch_budget_rejects_a_stale_entry(tmp_path: pathlib.Path) -> None:
@@ -6984,6 +6998,7 @@ _UNOWNED = "class Category(BaseTable, table=True):\n"
 
 #: Each refused shape, and the words its finding must say about it.
 _ROW_ACCESS_REFUSED = {
+    "owned-related": (_OWNED + "    row_access = RowAccess.related(read=[Relation('id')])\n", "must declare RowAccess.owner"),
     "no declaration": (_OWNED + "    note: str = Field(max_length=50)\n", "does not say who sees"),
     "an answer bound elsewhere": (
         "EVERYONE = RowAccess.shared(reason='reference data')\n\n\n"

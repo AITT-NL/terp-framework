@@ -178,6 +178,13 @@ def project_package(root: pathlib.Path) -> str:
         for path in root.glob("*/modules")
         if path.is_dir() and path.parent.name.isidentifier()
     )
+    if len(packages) > 1 and "control_plane" in packages:
+        # Per-module declarations are flat files. App modules are directories.
+        if not any(
+            path.is_dir() and path.name.isidentifier() and path.name != "__pycache__"
+            for path in (root / "control_plane" / "modules").iterdir()
+        ):
+            packages.remove("control_plane")
     if len(packages) > 1:
         raise IncompleteRuleDiscovery(f"Cannot identify one app package among {', '.join(packages)}")
     return packages[0] if packages else "app"
@@ -357,14 +364,14 @@ def _condition_text(node: dict) -> str:
         return f"not ({_condition_text(node['arg'])})"
     if op == "is_null":
         return f"{_condition_text(node['arg'])} is null"
-    if op in ("==", "!=", "<=", ">="):
+    if op in ("==", "!=", "<", "<=", ">", ">="):
         return f"{_condition_text(node['left'])} {op} {_condition_text(node['right'])}"
     if op == "col":
         return node["name"]
     if op == "text":
         return repr(node["value"])
-    if op == "decimal":
-        return node["value"]
+    if op in ("decimal", "integer", "date", "datetime"):
+        return str(node["value"])
     return json.dumps(node, ensure_ascii=False, sort_keys=True)
 
 

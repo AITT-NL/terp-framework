@@ -40,9 +40,11 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 
-from sqlmodel import SQLModel
+from sqlalchemy import inspect
+from sqlmodel import SQLModel, Session
 
-from terp.core.audit import AuditAction
+from terp.core._commit_validation import commit_validation
+from terp.core.audit import AuditAction, current_actor_id
 from terp.core.base_models import OwnedMixin
 
 # A predicate decides whether *actor* may perform *action* on the already-loaded
@@ -80,6 +82,10 @@ def registered_object_authz_predicates() -> tuple[ObjectAuthzPredicate, ...]:
     return tuple(_object_authz_predicates)
 
 
+def _owner(entity: SQLModel) -> uuid.UUID | None:
+    return entity.owner_id if isinstance(entity, OwnedMixin) else None
+
+
 def apply_object_authz(
     model: type[SQLModel],
     entity: SQLModel,
@@ -107,16 +113,37 @@ def apply_object_authz(
     *entity* (``isinstance``) rather than ``model`` so it is robust to a non-mapped
     stand-in (a hook spy), exactly as actor-stamping is (ADR 0012).
     """
-    if (
-        isinstance(entity, OwnedMixin)
-        and entity.owner_id is not None
-        and (actor is None or actor != entity.owner_id)
-    ):
+    # Custom services can edit a mapped row before calling the shared writer.
+    # An edited owner cannot establish authority, even when the new value is null.
+    if isinstance(entity, OwnedMixin):
+        state = inspect(entity, raiseerr=False)
+        if state is not None and state.has_identity and state.attrs["owner_id"].history.has_changes():
+            return False
+    owner = _owner(entity)
+    if owner is not None and actor != owner:
         return False
     return all(
         predicate(model, entity, actor, action)
         for predicate in _object_authz_predicates
     )
+
+
+def retain_object_check(session: Session, entity: SQLModel, action: AuditAction) -> None:
+    """Retain the original actor, owner and operation across hooks and nested writes."""
+    if not isinstance(session, Session):
+        return
+    owned = isinstance(entity, OwnedMixin)
+    if not owned and (action is AuditAction.CREATED or not _object_authz_predicates):
+        return
+    actor = current_actor_id()
+    owner = _owner(entity)
+
+    def allowed(active: Session) -> bool:
+        if _owner(entity) != owner:
+            return False
+        return action is AuditAction.CREATED or apply_object_authz(type(entity), entity, actor, action)
+
+    commit_validation.require_at_commit(session, allowed)
 
 
 def _reset_object_authz_predicates() -> None:

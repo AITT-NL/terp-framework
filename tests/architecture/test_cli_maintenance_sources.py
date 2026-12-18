@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import pathlib
 import stat
 import subprocess
+import sys
 from collections.abc import Callable
 from typing import Any
 
@@ -275,13 +277,16 @@ sys.stdout.write(answer)
 @pytest.fixture
 def npm(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[dict[str, str]], pathlib.Path]:
     """A real ``npm`` program on PATH; set its answers with ``npm({name: stdout})``."""
-    bin_dir = tmp_path / "bin"
+    bin_dir = tmp_path / "test bin"
     bin_dir.mkdir()
-    script = bin_dir / "npm"
+    script = bin_dir / ("npm.py" if os.name == "nt" else "npm")
     script.write_text(_NPM, encoding="utf-8")
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    if os.name == "nt":
+        monkeypatch.setenv("FAKE_NPM_PYTHON", sys.executable)
+        (bin_dir / "npm.cmd").write_text('@"%FAKE_NPM_PYTHON%" "%~dp0npm.py" %*\n', encoding="ascii")
     log = tmp_path / "npm.log"
-    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(bin_dir), str(pathlib.Path(sys.executable).parent)]))
     monkeypatch.setenv("FAKE_NPM_LOG", str(log))
 
     def answer(answers: dict[str, str]) -> pathlib.Path:
@@ -352,13 +357,33 @@ def test_a_registry_that_does_not_answer_is_a_finding_never_a_current_set(tmp_pa
     assert [f.kind for f in report.findings] == ["source-unavailable"]
 
 
-def test_npm_missing_or_hanging_is_said_in_words(tmp_path: pathlib.Path, monkeypatch) -> None:
+@pytest.mark.parametrize("name", ["@terpjs/", "@terpjs/a b", "@terpjs/a&b", "@terpjs/a%var%", "@terpjs/../b"])
+def test_invalid_manifest_keys_never_reach_npm(tmp_path: pathlib.Path, npm, name: str) -> None:
+    _frontend(tmp_path, "frontend/package.json", {name: "1.0.0"})
+    log = npm({"*": '"1.0.0"'})
+    report = Report("app", str(tmp_path))
+    _platform.npm_platform(tmp_path, report)
+    assert report.sources == [Source("npm-registry", False, "invalid @terpjs package name in package.json")]
+    assert not log.exists()
+
+
+def test_npm_missing_or_hanging_is_said_in_words(tmp_path: pathlib.Path, monkeypatch, npm) -> None:
     root = tmp_path / "app"
     _frontend(root, "frontend/package.json", {"@terpjs/react-core": "^0.42.0"})
-    monkeypatch.setenv("PATH", str(tmp_path / "nothing-here"))
-    missing = Report("app", str(root))
-    _platform.npm_platform(root, missing)
-    assert missing.sources[0].detail == "npm is not on PATH"
+    monkeypatch.chdir(tmp_path / "test bin")
+    with monkeypatch.context() as empty:
+        empty.setenv("PATH", os.pathsep.join([".", str(tmp_path / "nothing-here")]))
+        missing = Report("app", str(root))
+        _platform.npm_platform(root, missing)
+        assert missing.sources[0].detail == "npm is not on PATH"
+
+    def vanished(*args: object, **kwargs: object) -> None:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(_platform.subprocess, "run", vanished)
+    gone = Report("app", str(root))
+    _platform.npm_platform(root, gone)
+    assert gone.sources[0].detail == "npm is not on PATH"
 
     def hang(*args: object, **kwargs: object) -> None:
         raise subprocess.TimeoutExpired("npm", 120)

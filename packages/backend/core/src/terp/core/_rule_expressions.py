@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import (
     ROUND_CEILING,
     ROUND_DOWN,
@@ -46,15 +47,17 @@ def plain_text_type(sql_type) -> String | None:
 #: What a declared condition can say. A refusal of a form the language lacks quotes it, so an
 #: author learns the vocabulary at the line that needed it, not from the evaluator.
 VOCABULARY = (
-    'A declared condition compares one column with a constant: col("amount") <= 25 or '
-    '>= 0 on a decimal column, col("status").equals("draft") or .not_equals("void") on a '
-    'text column, col("closed_at").is_null(), joined with &, | and ~.'
+    "A declared condition compares a decimal, integer, date or datetime column with a "
+    'constant or with another column of its type, through <, <=, > and >=: col("capacity") '
+    '>= 1, col("ends_at") > col("starts_at"). col("status").equals("draft") or '
+    '.not_equals("void") tests a text column, and col("closed_at").is_null() a nullable '
+    "one. Join them with &, | and ~."
 )
 
 #: Where a rule the vocabulary cannot say goes instead.
 ELSEWHERE = (
-    "A rule it cannot say, such as one column against another or a bound on an integer, "
-    "date or time column, is checked in the service: override create or update, raise "
+    "A rule it cannot say, such as arithmetic on dates, a rule relative to now or one "
+    "over other rows, is checked in the service: override create or update, raise "
     "ValidationFailedError, then return the super() call (terp guide business-rules)."
 )
 
@@ -96,15 +99,28 @@ class Condition:
         return Negation(self)
 
 
+#: The operators that order a column against a constant or another column (ADR 0241).
+ORDERINGS = ("<", "<=", ">", ">=")
+
+
 @dataclass(frozen=True)
 class Comparison(Condition):
+    """*field* against *limit*: a constant, or another column (a :class:`ColumnRef`)."""
+
     field: str
     operator: str
-    limit: Decimal | int | str
+    limit: Decimal | int | str | date | ColumnRef
 
     def __post_init__(self):
-        if self.operator not in ("<=", ">=", "==", "!="):
+        if self.operator not in (*ORDERINGS, "==", "!="):
             raise ValueError(f"Unsupported declared comparison {self.operator!r}")
+
+    @property
+    def fields(self) -> tuple[str, ...]:
+        """The columns this comparison reads: its own, and the other column's if it has one."""
+        if isinstance(self.limit, ColumnRef):
+            return (self.field, self.limit.field)
+        return (self.field,)
 
 
 @dataclass(frozen=True)
@@ -176,21 +192,22 @@ class _Operand:
 class ColumnRef(_Operand):
     field: str
 
-    def __le__(self, value: Decimal | int) -> Comparison:
+    def __le__(self, value: Decimal | int | date | ColumnRef) -> Comparison:
         return Comparison(self.field, "<=", self._limit("<=", value))
 
-    def __ge__(self, value: Decimal | int) -> Comparison:
+    def __ge__(self, value: Decimal | int | date | ColumnRef) -> Comparison:
         return Comparison(self.field, ">=", self._limit(">=", value))
 
-    def __lt__(self, value: object) -> Comparison:
-        raise _undeclarable(self, "<", value)
+    def __lt__(self, value: Decimal | int | date | ColumnRef) -> Comparison:
+        return Comparison(self.field, "<", self._limit("<", value))
 
-    def __gt__(self, value: object) -> Comparison:
-        raise _undeclarable(self, ">", value)
+    def __gt__(self, value: Decimal | int | date | ColumnRef) -> Comparison:
+        return Comparison(self.field, ">", self._limit(">", value))
 
-    def _limit(self, operator: str, value: object) -> Decimal | int:
-        # A float is let through to binding, which names the exact decimal it needs.
-        if isinstance(value, (Decimal, float)) or type(value) is int:
+    def _limit(self, operator: str, value: object) -> Decimal | int | date | ColumnRef:
+        # A float is let through to binding, which names the exact decimal it needs; so is a
+        # constant of the wrong type for its column, which only the mapped column can name.
+        if isinstance(value, (Decimal, float, date, ColumnRef)) or type(value) is int:
             return value  # type: ignore[return-value]
         raise _undeclarable(self, operator, value)
 

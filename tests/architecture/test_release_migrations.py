@@ -327,6 +327,61 @@ def test_a_zip_archive_that_declares_a_history_is_refused_and_one_that_does_not_
     assert kept.zipped["opt/corrupt.zip"] == {}, "an archive whose directory cannot be read holds nothing"
 
 
+def test_a_file_is_a_zip_archive_where_its_last_65_633_bytes_hold_an_end_record_signature(tmp_path: pathlib.Path) -> None:
+    """sign decides what ends like a zip archive the way zipfile and zipimport look for one, in the
+    last 65,633 bytes, and not by ``zipfile.is_zipfile``, whose answer changes with the Python that
+    runs sign. An archive with the longest comment zipfile reads is read like any other."""
+    signature = b"PK\x05\x06"
+    member = "x-1.0.dist-info/entry_points.txt"
+    entry = b"[terp.migrations]\nnotes = notespkg\n"
+    raw = io.BytesIO()
+    with zipfile.ZipFile(raw, "w") as archive:
+        archive.writestr(member, entry)
+        archive.comment = b"#" * 65_535
+    _, kept = _read_layers(layer(
+        ("opt/at-the-edge", signature + bytes(65_633 - len(signature))),
+        ("opt/past-the-edge", signature + bytes(65_634 - len(signature))),
+        ("opt/shorter", signature + bytes(40_000)),
+        ("opt/commented.zip", raw.getvalue()),
+    ))
+    assert sorted(kept.zipped) == ["opt/at-the-edge", "opt/commented.zip", "opt/shorter"]
+    assert kept.zipped["opt/commented.zip"] == {member: entry}
+
+    # Python 3.13 can still read the declaration with the signature 65,558 bytes from EOF.
+    path = "usr/local/lib/python313.zip"
+    state, kept = _read_layers(layer((path, raw.getvalue() + b"!")))
+    tree = commit(tmp_path)
+    answer = {**faithful(tree), "migrationInputs": _image.migration_inputs(state, kept)}
+    [refusal] = refusals(tree, answer)
+    assert refusal.startswith(
+        f"/{path} is a zip archive whose {member} declares the migration histories notes = notespkg:"
+    )
+
+
+def test_an_archive_whose_end_record_is_past_every_zipfile_window_holds_nothing() -> None:
+    """zipfile, which importlib.metadata reads an archive with, looks for the end record in the last
+    65,558 bytes on Python 3.13 and 65,557 on a newer one. An end record further back, still in the
+    65,633 bytes zipimport looks in, is an archive that holds nothing: no Python finds what it
+    declares, so sign does not read it either."""
+    path = "usr/local/lib/python313.zip"
+    member = "x-1.0.dist-info/entry_points.txt"
+    entry = b"[terp.migrations]\nnotes = notespkg\n"
+    raw = io.BytesIO()
+    with zipfile.ZipFile(raw, "w") as archive:
+        archive.writestr(zipfile.ZipInfo(member), entry)
+        archive.comment = b"#" * 65_535
+    data = raw.getvalue()
+
+    _, readable = _read_layers(layer((path, data + b"!")))  # the record 65,558 bytes from the end
+    assert readable.zipped[path] == {member: entry}
+
+    _, beyond = _read_layers(layer((path, data + b"!" * 2)))  # 65,559 bytes: past Python 3.13's window
+    assert beyond.zipped[path] == {}
+
+    _, unreadable = _read_layers(layer((path, data + b"!" * 76)))  # 65,633 bytes: zipimport's edge
+    assert unreadable.zipped[path] == {}
+
+
 @pytest.mark.parametrize("damage", ["zstandard", "crc"])
 def test_an_entry_points_member_sign_cannot_read_is_refused(damage: str) -> None:
     """The image's own Python may read what sign's cannot: Python 3.14 reads a member compressed

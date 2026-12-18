@@ -27,6 +27,19 @@ The access model (three layers) — profiles + the access graph
   every row. owner-writes is between them, for rows everyone reads and only their author
   changes (bookings, comments): RowAccess.owner_writes(reason=...) on an OwnedMixin
   table, with a generated test in which a peer reads the row but cannot change or delete it.
+  Choose tenant scope independently of ownership. Tenant middleware selects the current
+  tenant; it does not add a tenant column or filter to an application-scoped table.
+  Use this mapping when choosing a profile:
+
+      row access       tenant scope: tenant    tenant scope: application
+      owner            tenant-owner            owner-private
+      owner-writes     tenant-owner-writes     owner-writes
+      shared           tenant-private          shared
+
+  For rows everyone in a tenant reads and only their author changes or deletes:
+      terp new module bookings --row-access owner-writes --tenant-scope tenant
+  Equivalently, use --profile tenant-owner-writes. A peer in the same tenant can
+  read the row; the same author in another tenant cannot read or change it.
   For private records inside each tenant, use both answers:
       terp new module journals --row-access owner --tenant-scope tenant
   This selects tenant-owner. A peer in the same tenant cannot see the author's record.
@@ -37,7 +50,8 @@ The access model (three layers) — profiles + the access graph
       shared          read VIEWER, write EDITOR (Policy.default())
       role-gated      read VIEWER, write ADMIN
       owner-private   the owner sees their own rows across tenants (RowAccess.owner() + OwnedMixin)
-      owner-writes    every admitted caller reads every row; only its owner changes it
+      owner-writes    application-wide: every admitted caller reads every row;
+                      only its owner changes it, without tenant isolation
                       (RowAccess.owner_writes(reason=...) + OwnedMixin)
       tenant-private  readers share rows within the current tenant (TenantScopedMixin + TenantScopedService)
       tenant-owner    only the owner sees and changes a row within the current tenant

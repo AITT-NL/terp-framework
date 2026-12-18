@@ -44,6 +44,42 @@ def _written(paths, root: pathlib.Path) -> set[str]:
     return {p.relative_to(root).as_posix() for p in paths}
 
 
+def test_scaffold_patch_distinguishes_omission_from_null(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, terp_module_db,
+) -> None:
+    import uuid
+
+    from fastapi.testclient import TestClient
+
+    from terp.core import Principal, Roles, create_app
+
+    new_module("parcels", root=tmp_path, package="patch_app", profile="role-gated")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    spec = importlib.import_module("patch_app.modules.parcels.module").module
+    (service,) = spec.services
+    terp_module_db(service.model)
+    admin = Principal(id=uuid.uuid4(), role=Roles.ADMIN)
+    client = TestClient(create_app([spec], principal_provider=lambda: admin))
+    schema = client.get("/openapi.json").json()["components"]["schemas"]["ParcelUpdate"]
+    assert schema["required"] == ["version"]
+    assert schema["properties"]["name"]["type"] == "string"
+    assert schema["properties"]["name"]["maxLength"] == 200
+
+    url = "/api/v1/parcels/"
+    created = client.post(url, json={"name": "original"})
+    assert created.status_code == 201
+    row = created.json()
+    path = url + row["id"]
+    for invalid in (None, "x" * 201):
+        response = client.patch(path, json={"version": row["version"], "name": invalid})
+        assert response.status_code == 422
+        assert client.get(path).json() == row
+    unchanged = client.patch(path, json={"version": row["version"]}).json()
+    assert unchanged["name"] == "original"
+    changed = client.patch(path, json={"version": unchanged["version"], "name": "edited"})
+    assert changed.json()["name"] == "edited"
+
+
 def test_singularize_and_model_name() -> None:
     assert _singular("invoices") == "invoice"
     assert _singular("billing") == "billing"
@@ -123,6 +159,7 @@ def test_new_module_emits_frontend_when_app_present(tmp_path: pathlib.Path) -> N
         "frontend/src/modules/invoices/title.ts",
         "frontend/src/modules/invoices/InvoicesList.tsx",
         "frontend/src/modules/invoices/InvoicesList.test.tsx",
+        "frontend/src/modules/invoices/useInvoicesEditor.ts",
         "frontend/src/modules/invoices/InvoicesCreateForm.tsx",
         "frontend/src/modules/invoices/InvoicesCreateForm.test.tsx",
     }
@@ -227,6 +264,14 @@ def test_the_manifest_records_the_modules_decision_level(
     main(["new", "module", "billing", "--root", str(tmp_path), *(["--decisions", chosen] if chosen else [])])
     manifest = (tmp_path / "app/modules/billing/module.py").read_text()
     assert expression in manifest and "from terp.core import Decisions, ModuleSpec, Policy" in manifest
+    if expression == "decisions=Decisions()":
+        assert 'Invariant("quotes.discount", col("discount_pct") <= 25' in manifest
+        assert 'Decisions("quotes.discount")' in manifest
+    else:
+        assert "quotes.discount" not in manifest
+    router = (tmp_path / "app/modules/billing/router.py").read_text()
+    access_test = "tests/billing/test_billing_access.py"
+    assert access_test in router and (tmp_path / access_test).is_file()
     assert {v.rule for v in check_app(tmp_path, package="app")} == {"tables_have_migrations"}
 
 

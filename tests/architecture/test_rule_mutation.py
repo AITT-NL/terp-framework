@@ -132,9 +132,10 @@ def test_threshold_grids_peer_masking_and_budget():
         ("condition.exclusive", "survived"),
         ("condition.limit-1", "duplicate"),
         ("condition.limit+1", "survived"),
+        ("condition.reverse", "survived"),
     ]
     peer = {**rule, "id": "peer"}
-    wider = list(edits(rule))[-1].body
+    (wider,) = (e.body for e in edits(rule) if e.name == "condition.limit+1")
     assert (
         condition_witness(rule, wider, [peer], {field})[1]["scope"]
         == "peer-masked admission"

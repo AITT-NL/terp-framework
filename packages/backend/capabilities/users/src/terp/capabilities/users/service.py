@@ -27,6 +27,8 @@ from terp.capabilities.auth import hash_password
 from terp.capabilities.auth._demo import DEMO_PASSWORD
 from terp.core import AppError, AuditAction, BaseService, ConflictError, FilterField, Roles, validate_password
 
+from terp.core.request_authorization import consume_write_credential
+
 from terp.capabilities.identity import User
 from terp.capabilities.users.schemas import UserAdminUpdate, UserProvision
 
@@ -282,13 +284,17 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
           back, so nothing has changed, and the account is closed the first way instead, with
           a warning that names the cause. The person's data goes either way.
         """
+        def lock_subject() -> None:
+            session.exec(select(User.id).where(User.id == user_id).with_for_update()).first()
+
         with self._admin_invariant_lock:
             user = self.get(session, user_id)
             if self._is_last_active_admin(session, user):
                 raise LastAdminError()
             if remove:
                 try:
-                    self.delete(session, user_id)
+                    with consume_write_credential(session, user_id, lock_subject):
+                        self.delete(session, user_id)
                 except ConflictError as exc:
                     _logger.warning(
                         "closing account %s: a reference refused deleting its row, so it is "
@@ -305,11 +311,12 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
                     if self._refresh_revoker is not None:
                         self._refresh_revoker(session, user_id)
                     return
-            user.is_active = False
-            user.hashed_password = None
-            user.email = f"closed-{user.id.hex}@closed.invalid"
-            self._bump_token_version(user)
-            self._save(session, user, AuditAction.UPDATED)
+            with consume_write_credential(session, user_id, lock_subject):
+                user.is_active = False
+                user.hashed_password = None
+                user.email = f"closed-{user.id.hex}@closed.invalid"
+                self._bump_token_version(user)
+                self._save(session, user, AuditAction.UPDATED)
 
     def revoke_sessions(self, session: Session, user_id: uuid.UUID) -> None:
         """Invalidate a user's outstanding tokens — the logout / forced-logout write.
