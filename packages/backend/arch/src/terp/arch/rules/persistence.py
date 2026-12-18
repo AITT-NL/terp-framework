@@ -33,7 +33,7 @@ from terp.arch.rules._support import (
     _class_names_reaching,
     _tuple_annotation_name,
 )
-from terp.arch.rules.migrations import _is_revision_file
+from terp.arch.rules.migrations import _is_revision_file, _literal_name
 
 
 def _is_plain_string_literal(node: ast.expr) -> bool:
@@ -721,7 +721,7 @@ def check_no_unique_columns_on_soft_delete_models(
 
 
 def _declared_filter_names(root: pathlib.Path) -> frozenset[str]:
-    """Every name declared by a ``FilterField("name", ...)`` in the app tree.
+    """Every literal FilterField name in the app tree, positional or passed as ``name=``.
 
     Collected tree-wide rather than per-module on purpose: which service a route
     calls is not decidable from the AST, so a per-module comparison would have to
@@ -732,14 +732,10 @@ def _declared_filter_names(root: pathlib.Path) -> frozenset[str]:
     names: set[str] = set()
     for path in iter_python_files(root):
         for node in ast.walk(parse(path)):
-            if (
-                isinstance(node, ast.Call)
-                and base_name(node.func) == "FilterField"
-                and node.args
-                and isinstance(node.args[0], ast.Constant)
-                and isinstance(node.args[0].value, str)
-            ):
-                names.add(node.args[0].value)
+            if isinstance(node, ast.Call) and base_name(node.func) == "FilterField":
+                name = _literal_name(node, keyword="name")
+                if name is not None:
+                    names.add(name)
     return frozenset(names)
 
 
