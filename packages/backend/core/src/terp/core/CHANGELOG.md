@@ -72,6 +72,12 @@ decision, 0001 onwards.
   review of a moved bound and the mutants read integer, date and datetime bounds and strict
   operators. Every bound also gets a reversed mutant, so `terp rules mutate` reports one
   more per bound. Consistency reports a condition that compares two columns as undecided.
+- Terp enables foreign keys on every SQLite connection it opens, including those
+  used by `terp_module_db`. SQLite now rejects orphan writes and applies the
+  declared action when a referenced row is deleted. Tests using related models
+  should create their tables together. Existing SQLite databases can check for
+  older inconsistencies with `PRAGMA foreign_key_check`.
+
 - The secrets and outbox guides print service overrides with BaseService's own signatures.
   A test checks every override a guide prints.
 - `terp new module` lists two more steps: run the module's tests after each change, and
