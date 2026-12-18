@@ -36,6 +36,10 @@ Aggregates: counts and sums declared on the service, like filters (ADR 0204)
   may contain up to PAGINATION_MAX_LIMIT ids. For individual groups use the attributes
   group.dimensions and group.measures, each a dictionary. Check installed signatures:
       terp guide api --only Measure Dimension FilterField BaseService.aggregate totals_by_id
+- In service code, pass one name directly or a sequence for each argument.
+      service.aggregate(session, measures="revenue", by="status", sort="-revenue")
+  Use sort=["status", "-revenue"] for two keys. A comma in a string stays
+  part of the name. The same sort convention applies to service.list().
 - The route takes the capped query and returns a page typed by the declarations:
       from terp.core import Page, SessionDep, StatisticsQueryDep
       @router.get("/statistics", response_model=Page[InvoiceService.statistics_model()])

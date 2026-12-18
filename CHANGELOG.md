@@ -133,6 +133,9 @@ decision, 0001 onwards.
   page, including zero for missing groups. It uses a declared dimension and
   IN filter on the same column and batches the scoped reads at the service's
   group limit. See `terp guide aggregates`.
+- Services accept one sort key directly, including descending keys such as
+  `sort="-name"`. Aggregate calls also accept a single measure or dimension.
+  Sequences retain their order and each name still has to be declared.
 
 - `terp guide api` prints each name a module file uses, with its signature and the first
   paragraph of its docstring, generated from the installed packages. A generated app's

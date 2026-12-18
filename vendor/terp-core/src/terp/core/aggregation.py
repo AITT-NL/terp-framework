@@ -23,6 +23,7 @@ import datetime as dt
 import enum
 import re
 import uuid
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -37,7 +38,7 @@ from sqlmodel import Session, select
 from sqlmodel.sql.expression import SelectOfScalar
 
 from terp.core.errors import ValidationFailedError
-from terp.core.filtering import FilterField, resolve_filters
+from terp.core.filtering import FilterField, _field_names, resolve_filters
 from terp.core.aggregation_types import VALUE_OPS, type_refusal
 from terp.core.aggregation_window import _steps_table, window_bounds, window_days, window_steps
 from terp.core.pagination import refuse_skip_past_any_table
@@ -231,7 +232,8 @@ def resolve_time_zone(name: str | ZoneInfo) -> ZoneInfo:
 
 def _by_name(declared: Sequence[Any], requested: Sequence[str], kind: str) -> list[Any]:
     known = {item.name: item for item in declared}
-    twice = sorted({name for name in requested if list(requested).count(name) > 1})
+    requested = _field_names(requested)
+    twice = sorted(name for name, count in Counter(requested).items() if count > 1)
     if twice:
         raise ValidationFailedError(f"Ask for each {kind} once; {', '.join(map(repr, twice))} came twice.")
     chosen = []
@@ -388,7 +390,7 @@ def aggregate(
 def _order(sort, chosen, groups_by, figures, keys) -> list[Any]:
     by_name = {m.name: f for m, f in zip(chosen, figures, strict=True)}
     by_name.update({d.name: k for d, k in zip(groups_by, keys, strict=True)})
-    requested = list(sort or ([f"-{chosen[0].name}"] if keys else []))
+    requested = _field_names(sort) if sort else ([f"-{chosen[0].name}"] if keys else [])
     terms: list[Any] = []
     for item in requested:
         descending = item.startswith("-")

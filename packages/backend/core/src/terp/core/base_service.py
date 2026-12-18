@@ -291,7 +291,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
     ) -> tuple[list[ModelT], int]:
         """Paginated read, optionally narrowed and ordered by the caller.
 
-        ``filters`` and ``sort`` may only name fields the service declared on
+        Pass one sort key or a sequence. Filters and sorts must be declared on
         :attr:`filterable` / :attr:`sortable`; anything else raises
         :class:`~terp.core.errors.ValidationFailedError` rather than being ignored.
         ``None`` filter values are dropped, so a route can forward its optional query
@@ -416,9 +416,9 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
     ) -> tuple[list[AggregateGroup], int]:
         """A page of figures over this service's scoped rows, and how many groups there are.
 
-        ``measures`` and ``by`` name what the service declared on :attr:`measures` and
-        :attr:`dimensions`; ``window`` names one of :attr:`time_buckets`; ``filters`` are
-        :attr:`filterable`'s. Anything undeclared raises
+        Pass one name or a sequence for each of ``measures``, ``by`` and ``sort``.
+        Declare measures, dimensions, time buckets and filters on the service.
+        Sorting uses the selected measures and dimensions. Anything undeclared raises
         :class:`~terp.core.errors.ValidationFailedError`. Everything composes on
         :meth:`base_query`, inside a subquery, so row scope, soft delete and
         :meth:`business_filters` still apply (ADR 0204).
