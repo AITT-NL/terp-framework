@@ -14,7 +14,7 @@ from terp.core import build_crud_router
 
 from app.modules.projects.schemas import ProjectCreate, ProjectRead, ProjectUpdate
 from app.modules.projects.service import ProjectService
-from control_plane.operations import (
+from control_plane.modules.projects import (
     PROJECTS_CREATE,
     PROJECTS_DELETE,
     PROJECTS_GET,

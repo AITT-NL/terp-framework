@@ -12,6 +12,7 @@ from terp.core import (
     get_settings,
 )
 
+from control_plane.app_modules import authority
 from control_plane.operations import operation_catalog
 
 #: Requests a minute to the credential endpoints outside production.
@@ -36,6 +37,9 @@ NON_PRODUCTION_CREDENTIAL_RATE_LIMIT = RateLimit(requests=1_000, window_seconds=
 
 control_plane = ControlPlane(
     permissions=PermissionModel.default(),
+    # Each module the app registers in app_modules.py adds its permissions, events, jobs and
+    # schedules to this control plane's catalogs, including ones the app passes here.
+    module_authority=authority,
     security=SecurityConfig(
         # The browser origins that may call the API are each environment's own, so they are
         # read from BACKEND_CORS_ORIGINS when the app is composed (ADR 0210). An environment

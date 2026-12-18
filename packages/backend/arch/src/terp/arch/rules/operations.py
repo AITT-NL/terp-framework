@@ -23,6 +23,7 @@ import ast
 import pathlib
 
 from terp.arch._ast import base_name, iter_python_files, parse
+from terp.arch.rules._registry import Registry
 from terp.arch.rules._support import ArchViolation, _rel, iter_route_registrations
 
 #: The ``build_crud_router(...)`` keywords carrying an operation, in the same
@@ -77,6 +78,7 @@ def check_operations_reference_catalog(
     violations: list[ArchViolation] = []
     for path in iter_python_files(root):
         tree = parse(path)
+        registry = Registry(root, tree)
         rel = _rel(path, root)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
@@ -106,6 +108,10 @@ def check_operations_reference_catalog(
                 violation = _operation_ref_violation(value, rel, where)
                 if violation is not None:
                     violations.append(violation)
+                elif problem := registry.problem(value):
+                    violations.append(
+                        ArchViolation("operations_reference_catalog", rel, value.lineno, problem)
+                    )
     return violations
 
 

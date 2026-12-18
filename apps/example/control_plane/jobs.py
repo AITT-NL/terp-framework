@@ -17,7 +17,9 @@ import uuid
 
 from terp.core import JobCatalog
 
-from terp.capabilities.webhooks import WEBHOOK_DELIVER
+from terp.capabilities.webhooks import WEBHOOKS_JOBS
+
+from control_plane.app_modules import authority
 
 from app.probe import PROBE_RUN
 
@@ -35,6 +37,6 @@ from app.probe import PROBE_RUN
 #: service principal it can name in an audit review.
 SYSTEM_ACTOR_ID = uuid.UUID("00000000-0000-0000-0000-0000000e5a01")
 
-job_catalog = JobCatalog([WEBHOOK_DELIVER, PROBE_RUN])
+job_catalog = JobCatalog((*WEBHOOKS_JOBS, PROBE_RUN, *authority.jobs))
 
 __all__ = ["SYSTEM_ACTOR_ID", "job_catalog"]

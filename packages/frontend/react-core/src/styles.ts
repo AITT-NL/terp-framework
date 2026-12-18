@@ -568,6 +568,12 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   border-radius: min(var(--radius-control), var(--radius-container));
 }
 
+/* Plain messages and queued drafts preserve indentation in a narrow sidebar. */
+[data-terp="conversation-text"] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Stack -------------------------------------------------------------------- */
 /* direction, gap and wrap are closed sets, so they are attributes with a rule
    each. align and justify are not: they take any alignment keyword CSS
@@ -4175,15 +4181,23 @@ th[data-terp="dataview-actions-cell"] > span {
    the form above and the rows below. Adding margin: 0 here would move the rows. */
 [data-terp="resource-list"] {
   display: grid;
+  align-content: start;
+  /* A native input's intrinsic width and unbroken values must not set
+     the minimum size of a page or of a list sharing a row with a panel. */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: var(--space-4);
   max-width: 40rem;
 }
 [data-terp="resource-list-create"] {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 [data-terp="resource-list-create"] > [data-terp="input"] {
-  flex: 1;
+  min-width: 0;
+  flex: 1 1 9rem;
 }
 [data-terp="resource-list-error"] {
   color: var(--color-status-danger);

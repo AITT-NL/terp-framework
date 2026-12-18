@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://terp.dev/spec/unit-manifest.schema.json",
+  "title": "Terp unit manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "name",
+    "kind"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(?![\\s\\S])",
+      "maxLength": 180
+    },
+    "kind": {
+      "enum": [
+        "capability",
+        "interface",
+        "provider",
+        "module",
+        "extension",
+        "preset"
+      ]
+    },
+    "requires": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*(?![\\s\\S])",
+        "maxLength": 180
+      },
+      "minItems": 0
+    },
+    "requiredKinds": {
+      "type": "object",
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*(?![\\s\\S])": {
+          "enum": [
+            "capability",
+            "interface",
+            "provider",
+            "module",
+            "extension",
+            "preset"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "needs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*@[1-9][0-9]*(?![\\s\\S])",
+        "maxLength": 180
+      },
+      "minItems": 0
+    },
+    "points": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*(?![\\s\\S])",
+        "maxLength": 180
+      },
+      "minItems": 0
+    },
+    "tables": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z_][a-z0-9_]*(?![\\s\\S])",
+        "maxLength": 180
+      },
+      "minItems": 0
+    },
+    "legacyTables": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z_][a-z0-9_]*(?![\\s\\S])",
+        "maxLength": 180
+      },
+      "minItems": 0
+    },
+    "contract": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*@[1-9][0-9]*(?![\\s\\S])",
+      "maxLength": 180
+    },
+    "suite": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*(?![\\s\\S])",
+      "maxLength": 180
+    },
+    "provides": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*@[1-9][0-9]*(?![\\s\\S])",
+        "maxLength": 180
+      },
+      "minItems": 1
+    },
+    "fills": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*(?![\\s\\S])",
+        "maxLength": 180
+      },
+      "minItems": 1
+    },
+    "optional": {
+      "type": "boolean"
+    },
+    "members": {
+      "type": "object",
+      "minProperties": 1,
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*(?![\\s\\S])": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "interface"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "contract",
+          "suite"
+        ]
+      },
+      "else": {
+        "properties": {
+          "contract": {
+            "type": "null"
+          },
+          "suite": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "provider"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "provides"
+        ]
+      },
+      "else": {
+        "properties": {
+          "provides": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "extension"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "fills"
+        ]
+      },
+      "else": {
+        "properties": {
+          "fills": {
+            "type": "null"
+          },
+          "optional": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "preset"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "members"
+        ]
+      },
+      "else": {
+        "properties": {
+          "members": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -18,10 +18,13 @@ from __future__ import annotations
 
 from terp.core import ModuleAccess, ModuleSpec, Policy
 
+from terp.core.module_names import ModuleOwnership
+from control_plane.modules import projects as registry
 from app.modules.projects.router import router
 from app.modules.projects.service import ProjectService
 
 module = ModuleSpec(
+    ownership=ModuleOwnership(__package__, registry, migration_label="projects"),
     name="projects",
     router=router,
     services=(ProjectService,),

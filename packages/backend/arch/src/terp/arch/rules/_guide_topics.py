@@ -19,6 +19,7 @@ GUIDE_TOPIC_BY_RULE: dict[str, str] = {
     "no_internal_imports": "module",
     "no_cross_module_imports": "dependencies",
     "cross_module_imports_use_public_surface": "dependencies",
+    "module_names_match": "operations",
     "module_dependency_graph_is_acyclic": "dependencies",
     "no_raw_outbound_http": "capability",
     "no_adhoc_background_runtime": "jobs",

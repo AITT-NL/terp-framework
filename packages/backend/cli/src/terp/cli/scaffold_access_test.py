@@ -42,7 +42,7 @@ _READ_ONLY = '''
 '''
 
 
-def access_test(model: str, name: str, package: str, profile: ModuleProfile) -> str:
+def access_test(model: str, name: str, package: str, profile: ModuleProfile, registered: bool = False) -> str:
     owned = "OwnedMixin" in profile.model_mixins
     tenant = "TenantScopedMixin" in profile.model_mixins
     # Under RowAccess.owner() a peer does not see the author's row; under the wider forms it does.
@@ -58,6 +58,14 @@ def access_test(model: str, name: str, package: str, profile: ModuleProfile) -> 
         )
         setup = "    home_tenant = uuid.uuid4()\n    tenant = home_tenant\n"
         middleware = ",\n        middleware=[Middleware(TenantMiddleware, resolve_tenant=lambda request: tenant)]"
+    registry = (
+        f"from control_plane.modules.{name} import {name.upper()}_OPERATIONS\n"
+        "from terp.core import ControlPlane, OperationCatalog\n" if registered else ""
+    )
+    plane = (
+        f"control_plane=ControlPlane(operations=OperationCatalog({name.upper()}_OPERATIONS)), "
+        if registered else ""
+    )
     code = f'''"""The access boundary chosen for {name} via the {profile.name} profile."""
 
 import uuid
@@ -67,7 +75,7 @@ from fastapi.testclient import TestClient
 from terp.core import Principal, Roles, create_app
 from terp.core.testing import assert_permission_matrix
 
-from {package}.modules.{name} import models
+{registry}from {package}.modules.{name} import models
 from {package}.modules.{name}.module import module
 
 
@@ -77,7 +85,7 @@ def test_access_through_the_module_routes(terp_module_db) -> None:
     peer = Principal(id=uuid.uuid4(), role=author.role)
     caller = author
 {setup}    app = create_app(
-        [module], principal_provider=lambda: caller{middleware},
+        [module], {plane}principal_provider=lambda: caller{middleware},
     )
     client = TestClient(app)
     collection = "/api/v1/{name}/"

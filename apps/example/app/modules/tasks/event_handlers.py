@@ -15,7 +15,7 @@ from terp.core import EventEnvelope
 
 from terp.capabilities.eventbus import subscribe
 
-from control_plane.events import NOTE_CREATED
+from control_plane.modules.notes import NOTE_CREATED
 
 logger = logging.getLogger("app.modules.tasks")
 

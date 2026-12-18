@@ -14,7 +14,7 @@ from terp.capabilities.eventbus import EventEmittingService, LifecycleEventMap
 
 from app.modules.notes.models import Note
 from app.modules.notes.schemas import NoteCreate, NoteUpdate
-from control_plane.events import NOTE_CREATED
+from control_plane.modules.notes import NOTE_CREATED
 
 
 class NoteService(EventEmittingService[Note, NoteCreate, NoteUpdate]):

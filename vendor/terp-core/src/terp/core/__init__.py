@@ -50,7 +50,7 @@ from terp.core.cache import (
     mark_shared_cache_store,
 )
 from terp.core.config import Settings, get_settings, settings
-from terp.core.control_plane import ControlPlane
+from terp.core.control_plane import ControlPlane, ModuleAuthority
 from terp.core.crud import build_crud_router
 from terp.core.db import SessionDep, WriteSessionDep, get_session
 from terp.core.errors import (
@@ -326,7 +326,7 @@ __all__ = [
     "MigrationDiscoveryError",
     "MigrationTree",
     "Misfire",
-    "ModuleAccess",
+    "ModuleAccess", "ModuleAuthority",
     "ModuleRankProjector",
     "ModuleSpec",
     "NaiveMeansUtc",

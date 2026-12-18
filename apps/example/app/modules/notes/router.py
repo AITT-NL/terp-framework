@@ -17,14 +17,14 @@ from terp.capabilities.access import require_permission
 
 from app.modules.notes.schemas import NoteCreate, NoteRead, NoteUpdate
 from app.modules.notes.service import NoteService
-from control_plane.operations import (
+from control_plane.modules.notes import (
     NOTES_CREATE,
     NOTES_DELETE,
     NOTES_GET,
     NOTES_LIST,
     NOTES_UPDATE,
 )
-from control_plane.permissions import NOTES_DELETE_PERMISSION
+from control_plane.modules.notes import NOTES_DELETE_PERMISSION
 
 router = APIRouter(tags=["notes"])
 _service = NoteService()

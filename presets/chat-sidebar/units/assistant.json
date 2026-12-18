@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "name": "assistant",
+  "kind": "interface",
+  "contract": "assistant@1",
+  "suite": "assistant.events"
+}

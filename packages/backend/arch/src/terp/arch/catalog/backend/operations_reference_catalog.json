@@ -16,7 +16,7 @@
       "ref": "validate_declared_operations"
     }
   ],
-  "reference": "OperationDefinition constants from the control-plane operations catalog, cited via the operation(...) route-level marker and the *_operation= keywords a canonical CRUD factory accepts.",
+  "reference": "OperationDefinition constants from the control-plane operations catalog, cited via the operation(...) route-level marker and the *_operation= keywords a canonical CRUD factory accepts. An import from control_plane must resolve in the exact file named by the import, including control_plane/modules/<name>.py.",
   "opt_out": "# arch-allow-operations-reference-catalog: <reason>",
   "runtime": {
     "applicability": "required",

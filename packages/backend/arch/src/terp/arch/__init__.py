@@ -84,6 +84,7 @@ from terp.arch.rules import (
     check_no_cross_module_imports,
     check_cross_module_imports_use_public_surface,
     check_module_dependency_graph_is_acyclic,
+    check_module_names_match,
     check_no_internal_imports,
     check_no_manual_actor_stamping,
     check_no_manual_lease_columns,
@@ -149,7 +150,7 @@ from terp.arch.rules.destructive_migrations import destructive_operations_in_his
 #: not of a generated app, and the version is a property of the toolchain build. Held
 #: equal to the pinned ``terp-spec`` release by the framework gate
 #: (``tests/architecture/test_check_json.py``), so it cannot drift silently.
-SPEC_VERSION = "0.54.0"
+SPEC_VERSION = "0.55.0"
 
 __all__ = [
     "APP_ROOT_ONLY",
@@ -211,6 +212,7 @@ __all__ = [
     "check_no_cross_module_imports",
     "check_cross_module_imports_use_public_surface",
     "check_module_dependency_graph_is_acyclic",
+    "check_module_names_match",
     "check_no_internal_imports",
     "check_no_manual_actor_stamping",
     "check_no_manual_lease_columns",

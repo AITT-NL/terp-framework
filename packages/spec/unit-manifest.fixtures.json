@@ -1,0 +1,165 @@
+{
+  "valid": [
+    {
+      "schemaVersion": 1,
+      "kind": "capability",
+      "name": "conversation",
+      "points": [
+        "conversation.composer"
+      ],
+      "needs": [
+        "assistant@1"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "interface",
+      "name": "assistant",
+      "contract": "assistant@1",
+      "suite": "assistant.events"
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "provider",
+      "name": "recorded",
+      "provides": [
+        "assistant@1"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "module",
+      "name": "notes",
+      "requires": [
+        "conversation"
+      ],
+      "tables": [
+        "note",
+        "notes__item"
+      ],
+      "legacyTables": [
+        "note"
+      ],
+      "requiredKinds": {
+        "conversation": "capability"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "extension",
+      "name": "upload",
+      "fills": [
+        "conversation.composer"
+      ],
+      "optional": true,
+      "requires": [
+        "files"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "preset",
+      "name": "sidebar",
+      "members": {
+        "notes": {},
+        "upload": {
+          "limit": 2
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "schemaVersion": 2,
+      "kind": "capability",
+      "name": "conversation",
+      "points": [
+        "conversation.composer"
+      ],
+      "needs": [
+        "assistant@1"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "tool",
+      "name": "example"
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "provider",
+      "name": "bad"
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "interface",
+      "name": "bad",
+      "contract": "assistant@1"
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "module",
+      "name": "bad",
+      "optional": true
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "extension",
+      "name": "upload",
+      "fills": []
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "module",
+      "name": "_bad"
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "preset",
+      "name": "empty",
+      "members": {}
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "provider",
+      "name": "bad",
+      "provides": [
+        "unversioned"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "module",
+      "name": "notes",
+      "unexpected": true
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "extension",
+      "name": "bad",
+      "fills": [
+        "composer"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "module",
+      "name": "notes",
+      "requires": [
+        "a",
+        "a"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "name": "client",
+      "kind": "module",
+      "requires": [
+        "files"
+      ],
+      "requiredKinds": {
+        "files": "storage"
+      }
+    }
+  ]
+}

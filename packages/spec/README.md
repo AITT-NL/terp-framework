@@ -473,3 +473,7 @@ suite reads every fixture with a reference reader of the stream rules.
 - **A contract and its framework reader land together.** A change here and the
   framework code that writes or reads it go in one pull request; the contracts
   release (`spec-vX.Y.Z`) is published before the framework release that pins it.
+
+[Unit manifests](docs/unit-manifest.md) describe the six kinds of composable
+unit, the dependencies they declare and the checks a reader applies when
+combining them. The schema and fixtures ship in both packages.

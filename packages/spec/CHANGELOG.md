@@ -7,6 +7,12 @@ equal the checked-in `VERSION` — held by `tests/test_changelog.py`. A reader p
 to an earlier version reads this file to see exactly what changed since. Up to
 0.43.0 this package also carried the rule catalog, and the entries below record it.
 
+## 0.55.0
+
+The [unit manifest](docs/unit-manifest.md) describes capabilities, interfaces, providers,
+modules, extensions and presets in one document format. Both distributions include the
+schema and the same valid and invalid examples.
+
 ## 0.54.0
 
 The proxy names are reserved in both spellings: `refusedEnvironmentNames` adds `https_proxy`,

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from terp.core import ControlPlane, PermissionModel
 
+from control_plane.app_modules import authority
 from control_plane.audit import audit
 from control_plane.events import event_catalog
 from control_plane.jobs import SYSTEM_ACTOR_ID, job_catalog
@@ -19,6 +20,7 @@ from control_plane.schedules import schedule_catalog
 from control_plane.security import security
 
 control_plane = ControlPlane(
+    module_authority=authority,
     permissions=permission_model,
     security=security,
     audit=audit,

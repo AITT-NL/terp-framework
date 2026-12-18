@@ -254,6 +254,8 @@ def inventory(root, package, module, tree, graph):
     )
     frontend = _files(root, frontend_directory)
     declarations = graph.declarations(module)
+    registry = root / "control_plane/modules" / f"{module}.py"
+    authority = [registry.relative_to(root).as_posix()] if registry.is_file() else []
     translations, markers = _frontend(
         root, frontend, module, declarations["operations"]
     )
@@ -265,6 +267,7 @@ def inventory(root, package, module, tree, graph):
         "backend": backend,
         "frontend": frontend,
         "tests": _tests(root, package, tree.label),
+        "authority": authority,
         "declarations": declarations,
         "translations": translations,
         "tables": sorted(
