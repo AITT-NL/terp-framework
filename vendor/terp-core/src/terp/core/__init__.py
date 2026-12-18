@@ -223,12 +223,7 @@ from terp.core.scheduling import (
     settle_schedule,
     trigger_schedule,
 )
-from terp.core.health import (
-    HealthDetail,
-    ReadinessProbe,
-    register_health_detail,
-    register_mandatory_store,
-)
+from terp.core.health import HealthDetail, ReadinessProbe, register_health_detail, register_mandatory_store
 from terp.core.scoping import ScopePredicate, register_scope_predicate
 from terp.core.secrets import (
     SealCheck,
