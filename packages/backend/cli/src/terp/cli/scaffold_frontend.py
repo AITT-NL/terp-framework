@@ -29,6 +29,8 @@ _VIEW_TSX = """\
 //   import type { paths, components } from "../../api/schema";
 //   type __MODEL__Read = components["schemas"]["__MODEL__Read"];
 //   const client = useTerpClient<paths>();
+//   // Add clearOnReload: true to a useResource or useRecord source when a
+//   // previous result should disappear until the next successful read.
 //   const resource = useResource<__MODEL__Read, string>({
 //     list: async () => unwrap(await client.GET("/api/v1/__NAME__/", {})),
 //     create: async (name) => { unwrap(await client.POST("/api/v1/__NAME__/", { body: { name } })); },

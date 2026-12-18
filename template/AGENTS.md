@@ -68,6 +68,9 @@ fails closed with precise, fixable messages.
 - Use `useVersionedEditor` for persisted drafts. Pin the version and scope by caller
   and tenant. After a conflict or interrupted save, reload and let the user choose.
   Use `useCreateDraft` for a new record.
+- Include the caller, tenant and relevant record or draft version in read dependencies
+  when they can change. Set `clearOnReload: true` on a `useRecord` or `useResource`
+  source when a stale result could mislead. Recheck actions on the server.
 
 ## Frontend golden rules
 

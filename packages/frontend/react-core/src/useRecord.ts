@@ -21,6 +21,8 @@ export interface RecordResource<T> {
 
 /** How a detail screen fetches its one record — typically a typed contract-client call. */
 export interface RecordSource<T> {
+  /** Clear the item on reload until a read succeeds. Useful for validation results. */
+  clearOnReload?: boolean;
   /**
    * Fetch the record. Return `null` for "does not exist and that is a normal state"
    * (compose with `unwrapOptional`); let `unwrap` throw when absence is an error.
@@ -43,7 +45,7 @@ export function useRecord<T>(
   deps: readonly unknown[] = [],
 ): RecordResource<T> {
   const resource = useResource<T | null>(
-    { list: async () => [await source.get()] },
+    { list: async () => [await source.get()], clearOnReload: source.clearOnReload ?? false },
     deps,
   );
 

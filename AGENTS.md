@@ -182,6 +182,9 @@ a guard to make a change pass:
 - Use `useVersionedEditor` for persisted drafts. Pin the version and scope by caller
   and tenant. After a conflict or interrupted save, reload and let the user choose.
   Use `useCreateDraft` for a new record.
+- Include the caller, tenant and relevant record or draft version in read dependencies
+  when they can change. Set `clearOnReload: true` on a `useRecord` or `useResource`
+  source when a stale result could mislead. Recheck actions on the server.
 
 A framework improvement ships with its existing consumers, module generator,
 agent instructions and executable examples in the same change. Extend

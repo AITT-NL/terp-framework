@@ -21,6 +21,54 @@ function deferred<T>() {
 type Page = { items: string[]; total: number };
 
 describe("resource request ordering", () => {
+  it.each([true, false, undefined])(
+    "applies clearOnReload=%s to both rows and total until a new page succeeds",
+    async (clearOnReload) => {
+      const current = deferred<Page>();
+      const list = vi.fn()
+        .mockResolvedValueOnce({ items: ["previous"], total: 14 })
+        .mockReturnValueOnce(current.promise)
+        .mockResolvedValueOnce({ items: ["new"], total: 1 });
+      const { result } = renderHook(() => useResource<string>(
+        clearOnReload === undefined ? { list } : { list, clearOnReload },
+      ));
+      await act(async () => {});
+      expect(result.current.items).toEqual(["previous"]);
+      let reload!: Promise<void>;
+      act(() => { reload = result.current.reload(); });
+      const expected = clearOnReload
+        ? { items: [], total: undefined }
+        : { items: ["previous"], total: 14 };
+      expect(result.current).toMatchObject({ ...expected, loading: true });
+
+      await act(async () => {
+        current.reject(new Error("Unavailable"));
+        await reload;
+      });
+      expect(result.current).toMatchObject({ ...expected, loading: false, error: "Unavailable" });
+      await act(async () => { await result.current.reload(); });
+      expect(result.current).toMatchObject({ items: ["new"], total: 1, error: null });
+    },
+  );
+
+  it("a late success cannot restore a cleared record after a failed refresh", async () => {
+    const older = deferred<boolean>();
+    const newer = deferred<boolean>();
+    const get = vi.fn().mockResolvedValueOnce(true)
+      .mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    const { result } = renderHook(() => useRecord<boolean>({ get, clearOnReload: true }));
+    await act(async () => {});
+    expect(result.current.item).toBe(true);
+
+    act(() => { void result.current.reload(); });
+    expect(result.current.item).toBeNull();
+    await act(async () => { void result.current.mutate(async () => {}); });
+    expect(get).toHaveBeenCalledTimes(3);
+    await act(async () => { newer.reject(new Error("Check unavailable")); });
+    await act(async () => { older.resolve(true); });
+    expect(result.current).toMatchObject({ item: null, error: "Check unavailable", loading: false });
+  });
+
   it.each(["success", "failure"])(
     "an older %s cannot finish the current request's loading state",
     async (outcome) => {
