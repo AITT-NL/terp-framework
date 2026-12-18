@@ -11,7 +11,12 @@ import pytest
 
 from terp.cli import main, order_number
 from terp.cli.proposal import stock_schemas
-from tests.architecture.test_exact_filter import commit, project, run
+from tests.architecture.test_exact_filter import (
+    assert_editor_test_kept,
+    commit,
+    project,
+    run,
+)
 from tests.architecture.test_exact_filter import proposal as exact_filter
 
 VERSIONS = Path("app/modules/tickets/migrations/versions")
@@ -68,6 +73,7 @@ def test_rehearsal_preserves_earlier_values_and_rejects_replayed_approval(
     assert not Path(result["paths"][-1]).exists()
     applied = proposal(proposal()["revision"])
     assert applied["status"] == "applied"
+    assert_editor_test_kept()
     assert Path("demo.db").read_bytes() == old
     assert proposal()["diff"] == ""
     with pytest.raises(ValueError, match="stale"):

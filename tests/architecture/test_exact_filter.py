@@ -11,6 +11,7 @@ import pytest
 from terp.cli import exact_filter, main
 from terp.cli.profiles import PROFILES
 from terp.cli.scaffold import new_module
+from terp.cli.scaffold_frontend import frontend_files
 
 
 def run(*args, expected=0):
@@ -54,6 +55,16 @@ def proposal(apply=None):
     )
 
 
+def assert_editor_test_kept():
+    """A replaced list test still carries the scaffold's test of its editor hook."""
+    stock = frontend_files("tickets", "Tickets", "Ticket")["TicketsList.test.tsx"]
+    start = stock.index('it("keeps a dirty draft pinned during refresh"')
+    block = stock[start : stock.index('describe("TicketsList"')].strip()
+    applied = Path("frontend/src/modules/tickets/TicketsList.test.tsx").read_text()
+    assert block in applied, "the editor hook lost its test"
+    assert 'import { useTicketsEditor } from "./useTicketsEditor";' in applied
+
+
 @pytest.mark.parametrize("profile", sorted(PROFILES))
 def test_preserves_each_access_profile_and_only_changes_reviewed_files(
     tmp_path, monkeypatch, profile
@@ -73,6 +84,7 @@ def test_preserves_each_access_profile_and_only_changes_reviewed_files(
     }
     assert proposal(preview["revision"])["status"] == "applied"
     assert run("git", "diff", "--name-only").splitlines() == sorted(preview["paths"])
+    assert_editor_test_kept()
     assert proposal()["diff"] == ""
     with pytest.raises(ValueError, match="stale"):
         proposal(preview["revision"])
