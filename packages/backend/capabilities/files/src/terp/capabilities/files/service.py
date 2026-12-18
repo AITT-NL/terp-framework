@@ -55,6 +55,7 @@ from typing import BinaryIO, ClassVar
 
 from sqlmodel import Session, SQLModel
 
+from terp.core.db import on_write_rollback
 from terp.core import AuditAction, BaseService, NotFoundError, ValidationFailedError
 from terp.core._internal.row_reader import vouched_owner_read  # arch-allow-no-internal-imports: a file served through a declared reference or an app-signed link was authorized before its row is read, and its reader is not its owner; vouching is _internal so app modules cannot read past the owner filter
 
@@ -214,6 +215,19 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
         ensure_bytes_match_declared_type(content_type, head)
         key = _new_storage_key()
         reader = _DigestingReader(_PrefixedReader(head, source), max_bytes)
+        def cleanup() -> None:
+            # The upload's own failure is what the caller is told and what the log carries:
+            # a cleanup that fails too (the same broken root, say) is logged beside it,
+            # never raised in its place.
+            try:
+                backend.delete(key)
+            except Exception:
+                _logger.warning(
+                    "files: could not remove the blob of a failed upload",
+                    extra={"storage_key": key, "storage_profile": selected},
+                    exc_info=True,
+                )
+
         try:
             backend.put(key, reader)
             # Scanned from the STORED bytes, not from the request stream: the scanner
@@ -230,7 +244,7 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
                     open_stream=lambda: backend.open(key),
                 )
             )
-            return self.create(
+            row = self.create(
                 session,
                 FileCreate(
                     filename=filename,
@@ -242,19 +256,13 @@ class FileService(BaseService[File, FileCreate, FileUpdate]):
                     scan_state=verdict,
                 ),
             )
-        except Exception:
-            # The upload's own failure is what the caller is told and what the log carries:
-            # a cleanup that fails too (the same broken root, say) is logged beside it,
-            # never raised in its place.
-            try:
-                backend.delete(key)
-            except Exception:
-                _logger.warning(
-                    "files: could not remove the blob of a failed upload",
-                    extra={"storage_key": key, "storage_profile": selected},
-                    exc_info=True,
-                )
+        except BaseException:
+            cleanup()
             raise
+        # The response may still fail, or another write in this unit may be
+        # refused. A released savepoint transfers cleanup to its parent.
+        on_write_rollback(session, cleanup)
+        return row
 
     def open_stream(
         self, session: Session, file_id: uuid.UUID

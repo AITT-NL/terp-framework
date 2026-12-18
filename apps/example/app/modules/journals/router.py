@@ -13,7 +13,7 @@ import uuid
 
 from fastapi import APIRouter
 
-from terp.core import Page, PaginationDep, SessionDep, operation
+from terp.core import Page, PaginationDep, SessionDep, operation, WriteSessionDep
 
 from app.modules.journals.schemas import JournalCreate, JournalRead, JournalUpdate
 from app.modules.journals.service import JournalService
@@ -40,7 +40,7 @@ def list_journals(session: SessionDep, pagination: PaginationDep) -> Page[Journa
 
 @router.post("/", response_model=JournalRead, status_code=201)
 @operation(JOURNALS_CREATE)
-def create_journal(payload: JournalCreate, session: SessionDep) -> JournalRead:
+def create_journal(payload: JournalCreate, session: WriteSessionDep) -> JournalRead:
     return JournalRead.model_validate(_service.create(session, payload))
 
 
@@ -53,7 +53,7 @@ def get_journal(journal_id: uuid.UUID, session: SessionDep) -> JournalRead:
 @router.patch("/{journal_id}", response_model=JournalRead)
 @operation(JOURNALS_UPDATE)
 def update_journal(
-    journal_id: uuid.UUID, payload: JournalUpdate, session: SessionDep
+    journal_id: uuid.UUID, payload: JournalUpdate, session: WriteSessionDep
 ) -> JournalRead:
     return JournalRead.model_validate(_service.update(session, journal_id, payload))
 

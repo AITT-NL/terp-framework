@@ -12,6 +12,31 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- **A generated app's production images build on newer bases.** terp-arch's base-image table
+  moves uv from 0.13.13 to 0.13.17, the newest 0.13 release, and moves `node:26-slim` to its
+  rebuild of Node.js 26.15.1 (17 December), each by digest. `python:3.15-slim`'s index moved
+  only for riscv64, which no table platform builds, so the Python base and the signer image
+  stay. The digests the nginx and Playwright bases' tags name have not moved. uv 0.14.0 is a
+  new minor release and is left for a move of its own. An app on `"build": "generated"`
+  takes the new digests with `terp deployment render`.
+- `terp guide api` opens with what its signatures do not show: the schema bases' whitespace
+  and unknown-field settings, read from the installed ones, that a PATCH keeps an omitted
+  field, how a validator refuses, and how an exact filter is declared. Local models given
+  only the signatures got each of these wrong in #415's trials.
+
+- CRUD builds its response before committing. Hand-written routes can use
+  `WriteSessionDep` for the same boundary. Group service writes with `write_transaction`. Protected writes recheck the caller's
+  live grants before commit, including nested operations.
+- `RowAccess.related` declares UUID paths for visible rows and separate mutation
+  rights. `assert_permission_matrix` checks HTTP probes against mounted routes.
+- `available_transitions` projects allowed destinations from workflow declarations.
+  `useVersionedEditor` keeps drafts pinned through refreshes and interrupted saves.
+  New modules include an editor example and executable access checks.
+- `terp inspect module notes` lists the files, declarations, tests, tables, migration
+  history and shared entries that go with a module. `terp inspect cut notes,tasks`
+  separates dependencies that cross a proposed boundary from those inside it, with
+  source locations at both ends. Both commands accept `--json` (ADR 0243).
+
 - `terp guide escape_hatch_budget` now explains each budget finding and who approves a
   budget line: in Terp Studio the project's owner under Controles, elsewhere the reviewer
   of the change. The backend's and the frontend's findings for a missing or raised line
@@ -40,11 +65,17 @@ decision, 0001 onwards.
   in the test and grants that permission. `terp_module_db()` without models creates every
   registered table, so a composed app's capability tables exist too. The scaffolded module
   test and the `terp.core.testing` docstring no longer point at the example app's conftest.
+- `terp maintenance` finds the Windows npm launcher when checking frontend versions.
+  Registry checks use absolute directories on PATH and validate the scoped package
+  name before starting npm.
 - `terp guide api` prints each name a module file uses, with its signature and the first
   paragraph of its docstring, generated from the installed packages. A generated app's
   AGENTS.md points to it. The docstrings of `BaseService.get`, `create`, `update` and
   `delete`, `Transitions`, `Invariant` and `current_actor_id` now say what each refuses
   and with which status.
+- New modules reject an explicit null name on PATCH with a validation error.
+  Omitting the name still preserves it. Generated router guidance also shows how
+  to count visible rows through the service and where to add static routes.
 - A declared condition the rule language cannot express is refused where it is written:
   `==` on a column, and a text, boolean or empty constant on either side of `<`, `<=`, `>`
   or `>=`. The message lists what a condition can say and says such a rule belongs in the
@@ -67,6 +98,12 @@ decision, 0001 onwards.
   review of a moved bound and the mutants read integer, date and datetime bounds and strict
   operators. Every bound also gets a reversed mutant, so `terp rules mutate` reports one
   more per bound. Consistency reports a condition that compares two columns as undecided.
+- Terp enables foreign keys on every SQLite connection it opens, including those
+  used by `terp_module_db`. SQLite now rejects orphan writes and applies the
+  declared action when a referenced row is deleted. Tests using related models
+  should create their tables together. Existing SQLite databases can check for
+  older inconsistencies with `PRAGMA foreign_key_check`.
+
 - The secrets and outbox guides print service overrides with BaseService's own signatures.
   A test checks every override a guide prints.
 - `terp new module` lists two more steps: run the module's tests after each change, and

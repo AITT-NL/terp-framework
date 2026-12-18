@@ -3,7 +3,7 @@
   "packages": {
     "core": {
       "base_query_not_overridden": 1,
-      "mutations_emit_audit": 7,
+      "mutations_emit_audit": 6,
       "no_adhoc_background_runtime": 1,
       "no_adhoc_middleware": 5,
       "no_app_instantiation": 1,
@@ -12,7 +12,7 @@
       "no_hardcoded_credentials": 2,
       "no_internal_imports": 12,
       "no_manual_actor_stamping": 2,
-      "no_manual_ownership_checks": 4,
+      "no_manual_ownership_checks": 3,
       "no_manual_scope_filtering": 4,
       "no_oversized_python_files": 5,
       "no_raw_app_routes": 2,

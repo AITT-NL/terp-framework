@@ -618,7 +618,7 @@ def _engine_calls_without_hidden_parameters(root: pathlib.Path) -> list[str]:
                 for keyword in node.keywords
             )
             if not hidden:
-                found.append(f"{path.relative_to(root)}:{node.lineno}")
+                found.append(f"{path.relative_to(root).as_posix()}:{node.lineno}")
     return found
 
 

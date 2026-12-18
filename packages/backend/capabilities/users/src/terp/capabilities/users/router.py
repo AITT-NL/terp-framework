@@ -14,6 +14,7 @@ import uuid
 from fastapi import APIRouter, Depends, Query
 
 from terp.core import (
+    WriteSessionDep,
     ModuleAccess,
     ModuleSpec,
     Page,
@@ -81,7 +82,7 @@ def list_users(
 
 @router.post("/", response_model=UserRead, status_code=201)
 @operation(USERS_PROVISION)
-def provision_user(payload: UserProvision, session: SessionDep) -> UserRead:
+def provision_user(payload: UserProvision, session: WriteSessionDep) -> UserRead:
     return UserRead.model_validate(_service.create(session, payload))
 
 
@@ -96,7 +97,7 @@ def get_user(user_id: uuid.UUID, session: SessionDep) -> UserRead:
 def update_user(
     user_id: uuid.UUID,
     payload: UserAdminUpdate,
-    session: SessionDep,
+    session: WriteSessionDep,
     principal: Principal | None = Depends(get_principal),
 ) -> UserRead:
     return UserRead.model_validate(
@@ -113,7 +114,7 @@ def update_user(
 @operation(USERS_DEACTIVATE)
 def deactivate_user(
     user_id: uuid.UUID,
-    session: SessionDep,
+    session: WriteSessionDep,
     principal: Principal | None = Depends(get_principal),
 ) -> UserRead:
     return UserRead.model_validate(
@@ -128,14 +129,14 @@ def deactivate_user(
 
 @router.post("/{user_id}/reactivate", response_model=UserRead)
 @operation(USERS_REACTIVATE)
-def reactivate_user(user_id: uuid.UUID, session: SessionDep) -> UserRead:
+def reactivate_user(user_id: uuid.UUID, session: WriteSessionDep) -> UserRead:
     return UserRead.model_validate(_service.set_active(session, user_id, active=True))
 
 
 @router.post("/{user_id}/reset-password", response_model=UserRead)
 @operation(USERS_RESET_PASSWORD)
 def reset_user_password(
-    user_id: uuid.UUID, payload: UserPasswordReset, session: SessionDep
+    user_id: uuid.UUID, payload: UserPasswordReset, session: WriteSessionDep
 ) -> UserRead:
     return UserRead.model_validate(
         _service.reset_password(session, user_id, payload.password)

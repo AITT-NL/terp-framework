@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 from weakref import WeakKeyDictionary
 
 from sqlalchemy import event, inspect
@@ -83,9 +83,12 @@ def _findings(changes: list[_Change]) -> list[str]:
 @dataclass
 class _TransactionWrites:
     changes: list[_Change] = field(default_factory=list)
+    checks: list[Callable[[Session], bool]] = field(default_factory=list)
+    committing: bool = False
     validating: bool = False
     refusal: str = ""
     refused: Exception | None = None
+    rollback: ExitStack = field(default_factory=ExitStack)
     sqlite_listeners: ExitStack = field(default_factory=ExitStack)
 
 
@@ -112,8 +115,12 @@ class WriteJournal:
         journals = session.info.get(self)
         if journals and (journal := journals.pop(tx, None)):
             journal.sqlite_listeners.close()
+            journal.rollback.close()
             if not journals:
                 del session.info[self]
+
+    def on_rollback(self, session: Session, cleanup: Callable[[], None]) -> None:
+        self._journal(session).rollback.callback(cleanup)
 
     def _journal(self, session: Session, tx: SessionTransaction | None = None) -> _TransactionWrites:
         tx = tx or session.get_nested_transaction() or session.get_transaction()

@@ -43,6 +43,7 @@ from terp.core import (
     PermissionDeniedError,
     Policy,
     Roles,
+    Relation,
     RowAccess,
     create_app,
 )
@@ -169,7 +170,7 @@ def test_each_form_says_what_it_is() -> None:
     assert (shared.kind, shared.reason) == (SHARED, "the team's list")
 
 
-def test_there_is_no_fourth_spelling() -> None:
+def test_there_is_no_positional_spelling() -> None:
     with pytest.raises(TypeError, match=r"RowAccess.owner\(\), RowAccess.owner_writes"):
         RowAccess()
     with pytest.raises(TypeError, match="terp guide ownership"):
@@ -211,6 +212,7 @@ def _declaring(base: type, attrs: dict[str, object]) -> type:
             RowAccess.owner_writes(reason="x"),
             r"declares RowAccess.owner_writes\(\) but its rows have no owner",
         ),
+        (_Owned, RowAccess.related(read=[Relation("id")]), "Use an owner form"),
         (_Owned, RowAccess.shared(reason="x"), r"composes OwnedMixin, .* but declares RowAccess.shared"),
         (_Plain, "shared", r"row_access is 'shared', which no read is held to"),
         (_Owned, {"kind": "owner"}, r"which no read is held to"),

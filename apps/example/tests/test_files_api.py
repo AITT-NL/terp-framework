@@ -327,3 +327,19 @@ def test_an_upload_into_a_root_that_cannot_be_written_is_a_typed_502(
     assert "srv-var" not in response.text
     assert "Errno" not in response.text
     assert "Error:" not in response.text
+
+
+def test_upload_removes_blob_if_the_response_fails(client_factory, _isolated_storage, monkeypatch):
+    from terp.capabilities.files.schemas import FileRead
+
+    client = _admin(client_factory)
+
+    def rejected(*args, **kwargs):
+        raise ValueError("projection refused")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(FileRead, "model_validate", rejected)
+        with pytest.raises(ValueError, match="projection refused"):
+            client.post("/api/v1/files/", files={"file": ("bad.txt", _CONTENT, "text/plain")})
+    assert client.get("/api/v1/files/").json()["total"] == 0
+    assert not any(path.is_file() for path in _isolated_storage.rglob("*"))
