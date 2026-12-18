@@ -38,6 +38,7 @@ from terp.cli.leases import reap_leases_command, render_leases
 from terp.cli.reseal import reseal_command
 from terp.cli.jobs import render_jobs, run_job_command, run_scheduler_command, run_worker_command
 from terp.cli.decisions import add_decisions_parser, add_level_argument
+from terp.cli.footprint import add_footprint_parsers
 from terp.cli.openapi import _load_app, export_openapi, run_openapi_command
 from terp.cli.routes import run_routes_command
 from terp.cli.profiles import add_profile_arguments, selected_profile
@@ -2747,13 +2748,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     inspect_parser = subcommands.add_parser(
         "inspect",
-        help="Read this app back: its control plane, jobs, access graph, schema and "
-        "capabilities (add --format json for a machine-readable answer)",
+        help="Read this app back: its control plane, jobs, access graph, schema, "
+        "capabilities, module footprints and dependencies across a cut "
+        "(add --format json for a machine-readable answer)",
     )
-    inspect_subcommands = inspect_parser.add_subparsers(
-        dest="inspect_command",
-        required=True,
-    )
+    inspect_subcommands = inspect_parser.add_subparsers(dest="inspect_command", required=True)
     control_plane_parser = inspect_subcommands.add_parser(
         "control-plane",
         help="Roles, permissions and which module each one has authority over",
@@ -2838,6 +2837,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     add_schema_parser(inspect_subcommands)
     add_decisions_parser(inspect_subcommands)
+    add_footprint_parsers(inspect_subcommands)
     add_rules_parser(subcommands)
 
     guide_parser = subcommands.add_parser(

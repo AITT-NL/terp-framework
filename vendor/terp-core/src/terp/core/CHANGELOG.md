@@ -12,6 +12,13 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- **A generated app's production images build on newer bases.** terp-arch's base-image table
+  moves uv from 0.13.13 to 0.13.17, the newest 0.13 release, and moves `node:26-slim` to its
+  rebuild of Node.js 26.15.1 (17 December), each by digest. `python:3.15-slim`'s index moved
+  only for riscv64, which no table platform builds, so the Python base and the signer image
+  stay. The digests the nginx and Playwright bases' tags name have not moved. uv 0.14.0 is a
+  new minor release and is left for a move of its own. An app on `"build": "generated"`
+  takes the new digests with `terp deployment render`.
 - `terp guide api` opens with what its signatures do not show: the schema bases' whitespace
   and unknown-field settings, read from the installed ones, that a PATCH keeps an omitted
   field, how a validator refuses, and how an exact filter is declared. Local models given
@@ -25,6 +32,10 @@ decision, 0001 onwards.
 - `available_transitions` projects allowed destinations from workflow declarations.
   `useVersionedEditor` keeps drafts pinned through refreshes and interrupted saves.
   New modules include an editor example and executable access checks.
+- `terp inspect module notes` lists the files, declarations, tests, tables, migration
+  history and shared entries that go with a module. `terp inspect cut notes,tasks`
+  separates dependencies that cross a proposed boundary from those inside it, with
+  source locations at both ends. Both commands accept `--json` (ADR 0243).
 
 - `terp guide escape_hatch_budget` now explains each budget finding and who approves a
   budget line: in Terp Studio the project's owner under Controles, elsewhere the reviewer
