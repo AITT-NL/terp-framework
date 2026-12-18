@@ -1938,6 +1938,9 @@ def test_mutations_emit_audit(tmp_path: pathlib.Path) -> None:
     _write(app, "modules/notes/service.py", "session.add(note)\nsession.commit()\n")
     assert _rule_names(check_mutations_emit_audit(app)) == {"mutations_emit_audit"}
 
+    _write(app, "modules/notes/service.py", "def save(conn: WriteSessionDep):\n    conn.commit()\n")
+    assert _rule_names(check_mutations_emit_audit(app)) == {"mutations_emit_audit"}
+
     # session.delete is the same drift, and a differently-named session var too.
     _write(app, "modules/notes/service.py", "db.delete(row)\n")
     assert _rule_names(check_mutations_emit_audit(app)) == {"mutations_emit_audit"}
@@ -6995,6 +6998,7 @@ _UNOWNED = "class Category(BaseTable, table=True):\n"
 
 #: Each refused shape, and the words its finding must say about it.
 _ROW_ACCESS_REFUSED = {
+    "owned-related": (_OWNED + "    row_access = RowAccess.related(read=[Relation('id')])\n", "must declare RowAccess.owner"),
     "no declaration": (_OWNED + "    note: str = Field(max_length=50)\n", "does not say who sees"),
     "an answer bound elsewhere": (
         "EVERYONE = RowAccess.shared(reason='reference data')\n\n\n"

@@ -10,6 +10,7 @@ export { createAuthClient } from "./createAuthClient";
 export type { AuthClientOptions, TokenGetter } from "./createAuthClient";
 export { Authorized, useCan, useHasPermission, usePermissions } from "./Authorized";
 export type { AuthorizedProps } from "./Authorized";
+export { useVersionedEditor } from "./useVersionedEditor";
 export { useCreateDraft } from "./useCreateDraft";
 export { useResource } from "./useResource";
 export type { Resource, ResourcePage, ResourceSource } from "./useResource";

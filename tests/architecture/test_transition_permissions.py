@@ -349,3 +349,22 @@ def test_inspect_names_each_grant_and_matches_the_published_flow_revision():
     graph = build_schema_graph([], mappers=[inspect(Quote)], metadata_tables=[])
     assert "'draft' → 'approved' requires quotes.approve" in render_schema_graph(graph)
     assert "'approved' → 'ordered' requires quotes.place" in render_schema_graph(graph)
+
+
+def test_available_moves_and_commit_use_live_grants(engine):
+    from terp.core import available_transitions, write_transaction
+
+    actor = Principal(uuid4(), ADMIN)
+    grants = {APPROVE.name}
+    app = app_for(spec(), enforcer=lambda session, actor, name: name in grants)
+    service = Quotes()
+    with Session(engine) as session, bind_transition_principal(app, session, actor):
+        row = service.create(session, Create())
+        assert available_transitions(session, row) == ["approved"]
+        assert available_transitions(session, row, column="unrelated") == []
+        with pytest.raises(PermissionDeniedError), write_transaction(session):
+            with session.begin_nested():
+                service.move(session, row, "approved")
+            grants.clear()
+        assert row.status == "draft"
+        assert available_transitions(session, row) == []

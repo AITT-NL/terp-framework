@@ -17,6 +17,7 @@ import uuid
 from fastapi import APIRouter
 
 from terp.core import (
+    WriteSessionDep,
     ModuleAccess,
     ModuleSpec,
     Page,
@@ -75,7 +76,7 @@ def list_groups(session: SessionDep, pagination: PaginationDep) -> Page[GroupRea
 
 @router.post("/", response_model=GroupRead, status_code=201)
 @operation(GROUPS_CREATE)
-def create_group(payload: GroupCreate, session: SessionDep) -> GroupRead:
+def create_group(payload: GroupCreate, session: WriteSessionDep) -> GroupRead:
     return _read(_service.create(session, payload), 0)
 
 
@@ -90,7 +91,7 @@ def get_group(group_id: uuid.UUID, session: SessionDep) -> GroupRead:
 @router.patch("/{group_id}", response_model=GroupRead)
 @operation(GROUPS_UPDATE)
 def update_group(
-    group_id: uuid.UUID, payload: GroupUpdate, session: SessionDep
+    group_id: uuid.UUID, payload: GroupUpdate, session: WriteSessionDep
 ) -> GroupRead:
     group = _service.update(session, group_id, payload)
     counts = _service.member_counts(session, [group.id])
@@ -128,7 +129,7 @@ def list_members(
 @router.post("/{group_id}/members", response_model=GroupMemberRead, status_code=201)
 @operation(GROUPS_ADD_MEMBER)
 def add_member(
-    group_id: uuid.UUID, payload: GroupMemberAdd, session: SessionDep
+    group_id: uuid.UUID, payload: GroupMemberAdd, session: WriteSessionDep
 ) -> GroupMemberRead:
     return GroupMemberRead.model_validate(
         _service.add_member(session, group_id, payload.user_id)
