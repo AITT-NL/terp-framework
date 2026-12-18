@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import JSON, Boolean, MetaData, Numeric, String, cast, column, func, literal_column, text, type_coerce
 from sqlalchemy.types import NullType
 from sqlalchemy.orm import aliased
+from sqlalchemy import event
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from terp.core import (
@@ -48,6 +49,8 @@ from terp.core import (
     aggregate,
     create_app,
     resolve_time_zone,
+    settings,
+    totals_by_id,
 )
 from terp.core import RowAccess, aggregation
 from terp.core.aggregation import declaration_refusal, window_bounds, window_steps
@@ -70,6 +73,7 @@ class Sale(SoftDeleteMixin, BaseTable, table=True):
     )
     region: str | None = Field(default=None, max_length=20)
     channel: str = Field(default="web", max_length=20)
+    batch_id: uuid.UUID | None = None
     amount: Decimal = Field(default=Decimal("0"), sa_type=Numeric(12, 2))  # type: ignore[call-overload]
     units: int = 0
     sold_at: dt.datetime = Field(sa_type=UtcDateTime())  # type: ignore[call-overload]
@@ -551,6 +555,84 @@ def test_a_page_of_series_is_capped_by_its_points(engine) -> None:
             aggregate(session, select(Sale), statistics, measures=["sales"], by=["region"], window=window, limit=3)
         groups, _ = aggregate(session, select(Sale), statistics, measures=["sales"], by=["region"], window=window, limit=1)
     assert len(groups[0].series or []) == 31
+
+
+class BatchSales(ShopSales):
+    dimensions = (Dimension("batch", Sale.batch_id), Dimension("region", Sale.region))
+    filterable = (
+        FilterField("batches", Sale.batch_id, op="in"),
+        FilterField("single", Sale.batch_id),
+        FilterField("regions", Sale.region, op="in"),
+        FilterField("sales", Sale.id, op="in"),
+    )
+    max_groups = 2
+
+
+def test_totals_by_id_scope_zero_and_batching(engine) -> None:
+    first, absent, last = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    with Session(engine) as session:
+        for key, channel, deleted in (
+            (first, "shop", False), (first, "shop", False), (first, "web", False),
+            (absent, "shop", True), (last, "shop", False), (uuid.uuid4(), "shop", False),
+        ):
+            seed_row(session, Sale(
+                batch_id=key, channel=channel, amount=Decimal("3.25"), sold_at=at(2026, 10, 2),
+                deleted_at=at(2026, 10, 3) if deleted else None,
+            ))
+        session.commit()
+
+    queries = []
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def observe_queries(connection, cursor, statement, params, context, many):
+        if statement.lstrip().upper().startswith("SELECT"):
+            queries.append(statement)
+
+    with WriteGuardedSession(engine) as session:
+        def totals(ids, measure="revenue"):
+            return totals_by_id(session, BatchSales(), measure=measure, by="batch", filters={"batches": ids})
+
+        assert totals([]) == {}
+        assert not queries
+        result = totals([first, absent, first, last, last])
+        assert result == {first: Decimal("6.50"), absent: 0, last: Decimal("3.25")}
+        assert list(result) == [first, absent, last]
+        assert len(queries) == 4  # aggregate reads the group count and page once per batch
+        assert totals((first, absent), "sales") == {first: 2, absent: 0}
+        assert totals([first], "buyers") == {first: 1}
+
+
+@pytest.mark.parametrize(("measure", "by", "filters", "error"), [
+    ("sales", "batch", {}, "one IN filter"),
+    ("sales", "batch", {"batches": [], "sales": []}, "one IN filter"),
+    ("mean_units", "batch", {"batches": []}, "declared sum"),
+    ("unknown", "batch", {"batches": []}, "declared sum"),
+    ("sales", "unknown", {"batches": []}, "same model column"),
+    ("sales", "region", {"regions": []}, "same model column"),
+    ("sales", "batch", {"missing": []}, "same model column"),
+    ("sales", "batch", {"sales": []}, "same model column"),
+    ("sales", "batch", {"single": []}, "same model column"),
+    ("sales", "batch", {"batches": None}, "page of UUIDs"),
+    ("sales", "batch", {"batches": [None]}, "page of UUIDs"),
+    ("sales", "batch", {"batches": [str(uuid.uuid4())]}, "page of UUIDs"),
+    ("sales", "batch", {"batches": [uuid.uuid4()] * (settings.PAGINATION_MAX_LIMIT + 1)}, "page of UUIDs"),
+])
+def test_totals_by_id_refuses_mistakes_before_querying(measure, by, filters, error) -> None:
+    with pytest.raises(ValidationFailedError, match=error):
+        totals_by_id(None, BatchSales(), measure=measure, by=by, filters=filters)
+
+
+def test_totals_by_id_refuses_invalid_limits_and_unexpected_groups() -> None:
+    class NoGroups(BatchSales):
+        max_groups = 0
+
+    class WrongGroup(BatchSales):
+        def aggregate(self, session, **kwargs):
+            return [AggregateGroup(dimensions={"batch": uuid.uuid4()}, measures={"sales": 1})], 1
+
+    for service, error in ((NoGroups(), "positive"), (WrongGroup(), "did not match")):
+        with pytest.raises(ValidationFailedError, match=error):
+            totals_by_id(None, service, measure="sales", by="batch", filters={"batches": [uuid.uuid4()]})
 
 
 class IdSales(Sales):

@@ -12,6 +12,9 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- A module made by `terp new module` checks in its own route test that a PATCH may omit
+  the name and that an explicit null is refused with 422, and that the published OpenAPI
+  schema says so.
 - **A generated app's production images build on newer bases.** terp-arch's base-image table
   moves uv from 0.13.13 to 0.13.17, the newest 0.13 release, and moves `node:26-slim` to its
   rebuild of Node.js 26.15.1 (17 December), each by digest. `python:3.15-slim`'s index moved
@@ -93,6 +96,10 @@ decision, 0001 onwards.
   that followed the secrets recipe used to meet a red budget finding whose guide only told
   it not to add an opt-out.
 
+- `terp check` now recognizes a literal `name=` in `FilterField` declarations.
+  Forwarding a filter declared this way previously triggered a false
+  `forwarded_filters_are_declared` finding.
+
 - `terp guide access` maps row access and tenant scope together when choosing a
   profile. Its tenant owner-writes example selects `tenant-owner-writes`, and it
   explains why tenant middleware alone does not isolate an application-scoped
@@ -111,6 +118,14 @@ decision, 0001 onwards.
 - `terp maintenance` finds the Windows npm launcher when checking frontend versions.
   Registry checks use absolute directories on PATH and validate the scoped package
   name before starting npm.
+
+- `terp guide api --only Measure Dimension FilterField` now prints just the
+  selected signatures and summaries from the installed Framework.
+- `terp.core.totals_by_id` returns a sum or count for each UUID on a parent
+  page, including zero for missing groups. It uses a declared dimension and
+  IN filter on the same column and batches the scoped reads at the service's
+  group limit. See `terp guide aggregates`.
+
 - `terp guide api` prints each name a module file uses, with its signature and the first
   paragraph of its docstring, generated from the installed packages. A generated app's
   AGENTS.md points to it. The docstrings of `BaseService.get`, `create`, `update` and

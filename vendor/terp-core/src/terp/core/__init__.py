@@ -34,6 +34,7 @@ from terp.core.aggregation import (
     resolve_time_zone,
 )
 from terp.core.aggregation_http import StatisticsQueryDep, group_model
+from terp.core.aggregation_totals import totals_by_id
 from terp.core.base_service import BaseService, write_transaction
 from terp.core._transition_authority import bind_transition_principal
 from terp.core.row_access import RowAccess
@@ -222,12 +223,7 @@ from terp.core.scheduling import (
     settle_schedule,
     trigger_schedule,
 )
-from terp.core.health import (
-    HealthDetail,
-    ReadinessProbe,
-    register_health_detail,
-    register_mandatory_store,
-)
+from terp.core.health import HealthDetail, ReadinessProbe, register_health_detail, register_mandatory_store
 from terp.core.scoping import ScopePredicate, register_scope_predicate
 from terp.core.secrets import (
     SealCheck,
@@ -492,6 +488,7 @@ __all__ = [
     "sealing_domains",
     "settings",
     "settle_schedule",
+    "totals_by_id",
     "trigger_schedule",
     "undeclared_references",
     "unreachable_reference_actions",

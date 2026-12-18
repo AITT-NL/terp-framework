@@ -129,8 +129,21 @@ def test_access_through_the_module_routes(terp_module_db) -> None:
     # Use the same identity and a current version so the refusal isolates the module policy.
     lower_role = "EDITOR" if role == "ADMIN" else "VIEWER"
     code += f'''
-    caller = Principal(id=caller.id, role=Roles.{lower_role})
     saved = updated.json()
+    # A missing name leaves it alone. An explicit null cannot clear a required column.
+    version = {{"version": saved["version"]}}
+    assert client.patch(path, json={{**version, "name": None}}).status_code == 422
+    assert client.get(path).json() == saved
+    schema = client.get("/openapi.json").json()["components"]["schemas"]["{model}Update"]
+    assert "name" not in schema.get("required", [])
+    assert schema["properties"]["name"].get("type") == "string"
+    assert schema["properties"]["name"]["maxLength"] == 200
+    unchanged = client.patch(path, json=version)
+    assert unchanged.status_code == 200
+    assert unchanged.json()["name"] == saved["name"]
+    saved = unchanged.json()
+
+    caller = Principal(id=caller.id, role=Roles.{lower_role})
     assert client.get(path).json() == saved
     refused = client.patch(path, json={{"name": "Refused", "version": saved["version"]}})
     assert refused.status_code == 403
