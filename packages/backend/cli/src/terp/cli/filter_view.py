@@ -4,6 +4,7 @@ import json
 import re
 
 from terp.cli.proposal import _need
+from terp.cli.scaffold_frontend import EDITOR_TEST_TSX
 
 _COPY = {
     "en": (
@@ -158,10 +159,11 @@ function Results({ name, skip, setSkip }: PageProps) {
 
 _TEST = """\
 import { DEFAULT_STRINGS, UiTextProvider } from "@terpjs/react-core";
-import { fireEvent, render, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
 import { __VIEW__ } from "./__VIEW__";
+import { use__PASCAL__Editor } from "./use__PASCAL__Editor";
 import { moduleTitle } from "./title";
 
 const client = vi.hoisted(() => ({ GET: vi.fn() }));
@@ -240,10 +242,12 @@ def render(name, view, model, language):
             source.replace("__NAME__", name)
             .replace("__VIEW__", view)
             .replace("__MODEL__", model)
+            .replace("__PASCAL__", view.removesuffix("List"))
         )
 
     result = fill(_VIEW)
-    test = fill(_TEST)
+    # Keep the scaffold's test of its editor hook, which this file used to hold.
+    test = fill(_TEST + "\n" + EDITOR_TEST_TSX)
     for key, (identifier, text) in zip(
         _KEYS, _messages(name, language).items(), strict=True
     ):

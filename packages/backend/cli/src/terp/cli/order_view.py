@@ -2,6 +2,8 @@
 
 import json
 
+from terp.cli.scaffold_frontend import EDITOR_TEST_TSX
+
 _COPY = {
     "en": ("Name", "Order number", "Save", "At most 64 characters."),
     "nl": ("Naam", "Ordernummer", "Opslaan", "Maximaal 64 tekens."),
@@ -104,10 +106,11 @@ export function __VIEW__List() {
 
 _TEST = """\
 import { DEFAULT_STRINGS, UiTextProvider } from "@terpjs/react-core";
-import { fireEvent, render, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
 import { __VIEW__List } from "./__VIEW__List";
+import { use__VIEW__Editor } from "./use__VIEW__Editor";
 
 const client = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), can: vi.fn() }));
 vi.mock("@terpjs/react-core", async (load) => ({
@@ -280,4 +283,6 @@ def render(name, model, pascal, language, stock):
             )
         return source
 
-    return fill(form), tests, fill(_LIST), fill(_TEST)
+    # Keep the scaffold's test of its editor hook, which the list test used to hold.
+    editor = EDITOR_TEST_TSX.replace("__PASCAL__", "__VIEW__")
+    return fill(form), tests, fill(_LIST), fill(_TEST + "\n" + editor)
