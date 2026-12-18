@@ -24,6 +24,23 @@ exercised end‑to‑end here, and the `terp.arch` harness runs against it clean
   security config, the audit policy, and the typed event catalog, declared once
   instead of scattered through the modules.
 
+## What goes with a module
+
+From the repository root, try these read-only commands.
+
+```bash
+uv run terp inspect module notes --app-root apps/example
+uv run terp inspect cut notes,tasks --app-root apps/example
+```
+
+The first lists the table `note`, its migration history, the flat test file and
+the declarations in the shared catalogs. The second follows `notes.note.created`
+to two places. The handler in `tasks` stays inside the cut. The handler in
+[`app/webhooks.py`](app/webhooks.py) crosses it, as does the dependency on `access`.
+Add `--json` to either command for structured output. Each edge has a kind, name
+and two ends, `from` and `to`. Each end gives its module (null outside modules)
+and source. A cut groups edges into `crossing` and `inside`.
+
 ## Worked example — sales quotes
 
 Create a draft by sending this body to `POST /api/v1/quotes/` as an editor in a tenant.

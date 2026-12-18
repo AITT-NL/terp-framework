@@ -21,6 +21,7 @@ from typing import Final
 from fastapi import APIRouter, Depends
 
 from terp.core import (
+    WriteSessionDep,
     AuthenticationError,
     ModuleSpec,
     PermissionDeniedError,
@@ -135,7 +136,7 @@ def read_status(
 @no_idempotency
 @operation(MFA_ENROL)
 def begin_enrolment(
-    session: SessionDep, principal: Principal | None = Depends(get_principal)
+    session: WriteSessionDep, principal: Principal | None = Depends(get_principal)
 ) -> MfaSecretIssued:
     # The only response in this capability that carries a plaintext secret, and the only
     # moment one crosses the boundary: an authenticator app cannot be enrolled without
@@ -153,7 +154,7 @@ def begin_enrolment(
 @operation(MFA_CONFIRM)
 def confirm_enrolment(
     payload: MfaCodeRequest,
-    session: SessionDep,
+    session: WriteSessionDep,
     principal: Principal | None = Depends(get_principal),
 ) -> MfaEnrolmentRead:
     caller = _caller(principal)

@@ -1787,6 +1787,8 @@ export interface components {
         };
         /** QuoteRead */
         QuoteRead: {
+            /** Available Transitions */
+            available_transitions?: string[];
             /**
              * Created At
              * Format: date-time

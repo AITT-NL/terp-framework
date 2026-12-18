@@ -165,7 +165,7 @@ _SESSION_VAR_NAMES = frozenset({"session", "db", "sess", "db_session"})
 # The annotations that make a parameter a session handle, so a write on it is
 # flagged regardless of the variable's *name* (``def f(s: SessionDep): s.add(...)``
 # no longer evades the rule just by renaming the variable).
-_SESSION_TYPES = frozenset({"Session", "SessionDep"})
+_SESSION_TYPES = frozenset({"Session", "SessionDep", "WriteSessionDep"})
 
 # ``session.execute(...)`` / ``session.exec(...)`` are reads when handed a
 # ``select(...)`` but writes when handed a DML statement; flag only the latter.

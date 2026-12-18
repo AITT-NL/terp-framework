@@ -7,7 +7,7 @@ Row access and row ownership (RowAccess, OwnedMixin; ADR 0238, 0029)
 
 A Policy decides who reaches a module's routes. It cannot decide which ROWS each of those
 callers then sees and changes, so every table says that itself, beside its columns (the
-place `rules: ClassVar[Rules]` lives), in one of three forms:
+place `rules: ClassVar[Rules]` lives), in one of these forms:
 
       from typing import ClassVar
       from terp.core import BaseTable, OwnedMixin, Roles, RowAccess
@@ -31,6 +31,22 @@ place `rules: ClassVar[Rules]` lives), in one of three forms:
   RowAccess.owner(seen_by=Roles.ADMIN)     its owner; ADMIN and above    its owner
   RowAccess.owner_writes(reason="...")     everyone the policy admits    its owner
   RowAccess.shared(reason="...")           everyone the policy admits    everyone the policy admits
+
+- For relationship access declare UUID paths on a table without OwnedMixin.
+  A direct column matches the caller. A link table connects a local key to its
+  subject. A parent path inherits the parent's scoped rows. For example,
+
+      from terp.core import Relation, RowAccess
+      assignee = Relation("assignee_id")
+      member = Relation("project_id", Membership, "project_id", "user_id")
+      participant = Relation("id", Participant, "record_id", "user_id")
+      parent = Relation("project_id", Project)
+      row_access: ClassVar[RowAccess] = RowAccess.related(
+          read=[assignee, member, participant, parent], write=[assignee], delete=[assignee])
+
+  Each matching path grants that operation within the module and tenant policy.
+  Omit write or delete to deny it. Protect link writes independently. Inherit
+  only from a table whose visible rows really grant access to this child.
 
 - The secure answer is the short one. Each wider answer carries a sentence saying why, as
   a string literal in the source: the authority record (authz-surface.json) records the
