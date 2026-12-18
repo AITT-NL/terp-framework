@@ -20,6 +20,10 @@ decision, 0001 onwards.
 - `available_transitions` projects allowed destinations from workflow declarations.
   `useVersionedEditor` keeps drafts pinned through refreshes and interrupted saves.
   New modules include an editor example and executable access checks.
+- `terp inspect module notes` lists the files, declarations, tests, tables, migration
+  history and shared entries that go with a module. `terp inspect cut notes,tasks`
+  separates dependencies that cross a proposed boundary from those inside it, with
+  source locations at both ends. Both commands accept `--json` (ADR 0243).
 
 - `terp guide escape_hatch_budget` now explains each budget finding and who approves a
   budget line: in Terp Studio the project's owner under Controles, elsewhere the reviewer
