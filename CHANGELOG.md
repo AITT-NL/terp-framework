@@ -12,6 +12,11 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `terp guide api` opens with what its signatures do not show: the schema bases' whitespace
+  and unknown-field settings, read from the installed ones, that a PATCH keeps an omitted
+  field, how a validator refuses, and how an exact filter is declared. Local models given
+  only the signatures got each of these wrong in #415's trials.
+
 - CRUD builds its response before committing. Hand-written routes can use
   `WriteSessionDep` for the same boundary. Group service writes with `write_transaction`. Protected writes recheck the caller's
   live grants before commit, including nested operations.

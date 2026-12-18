@@ -54,3 +54,21 @@ def test_the_page_stays_a_quick_read() -> None:
 def test_a_name_terp_core_does_not_export_is_refused() -> None:
     with pytest.raises(LookupError, match="'NoSuchName', which terp.core does not export"):
         guide_api.resolve("NoSuchName.method")
+
+
+def test_the_page_states_what_the_signatures_do_not() -> None:
+    # Local models given only signatures stored padded strings, blanked a field on an omitted
+    # PATCH value and wrote filters by hand (framework #415's trials). The page says each.
+    from terp.core import BaseSchema, BaseUpdateSchema
+
+    text = " ".join(guide("api").split())
+    for base in (BaseSchema, BaseUpdateSchema):
+        stripped = f"{base.__name__} strips outer whitespace" in text or (
+            "BaseSchema and BaseUpdateSchema strip outer whitespace" in text
+        )
+        assert stripped == bool(base.model_config.get("str_strip_whitespace")), base.__name__
+    forbids = BaseUpdateSchema.model_config.get("extra") == "forbid"
+    assert ("BaseUpdateSchema refuses unknown fields" in text) == forbids
+    assert "omission keeps the stored value, and null is a value" in text
+    assert 'mode="before"' in text
+    assert 'filterable = (FilterField("code", Product.code),)' in text
