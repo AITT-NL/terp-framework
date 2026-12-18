@@ -12,6 +12,12 @@ from terp.cli import exact_filter, main
 from terp.cli.profiles import PROFILES
 from terp.cli.scaffold import new_module
 from terp.cli.scaffold_frontend import frontend_files
+from tests.architecture.module_shape_fixtures import (
+    assert_registry_kept,
+    control_plane,
+    other_shape,
+    registered_app,
+)
 
 
 def run(*args, expected=0):
@@ -22,7 +28,7 @@ def run(*args, expected=0):
     return result.stdout
 
 
-def project(profile="tenant-private"):
+def project(profile="tenant-private", registered=False):
     run("git", "init", "-q", "-b", "main")
     Path("app/modules").mkdir(parents=True)
     Path("app/__init__.py").touch()
@@ -32,7 +38,10 @@ def project(profile="tenant-private"):
         "__pycache__/\n*.db\n.venv/\n.pytest_cache/\n.ruff_cache/\nnode_modules/\n"
         "openapi.json\nfrontend/src/api/\ndist/\nvar/\n"
     )
+    if registered:
+        control_plane()
     new_module("tickets", profile=profile)
+    assert Path("control_plane/modules/tickets.py").exists() == registered
 
 
 def commit():
@@ -65,12 +74,13 @@ def assert_editor_test_kept():
     assert 'import { useTicketsEditor } from "./useTicketsEditor";' in applied
 
 
+@pytest.mark.parametrize("registered", [False, True], ids=["plain", "registered"])
 @pytest.mark.parametrize("profile", sorted(PROFILES))
 def test_preserves_each_access_profile_and_only_changes_reviewed_files(
-    tmp_path, monkeypatch, profile
+    tmp_path, monkeypatch, profile, registered
 ):
     monkeypatch.chdir(tmp_path)
-    project(profile)
+    project(profile, registered)
     commit()
     preview = proposal()
     assert preview["status"] == "preview"
@@ -85,9 +95,64 @@ def test_preserves_each_access_profile_and_only_changes_reviewed_files(
     assert proposal(preview["revision"])["status"] == "applied"
     assert run("git", "diff", "--name-only").splitlines() == sorted(preview["paths"])
     assert_editor_test_kept()
+    assert_registry_kept("tickets", registered)
     assert proposal()["diff"] == ""
     with pytest.raises(ValueError, match="stale"):
         proposal(preview["revision"])
+
+
+@pytest.mark.parametrize("registered", [False, True], ids=["plain", "registered"])
+@pytest.mark.parametrize("file", ["router.py", "models.py", "module.py"])
+def test_one_file_of_the_other_stock_shape_is_refused(
+    tmp_path, monkeypatch, file, registered
+):
+    monkeypatch.chdir(tmp_path)
+    project(registered=registered)
+    commit()
+    path = Path("app/modules/tickets", file)
+    path.write_text(other_shape(file, registered, "tickets", "tenant-private"))
+    with pytest.raises(ValueError, match="custom"):
+        proposal()
+
+
+@pytest.mark.parametrize(
+    "file,old,new",
+    [
+        ("router.py", "@operation(registry.TICKETS_DELETE)\n", ""),
+        (
+            "router.py",
+            "import tickets as registry",
+            "import tickets as registry, other",
+        ),
+        ("models.py", '"tickets__ticket"', '"tickets__tickets"'),
+        ("module.py", 'migration_label="tickets"', 'migration_label="ticket"'),
+    ],
+)
+def test_a_registered_module_with_one_hand_edit_is_refused(
+    tmp_path, monkeypatch, file, old, new
+):
+    monkeypatch.chdir(tmp_path)
+    project(registered=True)
+    commit()
+    path = Path("app/modules/tickets", file)
+    source = path.read_text()
+    assert source.count(old) == 1
+    path.write_text(source.replace(old, new))
+    with pytest.raises(ValueError, match="custom"):
+        proposal()
+
+
+def test_a_name_too_long_for_a_registered_table_is_still_recognised(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    project()
+    # Registered, its table would pass PostgreSQL's 63 bytes. The scaffold writes it plain.
+    name = "t" * 40
+    new_module(name, profile="shared")
+    commit()
+    args = SimpleNamespace(module=name, field="name", apply=None)
+    assert exact_filter.propose(args)["status"] == "preview"
 
 
 def test_cli_refuses_unreviewed_or_partial_changes(tmp_path, monkeypatch, capsys):
@@ -274,12 +339,18 @@ def test_exact(terp_module_db):
 """
 
 
-@pytest.mark.parametrize("profile", ["tenant-private", "tenant-owner"])
-def test_scoped_http_contract_and_failing_controls(tmp_path, monkeypatch, profile):
+@pytest.mark.parametrize(
+    "profile,registered",
+    [("tenant-private", False), ("tenant-owner", False), ("tenant-private", True)],
+)
+def test_scoped_http_contract_and_failing_controls(
+    tmp_path, monkeypatch, profile, registered
+):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
-    project(profile)
-    Path("test_exact.py").write_text(HTTP_TEST)
+    project(profile, registered)
+    test = registered_app(HTTP_TEST, "tickets") if registered else HTTP_TEST
+    Path("test_exact.py").write_text(test)
     commit()
     check = (sys.executable, "-m", "pytest", "-q", "--tb=short", "test_exact.py")
     assert "must filter before counting" in run(*check, expected=1)

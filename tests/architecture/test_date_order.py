@@ -10,6 +10,12 @@ import pytest
 
 from terp.cli import date_order, main
 from terp.core.rules import example_content_hash
+from tests.architecture.module_shape_fixtures import (
+    assert_registry_kept,
+    control_plane,
+    other_shape,
+    registered_app,
+)
 
 
 def command(*args, expected=0):
@@ -61,7 +67,7 @@ def fixture(tmp_path, monkeypatch):
     return scaffold()
 
 
-def scaffold():
+def scaffold(registered=False):
     git("init", "-q", "-b", "main")
     module = Path("app/modules/bookings")
     module.parent.mkdir(parents=True)
@@ -75,7 +81,10 @@ def scaffold():
         '[project]\nname="app"\nversion="0.1.0"\ndependencies=["terp-core==0.52.0"]\n'
     )
     Path(".gitignore").write_text("*.db\n__pycache__/\n.pytest_cache/\n")
+    if registered:
+        control_plane()
     cli("new", "module", "bookings", "--profile", "shared")
+    assert Path("control_plane/modules/bookings.py").exists() == registered
     models = module / "models.py"
     models.write_text(
         models.read_text().replace(
@@ -410,3 +419,57 @@ def test_application_accepts_equal_dates_and_refuses_earlier_ones(fixture):
         fixture.read_text().replace(' >= col("starts_on")', ' > col("starts_on")')
     )
     assert "same day accepted" in command(*run, expected=1)
+
+
+@pytest.fixture()
+def registered(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
+    return scaffold(registered=True)
+
+
+def test_a_registered_module_keeps_its_operations_and_ownership(registered):
+    manifest = registered.with_name("module.py")
+    before = manifest.read_text()
+    assert "ownership=ModuleOwnership(__package__, registry" in before
+    Path("test_dates.py").write_text(registered_app(HTTP_TEST, "bookings"))
+    run = (sys.executable, "-m", "pytest", "-q", "--tb=short", "test_dates.py")
+    assert "earlier end refused" in command(*run, expected=1)
+    preview = propose()
+    assert set(preview["paths"]) == {str(registered), str(manifest)}
+    assert install()["status"] == "applied" and propose()["status"] == "unchanged"
+    rule = 'Decisions("bookings.date-order")'
+    assert manifest.read_text() == before.replace("Decisions()", rule)
+    assert_registry_kept("bookings", True)
+    assert "1 passed" in command(*run)
+
+
+@pytest.mark.parametrize(
+    "file,old,new",
+    [
+        ("router.py", "@operation(registry.BOOKINGS_DELETE)\n", ""),
+        ("module.py", "import bookings as registry", "import bookings as registry, x"),
+        ("module.py", 'migration_label="bookings"', 'migration_label="booking"'),
+        ("module.py", "    ownership=ModuleOwnership(", "    owner=ModuleOwnership("),
+    ],
+)
+def test_a_registered_module_with_one_hand_edit_is_refused(registered, file, old, new):
+    path = registered.with_name(file)
+    source = path.read_text()
+    assert source.count(old) == 1
+    path.write_text(source.replace(old, new))
+    with pytest.raises(ValueError, match="binding"):
+        propose()
+    assert "date-order" not in registered.read_text()
+
+
+@pytest.mark.parametrize("shape", [False, True], ids=["plain", "registered"])
+@pytest.mark.parametrize("file", ["router.py", "module.py"])
+def test_one_file_of_the_other_stock_shape_is_refused(
+    tmp_path, monkeypatch, file, shape
+):
+    monkeypatch.chdir(tmp_path)
+    models = scaffold(registered=shape)
+    models.with_name(file).write_text(other_shape(file, shape, "bookings", "shared"))
+    with pytest.raises(ValueError, match="binding"):
+        propose()

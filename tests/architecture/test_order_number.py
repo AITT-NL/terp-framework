@@ -18,6 +18,7 @@ from tests.architecture.test_exact_filter import (
     run,
 )
 from tests.architecture.test_exact_filter import proposal as exact_filter
+from tests.architecture.module_shape_fixtures import assert_registry_kept, other_shape
 
 VERSIONS = Path("app/modules/tickets/migrations/versions")
 
@@ -38,12 +39,31 @@ def migrate(*args):
     )
 
 
-@pytest.fixture
-def initial(tmp_path, monkeypatch):
+# A registered module's table carries its directory name.
+ROW = "VALUES (?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,?,1,'Existing')"
+SQL = {
+    "ticket": ("INSERT INTO ticket " + ROW, "SELECT * FROM ticket"),
+    "tickets__ticket": (
+        "INSERT INTO tickets__ticket " + ROW,
+        "SELECT * FROM tickets__ticket",
+    ),
+}
+
+
+def registered():
+    return Path("control_plane/modules/tickets.py").exists()
+
+
+def table():
+    return "tickets__ticket" if registered() else "ticket"
+
+
+@pytest.fixture(params=[False, True], ids=["plain", "registered"])
+def initial(request, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("PYTHONPATH", str(tmp_path))
     monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
-    project()
+    project(registered=request.param)
     migrate("make", "tickets")
     commit()
     return next(VERSIONS.glob("*.py"))
@@ -59,13 +79,12 @@ def test_rehearsal_preserves_earlier_values_and_rejects_replayed_approval(
     assert result == proposal()
     assert not run("git", "status", "--porcelain")
     assert len(result["paths"]) == 7
+    assert f'op.add_column("{table()}", ' in result["diff"]
     migrate("upgrade")
+    insert, rows = SQL[table()]
     with sqlite3.connect("demo.db") as db:
-        db.execute(
-            """INSERT INTO ticket VALUES (?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,?,1,'Existing')""",
-            ("a" * 32, "b" * 32),
-        )
-        original = db.execute("SELECT * FROM ticket").fetchall()
+        db.execute(insert, ("a" * 32, "b" * 32))
+        original = db.execute(rows).fetchall()
     old = Path("demo.db").read_bytes()
     Path("change.txt").write_text("workspace edit")
     with pytest.raises(ValueError, match="stale"):
@@ -74,16 +93,19 @@ def test_rehearsal_preserves_earlier_values_and_rejects_replayed_approval(
     applied = proposal(proposal()["revision"])
     assert applied["status"] == "applied"
     assert_editor_test_kept()
+    assert_registry_kept("tickets", registered())
+    models = Path("app/modules/tickets/models.py").read_text()
+    assert f'__tablename__ = "{table()}"' in models and "order_number" in models
     assert Path("demo.db").read_bytes() == old
     assert proposal()["diff"] == ""
     with pytest.raises(ValueError, match="stale"):
         proposal(applied["revision"])
     migrate("upgrade")
     with sqlite3.connect("demo.db") as db:
-        assert db.execute("SELECT * FROM ticket").fetchall() == [(*original[0], None)]
+        assert db.execute(rows).fetchall() == [(*original[0], None)]
     migrate("downgrade", "--label", "tickets", "--revision", result["inputs"]["parent"])
     with sqlite3.connect("demo.db") as db:
-        assert db.execute("SELECT * FROM ticket").fetchall() == original
+        assert db.execute(rows).fetchall() == original
 
 
 def test_refuse_drift_or_ambiguous_migration_history(initial, tmp_path):
@@ -96,6 +118,11 @@ def test_refuse_drift_or_ambiguous_migration_history(initial, tmp_path):
     other.unlink()
     original = initial.read_text()
     initial.write_text(original.replace("length=200", "length=3"))
+    with pytest.raises(ValueError, match="history"):
+        proposal()
+    # A history for the other shape's table does not fit this module.
+    swapped = "ticket" if registered() else "tickets__ticket"
+    initial.write_text(original.replace(table(), swapped))
     with pytest.raises(ValueError, match="history"):
         proposal()
     initial.write_text(original)
@@ -185,3 +212,11 @@ def test_neither_command_accepts_a_hybrid_schema(initial):
         with pytest.raises(ValueError, match="custom"):
             action()
     assert schema.read_text() == custom
+
+
+@pytest.mark.parametrize("file", ["router.py", "models.py", "module.py"])
+def test_one_file_of_the_other_stock_shape_is_refused(initial, file):
+    path = Path("app/modules/tickets", file)
+    path.write_text(other_shape(file, registered(), "tickets", "tenant-private"))
+    with pytest.raises(ValueError, match="custom"):
+        proposal()
