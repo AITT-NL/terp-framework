@@ -12,6 +12,9 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- A module made by `terp new module` checks in its own route test that a PATCH may omit
+  the name and that an explicit null is refused with 422, and that the published OpenAPI
+  schema says so.
 - **A generated app's production images build on newer bases.** terp-arch's base-image table
   moves uv from 0.13.13 to 0.13.17, the newest 0.13 release, and moves `node:26-slim` to its
   rebuild of Node.js 26.15.1 (17 December), each by digest. `python:3.15-slim`'s index moved
