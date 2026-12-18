@@ -34,10 +34,11 @@ from terp.core.aggregation import (
     resolve_time_zone,
 )
 from terp.core.aggregation_http import StatisticsQueryDep, group_model
-from terp.core.base_service import BaseService
+from terp.core.base_service import BaseService, write_transaction
 from terp.core._transition_authority import bind_transition_principal
 from terp.core.row_access import RowAccess
-from terp.core.rules import Derived, Invariant, Rules, Transitions, col, declared_rules, round_to_column
+from terp.core.relations import Relation
+from terp.core.rules import Derived, Invariant, Rules, Transitions, available_transitions, col, declared_rules, round_to_column
 from terp.core.decisions import Custom, Decisions
 from terp.core.filtering import FilterField, FilterOp, SortField
 from terp.core.cache import (
@@ -51,7 +52,7 @@ from terp.core.cache import (
 from terp.core.config import Settings, get_settings, settings
 from terp.core.control_plane import ControlPlane
 from terp.core.crud import build_crud_router
-from terp.core.db import SessionDep, get_session
+from terp.core.db import SessionDep, WriteSessionDep, get_session
 from terp.core.errors import (
     AppError,
     AuthenticationError,
@@ -196,7 +197,7 @@ from terp.core.references import (
     undeclared_references,
     unreachable_reference_actions,
 )
-from terp.core.request_authorization import RequestAuthorization, request_authorization
+from terp.core.request_authorization import RequestAuthorization, request_authorization, retain_write_check
 from terp.core.routing import (
     declared_operation,
     route_policy,
@@ -242,13 +243,7 @@ from terp.core.secrets import (
     register_decrypt_call_site,
     sealing_domains,
 )
-from terp.core.security import (
-    CorsPolicy,
-    RateLimit,
-    SecurityConfig,
-    SecurityHeaders,
-    client_ip,
-)
+from terp.core.security import CorsPolicy, RateLimit, SecurityConfig, SecurityHeaders, client_ip
 from terp.core.throttling import (
     InMemoryThrottleStore,
     ThrottleStore,
@@ -358,6 +353,7 @@ __all__ = [
     "RateLimit",
     "ReadinessProbe",
     "Ref",
+    "Relation",
     "RequestAuthorization",
     "RetryPolicy",
     "Role",
@@ -397,11 +393,13 @@ __all__ = [
     "ValidationFailedError",
     "WeakPasswordError",
     "Window",
+    "WriteSessionDep",
     "acquire_lease",
     "active_lease_store",
     "aggregate",
     "as_role",
     "assert_references_declare_delete_behaviour",
+    "available_transitions",
     "bind_audit_actor",
     "bind_transition_principal",
     "build_access_model",
@@ -487,6 +485,7 @@ __all__ = [
     "resolve_migration_target",
     "resolve_migration_trees",
     "resolve_time_zone",
+    "retain_write_check",
     "round_to_column",
     "route_permission_refs",
     "route_policy",
@@ -497,4 +496,5 @@ __all__ = [
     "undeclared_references",
     "unreachable_reference_actions",
     "validate_password",
+    "write_transaction",
 ]

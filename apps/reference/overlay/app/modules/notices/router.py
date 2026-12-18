@@ -11,7 +11,7 @@ import uuid
 
 from fastapi import APIRouter
 
-from terp.core import Page, PaginationDep, SessionDep, operation
+from terp.core import Page, PaginationDep, SessionDep, operation, WriteSessionDep
 
 from terp.capabilities.files import FileLinkRead, FileService
 
@@ -48,7 +48,7 @@ def list_notices(session: SessionDep, pagination: PaginationDep) -> Page[NoticeR
 
 @router.post("/", response_model=NoticeRead, status_code=201)
 @operation(NOTICES_CREATE)
-def create_notice(payload: NoticeCreate, session: SessionDep) -> NoticeRead:
+def create_notice(payload: NoticeCreate, session: WriteSessionDep) -> NoticeRead:
     return NoticeRead.model_validate(_notices.create(session, payload))
 
 

@@ -154,7 +154,7 @@ class ServiceAccountService(
         here and not only at mint time, so an account that lapses mid-token stops
         working within the access token's lifetime rather than at its own convenience.
         """
-        account = session.get(ServiceAccount, claims.subject)
+        account = session.get(ServiceAccount, claims.subject, populate_existing=True)
         return (
             account is not None
             and account.is_active

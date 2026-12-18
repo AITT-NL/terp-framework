@@ -11,7 +11,7 @@ import uuid
 
 from fastapi import APIRouter, Depends
 
-from terp.core import Page, PaginationDep, SessionDep, operation
+from terp.core import Page, PaginationDep, SessionDep, operation, WriteSessionDep
 
 from terp.capabilities.access import require_permission
 
@@ -41,7 +41,7 @@ def list_notes(session: SessionDep, pagination: PaginationDep) -> Page[NoteRead]
 
 @router.post("/", response_model=NoteRead, status_code=201)
 @operation(NOTES_CREATE)
-def create_note(payload: NoteCreate, session: SessionDep) -> NoteRead:
+def create_note(payload: NoteCreate, session: WriteSessionDep) -> NoteRead:
     return NoteRead.model_validate(_service.create(session, payload))
 
 
@@ -53,7 +53,7 @@ def get_note(note_id: uuid.UUID, session: SessionDep) -> NoteRead:
 
 @router.patch("/{note_id}", response_model=NoteRead)
 @operation(NOTES_UPDATE)
-def update_note(note_id: uuid.UUID, payload: NoteUpdate, session: SessionDep) -> NoteRead:
+def update_note(note_id: uuid.UUID, payload: NoteUpdate, session: WriteSessionDep) -> NoteRead:
     return NoteRead.model_validate(_service.update(session, note_id, payload))
 
 

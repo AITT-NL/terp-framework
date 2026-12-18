@@ -19,6 +19,7 @@ import uuid
 from fastapi import APIRouter, Request
 
 from terp.core import (
+    WriteSessionDep,
     ControlPlane,
     ErrorDetail,
     ModuleAccess,
@@ -269,7 +270,7 @@ def list_grants(
 @router.post("/grants", response_model=GrantRead, status_code=201)
 @operation(ACCESS_CREATE_GRANT)
 def create_grant(
-    payload: GrantCreate, request: Request, session: SessionDep
+    payload: GrantCreate, request: Request, session: WriteSessionDep
 ) -> GrantRead:
     _refuse_undeclared(request, payload.permission)
     return GrantRead.model_validate(
@@ -292,7 +293,7 @@ def assign_module_role(
     module: str,
     payload: ModuleRoleAssign,
     request: Request,
-    session: SessionDep,
+    session: WriteSessionDep,
 ) -> ModuleRoleRead:
     # ``PUT``, not ``POST``: the pair in the path is the fact's identity, the table's unique
     # constraint says a subject holds at most one rung per module, and ``assign`` is already

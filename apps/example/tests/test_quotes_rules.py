@@ -14,6 +14,7 @@ from app.main import build
 from app.modules.quotes.models import Quote
 from terp.capabilities.access import AccessService
 from terp.core import db
+from terp.core.testing import assert_permission_matrix
 from terp.migrations import upgrade
 
 QUOTES = "/api/v1/quotes/"
@@ -192,17 +193,22 @@ def test_transitions_grants_and_archive(token_client, db_session, db_engine):
     assert token_client(tenant=uuid4()).get(url).status_code == 404
     assert move("ordered").status_code == 409
     assert stored(db_engine) == before
-    assert move("approved").status_code == 403
+    denied = move("approved")
+    assert denied.status_code == 403
     assert stored(db_engine) == before
+    assert quote["available_transitions"] == []
     grant(subject, "quotes.approve")
+    assert client.get(url).json()["available_transitions"] == ["approved"]
     approved = move("approved")
     assert approved.status_code == 200, approved.text
     quote = approved.json()
+    assert quote["available_transitions"] == ["draft"]
     before = stored(db_engine)
     assert before[0]["status"] == "approved"
     placer_id = uuid4()
     placer = token_client(subject=placer_id, tenant=tenant)
     grant(placer_id, "quotes.place")
+    assert placer.get(url).json()["available_transitions"] == ["ordered"]
     assert move("draft", placer).status_code == 403
     assert stored(db_engine) == before
     assert move("ordered").status_code == 403
@@ -214,7 +220,16 @@ def test_transitions_grants_and_archive(token_client, db_session, db_engine):
     reopened = move("draft")
     assert reopened.status_code == 200, reopened.text
     quote = reopened.json()
-    assert client.delete(url).status_code == 204
+    detail = client.get(url)
+    page = client.get(QUOTES)
+    deleted = client.delete(url)
+    assert_permission_matrix(client.app, "quotes", {
+        ("POST", "/"): {"author": (201, created)},
+        ("GET", "/"): {"author": (200, page)},
+        ("GET", "/{item_id}"): {"author": (200, detail)},
+        ("PATCH", "/{item_id}"): {"without grant": (403, denied), "approver": (200, approved)},
+        ("DELETE", "/{item_id}"): {"draft author": (204, deleted), "approved": (400, archived)},
+    })
     assert stored(db_engine)[0]["deleted_at"] is not None
     assert client.get(url).status_code == 404
 

@@ -6,7 +6,7 @@ import uuid
 
 from fastapi import APIRouter, Query
 
-from terp.core import Page, PaginationDep, SessionDep, operation
+from terp.core import Page, PaginationDep, SessionDep, operation, WriteSessionDep
 
 from app.modules.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
 from app.modules.tasks.service import TaskService
@@ -39,7 +39,7 @@ def list_tasks(
 
 @router.post("/", response_model=TaskRead, status_code=201)
 @operation(TASKS_CREATE)
-def create_task(payload: TaskCreate, session: SessionDep) -> TaskRead:
+def create_task(payload: TaskCreate, session: WriteSessionDep) -> TaskRead:
     return TaskRead.model_validate(_service.create(session, payload))
 
 
@@ -51,7 +51,7 @@ def get_task(task_id: uuid.UUID, session: SessionDep) -> TaskRead:
 
 @router.patch("/{task_id}", response_model=TaskRead)
 @operation(TASKS_UPDATE)
-def update_task(task_id: uuid.UUID, payload: TaskUpdate, session: SessionDep) -> TaskRead:
+def update_task(task_id: uuid.UUID, payload: TaskUpdate, session: WriteSessionDep) -> TaskRead:
     return TaskRead.model_validate(_service.update(session, task_id, payload))
 
 
