@@ -83,6 +83,11 @@ def _findings(changes: list[_Change]) -> list[str]:
 @dataclass
 class _TransactionWrites:
     changes: list[_Change] = field(default_factory=list)
+    # Keep the ordered journal authoritative for validation. Only rule lookups
+    # build the index, including any suffix appended by a released savepoint.
+    indexed: int = 0
+    by_row: dict[Any, list[_Change]] = field(default_factory=dict)
+    row_keys: dict[InstanceState, Any] = field(default_factory=dict)
     checks: list[Callable[[Session], bool]] = field(default_factory=list)
     committing: bool = False
     validating: bool = False
@@ -91,6 +96,33 @@ class _TransactionWrites:
     rollback: ExitStack = field(default_factory=ExitStack)
     sqlite_listeners: ExitStack = field(default_factory=ExitStack)
 
+    def row_changes(self, state: InstanceState) -> list[_Change]:
+        for change in self.changes[self.indexed:]:
+            key = change.state.identity_key or change.state
+            self.row_keys[change.state] = key
+            self.by_row.setdefault(key, []).append(change)
+        self.indexed = len(self.changes)
+        return self.by_row.get(state.identity_key or state, [])
+
+    def reset_index(self) -> None:
+        self.indexed = 0
+        self.by_row.clear()
+        self.row_keys.clear()
+
+    def rekey(self, state: InstanceState) -> None:
+        # A hook can ask about a pending instance before its first flush.
+        # On insert, its history must follow the database identity on reload.
+        previous = self.row_keys.get(state)
+        key = state.identity_key or state
+        if previous is None or previous == key:
+            return
+        if previous is state and key not in self.by_row:
+            self.by_row[key] = self.by_row.pop(state)
+            self.row_keys[state] = key
+        else:
+            # A key switch or reuse can interleave histories. Replay in order.
+            self.reset_index()
+
 
 class WriteJournal:
     """Track changes on the owning session, including rolled-back savepoints."""
@@ -98,7 +130,20 @@ class WriteJournal:
     def __init__(self) -> None:
         self._rule_exclusions: WeakKeyDictionary[type, frozenset[str]] = WeakKeyDictionary()
         event.listen(Session, "after_flush", self._flushed)
+        event.listen(Session, "after_flush_postexec", self._identities)
+        event.listen(Session, "after_soft_rollback", self._rolled_back)
         event.listen(Session, "after_transaction_end", self._end)
+
+    def _identities(self, session: Session, flush: UOWTransaction) -> None:
+        for journal in session.info.get(self, {}).values():
+            if journal.indexed:
+                for state in flush.states:
+                    journal.rekey(state)
+
+    def _rolled_back(self, session: Session, tx: SessionTransaction) -> None:
+        # Rolling back a savepoint can restore a parent's earlier primary key.
+        for journal in session.info.get(self, {}).values():
+            journal.reset_index()
 
     def track_rule_inputs(self, model: type, fields: set[str]) -> None:
         # Managed inputs read by a rule also need accepted and flushed snapshots.
@@ -136,11 +181,8 @@ class WriteJournal:
         journals = session.info.get(self, {})
         while tx is not None:
             if tx in journals:
-                for change in reversed(journals[tx].changes):
-                    same_row = change.state is state or (
-                        state.has_identity and change.state.identity_key == state.identity_key
-                    )
-                    if same_row and key in change.values:
+                for change in reversed(journals[tx].row_changes(state)):
+                    if key in change.values:
                         yield change
             tx = tx.parent
 
