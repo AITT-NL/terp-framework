@@ -95,7 +95,8 @@ class {model}({bases}, table=True):
     """``id`` / ``created_at`` / ``updated_at`` / ``version`` are inherited — never redeclared."""
 
     __tablename__ = "{_singular(name)}"
-    # Who sees and changes these rows (`terp guide ownership`): the answer the profile means.
+    # For assignees, participants or inherited visibility, see RowAccess.related
+    # in `terp guide ownership`. Test link mutations and cross-tenant denials too.
 {_row_access_py(profile)}
     name: str = Field(max_length=200, index=True)
 '''
@@ -172,7 +173,7 @@ import uuid
 
 from fastapi import APIRouter
 
-from terp.core import Page, PaginationDep, SessionDep
+from terp.core import Page, PaginationDep, SessionDep, WriteSessionDep
 
 from {package}.modules.{name}.schemas import {model}Create, {model}Read, {model}Update
 from {package}.modules.{name}.service import {model}Service
@@ -190,7 +191,7 @@ def list_{name}(session: SessionDep, pagination: PaginationDep) -> Page[{model}R
 
 
 @router.post("/", response_model={model}Read, status_code=201)
-def create_{singular}(payload: {model}Create, session: SessionDep) -> {model}Read:
+def create_{singular}(payload: {model}Create, session: WriteSessionDep) -> {model}Read:
     return {model}Read.model_validate(_service.create(session, payload))
 
 
@@ -201,7 +202,7 @@ def get_{singular}(item_id: uuid.UUID, session: SessionDep) -> {model}Read:
 
 @router.patch("/{{item_id}}", response_model={model}Read)
 def update_{singular}(
-    item_id: uuid.UUID, payload: {model}Update, session: SessionDep
+    item_id: uuid.UUID, payload: {model}Update, session: WriteSessionDep
 ) -> {model}Read:
     return {model}Read.model_validate(_service.update(session, item_id, payload))
 

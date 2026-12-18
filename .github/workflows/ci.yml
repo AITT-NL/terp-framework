@@ -307,6 +307,7 @@ jobs:
           tests/architecture/test_declared_comparisons.py
           tests/architecture/test_declared_transitions.py
           tests/architecture/test_transition_permissions.py
+          tests/architecture/test_related_rows.py
           tests/architecture/test_rule_audit.py
           tests/architecture/test_quote_persistence.py
           apps/example/tests/test_quotes_rules.py

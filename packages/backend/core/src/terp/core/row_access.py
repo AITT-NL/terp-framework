@@ -2,7 +2,7 @@
 
 Endpoint authority answers "may this caller reach this route?". Row access answers the
 question a route cannot: "may this caller see, or change, *this* row?". A table answers it
-once, beside its columns, in one of three forms::
+once, beside its columns, using a named form::
 
     class Claim(BaseTable, OwnedMixin, table=True):
         row_access: ClassVar[RowAccess] = RowAccess.owner(seen_by=Roles.ADMIN)
@@ -39,6 +39,7 @@ from terp.core._internal.row_reader import current_row_reader, owner_read_is_vou
 from terp.core.base_models import OwnedMixin
 from terp.core.errors import PermissionDeniedError
 from terp.core.permissions import Role, as_role
+from terp.core.relations import Relation, Relations
 
 if TYPE_CHECKING:
     from sqlmodel.sql.expression import SelectOfScalar
@@ -54,7 +55,7 @@ OWNER_WRITES = "owner_writes"
 SHARED = "shared"
 
 _FORMS = (
-    "RowAccess.owner(), RowAccess.owner_writes(reason=...) or RowAccess.shared(reason=...)"
+    "RowAccess.owner(), RowAccess.owner_writes(reason=...), RowAccess.shared(reason=...) or RowAccess.related(...)"
 )
 _RECIPE = "(fix recipe: terp guide ownership, ADR 0238)"
 
@@ -73,8 +74,8 @@ def _reason(reason: object, form: str) -> str:
 class RowAccess:
     """A table's answer to "who sees and changes its rows?" (ADR 0238).
 
-    Built only through its three forms, so there is one spelling of each answer:
-    :meth:`owner`, :meth:`owner_writes` and :meth:`shared`. Declared on the table model as
+    Built only through its named forms, so there is one spelling of each answer:
+    :meth:`owner`, :meth:`owner_writes`, :meth:`shared` and :meth:`related`. Declared on the table model as
     ``row_access: ClassVar[RowAccess] = ...``, the place ``rules: ClassVar[Rules]`` lives.
     Tenancy and soft delete still apply underneath: row access is decided among the rows
     they admit.
@@ -86,6 +87,7 @@ class RowAccess:
     seen_by: Role | None
     #: Why every admitted caller may see the rows: the sentence a wider answer owes.
     reason: str | None
+    relations: Relations | None
 
     def __init__(self, *_args: object, **_kwargs: object) -> None:
         raise TypeError(f"declare row access with {_FORMS} {_RECIPE}")
@@ -96,7 +98,16 @@ class RowAccess:
         object.__setattr__(access, "kind", kind)
         object.__setattr__(access, "seen_by", seen_by)
         object.__setattr__(access, "reason", reason)
+        object.__setattr__(access, "relations", None)
         return access
+
+    @classmethod
+    def related(cls, *, read: Sequence[Relation], write: Sequence[Relation] = (),
+                delete: Sequence[Relation] = ()) -> RowAccess:
+        """Any listed path qualifies. Create/update and delete each default to denied."""
+        result = cls._of("related", None, None)
+        object.__setattr__(result, "relations", Relations(tuple(read), tuple(write), tuple(delete)))
+        return result
 
     @classmethod
     def owner(cls, *, seen_by: Role | IntEnum | None = None) -> RowAccess:
@@ -166,6 +177,12 @@ def _refuse_a_malformed_declaration(mapper: Mapper[Any], model: type) -> None:
             f"row_access: ClassVar[RowAccess] = {_FORMS} {_RECIPE}"
         )
     owned = issubclass(model, OwnedMixin)
+    if declared.relations is not None:
+        if owned:
+            raise TypeError("Use an owner form with OwnedMixin")
+        for path in declared.relations.read:
+            path.validate(model)
+        return
     if declared.kind != SHARED and not owned:
         raise TypeError(
             f"{name} declares RowAccess.{declared.kind}() but its rows have no owner: compose "
@@ -220,6 +237,18 @@ def _reading_through(session: object, *, flushing: bool) -> Iterator[None]:
         _session_read.reset(token)
 
 
+def relation_actor(active_session=None) -> uuid.UUID | None:
+    reader = current_row_reader()
+    if reader is not None:
+        return reader.id
+    session = _session_read.get()
+    if (session is not None and session.serves_a_caller) or (active_session is not None and serves_a_caller(active_session)):
+        return None
+    from terp.core.audit import audit_actor_ctx
+
+    return audit_actor_ctx.get()
+
+
 def owner_read_scope(model: type, query: SelectOfScalar) -> SelectOfScalar:
     """Narrow a read of an owner table to the rows its reader may see (ADR 0238 decision 2).
 
@@ -244,6 +273,9 @@ def owner_read_scope(model: type, query: SelectOfScalar) -> SelectOfScalar:
     kept internal), except inside a flush, where a check judges a write the vouch never covered.
     """
     access = effective_row_access(model)
+    if access is not None and access.relations is not None:
+        actor = relation_actor()
+        return query.where(false() if actor is None else access.relations.predicate(model, actor))
     if access is None or access.kind != OWNER:
         return query
     session = _session_read.get()

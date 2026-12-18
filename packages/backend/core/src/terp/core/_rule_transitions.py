@@ -151,9 +151,12 @@ class BoundTransitions:
                 return False
             if (previous, current) in rule.moves:
                 permission = rule.moves[previous, current]
-                if permission is not None and not allows_transition(
-                    session, state.class_, permission
-                ):
-                    raise PermissionDeniedError(details=[detail])
+                if permission is not None:
+                    model = state.class_
+                    if not allows_transition(session, model, permission):
+                        raise PermissionDeniedError(details=[detail])
+                    commit_validation.require_at_commit(
+                        session, lambda active: allows_transition(active, model, permission)
+                    )
                 return True
         raise ConflictError(details=[detail])

@@ -65,6 +65,26 @@ export function __PASCAL__List() {
 """
 
 
+_EDITOR_TS = """\
+import { useVersionedEditor } from "@terpjs/react-core";
+
+// Mount from renderActions for a loaded row. Pass the caller/tenant scope if it
+// can change. Send the callback's pinned version in the typed PATCH body.
+// On conflict or interruption, fetch the row and ask before discarding or
+// rebasing. Offer only actions in the server's available_transitions field.
+export function use__PASCAL__Editor<R extends {
+  id: string; version: number; name: string; available_transitions?: readonly string[];
+}>(
+  row: R, scope: string,
+) {
+  const editor = useVersionedEditor(row, (value) => value.name, scope);
+  const actions = editor.dirty || editor.saving || editor.issue || row.version !== editor.base.version
+    ? [] : row.available_transitions ?? [];
+  return { ...editor, actions };
+}
+"""
+
+
 _VIEW_TEST_TSX = """// The `__NAME__` module's first frontend test, written in the same breath as the view for
 // the same reason the backend test package is (ADR 0119): a module whose default shape has
 // no test owes a debt nobody mentioned, and until the vitest seam existed the frontend had
@@ -74,11 +94,27 @@ _VIEW_TEST_TSX = """// The `__NAME__` module's first frontend test, written in t
 // error states, formatters, plural rules, a column definition. The Playwright suite in
 // conformance/ still owns "does the whole app work against a real backend".
 import { DEFAULT_STRINGS } from "@terpjs/react-core";
-import { render, within } from "@testing-library/react";
+import { act, render, renderHook, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { __PASCAL__List } from "./__PASCAL__List";
+import { use__PASCAL__Editor } from "./use__PASCAL__Editor";
 import { moduleTitle } from "./title";
+
+it("keeps a dirty draft pinned during refresh", () => {
+  const { result, rerender } = renderHook(
+    (version) => use__PASCAL__Editor({
+      id: "one", version, name: "Original", available_transitions: ["reviewed"],
+    }, "scope"),
+    { initialProps: 1 },
+  );
+  expect(result.current.actions).toEqual(["reviewed"]);
+  act(() => result.current.setDraft("Edit"));
+  rerender(2);
+  expect(result.current.draft).toBe("Edit");
+  expect(result.current.issue).toBe("conflict");
+  expect(result.current.actions).toEqual([]);
+});
 
 describe("__PASCAL__List", () => {
   it("renders its page title", () => {
@@ -106,6 +142,7 @@ def frontend_files(name: str, pascal: str, model: str) -> dict[str, str]:
         "module.tsx": _MODULE_TSX.replace("__PASCAL__", pascal).replace("__NAME__", name),
         f"{pascal}CreateForm.tsx": CREATE_FORM_TSX.replace("__PASCAL__", pascal),
         f"{pascal}CreateForm.test.tsx": CREATE_FORM_TEST_TSX.replace("__PASCAL__", pascal),
+        f"use{pascal}Editor.ts": _EDITOR_TS.replace("__PASCAL__", pascal),
         f"{pascal}List.tsx": _VIEW_TSX.replace("__PASCAL__", pascal)
         .replace("__MODEL__", model)
         .replace("__NAME__", name),

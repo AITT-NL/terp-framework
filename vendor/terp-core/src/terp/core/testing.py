@@ -80,6 +80,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from terp.core.leases import LeaseStore
 
 __all__ = [
+    "assert_permission_matrix",
     "DecisionExample",
     "InstallAudit",
     "InstallEvents",
@@ -129,6 +130,7 @@ from terp.core._decision_examples import decision_examples, run_decision_example
 from terp.core._query_count import QueryLog, assert_max_queries, count_queries
 
 from terp.core._seed_checksum import seed_checksum
+from terp.core._testing_permissions import assert_permission_matrix
 from terp.core._testing_module import terp_module_db
 from terp.core._testing_source import terp_source_root
 
@@ -141,7 +143,6 @@ class InstallLeases(Protocol):
 
     def __call__(self, store: LeaseStore | None = None) -> None: ...
 
-
 class InstallEvents(Protocol):
     """What :func:`terp_events` hands a test: ``configure_events``' own signature.
 
@@ -153,7 +154,6 @@ class InstallEvents(Protocol):
     def __call__(
         self, catalog: EventCatalog, *, dispatcher: EventDispatcher | None = None
     ) -> None: ...
-
 
 class InstallAudit(Protocol):
     """What :func:`terp_audit` hands a test: ``configure_audit``' own signature.

@@ -12,6 +12,15 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- CRUD builds its response before committing. Hand-written routes can use
+  `WriteSessionDep` for the same boundary. Group service writes with `write_transaction`. Protected writes recheck the caller's
+  live grants before commit, including nested operations.
+- `RowAccess.related` declares UUID paths for visible rows and separate mutation
+  rights. `assert_permission_matrix` checks HTTP probes against mounted routes.
+- `available_transitions` projects allowed destinations from workflow declarations.
+  `useVersionedEditor` keeps drafts pinned through refreshes and interrupted saves.
+  New modules include an editor example and executable access checks.
+
 - `terp guide escape_hatch_budget` now explains each budget finding and who approves a
   budget line: in Terp Studio the project's owner under Controles, elsewhere the reviewer
   of the change. The backend's and the frontend's findings for a missing or raised line

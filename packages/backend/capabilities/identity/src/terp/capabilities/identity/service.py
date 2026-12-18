@@ -218,7 +218,7 @@ class IdentityService:
             return self._service_accounts.token_is_current(session, claims)
         if claims.kind is not SubjectKind.USER:
             return False
-        user = self.get_by_id(session, claims.subject)
+        user = session.get(User, claims.subject, populate_existing=True)
         return (
             user is not None
             and user.is_active

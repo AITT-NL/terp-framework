@@ -2048,6 +2048,13 @@
       },
       "QuoteRead": {
         "properties": {
+          "available_transitions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Available Transitions",
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",

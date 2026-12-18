@@ -7,6 +7,7 @@ import threading
 import uuid
 
 import httpx
+import pytest
 from fastapi import APIRouter, Depends
 from sqlmodel import Session, SQLModel, create_engine
 from starlette.requests import HTTPConnection
@@ -102,3 +103,41 @@ def test_overlapping_module_requests_keep_context_and_live_grants_separate(tmp_p
         assert contexts["/api/v1/ordinary/export"] is not ordinary
     finally:
         engine.dispose()
+
+
+def test_consuming_one_credential_preserves_other_checks_and_requires_live_authority():
+    from terp.core import PermissionDeniedError
+    from terp.core.request_authorization import (
+        bind_credential_check, consume_write_credential, retain_authorization, write_checks,
+    )
+
+    caller, other = uuid.uuid4(), uuid.uuid4()
+    connection = HTTPConnection({"type": "http"})
+    live = True
+    locked = False
+
+    def lock():
+        nonlocal locked
+        locked = True
+
+    def current(session):
+        assert locked
+        return live
+
+    def module_grant(session):
+        return False
+
+    bind_credential_check(connection, caller, current)
+    with Session() as session:
+        retain_authorization(connection.scope, session, module_grant)
+        original = write_checks(session)
+        with consume_write_credential(session, other, lock):
+            assert write_checks(session) == original
+            assert not locked
+        with consume_write_credential(session, caller, lock):
+            assert write_checks(session) == (module_grant,)
+        assert write_checks(session) == original
+        live = False
+        with pytest.raises(PermissionDeniedError), consume_write_credential(session, caller, lock):
+            pytest.fail("A credential revoked before the subject lock must be refused")
+        assert write_checks(session) == original
