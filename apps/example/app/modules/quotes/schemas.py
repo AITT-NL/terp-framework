@@ -38,3 +38,4 @@ class QuoteRead(BaseSchema):
     material_cost: Decimal
     labour_cost: Decimal
     margin: Decimal
+    available_transitions: list[str] = Field(default_factory=list)

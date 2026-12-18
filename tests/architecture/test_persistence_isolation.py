@@ -290,12 +290,15 @@ def test_lazy_relationship_cannot_retain_authority_after_context_changes(engine)
 
 
 @pytest.mark.parametrize("action", [AuditAction.CREATED, AuditAction.UPDATED])
-def test_rejected_bespoke_save_leaves_no_dirty_owned_row(engine, action):
+@pytest.mark.parametrize("change_owner", ["keep", "clear", "take"])
+def test_rejected_bespoke_save_leaves_no_dirty_owned_row(engine, action, change_owner):
     owner, caller = uuid.uuid4(), uuid.uuid4()
     with WriteGuardedSession(engine) as session, bind_audit_actor(owner):
         target_id = Documents().create(session, Create(label="unchanged")).id
     with WriteGuardedSession(engine) as session, bind_audit_actor(caller):
         target = Documents().get(session, target_id)
+        if change_owner != "keep":
+            target.owner_id = caller if change_owner == "take" else None
         target.label = "unauthorized change"
         with pytest.raises(
             ValueError if action is AuditAction.CREATED else PermissionDeniedError

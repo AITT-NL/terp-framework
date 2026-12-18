@@ -42,6 +42,7 @@ from terp.core import (
     get_principal,
     decide_requirement,
     request_authorization,
+    retain_write_check,
     mark_required_permission,
     register_permission_projector,
 )
@@ -88,18 +89,22 @@ def require_permission(permission: str | Permission) -> Callable[..., None]:
         resolved = declared if declared is not None else permission
         if not isinstance(resolved, Permission):
             raise PermissionDeniedError()
-        decision = decide_requirement(
-            AuthorizationRequirement.from_permission(resolved),
-            role=principal.role,
-            role_is_registered=model is None or model.has_role(principal.role),
-            holds_permission=lambda name: _service.has_permission(session, principal.id, name),
-            module_rank=(
-                None if context is None or context.module_rank is None
-                else lambda: context.module_rank(session, principal.id)
-            ),
-        )
-        if not decision.allowed:
+
+        def allowed(active: Session) -> bool:
+            return decide_requirement(
+                AuthorizationRequirement.from_permission(resolved),
+                role=principal.role,
+                role_is_registered=model is None or model.has_role(principal.role),
+                holds_permission=lambda name: _service.has_permission(active, principal.id, name),
+                module_rank=(
+                    None if context is None or context.module_rank is None
+                    else lambda: context.module_rank(active, principal.id)
+                ),
+            ).allowed
+
+        if not allowed(session):
             raise PermissionDeniedError()
+        retain_write_check(session, allowed)
 
     # Introspection retains the floor as well as the name; it is never a control.
     return mark_required_permission(dependency, permission)

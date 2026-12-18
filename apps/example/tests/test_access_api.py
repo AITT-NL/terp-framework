@@ -578,7 +578,7 @@ def test_the_app_declares_two_assignable_modules_whose_rungs_diverge(client_fact
 
 
 
-def test_the_access_routes_fail_closed_when_the_app_declares_no_control_plane() -> None:
+def test_the_access_routes_fail_closed_when_the_app_declares_no_control_plane(db_session) -> None:
     """Every route that consults the declarations refuses when there are none to consult.
 
     Only a hand-composed app can reach this — ``create_app`` records the control plane and the
@@ -596,7 +596,7 @@ def test_the_access_routes_fail_closed_when_the_app_declares_no_control_plane() 
     app = FastAPI()
     register_error_handlers(app)
     app.include_router(access_router, prefix="/api/v1/access")
-    app.dependency_overrides[get_session] = lambda: None
+    app.dependency_overrides[get_session] = lambda: db_session
     client = TestClient(app)
     subject = uuid.uuid4()
 

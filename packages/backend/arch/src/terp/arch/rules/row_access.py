@@ -32,9 +32,9 @@ _RECIPE = "(fix recipe: terp guide ownership)"
 _DECLARATION = "row_access"
 _TRAIT = "OwnedMixin"
 
-#: The three forms. The two owner forms need the ownership trait; the two wider forms owe
+#: The named forms. The two owner forms need the ownership trait; the two wider forms owe
 #: a reason, because each says every caller the module's policy admits reads every row.
-_FORMS = frozenset({"owner", "owner_writes", "shared"})
+_FORMS = frozenset({"owner", "owner_writes", "shared", "related"})
 #: Where ``RowAccess`` is the kernel's, which the read filter and the record read.
 _SOURCES = frozenset({"terp.core", "terp.core.row_access"})
 _DOTTED = frozenset(f"{source}.RowAccess" for source in _SOURCES)
@@ -45,7 +45,8 @@ _SPELLING = (
     "row_access: ClassVar[RowAccess] = RowAccess.owner() (only a row's owner sees or "
     "changes it; needs OwnedMixin), RowAccess.owner_writes(reason=...) (everyone the "
     "policy admits reads it, only its owner changes it; needs OwnedMixin) or "
-    "RowAccess.shared(reason=...) (everyone the policy admits reads and changes it)"
+    "RowAccess.shared(reason=...) (everyone the policy admits reads and changes it) or "
+    "RowAccess.related(read=...) (declare each relationship path)"
 )
 
 
@@ -186,7 +187,7 @@ def _refusal(
     if not isinstance(form, tuple):
         return line, (
             f"table model {name!r} binds row_access to something other than a call to one "
-            f"of its three forms, so the answer is not where the table is and a reviewer "
+            f"of its named forms, so the answer is not where the table is and a reviewer "
             f"reading the table cannot see it; declare {_SPELLING} {_RECIPE}"
         )
     kind, call = form
@@ -206,6 +207,8 @@ def _refusal(
             f"RowAccess.shared(reason=...) if every caller the policy admits may read and "
             f"change every row {_RECIPE}"
         )
+    if kind == "related" and reaches:
+        return line, f"table model {name!r} with OwnedMixin must declare RowAccess.owner or RowAccess.owner_writes {_RECIPE}"
     if kind == "shared" and reaches:
         return line, (
             f"table model {name!r} composes OwnedMixin, so only a row's owner changes it, "
@@ -225,7 +228,7 @@ def check_tables_declare_row_access(
     A table with owners used to return every row to every reader its module's policy
     admitted, and a table without owners was never decided about at all. So every table
     model declares ``row_access: ClassVar[RowAccess]`` (``terp.core``) on the class itself,
-    as a call to one of its three forms:
+    as a call to one of its named forms:
 
     * ``RowAccess.owner()`` -- only a row's owner sees or changes it, and the kernel narrows
       every read to the caller's own rows (``seen_by=Roles.ADMIN`` lets a role read every
