@@ -22,6 +22,19 @@ def stock_schemas(model):
     return scaffold._schemas_py(model), _original_schema(model)
 
 
+def shapes(name):
+    """The scaffold writes a module plain, or registered when its app has a control plane.
+
+    A registered table also carries the directory name. Where that table would pass
+    PostgreSQL's 63-byte limit, the scaffold refuses the name, so only plain is stock.
+    """
+    return [
+        registered
+        for registered in (False, True)
+        if len(scaffold._table_name(name, registered)) <= 63
+    ]
+
+
 # Frozen pre-fix template. Deriving it by substituting text in the current
 # template could silently accept a hybrid after a later generator change.
 def _original_schema(model: str) -> str:
@@ -113,23 +126,24 @@ def _read(path):
 
 
 def review(fields, paths, edit, checks, apply, *, create=None):
-    """Fingerprint every input, but show only files the operation actually changes."""
+    """Fingerprint every input, but show only files the operation actually changes.
+
+    *create* names one new file. *edit* returns its content after the others.
+    """
     tree = _tree(paths)
     before = [_read(path) for path in paths]
     after = edit(before)
     if create:
-        path, content = create
-        _need(path.parent.resolve() == Path.cwd() / path.parent, "path")
-        _need(not os.path.lexists(path), "path")
-        _need(not _git("ls-files", "--cached", "--", str(path)), "path")
+        _need(create.parent.resolve() == Path.cwd() / create.parent, "path")
+        _need(not os.path.lexists(create), "path")
+        _need(not _git("ls-files", "--cached", "--", str(create)), "path")
         try:
-            _git("check-ignore", "-q", "--", str(path))
+            _git("check-ignore", "-q", "--", str(create))
         except subprocess.CalledProcessError as exc:
             _need(exc.returncode == 1, "path")
         else:
             raise ValueError("path")
-        paths = [*paths, path]
-        after = [*after, content]
+        paths = [*paths, create]
     changed = []
     diff = ""
     for path, old, new in zip(
@@ -157,7 +171,7 @@ def review(fields, paths, edit, checks, apply, *, create=None):
         _need(
             tree == _tree(existing) and before == [_read(p) for p in existing], "stale"
         )
-        _need(not create or not os.path.lexists(create[0]), "stale")
+        _need(not create or not os.path.lexists(create), "stale")
         _git("apply", "--no-index", "--whitespace=nowarn", "-", data=diff.encode())
         status = "applied"
     return dict(report, revision=revision, status=status)

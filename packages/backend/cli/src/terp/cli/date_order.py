@@ -9,7 +9,11 @@ from pathlib import Path
 
 from terp.cli import scaffold
 from terp.cli.profiles import PROFILES
-from terp.cli.proposal import _need, review, run_proposal
+from terp.cli.proposal import _need, review, run_proposal, shapes
+from terp.core.decisions import DecisionLevel
+
+# Where a registered manifest imports its ownership and its registry.
+_REGISTRY = ("terp.core.module_names", "control_plane.modules")
 
 
 def add_date_parser(children):
@@ -164,14 +168,22 @@ def _model(source, inputs):
 
 
 def _check_api(inputs, nullable, schemas, service, router):
-    """Verify that these dates reach the scaffold's actual read and write paths."""
+    """Verify that these dates reach the scaffold's actual read and write paths.
+
+    Return whether the router is the stock one of a module its app registers.
+    """
     module = inputs["module"]
     model = scaffold._model_name(module)
-    for source, stock in (
-        (service, scaffold._service_py(model, module, "app", PROFILES["shared"])),
-        (router, scaffold._router_py(model, module, "app")),
-    ):
-        _need(ast.dump(ast.parse(source)) == ast.dump(ast.parse(stock)), "binding")
+    stock = scaffold._service_py(model, module, "app", PROFILES["shared"])
+    _need(ast.dump(ast.parse(service)) == ast.dump(ast.parse(stock)), "binding")
+    found = ast.dump(ast.parse(router))
+    shape = [
+        registered
+        for registered in shapes(module)
+        if found
+        == ast.dump(ast.parse(scaffold._router_py(model, module, "app", registered)))
+    ]
+    _need(shape, "binding")
     tree = _parse(schemas)
     imports = _imports(tree)
     classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
@@ -220,10 +232,34 @@ def _check_api(inputs, nullable, schemas, service, router):
                     == f"Field(default_factory={ast.unparse(fields[name].annotation)}.today)",
                     "schema",
                 )
+    return shape[0]
 
 
-def _manifest(source, inputs, already):
+def _registry_import(node):
+    return isinstance(node, ast.ImportFrom) and node.module in _REGISTRY
+
+
+def _ownership(module, registered):
+    """The stock manifest's registry imports and ownership argument, as syntax dumps."""
+    level = DecisionLevel.DECLARATION_FIRST
+    stock = scaffold._module_py(module, "app", PROFILES["shared"], level, registered)
+    tree = ast.parse(stock)
+    keywords = tree.body[-1].value.keywords
+    return (
+        [ast.dump(node) for node in tree.body if _registry_import(node)],
+        [ast.dump(kw.value) for kw in keywords if kw.arg == "ownership"],
+    )
+
+
+def _manifest(source, inputs, already, registered):
     tree = _parse(source)
+    # Exactly the registry binding the scaffold writes for the router's shape.
+    registry, ownership = _ownership(inputs["module"], registered)
+    _need(
+        [ast.dump(node) for node in tree.body if _registry_import(node)] == registry,
+        "binding",
+    )
+    tree.body = [node for node in tree.body if not _registry_import(node)]
     imports = _imports(tree)
     _need(imports.get("Decisions") == imports.get("ModuleSpec") == "terp.core")
     assignments = [
@@ -244,6 +280,8 @@ def _manifest(source, inputs, already):
     )
     params = {kw.arg: kw.value for kw in call.keywords}
     _need(None not in params and len(params) == len(call.keywords))
+    owner = [ast.dump(params.pop("ownership"))] if "ownership" in params else []
+    _need(owner == ownership, "binding")
     _need("name" in params and ast.literal_eval(params["name"]) == inputs["module"])
     module = inputs["module"]
     service = scaffold._model_name(module) + "Service"
@@ -301,8 +339,9 @@ def propose(args):
 
     def edit(before):
         model, nullable = _model(before[0], fields)
-        _check_api(fields, nullable, *before[2:])
-        return [model, _manifest(before[1], fields, model == before[0]), *before[2:]]
+        registered = _check_api(fields, nullable, *before[2:])
+        manifest = _manifest(before[1], fields, model == before[0], registered)
+        return [model, manifest, *before[2:]]
 
     checks = [
         "terp inspect schema --format surface",

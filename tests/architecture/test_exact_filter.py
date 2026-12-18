@@ -148,8 +148,9 @@ def test_a_name_too_long_for_a_registered_table_is_still_recognised(
     monkeypatch.chdir(tmp_path)
     project()
     # Registered, its table would pass PostgreSQL's 63 bytes. The scaffold writes it plain.
+    # Not the first profile, so recognition tries the registered shape before a match.
     name = "t" * 40
-    new_module(name, profile="shared")
+    new_module(name, profile="tenant-private")
     commit()
     args = SimpleNamespace(module=name, field="name", apply=None)
     assert exact_filter.propose(args)["status"] == "preview"

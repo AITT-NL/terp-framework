@@ -80,14 +80,19 @@ def _row_access_py(profile: ModuleProfile) -> str:
     )
 
 
+def _table_name(name: str, registered: bool = False) -> str:
+    """``tickets`` -> ``ticket``; registered, ``tickets__ticket`` (named after its directory)."""
+    table = _singular(name)
+    if not registered:
+        return table
+    return name + "__" + "_".join(part for part in table.split("_") if part)
+
+
 def _models_py(model: str, name: str, profile: ModuleProfile, registered: bool = False) -> str:
     core_imports = ", ".join(("BaseTable", *sorted((*profile.core_model_mixins, "RowAccess"))))
     extra_imports = "".join(f"{line}\n" for line in profile.model_import_lines)
     bases = ", ".join(("BaseTable", *profile.model_mixins))
-    table = _singular(name)
-    if registered:
-        suffix = "_".join(part for part in table.split("_") if part)
-        table = name + "__" + suffix
+    table = _table_name(name, registered)
     if len(table) > 63:
         raise SystemExit(f"Use a shorter module name. Generated table {table!r} exceeds 63 bytes on PostgreSQL.")
     return f'''\

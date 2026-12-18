@@ -8,7 +8,7 @@ from pathlib import Path
 from terp.cli import scaffold
 from terp.cli.filter_view import catalog, render
 from terp.cli.profiles import PROFILES
-from terp.cli.proposal import _need, review, stock_schemas
+from terp.cli.proposal import _need, review, shapes, stock_schemas
 from terp.cli.scaffold_frontend import frontend_files
 from terp.core.decisions import DecisionLevel
 
@@ -29,7 +29,7 @@ def add_filter_parser(children):
     )
 
 
-def _backend(name, model, profile):
+def _backend(name, model, profile, registered):
     service = scaffold._service_py(model, name, "app", profile)
     imports = profile.service_import_line
     if profile.service_base == "BaseService":
@@ -43,7 +43,7 @@ def _backend(name, model, profile):
     _need(service.count(profile.service_import_line) == 1, "custom")
     service = service.replace(profile.service_import_line, imports)
     service += f'    filterable = ({constructor}("name", {model}.name),)\n'
-    router = scaffold._router_py(model, name, "app")
+    router = scaffold._router_py(model, name, "app", registered)
     # Refuse a changed scaffold rather than silently updating only half the API.
     signature = f"def list_{name}(session: SessionDep, pagination: PaginationDep)"
     call = "_service.list(session, skip=pagination.skip, limit=pagination.limit)"
@@ -129,20 +129,23 @@ def propose(args):
             test,
             *locale,
         ) = before
-        # A stock table, module and service must all agree on the permission profile.
-        profile = next(
+        # A stock table, module and service must all agree on the permission profile,
+        # and the table, module and router on whether the app registers the module.
+        shape = next(
             (
-                p
+                (p, registered)
                 for p in PROFILES.values()
-                if table == scaffold._models_py(model, name, p)
+                for registered in shapes(name)
+                if table == scaffold._models_py(model, name, p, registered)
                 and any(
-                    manifest == scaffold._module_py(name, "app", p, level)
+                    manifest == scaffold._module_py(name, "app", p, level, registered)
                     for level in DecisionLevel
                 )
             ),
             None,
         )
-        _need(profile is not None and schema in stock_schemas(model), "custom")
+        _need(shape is not None and schema in stock_schemas(model), "custom")
+        profile, registered = shape
         stock = frontend_files(name, pascal, model)
         # A detached list can pass its component tests without changing the app.
         _need(routes == stock["module.tsx"], "custom")
@@ -153,12 +156,12 @@ def propose(args):
         _need(isinstance(label, str) and label.strip(), "title")
         original = (
             scaffold._service_py(model, name, "app", profile),
-            scaffold._router_py(model, name, "app"),
+            scaffold._router_py(model, name, "app", registered),
             stock[f"{view}.tsx"],
             stock[f"{view}.test.tsx"],
         )
         language, translated = catalog(name, locale[0] if locale else None)
-        generated, route = _backend(name, model, profile)
+        generated, route = _backend(name, model, profile, registered)
         listing = render(name, view, model, language)
         order = "default"
         if (service, router, screen, test) != original:

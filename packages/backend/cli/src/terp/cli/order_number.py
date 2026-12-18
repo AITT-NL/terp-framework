@@ -10,7 +10,7 @@ from terp.cli import scaffold
 from terp.cli.filter_view import catalog
 from terp.cli.order_view import messages, render
 from terp.cli.profiles import PROFILES
-from terp.cli.proposal import _need, review, stock_schemas
+from terp.cli.proposal import _need, review, shapes, stock_schemas
 from terp.cli.scaffold_frontend import frontend_files
 from terp.core.decisions import DecisionLevel
 
@@ -151,8 +151,6 @@ def propose(args):
         set(versions.glob("*.py")) == set(initial + ([target] if existing else [])),
         "history",
     )
-    table = scaffold._singular(name)
-    migration = _MIGRATION.format(table=table, parent=parent, revision=revision)
     model, pascal = scaffold._model_name(name), scaffold._pascal(name)
     profile = PROFILES["tenant-private"]
     view, form = pascal + "List", pascal + "CreateForm"
@@ -178,22 +176,31 @@ def propose(args):
 
     def edit(before):
         history, manifest, service, router, routes, title = before[:6]
-        _check_initial(history, table, parent)
-        _need(
-            any(
-                manifest == scaffold._module_py(name, "app", profile, level)
+        # The module and router must agree on whether the app registers the module.
+        shape = [
+            registered
+            for registered in shapes(name)
+            if router == scaffold._router_py(model, name, "app", registered)
+            and any(
+                manifest == scaffold._module_py(name, "app", profile, level, registered)
                 for level in DecisionLevel
             )
+        ]
+        _need(
+            shape
             and service == scaffold._service_py(model, name, "app", profile)
-            and router == scaffold._router_py(model, name, "app")
             and routes == stock["module.tsx"]
             and title == stock["title.ts"],
             "custom",
         )
+        (registered,) = shape
+        table = scaffold._table_name(name, registered)
+        _check_initial(history, table, parent)
+        migration = _MIGRATION.format(table=table, parent=parent, revision=revision)
         language, translated = catalog(
             name, before[12] if localized else None, messages_for=messages
         )
-        models = scaffold._models_py(model, name, profile)
+        models = scaffold._models_py(model, name, profile, registered)
         schemas = next(
             (
                 source
@@ -213,12 +220,7 @@ def propose(args):
         _need(before[6:12] == (result if existing else original), "custom")
         if existing:
             _need(before[-1] == migration, "history")
-        return [
-            *before[:6],
-            *result,
-            *([translated] if localized else []),
-            *([migration] if existing else []),
-        ]
+        return [*before[:6], *result, *([translated] if localized else []), migration]
 
     fields = dict(
         module=name,
@@ -238,5 +240,5 @@ def propose(args):
             "terp verify --profile full",
         ],
         args.apply,
-        create=None if existing else (target, migration),
+        create=None if existing else target,
     )
