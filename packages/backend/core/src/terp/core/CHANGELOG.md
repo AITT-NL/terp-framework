@@ -12,6 +12,14 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- **A generated app's production images build on newer bases.** terp-arch's base-image table
+  moves uv from 0.13.13 to 0.13.17, the newest 0.13 release, and moves `node:26-slim` to its
+  rebuild of Node.js 26.15.1 (17 December), each by digest. `python:3.15-slim`'s index moved
+  only for riscv64, which no table platform builds, so the Python base and the signer image
+  stay. The digests the nginx and Playwright bases' tags name have not moved. uv 0.14.0 is a
+  new minor release and is left for a move of its own. An app on `"build": "generated"`
+  takes the new digests with `terp deployment render`.
+
 - CRUD builds its response before committing. Hand-written routes can use
   `WriteSessionDep` for the same boundary. Group service writes with `write_transaction`. Protected writes recheck the caller's
   live grants before commit, including nested operations.
