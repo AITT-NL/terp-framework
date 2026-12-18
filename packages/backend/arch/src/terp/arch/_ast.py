@@ -85,10 +85,14 @@ def iter_python_files(
 
 
 def _walk(root: pathlib.Path, skip_dirs: frozenset[str]) -> tuple[pathlib.Path, ...]:
+    # Apply the existing directory policy from the scan root down. A
+    # checkout under tests/fixtures/ must still see its application code.
+    if root.name in skip_dirs:
+        return ()
     return tuple(
         path
         for path in sorted(root.rglob("*.py"))
-        if not any(part in skip_dirs for part in path.parts)
+        if not skip_dirs.intersection(path.relative_to(root).parent.parts)
     )
 
 

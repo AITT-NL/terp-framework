@@ -48,9 +48,26 @@ fails closed with precise, fixable messages.
    authorization (the `no_manual_ownership_checks` rule enforces it). See
    `terp guide ownership`.
 9. Every table declares `row_access: ClassVar[RowAccess]`: `RowAccess.owner()`,
-   `.owner_writes(reason="...")` or `.shared(reason="...")` (the
+   `.owner_writes(reason="...")`, `.related(read=...)` or `.shared(reason="...")` (the
    `tables_declare_row_access` rule refuses the undeclared form, with no opt-out
    marker). See `terp guide ownership`.
+
+## Record changes
+
+- Use `WriteSessionDep` for routes that return a DTO after a write. FastAPI finishes
+  serialization before commit. Use `write_transaction(session)` for service batches. Keep nested writes, durable audit and outbox records on that session.
+  Generated CRUD does this already. A live authorization check must read the store.
+- Use `RowAccess.related` for direct assignees, membership, participants or inherited
+  parent visibility. Specify read, write and delete separately. A parent path inherits
+  scoped row visibility only. Restrict changes to links and test hidden parents.
+- Keep `assert_permission_matrix` in the generated route test. Supply independent
+  expected statuses and real responses for every method and path, including child
+  routes and custom actions. Test denials and check the database after refusals.
+- Project `available_transitions` from the server for the normal update policy.
+  Narrow hints for any extra action requirements. Always authorize the submitted move.
+- Use `useVersionedEditor` for persisted drafts. Pin the version and scope by caller
+  and tenant. After a conflict or interrupted save, reload and let the user choose.
+  Use `useCreateDraft` for a new record.
 
 ## Frontend golden rules
 

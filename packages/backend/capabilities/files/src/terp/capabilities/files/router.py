@@ -45,6 +45,7 @@ from fastapi.responses import StreamingResponse
 from starlette.datastructures import UploadFile
 
 from terp.core import (
+    WriteSessionDep,
     ADMIN,
     ModuleSpec,
     Page,
@@ -236,7 +237,7 @@ def _content_disposition(filename: str) -> str:
 
 @router.post("/", response_model=FileRead, status_code=201)
 @operation(FILES_UPLOAD)
-async def upload_file(request: Request, session: SessionDep) -> FileRead:
+async def upload_file(request: Request, session: WriteSessionDep) -> FileRead:
     form = await request.form(max_files=1, max_fields=0, max_part_size=1024)
     uploaded = form.get("file")
     if not isinstance(uploaded, UploadFile):
@@ -326,7 +327,7 @@ def link_file(
 @router.patch("/{file_id}", response_model=FileRead)
 @operation(FILES_UPDATE)
 def update_file(
-    file_id: uuid.UUID, payload: FileUpdate, session: SessionDep
+    file_id: uuid.UUID, payload: FileUpdate, session: WriteSessionDep
 ) -> FileRead:
     return FileRead.model_validate(_service.update(session, file_id, payload))
 

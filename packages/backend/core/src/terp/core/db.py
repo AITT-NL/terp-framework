@@ -8,19 +8,25 @@ session lifecycle and transaction semantics uniform and overridable in tests.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Annotated
 
 from fastapi import Depends
 from sqlmodel import Session
+from starlette.concurrency import run_in_threadpool
 
+from terp.core._commit_validation import commit_validation
+from terp.core.request_authorization import _WRITE_CHECKS
 from terp.core.row_access import _serve
 from terp.core._internal.engine import (
     _isolated_test_database as _isolated_test_database,
     get_engine,
     maintenance_engine,
 )
-from terp.core._internal.session_guard import WriteGuardedSession
+from terp.core._internal.session_guard import (
+    WriteGuardedSession, _write_session,
+    enter_write_unit as _enter_write_unit, forbid_session_writes as _forbid_session_writes,
+)
 
 
 def get_session() -> Iterator[Session]:
@@ -42,10 +48,55 @@ def get_session() -> Iterator[Session]:
 SessionDep = Annotated[Session, Depends(get_session)]
 
 
+async def _guard_session(session: SessionDep) -> AsyncIterator[Session]:
+    """Route and named permission checks live for this request, even with a session override."""
+    if not isinstance(session, Session):
+        yield session
+        return
+    previous = session.info.setdefault(_WRITE_CHECKS, [])
+    session.info[_WRITE_CHECKS] = list(previous)
+    try:
+        yield session
+    finally:
+        session.info[_WRITE_CHECKS] = previous
+
+
+async def _response_write(session: SessionDep) -> AsyncIterator[Session]:
+    """Keep the unit open through FastAPI's actual validation and serialization.
+
+    The async dependency owns the context variables. Offload synchronous database
+    work using a copy of that context. Function scope exits before the first byte
+    goes to the client and while the request's principal is still bound.
+    """
+    with _enter_write_unit(session) as outer:
+        try:
+            with _forbid_session_writes():
+                yield session
+            if outer:
+                await run_in_threadpool(commit_validation.commit, session, strict=True)
+        except BaseException:
+            if outer:
+                await run_in_threadpool(session.rollback)
+            raise
+
+
+WriteSessionDep = Annotated[Session, Depends(_response_write, scope="function")]
+
+
+def on_write_rollback(session: Session, cleanup: Callable[[], None]) -> None:
+    """Compensate an external effect if a staged service write is rolled back.
+
+    Call after a successful service write. A standalone write already committed.
+    The callback must be idempotent and handle its own cleanup errors.
+    """
+    if _write_session.get() is session:
+        commit_validation.on_rollback(session, cleanup)
+
+
 # `maintenance_engine` is re-exported rather than reached for: this module is the
 # sanctioned seam onto the engine, and `terp.core._internal.engine` is the module its own
 # docstring says nothing else may import. A maintenance engine is not a session and never
 # serves a request -- `CREATE DATABASE` cannot run inside a transaction and is addressed
 # at the server rather than at the application's database -- but it is still an engine,
 # so it is handed out from the same place as the other one.
-__all__ = ["SessionDep", "get_session", "maintenance_engine"]
+__all__ = ["SessionDep", "WriteSessionDep", "on_write_rollback", "get_session", "maintenance_engine"]

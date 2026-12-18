@@ -13,8 +13,10 @@ runs, the comparison ``terp upgrade --check`` already prints.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
+import shutil
 import subprocess
 
 from terp.cli.maintenance._report import Finding, Report
@@ -288,9 +290,18 @@ def _declared(root: pathlib.Path) -> dict[str, tuple[str, str]]:
 def _npm_latest(root: pathlib.Path, manifest: str, name: str) -> tuple[str | None, str | None]:
     """``(latest version, error)`` for *name*, asked of the registry the workspace installs from."""
     workspace = (root / manifest).parent
+    # Windows commonly supplies npm.cmd. Keep manifest data out of batch syntax
+    # and search explicit PATH directories without an implicit working directory.
+    if not re.fullmatch(r"@terpjs/[a-z0-9][a-z0-9._-]*", name):
+        return None, "invalid @terpjs package name in package.json"
+    for directory in os.get_exec_path():
+        if os.path.isabs(directory) and (npm := shutil.which(os.path.join(directory, "npm"))):
+            break
+    else:
+        return None, "npm is not on PATH"
     try:
-        completed = subprocess.run(  # noqa: S603 - fixed argv, no shell; the name is a manifest key
-            ["npm", "view", name, "version", "--json"],  # noqa: S607 - npm is found on PATH, as npm audit is
+        completed = subprocess.run(  # noqa: S603 - resolved executable and validated package name
+            [npm, "view", name, "version", "--json"],
             cwd=workspace,
             capture_output=True,
             text=True,

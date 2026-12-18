@@ -8,191 +8,20 @@ files outside the modules that the app imports only when it starts.
 from __future__ import annotations
 
 import ast
-import importlib.util
 import inspect
 import sys
+from collections import defaultdict
+from functools import partial
 from pathlib import Path
-from types import ModuleType
 
-from terp.arch._ast import base_name, iter_python_files, parse
-from terp.core import EventDefinition, JobDefinition, ModuleSpec
-
-
-def _bindings(tree, package):
-    """Expand local aliases without importing a handler or evaluating its arguments."""
-    names = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
-            module = importlib.util.resolve_name(
-                "." * node.level + (node.module or ""), package
-            )
-            for alias in node.names:
-                names[alias.asname or alias.name] = f"{module}.{alias.name}"
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                names[alias.asname or alias.name.split(".")[0]] = (
-                    alias.name if alias.asname else alias.name.split(".")[0]
-                )
-    return names
-
-
-def _resolve(expr, bindings, namespace):
-    """A reference to a constant in a loaded module, never a call or property."""
-    if isinstance(expr, ast.Attribute):
-        parent = _resolve(expr.value, bindings, namespace)
-        return vars(parent).get(expr.attr) if isinstance(parent, ModuleType) else None
-    if isinstance(expr, ast.Name):
-        if expr.id in namespace:
-            return namespace[expr.id]
-        path = bindings.get(expr.id, "")
-        module, _, name = path.rpartition(".")
-        return sys.modules.get(path) or getattr(
-            sys.modules.get(module), "__dict__", {}
-        ).get(name)
-    return None
-
-
-def _call_name(call, bindings):
-    name = base_name(call.func)
-    if isinstance(call.func, ast.Name) and name in bindings:
-        return bindings[name].split(".")[-1]
-    return name
-
-
-def _mount_value(expr, assigned, resolve):
-    if isinstance(expr, ast.Name) and expr.id in assigned:
-        return assigned[expr.id]
-    if isinstance(expr, (ast.List, ast.Tuple)):
-        return tuple(_module_entries(expr, assigned, resolve))
-    ref = resolve(expr)
-    return ref if isinstance(ref, ModuleSpec) else None
-
-
-def _module_entries(expr, assigned, resolve):
-    if isinstance(expr, ast.Name):
-        entries = assigned.get(expr.id)
-        if isinstance(entries, tuple):
-            yield from entries
-    elif (
-        isinstance(expr, ast.Call)
-        and isinstance(expr.func, ast.Name)
-        and expr.func.id in {"list", "tuple"}
-        and expr.func.id not in assigned
-        and len(expr.args) == 1
-        and not expr.keywords
-    ):
-        yield from _module_entries(expr.args[0], assigned, resolve)
-    elif isinstance(expr, (ast.List, ast.Tuple)):
-        for entry in expr.elts:
-            if isinstance(entry, ast.Starred):
-                yield from _module_entries(entry.value, assigned, resolve)
-            elif isinstance(ref := _mount_value(entry, assigned, resolve), ModuleSpec):
-                yield entry.lineno, ref
-
-
-def _mount_entries(tree, package):
-    """Follow literal module sequences and their local aliases into create_app."""
-    function_nodes = (ast.FunctionDef, ast.AsyncFunctionDef)
-    called = set()
-    module_values = {}
-    module_imports = {}
-    factory_defaults = {}
-
-    def visit_factory(factory, active, call=None, argument_value=None):
-        params = factory.args
-        positional = [*params.posonlyargs, *params.args]
-        keyword_names = {param.arg for param in (*params.args, *params.kwonlyargs)}
-        # Unresolved parameters still shadow names in the composition root.
-        arguments = dict.fromkeys(
-            param.arg
-            for param in (*positional, *params.kwonlyargs, params.vararg, params.kwarg)
-            if param is not None
-        )
-        arguments.update(factory_defaults[factory])
-        if call is not None:
-            # Unpacked arguments can supply values that would otherwise use defaults.
-            if any(keyword.arg is None for keyword in call.keywords):
-                arguments.update(dict.fromkeys(keyword_names))
-            for index, (param, expr) in enumerate(zip(positional, call.args, strict=False)):
-                if isinstance(expr, ast.Starred):
-                    arguments.update(dict.fromkeys(p.arg for p in positional[index:]))
-                    break
-                arguments[param.arg] = argument_value(expr)
-            else:
-                if params.vararg is not None:
-                    # Preserve each module's original source line through *modules.
-                    rest = ast.Tuple(elts=call.args[len(positional):], ctx=ast.Load())
-                    arguments[params.vararg.arg] = argument_value(rest)
-            for keyword in call.keywords:
-                if keyword.arg in keyword_names:
-                    arguments[keyword.arg] = argument_value(keyword.value)
-        yield from visit(
-            factory, module_values | arguments, module_imports, (*active, factory)
-        )
-
-    def visit(node, assigned, imports, active=()):
-        if isinstance(node, (*function_nodes, ast.ClassDef)):
-            assigned = assigned.copy()
-            imports = imports.copy()
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            imported = _bindings(node, package)
-            imports.update(imported)
-            for name in imported:
-                assigned.pop(name, None)
-            return
-
-        def resolve(expr):
-            return _resolve(expr, imports, {})
-
-        for child in ast.iter_child_nodes(node):
-            yield from visit(child, assigned, imports, active)
-        if isinstance(node, ast.Call):
-            factory = assigned.get(node.func.id) if isinstance(node.func, ast.Name) else None
-            if isinstance(factory, function_nodes):
-                called.add(factory)
-                if factory not in active:
-                    yield from visit_factory(
-                        factory, active, node,
-                        lambda expr: _mount_value(expr, assigned, resolve),
-                    )
-            elif _call_name(node, imports) == "create_app":
-                modules = next(
-                    (kw.value for kw in node.keywords if kw.arg in {"modules", "specs"}),
-                    next(iter(node.args), None),
-                )
-                yield from _module_entries(modules, assigned, resolve)
-        if isinstance(node, (ast.Assign, ast.AnnAssign)):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            value = _mount_value(node.value, assigned, resolve)
-            for target in targets:
-                if isinstance(target, ast.Name):
-                    assigned[target.id] = value
-
-    def resolve_default(expr):
-        return _resolve(expr, module_imports, {})
-
-    for statement in tree.body:
-        if isinstance(statement, function_nodes):
-            params = statement.args
-            positional = [*params.posonlyargs, *params.args]
-            first_default = len(positional) - len(params.defaults)
-            defaults = [
-                *zip(positional[first_default:], params.defaults, strict=True),
-                *zip(params.kwonlyargs, params.kw_defaults, strict=True),
-            ]
-            # Capture defaults before the function name or later assignments rebind names.
-            factory_defaults[statement] = {
-                param.arg: _mount_value(expr, module_values, resolve_default)
-                for param, expr in defaults
-                if expr is not None
-            }
-            module_values[statement.name] = statement
-        else:
-            yield from visit(statement, module_values, module_imports)
-    # An external entry point can call an exposed factory after module loading.
-    for factory in factory_defaults:
-        if factory not in called:
-            yield from visit_factory(factory, ())
+from terp.arch._ast import iter_python_files, parse
+from terp.cli.footprint_bindings import (
+    _Subscription,
+    _source_calls,
+    _subscription_event,
+)
+from terp.cli.footprint_mounts import _mount_entries
+from terp.core import JobDefinition, ModuleSpec
 
 
 class Sources:
@@ -201,16 +30,40 @@ class Sources:
         self.package = package
         self.owners = owners  # migration directory -> ModuleSpec.name
         self.locations = {}
+        self.call_locations = {}
+        self.alias_locations = {}
         self.literals = {}
         self.fields = {}
         self.mounts = {}
         self.subscriptions = set()
-        self._subscription_decorators = {}
+        self._subscription_sites = set()
+        self._unresolved_subscriptions = {}
         self.enqueues = set()
         self.columns = {}
-        for folder in (root / package, root / "control_plane"):
-            for path in iter_python_files(folder):
-                self._read(path)
+        paths = [
+            path
+            for folder in (root / package, root / "control_plane")
+            for path in iter_python_files(folder)
+        ]
+        # A loaded catalog can export a bound decorator into startup code.
+        # Index its identity first, independent of file order. Do not import
+        # startup modules or assume anything about a decorator's closure.
+        self._decorators = {}
+        for path in paths:
+            dotted = ".".join(path.relative_to(root).with_suffix("").parts)
+            module = sys.modules.get(dotted.removesuffix(".__init__"))
+            if module:
+                for _ in _source_calls(
+                    parse(path).body,
+                    dotted.rpartition(".")[0],
+                    vars(module),
+                    {},
+                    module_scope=True,
+                    decorators=self._decorators,
+                ):
+                    pass
+        for path in paths:
+            self._read(path)
         # A capability can be the other end of a dependency. Give a portable
         # package path even when installed into a machine-specific virtualenv.
         for dotted, module in list(sys.modules.items()):
@@ -218,26 +71,44 @@ class Sources:
                 getattr(module, "module", None), ModuleSpec
             ):
                 self._manifest(
-                    parse(Path(module.__file__)), dotted.replace(".", "/") + ".py"
+                    parse(Path(module.__file__)),
+                    dotted.replace(".", "/") + ".py",
+                    module.__spec__.parent,
+                    vars(module),
                 )
         registry = sys.modules.get("terp.capabilities.eventbus")
         if registry:
+            unmatched = defaultdict(list)
             for name, handlers in registry.registered_handlers().items():
                 for handler in handlers:
-                    owner, source = self.handler(handler)
-                    source = self._subscription_decorators.get(
-                        (name, owner, source), source
-                    )
+                    identity = id(handler)
+                    if (name, identity) in self._subscription_sites:
+                        continue
+                    location = self.handler(handler)
+                    if (name, location) not in self._subscription_sites:
+                        unmatched[identity, location].append(name)
+            for (identity, location), entries in unmatched.items():
+                unresolved = self._unresolved_subscriptions
+                candidates = unresolved.get(identity, set()) | unresolved.get(
+                    location, set()
+                )
+                for name in entries:
+                    owner, source = location
+                    if len(entries) == len(candidates) == 1:
+                        ((owner, source),) = candidates
                     self.subscriptions.add((name, owner, source))
 
-    def _manifest(self, tree, file):
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and base_name(node.func) == "ModuleSpec":
+    def _manifest(self, tree, file, package, namespace):
+        for node, _, values, _, _ in _source_calls(
+            tree.body, package, namespace, {}, module_scope=True
+        ):
+            if isinstance(node, ast.Call) and values[node.func] is ModuleSpec:
                 fields = {kw.arg: kw for kw in node.keywords}
                 name = fields.get("name")
-                value = name.value if name else next(iter(node.args), None)
-                if isinstance(value, ast.Constant):
-                    self.fields[value.value] = {
+                expr = name.value if name else next(iter(node.args), None)
+                value = values.get(expr)
+                if isinstance(value, str):
+                    self.fields[value] = {
                         "spec": f"{file}:{node.lineno}",
                         **{key: f"{file}:{kw.lineno}" for key, kw in fields.items()},
                     }
@@ -249,10 +120,11 @@ class Sources:
         loaded = sys.modules.get(dotted.removesuffix(".__init__"))
         namespace = vars(loaded) if loaded else {}
         tree = parse(path)
-        bindings = _bindings(tree, dotted.rpartition(".")[0])
+        package = dotted.rpartition(".")[0]
         owner = self.owner(relative)
         if path.name == "module.py":
-            self._manifest(tree, file)
+            self._manifest(tree, file, package, namespace)
+        assigned_calls = {}
         for node in tree.body:
             if isinstance(node, (ast.Assign, ast.AnnAssign)):
                 targets = (
@@ -261,22 +133,31 @@ class Sources:
                 for target in targets:
                     if isinstance(target, ast.Name) and target.id in namespace:
                         obj = namespace[target.id]
+                        source = f"{file}:{node.lineno}"
                         if isinstance(node.value, ast.Call):
-                            self.locations[id(obj)] = f"{file}:{node.lineno}"
+                            assigned_calls.setdefault(node.value, []).append(
+                                (obj, source)
+                            )
                         else:
-                            self.locations.setdefault(id(obj), f"{file}:{node.lineno}")
+                            self.alias_locations.setdefault(id(obj), source)
             if isinstance(node, ast.ClassDef):
+                model = namespace.get(node.name)
+                table = (
+                    vars(model).get("__table__") if isinstance(model, type) else None
+                )
+                if table is None:
+                    continue
                 for item in node.body:
                     if isinstance(item, ast.AnnAssign) and isinstance(
                         item.target, ast.Name
                     ):
-                        self.columns[owner, node.name, item.target.id] = (
+                        self.columns[owner, table.name, item.target.id] = (
                             f"{file}:{item.lineno}"
                         )
-                self.columns[owner, node.name, None] = f"{file}:{node.lineno}"
+                self.columns[owner, table.name, None] = f"{file}:{node.lineno}"
 
         if relative == Path(self.package, "main.py"):
-            for line, ref in _mount_entries(tree, dotted.rpartition(".")[0]):
+            for line, ref in _mount_entries(tree, package):
                 self.mounts.setdefault(ref.name, set()).add(f"{file}:{line}")
 
         decorator_starts = {
@@ -285,28 +166,81 @@ class Sources:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             for decorator in node.decorator_list
         }
-        for node in ast.walk(tree):
+        for node, func, values, _, _ in _source_calls(
+            tree.body,
+            package,
+            namespace,
+            {},
+            module_scope=True,
+            decorators=self._decorators,
+        ):
+            source = f"{file}:{node.lineno}"
             if not isinstance(node, ast.Call):
+                event = values[node].event
+                self.subscriptions.add((event.name, owner, source))
+                self._subscription_sites.add(
+                    (event.name, (owner, decorator_starts[node]))
+                )
                 continue
-            func = _call_name(node, bindings)
             kwargs = {kw.arg: kw.value for kw in node.keywords}
             arg = next(iter(node.args), None)
-            source = f"{file}:{node.lineno}"
-            if func == "subscribe":
-                event = _resolve(kwargs.get("event", arg), bindings, namespace)
-                if isinstance(event, EventDefinition):
+            key = kwargs.get("name", kwargs.get("id", arg))
+            key_value = values.get(key)
+            for obj, assignment_source in assigned_calls.get(node, ()):
+                if isinstance(key_value, str) and func in {
+                    "Permission",
+                    "OperationDefinition",
+                    "EventDefinition",
+                    "JobDefinition",
+                    "ScheduleDefinition",
+                }:
+                    # The target can now refer to a different declaration.
+                    if func != type(obj).__name__ or key_value != getattr(
+                        obj, "id" if func == "OperationDefinition" else "name", None
+                    ):
+                        continue
+                    self.locations[id(obj)] = assignment_source
+                else:
+                    self.call_locations[id(obj)] = assignment_source
+            handler_expr = kwargs.get("handler", arg)
+            bound = values[node.func] if handler_expr is not None else None
+            if func == "subscribe" or isinstance(bound, _Subscription):
+                if isinstance(bound, _Subscription):
+                    event = bound.event
+                elif node in decorator_starts:
+                    event = _subscription_event(node, values)
+                    handler_expr = None
+                else:
+                    # Merely creating a decorator does not register a handler.
+                    continue
+                if event is not None:
                     self.subscriptions.add((event.name, owner, source))
                     start = decorator_starts.get(node, source)
-                    self._subscription_decorators[event.name, owner, start] = source
+                    self._subscription_sites.add((event.name, (owner, start)))
+                if loaded and handler_expr is not None:
+                    handler = values[handler_expr]
+                    if isinstance(handler_expr, ast.Lambda):
+                        handler_key = (owner, f"{file}:{handler_expr.lineno}")
+                    elif isinstance(handler, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        start = next(iter(handler.decorator_list), handler).lineno
+                        handler_key = (owner, f"{file}:{start}")
+                    elif callable(handler):
+                        handler_key = id(handler)
+                    else:
+                        continue
+                    if event is not None:
+                        self._subscription_sites.add((event.name, handler_key))
+                    else:
+                        self._unresolved_subscriptions.setdefault(
+                            handler_key, set()
+                        ).add((owner, source))
             elif func == "enqueue":
-                job = _resolve(kwargs.get("job"), bindings, namespace)
+                job = values.get(kwargs.get("job"))
                 if isinstance(job, JobDefinition):
                     self.enqueues.add((job.name, owner, source))
-            elif isinstance(
-                key := kwargs.get("name", kwargs.get("id", arg)), ast.Constant
-            ):
+            elif isinstance(key_value, str):
                 # Declarations can also be constructed inline inside a catalog.
-                self.literals[func, key.value] = source
+                self.literals[func, key_value] = source
 
     def owner(self, path: Path) -> str | None:
         if len(path.parts) >= 3 and path.parts[:2] == (self.package, "modules"):
@@ -314,6 +248,8 @@ class Sources:
         return None
 
     def handler(self, fn):
+        while isinstance(fn, partial):
+            fn = fn.func
         # A callable instance is also a valid job handler. Native callables
         # can lack source, in which case the catalog still locates the job.
         if not inspect.isroutine(fn):
@@ -332,7 +268,10 @@ class Sources:
 
     def declaration(self, obj, name):
         return obj and (
-            self.locations.get(id(obj)) or self.literals.get((type(obj).__name__, name))
+            self.locations.get(id(obj))
+            or self.literals.get((type(obj).__name__, name))
+            or self.call_locations.get(id(obj))
+            or self.alias_locations.get(id(obj))
         )
 
     def field(self, module, key="spec"):

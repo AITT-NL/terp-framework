@@ -51,9 +51,9 @@ BASE_IMAGE_SOURCES: dict[str, str] = {
         "linux/386, amd64, arm/v6, arm/v7, arm64, ppc64le, riscv64 and s390x"
     ),
     "node": (
-        "the registry's OCI image index for node:26-slim, read 2026-12-10 from the registry "
-        "(what docker buildx imagetools inspect --raw reads): Node.js 26.15.0, built "
-        "2026-12-09; the index digest was recomputed from the registry response, for "
+        "the registry's OCI image index for node:26-slim, read 2026-12-18 from the registry "
+        "(what docker buildx imagetools inspect --raw reads): Node.js 26.15.1, built "
+        "2026-12-17; the index digest was recomputed from the registry response, for "
         "linux/amd64, arm64/v8, ppc64le and s390x"
     ),
     "playwright": (
@@ -69,8 +69,8 @@ BASE_IMAGE_SOURCES: dict[str, str] = {
         "registry response"
     ),
     "uv": (
-        "the registry's OCI image index for ghcr.io/astral-sh/uv:0.13.13 (what docker buildx "
-        "imagetools inspect reads), read 2026-12-10: uv 0.13.13, released 2026-12-04, for "
+        "the registry's OCI image index for ghcr.io/astral-sh/uv:0.13.17 (what docker buildx "
+        "imagetools inspect reads), read 2026-12-18: uv 0.13.17, released 2026-12-16, for "
         "linux/amd64 and arm64; the index digest was recomputed from the registry response"
     ),
 }

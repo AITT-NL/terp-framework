@@ -106,7 +106,8 @@ class {model}({bases}, table=True):
     """``id`` / ``created_at`` / ``updated_at`` / ``version`` are inherited — never redeclared."""
 
     __tablename__ = "{table}"
-    # Who sees and changes these rows (`terp guide ownership`): the answer the profile means.
+    # For assignees, participants or inherited visibility, see RowAccess.related
+    # in `terp guide ownership`. Test link mutations and cross-tenant denials too.
 {_row_access_py(profile)}
     name: str = Field(max_length=200, index=True)
 '''
@@ -116,10 +117,12 @@ def _schemas_py(model: str) -> str:
     return f'''\
 """``{model}`` DTOs — compose the kernel schema bases and cap every input string.
 
-Match editable defaults on Create. For example, given quantity: int = Field(default=1)
-on the table, use quantity: int = 1 on Create, quantity: int | None = None on Update
-and quantity: int on Read. Keep declared business bounds on the table so a refusal
-carries the rule ID even on a partial update.
+Match editable table defaults on Create. Repeat string caps on both input
+schemas. For example, use label: str = Field(default="", max_length=80) on
+the table, Create and Update, and label: str on Read. Updates exclude unset
+fields, so omission preserves the stored value. Allow None only when the
+column can be cleared. Keep business bounds on the table so a refusal carries
+the rule ID even on a partial update.
 """
 
 from __future__ import annotations
@@ -137,7 +140,7 @@ class {model}Create(BaseSchema):
 
 
 class {model}Update(BaseUpdateSchema):
-    name: str | None = Field(default=None, max_length=200)
+    name: str = Field(default_factory=str, max_length=200)
     # `version: int` is inherited and required (optimistic concurrency).
 
 
@@ -181,6 +184,10 @@ def _router_py(model: str, name: str, package: str, registered: bool) -> str:
 
 Read tests/{name}/test_{name}_access.py before writing route tests. Reuse its
 terp_module_db setup and pass a caller to create_app via principal_provider.
+
+Register static GET routes before /{{item_id}}. For a count within the caller's
+scope, use _, total = _service.list(session, skip=0, limit=1). Both pagination
+arguments are required. The total counts all matching rows before pagination.
 """
 
 from __future__ import annotations
@@ -189,7 +196,7 @@ import uuid
 
 from fastapi import APIRouter
 
-from terp.core import Page, PaginationDep, SessionDep{authority}
+from terp.core import Page, PaginationDep, SessionDep, WriteSessionDep{authority}
 
 from {package}.modules.{name}.schemas import {model}Create, {model}Read, {model}Update
 from {package}.modules.{name}.service import {model}Service
@@ -207,7 +214,7 @@ _service = {model}Service()
 
 
 @router.post("/", response_model={model}Read, status_code=201)
-{marker('CREATE')}def create_{singular}(payload: {model}Create, session: SessionDep) -> {model}Read:
+{marker('CREATE')}def create_{singular}(payload: {model}Create, session: WriteSessionDep) -> {model}Read:
     return {model}Read.model_validate(_service.create(session, payload))
 
 
@@ -218,7 +225,7 @@ _service = {model}Service()
 
 @router.patch("/{{item_id}}", response_model={model}Read)
 {marker('UPDATE')}def update_{singular}(
-    item_id: uuid.UUID, payload: {model}Update, session: SessionDep
+    item_id: uuid.UUID, payload: {model}Update, session: WriteSessionDep
 ) -> {model}Read:
     return {model}Read.model_validate(_service.update(session, item_id, payload))
 

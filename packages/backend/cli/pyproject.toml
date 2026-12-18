@@ -16,6 +16,9 @@ dependencies = [
     # `terp guide rules` projects the live rule registry; terp-arch is imported lazily
     # (only when that topic is rendered), so it stays off the common `terp guide` path.
     "terp-arch==0.52.0",
+    # Inspect JS, JSX and TypeScript as data without running the app or requiring Node.
+    "tree-sitter>=0.25,<0.28",
+    "tree-sitter-typescript>=0.23.2,<0.24",
     # `terp verify --only env-seams` and `terp smoke` read the compose profiles as data
     # (anchors and `<<:` merge keys resolved), so both answer without a Docker daemon or
     # even the `docker` binary. Declared explicitly rather than leant on: every app

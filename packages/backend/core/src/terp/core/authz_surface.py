@@ -90,7 +90,7 @@ def authz_surface(graph: Mapping[str, Any]) -> dict[str, Any]:
             "policy": module.get("policy"),
             "access": module.get("access"),
             "rows": {
-                table: {"access": rows["access"], "seen_by": rows["seen_by"]}
+                table: {key: rows[key] for key in ("access", "seen_by", "relations") if key in rows}
                 for table, rows in sorted((module.get("rows") or {}).items())
             },
             "endpoints": [

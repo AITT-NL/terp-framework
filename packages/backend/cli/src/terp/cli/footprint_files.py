@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from bisect import bisect_left
 from pathlib import Path
 
 from terp.arch._ast import parse
@@ -86,75 +87,123 @@ def _backend_markers(root, files):
 
 
 # The frontend budget counts markers inside comments, never examples in strings.
-_JS = re.compile(
-    r"""(?P<comment>//[^\n]*|/\*.*?\*/)|(?P<quote>["'\x60])(?:\\.|(?!(?P=quote))[^\\])*(?P=quote)""",
-    re.S,
-)
 _MARKER = re.compile(r"(terp-allow-[a-z0-9-]+)(?::.*)?\s*(?:\*/)?\s*$")
-_JS_TOKEN = re.compile(_JS.pattern + r"|<Trans\b|=>|\+\+|--|#?[\w$]+|[^\s]", re.S)
-_JS_REGEX = re.compile(r"/(?:\\[^\r\n]|\[(?:\\[^\r\n]|[^\]\\\r\n])*\]|[^/\[\\\r\n])+/[a-zA-Z]*")
-_REGEX_PREFIXES = {
-    None, "(", "[", "{", "=", ":", ",", ";", "?", "~", "+", "-",
-    "*", "/", "%", "&", "|", "^", "=>", "return", "throw", "yield", "case",
-    "typeof", "void", "delete",
-}
-_CONTROL_CONDITIONS = {"if", "while", "for", "with", "switch", "catch"}
-_STRING_ID = re.compile(r"""(["'])(.+)\1""", re.S)
 
 
-def _js_tokens(text):
-    previous = None
-    control_head = False
-    parentheses = []
-    offset = 0
-    while match := _JS_TOKEN.search(text, offset):
-        if match[0] == "/" and previous in _REGEX_PREFIXES:
-            match = _JS_REGEX.match(text, match.start()) or match
-        token = match[0]
-        # Prefix negation still expects an operand. A postfix non-null assertion
-        # still ends one. In either case, keep the preceding slash context.
-        if match.lastgroup != "comment" and token != "!":
-            if token == "(":
-                parentheses.append(control_head)
-            elif token == ")" and parentheses and parentheses.pop():
-                # A statement can start with a regex after a control condition.
-                token = None
-            elif token == "else" and previous != ".":
-                token = None
-            control_head = token in _CONTROL_CONDITIONS and previous != "."
-            previous = token
-        yield match
-        offset = match.end()
+def _nodes(root):
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        pending.extend(reversed(node.named_children))
+        yield node
 
 
-def _translation_ids(text, catalog_keys):
-    tokens = [match[0] for match in _js_tokens(text) if match.lastgroup != "comment"]
-    groups = []
-    trans_depth = None
-    for index, token in enumerate(tokens):
-        if token in {"{", "[", "("}:
-            groups.append((token, set()))
-        elif token in {"}", "]", ")"} and groups:
-            opening, properties = groups.pop()
-            if opening == "{" and token == "}" and ("message", None) in properties:
-                yield from (value for key, value in properties if key == "id")
-        elif token == "<Trans":
-            trans_depth = len(groups)
-        elif token == ">" and trans_depth == len(groups):
-            trans_depth = None
-        elif token in {"id", "'id'", '"id"', "message", "'message'", '"message"'}:
-            key = token.strip("\"'")
-            separator, *value = tokens[index + 1 : index + 3] or [None]
-            literal = _STRING_ID.fullmatch(value[0]) if value and key == "id" else None
-            if separator == ":":
-                if literal and literal[2] in catalog_keys:
-                    yield literal[2]
-                if groups and groups[-1][0] == "{" and tokens[index - 1] in {"{", ","}:
-                    if key == "message" or literal:
-                        groups[-1][1].add((key, literal[2] if literal else None))
-            elif separator == "=" and token == "id" and trans_depth == len(groups):
-                if literal:
-                    yield literal[2]
+def _script_identifiers(root):
+    """In classic scripts await can be a binding in non-async functions.
+
+    The TS grammar parses it as an operator, which can turn division into
+    a regex literal. Only reclassify real tokens, preserving byte offsets.
+    """
+    for node in _nodes(root):
+        if node.type != "await_expression":
+            continue
+        if re.match(rb"await\s*=>", node.text):
+            yield node.start_byte
+            continue
+        scope = node.parent
+        while scope:
+            if scope.type in {
+                "function_declaration",
+                "function_expression",
+                "arrow_function",
+                "method_definition",
+                "generator_function",
+                "generator_function_declaration",
+            }:
+                if not any(child.type == "async" for child in scope.children):
+                    yield node.start_byte
+                break
+            scope = scope.parent
+
+
+def _syntax(text, suffix):
+    """Parse source as data. Never load a project's JS or TypeScript configuration."""
+    from tree_sitter import Language, Parser
+    import tree_sitter_typescript as ts
+
+    grammar = (
+        ts.language_typescript if suffix in {".ts", ".mts", ".cts"} else ts.language_tsx
+    )
+    parser = Parser(Language(grammar()))
+    source = text.encode()
+    root = parser.parse(source).root_node
+    if suffix in {".js", ".cjs", ".jsx"} and b"await" in source:
+        # An unparenthesized arrow can hide the body until the parameter
+        # itself has been reclassified. Bound the extra work to two passes.
+        for _ in range(2):
+            revised = bytearray(source)
+            for offset in _script_identifiers(root):
+                revised[offset] = ord("_")
+            if revised == source:
+                break
+            source = bytes(revised)
+            root = parser.parse(source).root_node
+    return root
+
+
+def _content(node):
+    return (child for child in node.named_children if child.type != "comment")
+
+
+def _literal(node):
+    while node and node.type in {
+        "jsx_expression",
+        "parenthesized_expression",
+        "as_expression",
+        "satisfies_expression",
+        "non_null_expression",
+    }:
+        node = next(_content(node), None)
+    if node and (
+        node.type == "string"
+        or (
+            node.type == "template_string"
+            and not any(
+                child.type == "template_substitution" for child in node.named_children
+            )
+        )
+    ):
+        return node.text[1:-1].decode()
+    return None
+
+
+def _translations(node, catalog):
+    """Only runtime descriptors, references to known ids and Trans tags count."""
+    if node.type == "object":
+        fields = {}
+        for pair in node.named_children:
+            if pair.type == "pair":
+                key = pair.child_by_field_name("key")
+                fields[_literal(key) or key.text.decode()] = pair.child_by_field_name(
+                    "value"
+                )
+        identifier = _literal(fields.get("id"))
+        if identifier and ("message" in fields or identifier in catalog):
+            yield identifier
+    elif node.type in {"jsx_opening_element", "jsx_self_closing_element"}:
+        name = node.child_by_field_name("name")
+        if name and name.text == b"Trans":
+            for attr in node.children_by_field_name("attribute"):
+                if attr.type != "jsx_attribute":
+                    continue
+                children = _content(attr)
+                key = next(children, None)
+                if (
+                    key
+                    and key.text == b"id"
+                    and (identifier := _literal(next(children, None)))
+                ):
+                    yield identifier
 
 
 def _frontend(root, files, module, operations):
@@ -165,40 +214,45 @@ def _frontend(root, files, module, operations):
     }
     markers = []
     for path in files:
-        if Path(path).suffix not in {
-            ".ts",
-            ".tsx",
-            ".mts",
-            ".cts",
-            ".js",
-            ".jsx",
-            ".mjs",
-            ".cjs",
-        }:
+        suffix = Path(path).suffix
+        if suffix not in {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}:
             continue
         text = (root / path).read_text(encoding="utf-8")
-        # A new source-locale descriptor need not have a target catalog entry yet.
-        translations.update(_translation_ids(text, keys))
-        if "terp-allow-" in text:
-            for comment in _js_tokens(text):
-                if comment.lastgroup == "comment":
-                    start = text.count("\n", 0, comment.start()) + 1
-                    for line, content in enumerate(comment[0].splitlines(), start):
-                        if match := _MARKER.search(content):
-                            markers.append(
-                                _marker(
-                                    "frontend/escape-hatch-budget.json",
-                                    match[1],
-                                    path,
-                                    line,
-                                )
+        # Tree-sitter rows count LF. JavaScript has two more line separators.
+        separators = [
+            m.start() for m in re.finditer(rb"\xe2\x80[\xa8\xa9]", text.encode())
+        ]
+        for node in _nodes(_syntax(text, suffix)):
+            translations.update(_translations(node, keys))
+            if node.type == "comment":
+                for line, content in enumerate(
+                    node.text.decode().splitlines(),
+                    node.start_point.row + 1 + bisect_left(separators, node.start_byte),
+                ):
+                    if match := _MARKER.search(content):
+                        markers.append(
+                            _marker(
+                                "frontend/escape-hatch-budget.json",
+                                match[1],
+                                path,
+                                line,
                             )
+                        )
     return sorted(translations), markers
 
 
 def inventory(root, package, module, tree, graph):
     backend = _files(root, tree.path.parent)
-    frontend = _files(root, root / "frontend/src/modules" / tree.label)
+    frontend_root = root / "frontend/src/modules"
+    frontend_directory = next(
+        (
+            path
+            for path in frontend_root.glob("*")
+            if path.name == module and path.is_dir() and not path.is_symlink()
+        ),
+        frontend_root / tree.label,
+    )
+    frontend = _files(root, frontend_directory)
     declarations = graph.declarations(module)
     registry = root / "control_plane/modules" / f"{module}.py"
     authority = [registry.relative_to(root).as_posix()] if registry.is_file() else []
