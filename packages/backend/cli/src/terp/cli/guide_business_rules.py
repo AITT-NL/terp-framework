@@ -23,6 +23,15 @@ The path, in order. Each step's check names what the next one needs:
 The pin (rules-surface.json) and the confirmations (rules-approvals.json) are the
 owner's to record. Run verify to learn what it wants rather than reading how it works.
 
+Preview a date rule on one scaffolded table with an empty Decisions() from the Git root:
+
+    terp rules date-order bookings --start starts_on --end ends_on --same-day allow --empty-end allow
+
+Use a required start date. Choose allow or reject for each policy. Review the
+JSON diff, then repeat with --apply REVISION to edit models.py and module.py.
+Refresh the preview after any edit. Check existing rows with terp rules check-data.
+The owner's separate approval and the checks above still apply.
+
 Author a rule
 
 From a fresh app, run `uv run terp new module quotes`. The two files below bind

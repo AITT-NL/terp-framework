@@ -85,7 +85,26 @@ export function use__PASCAL__Editor<R extends {
 """
 
 
-_VIEW_TEST_TSX = """// The `__NAME__` module's first frontend test, written in the same breath as the view for
+# The reviewed list commands replace the list test and keep this one (terp rules).
+EDITOR_TEST_TSX = """\
+it("keeps a dirty draft pinned during refresh", () => {
+  const { result, rerender } = renderHook(
+    (version) => use__PASCAL__Editor({
+      id: "one", version, name: "Original", available_transitions: ["reviewed"],
+    }, "scope"),
+    { initialProps: 1 },
+  );
+  expect(result.current.actions).toEqual(["reviewed"]);
+  act(() => result.current.setDraft("Edit"));
+  rerender(2);
+  expect(result.current.draft).toBe("Edit");
+  expect(result.current.issue).toBe("conflict");
+  expect(result.current.actions).toEqual([]);
+});
+"""
+
+_VIEW_TEST_TSX = (
+    """// The `__NAME__` module's first frontend test, written in the same breath as the view for
 // the same reason the backend test package is (ADR 0119): a module whose default shape has
 // no test owes a debt nobody mentioned, and until the vitest seam existed the frontend had
 // nowhere to pay it. Run it with `npm --prefix frontend test`; `terp verify` runs it too.
@@ -101,21 +120,9 @@ import { __PASCAL__List } from "./__PASCAL__List";
 import { use__PASCAL__Editor } from "./use__PASCAL__Editor";
 import { moduleTitle } from "./title";
 
-it("keeps a dirty draft pinned during refresh", () => {
-  const { result, rerender } = renderHook(
-    (version) => use__PASCAL__Editor({
-      id: "one", version, name: "Original", available_transitions: ["reviewed"],
-    }, "scope"),
-    { initialProps: 1 },
-  );
-  expect(result.current.actions).toEqual(["reviewed"]);
-  act(() => result.current.setDraft("Edit"));
-  rerender(2);
-  expect(result.current.draft).toBe("Edit");
-  expect(result.current.issue).toBe("conflict");
-  expect(result.current.actions).toEqual([]);
-});
-
+"""
+    + EDITOR_TEST_TSX
+    + """
 describe("__PASCAL__List", () => {
   it("renders its page title", () => {
     const { container } = render(<__PASCAL__List />);
@@ -132,6 +139,7 @@ describe("__PASCAL__List", () => {
   });
 });
 """
+)
 
 
 def frontend_files(name: str, pascal: str, model: str) -> dict[str, str]:
