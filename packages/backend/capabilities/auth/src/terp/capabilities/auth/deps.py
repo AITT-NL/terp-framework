@@ -101,7 +101,7 @@ def build_get_principal(
         if token_validator is not None:
             if not token_validator(session, claims):
                 return None
-            bind_credential_check(connection, lambda active: token_validator(active, claims))
+            bind_credential_check(connection, claims.subject, lambda active: token_validator(active, claims))
         return Principal(id=claims.subject, role=claims.role, kind=str(claims.kind))
 
     if token_validator is not None:

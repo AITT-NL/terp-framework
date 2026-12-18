@@ -108,3 +108,15 @@ it("clears a reverted edit and adopts the confirmed version for edits made durin
   await act(async () => { await result.current.save(save); });
   expect(save).toHaveBeenCalledExactlyOnceWith("next", 2, "a");
 });
+
+
+it("does not confirm a stale response or discard a newer edit after a slow reload", async () => {
+  const { result } = mounted();
+  act(() => result.current.setDraft("mine"));
+  await act(async () => { await result.current.save(async () => first); });
+  expect(result.current).toMatchObject({ issue: "interrupted", dirty: true, draft: "mine" });
+  const slow = result.current.resolve;
+  act(() => result.current.setDraft("newer"));
+  expect(slow(second, "discard")).toBe(false);
+  expect(result.current.draft).toBe("newer");
+});

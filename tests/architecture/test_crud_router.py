@@ -31,6 +31,8 @@ from terp.core import (
     build_crud_router,
     create_app,
     get_session,
+    WriteSessionDep,
+    SessionDep,
 )
 from terp.core.routing import declared_operation
 
@@ -270,8 +272,17 @@ def test_guarded_projection_and_revocation_rollback_nested_writes(terp_module_db
                 if entity.name == "revoked":
                     current = False
 
+    from pydantic import field_serializer
+
+    class Rendered(_WidgetRead):
+        @field_serializer("name", when_used="json")
+        def encode_name(self, value: str, info) -> str:
+            if value == "unrenderable" and info.by_alias:
+                raise ValueError("the response serializer refused")
+            return value
+
     router = build_crud_router(
-        Nested(), read_schema=_WidgetRead, create_schema=_WidgetCreate, update_schema=_WidgetUpdate
+        Nested(), read_schema=Rendered, create_schema=_WidgetCreate, update_schema=_WidgetUpdate
     )
     module = ModuleSpec(name="widgets", router=router, policy=Policy.default(),
                         access=ModuleAccess(assignable=True, label="Widgets"))
@@ -306,6 +317,10 @@ def test_guarded_projection_and_revocation_rollback_nested_writes(terp_module_db
             assert snapshot() == before
             assert http.patch(url, json={"name": "bad", "version": 1}).status_code == 500
             assert snapshot() == before
+        assert http.post(path, json={"name": "unrenderable"}).status_code == 500
+        assert snapshot() == before
+        assert http.patch(url, json={"name": "unrenderable", "version": 1}).status_code == 500
+        assert snapshot() == before
         assert http.patch(url, json={"name": "demoted", "version": 1}).status_code == 403
         assert snapshot() == before
         rank = int(Roles.EDITOR)
@@ -381,3 +396,93 @@ def test_commit_check_cannot_write_or_miss_a_late_flush(terp_module_db):
             service.create(session, _WidgetCreate(name="before"))
     with Session(engine) as session:
         assert service.list(session, skip=0, limit=1)[1] == 0
+
+
+def test_manual_response_validation_rolls_back_the_whole_batch(terp_module_db):
+    from fastapi import FastAPI
+
+    terp_module_db(_Widget)
+    app = FastAPI()
+    service = _WidgetService()
+
+    @app.post("/", response_model=_WidgetRead)
+    def bad_projection(session: WriteSessionDep):
+        for name in ("first", "second"):
+            service.create(session, _WidgetCreate(name=name))
+        return {"name": "missing fields"}
+
+    @app.get("/")
+    def count(session: SessionDep) -> int:
+        return service.list(session, skip=0, limit=1)[1]
+
+    with TestClient(app, raise_server_exceptions=False) as http:
+        assert http.post("/").status_code == 500
+        assert http.get("/").json() == 0
+
+
+def test_permission_matrix_preserves_dispatch_order_by_method():
+    from fastapi import FastAPI
+    from terp.core.testing import assert_permission_matrix
+
+    app = FastAPI()
+    root = "/api/v1/articles"
+
+    def handler():
+        return None
+
+    app.get(root + "/{item}")(handler)
+    app.post(root + "/publish", status_code=403)(handler)
+    app.post(root + "/{item}")(handler)
+    with TestClient(app) as http:
+        matrix = {
+            ("GET", "/{item}"): {"reader": (200, http.get(root + "/1"))},
+            ("POST", "/{item}"): {"writer": (200, http.post(root + "/1"))},
+            ("POST", "/publish"): {"reader": (403, http.post(root + "/publish"))},
+        }
+    assert_permission_matrix(app, "articles", matrix)
+    app.post(root + "/publish")(handler)
+    with pytest.raises(AssertionError, match="Duplicate route"):
+        assert_permission_matrix(app, "articles", matrix)
+
+
+def test_reused_session_drops_prior_request_grants(terp_module_db):
+    from terp.core import ModuleAccess, Principal, Roles
+    from terp.core.db import get_engine
+    from terp.core.request_authorization import retain_write_check, write_checks
+
+    terp_module_db(_Widget)
+    caller = Principal(id=uuid.uuid4(), role=Roles.VIEWER)
+    router = build_crud_router(
+        _WidgetService(), read_schema=_WidgetRead, create_schema=_WidgetCreate, update_schema=_WidgetUpdate
+    )
+    module = ModuleSpec(name="widgets", router=router, policy=Policy.default(),
+                        access=ModuleAccess(assignable=True, label="Widgets"))
+    def provider(session: SessionDep):
+        # The provider itself can register a credential check before the route guard runs.
+        subject = caller.id
+        retain_write_check(session, lambda active: subject == caller.id)
+        return caller
+
+    app = create_app([module], principal_provider=provider,
+                     module_rank_resolver=lambda session, user, module: int(Roles.EDITOR) if user == caller.id else 0)
+    with Session(get_engine()) as shared, TestClient(app) as http:
+        app.dependency_overrides[get_session] = lambda: shared
+        for name in ("first", "second"):
+            caller = Principal(id=uuid.uuid4(), role=Roles.VIEWER)
+            assert http.post("/api/v1/widgets/", json={"name": name}).status_code == 201
+            assert not write_checks(shared)
+
+
+def test_guard_supports_a_session_double_on_a_route_that_needs_no_store():
+    router = APIRouter()
+
+    @router.get("/")
+    @route_policy(Policy.public(reason="public probe"))
+    def health() -> bool:
+        return True
+
+    app = create_app([ModuleSpec(name="widgets", router=router,
+                                 policy=Policy.public(reason="public probe"))])
+    app.dependency_overrides[get_session] = lambda: None
+    with TestClient(app) as http:
+        assert http.get("/api/v1/widgets/").json() is True

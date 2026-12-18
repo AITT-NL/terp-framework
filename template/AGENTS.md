@@ -54,8 +54,8 @@ fails closed with precise, fixable messages.
 
 ## Record changes
 
-- Use `write_transaction(session)` around service writes and construction of the
-  response DTO. Keep nested writes, durable audit and outbox records on that session.
+- Use `WriteSessionDep` for routes that return a DTO after a write. FastAPI finishes
+  serialization before commit. Use `write_transaction(session)` for service batches. Keep nested writes, durable audit and outbox records on that session.
   Generated CRUD does this already. A live authorization check must read the store.
 - Use `RowAccess.related` for direct assignees, membership, participants or inherited
   parent visibility. Specify read, write and delete separately. A parent path inherits

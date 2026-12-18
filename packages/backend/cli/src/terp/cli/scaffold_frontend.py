@@ -78,7 +78,8 @@ export function use__PASCAL__Editor<R extends {
   row: R, scope: string,
 ) {
   const editor = useVersionedEditor(row, (value) => value.name, scope);
-  const actions = editor.dirty || editor.saving || editor.issue ? [] : row.available_transitions ?? [];
+  const actions = editor.dirty || editor.saving || editor.issue || row.version !== editor.base.version
+    ? [] : row.available_transitions ?? [];
   return { ...editor, actions };
 }
 """

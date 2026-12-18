@@ -117,6 +117,7 @@ def require_relation(session, entity, *, deleting=False, creating=False, retain=
                 raise PermissionDeniedError()
             if retain:
                 commit_validation.require_at_commit(session, check)
+    return paths, proposed
 
 
 def _grant(paths, values, actor):
@@ -132,14 +133,36 @@ def _grant(paths, values, actor):
     return allowed
 
 
+_CHECKED_KEYS = object()
+
+
 @sa.event.listens_for(Session, "before_flush")
 def _enforce_relations(session, flush, instances):
     # Cover hooks, savepoints and automatic flushes too. Check the original
     # row directly in the database before its relationship keys can change.
-    for row in session.new:
-        require_relation(session, row, creating=True)
-    for row in session.dirty:
-        archived = isinstance(row, SoftDeleteMixin) and sa.inspect(row).attrs["deleted_at"].history.has_changes()
-        require_relation(session, row, deleting=archived)
-    for row in session.deleted:
-        require_relation(session, row, deleting=True)
+    checked = flush.attributes[_CHECKED_KEYS] = {}
+    for rows, creating, deleting in (
+        (session.new, True, False), (session.dirty, False, False), (session.deleted, False, True)
+    ):
+        for row in rows:
+            archived = isinstance(row, SoftDeleteMixin) and sa.inspect(row).attrs["deleted_at"].history.has_changes()
+            snapshot = require_relation(session, row, creating=creating, deleting=deleting or archived and not creating)
+            if snapshot is not None:
+                checked[sa.inspect(row)] = (snapshot, deleting)
+
+
+@sa.event.listens_for(Session, "after_flush")
+def _verify_flushed_keys(session, flush):
+    """ORM relationship synchronization can change a key after before_flush."""
+    from terp.core.row_access import declared_row_access
+
+    checked = flush.attributes[_CHECKED_KEYS]
+    for state, (deleted, list_only) in flush.states.items():
+        access = declared_row_access(state.class_)
+        if list_only or access is None or access.relations is None:
+            continue
+        if state not in checked:
+            raise PermissionDeniedError()
+        (paths, proposed), deleting = checked[state]
+        if deleting != deleted or proposed != tuple(state.dict.get(path.local) for path in paths):
+            raise PermissionDeniedError()

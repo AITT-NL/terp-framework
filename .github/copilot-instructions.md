@@ -60,7 +60,7 @@ a guard to make a change pass:
 ## Reviewing shared record changes
 
 Check existing consumers, the rendered module, both sets of agent instructions and an
-executable example. Look for DTO projection inside `write_transaction` and a denial
+executable example. Look for `WriteSessionDep` on projected writes and a denial
 in `assert_permission_matrix` for every restricted mutation. Review both endpoints
 of a `RowAccess.related` path and who can edit the link. Verify authority again when
 saving. The UI can use `available_transitions` and `useVersionedEditor` to show the

@@ -88,6 +88,7 @@ class _TransactionWrites:
     validating: bool = False
     refusal: str = ""
     refused: Exception | None = None
+    rollback: ExitStack = field(default_factory=ExitStack)
     sqlite_listeners: ExitStack = field(default_factory=ExitStack)
 
 
@@ -114,8 +115,12 @@ class WriteJournal:
         journals = session.info.get(self)
         if journals and (journal := journals.pop(tx, None)):
             journal.sqlite_listeners.close()
+            journal.rollback.close()
             if not journals:
                 del session.info[self]
+
+    def on_rollback(self, session: Session, cleanup: Callable[[], None]) -> None:
+        self._journal(session).rollback.callback(cleanup)
 
     def _journal(self, session: Session, tx: SessionTransaction | None = None) -> _TransactionWrites:
         tx = tx or session.get_nested_transaction() or session.get_transaction()

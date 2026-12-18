@@ -301,3 +301,35 @@ def test_registered_predicate_gates_writes_through_the_chokepoint(engine: Engine
     with Session(engine) as session, bind_audit_actor(uuid.uuid4()):
         with pytest.raises(PermissionDeniedError):
             service.update(session, plain_id, _DocUpdate(label="y", version=version))
+
+
+@pytest.mark.parametrize("operation", ["update", "delete"])
+def test_a_hook_cannot_commit_after_an_object_grant_is_lost(engine, operation):
+    allowed = True
+
+    class LockingService(_OAPlainService):
+        def _after_write(self, session, row, action):
+            nonlocal allowed
+            if action is not AuditAction.CREATED:
+                allowed = False
+
+    register_object_authz_predicate(lambda model, row, actor, action: allowed)
+    service = LockingService()
+    with Session(engine) as session:
+        key = service.create(session, _DocCreate(label="original")).id
+        with pytest.raises(PermissionDeniedError):
+            if operation == "update":
+                service.update(session, key, _DocUpdate(label="new", version=1))
+            else:
+                service.delete(session, key)
+        assert service.get(session, key).label == "original"
+
+
+def test_hook_cannot_clear_the_stamped_owner(engine):
+    class ClearingService(_OADocService):
+        def _after_write(self, session, row, action):
+            row.owner_id = None
+
+    with Session(engine) as session, bind_audit_actor(uuid.uuid4()):
+        with pytest.raises(PermissionDeniedError):
+            ClearingService().create(session, _DocCreate(label="bad"))

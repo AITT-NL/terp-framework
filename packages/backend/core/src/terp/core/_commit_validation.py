@@ -141,8 +141,10 @@ class CommitValidation(WriteJournal):
     def _committed(self, session: Session) -> None:
         journal = self._journal(session)
         changes = journal.changes
+        rollback = journal.rollback.pop_all()
         if nested := session.get_nested_transaction():
             parent = self._journal(session, nested.parent)
+            parent.rollback.callback(rollback.close)
             parent.changes.extend(changes)
             parent.checks.extend(journal.checks)
             parent.refused = parent.refused or journal.refused

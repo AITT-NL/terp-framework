@@ -21,7 +21,7 @@ from typing import Final
 from fastapi import APIRouter, Depends
 
 from terp.core import (
-    write_transaction,
+    WriteSessionDep,
     AuthenticationError,
     ModuleSpec,
     PermissionDeniedError,
@@ -136,33 +136,31 @@ def read_status(
 @no_idempotency
 @operation(MFA_ENROL)
 def begin_enrolment(
-    session: SessionDep, principal: Principal | None = Depends(get_principal)
+    session: WriteSessionDep, principal: Principal | None = Depends(get_principal)
 ) -> MfaSecretIssued:
     # The only response in this capability that carries a plaintext secret, and the only
     # moment one crosses the boundary: an authenticator app cannot be enrolled without
     # it. It is not stored in this form and no read DTO can return it again.
     caller = _caller(principal)
-    with write_transaction(session):
-        return _service.begin_enrolment(
-            session,
-            caller.id,
-            account=str(caller.id),
-            issuer=active_mfa_issuer(),
-        )
+    return _service.begin_enrolment(
+        session,
+        caller.id,
+        account=str(caller.id),
+        issuer=active_mfa_issuer(),
+    )
 
 
 @router.post("/confirm", response_model=MfaEnrolmentRead)
 @operation(MFA_CONFIRM)
 def confirm_enrolment(
     payload: MfaCodeRequest,
-    session: SessionDep,
+    session: WriteSessionDep,
     principal: Principal | None = Depends(get_principal),
 ) -> MfaEnrolmentRead:
     caller = _caller(principal)
-    with write_transaction(session):
-        return MfaEnrolmentRead.model_validate(
-            _service.confirm_enrolment(session, caller.id, payload.code)
-        )
+    return MfaEnrolmentRead.model_validate(
+        _service.confirm_enrolment(session, caller.id, payload.code)
+    )
 
 
 @router.delete("/", status_code=204)

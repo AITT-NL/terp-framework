@@ -52,7 +52,7 @@ from terp.core.cache import (
 from terp.core.config import Settings, get_settings, settings
 from terp.core.control_plane import ControlPlane
 from terp.core.crud import build_crud_router
-from terp.core.db import SessionDep, get_session
+from terp.core.db import SessionDep, WriteSessionDep, get_session
 from terp.core.errors import (
     AppError,
     AuthenticationError,
@@ -265,7 +265,6 @@ __all__ = [
     "AuthorizationRequirement",
     "BaseSchema",
     "BaseService",
-    "write_transaction",
     "BaseTable",
     "BaseUpdateSchema",
     "BeginOutcome",
@@ -354,12 +353,12 @@ __all__ = [
     "RateLimit",
     "ReadinessProbe",
     "Ref",
+    "Relation",
     "RequestAuthorization",
     "RetryPolicy",
     "Role",
     "Roles",
     "RowAccess",
-    "Relation",
     "Rules",
     "ScheduleCatalog",
     "ScheduleDefinition",
@@ -394,11 +393,13 @@ __all__ = [
     "ValidationFailedError",
     "WeakPasswordError",
     "Window",
+    "WriteSessionDep",
     "acquire_lease",
     "active_lease_store",
     "aggregate",
     "as_role",
     "assert_references_declare_delete_behaviour",
+    "available_transitions",
     "bind_audit_actor",
     "bind_transition_principal",
     "build_access_model",
@@ -414,7 +415,6 @@ __all__ = [
     "decide",
     "decide_requirement",
     "declared_operation",
-    "available_transitions",
     "declared_rules",
     "decrypt_config",
     "derive_key",
@@ -478,7 +478,6 @@ __all__ = [
     "release_lease",
     "renew_lease",
     "request_authorization",
-    "retain_write_check",
     "request_id_ctx",
     "required_permission",
     "required_permission_ref",
@@ -486,6 +485,7 @@ __all__ = [
     "resolve_migration_target",
     "resolve_migration_trees",
     "resolve_time_zone",
+    "retain_write_check",
     "round_to_column",
     "route_permission_refs",
     "route_policy",
@@ -496,4 +496,5 @@ __all__ = [
     "undeclared_references",
     "unreachable_reference_actions",
     "validate_password",
+    "write_transaction",
 ]

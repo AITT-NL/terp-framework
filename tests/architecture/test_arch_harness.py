@@ -1938,6 +1938,9 @@ def test_mutations_emit_audit(tmp_path: pathlib.Path) -> None:
     _write(app, "modules/notes/service.py", "session.add(note)\nsession.commit()\n")
     assert _rule_names(check_mutations_emit_audit(app)) == {"mutations_emit_audit"}
 
+    _write(app, "modules/notes/service.py", "def save(conn: WriteSessionDep):\n    conn.commit()\n")
+    assert _rule_names(check_mutations_emit_audit(app)) == {"mutations_emit_audit"}
+
     # session.delete is the same drift, and a differently-named session var too.
     _write(app, "modules/notes/service.py", "db.delete(row)\n")
     assert _rule_names(check_mutations_emit_audit(app)) == {"mutations_emit_audit"}

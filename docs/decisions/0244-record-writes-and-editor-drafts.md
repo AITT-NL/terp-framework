@@ -12,7 +12,9 @@ admission and commit. A retry in either situation can do real damage.
 
 ## Decision
 
-Use `write_transaction(session)` around a service call and response construction.
+Use `WriteSessionDep` on HTTP handlers that write and return a DTO. The transaction
+closes after serialization and before sending the response. Group service calls
+outside HTTP with `write_transaction(session)`.
 A service called alone still owns its commit. Nested calls share a guarded session,
 flush for constraint and version checks, and leave the outer unit to commit. A
 failed projection rolls back the rows, database audit records and outbox together.

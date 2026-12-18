@@ -40,7 +40,7 @@ from terp.core.audit import (
 from terp.core.base_models import OwnedMixin
 from terp.core.config import get_settings
 from terp.core.control_plane import ControlPlane
-from terp.core.db import get_session
+from terp.core.db import _guard_session
 from terp.core.errors import (
     AppError,
     AuthenticationError,
@@ -220,8 +220,8 @@ def build_guard(
 
     def guard(
         connection: HTTPConnection,
+        session: Session = Depends(_guard_session),
         principal: Principal | None = Depends(principal_provider),
-        session: Session = Depends(get_session),
     ) -> None:
         # Resolve the matched endpoint once. Both checks use this exact policy.
         scope = getattr(connection, "scope", None) or {}

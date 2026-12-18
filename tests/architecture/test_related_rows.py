@@ -187,3 +187,33 @@ def test_served_session_never_uses_a_rebound_audit_identity(engine):
         assert not session.exec(select(RelationalAssignment)).all()
         with pytest.raises(PermissionDeniedError):
             service.create(session, Create(assignee_id=caller, project_id=uuid4()))
+
+
+def test_final_relationship_keys_are_checked_even_in_report_mode(engine):
+    from terp.core._commit_validation import commit_validation
+
+    actor = uuid4()
+
+    def redirect(mapper, connection, row):
+        row.assignee_id = uuid4()
+
+    sa.event.listen(RelationalAssignment, "before_insert", redirect)
+    try:
+        with commit_validation.pytest_mode("report"), Session(engine) as session, bind_audit_actor(actor):
+            with pytest.raises(PermissionDeniedError):
+                RelationalAssignments().create(session, Create(assignee_id=actor, project_id=uuid4()))
+            assert session.exec(select(RelationalAssignment)).all() == []
+    finally:
+        sa.event.remove(RelationalAssignment, "before_insert", redirect)
+
+
+def test_unchecked_rows_added_late_in_a_flush_are_refused(engine):
+    actor = uuid4()
+    with Session(engine) as session, bind_audit_actor(actor):
+        @sa.event.listens_for(session, "before_flush")
+        def late_insert(active, flush, instances):
+            active.add(RelationalAssignment(project_id=uuid4(), assignee_id=actor))
+
+        with pytest.raises(PermissionDeniedError):
+            RelationalAssignments().create(session, Create(assignee_id=actor, project_id=uuid4()))
+        assert not session.exec(select(RelationalAssignment)).all()

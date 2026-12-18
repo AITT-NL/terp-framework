@@ -1,5 +1,5 @@
 import {
-  Alert, Button, Field, Input, Stack, Trans, unwrap, useTerpClient, useVersionedEditor,
+  Alert, Button, Field, Input, Stack, Trans, unwrap, useAuth, useTerpClient, useVersionedEditor,
 } from "@terpjs/react-core";
 import type { paths, components } from "../../api/schema";
 
@@ -7,7 +7,8 @@ type Note = components["schemas"]["NoteRead"];
 
 export function NoteEditor({ note, reload }: { note: Note; reload: () => Promise<void> }) {
   const client = useTerpClient<paths>();
-  const edit = useVersionedEditor(note, (row) => row.title);
+  const caller = useAuth().currentUser();
+  const edit = useVersionedEditor(note, (row) => row.title, caller?.id);
 
   async function save() {
     const confirmed = await edit.save(async (title, version, id) =>

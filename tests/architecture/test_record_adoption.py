@@ -11,7 +11,7 @@ from terp.cli import new_module
 ROOT = Path(__file__).resolve().parents[2]
 ADOPTION = {
     # feature: (existing consumer, executable example)
-    "write_transaction": (
+    "WriteSessionDep": (
         "apps/example/app/modules/notes/router.py", "tests/architecture/test_crud_router.py",
     ),
     "assert_permission_matrix": (
@@ -52,15 +52,12 @@ def _unprotected(source):
         if not any(isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute)
                    and d.func.attr in {"post", "put", "patch", "delete"} for d in fn.decorator_list):
             continue
-        protected = {
-            call for block in ast.walk(fn) if isinstance(block, ast.With)
-            and any(isinstance(item.context_expr, ast.Call)
-                    and ast.unparse(item.context_expr.func) == "write_transaction" for item in block.items)
-            for call in ast.walk(block) if isinstance(call, ast.Call)
-        }
+        if any(arg.arg == "session" and isinstance(arg.annotation, ast.Name)
+               and arg.annotation.id == "WriteSessionDep" for arg in fn.args.args):
+            continue
         for call in ast.walk(fn):
             if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
-                    and call.func.attr in {"create", "update", "model_validate"} and call not in protected):
+                    and call.func.attr in {"create", "update", "model_validate"}):
                 yield fn.name
 
 

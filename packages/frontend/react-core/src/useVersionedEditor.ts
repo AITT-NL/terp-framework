@@ -74,7 +74,7 @@ function editor<R extends RecordVersion, D>(record: R, project: (row: R) => D) {
       try {
         const saved = await write(draft, base.version, base.id);
         if (!active) return false;
-        if (!valid(saved, base.version)) throw new Error("Unconfirmed record version");
+        if (!valid(saved, base.version + 1)) throw new Error("Unconfirmed record version");
         const latest = state.latest.version > saved.version ? state.latest : saved;
         if (revision === submitted) update(clean(latest));
         else update({ base: saved, latest, saving: false, issue: latest === saved ? null : "conflict" });
@@ -107,5 +107,9 @@ export function useVersionedEditor<R extends RecordVersion, D>(
   useLayoutEffect(store.mount, [store]);
   useLayoutEffect(() => store.refresh(record), [store, record]);
   const state = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
-  return { ...state, setDraft: store.setDraft, save: store.save, resolve: store.resolve };
+  function resolve(fresh: R, decision: "discard" | "keep") {
+    // A user may have edited again while a reconciliation read was in flight.
+    return state === store.snapshot() && store.resolve(fresh, decision);
+  }
+  return { ...state, setDraft: store.setDraft, save: store.save, resolve };
 }

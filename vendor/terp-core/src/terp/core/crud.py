@@ -21,9 +21,9 @@ from fastapi import APIRouter
 from sqlmodel import SQLModel, Session
 
 from terp.core.base_models import BaseTable, BaseUpdateSchema
-from terp.core.base_service import BaseService, write_transaction
+from terp.core.base_service import BaseService
 from terp.core.rules import validate_rule_inputs
-from terp.core.db import SessionDep
+from terp.core.db import SessionDep, WriteSessionDep
 from terp.core.operations import OperationDefinition
 from terp.core.pagination import Page, PaginationDep
 from terp.core.routing import operation
@@ -126,23 +126,17 @@ def build_crud_router[
         )
 
     def create_item(payload, session):
-        with write_transaction(session):
-            row = service.create(session, payload)
-            session.refresh(row)
-            result = read(session, row)
-            result.model_dump(mode="json")
-            return result
+        row = service.create(session, payload)
+        session.refresh(row)
+        return read(session, row)
 
     def get_item(item_id, session):
         return read(session, service.get(session, item_id))
 
     def update_item(item_id, payload, session):
-        with write_transaction(session):
-            row = service.update(session, item_id, payload)
-            session.refresh(row)
-            result = read(session, row)
-            result.model_dump(mode="json")
-            return result
+        row = service.update(session, item_id, payload)
+        session.refresh(row)
+        return read(session, row)
 
     def delete_item(item_id, session):
         service.delete(session, item_id)
@@ -159,7 +153,7 @@ def build_crud_router[
     }
     create_item.__annotations__ = {
         "payload": create_schema,
-        "session": SessionDep,
+        "session": WriteSessionDep,
         "return": read_schema,
     }
     get_item.__annotations__ = {
@@ -170,7 +164,7 @@ def build_crud_router[
     update_item.__annotations__ = {
         "item_id": uuid.UUID,
         "payload": update_schema,
-        "session": SessionDep,
+        "session": WriteSessionDep,
         "return": read_schema,
     }
     delete_item.__annotations__ = {

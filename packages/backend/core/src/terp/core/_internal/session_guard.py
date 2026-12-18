@@ -160,9 +160,7 @@ _UNSCOPED_READ_REMEDY = (
 
 @contextlib.contextmanager
 def allow_session_writes() -> Iterator[None]:
-    """Open the dynamic scope in which a :class:`WriteGuardedSession` accepts writes.
-
-    """
+    """Open the dynamic scope in which a :class:`WriteGuardedSession` accepts writes."""
     token = _write_allowed.set(True)
     try:
         yield
@@ -263,12 +261,14 @@ def fresh_write_scope() -> Iterator[None]:
     commit and are audited regardless of what scheduled it. Token-based reset restores the
     caller's state even if the body raises.
     """
+    session_token = _write_session.set(None)
     depth_token = _write_depth.set(0)
     allow_token = _write_allowed.set(False)
     read_only_token = _read_only_request.set(False)
     try:
         yield
     finally:
+        _write_session.reset(session_token)
         _read_only_request.reset(read_only_token)
         _write_allowed.reset(allow_token)
         _write_depth.reset(depth_token)

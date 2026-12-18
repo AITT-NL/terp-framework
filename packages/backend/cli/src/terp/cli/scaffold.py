@@ -173,7 +173,7 @@ import uuid
 
 from fastapi import APIRouter
 
-from terp.core import Page, PaginationDep, SessionDep, write_transaction
+from terp.core import Page, PaginationDep, SessionDep, WriteSessionDep
 
 from {package}.modules.{name}.schemas import {model}Create, {model}Read, {model}Update
 from {package}.modules.{name}.service import {model}Service
@@ -191,9 +191,8 @@ def list_{name}(session: SessionDep, pagination: PaginationDep) -> Page[{model}R
 
 
 @router.post("/", response_model={model}Read, status_code=201)
-def create_{singular}(payload: {model}Create, session: SessionDep) -> {model}Read:
-    with write_transaction(session):
-        return {model}Read.model_validate(_service.create(session, payload))
+def create_{singular}(payload: {model}Create, session: WriteSessionDep) -> {model}Read:
+    return {model}Read.model_validate(_service.create(session, payload))
 
 
 @router.get("/{{item_id}}", response_model={model}Read)
@@ -203,10 +202,9 @@ def get_{singular}(item_id: uuid.UUID, session: SessionDep) -> {model}Read:
 
 @router.patch("/{{item_id}}", response_model={model}Read)
 def update_{singular}(
-    item_id: uuid.UUID, payload: {model}Update, session: SessionDep
+    item_id: uuid.UUID, payload: {model}Update, session: WriteSessionDep
 ) -> {model}Read:
-    with write_transaction(session):
-        return {model}Read.model_validate(_service.update(session, item_id, payload))
+    return {model}Read.model_validate(_service.update(session, item_id, payload))
 
 
 @router.delete("/{{item_id}}", status_code=204)

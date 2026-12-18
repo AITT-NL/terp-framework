@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from sqlmodel import Session
 from starlette.requests import HTTPConnection
 
+from terp.core.errors import PermissionDeniedError
 from terp.core.permissions import PermissionModel
 
 _AUTHORIZATION_SCOPE_KEY = "terp.authorization_context"
@@ -66,9 +68,20 @@ _WRITE_CHECKS = object()
 _CREDENTIAL = "terp.write_credential"
 
 
-def bind_credential_check(connection: HTTPConnection, check: Callable[[Session], bool]) -> None:
+@dataclass(frozen=True)
+class _CredentialCheck:
+    subject: uuid.UUID
+    validate: Callable[[Session], bool]
+
+    def __call__(self, session: Session) -> bool:
+        return self.validate(session)
+
+
+def bind_credential_check(
+    connection: HTTPConnection, subject: uuid.UUID, check: Callable[[Session], bool],
+) -> None:
     """Supply the live credential check for authenticated mutations on this request."""
-    connection.scope[_CREDENTIAL] = check
+    connection.scope[_CREDENTIAL] = _CredentialCheck(subject, check)
 
 
 def retain_authorization(scope: dict, session: Session, check: Callable[[Session], bool]) -> None:
@@ -89,3 +102,32 @@ def retain_write_check(session: Session, check: Callable[[Session], bool]) -> No
 
 def write_checks(session: Session) -> tuple[Callable[[Session], bool], ...]:
     return tuple(session.info.get(_WRITE_CHECKS, ()))
+
+
+@contextmanager
+def consume_write_credential(
+    session: Session, subject: uuid.UUID, lock_subject: Callable[[], None],
+) -> Iterator[None]:
+    """Revalidate a credential while locking the subject whose own write revokes it.
+
+    Use only around the writer that consumes the credential. The row lock or
+    the database's equivalent write conflict must hold through its commit.
+    Module permissions, named grants and other checks still run at commit.
+    """
+    from terp.core.base_service import _checking_grants
+
+    checks = write_checks(session)
+    consumed = tuple(check for check in checks if isinstance(check, _CredentialCheck) and check.subject == subject)
+    if not consumed:
+        yield
+        return
+    with _checking_grants(), session.no_autoflush:
+        lock_subject()
+        if not all(check(session) for check in consumed):
+            raise PermissionDeniedError()
+    previous = session.info[_WRITE_CHECKS]
+    session.info[_WRITE_CHECKS] = [check for check in checks if check not in consumed]
+    try:
+        yield
+    finally:
+        session.info[_WRITE_CHECKS] = previous

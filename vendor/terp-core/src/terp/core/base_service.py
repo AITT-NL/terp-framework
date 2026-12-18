@@ -67,7 +67,7 @@ from terp.core.filtering import (
     resolve_filters,
     resolve_sort,
 )
-from terp.core.object_authz import apply_object_authz
+from terp.core.object_authz import apply_object_authz, retain_object_check
 from terp.core.pagination import (
     CursorPaginationParams,
     Page,
@@ -466,8 +466,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         """Persist *entity*, emitting its audit record inside the same transaction, with the
         revision of each declared business rule that judged the write (ADR 0230).
 
-        The single write chokepoint: ``create`` / ``update`` and any bespoke
-        service method that mutates a row route through here so the audit trail is
+        All creates and updates route through here so the audit trail is
         automatic and atomic with the business write (a sink that raises aborts the
         commit). Subclasses doing a custom mutation (e.g. soft-delete) call this
         instead of touching the session directly — the ``terp.arch``
@@ -520,6 +519,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         with enter_write_unit(session) as outermost:
             try:
                 session.add(entity)
+                retain_object_check(session, entity, action)
                 require_relation(session, entity, creating=action is AuditAction.CREATED,
                                  deleting=action is AuditAction.DELETED, retain=False)
                 if state is not None and state.persistent:
@@ -592,6 +592,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                 with forbid_session_writes():
                     self._after_write(session, entity, AuditAction.DELETED)
                 session.delete(entity)
+                retain_object_check(session, entity, AuditAction.DELETED)
                 record_write(session, entity, "remove")
                 held |= _personal_in_flight(session, entity)
                 if not outermost:

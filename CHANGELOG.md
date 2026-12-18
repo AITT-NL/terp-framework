@@ -13,7 +13,7 @@ decision, 0001 onwards.
 ## Unreleased
 
 - CRUD builds its response before committing. Hand-written routes can use
-  `write_transaction` for the same boundary. Protected writes recheck the caller's
+  `WriteSessionDep` for the same boundary. Group service writes with `write_transaction`. Protected writes recheck the caller's
   live grants before commit, including nested operations.
 - `RowAccess.related` declares UUID paths for visible rows and separate mutation
   rights. `assert_permission_matrix` checks HTTP probes against mounted routes.
