@@ -24,6 +24,7 @@ from collections.abc import Sequence
 from terp.cli.decisions import project_level
 from terp.cli.profiles import DEFAULT_PROFILE, ModuleProfile, get_profile
 from terp.cli.scaffold_access_test import access_test
+from terp.cli.scaffold_authority import plan_authority
 from terp.cli.scaffold_frontend import frontend_files
 from terp.core.decisions import DecisionLevel
 
@@ -47,7 +48,11 @@ def _pascal(name: str) -> str:
 
 def _validate_name(name: str) -> str:
     """A module name must be a lowercase, importable identifier (no dots / spaces)."""
-    if not name.isidentifier() or keyword.iskeyword(name):
+    if len(name) > 180:
+        raise SystemExit("A module name must fit the 180-character unit manifest limit")
+    if name.startswith("_"):
+        raise SystemExit(f"invalid module name {name!r}: a leading underscore is reserved")
+    if not name.isascii() or not name.islower() or not name.isidentifier() or keyword.iskeyword(name):
         raise SystemExit(
             f"invalid module name {name!r}: use a lowercase Python identifier "
             "(e.g. 'invoices')"
@@ -75,10 +80,16 @@ def _row_access_py(profile: ModuleProfile) -> str:
     )
 
 
-def _models_py(model: str, name: str, profile: ModuleProfile) -> str:
+def _models_py(model: str, name: str, profile: ModuleProfile, registered: bool = False) -> str:
     core_imports = ", ".join(("BaseTable", *sorted((*profile.core_model_mixins, "RowAccess"))))
     extra_imports = "".join(f"{line}\n" for line in profile.model_import_lines)
     bases = ", ".join(("BaseTable", *profile.model_mixins))
+    table = _singular(name)
+    if registered:
+        suffix = "_".join(part for part in table.split("_") if part)
+        table = name + "__" + suffix
+    if len(table) > 63:
+        raise SystemExit(f"Use a shorter module name. Generated table {table!r} exceeds 63 bytes on PostgreSQL.")
     return f'''\
 """``{name}`` table model — composes the kernel ``BaseTable`` (UUID + timestamps + OCC)."""
 
@@ -94,7 +105,7 @@ from sqlmodel import Field
 class {model}({bases}, table=True):
     """``id`` / ``created_at`` / ``updated_at`` / ``version`` are inherited — never redeclared."""
 
-    __tablename__ = "{_singular(name)}"
+    __tablename__ = "{table}"
     # For assignees, participants or inherited visibility, see RowAccess.related
     # in `terp guide ownership`. Test link mutations and cross-tenant denials too.
 {_row_access_py(profile)}
@@ -160,8 +171,14 @@ class {model}Service({base}[{model}, {model}Create, {model}Update]):
 '''
 
 
-def _router_py(model: str, name: str, package: str) -> str:
+def _router_py(model: str, name: str, package: str, registered: bool) -> str:
     singular = _singular(name).lower()
+    authority = (
+        f", operation\nfrom control_plane.modules import {name} as registry" if registered else ""
+    )
+
+    def marker(action: str) -> str:
+        return f"@operation(registry.{name.upper()}_{action})\n" if registered else ""
     return f'''\
 """``{name}`` router — thin CRUD over :class:`{model}Service` using kernel seams only.
 
@@ -179,7 +196,7 @@ import uuid
 
 from fastapi import APIRouter
 
-from terp.core import Page, PaginationDep, SessionDep, WriteSessionDep
+from terp.core import Page, PaginationDep, SessionDep, WriteSessionDep{authority}
 
 from {package}.modules.{name}.schemas import {model}Create, {model}Read, {model}Update
 from {package}.modules.{name}.service import {model}Service
@@ -189,7 +206,7 @@ _service = {model}Service()
 
 
 @router.get("/", response_model=Page[{model}Read])
-def list_{name}(session: SessionDep, pagination: PaginationDep) -> Page[{model}Read]:
+{marker('LIST')}def list_{name}(session: SessionDep, pagination: PaginationDep) -> Page[{model}Read]:
     rows, total = _service.list(session, skip=pagination.skip, limit=pagination.limit)
     return Page[{model}Read].of(
         [{model}Read.model_validate(row) for row in rows], total, pagination
@@ -197,24 +214,24 @@ def list_{name}(session: SessionDep, pagination: PaginationDep) -> Page[{model}R
 
 
 @router.post("/", response_model={model}Read, status_code=201)
-def create_{singular}(payload: {model}Create, session: WriteSessionDep) -> {model}Read:
+{marker('CREATE')}def create_{singular}(payload: {model}Create, session: WriteSessionDep) -> {model}Read:
     return {model}Read.model_validate(_service.create(session, payload))
 
 
 @router.get("/{{item_id}}", response_model={model}Read)
-def get_{singular}(item_id: uuid.UUID, session: SessionDep) -> {model}Read:
+{marker('GET')}def get_{singular}(item_id: uuid.UUID, session: SessionDep) -> {model}Read:
     return {model}Read.model_validate(_service.get(session, item_id))
 
 
 @router.patch("/{{item_id}}", response_model={model}Read)
-def update_{singular}(
+{marker('UPDATE')}def update_{singular}(
     item_id: uuid.UUID, payload: {model}Update, session: WriteSessionDep
 ) -> {model}Read:
     return {model}Read.model_validate(_service.update(session, item_id, payload))
 
 
 @router.delete("/{{item_id}}", status_code=204)
-def delete_{singular}(item_id: uuid.UUID, session: SessionDep) -> None:
+{marker('DELETE')}def delete_{singular}(item_id: uuid.UUID, session: SessionDep) -> None:
     _service.delete(session, item_id)
 '''
 
@@ -243,10 +260,18 @@ _DECISIONS = {
 }
 
 
-def _module_py(name: str, package: str, profile: ModuleProfile, level: DecisionLevel) -> str:
+def _module_py(name: str, package: str, profile: ModuleProfile, level: DecisionLevel, registered: bool = False) -> str:
     model = _model_name(name)
     core_imports = ", ".join(sorted((*profile.policy_imports, "Decisions")))
     expression, comment = _DECISIONS[level]
+    imports = (
+        f"from terp.core.module_names import ModuleOwnership\nfrom control_plane.modules import {name} as registry\n"
+        if registered else ""
+    )
+    owner = (
+        f'    ownership=ModuleOwnership(__package__, registry, migration_label="{name}"),\n'
+        if registered else ""
+    )
     return f'''\
 """``{name}`` manifest — the entire public surface; profile ``{profile.name}``."""
 
@@ -254,12 +279,12 @@ from __future__ import annotations
 
 from terp.core import {core_imports}
 
-from {package}.modules.{name}.router import router
+{imports}from {package}.modules.{name}.router import router
 from {package}.modules.{name}.service import {model}Service
 
 module = ModuleSpec(
     name="{name}",
-    router=router,
+{owner}    router=router,
     policy={profile.policy_expr},
     services=({model}Service,),
     # {comment}
@@ -307,19 +332,19 @@ def _test_py(model: str, name: str, package: str) -> str:
     return _TEST_PY.format(model=model, name=name, package=package)
 
 
-def _files(name: str, package: str, profile: ModuleProfile, level: DecisionLevel) -> dict[str, str]:
+def _files(name: str, package: str, profile: ModuleProfile, level: DecisionLevel, registered: bool = False) -> dict[str, str]:
     model = _model_name(name)
     return {
         "__init__.py": "",
-        "models.py": _models_py(model, name, profile),
+        "models.py": _models_py(model, name, profile, registered),
         "schemas.py": _schemas_py(model),
         "service.py": _service_py(model, name, package, profile),
-        "router.py": _router_py(model, name, package),
-        "module.py": _module_py(name, package, profile, level),
+        "router.py": _router_py(model, name, package, registered),
+        "module.py": _module_py(name, package, profile, level, registered),
     }
 
 
-def _test_files(name: str, package: str, profile: ModuleProfile) -> dict[str, str]:
+def _test_files(name: str, package: str, profile: ModuleProfile, registered: bool = False) -> dict[str, str]:
     """The module's test package, written to ``<project>/tests/<name>/``.
 
     Not into the module directory: this platform keeps a project's tests in one tree,
@@ -330,7 +355,7 @@ def _test_files(name: str, package: str, profile: ModuleProfile) -> dict[str, st
     return {
         "__init__.py": "",
         f"test_{name}_module.py": _test_py(_model_name(name), name, package),
-        f"test_{name}_access.py": access_test(_model_name(name), name, package, profile),
+        f"test_{name}_access.py": access_test(_model_name(name), name, package, profile, registered),
     }
 
 
@@ -380,34 +405,26 @@ def new_module(
             f"refusing to overwrite existing frontend module directory: {frontend_destination}"
         )
 
-    destination.mkdir(parents=True)
-    created: list[pathlib.Path] = []
-    for filename, content in _files(name, package, module_profile, level).items():
-        path = destination / filename
-        path.write_text(content, encoding="utf-8")
-        created.append(path)
+    from terp.cli.module_files import apply_files, describe_failure
 
-    # A module with no tests used to be the *default* shape, because the scaffold emitted
-    # the five production files and nothing else (ADR 0119). Write the test package in the
-    # same breath, so the module a generated project starts from is conformant rather than
-    # owing a debt nobody mentioned.
-    tests_destination = root_path / "tests" / name
-    tests_destination.mkdir(parents=True, exist_ok=True)
-    for filename, content in _test_files(name, package, module_profile).items():
-        path = tests_destination / filename
-        if path.exists():
-            continue  # never clobber a test someone already wrote
-        path.write_text(content, encoding="utf-8")
-        created.append(path)
-
+    files = plan_authority(root_path, name)
+    registered = bool(files)
+    for filename, text in _files(name, package, module_profile, level, registered).items():
+        files[destination / filename] = text
+    # An existing app can have tests for a module before it has the module.
+    for filename, text in _test_files(name, package, module_profile, registered).items():
+        path = root_path / "tests" / name / filename
+        if not path.exists():
+            files[path] = text
     if emit_frontend:
-        frontend_destination.mkdir(parents=True)
-        for filename, content in frontend_files(name, _pascal(name), _model_name(name)).items():
-            path = frontend_destination / filename
-            path.write_text(content, encoding="utf-8")
-            created.append(path)
-
-    return created
+        for filename, text in frontend_files(name, _pascal(name), _model_name(name)).items():
+            files[frontend_destination / filename] = text
+    try:
+        apply_files(root_path, {p: text.encode() for p, text in files.items()},
+                    shared={root_path / "control_plane/app_modules.py"})
+    except (ValueError, OSError) as exc:
+        raise SystemExit(f"Cannot scaffold {name!r}: {describe_failure(exc)}") from None
+    return list(files)
 
 
 def new_module_message(

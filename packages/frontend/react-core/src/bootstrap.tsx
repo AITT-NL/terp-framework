@@ -96,6 +96,16 @@ export function collectModules(modules: Record<string, unknown>): {
     if (!isTerpModule(mod)) {
       throw new Error(`Terp module '${path}' must export \`manifest\` and \`views\`.`);
     }
+    const directory = /(?:^|\/)modules\/([^/]+)\/module\.tsx?$/.exec(path.replaceAll("\\", "/"))?.[1];
+    const { name, nav } = mod.manifest;
+    if (directory && directory !== name) {
+      throw new Error(`Module directory '${directory}' declares '${name}'. Use the directory name.`);
+    }
+    for (const { label } of nav ?? []) {
+      if (typeof label !== "string" && "id" in label && !label.id.startsWith(name + ".")) {
+        throw new Error(`Module '${name}' declares translation '${label.id}'. Start the key with '${name}.'`);
+      }
+    }
     manifests.push(mod.manifest);
     for (const [viewId, View] of Object.entries(mod.views)) {
       if (views[viewId] !== undefined) {

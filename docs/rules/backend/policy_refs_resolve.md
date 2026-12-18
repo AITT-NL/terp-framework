@@ -12,7 +12,7 @@ The build-time half of control-plane registry resolution: boot validation alread
 
 ## How Terp realises this
 
-control_plane/permissions.py is the registry; aliased references like perms.BILLING_READ must resolve there, kernel defaults like Roles.EDITOR are left to ControlPlane.validation_errors at boot.
+Each permission or policy reference resolves in the file imported from control_plane, including control_plane/modules/<name>.py. Kernel defaults are checked at boot.
 
 ## If you really need an exception
 

@@ -151,9 +151,8 @@ from terp.arch.rules.persistence import (
     check_tables_have_migrations,
 )
 from terp.arch.rules.personal import check_personal_fields_are_declared
-from terp.arch.rules.references import (
-    check_references_declare_delete_behaviour,
-)
+from terp.arch.rules.references import check_references_declare_delete_behaviour
+from terp.arch.rules.module_names import check_module_names_match
 from terp.arch.rules.row_access import check_tables_declare_row_access
 from terp.arch.rules.dependencies import (
     check_cross_module_imports_use_public_surface,
@@ -163,10 +162,7 @@ from terp.arch.rules.secrets import (
     check_no_adhoc_config_decrypt,
     check_no_hardcoded_credentials,
 )
-from terp.arch.rules.structure import (
-    check_canonical_module_shape,
-    check_modules_ship_tests,
-)
+from terp.arch.rules.structure import check_canonical_module_shape, check_modules_ship_tests
 from terp.arch.rules.traits import (
     check_base_query_not_overridden,
     check_no_manual_actor_stamping,
@@ -221,6 +217,7 @@ RULE_ROOT_KINDS: dict[str, frozenset[RootKind]] = {
     "no_cross_module_imports": APP_ROOT_ONLY,
     "cross_module_imports_use_public_surface": APP_ROOT_ONLY,
     "module_dependency_graph_is_acyclic": APP_ROOT_ONLY,
+    "module_names_match": APP_ROOT_ONLY,
     "no_adhoc_background_runtime": APP_ROOT_ONLY,
     "modules_declare_policy": APP_ROOT_ONLY,
     "mutations_require_write_role": APP_ROOT_ONLY,
@@ -320,6 +317,7 @@ _ALL_RULES: tuple[Callable[..., list[ArchViolation]], ...] = (
     check_no_cross_module_imports,
     check_cross_module_imports_use_public_surface,
     check_module_dependency_graph_is_acyclic,
+    check_module_names_match,
     check_no_raw_outbound_http,
     check_no_adhoc_background_runtime,
     check_modules_declare_policy,
@@ -516,6 +514,7 @@ __all__ = [
     "check_table_ownership_is_not_split",
     "check_app",
     "check_canonical_module_shape",
+    "check_module_names_match",
     "check_modules_ship_tests",
     "check_escape_hatch_budget",
     "check_events_reference_catalog",

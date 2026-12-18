@@ -35,6 +35,53 @@ decision, 0001 onwards.
 - `available_transitions` projects allowed destinations from workflow declarations.
   `useVersionedEditor` keeps drafts pinned through refreshes and interrupted saves.
   New modules include an editor example and executable access checks.
+
+- A `ResourceList` sharing a row with a tall panel keeps the create field at
+  its usual height. On narrow screens the field and button can wrap, and an
+  unbroken value stays inside the list.
+
+- Discover reviewed local module exports and resolved presets with
+  `terp unit catalog DIRECTORY`. The catalogue reads declarations only.
+
+- Preview a source module against another trusted app with
+  `terp module verify inventory --portable ../receiver`. Transfers now record
+  and check the active framework release. Install frontend dependencies in
+  both apps and re-export earlier bundles before adding them.
+
+- Import the new conversation pilot from `@terpjs/react-core/conversations`.
+  Its `/context`, `/queue` and `/run` entries are independent. The existing
+  `ConversationComposer` remains available from the package root.
+
+- React apps can render a controlled `Conversation` with independent queue
+  and context extensions. The unit resolver reports extension placements and
+  optional omissions. `readConversationRun` validates and replays a recorded
+  run using the app's event schema validator.
+
+- Preview a source copy between compatible apps with `terp module export notes
+  ../notes-source` and `terp module add ../notes-source`. Review the declarations,
+  app wiring and test fixtures first. Both commands require `--apply` to write.
+
+- `terp unit manifest notes` prints a module's unit declaration. Combine JSON
+  declarations with `terp unit resolve` and inspect a proposed split with
+  `--cut notes,tasks`. This uses the unit manifest in terp-spec 0.55.0.
+
+- Registered modules now check their directory, manifest, declaration file,
+  migration label and local names at build and startup. Frontends check module
+  translation keys. Use `notes__note` for a new table in `notes`. Preview
+  `terp module migrate notes` to bind a conventional manifest and record the
+  existing table names from its migration history. Remove entries from
+  `LEGACY_TABLES` when their models leave. No migration or stored name changes.
+
+- Updated templates register each module's app-owned declarations in
+  `control_plane/app_modules.py`. `terp new module` writes five operation definitions
+  and the other four sets in `control_plane/modules/<name>.py`. The catalog checks
+  resolve each import in its declaring file. A leading underscore is reserved.
+  Preview a move from a shared operation catalog with `terp module migrate notes`
+  and review the diff before adding `--apply`. Custom catalogs need a manual review.
+  `ControlPlane(module_authority=authority)` adds each registered module's permissions,
+  events, jobs and schedules to the catalogs on that call, so an app that passes its own
+  `jobs=` or `events=` there keeps it through the template update.
+
 - `terp inspect module notes` lists the files, declarations, tests, tables, migration
   history and shared entries that go with a module. `terp inspect cut notes,tasks`
   separates dependencies that cross a proposed boundary from those inside it, with

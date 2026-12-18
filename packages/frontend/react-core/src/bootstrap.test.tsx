@@ -41,6 +41,20 @@ describe("collectModules", () => {
     expect(Object.keys(views)).toEqual(["NotesList"]);
   });
 
+  it("identifies a directory and manifest that disagree", () => {
+    expect(() => collectModules({ "./modules/memo/module.tsx": notesModule })).toThrow(/memo.*notes/);
+  });
+
+  it("names the owner and remedy for a foreign translation at startup", () => {
+    const mod = {
+      ...notesModule,
+      manifest: { ...notesModule.manifest, nav: [{ label: { id: "tasks.title", message: "Notes" }, to: "/" }] },
+    };
+    expect(() => collectModules({ "./modules/notes/module.tsx": mod })).toThrow(/notes.*tasks.title.*notes\./);
+    mod.manifest.nav[0]!.label.id = "notes.title";
+    expect(collectModules({ "./modules/notes/module.tsx": mod }).manifests).toHaveLength(1);
+  });
+
   it("rejects a module that does not export manifest/views", () => {
     expect(() => collectModules({ "./modules/bad/module.tsx": {} })).toThrow(/must export/);
   });

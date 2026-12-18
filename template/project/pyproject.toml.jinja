@@ -132,7 +132,7 @@ DEP002 = ["uvicorn", "psycopg"]
 packages = ["app", "control_plane"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "app/tests"]
 pythonpath = ["."]
 addopts = "-q"
 # terp-core ships the runtime-isolation plugin; strict mode additionally resets every

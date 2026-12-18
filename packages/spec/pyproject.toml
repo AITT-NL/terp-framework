@@ -20,7 +20,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "terp-spec"
-version = "0.54.0"
+version = "0.55.0"
 description = "The contracts Terp's programs read: the deployment, workbench and layout declarations, the resolved deployment, the finding and check-report formats, the assurance profile and the conversation stream."
 requires-python = ">=3.10"
 license = "Apache-2.0"
@@ -49,6 +49,8 @@ packages = ["terp_spec"]
 "proxy-variables.fixtures.json" = "terp_spec/proxy-variables.fixtures.json"
 "workbench-declaration.schema.json" = "terp_spec/workbench-declaration.schema.json"
 "workbench-declaration.fixtures.json" = "terp_spec/workbench-declaration.fixtures.json"
+"unit-manifest.schema.json" = "terp_spec/unit-manifest.schema.json"
+"unit-manifest.fixtures.json" = "terp_spec/unit-manifest.fixtures.json"
 "conversation-events.schema.json" = "terp_spec/conversation-events.schema.json"
 "conversation-events.fixtures.json" = "terp_spec/conversation-events.fixtures.json"
 "dependency-audit.schema.json" = "terp_spec/dependency-audit.schema.json"

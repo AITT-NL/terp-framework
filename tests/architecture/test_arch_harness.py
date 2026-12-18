@@ -3602,6 +3602,9 @@ def test_operations_reference_catalog(tmp_path: pathlib.Path) -> None:
         "operations_reference_catalog"
     }
 
+    _write(tmp_path, "control_plane/operations.py",
+           "NOTES_DELETE = OperationDefinition('notes.delete', 'Delete')\n"
+           "NOTES_LIST = OperationDefinition('notes.list', 'List')\n")
     # Typed catalog constants (Name / Attribute) are clean at both call sites, and a
     # route declaring no operation at all is not this rule's concern -- that is
     # routes_declare_operation's question, not drift's.
@@ -7331,3 +7334,14 @@ def test_the_declaration_rules_have_no_marker_and_no_budget_key(tmp_path: pathli
     budget.write_text(json.dumps({"arch-allow-deployment-declaration-is-readable": 1}), encoding="utf-8")
     violations = check_escape_hatch_budget(app, budget_path=budget)
     assert violations and all("names no rule with a governed opt-out" in v.message for v in violations)
+
+
+def test_module_names_match(tmp_path: pathlib.Path) -> None:
+    from terp.arch import check_module_names_match
+
+    app = tmp_path / "app"
+    path = "modules/notes/module.py"
+    _write(app, path, 'module = ModuleSpec(name="memo")\n')
+    assert _rule_names(check_module_names_match(app)) == {"module_names_match"}
+    _write(app, path, 'module = ModuleSpec(name="notes")\n')
+    assert not check_module_names_match(app)

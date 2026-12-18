@@ -107,6 +107,26 @@ def test_a_change_whose_every_mutant_a_test_notices_is_green(tmp_path: pathlib.P
     assert "carry no mutant" in report  # the `def` line is written and carries none
 
 
+def test_a_test_root_that_does_not_exist_yet_is_not_handed_to_pytest(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new app declares `app/tests` before it has any: pytest skips it, and so does the check."""
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    root = _project(tmp_path, {
+        "pyproject.toml": PYPROJECT.replace('testpaths = ["tests"]', 'testpaths = ["tests", "app/tests"]'),
+    })
+    _write(root, {
+        "app/calc.py": CALC + "\n\ndef over(value, limit):\n    return value > limit\n",
+        "tests/test_over.py": (
+            "from app.calc import over\n\n\ndef test_over():\n"
+            "    assert over(6, 5) and not over(5, 5) and not over(4, 5)\n"
+        ),
+    })
+    code, report, extra = run_diff_mutation(root)
+    assert (code, extra) == (0, {}), report
+    assert "each detected by a test" in report
+
+
 def test_a_mutant_on_a_changed_line_no_test_notices_is_red_and_shown(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

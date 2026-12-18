@@ -326,9 +326,10 @@ Two boundaries are never autonomous agent decisions:
    `uv run terp migrate make <module_name>` (the app refuses to boot behind on
    migrations, and the test gate fails when migrations drift from the models).
 9. Every route declares the **operation** it performs, and the one catalog those
-   declarations are checked against lives in `control_plane/`. Two halves, two files:
-   your own operations go in `control_plane/app_operations.py` (yours, never rewritten
-   by an upgrade), and a capability is folded into `control_plane/operations.py` by
+   declarations are checked against lives in `control_plane/`. Put module declarations in
+   `control_plane/modules/<name>.py`. The app opts into each file in `control_plane/app_modules.py`.
+   Keep app-wide operations in `control_plane/app_operations.py`. The template folds each
+   capability into `control_plane/operations.py` by
    **splatting its published set** — `*AUTH_OPERATIONS`, never the constants behind it.
    Naming them one by one makes that file an inventory of somebody else's router: the
    day a release adds a route, the boot is refused and the only repair is to read the

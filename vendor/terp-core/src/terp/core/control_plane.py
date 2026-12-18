@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from types import ModuleType
 
 from terp.core.audit import AuditPolicy
-from terp.core.events import EventCatalog
-from terp.core.jobs import JobCatalog
+from terp.core.events import EventCatalog, EventDefinition
+from terp.core.jobs import JobCatalog, JobDefinition
 from terp.core.module_spec import ModuleSpec
-from terp.core.operations import OperationCatalog
+from terp.core.operations import OperationCatalog, OperationDefinition
 from terp.core.passwords import PasswordPolicy
-from terp.core.permissions import PermissionModel
-from terp.core.scheduling import ScheduleCatalog
+from terp.core.permissions import Permission, PermissionModel
+from terp.core.scheduling import ScheduleCatalog, ScheduleDefinition
 from terp.core.security import SecurityConfig
 
 
@@ -35,6 +36,26 @@ class ControlPlane:
     operations: OperationCatalog = field(default_factory=OperationCatalog.default)
     schedules: ScheduleCatalog = field(default_factory=ScheduleCatalog.default)
     job_system_actor_id: uuid.UUID | None = None
+    #: Updated templates name the registry files the app chose. A legacy app can opt in one module at a time.
+    #: Each registered module's permissions, events, jobs and schedules are added to the catalogs
+    #: passed here; its operations reach the operation catalog through control_plane/operations.py.
+    module_authority: ModuleAuthority | None = None
+
+    def __post_init__(self) -> None:
+        # The template passes module_authority alone, so the catalogs an app put on this call
+        # itself (as earlier guides said, `ControlPlane(jobs=job_catalog)`) survive a template
+        # update. A definition the app already spliced in is the same object: not added twice.
+        authority = self.module_authority
+        if authority is None:
+            return
+        # Each catalog holds its definitions under its own name: `jobs.jobs`, `events.events`.
+        for name in ("permissions", "events", "jobs", "schedules"):
+            catalog = getattr(self, name)
+            held = tuple(getattr(catalog, name))
+            have = {id(item) for item in held}
+            missing = tuple(item for item in getattr(authority, name) if id(item) not in have)
+            if missing:
+                object.__setattr__(self, name, replace(catalog, **{name: (*held, *missing)}))
 
     @classmethod
     def default(cls) -> ControlPlane:
@@ -44,7 +65,20 @@ class ControlPlane:
     def validation_errors(self, specs: Sequence[ModuleSpec]) -> tuple[str, ...]:
         """Return every control-plane reference error in *specs*."""
         errors: list[str] = []
+        registered = (
+            {file.__name__.split(".")[-1]: file for file in self.module_authority.registries}
+            if self.module_authority is not None else None
+        )
         for spec in specs:
+            if registered is not None:
+                if spec.ownership is None and spec.name in registered:
+                    errors.append(f"Module {spec.name!r} has a registered file. Declare ownership in ModuleSpec.")
+                elif spec.ownership is not None and registered.get(spec.name) is not spec.ownership.registry:
+                    errors.append(
+                        f"Module {spec.name!r} must use the exact file the app registers in control_plane/app_modules.py."
+                    )
+            if spec.ownership is not None:
+                errors.extend(spec.ownership.validation_errors(spec.name, spec.services))
             errors.extend(self._policy_errors(spec))
             errors.extend(self._event_errors(spec))
             errors.extend(self._job_errors(spec))
@@ -176,4 +210,50 @@ class ControlPlane:
         ]
 
 
-__all__ = ["ControlPlane"]
+
+@dataclass(frozen=True)
+class ModuleAuthority:
+    """The five catalogs' inputs from the files the app explicitly registers.
+
+    There is no discovery. An extra file or a business module cannot register
+    itself. The catalogs still own uniqueness and value checks.
+    """
+
+    registries: tuple[ModuleType, ...] = ()
+    operations: tuple[OperationDefinition, ...] = ()
+    permissions: tuple[Permission, ...] = ()
+    events: tuple[EventDefinition, ...] = ()
+    jobs: tuple[JobDefinition, ...] = ()
+    schedules: tuple[ScheduleDefinition, ...] = ()
+
+    @classmethod
+    def from_modules(cls, *files: ModuleType) -> ModuleAuthority:
+        """Read all five typed sets from each control_plane.modules.<name>."""
+        seen = set()
+        for file in files:
+            parent, _, name = file.__name__.rpartition(".")
+            if parent != "control_plane.modules" or name.startswith("_") or name in seen:
+                raise ValueError(
+                    f"Register {file.__name__!r} once, from control_plane.modules.<name>"
+                )
+            seen.add(name)
+
+        def collect(kind, expected):
+            for file in files:
+                key = file.__name__.split(".")[-1].upper() + "_" + kind
+                values = vars(file).get(key)
+                if not isinstance(values, tuple) or not all(isinstance(v, expected) for v in values):
+                    raise ValueError(f"{file.__name__}.{key} must be a tuple of {expected.__name__}")
+                yield from values
+
+        return cls(
+            registries=files,
+            operations=tuple(collect("OPERATIONS", OperationDefinition)),
+            permissions=tuple(collect("PERMISSIONS", Permission)),
+            events=tuple(collect("EVENTS", EventDefinition)),
+            jobs=tuple(collect("JOBS", JobDefinition)),
+            schedules=tuple(collect("SCHEDULES", ScheduleDefinition)),
+        )
+
+
+__all__ = ["ControlPlane", "ModuleAuthority"]

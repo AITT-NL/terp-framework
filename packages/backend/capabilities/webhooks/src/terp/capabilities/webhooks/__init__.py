@@ -78,7 +78,10 @@ from terp.capabilities.webhooks.ssrf import (
 from terp.capabilities.webhooks.store import record_delivery
 from terp.capabilities.webhooks.triggers import enqueue_webhook_deliveries
 
+WEBHOOKS_JOBS = (WEBHOOK_DELIVER,)
+
 __all__ = [
+    "WEBHOOKS_JOBS",
     "CLOUD_METADATA_ADDRESS",
     "OUTCOME_BLOCKED",
     "OUTCOME_DELIVERED",

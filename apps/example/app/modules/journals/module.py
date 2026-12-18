@@ -11,10 +11,13 @@ from __future__ import annotations
 
 from terp.core import ModuleSpec, Policy
 
+from terp.core.module_names import ModuleOwnership
+from control_plane.modules import journals as registry
 from app.modules.journals.router import router
 from app.modules.journals.service import JournalService
 
 module = ModuleSpec(
+    ownership=ModuleOwnership(__package__, registry, migration_label="journals"),
     name="journals",
     router=router,
     services=(JournalService,),

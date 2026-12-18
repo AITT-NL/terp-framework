@@ -24,6 +24,12 @@ exercised end‑to‑end here, and the `terp.arch` harness runs against it clean
   security config, the audit policy, and the typed event catalog, declared once
   instead of scattered through the modules.
 
+Each file in `control_plane/modules/` groups one module's operations, permissions,
+events, jobs and schedules. The app registers the files explicitly in
+`control_plane/app_modules.py`. For example, both the notes service and its
+subscribers import `NOTE_CREATED` from `control_plane.modules.notes`. The app
+still owns the catalog and checks each typed reference when it starts.
+
 ## What goes with a module
 
 From the repository root, try these read-only commands.

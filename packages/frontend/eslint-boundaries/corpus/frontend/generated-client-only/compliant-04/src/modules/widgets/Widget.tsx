@@ -15,7 +15,7 @@ export function Widget() {
   });
   return (
     <p>
-      {notices.lastMessage?.text ?? <Trans id="realtime.waiting" message="Waiting" />}
+      {notices.lastMessage?.text ?? <Trans id="widgets.waiting" message="Waiting" />}
     </p>
   );
 }

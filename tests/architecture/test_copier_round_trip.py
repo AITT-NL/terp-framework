@@ -98,3 +98,36 @@ def test_template_acceptance_runs_the_round_trip() -> None:
     workflow = yaml.safe_load((_REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text("utf-8"))
     runs = [str(step.get("run", "")) for step in workflow["jobs"]["template-acceptance"]["steps"]]
     assert any("tools/copier_round_trip.py --copier \"uvx copier\"" in run for run in runs)
+
+
+def test_operations_module_survives_a_catalog_update(tmp_path):
+    """The module and the template must never own the same file (ADR 0243)."""
+    from terp.cli.decisions import run_python
+
+    copier = _copier()
+    if copier is None or shutil.which("git") is None:
+        pytest.skip("copier and git are needed to render the template for real")
+    trip = trip_tool.Trip(tmp_path, copier, trip_tool.TERP, subprocess.run)
+    tpl = trip_tool.template_repository(trip)
+    project = tmp_path / "example"
+    trip.copy("v3", project, "frontend=false", lock=False)
+    trip.must([*trip.terp, "new", "module", "operations", "--root", str(project)])
+    trip.commit(project, "add operations")
+    plane = project / "control_plane"
+    owned = [plane / "app_modules.py", plane / "modules/operations.py"]
+    before = [file.read_bytes() for file in owned]
+    with (tpl / "project/control_plane/operations.py.jinja").open("a", encoding="utf-8") as file:
+        file.write("\n# catalog revision 4\n")
+    trip.commit(tpl, "update catalog")
+    trip.git(tpl, "tag", "v4")
+    trip.update(project, "v4")
+    assert [file.read_bytes() for file in owned] == before
+    assert "# catalog revision 4" in (plane / "operations.py").read_text()
+    result = run_python(project, "-c", """\
+from control_plane import control_plane
+from control_plane.modules.operations import OPERATIONS_OPERATIONS
+registered = control_plane.operations.operations
+assert len(OPERATIONS_OPERATIONS) == 5
+assert all(registered.count(op) == 1 for op in OPERATIONS_OPERATIONS)
+""")
+    assert result.returncode == 0, result.stderr

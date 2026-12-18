@@ -31,6 +31,7 @@ _templates_suffix: .jinja
 #   layout-contract.json  the app's shell, palette and navigation groups. The template's
 #                         is `{"contract": "standard"}`, so restoring it un-declares all
 #                         of them at once.
+#   control_plane/app_modules.py  the app decides which module declarations to register.
 #   control_plane/app_operations.py  what the app's OWN routes do. The template's is an
 #                         empty tuple, so an update would un-declare every operation the
 #                         app has -- and a STRICT catalog then refuses the boot of every
@@ -39,6 +40,7 @@ _templates_suffix: .jinja
 #                         every re-render conflicted in it for any app with routes of
 #                         its own, which is every app (ADR 0130).
 _skip_if_exists:
+  - control_plane/app_modules.py
   - control_plane/app_operations.py
   - frontend/src/routes.gen.d.ts
   - environment.schema.json

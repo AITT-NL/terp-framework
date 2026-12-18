@@ -4064,3 +4064,16 @@ def test_the_release_claim_holds_for_an_api_only_app_and_says_which_lanes_did_no
         "id": "blackbox-conformance", "status": "not-run", "checks": [],
     }
     assert f"verify: conformance ok ({NOT_APPLICABLE})" in captured.err
+
+
+def test_manifest_checks_ignore_only_generated_directories_below_root(tmp_path):
+    from terp.cli.verify import _terp_frontend_manifests, _legacy_scope_problems
+
+    root = tmp_path / "build" / "receiver"
+    manifest = root / "frontend" / "package.json"
+    for path in (manifest, root / "build" / "package.json"):
+        path.parent.mkdir(parents=True)
+        path.write_text('{"dependencies":{"@terpjs/contract":"1","@terp/react-core":"1"}}', encoding="utf-8")
+    assert _terp_frontend_manifests(root) == [manifest]
+    [problem] = _legacy_scope_problems(root)
+    assert "frontend/package.json" in problem

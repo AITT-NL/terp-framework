@@ -11,6 +11,7 @@ from __future__ import annotations
 from terp.core import Misfire, ScheduleCatalog, ScheduleDefinition
 
 from app.probe import PROBE_RUN
+from control_plane.app_modules import authority
 
 #: Every minute, so a scheduler that has just started fires at once: the minute that began
 #: less than a minute ago is on time. That is what lets the production smoke see a fire
@@ -23,6 +24,6 @@ PROBE_MINUTELY = ScheduleDefinition(
     misfire=Misfire.RUN_ONCE,
 )
 
-schedule_catalog = ScheduleCatalog((PROBE_MINUTELY,))
+schedule_catalog = ScheduleCatalog((PROBE_MINUTELY, *authority.schedules))
 
 __all__ = ["PROBE_MINUTELY", "schedule_catalog"]

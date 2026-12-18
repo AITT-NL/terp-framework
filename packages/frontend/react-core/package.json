@@ -6,6 +6,10 @@
   "exports": {
     ".": "./src/index.ts",
     "./layout.manifest.json": "./src/layout.manifest.json",
+    "./conversations": "./src/conversations/Conversation.tsx",
+    "./conversations/context": "./src/conversations/ConversationContext.tsx",
+    "./conversations/queue": "./src/conversations/ConversationQueue.tsx",
+    "./conversations/run": "./src/conversations/conversationRun.ts",
     "./testing": "./src/testing.ts"
   },
   "types": "./src/index.ts",
@@ -22,6 +26,8 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@redocly/ajv": "8.11.2",
+    "@terpjs/spec": "0.55.0",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",

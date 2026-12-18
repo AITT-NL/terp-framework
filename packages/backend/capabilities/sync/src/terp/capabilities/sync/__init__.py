@@ -78,7 +78,10 @@ from terp.capabilities.sync.reads import (
 from terp.capabilities.sync.service import SyncService
 from terp.capabilities.sync.store import record_sync_log
 
+SYNC_JOBS = (SYNC_PULL, SYNC_PUSH)
+
 __all__ = [
+    "SYNC_JOBS",
     "ACTION_CREATED",
     "ACTION_FAILED",
     "ACTION_UNCHANGED",

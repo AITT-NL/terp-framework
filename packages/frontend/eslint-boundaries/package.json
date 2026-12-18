@@ -32,7 +32,7 @@
     "typescript-eslint": "^8.75.0"
   },
   "devDependencies": {
-    "@terpjs/spec": "0.54.0",
+    "@terpjs/spec": "0.55.0",
     "eslint": "^10.17.0",
     "vitest": "^5.1.2"
   },

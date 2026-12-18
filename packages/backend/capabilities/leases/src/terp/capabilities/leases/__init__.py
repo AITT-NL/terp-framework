@@ -58,7 +58,10 @@ from terp.capabilities.leases.schemas import (
 from terp.capabilities.leases.service import heartbeat, list_leases, reap_now
 from terp.capabilities.leases.store import DatabaseLeaseStore
 
+LEASES_JOBS = (LEASE_REAP,)
+
 __all__ = [
+    "LEASES_JOBS",
     "DatabaseLeaseStore",
     "HolderResolver",
     "LEASES_HEARTBEAT",
