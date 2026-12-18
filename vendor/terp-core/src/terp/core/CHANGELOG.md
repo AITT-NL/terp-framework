@@ -12,6 +12,11 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `terp rules exact-filter`, `terp rules order-number` and `terp rules date-order` each
+  propose one change to a module `terp new module` made, with no model involved. Each
+  prints the diff, its checks and a revision as JSON; `--apply <revision>` writes the
+  change with `git apply` only while the files still match that preview. A module whose
+  files differ from the current scaffold's output is refused as `custom`.
 - A module made by `terp new module` checks in its own route test that a PATCH may omit
   the name and that an explicit null is refused with 422, and that the published OpenAPI
   schema says so.

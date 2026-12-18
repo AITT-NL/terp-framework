@@ -68,7 +68,7 @@ def _need(condition, reason="unsupported"):
 
 
 def _git(*args, data=None):
-    return subprocess.run(  # noqa: S603
+    return subprocess.run(  # noqa: S603 - fixed Git subcommands with separate arguments
         [shutil.which("git") or "git", "-c", "core.fsmonitor=false", *args],
         input=data,
         capture_output=True,
