@@ -151,6 +151,19 @@ def clean_doc(text: str) -> str:
     return text.replace("``", "")
 
 
+def selected(names: list[str]) -> str:
+    """Render only requested entries, resolving names from the guide's own vocabulary."""
+    known = {name for _, entries in SECTIONS for name in entries}
+    known.update(("AggregateGroup", "Dimension", "Measure", "BaseService.aggregate", "totals_by_id"))
+    lines = []
+    for name in dict.fromkeys(names):
+        if name not in known:
+            raise SystemExit(f"Unknown API guide entry {name!r}. Check 'terp guide api' or 'terp guide aggregates'.")
+        obj = resolve(name)
+        lines.extend((_heading(name, obj), "    " + clean_doc(summary(obj))))
+    return "\n".join(lines) + "\n"
+
+
 def habits() -> list[str]:
     """What the signatures do not show, the schema bases' settings read from the installed ones.
 
@@ -185,10 +198,10 @@ def render() -> str:
         "The module author's API, generated from the installed terp.core",
         "",
         "Each name a module file uses: how to call or override it, then the first paragraph",
-        "of its docstring. Every name imports from terp.core. This page is generated from",
-        "the version this app runs on, so it answers a signature question without opening",
-        "the framework's source. The recipes and their reasons are in the topic guides",
+        "of its docstring. Every name imports from terp.core, at the version this app runs on.",
+        "The recipes and their reasons are in the topic guides",
         "(terp guide service, business-rules, permissions, testing).",
+        "For specific entries run terp guide api --only FilterField Measure Dimension.",
         *habits(),
     ]
     for title, names in SECTIONS:
