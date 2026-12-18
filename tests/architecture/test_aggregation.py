@@ -205,6 +205,15 @@ def test_groups_by_a_dimension_largest_first_with_a_none_group(engine) -> None:
     ]
 
 
+def test_single_measure_dimension_and_order_match_the_sequence_form(engine):
+    with WriteGuardedSession(engine) as session:
+        service = Sales()
+        single = service.aggregate(session, measures="sales", by="region", sort="-region")
+        multiple = service.aggregate(session, measures=["sales"], by=["region"], sort=["-region"])
+        assert single == multiple
+        assert [row.dimensions["region"] for row in single[0]] == ["south", "north", None]
+
+
 def test_two_dimensions_sorted_as_asked_and_paged(engine) -> None:
     with WriteGuardedSession(engine) as session:
         first, total = Sales().aggregate(
@@ -369,6 +378,9 @@ def test_a_window_of_millennia_is_refused_before_a_bound_is_built(engine, monkey
         ({"measures": ["sales", "sales"]}, "Ask for each measure once; 'sales' came twice"),
         ({"measures": ["sales"], "by": ["region", "region"]}, "Ask for each dimension once"),
         ({"measures": ["sales"], "by": ["region"], "sort": ["units"]}, "Unknown sort key 'units'"),
+        ({"measures": "sales,revenue"}, "Unknown measure 'sales,revenue'"),
+        ({"measures": "sales", "by": "region,channel"}, "Unknown dimension 'region,channel'"),
+        ({"measures": "sales", "sort": "-secret"}, "Unknown sort key 'secret'"),
         ({"measures": ["sales"], "window": Window("paid", dt.date(2026, 1, 1), dt.date(2026, 1, 2), AMSTERDAM)}, "Unknown time bucket 'paid'"),
         ({"measures": ["sales"], "window": Window("sold", dt.date(2026, 1, 1), dt.date(2026, 1, 2), "Mars/Olympus")}, "'Mars/Olympus' is not a time zone"),
         ({"measures": ["sales"], "window": Window("sold", dt.date(2026, 1, 2), dt.date(2026, 1, 1), AMSTERDAM)}, "end is on or after its start"),

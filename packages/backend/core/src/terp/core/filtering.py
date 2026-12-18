@@ -255,15 +255,20 @@ def resolve_filters(
     return tuple(conditions)
 
 
+def _field_names(requested: Sequence[str]) -> Sequence[str]:
+    """Treat a single name as one term, including any punctuation in the name."""
+    return (requested,) if isinstance(requested, str) else requested
+
+
 def resolve_sort(
     declared: Sequence[SortField], requested: Sequence[str] | None
 ) -> tuple[ColumnElement[object], ...]:
-    """Turn ``["-captured_at"]`` into ORDER BY terms, refusing anything undeclared."""
+    """Apply one sort key or a sequence of keys, refusing anything undeclared."""
     if not requested:
         return ()
     by_name = {field.name: field for field in declared}
     terms: list[ColumnElement[object]] = []
-    for key in requested:
+    for key in _field_names(requested):
         descending = key.startswith("-")
         name = key[1:] if descending else key
         field = by_name.get(name)
