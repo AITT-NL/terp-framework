@@ -495,3 +495,90 @@ def test_scaffold_exposes_failed_cleanup(tmp_path, monkeypatch):
     monkeypatch.setattr(module_files, "apply_files", fail)
     with pytest.raises(SystemExit, match="Could not roll back one"):
         new_module("notes", root=tmp_path)
+
+
+def test_module_authority_adds_each_module_set_to_the_catalogs_the_app_passes() -> None:
+    """The template passes module_authority alone, so an app's own catalogs survive an update.
+
+    Earlier guides had an app put its job catalog on the ControlPlane call itself, in the
+    template-owned file. Module sets are added to whatever catalogs the call carries, and a
+    definition the app already spliced in by hand is the same object, so it is not added twice.
+    """
+    from pydantic import BaseModel
+    from terp.core import (
+        EDITOR,
+        ControlPlane,
+        EventCatalog,
+        EventDefinition,
+        JobCatalog,
+        JobDefinition,
+        Misfire,
+        ModuleAuthority,
+        Permission,
+        PermissionModel,
+        ScheduleCatalog,
+        ScheduleDefinition,
+    )
+
+    class Payload(BaseModel):
+        pass
+
+    def handler(context: object, payload: object) -> None:
+        return None
+
+    app_job = JobDefinition(name="app.sweep", payload_schema=Payload, handler=handler)
+    module_job = JobDefinition(name="notes.reindex", payload_schema=Payload, handler=handler)
+    module_event = EventDefinition(name="notes.changed", payload_schema=Payload)
+    module_permission = Permission("notes.write", min_role=EDITOR)
+    module_schedule = ScheduleDefinition(
+        name="notes.nightly", job=module_job, cron="0 2 * * *", misfire=Misfire.SKIP
+    )
+    authority = ModuleAuthority(
+        operations=(),
+        permissions=(module_permission,),
+        events=(module_event,),
+        jobs=(module_job,),
+        schedules=(module_schedule,),
+    )
+
+    plane = ControlPlane(module_authority=authority, jobs=JobCatalog((app_job,)))
+    assert plane.jobs.jobs == (app_job, module_job)
+    assert plane.events.events == (module_event,)
+    assert plane.schedules.schedules == (module_schedule,)
+    assert tuple(plane.permissions.permissions) == (module_permission,)
+
+    spliced = ControlPlane(
+        module_authority=authority,
+        permissions=PermissionModel(permissions=(module_permission,)),
+        events=EventCatalog((module_event,)),
+        jobs=JobCatalog((app_job, module_job)),
+        schedules=ScheduleCatalog((module_schedule,)),
+    )
+    assert spliced.jobs.jobs == (app_job, module_job)
+    assert spliced.events.events == (module_event,)
+    assert spliced.schedules.schedules == (module_schedule,)
+    assert tuple(spliced.permissions.permissions) == (module_permission,)
+
+    assert ControlPlane(jobs=JobCatalog((app_job,))).jobs.jobs == (app_job,)
+
+
+def test_the_template_control_plane_call_sets_no_catalog_an_app_sets() -> None:
+    """`copier update` merges this template-owned call with the app's edits to it.
+
+    Earlier guides had an app add `jobs=job_catalog` (and its own events, schedules or
+    permissions) to this call. A template line setting the same keyword merges cleanly
+    beside the app's and repeats the keyword, so the app no longer imports. Module sets
+    arrive through `module_authority` instead.
+    """
+    import pathlib
+    import re
+
+    template = (
+        pathlib.Path(__file__).resolve().parents[2]
+        / "template/project/control_plane/__init__.py.jinja"
+    ).read_text(encoding="utf-8")
+    call = template[template.index("control_plane = ControlPlane(") :]
+    keywords = re.findall(r"^    ([a-z_]+)=", call[: call.index("\n)\n")], re.MULTILINE)
+    assert "module_authority" in keywords
+    assert not {"events", "jobs", "schedules"} & set(keywords)
+    assert "    permissions=PermissionModel.default(),\n" in call

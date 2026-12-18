@@ -75,6 +75,9 @@ decision, 0001 onwards.
   resolve each import in its declaring file. A leading underscore is reserved.
   Preview a move from a shared operation catalog with `terp module migrate notes`
   and review the diff before adding `--apply`. Custom catalogs need a manual review.
+  `ControlPlane(module_authority=authority)` adds each registered module's permissions,
+  events, jobs and schedules to the catalogs on that call, so an app that passes its own
+  `jobs=` or `events=` there keeps it through the template update.
 
 - `terp inspect module notes` lists the files, declarations, tests, tables, migration
   history and shared entries that go with a module. `terp inspect cut notes,tasks`

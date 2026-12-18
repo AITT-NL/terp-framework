@@ -14,6 +14,9 @@ Route operations (what a route does for the person calling it, ADR 0102)
   changing source alone. A name from another file cannot satisfy that import.
 - Import authority from control_plane.app_modules and pass module_authority=authority
   to ControlPlane. This is the ModuleAuthority.from_modules(...) registry for the app.
+  It adds each registered module's permissions, events, jobs and schedules to the
+  catalogs on that call, your own job or event catalog included, so you never splice
+  them in by hand. Operations reach the catalog through control_plane/operations.py.
   At startup a registered module must use the same declaration file in its ModuleOwnership.
   If they differ, correct the registration or the module import. Older apps can omit
   module_authority while updating the template.

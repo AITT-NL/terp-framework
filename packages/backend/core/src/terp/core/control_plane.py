@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import ModuleType
 
 from terp.core.audit import AuditPolicy
@@ -37,7 +37,25 @@ class ControlPlane:
     schedules: ScheduleCatalog = field(default_factory=ScheduleCatalog.default)
     job_system_actor_id: uuid.UUID | None = None
     #: Updated templates name the registry files the app chose. A legacy app can opt in one module at a time.
+    #: Each registered module's permissions, events, jobs and schedules are added to the catalogs
+    #: passed here; its operations reach the operation catalog through control_plane/operations.py.
     module_authority: ModuleAuthority | None = None
+
+    def __post_init__(self) -> None:
+        # The template passes module_authority alone, so the catalogs an app put on this call
+        # itself (as earlier guides said, `ControlPlane(jobs=job_catalog)`) survive a template
+        # update. A definition the app already spliced in is the same object: not added twice.
+        authority = self.module_authority
+        if authority is None:
+            return
+        # Each catalog holds its definitions under its own name: `jobs.jobs`, `events.events`.
+        for name in ("permissions", "events", "jobs", "schedules"):
+            catalog = getattr(self, name)
+            held = tuple(getattr(catalog, name))
+            have = {id(item) for item in held}
+            missing = tuple(item for item in getattr(authority, name) if id(item) not in have)
+            if missing:
+                object.__setattr__(self, name, replace(catalog, **{name: (*held, *missing)}))
 
     @classmethod
     def default(cls) -> ControlPlane:
