@@ -348,3 +348,29 @@ def test_scaffold_refuses_identifiers_that_would_fail_at_deploy(tmp_path, name):
     with pytest.raises(SystemExit, match="63|180"):
         new_module(name, root=tmp_path)
     assert not (tmp_path / "app").exists()
+
+
+def test_bind_keeps_a_table_named_by_its_class_alone(tmp_path):
+    """SQLModel names a table model with no __tablename__ by its class, lowercased."""
+    from terp.arch import check_module_names_match
+    from terp.cli.module_commands import plan
+
+    module = tmp_path / "custom/modules/notes/module.py"
+    versions = module.parent / "migrations/versions"
+    versions.mkdir(parents=True)
+    plane = tmp_path / "control_plane/modules/notes.py"
+    plane.parent.mkdir(parents=True)
+    (plane.parent.parent / "app_modules.py").write_text(
+        '"""Registries."""\nfrom terp.core import ModuleAuthority\nfrom control_plane.modules import notes as _notes\nauthority = ModuleAuthority.from_modules(_notes)\n'
+    )
+    plane.write_text("NOTES_OPERATIONS = ()\n")
+    module.write_text("module = ModuleSpec(\n    name='notes',\n)\n")
+    (module.parent / "models.py").write_text(
+        "class Note(BaseTable, table=True):\n    title: str\n"
+    )
+    (versions / "create.py").write_text("def upgrade():\n    op.create_table('note')\n")
+    changes = plan(tmp_path, "notes")
+    assert "LEGACY_TABLES = ('note',)" in changes[plane]
+    for path, content in changes.items():
+        path.write_text(content)
+    assert not check_module_names_match(tmp_path / "custom")

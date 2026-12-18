@@ -148,8 +148,7 @@ def _split(source, name, *, allow_empty=False):
 
 def _bind(root, name, unit, changes):
     """Upgrade the conventional manifest without changing unrelated code or existing tables."""
-    from terp.arch.rules.migrations import _declared_tablenames
-    from terp.arch.rules.module_names import existing_tables, owned_table
+    from terp.arch.rules.module_names import existing_tables, model_tables, owned_table
     from terp.cli.schema import project_package
 
     directory = root / project_package(root) / "modules" / name
@@ -206,7 +205,7 @@ def _bind(root, name, unit, changes):
     )
     legacy = {
         key
-        for key, _, _ in _declared_tablenames(directory)
+        for key, _, _ in model_tables(directory)
         if not owned_table(name, key)
     }
     unknown = sorted(legacy - existing_tables(directory))

@@ -7,12 +7,45 @@ import ast
 from pathlib import Path
 
 from terp.arch._ast import base_name, parse
-from terp.arch.rules._support import ArchViolation, _rel
+from terp.arch.rules._support import ArchViolation, _is_table_model_class, _rel
 from terp.arch.rules.migrations import (
     _created_tables,
     _declared_tablenames,
     _migration_files,
 )
+
+
+def _names_its_table(node: ast.ClassDef) -> bool:
+    """Whether the class body assigns ``__tablename__`` (plainly or with an annotation)."""
+    return any(
+        isinstance(target, ast.Name) and target.id == "__tablename__"
+        for statement in node.body
+        for target in (
+            statement.targets if isinstance(statement, ast.Assign) else [getattr(statement, "target", None)]
+        )
+    )
+
+
+def model_tables(directory: Path) -> list[tuple[str, Path, int]]:
+    """Each table a module's models declare, with where.
+
+    A ``__tablename__`` literal, and for a table model that sets none, SQLModel's own
+    name for it: the class name lowercased. Boot reads the model's real name, so the
+    static check and ``terp module migrate`` must read both, or an existing table named
+    by its class is taken for a new one.
+    """
+    found = list(_declared_tablenames(directory))
+    for path in sorted(directory.rglob("*.py")):
+        if "migrations" in path.relative_to(directory).parts:
+            continue
+        try:
+            tree = parse(path)
+        except (OSError, SyntaxError):  # pragma: no cover - unreadable source
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef) and _is_table_model_class(node) and not _names_its_table(node):
+                found.append((node.name.lower(), path, node.lineno))
+    return found
 
 
 def _text(expr):
@@ -75,7 +108,7 @@ def _catalog_problems(directory, source, check):
             1,
             f"Table {unknown!r} is absent from this module's history. Remove it from LEGACY_TABLES.",
         )
-    for name, file, line in _declared_tablenames(directory):
+    for name, file, line in model_tables(directory):
         if name in legacy:
             legacy.remove(name)
         elif not owned_table(directory.name, name):

@@ -61,6 +61,7 @@ class ModuleOwnership:
                 and (table.rpartition("__")[0] != directory or table.endswith("__"))
             ):
                 problems.append(
-                    f"Table {table!r} belongs to {directory!r}. Name a new table {directory}__<table>."
+                    f"Table {table!r} belongs to {directory!r}. If the table already exists, list it in "
+                    f"LEGACY_TABLES (`terp module migrate {directory}` does); name a new table {directory}__<table>."
                 )
         return problems
