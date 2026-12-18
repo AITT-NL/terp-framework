@@ -16,6 +16,7 @@ from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 
 from terp.core._commit_validation import commit_validation
+from terp.core.idempotency import get_idempotency_response
 from terp.core.request_authorization import _WRITE_CHECKS
 from terp.core.row_access import _serve
 from terp.core._internal.engine import (
@@ -68,6 +69,12 @@ async def _response_write(session: SessionDep) -> AsyncIterator[Session]:
     work using a copy of that context. Function scope exits before the first byte
     goes to the client and while the request's principal is still bound.
     """
+    if get_idempotency_response() is not None:
+        # FastAPI resolves dependencies again on replay. The handler is skipped
+        # and the read-only request guard must stay closed, including at exit.
+        with _forbid_session_writes():
+            yield session
+        return
     with _enter_write_unit(session) as outer:
         try:
             with _forbid_session_writes():

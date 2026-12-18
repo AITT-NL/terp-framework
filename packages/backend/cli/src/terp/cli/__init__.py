@@ -1287,31 +1287,31 @@ Durable post-commit delivery (outbox capability)
     "idempotency": """\
 Idempotency (the Idempotency-Key header, terp.core.idempotency)
 
-- Already wired: create_app installs the idempotency middleware for every unsafe method
-  (POST/PUT/PATCH/DELETE). There is nothing to decorate and no per-route opt-in - the
-  CLIENT opts in per request by sending a header:
-      Idempotency-Key: <client-generated unique key>
-  A request without the header behaves exactly as it did before.
-- GENERATE THE KEY WITH randomUuid() from @terpjs/react-core, not crypto.randomUUID().
-  The browser method exists only in a SECURE CONTEXT while lib.dom declares it
-  unconditionally, so on an http origin -- which is what the compose files publish, so
-  any deployment reached by hostname rather than localhost -- the call is a synchronous
-  TypeError. It type-checks cleanly and it never fires on localhost, so neither tsc nor
-  the test suite ever sees it; the retry-safety this whole feature exists for is what
-  breaks, and only in the deployment. The seam falls back to crypto.getRandomValues,
-  which is not secure-context-gated, for the same entropy.
-- The semantics, all typed envelopes:
-      first call                -> executes; the response is stored under the key
-      retry, same body          -> the stored response is replayed
-                                   (response header idempotency-replayed: true)
-      same key, different body  -> 422 idempotency_key_mismatch
-      still executing           -> 409 idempotency_in_flight   (Retry-After: 1)
-      malformed key             -> 400 invalid_idempotency_key
-      store unavailable         -> 503 idempotency_unavailable (fail closed - never a
-                                   second write)
-- Use it wherever a retry must not create a second row: starting a run, submitting a
-  payment, POSTing a snapshot from a worker that retries on a network error. Document
-  the header on those routes so the caller actually sends one.
+- For a mutation, send one Idempotency-Key per intention. Keep the same key,
+  target, caller and body across retries. Omit the header for ordinary requests.
+  Generate keys with randomUuid() from @terpjs/react-core. On HTTP origins where
+  crypto.randomUUID() is unavailable it uses crypto.getRandomValues.
+- create_app deduplicates by default. A completed key on an unmarked route
+  returns 409 idempotency_replay_not_authorized without repeating the mutation.
+  Use @no_idempotency to refuse keys altogether, e.g. for credential issuance.
+- To allow replay, put @idempotent_replay(authorize=check) below the route
+  decorator. FastAPI runs check on first execution and again on retry. Recheck
+  all grants and disclosure conditions for the original result. A check can
+  read the row named in the stored response using the request session.
+      stored = get_idempotency_response()
+      if stored is not None:
+          row = service.get(session, stored.require_json_uuid())
+  This reads the original 201 JSON id through current row scope. Configure
+  field and status_code as needed. A missing or ambiguous ID fails with 409.
+  Other response shapes can inspect stored.body and stored.headers directly.
+  Also verify the caller may still see every field of the historical response.
+  The handler runs only on first execution. WriteSessionDep stays read-only on
+  replay. Success carries idempotency-replayed: true. A denial retains the key.
+- Errors include 422 idempotency_key_mismatch, 409 idempotency_in_flight
+  (Retry-After: 1), 400 invalid_idempotency_key and 503 idempotency_unavailable.
+  An incomplete, oversized or 5xx response releases the claim. Expired and
+  evicted keys can execute again. Use a durable uniqueness rule where duplicate
+  effects would be unsafe. Document the retry contract for callers.
 - The default InMemoryIdempotencyStore is PER PROCESS - correct for dev and a single
   replica, useless across replicas. A multi-replica deployment needs a shared store, and
   should refuse to boot without one:
