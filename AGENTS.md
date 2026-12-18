@@ -173,7 +173,7 @@ a guard to make a change pass:
   Generated CRUD does this already. A live authorization check must read the store.
 - A completed idempotency key refuses replay by default. Use `idempotent_replay`
   only with a read-only dependency that authorizes disclosure of the original
-  response under current access. See `terp guide idempotency`.
+  response under current access. See `uv run terp guide idempotency`.
 - Use `RowAccess.related` for direct assignees, membership, participants or inherited
   parent visibility. Specify read, write and delete separately. A parent path inherits
   scoped row visibility only. Restrict changes to links and test hidden parents.
