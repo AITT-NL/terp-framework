@@ -262,6 +262,84 @@ def test_list_flags_a_stale_grant_rather_than_hiding_it(
     assert "stale" in out
 
 
+def test_check_requires_an_explicit_expectation_and_a_real_catalog(
+    app_module: str, tmp_path: pathlib.Path
+) -> None:
+    account = _make_service_account(tmp_path, app_module, "nightly-sync")
+    check = ("grant", "check", account)
+    with pytest.raises(SystemExit, match="Name at least one"):
+        _run(app_module, tmp_path, *check)
+    with pytest.raises(SystemExit, match="unknown permission"):
+        _run(app_module, tmp_path, *check, "invoices.exprot")
+    with pytest.raises(SystemExit, match="no service account"):
+        _run(app_module, tmp_path, "grant", "check", "missing", "--exact")
+    _run(app_module, tmp_path, *check, "--exact")
+
+
+def test_check_reports_both_differences_without_repairing_them(
+    app_module: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from terp.capabilities.access import AccessService
+
+    account = _make_service_account(tmp_path, app_module, "nightly-sync")
+    _run(app_module, tmp_path, "grant", "add", account, "invoices.export")
+    before = _capture(app_module, tmp_path, "grant", "list", account)
+
+    def forbid_write(*args: object, **kwargs: object) -> None:
+        pytest.fail("checking grants must never grant or revoke")
+
+    monkeypatch.setattr(AccessService, "grant", forbid_write)
+    monkeypatch.setattr(AccessService, "revoke", forbid_write)
+    check = ("grant", "check", account)
+    _run(app_module, tmp_path, *check, "invoices.export", "--exact")
+    with pytest.raises(SystemExit, match="missing 'invoices.void'"):
+        _run(app_module, tmp_path, *check, "invoices.export", "invoices.void")
+    with pytest.raises(SystemExit) as exc:
+        _run(app_module, tmp_path, *check, "invoices.void", "--exact")
+    assert str(exc.value).splitlines() == [
+        "Grant mismatch",
+        "missing 'invoices.void'",
+        "unexpected 'invoices.export'",
+    ]
+    assert _capture(app_module, tmp_path, "grant", "list", account) == before
+
+
+def test_check_includes_group_grants_and_reports_obsolete_extras(
+    app_module: str, tmp_path: pathlib.Path
+) -> None:
+    import contextlib
+
+    from terp.capabilities.access import AccessService
+    from terp.capabilities.groups import GroupCreate, GroupsService, register_group_expansion
+    from terp.core.db import get_session
+
+    register_group_expansion()
+    member = _seed_stale_grant(app_module, tmp_path, "invoices.retired")
+    with contextlib.closing(get_session()) as gen:
+        session = next(gen)
+        groups = GroupsService()
+        group = groups.create(session, GroupCreate(name="Finance"))
+        groups.add_member(session, group.id, member)
+        AccessService().grant(session, group.id, "invoices.export")
+
+    check = ("grant", "check", str(member))
+    _run(app_module, tmp_path, *check, "invoices.export")
+    with pytest.raises(SystemExit, match="unexpected 'invoices.retired'"):
+        _run(app_module, tmp_path, *check, "invoices.export", "--exact")
+    with pytest.raises(SystemExit, match="unexpected 'invoices.export', 'invoices.retired'"):
+        _run(app_module, tmp_path, *check, "--exact")
+
+
+def test_matching_grants_do_not_claim_the_subject_can_use_them(
+    app_module: str, tmp_path: pathlib.Path
+) -> None:
+    account = _make_service_account(tmp_path, app_module, "nightly-sync")
+    _run(app_module, tmp_path, "grant", "add", account, "invoices.void")
+    out = _capture(app_module, tmp_path, "grant", "check", account, "invoices.void")
+    assert "Grant inventory matches" in out
+    assert "Role, account status and route access were not checked" in out
+
+
 def test_a_grant_below_the_permissions_minimum_role_warns_loudly(
     app_module: str, tmp_path: pathlib.Path
 ) -> None:

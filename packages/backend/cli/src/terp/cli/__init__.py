@@ -83,6 +83,7 @@ from terp.cli import (
 )
 from terp.cli.grants import (
     grant_add_command,
+    grant_check_command,
     grant_list_command,
     grant_revoke_command,
 )
@@ -606,6 +607,16 @@ GRANT IT
   reaches every member (`terp guide access`).
 - Mind the floor: granting a permission to a subject BELOW its min_role stores a row
   that the rank check will shadow. `terp grant add` warns when it sees this.
+
+CHECK PROVISIONING
+      terp grant check nightly-sync invoices.export
+      terp grant check nightly-sync invoices.export invoices.read --exact
+  Check compares names only and makes no grant changes. Pass the permissions
+  required by a workflow to enforce a minimum. Add --exact to refuse extra
+  grants too, including obsolete names and grants inherited through groups.
+  With --exact alone the expected set is empty. A mismatch exits nonzero.
+  This checks the grant inventory only. Roles, active credentials, row scope
+  and route policies still determine access. Verify those through the routes.
 
 A ROLE INSIDE ONE MODULE (a different question)
 - A permission is "may you do this ONE thing". A module role is "which tier are you
@@ -3473,22 +3484,34 @@ def _build_parser() -> argparse.ArgumentParser:
         )
 
     grant_parser = subcommands.add_parser(
-        "grant",
-        help="Assign, list and revoke a subject's permission grants (least privilege "
-        "without hand-writing an admin API call)",
+        "grant", help="Assign, list, check or revoke a subject's permission grants"
     )
     grant_subcommands = grant_parser.add_subparsers(dest="grant_command", required=True)
-
-    _SUBJECT_HELP = (
-        "A user email, a service-account name, or a subject UUID"
-    )
+    _SUBJECT_HELP = "A user email, a service-account name, or a subject UUID"
     for _name, _help in (
         ("add", "Grant a permission to a subject (idempotent, audited)"),
         ("revoke", "Revoke a permission from a subject"),
+        ("list", "List every permission a subject holds, including via groups"),
+        ("check", "Compare expected grants with direct and inherited grants without writing"),
     ):
         _p = grant_subcommands.add_parser(_name, help=_help)
         _p.add_argument("subject", help=_SUBJECT_HELP)
-        _p.add_argument("permission", help="The permission name the app declares")
+        if _name in ("add", "revoke"):
+            _p.add_argument("permission", help="The permission name the app declares")
+        if _name == "check":
+            _p.description = (
+                "Check direct and inherited grants without making changes. "
+                "Role rank, account state and route authorization are separate checks."
+            )
+            _p.add_argument(
+                "permissions",
+                nargs="*",
+                help="Expected names from the app catalog",
+            )
+            _p.add_argument(
+                "--exact", action="store_true",
+                help="Also fail on extra grants. With no names, require an empty set.",
+            )
         _p.add_argument(
             "--app",
             default="app.main:app",
@@ -3534,19 +3557,6 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Dotted module:attribute of the FastAPI app (default: app.main:app)",
     )
     module_role_list_parser.add_argument(
-        "--app-root", default=".", help="App root placed first on sys.path (default: .)"
-    )
-
-    grant_list_parser = grant_subcommands.add_parser(
-        "list", help="List every permission a subject holds, including via groups"
-    )
-    grant_list_parser.add_argument("subject", help=_SUBJECT_HELP)
-    grant_list_parser.add_argument(
-        "--app",
-        default="app.main:app",
-        help="Dotted module:attribute of the FastAPI app (default: app.main:app)",
-    )
-    grant_list_parser.add_argument(
         "--app-root", default=".", help="App root placed first on sys.path (default: .)"
     )
 
@@ -3951,25 +3961,14 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
         return
     if args.command == "grant":
-        _commands = {
-            "add": grant_add_command,
-            "revoke": grant_revoke_command,
-        }
+        options = {"app_ref": args.app, "app_root": args.app_root}
         if args.grant_command == "list":
-            emit(
-                grant_list_command(
-                    args.subject, app_ref=args.app, app_root=args.app_root
-                )
-            )
-            return
-        emit(
-            _commands[args.grant_command](
-                args.subject,
-                args.permission,
-                app_ref=args.app,
-                app_root=args.app_root,
-            )
-        )
+            emit(grant_list_command(args.subject, **options))
+        elif args.grant_command == "check":
+            emit(grant_check_command(args.subject, args.permissions, exact=args.exact, **options))
+        else:
+            command = {"add": grant_add_command, "revoke": grant_revoke_command}
+            emit(command[args.grant_command](args.subject, args.permission, **options))
         return
     if args.command == "module-role":
         if args.module_role_command == "list":
@@ -4029,6 +4028,7 @@ __all__ = [
     "revoke_service_account_command",
     "create_user_command",
     "grant_add_command",
+    "grant_check_command",
     "grant_list_command",
     "grant_revoke_command",
     "dev_plan",
