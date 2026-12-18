@@ -40,7 +40,7 @@ from terp.core.audit import (
 from terp.core.base_models import OwnedMixin
 from terp.core.config import get_settings
 from terp.core.control_plane import ControlPlane
-from terp.core.db import get_session
+from terp.core.db import _guard_session
 from terp.core.errors import (
     AppError,
     AuthenticationError,
@@ -85,6 +85,7 @@ from terp.core._internal.session_guard import read_only_request
 from terp.core._internal.row_reader import bind_request_reader  # arch-allow-no-internal-imports: the kernel composition root binds each request's reader for the owner read filter; app modules must not bind a reader or its role
 from terp.core.row_access import row_access_refusal
 from terp.core.module_spec import ModuleSpec, Policy, decide
+from terp.core.request_authorization import retain_authorization
 from terp.core.request_authorization import _AUTHORIZATION_SCOPE_KEY, RequestAuthorization, declared_rank_only
 from terp.core.decisions import decision_set_refusal
 from terp.core.passwords import configure_password_policy
@@ -219,22 +220,10 @@ def build_guard(
 
     def guard(
         connection: HTTPConnection,
+        session: Session = Depends(_guard_session),
         principal: Principal | None = Depends(principal_provider),
-        session: Session = Depends(get_session),
     ) -> None:
-        # ``HTTPConnection`` is the common Starlette base of Request and
-        # WebSocket, so the SAME deny-by-default module guard protects both
-        # transports. A WebSocket has no HTTP method after upgrade and defaults
-        # to the write tier; a capability may apply finer per-message authority.
-        #
-        # The matched route is in the scope before any dependency runs, so this one
-        # dependency can still hold each route to its OWN declared policy (ADR 0148)
-        # where it declares one. Resolved per request rather than per mount, because a
-        # router-level dependency is built once and serves every route under it.
-        # `getattr` rather than `connection.scope`: the guard is also called directly,
-        # with a stand-in connection, by tests that are about the decision and not about
-        # routing. A missing scope simply means no route was matched, which is exactly
-        # the case where the module policy is the only answer available.
+        # Resolve the matched endpoint once. Both checks use this exact policy.
         scope = getattr(connection, "scope", None) or {}
         context = RequestAuthorization(
             permission_model=permission_model,
@@ -249,32 +238,37 @@ def build_guard(
         )
         scope[_AUTHORIZATION_SCOPE_KEY] = context
         applied = effective_policy(policy, getattr(scope.get("route"), "endpoint", None))
-        decision = decide(
-            applied,
-            method=request_method(connection),
-            role=None if principal is None else principal.role,
-            role_is_registered=(
-                permission_model is None
-                or principal is None
-                or permission_model.has_role(principal.role)
-            ),
-            # A callable, so the grant query is issued only if a permission requirement is
-            # actually reached: a role-only route still never touches the database.
-            holds_permission=(
-                None
-                if principal is None or permission_enforcer is None
-                else lambda name: permission_enforcer(session, principal.id, name)
-            ),
-            # Also a callable, and consulted only when the global rank falls short — a
-            # per-module role adds authority and never removes it, so a caller who already
-            # clears the floor cannot be changed by one and is not queried for.
-            module_rank=(
-                None
-                if principal is None
-                or context.module_rank is None
-                else lambda: context.module_rank(session, principal.id)
-            ),
-        )
+        method = request_method(connection)
+
+        def evaluate(active: Session):
+            return decide(
+                applied,
+                method=method,
+                role=None if principal is None else principal.role,
+                role_is_registered=(
+                    permission_model is None
+                    or principal is None
+                    or permission_model.has_role(principal.role)
+                ),
+                # A callable, so the grant query is issued only if a permission requirement is
+                # actually reached: a role-only route still never touches the database.
+                holds_permission=(
+                    None
+                    if principal is None or permission_enforcer is None
+                    else lambda name: permission_enforcer(active, principal.id, name)
+                ),
+                # Also a callable, and consulted only when the global rank falls short — a
+                # per-module role adds authority and never removes it, so a caller who already
+                # clears the floor cannot be changed by one and is not queried for.
+                module_rank=(
+                    None
+                    if principal is None
+                    or context.module_rank is None
+                    else lambda: context.module_rank(active, principal.id)
+                ),
+            )
+
+        decision = evaluate(session)
         # Every decision, allow and deny, is recorded with the rule that made it: on the
         # request's access line, or as its own record where there is none (a WebSocket).
         note_guard_decision(
@@ -286,6 +280,8 @@ def build_guard(
             actor_id=None if principal is None else principal.id,
         )
         if decision.allowed:
+            if method in MUTATING_METHODS and not applied.is_public:
+                retain_authorization(scope, session, lambda active: evaluate(active).allowed)
             return
         if decision.reason == "unauthenticated":
             raise AuthenticationError()

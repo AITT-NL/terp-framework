@@ -58,6 +58,21 @@ def test_base_name_unwraps_every_expression_form() -> None:
     assert base_name(_expr("1 + 2")) is None
 
 
+def test_source_discovery_ignores_ancestor_directory_names(tmp_path: pathlib.Path) -> None:
+    root = tmp_path / "tests" / "fixture" / "app"
+    source = root / "modules" / "notes" / "module.py"
+    source.parent.mkdir(parents=True)
+    source.touch()
+    helper = root / "tests" / "support.py"
+    helper.parent.mkdir()
+    helper.touch()
+
+    assert list(iter_python_files(root)) == [source]
+    assert set(iter_python_files(root, skip_dirs=_SECURITY_SKIP_DIRS)) == {source, helper}
+    assert list(iter_python_files(helper.parent)) == []
+    assert list(iter_python_files(helper.parent, skip_dirs=_SECURITY_SKIP_DIRS)) == [helper]
+
+
 def test_iter_python_files_skips_non_application_dirs(tmp_path: pathlib.Path) -> None:
     (tmp_path / "modules").mkdir()
     (tmp_path / "modules" / "ok.py").write_text("x = 1", encoding="utf-8")

@@ -65,6 +65,7 @@ import uuid
 from fastapi.testclient import TestClient
 {tenant_imports}
 from terp.core import Principal, Roles, create_app
+from terp.core.testing import assert_permission_matrix
 
 from {package}.modules.{name} import models
 from {package}.modules.{name}.module import module
@@ -89,7 +90,8 @@ def test_access_through_the_module_routes(terp_module_db) -> None:
     assert visible.status_code == 200
     assert visible.json()["items"] == [original]
     assert visible.json()["total"] == 1
-    assert client.get(path).json() == original
+    detail = client.get(path)
+    assert detail.json() == original
 '''
     if private or tenant:
         code += _HIDDEN
@@ -140,8 +142,17 @@ def test_access_through_the_module_routes(terp_module_db) -> None:
     assert refused.json()["code"] == "permission_denied"
     assert client.get(path).json() == saved
 
+    denied_create = client.post(collection, json={{"name": "Denied"}})
+    denied_delete = client.delete(path)
     caller = author
-    assert client.delete(path).status_code == 204
+    deleted = client.delete(path)
+    assert_permission_matrix(app, "{name}", {{
+        ("GET", "/"): {{"author": (200, visible)}},
+        ("POST", "/"): {{"author": (201, created), "lower role": (403, denied_create)}},
+        ("GET", "/{{item_id}}"): {{"author": (200, detail)}},
+        ("PATCH", "/{{item_id}}"): {{"writer": (200, updated), "lower role": (403, refused)}},
+        ("DELETE", "/{{item_id}}"): {{"author": (204, deleted), "lower role": (403, denied_delete)}},
+    }})
     assert client.get(path).status_code == 404
 '''
     return code

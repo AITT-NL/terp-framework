@@ -15,15 +15,15 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from fastapi import APIRouter
-from sqlmodel import SQLModel
+from sqlmodel import SQLModel, Session
 
 from terp.core.base_models import BaseTable, BaseUpdateSchema
 from terp.core.base_service import BaseService
 from terp.core.rules import validate_rule_inputs
-from terp.core.db import SessionDep
+from terp.core.db import SessionDep, WriteSessionDep
 from terp.core.operations import OperationDefinition
 from terp.core.pagination import Page, PaginationDep
 from terp.core.routing import operation
@@ -79,6 +79,7 @@ def build_crud_router[
     read_schema: type[ReadT],
     create_schema: type[CreateT],
     update_schema: type[UpdateT],
+    project: Callable[[Session, ModelT], ReadT] | None = None,
     tags: Sequence[str] | None = None,
     list_operation: OperationDefinition | None = None,
     create_operation: OperationDefinition | None = None,
@@ -114,20 +115,28 @@ def build_crud_router[
     entity = _entity_name(read_schema)
     collection = _plural(entity)
 
+    def read(session, row):
+        value = row if project is None else project(session, row)
+        return read_schema.model_validate(value)
+
     def list_items(session, pagination):
         rows, total = service.list(session, skip=pagination.skip, limit=pagination.limit)
         return page_model.of(
-            [read_schema.model_validate(row) for row in rows], total, pagination
+            [read(session, row) for row in rows], total, pagination
         )
 
     def create_item(payload, session):
-        return read_schema.model_validate(service.create(session, payload))
+        row = service.create(session, payload)
+        session.refresh(row)
+        return read(session, row)
 
     def get_item(item_id, session):
-        return read_schema.model_validate(service.get(session, item_id))
+        return read(session, service.get(session, item_id))
 
     def update_item(item_id, payload, session):
-        return read_schema.model_validate(service.update(session, item_id, payload))
+        row = service.update(session, item_id, payload)
+        session.refresh(row)
+        return read(session, row)
 
     def delete_item(item_id, session):
         service.delete(session, item_id)
@@ -144,7 +153,7 @@ def build_crud_router[
     }
     create_item.__annotations__ = {
         "payload": create_schema,
-        "session": SessionDep,
+        "session": WriteSessionDep,
         "return": read_schema,
     }
     get_item.__annotations__ = {
@@ -155,7 +164,7 @@ def build_crud_router[
     update_item.__annotations__ = {
         "item_id": uuid.UUID,
         "payload": update_schema,
-        "session": SessionDep,
+        "session": WriteSessionDep,
         "return": read_schema,
     }
     delete_item.__annotations__ = {

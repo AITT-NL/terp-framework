@@ -151,6 +151,34 @@ def clean_doc(text: str) -> str:
     return text.replace("``", "")
 
 
+def habits() -> list[str]:
+    """What the signatures do not show, the schema bases' settings read from the installed ones.
+
+    Local models given the signatures alone stored padded strings, blanked a field on a PATCH
+    that omitted it and wrote a filter by hand (framework #415's trials).
+    """
+    from terp.core import BaseSchema, BaseUpdateSchema
+
+    bases = (BaseSchema, BaseUpdateSchema)
+    stripped = [base.__name__ for base in bases if base.model_config.get("str_strip_whitespace")]
+    strict = [base.__name__ for base in bases if base.model_config.get("extra") == "forbid"]
+    said = []
+    if stripped:
+        verb = "strips" if len(stripped) == 1 else "strip"
+        said.append(f"{' and '.join(stripped)} {verb} outer whitespace from strings.")
+    if strict:
+        verb = "refuses" if len(strict) == 1 else "refuse"
+        said.append(f"{' and '.join(strict)} {verb} unknown fields.")
+    said += [
+        "A PATCH sets only the fields sent: omission keeps the stored value, and null is a value.",
+        'A validator raises ValueError, and mode="before" sees the raw input.',
+        'An exact filter: filterable = (FilterField("code", Product.code),) on the service,',
+        'then list(..., filters={"code": code}), where None omits it.',
+    ]
+    body = textwrap.fill(" ".join(said), _WIDTH, initial_indent="    ", subsequent_indent="    ")
+    return ["", "What the signatures do not show", body]
+
+
 def render() -> str:
     """Render the page, its docstrings without their reST markup."""
     lines = [
@@ -161,6 +189,7 @@ def render() -> str:
         "the version this app runs on, so it answers a signature question without opening",
         "the framework's source. The recipes and their reasons are in the topic guides",
         "(terp guide service, business-rules, permissions, testing).",
+        *habits(),
     ]
     for title, names in SECTIONS:
         lines += ["", title]
