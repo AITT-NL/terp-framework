@@ -1,19 +1,21 @@
 """One declared flow drives the HTTP contract, custom saves and schema inspection."""
 
 import json
+import uuid
+from inspect import getsource
 from typing import ClassVar
 from uuid import UUID
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import CHAR, Column, Enum, Integer, String, Table, text
+from sqlalchemy import CHAR, Column, Enum, Integer, String, Table, event, inspect, text
 from sqlalchemy.orm import registry
 from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import Field, Session, create_engine, select
 from terp_spec import spec_dir
 
-from terp.cli import inspect_schema
+from terp.cli import guide, inspect_schema
 from terp.core import (
     AuditAction,
     BaseSchema,
@@ -27,7 +29,10 @@ from terp.core import (
     build_crud_router,
     declared_rules,
     get_session,
+    write_transaction,
 )
+from terp.core._commit_validation import commit_validation
+from terp.core._write_journal import _Change
 from terp.core._internal.session_guard import enter_write_unit
 from terp.core.app import register_error_handlers
 
@@ -233,6 +238,99 @@ def test_create_hook_can_advance_its_own_pending_row_only(engine):
         assert ticket.status == "ready"
     with Session(engine) as session:
         assert session.exec(select(Ticket)).one().status == "ready"
+
+
+def create_batch(service, session, items):
+    with write_transaction(session):
+        return [service.create(session, item).id for item in items]
+
+
+def test_service_guide_batches_once_and_rolls_back_a_late_refusal(engine):
+    assert getsource(create_batch) in guide("service")
+    commits = []
+    with Session(engine) as session:
+        event.listen(session, "after_commit", lambda _: commits.append(None))
+        ids = create_batch(Quotes(), session, [Create(), Create()])
+        assert len(commits) == 1
+        with pytest.raises(ValidationFailedError):
+            create_batch(Quotes(), session, [Create(), Create(status="done")])
+        assert len(commits) == 1
+    with Session(engine) as reader:
+        assert len(ids) == 2 and set(reader.exec(select(RuleQuote.id))) == set(ids)
+
+
+def test_rule_lookup_cost_for_independent_rows_is_linear(engine, monkeypatch):
+    # Count journal work, independent of server speed or the SQL dialect.
+    reads = 0
+    original = _Change.__getattribute__
+
+    def counted(change, name):
+        nonlocal reads
+        if name == "state":
+            reads += 1
+        return original(change, name)
+
+    monkeypatch.setattr(_Change, "__getattribute__", counted)
+    count = 80
+    service = Tickets()
+    with Session(engine) as session, write_transaction(session):
+        rows = [service.create(session, BaseSchema()) for _ in range(count)]
+        for row in reversed(rows):
+            service.move(session, row, "ready")
+        # A global backwards search touches at least N*(N-1) states on creates alone.
+        assert reads < 32 * count
+    with Session(engine) as reader:
+        assert list(reader.exec(select(Ticket.status))) == ["ready"] * count
+
+
+def test_history_survives_reload_savepoint_release_and_rollback(engine):
+    service = Tickets()
+    with Session(engine) as session, write_transaction(session):
+        row = service.create(session, BaseSchema())
+        key = row.id
+        with session.begin_nested():
+            service.move(session, row, "ready")
+        point = session.begin_nested()
+        service.move(session, row, "done")
+        point.rollback()
+        session.expunge(row)
+        again = service.get(session, key)
+        assert again.status == "ready"
+        service.move(session, again, "done")
+    with Session(engine) as reader:
+        assert service.get(reader, key).status == "done"
+
+
+def test_a_flushed_edit_cannot_rebase_a_rule_through_reload(engine):
+    service = Tickets()
+    with Session(engine) as session:
+        row = service.create(session, BaseSchema())
+        key = row.id
+        with pytest.raises(ConflictError), write_transaction(session):
+            row.status = "ready"
+            session.flush()
+            session.expunge(row)
+            service.move(session, service.get(session, key), "done")
+        assert service.get(session, key).status == "draft"
+
+
+def test_index_follows_pending_and_changed_keys_without_losing_history(engine):
+    with Session(engine) as session:
+        row = Ticket()
+        session.add(row)
+        state = inspect(row)
+        commit_validation.accept(session, row, "save")
+        assert commit_validation.rule_input(session, state, "status") == ("draft", "draft")
+        session.flush()
+        original = row.id
+        with session.begin_nested() as point:
+            row.id = uuid.uuid4()
+            row.status = "ready"
+            session.flush()
+            assert commit_validation.rule_input(session, state, "status") == ("draft", "ready")
+            point.rollback()
+        assert row.id == original
+        assert commit_validation.rule_input(session, state, "status") == ("draft", "draft")
 
 
 def test_inspect_matches_the_published_flow_revision(tmp_path):

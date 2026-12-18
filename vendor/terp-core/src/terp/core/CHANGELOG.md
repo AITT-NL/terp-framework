@@ -12,6 +12,9 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Rule checks in a service batch look up the history of the affected row.
+  Checking independent rows no longer scans the whole transaction per row.
+  `terp guide service` shows how to group audited calls with `write_transaction`.
 - `terp rules exact-filter`, `terp rules order-number` and `terp rules date-order` each
   propose one change to a module `terp new module` made, with no model involved. Each
   prints the diff, its checks and a revision as JSON; `--apply <revision>` writes the

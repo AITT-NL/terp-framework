@@ -161,7 +161,10 @@ class {model}Read(BaseSchema):
 def _service_py(model: str, name: str, package: str, profile: ModuleProfile) -> str:
     base = profile.service_base
     return f'''\
-"""``{name}`` service — CRUD is inherited from ``{base}`` (audited, OCC, scoped)."""
+"""``{name}`` service — CRUD is inherited from ``{base}`` (audited, OCC, scoped).
+
+For an atomic batch, see ``write_transaction(session)`` in ``terp guide service``.
+"""
 
 from __future__ import annotations
 
