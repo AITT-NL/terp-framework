@@ -5157,6 +5157,27 @@ def test_forwarded_filters_declaration_scan_is_tree_wide_and_literal(
     assert check_forwarded_filters_are_declared(app) == []
 
 
+def test_forwarded_filters_match_literal_name_keyword(tmp_path: pathlib.Path) -> None:
+    app = tmp_path / "app"
+    _write(
+        app,
+        "modules/notes/service.py",
+        "filterable = (core.FilterField(column=Note.parent_id, name='parent_id', op='in'),)\n"
+        "service.aggregate(session, filters={'parent_id': ids})\n",
+    )
+    assert check_forwarded_filters_are_declared(app) == []
+
+    # Neither a dynamic name nor a string in a different argument declares this key.
+    _write(
+        app,
+        "modules/notes/service.py",
+        "filterable = (FilterField(name=field_name, column=Note.parent_id, op='in'),)\n"
+        "service.aggregate(session, filters={'in': ids})\n",
+    )
+    (finding,) = check_forwarded_filters_are_declared(app)
+    assert "filter 'in'" in finding.message
+
+
 def test_safe_methods_are_read_only(tmp_path: pathlib.Path) -> None:
     app = tmp_path / "app"
     # Any handler REACHABLE via a safe method (GET/HEAD/OPTIONS) must not call a mutating

@@ -46,6 +46,10 @@ decision, 0001 onwards.
   that followed the secrets recipe used to meet a red budget finding whose guide only told
   it not to add an opt-out.
 
+- `terp check` now recognizes a literal `name=` in `FilterField` declarations.
+  Forwarding a filter declared this way previously triggered a false
+  `forwarded_filters_are_declared` finding.
+
 - `terp guide access` maps row access and tenant scope together when choosing a
   profile. Its tenant owner-writes example selects `tenant-owner-writes`, and it
   explains why tenant middleware alone does not isolate an application-scoped
