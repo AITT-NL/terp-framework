@@ -140,7 +140,10 @@ def workspace(
             "the question. Remove the table; the one way to leave a line out is `# pragma: no "
             "mutate` with a reason (`terp guide testing`)"
         )
-    testpaths = test_paths(root)
+    # pytest skips a `testpaths` entry with no directory yet (a new app's `app/tests`), but an
+    # explicit path it cannot find stops the whole run: hand mutmut the roots that exist.
+    declared_paths = test_paths(root)
+    testpaths = [top for top in declared_paths if (root / top).exists()] or declared_paths
     static = sorted(
         path.relative_to(into).as_posix()
         for top in testpaths
