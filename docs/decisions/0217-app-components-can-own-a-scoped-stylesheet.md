@@ -13,7 +13,11 @@
 - **Amended by:** [ADR 0225](0225-the-bootstrap-sheets-declare-tokens.md) (2026-11-28): the
   bootstrap's `theme.css` and `house-style.css` are read as token sheets; the escape for a rule no
   token can express is the import opt-out this ADR describes, and nothing about CSS Modules
-  changes.
+  changes. Amended by
+  [ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md) (proposed
+  on 2026-12-19): the property the styling rules protect becomes framework controls that behave
+  the same in every app and look the same within one; across apps, a component's look is the
+  app's, through roles. CSS Modules do not change.
 - **Amends:** [ADR 0059](0059-strict-frontend-boundary-and-escape-hatch-budget.md), which
   refused `className` and every app stylesheet;
   [ADR 0175](0175-the-frontend-boundary-does-not-stop-at-the-module-tree.md), whose bootstrap
