@@ -32,11 +32,13 @@ decision, 0001 onwards.
     colours apart from the page summary band and the sidebar edge; the other changes below
     reach them too.
 
-  - **Type.** Text is set in Inter, which `@terpjs/contract` now carries (48 KB, with its SIL
-    Open Font License) and the app serves from its own origin. Words take other widths, so a
-    label or title can wrap where it did not. On a first visit the text is drawn in the system
-    font until Inter has loaded. An app that sets `--font-family-sans` keeps its own font, and
-    the browser does not fetch Inter.
+  - **Type.** Text is set in Inter, which `@terpjs/contract` now carries with its SIL Open Font
+    License, and the app serves from its own origin. Inter is split into files by script: a page
+    fetches the 48 KB Latin file, and one more only when its text has a letter from Latin
+    Extended, Vietnamese, Greek or Cyrillic. Other scripts, such as Arabic or Chinese, are drawn
+    in the system font, as before. Words take other widths, so a label or title can wrap where
+    it did not. On a first visit the text is drawn in the system font until Inter has loaded. An
+    app that sets `--font-family-sans` keeps its own font, and the browser does not fetch Inter.
 
   - **Corners and shadows.** Corners that read `--radius-md`, those of buttons and fields
     among them, go from 8px to 7px. Dialogs, popovers, toasts and tooltips take a new
@@ -88,12 +90,6 @@ decision, 0001 onwards.
     headline value. An app that wants its own colour there sets those tokens in each palette.
     Every palette declares them, so a light tint set under `:root` only is shown under the
     dark palettes' light text, and `terp/token-contrast` refuses it.
-
-  - **Text beyond Western European languages.** The Inter file holds 231 characters: Basic
-    Latin, Latin-1 and some punctuation. A letter outside it, such as ł, ę, ř or ğ, or any
-    Greek or Cyrillic, is drawn in the system font in the middle of a word set in Inter. An
-    app with such text sets `--font-family-sans` to a font that covers it. The earlier stack,
-    `system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`, is the system font throughout.
 
   - **A colour copied from the earlier palette.** An override that restated an earlier default,
     such as `--color-bg-canvas: #eef1f6`, keeps that colour among the new greys; remove it to
