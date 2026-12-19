@@ -54,6 +54,7 @@ import { ESLint } from "eslint";
 import { checkBudget, sourceFiles } from "./budget.js";
 import { activeLayoutContract, catalogRuleId, catalogRuleIds, terpBoundaries } from "./index.js";
 import { SPEC_VERSION } from "./spec.js";
+import { STRINGS_MANIFEST } from "./frameworkStrings.js";
 import { TOKENS_MANIFEST, TOKENS_SHEET } from "./tokenContrast.js";
 
 /** This package's own version — the `checker.version` a check report carries. */
@@ -207,14 +208,17 @@ async function main() {
   hash.update("\0").update(fs.readFileSync(new URL("./bootstrapSheets.js", import.meta.url)));
   hash.update("\0").update(fs.readFileSync(new URL("./tokenContrast.js", import.meta.url)));
   hash.update("\0").update(fs.readFileSync(new URL("./colors.js", import.meta.url)));
+  hash.update("\0").update(fs.readFileSync(new URL("./frameworkStrings.js", import.meta.url)));
   // The measures are @terpjs/contract's, as this package resolves them.
   hash.update("\0").update(fs.readFileSync(new URL(import.meta.resolve("@terpjs/contract/contrast"))));
   // terp/token-contrast measures the app's sheets against the framework's palettes as the app
-  // has them installed (ADR 0239): a new @terpjs/contract moves the verdict with no app file
-  // changed, so its sheet and manifest are inputs too, resolved from the bootstrap as the rule
-  // resolves them.
+  // has them installed (ADR 0239), and terp/locale-catalogs-complete holds the app's locales to
+  // the framework strings of the react-core it has installed (ADR 0105). A new release of
+  // either moves a verdict with no app file changed, so the contract's sheet and manifest and
+  // react-core's strings manifest are inputs too, resolved from the bootstrap as the rules
+  // resolve them.
   const fromBootstrap = createRequire(path.join(cwd, "src", "main.tsx"));
-  for (const specifier of [TOKENS_SHEET, TOKENS_MANIFEST]) {
+  for (const specifier of [TOKENS_SHEET, TOKENS_MANIFEST, STRINGS_MANIFEST]) {
     let bytes = Buffer.from("<missing>");
     try {
       bytes = fs.readFileSync(fromBootstrap.resolve(specifier));
