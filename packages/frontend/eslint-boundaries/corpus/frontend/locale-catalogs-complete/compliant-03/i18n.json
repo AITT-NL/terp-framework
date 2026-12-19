@@ -1,0 +1,8 @@
+{
+  "sourceLocale": "nl",
+  "locales": {
+    "nl": { "label": "Nederlands" },
+    "nl-BE": { "label": "Nederlands (België)" },
+    "en": { "label": "English" }
+  }
+}

@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { localModuleSource, moduleClassNames, moduleImports } from "./cssModules.js";
+import { frameworkStringsVisitor } from "./frameworkStrings.js";
 import { tokenContrast } from "./tokenContrast.js";
 import tseslint from "typescript-eslint";
 
@@ -860,6 +861,8 @@ const localeCatalogsComplete = {
       };
     }
     const declaration = active?.declaration;
+    // Framework strings are checked where the app merges them, at its defineAppLocales call.
+    const frameworkStrings = frameworkStringsVisitor(context, active);
 
     const check = (node, descriptor) => {
       if (descriptor === null) return;
@@ -913,6 +916,7 @@ const localeCatalogsComplete = {
       }
     };
     return {
+      CallExpression: frameworkStrings.CallExpression,
       ObjectExpression(node) {
         const hasId = node.properties.some(
           (entry) => entry.type === "Property" && propertyName(entry) === "id",

@@ -2,7 +2,7 @@
   "id": "frontend/locale-catalogs-complete",
   "surface": "frontend",
   "title": "Every declared target locale translates every authored message",
-  "intent": "Every stable user-interface message identifier must have a non-empty translation in every declared target locale. A missing or malformed catalog, empty entries, and undocumented source-language copies fail the gate instead of silently rendering source-language text after a user switches locale. A descriptor is written where it is used, with its identifier and source message as literals: a function that builds one from its own parameters is refused, because every call through it carries its copy in the call's arguments, where the inventory never looks, so a missing translation would pass. A record built from data (from a member of the record, a destructured object, or a key into data) is not a descriptor factory and is not refused.",
+  "intent": "Every stable user-interface message identifier must have a non-empty translation in every declared target locale. A missing or malformed catalog, empty entries, and undocumented source-language copies fail the gate instead of silently rendering source-language text after a user switches locale. A descriptor is written where it is used, with its identifier and source message as literals: a function that builds one from its own parameters is refused, because every call through it carries its copy in the call's arguments, where the inventory never looks, so a missing translation would pass. A record built from data (from a member of the record, a destructured object, or a key into data) is not a descriptor factory and is not refused. A declared locale that is not English must also translate every framework string the installed framework release reads, and carry none that release does not read, each in the shape of its kind: a string that counts something takes one form per plural category. The app's locale definition is held to the list of framework strings the installed release publishes, so a release that adds a framework string fails this gate, naming the strings, instead of refusing the locale when the app starts.",
   "layer": "static-portable",
   "enforcement": [
     {
@@ -16,7 +16,7 @@
       "ref": "LocaleProvider"
     }
   ],
-  "reference": "Declare sourceLocale and locale message maps in frontend/i18n.json; the boundary rule and defineAppLocales validate that declaration, while LocaleProvider refuses missing target entries at render time. Write { id: \"...\", message: \"...\" } or Trans where the text is used; a positional helper such as (id, message) => ({ id, message }) is reported.",
+  "reference": "Declare sourceLocale and locale message maps in frontend/i18n.json; the boundary rule and defineAppLocales validate that declaration, while LocaleProvider refuses missing target entries at render time. Write { id: \"...\", message: \"...\" } or Trans where the text is used; a positional helper such as (id, message) => ({ id, message }) is reported. Framework strings are checked at the app's defineAppLocales call on frontend/i18n.json, against the strings.manifest.json of the @terpjs/react-core the app installs. For a language other than English and Dutch, translate every framework string under locales.<code>.strings in frontend/i18n.json, or pass a catalog for the code to defineAppLocales; give a regional Dutch locale such as nl-BE LOCALE_NL.",
   "opt_out": "// terp-allow-locale-catalogs-complete: <reason>",
   "runtime": {
     "applicability": "required",
