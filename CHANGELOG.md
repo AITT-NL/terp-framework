@@ -399,6 +399,20 @@ decision, 0001 onwards.
   ships the examples each reader runs as `proxy-variables.fixtures.json`, in the wheel and the npm
   package alike. Release `spec-v0.54.0` before the framework release that pins it.
 
+- **The boundary lint no longer reports a locale catalog written in code as untranslated
+  copy.** `terp/no-untranslated-ui` reported a catalog's `label`. It also reported five
+  framework strings that share a name with a component's text property: `clearSelection`,
+  `loading`, `moreActions`, `errorTitle` and `description`. A catalog holds translations, so
+  the rule now reads one as a catalog when any of these holds:
+  - it is typed `LocaleCatalog` (or its strings `TerpStrings`);
+  - it is passed in the same file to `defineAppLocales`, to `renderTerpApp`'s `locales` or to
+    `LocaleProvider`'s `locales`;
+  - it spreads `LOCALE_NL` or `LOCALE_EN`.
+
+  Only its `label`, `strings` and `messages` are exempt. A catalog-shaped object that nothing
+  marks is still reported, and the finding now says to type it `LocaleCatalog`. The same names
+  in a DataView `strings` override are copy and are still reported.
+
 ## 0.52.0 — 2026-12-08
 
 ### Security

@@ -19,6 +19,7 @@ import path from "node:path";
 import { localModuleSource, moduleClassNames, moduleImports } from "./cssModules.js";
 import { frameworkStringsVisitor } from "./frameworkStrings.js";
 import { tokenContrast } from "./tokenContrast.js";
+import { isLocaleCatalogText, looksLikeLocaleCatalog } from "./localeCatalogs.js";
 import tseslint from "typescript-eslint";
 
 import {
@@ -615,6 +616,12 @@ function containsStaticAuthoredCopy(node) {
 const untranslatedMessage =
   "Static user-facing text must use a UiText descriptor or <Trans id=... message=... /> " +
   "and must be present in frontend/i18n.json.";
+// The report on a literal where a locale catalog's label or strings would be, in a literal the
+// rule cannot tell is a catalog: a catalog's text is its translations, not copy.
+const unmarkedCatalogMessage =
+  `${untranslatedMessage} If this is a locale catalog, type it LocaleCatalog from ` +
+  "@terpjs/react-core, or pass it to defineAppLocales in this file: a catalog's label and " +
+  "strings are its translations, and are not reported then.";
 
 /** Build-time extraction half of the app translation contract. */
 const noUntranslatedUi = {
@@ -711,7 +718,13 @@ const noUntranslatedUi = {
       },
       Property(node) {
         if (!UI_TEXT_PROPERTIES.has(propertyName(node))) return;
-        if (containsStaticAuthoredCopy(node.value)) report(node);
+        if (!containsStaticAuthoredCopy(node.value)) return;
+        // A locale catalog's label and strings are what it translates to, not copy.
+        if (isLocaleCatalogText(context, node)) return;
+        context.report({
+          node,
+          message: looksLikeLocaleCatalog(node) ? unmarkedCatalogMessage : untranslatedMessage,
+        });
       },
     };
   },
