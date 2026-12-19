@@ -1,0 +1,10 @@
+{
+  "sourceLocale": "en",
+  "locales": {
+    "en": { "label": "English" },
+    "nl": {
+      "label": "Nederlands",
+      "strings": { "dataViewResultsRange": "{start}–{end} van {total} resultaten" }
+    }
+  }
+}

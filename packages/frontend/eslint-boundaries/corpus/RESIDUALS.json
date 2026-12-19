@@ -4,6 +4,11 @@
     "frontend/generated-client-only": [
       "egress through receivers other than `window`/`globalThis` (`self.fetch`) is not required"
     ],
+    "frontend/locale-catalogs-complete": [
+      "a framework catalog defineAppLocales is given from another TypeScript module, through a spread of catalogs, or as a value built at run time is not read, and neither is a const that its file exports or reads more than once, so the framework strings of that locale are not checked for completeness: the rule reads frontend/i18n.json, LOCALE_NL, a JSON file the calling file imports, and an object literal written in that file; defineAppLocales still refuses an incomplete catalog when the app starts",
+      "a defineAppLocales call whose declaration is not frontend/i18n.json imported by a relative path (an alias such as @/i18n.json, or a declaration built in code) is not checked for framework strings: the rule holds the call the app starts with, the one on its i18n.json",
+      "locales given to LocaleProvider or renderTerpApp without defineAppLocales are not checked for framework strings: there is no call to hold, and LocaleProvider still refuses an incomplete catalog when the app starts"
+    ],
     "frontend/no-dom-html-injection": [
       "a computed sink (`el[\"innerHTML\"] = ...`) is not required to be recognised"
     ],

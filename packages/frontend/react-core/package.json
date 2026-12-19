@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./layout.manifest.json": "./src/layout.manifest.json",
+    "./strings.manifest.json": "./src/strings.manifest.json",
     "./conversations": "./src/conversations/Conversation.tsx",
     "./conversations/context": "./src/conversations/ConversationContext.tsx",
     "./conversations/queue": "./src/conversations/ConversationQueue.tsx",

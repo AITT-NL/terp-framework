@@ -63,3 +63,33 @@ frontend stack.
   source contract without importing React or Lingui.
 - Framework-only strings still use `TerpStrings`; application copy and framework chrome meet
   at one active resolver but remain separately owned.
+
+## Amendment (2026-12-19): the lint holds framework strings too
+
+Decision 7 left framework strings to the runtime. When the app starts, `defineAppLocales` and
+`LocaleProvider` refuse a non-English locale whose `TerpStrings` catalog is incomplete. A release
+that adds a framework string therefore stopped every app with a catalog of its own, in a
+language react-core does not ship, at startup and after a green gate. That is the omission this
+record set out to make a build failure.
+
+- **react-core publishes its framework strings.** `@terpjs/react-core/strings.manifest.json`
+  lists every `TerpStrings` key with its kind, `text` or `plural`, and the plural categories.
+  Its test holds it equal to `DEFAULT_STRINGS`, as the layout manifest is held equal to its code.
+- **`frontend/locale-catalogs-complete` holds the app's `defineAppLocales` call to it.** The
+  rule reads the manifest from the app's own `node_modules`, so it checks the release the app
+  runs, and it requires three things:
+  - every declared non-English locale has every key;
+  - no locale has a key the release does not read;
+  - each value has its kind's shape.
+
+  The rule reads four sources of strings: the app's `i18n.json`, `LOCALE_NL`, a JSON catalog
+  the calling file imports, and an object literal in that file. A catalog it cannot read is
+  left to the runtime, and the rule's residuals record those forms.
+- **A react-core that resolves without the manifest fails closed.** The rule reports that the
+  strings went unchecked. A react-core that does not resolve is the bundler's to refuse.
+- **A plural string's shape is checked as the runtime checks it, by structure only.** Which
+  plural categories a language uses comes from the browser's ICU data, which differs between
+  browsers, so neither check judges it.
+
+Decision 7's runtime refusal stands. It catches what the lint cannot read, and any build that
+bypasses the gate.
