@@ -13,6 +13,9 @@
   on 2026-12-09: the brief has a fifth section, Voice, the guide names the habits an agent adds by
   default, and the review checks both; the brief never holds a copy of the tokens' values.
 - **Date:** 2026-11-28.
+- **Amended by:**
+  [ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md) (2026-12-19):
+  the brief gains a look part that names a treatment per part group.
 - **Relates:** [ADR 0223](0223-type-and-shape-have-roles-as-colour-does.md) (the type and shape
   roles a direction is stated in), [ADR 0169](0169-a-page-is-composed-from-the-shape-of-its-data.md)
   (composing a page from the shape of its data, and rationing emphasis),
