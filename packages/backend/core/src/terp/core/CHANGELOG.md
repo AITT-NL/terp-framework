@@ -12,6 +12,65 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- **Every app looks different after this upgrade, and none can keep the earlier look.** The
+  default design is redrawn: the midday and night palettes, the type, the corners and the
+  shadows, and the layout of several components. All 380 of the workbench's screenshots
+  changed, in both palettes. An app takes all of it without changing anything, and there is no
+  flag or opt-out. An app that sets tokens in `theme.css`, or has a house style, keeps the values
+  it sets and takes the new values for the rest. The components' own rules changed as well (317
+  declarations changed, removed or added, on 94 of the sheet's 295 markers), so a value an app
+  chose can now sit in a design it was not chosen for.
+
+  What changes on screen:
+
+  - **Colour.** Midday's greys are more neutral, its canvas lighter (`--color-bg-canvas`
+    `#eef1f6` to `#f3f3f0`) and its brand blue deeper (`--color-brand-primary` `#2563eb` to
+    `#374db8`). Night is lifted from near-black (canvas `#010409` to `#17191e`, surface
+    `#0d1117` to `#21242b`), and its brand is now a light `#c6d3ff` with a dark label,
+    `#17214a`, where it was `#0b4ea8` with a white one. A dark system with no theme chosen shows
+    night. Twilight, evening and contrast keep their colours apart from the page summary band
+    and the sidebar edge; the changes to components below reach them too.
+  - **Type.** Text is set in Inter, which `@terpjs/contract` now carries (48 KB, with its SIL
+    Open Font License) and the app serves from its own origin. Words take other widths, so a
+    label or title can wrap where it did not. An app that sets `--font-family-sans` keeps its
+    own font, and the browser does not fetch Inter.
+  - **Corners and shadows.** Corners that read `--radius-md`, every control's among them, go
+    from 8px to 7px. Dialogs, popovers, toasts and tooltips take a new two-layer shadow.
+    Resting surfaces stay flat; a new token, `--shadow-surface`, raises them all when an app
+    sets it.
+  - **Components.** Selected navigation and view controls are filled, and a required field
+    shows "Required" beside its label. On a phone, a DataView card shows every column with its
+    label, where it showed only the columns given the title, subtitle, status or date slot.
+  - **Theme and language** leave the header. Both are in account Settings (`/profile`), which
+    the user menu opens.
+
+  What to check:
+
+  - **An app with its own `/profile` page.** Render `<ThemeToggle />` and
+    `<LanguageSwitcher />` on it, or the people using the app can no longer change either.
+  - **A brand colour set under `:root` only.** It is shown in night too, where the label colour
+    is now dark: `#2563eb` gives the primary button's label 3.00:1 there, under the 4.5:1 it
+    needs, and `terp/token-contrast` reports it on `theme.css`. Give night, under both its
+    names, a label of its own. The same rule asks the high-contrast palette for 7:1, which a mid
+    blue misses with any label, so give that palette a brand of its own as well. This passes in
+    every palette:
+
+    ```css
+    :root { --color-brand-primary: #2563eb; }
+    [data-theme='night'],
+    [data-theme='midnight'] { --color-brand-primary-contrast: #ffffff; }
+    [data-theme='contrast'] { --color-brand-primary: #1e40af; }
+    ```
+
+  - **A colour copied from the earlier palette.** An override that restated an earlier default,
+    such as `--color-bg-canvas: #eef1f6`, keeps that colour among the new greys; remove it to
+    take the new one. Comparing the two releases' `tokens.manifest.json` shows every value that
+    moved: 45 tokens, 39 of them in midday.
+  - **A DataView with many columns.** Give a column that belongs in the table only
+    `mobileSlot: "hidden"`, so phone cards leave it out.
+  - **A framework locale of the app's own.** Until it supplies `fieldRequired` and
+    `dataViewNoSearchResults`, the required marker and a search that finds nothing are shown in
+    English.
 - `terp rules exact-filter`, `terp rules order-number` and `terp rules date-order` each
   propose one change to a module `terp new module` made, with no model involved. Each
   prints the diff, its checks and a revision as JSON; `--apply <revision>` writes the
@@ -223,7 +282,8 @@ decision, 0001 onwards.
   compact home link beside the drawer control.
 - Midday and Night gain revised surfaces, accent colours and a bundled Inter font. Selected
   navigation and view controls use fills. Keyboard outlines and system high-contrast selection
-  are preserved. Tables, card views and the sign-in form share a small elevation scale.
+  are preserved. Tables, card views and the sign-in form read one resting elevation,
+  `--shadow-surface`, which is flat by default.
 
 - `useResource` and `useRecord` keep the latest read's result when requests overlap.
   Earlier successes and failures cannot replace its rows, total, error or loading state;
