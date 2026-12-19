@@ -26,7 +26,7 @@ export type PluralText = Readonly<Partial<Record<Intl.LDMLPluralRule, string>>> 
 };
 
 /** Every CLDR plural category; a {@link PluralText} names its forms from these. */
-const PLURAL_CATEGORIES: readonly string[] = ["zero", "one", "two", "few", "many", "other"];
+export const PLURAL_CATEGORIES: readonly string[] = ["zero", "one", "two", "few", "many", "other"];
 
 /**
  * Refuse a count-bearing framework string that is not a {@link PluralText}.
