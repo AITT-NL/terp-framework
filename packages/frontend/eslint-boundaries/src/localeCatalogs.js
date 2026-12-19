@@ -31,7 +31,9 @@ const BUILT_IN_CATALOGS = new Set(["LOCALE_EN", "LOCALE_NL"]);
 const CATALOG_FIELDS = new Set(["label", "strings", "messages", "allowIdentical"]);
 const WRAPPERS = new Set(["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "TypeCastExpression"]);
 const UTILITY_TYPES = new Set(["Partial", "Readonly", "Required"]);
-// How many consts and enclosing literals a value is followed through to where it is used.
+// How many steps a value is followed through to where it is used. A step is a const's read or
+// an enclosing literal, so this is four levels of consts. Each query also visits a node at most
+// once, so a const read in many places stays linear.
 const MAX_DEPTH = 8;
 
 function keyName(property) {
@@ -110,8 +112,10 @@ function typeRole(context, type) {
  * code), "catalog", "strings", "messages", "declaration" (`defineAppLocales`' first argument),
  * "options" (`renderTerpApp`'s), or null.
  */
-function roleAt(context, node, depth) {
-  if (depth > MAX_DEPTH) return null;
+function roleAt(context, node, depth, seen) {
+  // A node seen before in this query answered null, or is one this query is still answering.
+  if (depth > MAX_DEPTH || seen.has(node)) return null;
+  seen.add(node);
   let child = node;
   let parent = node.parent;
   // A type given with `as` or `satisfies` says what the value is; `as const` and `!` do not.
@@ -129,7 +133,7 @@ function roleAt(context, node, depth) {
       for (const variable of context.sourceCode.getDeclaredVariables(parent)) {
         for (const reference of variable.references) {
           if (!reference.isRead()) continue;
-          const role = roleAt(context, reference.identifier, depth + 1);
+          const role = roleAt(context, reference.identifier, depth + 1, seen);
           if (role !== null) return role;
         }
       }
@@ -137,7 +141,7 @@ function roleAt(context, node, depth) {
     }
     case "Property": {
       if (parent.value !== child || parent.parent?.type !== "ObjectExpression") return null;
-      const outer = objectRole(context, parent.parent, depth + 1);
+      const outer = objectRole(context, parent.parent, depth + 1, seen);
       const key = keyName(parent);
       if (outer === "catalogs") return "catalog";
       if (outer === "catalog" && (key === "strings" || key === "messages")) return key;
@@ -146,7 +150,7 @@ function roleAt(context, node, depth) {
     }
     case "SpreadElement":
       // A value spread into a catalog is a catalog, and one spread into strings is strings.
-      return parent.parent?.type === "ObjectExpression" ? objectRole(context, parent.parent, depth + 1) : null;
+      return parent.parent?.type === "ObjectExpression" ? objectRole(context, parent.parent, depth + 1, seen) : null;
     case "CallExpression": {
       const callee = reactCoreName(context, parent.callee);
       if (callee === "defineAppLocales" && parent.arguments[0] === child) return "declaration";
@@ -169,7 +173,7 @@ function roleAt(context, node, depth) {
 }
 
 /** What the object literal *object* is: the built-in catalog it spreads, else where it stands. */
-function objectRole(context, object, depth) {
+function objectRole(context, object, depth, seen) {
   for (const entry of object.properties) {
     if (entry.type !== "SpreadElement") continue;
     const spread = unwrap(entry.argument);
@@ -184,13 +188,13 @@ function objectRole(context, object, depth) {
       return "strings";
     }
   }
-  return roleAt(context, object, depth);
+  return roleAt(context, object, depth, seen);
 }
 
 /** True when *property*, a property of an object literal, is a locale catalog's own text. */
 export function isLocaleCatalogText(context, property) {
   if (property.parent?.type !== "ObjectExpression") return false;
-  const role = objectRole(context, property.parent, 0);
+  const role = objectRole(context, property.parent, 0, new Set());
   if (role === "strings" || role === "messages") return true;
   return role === "catalog" && keyName(property) === "label";
 }

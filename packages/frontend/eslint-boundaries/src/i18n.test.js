@@ -494,6 +494,20 @@ describe("untranslated UI coverage", () => {
         expect(message.includes("If this is a locale catalog, type it LocaleCatalog")).toBe(hint);
       }
     });
+
+    it("follows a const read in many places once, and still reports its copy", async () => {
+      // A label read a hundred times at each of four levels of consts, as deep as a value is
+      // followed. Following every read again would be 10^8 visits for this one property, and
+      // the lint would not finish.
+      const levels = ['const o0 = { label: "Opslaan" };'];
+      for (let level = 1; level <= 4; level += 1) {
+        const reads = Array.from({ length: 100 }, (_, read) => `k${read}: o${level - 1}`).join(", ");
+        levels.push(`const o${level} = { ${reads} };`);
+      }
+      levels.push("export const all = o4;");
+      const reported = untranslated(await lintWithCatalog(declaration, levels.join("\n"), "src/locales.tsx"));
+      expect(reported).toHaveLength(1);
+    }, 10_000);
   });
 });
 
