@@ -5,6 +5,10 @@
   rung raised the DataView frame to `--shadow-md`. Held by `styles.test.ts` ("flat at rest"), which
   lists the permitted shadow readers, and by the workbench’s computed and screenshot tests.
 - **Date:** 2026-10-05
+- **Amended by:**
+  [ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md) (2026-12-19):
+  `--shadow-surface`, `none` by default, is the resting elevation this record left to be decided.
+  The flat rest stands.
 - **Relates:** [ADR 0169](0169-a-page-is-composed-from-the-shape-of-its-data.md) (the surface
   ladder, whose fills are kept), [ADR 0093](0093-semantic-token-layer-and-named-themes.md) (the
   shadow tokens, kept in the contract), [ADR 0094](0094-attribute-keyed-styling.md) (how the sheet
