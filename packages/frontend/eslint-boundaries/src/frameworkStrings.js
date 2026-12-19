@@ -28,7 +28,7 @@ import path from "node:path";
  */
 
 const REACT_CORE = "@terpjs/react-core";
-const STRINGS_MANIFEST = "@terpjs/react-core/strings.manifest.json";
+export const STRINGS_MANIFEST = "@terpjs/react-core/strings.manifest.json";
 const LISTED = 10;
 const REFUSED = "defineAppLocales refuses the locale when the app starts";
 // A catalog the check cannot read: something is passed, so nothing is asked of it.

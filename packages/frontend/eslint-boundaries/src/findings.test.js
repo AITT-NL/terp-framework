@@ -432,6 +432,69 @@ describe("terp-boundaries-lint (the bin)", () => {
     // Four runs of the bin, each a full ESLint start, beside a copy of this package.
   }, 60_000);
 
+  it("rechecks the locale call when only react-core's framework strings or the code that reads them change", () => {
+    // terp/locale-catalogs-complete holds the defineAppLocales call to the strings manifest of
+    // the react-core the app installs, so an upgrade moves its verdict with no app file changed.
+    // Each change below turns a stored refusal into a pass: with a file left out of the cache
+    // key, the run lands on the refused run's key and replays the refusal.
+    const manifest = (strings) => JSON.stringify({
+      pluralCategories: ["zero", "one", "two", "few", "many", "other"],
+      strings,
+    });
+    const root = appRoot({
+      "package.json": '{ "type": "module" }',
+      "eslint.config.js": config,
+      "escape-hatch-budget.json": "{}",
+      "i18n.json": JSON.stringify({
+        sourceLocale: "en",
+        locales: { en: {}, de: { strings: { refresh: "Aktualisieren" } } },
+      }),
+      "node_modules/@terpjs/react-core/package.json": JSON.stringify({
+        name: "@terpjs/react-core",
+        version: "9.9.9",
+        type: "module",
+        exports: { ".": "./index.js", "./strings.manifest.json": "./strings.manifest.json" },
+      }),
+      "node_modules/@terpjs/react-core/index.js": "export {};\n",
+      // German lacks "undo", which this release reads.
+      "node_modules/@terpjs/react-core/strings.manifest.json": manifest({ refresh: "text", undo: "text" }),
+      "src/main.tsx":
+        'import { LOCALE_EN, defineAppLocales } from "@terpjs/react-core";\nimport i18n from "../i18n.json";\n\n' +
+        "export const locales = defineAppLocales(i18n, { en: LOCALE_EN });\n",
+    });
+    const installed = path.join(root, "node_modules/@terpjs/eslint-boundaries");
+    const packageRoot = fileURLToPath(new URL("..", import.meta.url));
+    for (const entry of ["package.json", "restricted-surface.json", "catalog", "src"]) {
+      fs.cpSync(path.join(packageRoot, entry), path.join(installed, entry), {
+        recursive: true,
+        filter: (source) => !source.endsWith(".test.js"),
+      });
+    }
+    const run = () => spawnSync(process.execPath, [path.join(installed, "src/findings.js")], { cwd: root, encoding: "utf8" });
+    const changes = [
+      // A release that no longer reads "undo".
+      ["node_modules/@terpjs/react-core/strings.manifest.json", () => manifest({ refresh: "text" })],
+      ["node_modules/@terpjs/eslint-boundaries/src/frameworkStrings.js", (text) =>
+        text.replace("const keys = [...manifest.kinds.keys()];", "const keys = [];")],
+    ];
+
+    const refused = run();
+    expect(refused.status, refused.stderr).toBe(1);
+    expect(JSON.parse(refused.stdout).findings).toEqual([
+      expect.objectContaining({ rule: "frontend/locale-catalogs-complete", path: "src/main.tsx", line: 4 }),
+    ]);
+    for (const [file, change] of changes) {
+      const original = fs.readFileSync(path.join(root, file), "utf8");
+      const changed = change(original);
+      expect(changed, `${file} must change`).not.toBe(original);
+      fs.writeFileSync(path.join(root, file), changed);
+      const passed = run();
+      expect(passed.status, `${file} changed: ${passed.stdout}`).toBe(0);
+      fs.writeFileSync(path.join(root, file), original);
+    }
+    // Three runs of the bin, each a full ESLint start, beside a copy of this package.
+  }, 60_000);
+
   it("reports budget drift even when the boundary lint fails (both halves always run)", () => {
     // The regression the merged bin exists for: with `eslint . && terp-boundaries-budget`
     // a boundary violation short-circuited the ratchet, hiding budget drift from the run.
