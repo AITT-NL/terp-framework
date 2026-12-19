@@ -17,9 +17,8 @@
   `token-contrast` corpus cases and the rule's recorded residuals.
 - **Date:** 2026-12-09.
 - **Amended by:**
-  [ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md) (proposed on
-  2026-12-19): the pairs grow with each paint role, which inherits every pair of the token it
-  defaults to.
+  [ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md) (2026-12-19):
+  the pairs grow with each paint role, which inherits every pair of the token it defaults to.
 - **Relates:** [ADR 0170](0170-text-is-held-to-the-contrast-its-reading-asks-for.md) (the two
   measures and the floors by reading, which this holds an app's colours to),
   [ADR 0225](0225-the-bootstrap-sheets-declare-tokens.md) (the two sheets

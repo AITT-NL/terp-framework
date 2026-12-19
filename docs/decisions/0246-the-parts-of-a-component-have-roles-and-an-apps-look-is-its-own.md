@@ -1,10 +1,13 @@
 # 0246 — The parts of a component have roles, and an app's look is its own
 
-- **Status:** Proposed on 2026-12-19. Nothing is built yet, so no test holds it. The mechanism
-  was checked in Chromium against main's stylesheet, as "The check" below records, and the roles
-  themselves come from reference looks first (§5).
+- **Status:** Proposed on 2026-12-19; the owner accepted it the same day, and decided that a
+  value of the wrong type is reported for a release before it is refused (§4). Nothing is built
+  yet, so no test holds it. The mechanism was checked in Chromium against main's stylesheet, as
+  "The check" below records, and the roles themselves come from reference looks first (§5).
 - **Date:** 2026-12-19.
-- **Amends:** [ADR 0123](0123-marketing-websites-are-not-a-terp-application-kind.md) §2 (what a
+- **Amends:** [ADR 0059](0059-strict-frontend-boundary-and-escape-hatch-budget.md) ("every
+  violation an error, always": this record's checks report first),
+  [ADR 0123](0123-marketing-websites-are-not-a-terp-application-kind.md) §2 (what a
   business app's uniformity is), [ADR 0169](0169-a-page-is-composed-from-the-shape-of-its-data.md)
   §1 (who owns how a block looks),
   [ADR 0172](0172-a-block-at-rest-is-flat-and-a-shadow-means-a-layer.md) (the resting elevation
@@ -29,6 +32,8 @@
   code does not write framework markers),
   [ADR 0167](0167-the-themes-are-named-for-the-time-of-day.md) (a rename keeps an alias),
   [ADR 0170](0170-text-is-held-to-the-contrast-its-reading-asks-for.md) (the contrast floors),
+  [ADR 0235](0235-the-contracts-are-published-from-this-repository.md) (the check report's
+  schema is a published contract),
   [ADR 0243](0243-a-module-is-a-declared-unit.md) (a module is a declared unit; under this
   record, the framework components in a module take the look of the app it joins), and in
   terp-studio ADRs 0015, 0057, 0112 and 0113 (house styles, their drafting, the type and shape
@@ -169,19 +174,29 @@ tracking, edge width, corner, elevation and inner spacing.
 - **Density keeps the sizes it governs.** A size that density governs is not a role. In the
   check below, a role set on `:root` from the density token held 36px inside a compact
   subtree, where the framework's rule gives 32px.
-- **A value has a type.** A value of the wrong type is refused. In the check, a wrong value did
-  not fall back to the default; it dropped the property, and the card was left transparent.
+- **A value has a type.** A value of the wrong type is reported for one release, then refused
+  (§4). In the check, a wrong value did not fall back to the default; it dropped the property,
+  and the card was left transparent.
 
 ### 4. Names, types and pairs are the contract's
 
 - **The manifest.** For each role, the token manifest records its kind, its part, its type, and
   its readers with each reader's fallback. `token-pairs.json` stays the one source of pairs.
 - **Value checks.** The bootstrap sheets' reader (ADR 0225) checks a role's value against its
-  type. It admits `var()`, `calc()`, `min()`, `max()`, `clamp()` and `light-dark()`.
+  type. It admits `var()`, `calc()`, `min()`, `max()`, `clamp()` and `light-dark()`. A value of
+  the wrong type is reported, with the type it needs, in the first release that checks it, and
+  refused from the next. It already does nothing in a browser, so the release of reports only
+  gives an app's owner the time to correct it before an upgrade fails the lint.
 - **Name checks.** A name under a contract prefix that the manifest does not list is reported,
   together with the closest token the manifest does list. The same goes for a name the
   framework no longer reads. Whether such a name is ever refused is decided after a release of
   reports. An app's own names stay admitted.
+- **What "reported" means.** The lint prints the finding, with its line and remedy, and counts
+  it toward neither its exit code nor the check report's verdict. This is an exception to
+  ADR 0059's "every violation an error, always", for this record's two checks only: they read
+  sheets an app already has, so they report before they refuse. Today every finding the lint
+  prints fails it, and the check report's schema has no place for one that does not, so the
+  checks bring that place with them.
 - **Contrast.** `terp/token-contrast` measures every pair a role is placed in (ADR 0239). The
   contract's own contrast test and the Studio's contrast report learn to resolve a reference
   within a palette; today both read a hex colour only.
@@ -280,6 +295,9 @@ was caught midway.
 - **Nothing renders differently until an app sets a role.**
   - The Linux screenshot baselines are the gate for every change that adds a role.
   - The win32 baselines were last recorded on 2026-11-23, and no CI job renders them.
+- **This record's checks fail no app's lint without a release of reports first.** The check
+  report's schema (`app-check-report.schema.json`) gains a place for a reported finding, so it
+  is a change to the published contracts, versioned as ADR 0235 says.
 - **New tests.**
   - The computed lane gains two cases: a palette subtree, and a dark platform with no palette
     chosen. Beside them, it checks reach and isolation for each role, and the state marks of §3.

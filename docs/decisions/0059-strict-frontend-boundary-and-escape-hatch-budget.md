@@ -4,7 +4,13 @@
 
 Accepted; amended by
 [ADR 0217](0217-app-components-can-own-a-scoped-stylesheet.md): an app component may own
-a sibling CSS Module, and `className` names one of its classes.
+a sibling CSS Module, and `className` names one of its classes. Amended by
+[ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md)
+(2026-12-19): its two checks on the sheets an app already has report before they refuse. A
+role's value of the wrong type is reported for one release and then refused; a token name the
+manifest does not list is reported, and whether it is ever refused is decided later. A report
+counts toward neither the lint's exit code nor the check report's verdict. Every other
+violation is still an error.
 
 ## Context
 

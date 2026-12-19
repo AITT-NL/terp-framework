@@ -9,9 +9,9 @@
   control corner up to the container corner.
 - **Date:** 2026-11-28.
 - **Amended by:**
-  [ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md) (proposed on
-  2026-12-19): the gaps that are parts of a component are filled by roles taken from three new
-  reference looks, which may set colours through paint roles.
+  [ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md) (2026-12-19):
+  the gaps that are parts of a component are filled by roles taken from three new reference looks,
+  which may set colours through paint roles.
 - **Relates:** [ADR 0223](0223-type-and-shape-have-roles-as-colour-does.md) (the roles a
   direction is written in), [ADR 0224](0224-a-frontend-starts-from-a-design-brief.md) (an app's
   brief chooses its direction), [ADR 0094](0094-attribute-keyed-styling.md) (an app's unlayered

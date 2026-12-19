@@ -15,10 +15,10 @@
   while preserving the summary slot, its theme token and the one-headline contract.
 - **Date:** 2026-10-03
 - **Amended by:**
-  [ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md) (proposed on
-  2026-12-19): §1's "the framework owns how each one looks" becomes each block's anatomy, its
-  default and the ranking of emphasis; the values a part is painted and shaped with are the app's,
-  through roles. No variant per block still holds.
+  [ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md) (2026-12-19):
+  §1's "the framework owns how each one looks" becomes each block's anatomy, its default and the
+  ranking of emphasis; the values a part is painted and shaped with are the app's, through roles. No
+  variant per block still holds.
 - **Relates:** [ADR 0158](0158-a-quantity-is-shown-one-way.md) (the chart contract kept, the
   trigger amended), [ADR 0098](0098-archetypes-measures-and-the-density-island.md) (the
   condition under which `DashboardPage` earns its place, met by §2),

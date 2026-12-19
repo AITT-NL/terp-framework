@@ -7,9 +7,9 @@
   §1–3 and all of §5 stand.
 - **Date:** 2026-09-07
 - **Amended by:**
-  [ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md) (proposed on
-  2026-12-19): §2's visual uniformity is one shell and one behaviour to learn, not one appearance
-  across organisations. The rest of §2 stands.
+  [ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md) (2026-12-19):
+  §2's visual uniformity is one shell and one behaviour to learn, not one appearance across
+  organisations. The rest of §2 stands.
 - **Relates:** [ADR 0103](0103-the-ideology-one-pattern-enforced-escapable-by-proof.md) (the
   ideology whose audience justification this domain inverts),
   [ADR 0111](0111-flexibility-is-bounded-by-legibility-not-by-capability.md) (the
