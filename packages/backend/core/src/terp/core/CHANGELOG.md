@@ -15,11 +15,11 @@ decision, 0001 onwards.
 - **Every app looks different after this upgrade, and none can keep the earlier look.** The
   default design is redrawn: the midday and night palettes, the type, the corners and the
   shadows, and the layout of several components. All 380 of the workbench's screenshots
-  changed, in both palettes. An app takes all of it without changing anything, and there is no
-  flag or opt-out. An app that sets tokens in `theme.css`, or has a house style, keeps the values
-  it sets and takes the new values for the rest. The components' own rules changed as well (317
-  declarations changed, removed or added, on 94 of the sheet's 295 markers), so a value an app
-  chose can now sit in a design it was not chosen for.
+  changed, 190 in midday and 190 in night. An app takes all of it without changing anything,
+  and there is no flag or opt-out. An app that sets tokens in `theme.css`, or has a house
+  style, keeps the values it sets and takes the new values for the rest. The components' own
+  rules changed as well (317 declarations changed, removed or added, on 94 of the sheet's 295
+  markers), so a value an app chose can now sit in a design it was not chosen for.
 
   What changes on screen:
 
@@ -27,33 +27,51 @@ decision, 0001 onwards.
     `#eef1f6` to `#f3f3f0`) and its brand blue deeper (`--color-brand-primary` `#2563eb` to
     `#374db8`). Night is lifted from near-black (canvas `#010409` to `#17191e`, surface
     `#0d1117` to `#21242b`), and its brand is now a light `#c6d3ff` with a dark label,
-    `#17214a`, where it was `#0b4ea8` with a white one. A dark system with no theme chosen shows
-    night. Twilight, evening and contrast keep their colours apart from the page summary band
-    and the sidebar edge; the changes to components below reach them too.
+    `#17214a`, where it was `#0b4ea8` with a white one. A dark system with no theme chosen
+    shows night's colours and changes with it. Twilight, evening and contrast keep their
+    colours apart from the page summary band and the sidebar edge; the other changes below
+    reach them too.
+
   - **Type.** Text is set in Inter, which `@terpjs/contract` now carries (48 KB, with its SIL
     Open Font License) and the app serves from its own origin. Words take other widths, so a
-    label or title can wrap where it did not. An app that sets `--font-family-sans` keeps its
-    own font, and the browser does not fetch Inter.
-  - **Corners and shadows.** Corners that read `--radius-md`, every control's among them, go
-    from 8px to 7px. Dialogs, popovers, toasts and tooltips take a new two-layer shadow.
-    Resting surfaces stay flat; a new token, `--shadow-surface`, raises them all when an app
-    sets it.
-  - **Components.** Selected navigation and view controls are filled, and a required field
-    shows "Required" beside its label. On a phone, a DataView card shows every column with its
-    label, where it showed only the columns given the title, subtitle, status or date slot.
+    label or title can wrap where it did not. On a first visit the text is drawn in the system
+    font until Inter has loaded. An app that sets `--font-family-sans` keeps its own font, and
+    the browser does not fetch Inter.
+
+  - **Corners and shadows.** Corners that read `--radius-md`, those of buttons and fields
+    among them, go from 8px to 7px. Dialogs, popovers, toasts and tooltips take a new
+    two-layer shadow. Resting surfaces stay flat; a new token, `--shadow-surface`, gives
+    cards, tables and the other surfaces that read it a shadow when an app sets it.
+
+  - **Components.** A selected tab, the current module link and the chosen layout button of a
+    DataView are each marked by a fill, where they had an underline or an outline in the
+    accent colour. The current page in the sidebar keeps its fill and loses its rail in the
+    brand colour. A headline `Stat` is no longer a tile filled with the brand colour: its
+    value is set in the accent colour. The label of a required field is followed by the word
+    "Required", in the language of the app. On a phone, a DataView card shows every column
+    with its label, where it showed only the columns given the title, subtitle, status or
+    date slot.
+
   - **Theme and language** leave the header. Both are in account Settings (`/profile`), which
     the user menu opens.
 
   What to check:
 
+  - **A framework catalog in a language other than English or Dutch.** The app does not start
+    until that catalog, in `i18n.json` or passed to `defineAppLocales`, has the two new
+    strings: `fieldRequired` and `dataViewNoSearchResults` (with its `{query}` placeholder).
+    `defineAppLocales` throws as the app loads and names the keys that are missing; the lint
+    and the type check pass without them. English and Dutch are built in and need nothing.
+
   - **An app with its own `/profile` page.** Render `<ThemeToggle />` and
     `<LanguageSwitcher />` on it, or the people using the app can no longer change either.
+
   - **A brand colour set under `:root` only.** It is shown in night too, where the label colour
     is now dark: `#2563eb` gives the primary button's label 3.00:1 there, under the 4.5:1 it
-    needs, and `terp/token-contrast` reports it on `theme.css`. Give night, under both its
-    names, a label of its own. The same rule asks the high-contrast palette for 7:1, which a mid
-    blue misses with any label, so give that palette a brand of its own as well. This passes in
-    every palette:
+    needs, and the new `terp/token-contrast` rule fails the app's lint on it. Give night, under
+    both its names, a label of its own. The same rule asks the high-contrast palette for 7:1,
+    which a mid blue misses with any label, so give that palette a brand of its own as well.
+    This passes in every palette:
 
     ```css
     :root { --color-brand-primary: #2563eb; }
@@ -62,15 +80,28 @@ decision, 0001 onwards.
     [data-theme='contrast'] { --color-brand-primary: #1e40af; }
     ```
 
+  - **A brand colour that is not blue.** The brand colour no longer marks the current page in
+    the sidebar or fills a headline `Stat`; it is left on the primary button, the avatar and
+    the selected calendar day. What marks selection and accent is the framework's own colour,
+    a blue in midday, whatever the brand: `--color-sidebar-accent` and
+    `--color-interactive-selected` fill what is selected, and `--color-fg-accent` colours the
+    headline value. An app that wants its own colour there sets those tokens in each palette.
+    Every palette declares them, so a light tint set under `:root` only is shown under the
+    dark palettes' light text, and `terp/token-contrast` refuses it.
+
+  - **Text beyond Western European languages.** The Inter file holds 231 characters: Basic
+    Latin, Latin-1 and some punctuation. A letter outside it, such as ł, ę, ř or ğ, or any
+    Greek or Cyrillic, is drawn in the system font in the middle of a word set in Inter. An
+    app with such text sets `--font-family-sans` to a font that covers it. The earlier stack,
+    `system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`, is the system font throughout.
+
   - **A colour copied from the earlier palette.** An override that restated an earlier default,
     such as `--color-bg-canvas: #eef1f6`, keeps that colour among the new greys; remove it to
     take the new one. Comparing the two releases' `tokens.manifest.json` shows every value that
     moved: 45 tokens, 39 of them in midday.
+
   - **A DataView with many columns.** Give a column that belongs in the table only
-    `mobileSlot: "hidden"`, so phone cards leave it out.
-  - **A framework locale of the app's own.** Until it supplies `fieldRequired` and
-    `dataViewNoSearchResults`, the required marker and a search that finds nothing are shown in
-    English.
+    `meta: { mobileSlot: "hidden" }`, so phone cards leave it out.
 - `terp rules exact-filter`, `terp rules order-number` and `terp rules date-order` each
   propose one change to a module `terp new module` made, with no model involved. Each
   prints the diff, its checks and a revision as JSON; `--apply <revision>` writes the
@@ -266,8 +297,9 @@ decision, 0001 onwards.
   Two-panel grids can put the task first on phones with `stackFirst="second"`.
 - Midday controls use the subtle header divider. Sign-in shares the app name and brand
   with the shell, profile preferences show their selected values, and required fields
-  have a visible label. Custom framework locales should supply `fieldRequired` and
-  `dataViewNoSearchResults` (including its `{query}` placeholder).
+  have a visible label. Custom framework locales must supply `fieldRequired` and
+  `dataViewNoSearchResults` (including its `{query}` placeholder): `defineAppLocales` refuses
+  a catalog without them.
 
 - Page summaries show related counts as compact, wrapping text. Headline figures emphasise
   the value. The shell subheader has balanced vertical padding and the search, view switch
