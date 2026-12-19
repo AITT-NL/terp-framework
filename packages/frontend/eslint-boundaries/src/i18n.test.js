@@ -431,6 +431,70 @@ describe("untranslated UI coverage", () => {
     );
     expect(messages).toEqual([]);
   });
+
+  describe("a locale catalog written in code", () => {
+    // A catalog's label and five framework strings share a name with a component's text
+    // property; without the catalog read as one, each of these six would be reported.
+    const GERMAN =
+      '{ label: "Deutsch", strings: { clearSelection: "Auswahl aufheben", loading: "Wird geladen", ' +
+      'moreActions: "Weitere Aktionen", errorTitle: "Etwas ist schiefgelaufen", description: "Beschreibung" } }';
+    const TYPES = 'import type { AppI18nDeclaration, LocaleCatalog, TerpStrings } from "@terpjs/react-core";\n';
+    const CORE =
+      'import { LOCALE_EN, LOCALE_NL, LocaleProvider, defineAppLocales, renderTerpApp } from "@terpjs/react-core";\n' +
+      'import i18n from "../i18n.json";\n';
+    const untranslated = (messages) => messages.filter(({ ruleId }) => ruleId === "terp/no-untranslated-ui");
+
+    it.each([
+      ["typed LocaleCatalog", `${TYPES}export const LOCALE_DE: LocaleCatalog = ${GERMAN};`],
+      ["satisfies LocaleCatalog", `${TYPES}export const LOCALE_DE = ${GERMAN} satisfies LocaleCatalog;`],
+      ["as const satisfies LocaleCatalog", `${TYPES}export const LOCALE_DE = ${GERMAN} as const satisfies LocaleCatalog;`],
+      [
+        "strings typed Partial<TerpStrings>",
+        `${TYPES}const strings: Partial<TerpStrings> = { clearSelection: "Auswahl aufheben", loading: "Wird geladen" };\n` +
+          'export const LOCALE_DE: LocaleCatalog = { label: "Deutsch", strings };',
+      ],
+      ["catalogs typed Record<string, LocaleCatalog>", `${TYPES}export const catalogs: Readonly<Record<string, LocaleCatalog>> = { de: ${GERMAN} };`],
+      ["a declaration typed AppI18nDeclaration", `${TYPES}export const i18n: AppI18nDeclaration = { sourceLocale: "en", locales: { en: {}, de: ${GERMAN} } };`],
+      ["inline in defineAppLocales", `${CORE}export const locales = defineAppLocales(i18n, { en: LOCALE_EN, de: ${GERMAN} });`],
+      [
+        "a const passed to defineAppLocales",
+        `${CORE}const LOCALE_DE = ${GERMAN};\nconst catalogs = { en: LOCALE_EN, de: LOCALE_DE };\n` +
+          "export const locales = defineAppLocales(i18n, catalogs);",
+      ],
+      ["renderTerpApp's locales", `${CORE}renderTerpApp({ locales: { en: LOCALE_EN, de: ${GERMAN} } });`],
+      ["LocaleProvider's locales", `${CORE}export const App = () => <LocaleProvider locales={{ en: LOCALE_EN, de: ${GERMAN} }}>{null}</LocaleProvider>;`],
+      [
+        "a spread of LOCALE_NL and its strings",
+        `${CORE}export const LOCALE_NL_BE = { ...LOCALE_NL, label: "Nederlands (België)", ` +
+          'strings: { ...LOCALE_NL.strings, clearSelection: "Selectie wissen", loading: "Bezig met laden" } };',
+      ],
+      [
+        "react-core through a namespace",
+        'import * as terp from "@terpjs/react-core";\nimport i18n from "../i18n.json";\n' +
+          `export const LOCALE_DE: terp.LocaleCatalog = ${GERMAN};\n` +
+          `export const locales = terp.defineAppLocales(i18n, { de: ${GERMAN} });`,
+      ],
+      ["a catalog's messages", `${TYPES}export const LOCALE_DE: LocaleCatalog = { label: "Deutsch", messages: { title: "Titel" } };`],
+    ])("reads %s as translation, not copy", async (_, source) => {
+      expect(untranslated(await lintWithCatalog(declaration, source, "src/locales.tsx"))).toEqual([]);
+    });
+
+    it.each([
+      ["a catalog nothing marks as one", `export const LOCALE_DE = ${GERMAN};`, 6, true],
+      ["a LocaleCatalog type that is not react-core's", `import type { LocaleCatalog } from "./types";\nexport const LOCALE_DE: LocaleCatalog = ${GERMAN};`, 6, true],
+      ["a property a catalog does not have", `${TYPES}export const LOCALE_DE = { label: "Deutsch", title: "Speichern" } as LocaleCatalog;`, 1, false],
+      ["a DataView strings override", 'export const W = () => <DataView strings={{ clearSelection: "Auswahl aufheben" }} />;', 1, false],
+      ["a label beside a catalog", `${CORE}export const nav = [{ label: "Einstellungen", to: "/settings" }];\nexport const locales = defineAppLocales(i18n, { en: LOCALE_EN });`, 1, false],
+      ["copy given to the language picker", `${CORE}export const Picker = () => <LanguageSwitcher title="Sprache" />;`, 1, false],
+    ])("still reports %s", async (_, source, count, hint) => {
+      const reported = untranslated(await lintWithCatalog(declaration, source, "src/locales.tsx"));
+      expect(reported).toHaveLength(count);
+      for (const { message } of reported) {
+        expect(message.startsWith("Static user-facing text must use a UiText descriptor")).toBe(true);
+        expect(message.includes("If this is a locale catalog, type it LocaleCatalog")).toBe(hint);
+      }
+    });
+  });
 });
 
 
