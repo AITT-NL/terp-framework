@@ -44,3 +44,18 @@ apps/reference/overlay/docker-compose.prod.yml text eol=lf
 
 # Shell scripts run under sh on Linux and Git Bash alike; a CRLF checkout breaks them.
 tools/*.sh text eol=lf
+
+# Fonts and images are binary wherever they sit. A `text eol=lf` pattern above, such as
+# packages/frontend/**, would otherwise store a CR LF byte pair inside one as LF and break the
+# file; two of Inter's subsets hold such pairs. Last, so it overrides every pattern above.
+*.woff2 binary
+*.woff binary
+*.ttf binary
+*.otf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.avif binary
