@@ -1,9 +1,9 @@
 # 0246 — The parts of a component have roles, and an app's look is its own
 
 - **Status:** Proposed on 2026-12-19; the owner accepted it the same day, and decided that a
-  value of the wrong type is reported for a release before it is refused (§4). Nothing is built
-  yet, so no test holds it. The mechanism was checked in Chromium against main's stylesheet, as
-  "The check" below records, and the roles themselves come from reference looks first (§5).
+  value of the wrong type is reported for a release before it is refused (§4). The workbench
+  now has the first three experiments and checks. The role table below is a proposal for
+  review. The public roles, app lint reporting period and look versions are still pending.
 - **Date:** 2026-12-19.
 - **Amends:** [ADR 0059](0059-strict-frontend-boundary-and-escape-hatch-budget.md) ("every
   violation an error, always": this record's checks report first),
@@ -197,9 +197,10 @@ tracking, edge width, corner, elevation and inner spacing.
   sheets an app already has, so they report before they refuse. Today every finding the lint
   prints fails it, and the check report's schema has no place for one that does not, so the
   checks bring that place with them.
-- **Contrast.** `terp/token-contrast` measures every pair a role is placed in (ADR 0239). The
-  contract's own contrast test and the Studio's contrast report learn to resolve a reference
-  within a palette; today both read a hex colour only.
+- **Contrast.** `terp/token-contrast` measures every declared pair a role is placed in
+  (ADR 0239). The contract test follows whole-value `var(--token)` references within a
+  palette. The Studio audit needs the same resolution for both defaults and overrides.
+  Missing and cyclic references cannot pass as measured colours.
 
 ### 5. The vocabulary comes from looks
 
@@ -239,8 +240,8 @@ From the first role on, these rules hold:
 
 The aim this serves is a **look version**.
 - A release that changes look values publishes them as a version.
-- An app declares the version it uses. An upgrade never changes the declared look; the app's
-  owner moves it when they choose.
+- The proposed declaration selects a set of design values. The owner chooses when to
+  switch between supported sets. It cannot freeze the layout or the rendered pixels.
 - A version holds values only. Structure, behaviour, new components and fixes still come with
   the upgrade, and the changelog lists them.
 - Accessibility is not optional. Every kept version is measured each release, and one that
@@ -254,6 +255,67 @@ candidates:
 
 One constraint is known already: a version's blocks name the palettes they hold. A block keyed
 on `:root` overrides a palette added later, because both have the same specificity.
+
+## Reference look findings
+
+The [workbench](../../apps/workbench/README.md#compare-reference-looks) renders the same
+collection, record, form and hub under the three briefs. These experiments use published
+tokens and a shell density choice. Their names are private to the workbench. The palette
+switch also shows what the same geometry does with Twilight, Evening and Contrast unchanged.
+
+The table gives CSS pixels measured at a desktop width of 1280 in Chromium. A row is a
+body row on Overview. A card and field are the review card and its input on Record.
+
+| Look | Title | Primary button height | Table row | Card corner | Input corner |
+|---|---:|---:|---:|---:|---:|
+| Default | 14 | 36 | 49 | 12 | 7 |
+| Civic | 36 | 48 | 49 | 0 | 0 |
+| Dispatch | 20 | 32 | 40 | 0 | 0 |
+| Livery | 32 | 40 | 49 | 16 | 12 |
+
+| Brief | Already possible | Where the brief still differs |
+|---|---|---|
+| Civic, public casework | Violet primary actions, square controls and heavy serif headings | The active item needs white on violet. A field needs a 3px baseline without thickening the other edges. A title band that combines two headers changes the shell. |
+| Dispatch, operations | A near-black sidebar in both palettes, a cyan primary action and compact controls | Compact rows still measure 40px against the requested 28px. The active item needs a rail. A clock, alarm acknowledgement and flashing rows are application behaviour. |
+| Livery, customer service | A berry sidebar, generous cards and heavy headings | A pale selected tab needs its own dark text. The 12px button corner also rounds inputs that should stay at 8px. Cards still have a 1px edge. |
+
+The checks led to some deliberate compromises. Night's primary fills are lighter than the
+briefs requested to keep the dark labels legible at the secondary reading floor. The
+reference faces use available fonts. The examples keep the framework status colours,
+preserve the density floor and approximate asymmetric or cut corners with a single radius.
+
+### Proposed first roles
+
+Test the current navigation item first. The idle item uses sidebar muted text. The current
+item and hovered links both read sidebar foreground, and hover mixes the accent with
+transparency. Changing the shared foreground to white for Civic also makes the wordmark
+and hover text white against a light surface. The two paints therefore need to move together.
+
+| Candidate | Kind and reader | Default | Required checks |
+|---|---|---|---|
+| `--color-nav-current-bg` | Opaque palette colour on the current shell link | `var(--color-sidebar-accent)` | Pair with current foreground. Check the mark against the sidebar and the focused link against its fill. |
+| `--color-nav-current-fg` | Opaque palette colour on that link's label and icon | `var(--color-sidebar-fg)` | Hold the label to the palette text floor and secondary Lc, the icon to 3:1. Hover and the wordmark must stay unchanged. |
+| `--radius-field` | Nonnegative length for inputs, selects, textareas and comboboxes | Each reader's existing control corner | Retain the container cap for multi-line fields. Check wrapped chips, compact controls and focus outlines. |
+| `--button-label-weight` | Weight for button text | `var(--font-weight-medium)` | Preserve the small-text weight floor, fit and emphasis order. Leave field labels alone. |
+
+Civic's proposed white on `#74389c` measures 7.53:1 and absolute Lc 90.5. Livery's
+`#8f0f4b` on `#fbe3ee` measures 7.41:1 and Lc 76.0. The proposed dark Livery selection
+against its sidebar measures only 1.02:1. It needs a separately visible mark. The current
+soft fills also cannot serve as sole 3:1 marks. Resolve that before exposing the pair.
+Field baselines, card edges and a bounded rail treatment deserve separate trials. The
+existing density controls own row height. Chamfers, motion sequences and merged headers
+do not justify individual style controls on this evidence.
+
+### Upgrade decision
+
+Keep look versioning deferred. A version of values can reproduce the chosen paint only
+while the readers and fallbacks still mean the same thing. A single container padding
+value, for example, cannot recover both an earlier card padding and a different tile
+padding if their readers change. Before introducing a version key, replay an actual
+redesign against an older value set with house styles and explicit application overrides.
+Compare the same routes at matched widths and palettes, and separately record layout,
+behaviour and accessibility changes. An app with a custom profile still needs the two
+settings controls regardless of the value set.
 
 ## The check
 

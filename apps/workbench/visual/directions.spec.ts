@@ -1,3 +1,4 @@
+import "./lookChecks";
 import { expect, test, type Page } from "@playwright/test";
 
 import { directionSheet, REFERENCE_DIRECTIONS } from "./reference-directions";

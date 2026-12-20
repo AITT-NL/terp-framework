@@ -58,6 +58,24 @@ says. `N` below is `ALL_SPECIMENS.length`.
   cards and titles it reads each take their role, whatever the look sets it to, and every
   multi-line field takes the capped corner. Three tests per look, and no baselines.
 
+### Compare reference looks
+
+Open **Compare looks** in the workbench, or visit
+[`?review=overview-page&look=civic&theme=midday`](http://localhost:5175/?review=overview-page&look=civic&theme=midday).
+Switch between Default, Civic, Dispatch and Livery. The sidebar opens the same collection,
+record, form and hub specimens in each look. The controls demonstrate the specimens with
+in-memory data. The workbench does not save records.
+
+The `look` parameter also works on the catalogue and on an individual specimen such as
+`?only=field-states&look=dispatch&theme=night`. Omitting it leaves the original screenshots
+alone. Each reference sheet sets paint for Midday and Night, including their aliases and
+system preferences. The other palettes retain the framework's colours. Type and corners
+apply throughout. The review shell also chooses the look's density.
+
+These are private experiments under [ADR 0246](../../docs/decisions/0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md#reference-look-findings).
+`npm run visual:directions` checks the sheets with the app lint, renders nested palettes and
+compact controls, and checks navigation, accessibility and phone layouts in Chromium.
+
 Each `npm run visual:*` prints its own lane's total, and CI runs each lane as its own command
 (the accessibility lane as four shards, each printing its part), so the numbers are always one
 command away and never a claim in a file.

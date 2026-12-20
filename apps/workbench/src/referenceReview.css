@@ -1,0 +1,25 @@
+/* The review controls sit outside AppShell and stay neutral across looks. */
+.review-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px;
+  background: #19212c;
+  color: #e7eef6;
+  color-scheme: dark;
+  font: 500 13px/1.5 Inter, system-ui, sans-serif;
+}
+.review-toolbar a { color: inherit; text-decoration: none; }
+@media (hover: hover) {
+  .review-toolbar a:hover { text-decoration: underline; }
+}
+.review-toolbar div { display: flex; padding: 3px; background: #0e141e; border-radius: 8px; }
+.review-toolbar div a { padding: 6px 12px; border-radius: 5px; }
+.review-toolbar [aria-current] { background: #f0f4f9; color: #101725; }
+.review-toolbar select { font: inherit; padding: 4px; background: #263345; border: 1px solid #8794a2; border-radius: 5px; }
+@media (max-width: 660px) {
+  .review-toolbar div { order: 1; width: 100%; }
+  .review-toolbar div a { flex: 1; text-align: center; padding-inline: 3px; }
+}
