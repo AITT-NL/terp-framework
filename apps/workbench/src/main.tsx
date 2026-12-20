@@ -12,6 +12,8 @@ import { createRoot } from "react-dom/client";
 import type { CSSProperties } from "react";
 import type { Theme } from "@terpjs/react-core";
 
+import { ReferenceReview } from "./ReferenceReview";
+import { looks, lookSheet } from "./referenceLooks";
 import { ALL_SPECIMENS, SPECIMEN_GROUPS } from "./specimens";
 import { BASE_THEME, THEMES } from "./themes";
 
@@ -68,6 +70,18 @@ function requestedSpecimen(): string | null {
 
 const theme = requestedTheme();
 document.documentElement.setAttribute("data-theme", theme);
+const params = new URLSearchParams(location.search);
+const look = params.get("look") ?? "";
+if (look) {
+  if (!Object.hasOwn(looks, look)) throw new Error(`Unknown reference look: ${look}`);
+  const sheet = document.createElement("style");
+  sheet.textContent = lookSheet(looks[look]);
+  document.head.append(sheet);
+}
+
+function specimenLink(id: string) {
+  return "?" + new URLSearchParams({ only: id, theme, look });
+}
 
 // `ThemeProvider` and `LocaleProvider` are mounted below so the chrome specimens
 // (`ThemeToggle`, `LanguageSwitcher`) have the context they need — both render nothing
@@ -164,7 +178,7 @@ function OverlayNotice({ id }: { id: string }) {
   return (
     <p style={{ margin: 0, color: "var(--color-neutral-600)", fontSize: "var(--font-size-sm)" }}>
       Renders open, which a page of fifty specimens cannot hold —{" "}
-      <a style={linkStyle} href={`?only=${id}`}>
+      <a style={linkStyle} href={specimenLink(id)}>
         open it alone
       </a>
       .
@@ -185,7 +199,7 @@ function ViewportNotice({ id, width, height }: { id: string; width: number; heig
   return (
     <p style={{ margin: 0, color: "var(--color-neutral-600)", fontSize: "var(--font-size-sm)" }}>
       Renders at {width}×{height}, which this page is not —{" "}
-      <a style={linkStyle} href={`?only=${id}`}>
+      <a style={linkStyle} href={specimenLink(id)}>
         open it alone
       </a>{" "}
       (and size the window to match).
@@ -194,6 +208,8 @@ function ViewportNotice({ id, width, height }: { id: string; width: number; heig
 }
 
 function Workbench() {
+  const review = params.get("review");
+  if (review !== null) return <ReferenceReview id={review} look={look} theme={theme} />;
   const only = requestedSpecimen();
   if (only !== null) {
     return <SoloSpecimen id={only} />;
@@ -220,8 +236,11 @@ function Workbench() {
             property of the URL so a screenshot is reproducible from it alone. One per
             shipped theme, because comparing them is the point of having more than two. */}
         <nav style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-3)" }}>
+          <a style={linkStyle} href={"?" + new URLSearchParams({ review: "overview-page", theme, look })}>
+            Compare looks
+          </a>
           {THEMES.filter((name) => name !== theme).map((name) => (
-            <a key={name} style={linkStyle} href={`?theme=${name}`}>
+            <a key={name} style={linkStyle} href={"?" + new URLSearchParams({ theme: name, look })}>
               {name}
             </a>
           ))}

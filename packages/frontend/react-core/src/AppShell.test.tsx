@@ -47,7 +47,10 @@ describe("AppShell", () => {
   it("renders the landmarks, brand, and the nav via renderLink — and NO footer", () => {
     renderShell();
 
-    expect(screen.getByRole("banner")).toBeInTheDocument();
+    expect(screen.queryByRole("banner")).toBeNull();
+    expect(screen.getByRole("complementary")).toContainElement(
+      screen.getByRole("button", { name: "Collapse sidebar" }),
+    );
     expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
     expect(screen.getByRole("main")).toBeInTheDocument();
     // No `contentinfo` unless the app asks for one. The default used to be a strip
@@ -185,7 +188,8 @@ describe("AppShell", () => {
     // `[data-terp="page"]`, so the attribute cannot live on `main` or on the page itself. A
     // later refactor moving it one element down would break the measure with no test failing
     // unless this says where it belongs.
-    renderShell({ contentWidth: "measured" });
+    renderShell({ contentWidth: "measured", headerActions: <button>Help</button> });
+    expect(screen.getByRole("banner")).toContainElement(screen.getByRole("button", { name: "Help" }));
     const root = document.querySelector('[data-terp="appshell"]')!;
     expect(root.getAttribute("data-content-width")).toBe("measured");
     for (const marker of ["appshell-column", "appshell-main", "appshell-header"]) {
@@ -200,6 +204,18 @@ describe("AppShell", () => {
     renderShell({ logo: <span>MyMark</span>, footer: <span>v1.2.3</span> });
     expect(screen.getByText("MyMark")).toBeInTheDocument();
     expect(screen.getByRole("contentinfo")).toHaveTextContent("v1.2.3");
+  });
+
+  it("keeps the product name above the only section on phones", () => {
+    stubMobileViewport();
+    renderShell({ activePath: "/notes", nav: nav.slice(0, 1) });
+    expect(screen.getByRole("banner").children[1]).toHaveTextContent("Terp");
+  });
+
+  it("honours the supplied phone title even on a known route", () => {
+    stubMobileViewport();
+    renderShell({ activePath: "/notes", mobileTitle: "Notebook" });
+    expect(screen.getByRole("banner").children[1]).toHaveTextContent("Notebook");
   });
 
   it("shows the current section between the home link and phone menu", () => {

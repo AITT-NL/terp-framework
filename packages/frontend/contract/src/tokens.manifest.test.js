@@ -226,7 +226,7 @@ describe("token manifest", () => {
     // consumer can read: scoped onto an element, as the Studio's preview scopes the shipped
     // values, the browser drops it and the preview shows the inherited value instead.
     const roles = {
-      "--page-title-size": "var(--font-size-sm)",
+      "--page-title-size": "var(--font-size-xl)",
       "--page-section-gap": "var(--space-6)",
       "--font-family-heading": "var(--font-family-sans)",
       "--font-weight-heading": "var(--font-weight-semibold)",

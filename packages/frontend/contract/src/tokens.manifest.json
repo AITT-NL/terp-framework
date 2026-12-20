@@ -679,7 +679,7 @@
       "name": "--shadow-surface",
       "category": "shadow",
       "values": {
-        "midday": "none"
+        "midday": "var(--shadow-sm)"
       },
       "themeable": false
     },
@@ -1031,7 +1031,7 @@
       "name": "--page-title-size",
       "category": "page",
       "values": {
-        "midday": "var(--font-size-sm)"
+        "midday": "var(--font-size-xl)"
       },
       "themeable": false
     },
@@ -1463,6 +1463,14 @@
       "reading": "secondary"
     },
     {
+      "id": "primary-button-label-hover",
+      "label": "primary button label on hover",
+      "fg": "--color-brand-primary-contrast",
+      "bg": "--color-brand-primary-hover",
+      "layer": "primitive",
+      "reading": "secondary"
+    },
+    {
       "id": "danger-button-label",
       "label": "danger button label",
       "fg": "--color-status-danger-fill-contrast",
@@ -1711,6 +1719,14 @@
       "label": "muted text on a danger-toned row or card",
       "fg": "--color-fg-muted",
       "bg": "--color-status-danger-soft",
+      "layer": "semantic",
+      "reading": "secondary"
+    },
+    {
+      "id": "current-tab-label",
+      "label": "selected tab or current module link and its indicator",
+      "fg": "--color-fg-default",
+      "bg": "--color-interactive-selected",
       "layer": "semantic",
       "reading": "secondary"
     },

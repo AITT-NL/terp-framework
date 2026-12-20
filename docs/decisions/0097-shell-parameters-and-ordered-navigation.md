@@ -1,5 +1,9 @@
 # 0097 — The shell is parameterised by tokens, and navigation is ordered groups
 
+- **Amended 2026-12-20.** On desktop the sidebar carries its own toggle when the
+  header has no other controls. Header navigation and header actions keep the bar.
+  On phones an explicit `mobileTitle` wins. A single destination shows the product
+  name. With several destinations the active section is preferred when known.
 - **Status:** Accepted
 - **Amended 2026-12-10:** The title size in §2 became a role with the same default ([ADR 0223 §1](0223-type-and-shape-have-roles-as-colour-does.md#1-four-role-tokens-join-the-contract)).
 - **Date:** 2026-08-21
@@ -156,6 +160,21 @@ That last part reverses 4b's type-scale decision for `page-title` specifically, 
 reversal is narrow. `xl` was right when the title was a masthead; in a band the title is
 chrome, so it is semibold at the trail's own size, because it is the trail's leaf. The
 scale's top step keeps its other readers and `tokens.guard.test.ts` holds that end.
+
+**Amendment for responsive page headers.** The current crumb remains the single heading.
+The default now uses `xl` through the page title role in ADR 0223. At `sm` the page
+name looked like another navigation link and was smaller than the headings inside it.
+When the header has at most the medium breakpoint's width, the nearest parent link
+sits above the title. Both labels can wrap. The header's available width decides this,
+so a capped form gets the same layout on a desktop. The Civic reference form at a
+390px viewport had squeezed a 302px heading into 241px and cut both labels short.
+
+On these pages any visible badges and record description stay with the heading.
+The actions share a separate row, with the labelled buttons using the available width.
+A title without parents can still share its line with an action when both fit.
+In wider headers the ancestor links and heading share a baseline when they fit.
+At least half the width goes to the trail. Long titles can take the next line
+while the actions stay together alongside the trail.
 
 ### 3. Responsive layout props key on media queries against the token breakpoint scale
 

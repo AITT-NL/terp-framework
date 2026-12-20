@@ -192,12 +192,41 @@ const casesFor = (list, floorOf) =>
 /** Every text pairing, in every registered theme, tagged with its `BELOW_AA` key. */
 const cases = casesFor(TEXT_PAIRS, floorFor);
 
+// Resolve a role in the effective palette. Leave complex CSS to a future
+// grammar: channels() rejects anything other than a final six-digit colour.
+function colourOf(declarations, token) {
+  const seen = new Set();
+  while (true) {
+    if (seen.has(token)) throw new Error(`cyclic colour reference at ${token}`);
+    seen.add(token);
+    const value = declarations.get(token);
+    if (value === undefined) throw new Error(`${token} is not declared`);
+    const reference = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value.trim());
+    if (!reference) return value;
+    token = reference[1];
+  }
+}
+
+it("measures a chain of roles against the palette where the component renders", () => {
+  const declarations = new Map([
+    ["--label", "var(--ink)"], ["--ink", "var( --text )"], ["--text", "#111111"], ["--fill", "#ffffff"],
+  ]);
+  const read = () => measure({ declarations, fg: "--label", bg: "--fill" });
+  expect(read().ratio).toBeGreaterThan(7);
+  declarations.set("--text", "#ffffff");
+  expect(read().ratio).toBe(1);
+  declarations.set("--text", "var(--label)");
+  expect(read).toThrow("cyclic colour reference");
+  declarations.delete("--text");
+  expect(read).toThrow("--text is not declared");
+  declarations.set("--text", "12px");
+  expect(read).toThrow("not a six-digit hex colour");
+});
+
 /** The measured ratio and Lc for one case, with the painted values for the failure message. */
 function measure({ fg, bg, declarations }) {
-  const foreground = declarations.get(fg);
-  const background = declarations.get(bg);
-  expect(foreground, `${fg} is not declared`).toBeDefined();
-  expect(background, `${bg} is not declared`).toBeDefined();
+  const foreground = colourOf(declarations, fg);
+  const background = colourOf(declarations, bg);
   return {
     ratio: ratioOf(foreground, background),
     lc: lcOf(foreground, background),
@@ -374,7 +403,7 @@ describe("token sheet neutral ramp", () => {
     expect(["light", "dark"], `${theme.name} appearance`).toContain(theme.appearance);
     const declarations = THEMES[theme.name];
     const luminance = RAMP_STEPS.map((step) =>
-      luminanceOf(declarations.get(`--color-neutral-${step}`)),
+      luminanceOf(colourOf(declarations, `--color-neutral-${step}`)),
     );
     const outward = theme.appearance === "dark" ? 1 : -1;
     const backwards = RAMP_STEPS.filter(
@@ -389,8 +418,8 @@ describe("token sheet neutral ramp", () => {
   // #000000, put its hover border back towards the ground.
   it.each(registry.themes)("$name: a hovered field's border sits past its resting outline", (theme) => {
     const declarations = THEMES[theme.name];
-    const outline = luminanceOf(declarations.get("--color-border-strong"));
-    const hover = luminanceOf(declarations.get("--color-neutral-500"));
+    const outline = luminanceOf(colourOf(declarations, "--color-border-strong"));
+    const hover = luminanceOf(colourOf(declarations, "--color-neutral-500"));
     const outward = theme.appearance === "dark" ? 1 : -1;
     expect((hover - outline) * outward, "neutral-500 against border-strong").toBeGreaterThan(0);
   });

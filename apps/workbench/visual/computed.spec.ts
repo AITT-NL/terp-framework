@@ -894,8 +894,7 @@ test("a band's control lines keep the one-line inset, and its meta line sits und
   for (const [only, width, expectedLines, what] of [
     ["page-header", 1280, 2, "badges, a lead line and an action"],
     ["page-header-root", 1280, 2, "a badge and an action"],
-    ["page-header-crowded", 1280, 2, "the most crowded band the gallery ships"],
-    ["page-header-root-narrow", 430, 3, "a cluster too wide for the trail's line, and a badge"],
+    ["page-header-crowded", 1440, 2, "the long title and actions fit together"],
   ] as const) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/?theme=midday&only=${only}`);
@@ -952,6 +951,55 @@ test("a band's control lines keep the one-line inset, and its meta line sits und
   }
 });
 
+test("long desktop titles wrap below their links and keep actions beside them", async ({ page }) => {
+  for (const [only, width] of [
+    ["page-header-crowded", 1280], ["page-header-deep-trail", 1280], ["page-header-deep-trail", 880],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/?theme=midday&only=" + only);
+    const header = page.locator('[data-terp="page-header"]');
+    await header.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const trail = header.locator('[data-terp="breadcrumbs"]');
+    const title = (await trail.locator("h1").boundingBox())!;
+    const parent = (await trail.getByRole("link").last().boundingBox())!;
+    const actions = (await header.getByRole("button", { name: "Publish" }).boundingBox())!;
+    const meta = (await header.locator('[data-terp="page-meta"]').boundingBox())!;
+    expect(await trail.locator("a, h1").evaluateAll((items) =>
+      items.every((el) => el.scrollWidth <= el.clientWidth))).toBe(true);
+    expect(title.y).toBeGreaterThan(parent.y + parent.height);
+    expect(title.x).toBeCloseTo(meta.x, 1);
+    expect(actions.y).toBeLessThan(title.y);
+    expect(meta.y).toBeGreaterThanOrEqual(title.y + title.height);
+    expect(meta.y - title.y - title.height).toBeLessThan(8);
+  }
+});
+
+test("a narrow header keeps context above a full row of actions", async ({ page }) => {
+  await page.setViewportSize({ width: 430, height: 700 });
+  await page.goto("/?theme=midday&only=page-header-root-narrow");
+  const header = page.locator('[data-terp="page-header"]');
+  await header.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const band = (await bandLines(page))!;
+  expect(band.lines.map((line) => line.items)).toEqual([
+    ["breadcrumbs"], ["page-meta"], ["page-actions"],
+  ]);
+  const [trail, meta, actions] = band.lines;
+  const inset = (band.header - band.border - band.control) / 2;
+  expect(trail!.top).toBeCloseTo(inset, 1);
+  expect(meta!.top - trail!.bottom).toBeCloseTo(inset, 1);
+  expect(actions!.top - meta!.bottom).toBeCloseTo(inset + 8, 1);
+  expect(actions!.bottom - actions!.top).toBeCloseTo(band.control, 1);
+  expect(band.height - band.border - actions!.bottom).toBeCloseTo(inset, 1);
+  const bounds = (await header.boundingBox())!;
+  const discard = (await header.getByRole("button", { name: "Discard changes" }).boundingBox())!;
+  const publish = (await header.getByRole("button", { name: "Publish" }).boundingBox())!;
+  expect(discard.x).toBeCloseTo(bounds.x, 1);
+  expect(publish.x + publish.width).toBeCloseTo(bounds.x + bounds.width, 1);
+  expect(discard.width).toBeCloseTo(publish.width, 1);
+});
+
 test("an action that fits beside the trail stays on its line, at a phone width too", async ({
   page,
 }) => {
@@ -972,10 +1020,7 @@ test("an action that fits beside the trail stays on its line, at a phone width t
 
 test("a lead line alone earns its own line only where it is shown", async ({ page }) => {
   // A lead line is hidden below the second cutover, so a band whose only meta is a lead line
-  // shows ONE line there. It used to lay out two: the empty meta group kept a track and the
-  // band's gap came with it, and the lone title sat 6.8px above the band's centre. A height
-  // check alone passes that band, which is why this reads the line count and the title's own
-  // position as well.
+  // contains only the trail there. The trail itself stacks its parent and title on a phone.
   //
   // Three widths, one per region: a phone and the middle region (both hide the lead line), and
   // the pinned 1280, above the second cutover, where the lead line shows and earns its line.
@@ -992,18 +1037,24 @@ test("a lead line alone earns its own line only where it is shown", async ({ pag
     const title = await page.evaluate(() => {
       const header = document.querySelector('[data-terp="page-header"]')!.getBoundingClientRect();
       const ink = document.querySelector('[data-terp="page-title"]')!.getBoundingClientRect();
-      return { above: ink.top - header.top, below: header.bottom - 1 - ink.bottom };
+      const parent = document.querySelector('[data-terp="breadcrumbs"] a')!.getBoundingClientRect();
+      return {
+        above: Math.min(parent.top, ink.top) - header.top, below: header.bottom - 1 - ink.bottom,
+        gap: ink.top - parent.bottom, height: ink.bottom - parent.top,
+      };
     });
     if (shown) {
       expect(band!.lines.length, `${width}px: the shown lead line takes its own line`).toBe(2);
       expect(band!.height, `${width}px: and the band grows for it`).toBeGreaterThan(band!.header);
     } else {
       expect(band!.lines.length, `${width}px: a hidden lead line must not keep a line`).toBe(1);
-      expect(band!.height, `${width}px: a one-line band holds the header's height`).toBeCloseTo(
-        band!.header,
-        1,
-      );
-      expect(title.above, `${width}px: the lone title sits in the band's centre`).toBeCloseTo(
+      if (width === 430) {
+        expect(title.gap).toBeCloseTo(4, 1);
+        expect(band!.height).toBeCloseTo(band!.header - band!.control + title.height, 1);
+      } else {
+        expect(band!.height).toBeCloseTo(band!.header, 1);
+      }
+      expect(title.above, `${width}px: the trail sits in the band's centre`).toBeCloseTo(
         title.below,
         0,
       );
@@ -1059,19 +1110,26 @@ test("a grid of fields puts every label on one line and every control on the nex
 });
 
 test("every crumb in the trail sits on one baseline, leaf included", async ({ page }) => {
-  // The trail is a row of centred items, so two line heights in it are two baselines. The
-  // leaf declared 1.3 of its own while its ancestors inherited line-height: normal, and
-  // measured here that was a 19.00px ancestor line box against an 18.19px leaf: the page's
-  // own title sat 0.59px above the crumb it hangs off, with the chevron between them centred
-  // on a third line. It reads as a trail whose end sits high, which is how it was reported.
-  //
-  // Sub-pixel, and therefore invisible to the lane that would seem to own it: the shift
-  // moves no pixel past the 0.02 colour threshold in a screenshot, so every page-header and
-  // DetailPage baseline in the suite held it. A range rect over the text is the only probe
-  // that can see it at all, and equality is the assertion — not a tolerance, because the two
-  // now inherit ONE declared value and any difference at all means a second one came back.
+  // Text boxes differ with type size. A zero-height inline block sits exactly
+  // on the text baseline, so a change back to centring the boxes fails here.
   await page.goto("/?theme=midday&only=page-header-bare");
   await page.locator('[data-terp="page-title"]').waitFor({ state: "visible" });
+  await page.evaluate(() => document.fonts.ready);
+  const baselines = await page.locator('[data-terp="breadcrumbs"] :is(a, h1)').evaluateAll(
+    (nodes) => nodes.map((node) => {
+      const probe = document.createElement("span");
+      probe.style.display = "inline-block";
+      node.append(probe);
+      const baseline = probe.getBoundingClientRect().top;
+      probe.remove();
+      return baseline;
+    }),
+  );
+  expect(baselines).toHaveLength(2);
+  expect(baselines[1]).toEqual(baselines[0]);
+
+  // A compact house style can still request the original single-size trail.
+  await page.addStyleTag({ content: ":root { --page-title-size: var(--font-size-sm); }" });
   const [ancestor, leaf] = await textRows(page, [
     '[data-terp="breadcrumbs"] li a',
     '[data-terp="page-title"]',
@@ -1538,7 +1596,7 @@ for (const { id, width, theme, section, ink } of [
     const body = frame.locator(`:scope > [data-terp="${section}"]`);
     const band = frame.locator('[data-terp="page-header"]');
     const parent = band.getByRole("link", { name: "Sync definitions" });
-    await expect(title).toHaveCSS("font-size", "14px");
+    await expect(title).toHaveCSS("font-size", "24px");
     const editorial = REFERENCE_DIRECTIONS.find(direction => direction.id === "editorial")!;
     await page.addStyleTag({ content: `
       ${directionSheet(editorial)}
@@ -2206,8 +2264,9 @@ for (const theme of THEMES) {
     await expect(table).toHaveCSS("background-color", css.fill);
     await expect(table).toHaveCSS("border-top-color", css.edge);
     await expect(table).toHaveCSS("border-radius", css.radius);
-    await expect(card).toHaveCSS("box-shadow", "none");
-    await expect(table).toHaveCSS("box-shadow", "none");
+    const shadow = await card.evaluate((element) => getComputedStyle(element).boxShadow);
+    expect(shadow).not.toBe("none");
+    await expect(table).toHaveCSS("box-shadow", shadow);
     await expect(divider).toHaveCSS("background-color", css.edge);
 
     // Distinct overrides expose a hard-coded swatch even when the shipped colours coincide.

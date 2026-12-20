@@ -1500,12 +1500,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   align-items: center;
   gap: var(--space-2);
 }
-/* lg, and it is no longer "the step below the page title" — page-title moved DOWN to sm in
-   0.14.0 when the header became a band, so a section heading is now two steps above the view's
-   own h1. That inversion is deliberate and belongs to the band: a page title there is chrome
-   naming where you are, not the largest thing on the page, while a card title is the heading
-   of content you are reading. The original reasoning for lg is unchanged: at base a section
-   heading was typographically indistinguishable from the prose underneath it. */
+/* Section titles sit one step below the default page title and one above body text. */
 [data-terp="card-title"] {
   margin: 0;
   font-family: var(--font-family-heading);
@@ -1637,8 +1632,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    band's sake: the trail is one row of the grid, and a trail that wraps is a row whose height
    nobody declared.
 
-   What gives instead is the text, below. Every crumb can shrink and ellipsise, so a deep
-   trail degrades by losing characters rather than by growing the chrome. */
+   The page header gives the heading its own line in a narrow space below. */
 [data-terp="breadcrumbs"] ol,
 [data-terp="breadcrumbs"] li {
   list-style: none;
@@ -1903,6 +1897,12 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="appshell-brand-row"] > [data-terp="appshell-brand"] {
   flex: 1;
   min-width: 0;
+}
+[data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-brand-row"] {
+  flex-direction: column;
+}
+[data-terp="appshell-brand-row"] > button {
+  flex-shrink: 0;
 }
 [data-terp="appshell-brand-title"] {
   overflow: hidden;
@@ -2308,6 +2308,30 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="page"][data-measure="narrow"] {
   max-width: 32rem;
 }
+/* A direct rule separates two sections. Count its surrounding whitespace
+   once, while keeping more room than the gap between controls in a group. */
+[data-terp="page"] > [data-terp="divider"]:not([data-orientation="vertical"]) {
+  margin-block: calc(var(--page-section-gap) / -3);
+  background: var(--color-border-default);
+}
+/* Keep an opening sentence with its heading. Lists and cards keep the full
+   section gap, as do the controls following the introduction. */
+[data-terp="page"] > [data-terp="page-header"] + [data-terp="text"] {
+  margin-block-start: calc(var(--page-section-gap) / -2);
+}
+/* A plain form gets one continuous reading surface. Forms made of their own
+   cards already have boundaries and keep their chosen treatment. */
+[data-terp="page"][data-measure="narrow"] > form[data-terp="stack"]:has(> [data-terp="field"]):not(:has(> [data-terp="card"])) {
+  background: var(--color-bg-surface);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
+  box-sizing: border-box;
+  min-width: 0;
+}
+[data-terp="page"][data-measure="narrow"] > form[data-terp="stack"]:has(> [data-terp="field"]):not([data-padding], :has(> [data-terp="card"])) {
+  padding: min(var(--shell-gutter), var(--space-5));
+}
 /* The page band (ADR 0097 §2, amended by building it).
 
    ONE row, and the row IS the title. The frame used to spend two: a crumb row with a 2rem
@@ -2320,10 +2344,9 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    heading, which a crumb need not be. So the leaf is the h1 (see page-title below) and the
    band is the trail with the page's badges, its lead line and its actions on the same line.
 
-   The title defaults to sm so the leaf and its ancestors fit the compact band at one size.
-   A house style can choose a larger
-   heading with --page-title-size. The band grows with its contents when the new type
-   needs more than the minimum control height.
+   The title defaults to xl. A house style can choose a different size with
+   --page-title-size. In a narrow header the parent link sits above that same h1,
+   so both labels stay readable and the title still appears only once.
 
    align-items: center rather than baseline, because the row mixes a heading, pill badges and
    a button cluster: baseline alignment lines up the text and leaves the pills sitting low.
@@ -2342,11 +2365,10 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    to nothing, and with enough actions running past the window's edge -- and below it the
    cluster took a row of its own even when a single button would have fitted beside a short
    title. Reported on exactly the pages that have one action and one crumb: an overview's "New"
-   button sitting alone under its title on a phone. A flex line wraps on what the items need:
-   the cluster shares the trail's line when the WHOLE trail fits beside it, and when it does not
-   it drops to a line of its own and wraps its own buttons there rather than pushing them off
-   screen. */
+   button sitting alone under its title on a phone. On a phone the cluster shares the line
+   when it fits. On a desk the trail can also wrap inside its own column. */
 [data-terp="page-header"] {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2378,7 +2400,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   [data-terp="breadcrumbs"] li:not(:last-child):not(:nth-last-child(2)) {
     display: none;
   }
-  [data-terp="breadcrumbs"] li:nth-last-child(2):not(:first-child)::before {
+  [data-terp="breadcrumbs"]:not(:has(h1)) li:nth-last-child(2):not(:first-child)::before {
     content: "…";
     margin-inline-end: var(--space-2);
     color: var(--color-fg-muted);
@@ -2391,18 +2413,8 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="page-heading"] {
   display: contents;
 }
-/* The trail: first, and growing into whatever the cluster leaves. Its basis is auto -- its own
-   full width -- because that is what "fits" means: the cluster joins the trail's line only when
-   the whole trail and the cluster fit on it together, so a short overview title keeps its "New"
-   button beside it, and a title too long to share a line keeps the line and sends the cluster
-   under it rather than being cut short to make room. A fixed claim was tried first (12rem) and
-   answered the wrong question: at a phone's width it moved a single button off a one-word
-   title, and at a desk's it truncated a title the cluster could have wrapped under.
-   min-width: 0 so a trail longer than the whole line still ellipsises rather than widening it.
-
-   Descendant, not child: Page renders the trail inside page-heading, which is display:
-   contents. That removes the box and not the node, and selectors match the tree -- a child
-   selector here matched nothing for a release, and the trail kept its automatic minimum. */
+/* The trail grows into whatever space the actions leave. It lives inside
+   page-heading, whose display: contents removes the box but keeps the node. */
 [data-terp="page-header"] [data-terp="breadcrumbs"] {
   order: 1;
   flex: 1 1 auto;
@@ -2452,13 +2464,8 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    2em } ON the element, and a declaration on the element beats an inherited value however
    specific the ancestor rule is: without this the leaf renders at twice the trail.
 
-   The title defaults to the breadcrumb size. An app can make its page name more prominent
-   independently of the links that lead back through the trail.
-
-   And no line-height of its own, which is the other half of that idea: it takes the trail's
-   (see breadcrumbs, where the value and the defect are recorded). A second value here — 1.3
-   against the ancestors' inherited normal — is what left the leaf's glyphs sitting 0.59px
-   above the crumb they hang off, in the same font at the same size. */
+   The title has a size of its own. It shares the trail's line-height ratio while
+   the labels are inline and uses tighter leading when it wraps below its parent. */
 [data-terp="page-title"] {
   margin: 0;
   font-family: var(--font-family-heading);
@@ -2466,6 +2473,89 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   font-weight: var(--font-weight-heading);
   letter-spacing: 0;
   color: var(--color-fg-default);
+}
+/* The heading and the links can have very different faces and sizes. Align the
+   text on a shared baseline in a wide trail. Each chevron stays with its link. */
+[data-terp="page-header"] [data-terp="breadcrumbs"] ol {
+  align-items: baseline;
+}
+/* Reserve at least half the wide header for context. Let whole crumbs move
+   together and a long title wrap before abbreviating every link or pushing
+   the actions between the title and its description. */
+@container not ${NARROW_VIEWPORT} {
+  [data-terp="page-header"] [data-terp="breadcrumbs"] {
+    flex-basis: 50%;
+  }
+  [data-terp="page-header"] > [data-terp="page-actions"] {
+    align-self: flex-start;
+  }
+  [data-terp="page-header"] [data-terp="breadcrumbs"] ol {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+  [data-terp="page-header"] [data-terp="breadcrumbs"] li {
+    max-width: 100%;
+  }
+  [data-terp="page-header"] [data-terp="breadcrumbs"] li > h1 {
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+}
+/* A capped form has the same constraints as a phone even on a wide screen.
+   Only change the page trail here. Standalone Breadcrumbs keep their own layout. */
+@container ${NARROW_VIEWPORT} {
+  [data-terp="page-header"] [data-terp="breadcrumbs"] ol {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+  [data-terp="page-header"] [data-terp="breadcrumbs"] li:not(:last-child):not(:nth-last-child(2)),
+  [data-terp="page-header"] [data-terp="breadcrumbs-separator"] {
+    display: none;
+  }
+  [data-terp="page-header"] [data-terp="breadcrumbs"] a {
+    color: var(--color-fg-accent);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  [data-terp="page-header"] [data-terp="breadcrumbs"] li > :is(a, h1) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: visible;
+  }
+  [data-terp="page-header"] li + li > [data-terp="page-title"] {
+    line-height: var(--font-line-height-tight);
+  }
+  /* A parent and title get the full measure. A lone short title can still
+     share its line with an action. Give it the spare room on a shared line,
+     letting the actions grow to the full width when they wrap. */
+  [data-terp="page-header"] [data-terp="breadcrumbs"] {
+    flex-grow: 999;
+  }
+  [data-terp="page-header"] [data-terp="breadcrumbs"]:has(li + li) {
+    flex-basis: 100%;
+  }
+  /* Keep the badge or record description with the title, above the buttons. */
+  [data-terp="page"] > [data-terp="page-header"]:has([data-terp="breadcrumbs"] li + li) [data-terp="page-meta"] {
+    order: 1;
+    margin-block-start: 0;
+    padding-block-end: 0;
+  }
+  [data-terp="page-header"]:has([data-terp="breadcrumbs"] li + li) > [data-terp="page-actions"] {
+    margin-block-start: var(--space-2);
+  }
+  [data-terp="page-header"] > [data-terp="page-actions"],
+  [data-terp="page-header"] > [data-terp="page-actions"] > [data-terp="page-actions"] {
+    flex-grow: 1;
+    min-width: 0;
+  }
+  /* Supporting actions can collapse to just an icon. Keep those and the
+     overflow trigger compact while the labelled buttons share the row. */
+  [data-terp="page-header"] [data-terp="page-actions"] > [data-terp="button"]:not([aria-label]:has(> [data-terp="button-icon"])) {
+    flex: 1 1 0;
+    min-inline-size: fit-content;
+  }
 }
 /* Status pills next to the title. A row of its own so a page passing several keeps them
    together when the band wraps, rather than letting one pill orphan onto the second line. */
@@ -2556,13 +2646,13 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   min-height: var(--density-control-min-height);
 }
 /* The meta line -- badges, the lead sentence -- is not a control's line. It takes its own height
-   and sits directly under the line above it, the band's gap cancelled, and keeps --space-2 under
+   and sits directly under the line above it, the band's gap cancelled, and keeps one inset under
    it: with the band's inset that is the room the title has above its ink, so the band reads as a
    title and its subtitle and neither hugs a border. As a control-tall line of its own, the lead
    sentence sat 42px under a 14px title, in a band nearly twice the header's height. */
 [data-terp="page"]:not([data-measure="narrow"]) > [data-terp="page-header"] [data-terp="page-meta"] {
   margin-block-start: calc((var(--shell-header-height) - 1px - var(--density-control-min-height)) / -2);
-  padding-block-end: var(--space-2);
+  padding-block-end: max(0px, calc((var(--shell-header-height) - 1px - var(--density-control-min-height)) / 2));
 }
 [data-terp="page"]:not([data-measure="narrow"]) > [data-terp="page-header"] [data-terp="breadcrumbs"] {
   display: flex;
@@ -2582,6 +2672,11 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="appshell-main"] > [data-terp="page"]:not([data-measure="narrow"]) > [data-terp="page-header"] [data-terp="page-meta"] {
   margin-block-start: 0;
   padding-block-end: 0;
+}
+/* Give the page name the same breathing room as the side gutter. The
+   workspace still needs its full canvas height and existing header inset. */
+[data-terp="appshell-main"] > [data-terp="page"]:not([data-measure="narrow"], [data-fill="workspace"]) > [data-terp="page-header"] {
+  margin-block-start: calc(-1 * var(--space-1));
 }
 /* Summary figures share the page ground. The published background role remains available to
    house styles. The strip fits its contents and aligns with the title and table. */
@@ -3657,7 +3752,7 @@ input[data-terp="input"][type="password"]::-ms-reveal {
   cursor: pointer;
 }
 ${recordLinkWrapper}, ${recordAnchor} {
-  color: var(--color-fg-default);
+  color: var(--color-fg-accent);
   font-weight: var(--font-weight-semibold);
   text-decoration: none;
 }
@@ -5632,6 +5727,17 @@ button[data-terp="input"][data-placeholder="true"] {
   justify-content: flex-end;
   gap: var(--space-2);
 }
+form > [data-terp="page-actions"] {
+  padding-block-start: var(--space-4);
+  border-block-start: var(--border-width-thin) solid var(--color-border-subtle);
+}
+@media ${NARROW_VIEWPORT} {
+  form > [data-terp="page-actions"] > [data-terp="button"]:not([aria-label]:has(> [data-terp="button-icon"])) {
+    flex: 1 1 0;
+    min-width: fit-content;
+    min-height: 2.75rem;
+  }
+}
 
 /* Markdown ------------------------------------------------------------------ */
 /* One declaration, and it is the whole design. Markdown emitted a fragment of
@@ -5941,18 +6047,22 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 
 /* Buttons ------------------------------------------------------------------ */
-[data-terp="button"][data-variant="primary"]:hover:not(:disabled) {
-  background: var(--color-brand-primary-hover);
-}
-[data-terp="button"][data-variant="secondary"]:hover:not(:disabled) {
-  background: var(--color-neutral-100);
-}
-[data-terp="button"][data-variant="ghost"]:hover:not(:disabled) {
-  background: var(--color-neutral-100);
-  color: var(--color-neutral-900);
-}
-[data-terp="button"][data-variant="danger"]:hover:not(:disabled) {
-  filter: brightness(0.94);
+/* Touch browsers can keep :hover matched until the next tap. The press and
+   keyboard focus rules stay available regardless of the pointing device. */
+@media (hover: hover) {
+  [data-terp="button"][data-variant="primary"]:hover:not(:disabled) {
+    background: var(--color-brand-primary-hover);
+  }
+  [data-terp="button"][data-variant="secondary"]:hover:not(:disabled) {
+    background: var(--color-neutral-100);
+  }
+  [data-terp="button"][data-variant="ghost"]:hover:not(:disabled) {
+    background: var(--color-neutral-100);
+    color: var(--color-neutral-900);
+  }
+  [data-terp="button"][data-variant="danger"]:hover:not(:disabled) {
+    filter: brightness(0.94);
+  }
 }
 [data-terp="button"]:active:not(:disabled) {
   transform: translateY(1px);
@@ -6030,9 +6140,11 @@ button[data-terp="input"][data-placeholder="true"] {
    the four pagination arrows, which were the ONLY consumer, and which set cursor
    in pagerButtonStyle until this commit. So the escalation retired with them, and
    the day a calendar arrow gains a min/max bound the answer changes back. */
-[data-terp="iconbutton"]:hover:not(:disabled):not([aria-pressed="true"]) {
-  background: var(--color-neutral-100);
-  color: var(--color-neutral-900);
+@media (hover: hover) {
+  [data-terp="iconbutton"]:hover:not(:disabled):not([aria-pressed="true"]) {
+    background: var(--color-neutral-100);
+    color: var(--color-neutral-900);
+  }
 }
 [data-terp="iconbutton"]:disabled,
 [data-terp="iconbutton"][aria-disabled="true"] {
@@ -6129,15 +6241,35 @@ button[data-terp="input"][data-placeholder="true"] {
 
    The rail's scrollbar suppression moved from an attribute on the nav to the sidebar's,
    because collapsed is one fact and it now has one owner. */
-[data-terp="appshell-nav"] a:hover:not([aria-current="page"]) {
-  background: color-mix(in srgb, var(--color-sidebar-accent) 50%, transparent);
-  color: var(--color-sidebar-fg);
+@media (hover: hover) {
+  [data-terp="appshell-nav"] a:hover:not([aria-current="page"]) {
+    background: color-mix(in srgb, var(--color-sidebar-accent) 50%, transparent);
+    color: var(--color-sidebar-fg);
+  }
 }
-/* Keep the current destination distinct from the lighter hover wash. */
+/* The soft fill alone can be almost indistinguishable from the sidebar.
+   The mark uses the same contrast-checked ink as the label, inside the fill.
+   It takes up no space and leaves the focus outline independent. */
 [data-terp="appshell-nav"] a[aria-current="page"] {
+  position: relative;
   background: var(--color-sidebar-accent);
   color: var(--color-sidebar-fg);
   font-weight: var(--font-weight-semibold);
+}
+[data-terp="appshell-nav"] a[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: var(--space-1);
+  block-size: var(--space-4);
+  inline-size: 3px;
+  border-radius: var(--radius-sm);
+  background: currentColor;
+}
+/* The nav scroller can clip an outer outline. The current item leaves room
+   for this ring between the edge and its marker. */
+[data-terp="appshell-nav"] a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
 }
 [data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav"] {
   overflow-x: hidden;
@@ -6159,14 +6291,14 @@ button[data-terp="input"][data-placeholder="true"] {
   width: 0;
   height: 0;
 }
-[data-terp="appshell-brand"]:hover {
-  background: var(--color-sidebar-accent);
-}
-/* And its hover, for the same reason: the shared iconbutton hover wash is a neutral, which is
-   the header toggle's context and not this one's. */
-[data-terp="appshell-brand-row"] > [data-terp="iconbutton"]:hover {
-  background: var(--color-sidebar-accent);
-  color: var(--color-sidebar-fg);
+@media (hover: hover) {
+  [data-terp="appshell-brand"]:hover {
+    background: var(--color-sidebar-accent);
+  }
+  [data-terp="appshell-brand-row"] > [data-terp="iconbutton"]:hover {
+    background: var(--color-sidebar-accent);
+    color: var(--color-sidebar-fg);
+  }
 }
 /* The skip link, visible only while focused.
    In terp.state, and that is not filing: the resting half is the shared visually-hidden block
@@ -6226,9 +6358,11 @@ button[data-terp="input"][data-placeholder="true"] {
   color: var(--color-fg-default);
   background: var(--color-interactive-selected);
 }
-[data-terp="tab"]:hover:not(:disabled):not([aria-selected="true"]) {
-  color: var(--color-neutral-900);
-  background: var(--color-neutral-100);
+@media (hover: hover) {
+  [data-terp="tab"]:hover:not(:disabled):not([aria-selected="true"]) {
+    color: var(--color-neutral-900);
+    background: var(--color-neutral-100);
+  }
 }
 [data-terp="tab"]:disabled {
   opacity: 0.5;
@@ -6241,6 +6375,20 @@ button[data-terp="input"][data-placeholder="true"] {
   color: var(--color-fg-default);
   background: var(--color-interactive-selected);
   font-weight: var(--font-weight-semibold);
+}
+/* Keep the indicator visible on pale fills and when two states share a colour. */
+[data-terp="tab"][aria-selected="true"],
+[data-terp="module-nav-link"][data-active="true"] {
+  position: relative;
+}
+[data-terp="tab"][aria-selected="true"]::after,
+[data-terp="module-nav-link"][data-active="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: var(--space-3);
+  inset-block-end: var(--space-1);
+  block-size: 2px;
+  background: currentColor;
 }
 
 /* Hub cards --------------------------------------------------------------- */
@@ -6277,12 +6425,21 @@ button[data-terp="input"][data-placeholder="true"] {
    order alone is enough. The title's colour was the same story and retired the same way; its
    hover half is gone with the rest of the state, so one of the seven is now moot rather than
    merely retired. */
-[data-terp="hubcard"]:hover [data-terp="hubcard-body"] {
-  border-color: var(--color-fg-accent);
+@media (hover: hover) {
+  [data-terp="hubcard"]:hover:not(:has([aria-disabled="true"])) [data-terp="hubcard-body"] {
+    border-color: var(--color-fg-accent);
+  }
 }
 
-/* Selected icon-only controls use a high-contrast fill. Keep the focus outline independent. */
-[data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav"] a[aria-current="page"],
+/* A collapsed sidebar can have the opposite polarity from the page. Invert
+   the sidebar's own checked pair so the icon and the selected tile both show. */
+[data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav"] a[aria-current="page"] {
+  background: var(--color-sidebar-fg);
+  color: var(--color-sidebar-bg);
+}
+[data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav"] a[aria-current="page"]::before {
+  content: none;
+}
 [data-terp="dataview-toolbar-layout"] > [data-terp="iconbutton"][aria-pressed="true"] {
   background: var(--color-fg-muted);
   border-color: transparent;
@@ -6306,9 +6463,15 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 
 /* Breadcrumb links -------------------------------------------------------- */
-[data-terp="breadcrumbs"] a:hover {
-  color: var(--color-neutral-900);
-  text-decoration: underline;
+[data-terp="breadcrumbs"] a:focus-visible {
+  outline: 2px solid var(--color-fg-accent);
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  [data-terp="breadcrumbs"] a:hover {
+    color: var(--color-neutral-900);
+    text-decoration: underline;
+  }
 }
 
 /* Sequence links ----------------------------------------------------------- */
@@ -6406,8 +6569,13 @@ button[data-terp="input"][data-placeholder="true"] {
    there — which is exactly what this comment already claimed for the neutral tone, whose
    --color-neutral-100 happens to equal this token in every theme. That was true by
    coincidence for one tone; it is true by construction for all of them now. */
-[data-terp="dataview-table"] tbody tr:not([data-tone]):not([data-selected="true"]):hover td {
-  background: var(--color-interactive-hover);
+@media (hover: hover) {
+  [data-terp="dataview-table"] tbody tr:not([data-tone]):not([data-selected="true"]):hover td {
+    background: var(--color-interactive-hover);
+  }
+  [data-terp="dataview-card"]:not([data-tone]):has(${recordAnchor}):hover {
+    background: var(--color-interactive-hover);
+  }
 }
 /* The row containing keyboard focus, highlighted because it is the one Enter would
    open. Guarded on data-clickable, and the guard is not decoration: the row marker
@@ -6441,10 +6609,19 @@ button[data-terp="input"][data-placeholder="true"] {
   background: var(--color-brand-primary-soft);
 }
 
+${recordAnchor}:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+@media (hover: hover) {
+  ${recordAnchor}:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+}
 /* Keep row selection and status colours visible. Focus follows the one native record link. */
 [data-terp="dataview-row"]:not([data-tone], [data-selected]):has(${recordAnchor}:focus-visible) > td,
-[data-terp="dataview-card"]:not([data-tone]):has(${recordAnchor}:focus-visible),
-[data-terp="dataview-card"]:not([data-tone]):has(${recordAnchor}):hover {
+[data-terp="dataview-card"]:not([data-tone]):has(${recordAnchor}:focus-visible) {
   background: var(--color-interactive-hover);
 }
 
@@ -6529,9 +6706,11 @@ button[data-terp="input"][data-placeholder="true"] {
    styling that reads as live — the rule sits in the sheet looking like the state
    is handled. :not(:disabled) stays on the hover, because it costs nothing and
    the day the prop arrives the hover is already correct. */
-[data-terp="menu-trigger"]:hover:not(:disabled) {
-  background: var(--color-neutral-100);
-  color: var(--color-neutral-900);
+@media (hover: hover) {
+  [data-terp="menu-trigger"]:hover:not(:disabled) {
+    background: var(--color-neutral-100);
+    color: var(--color-neutral-900);
+  }
 }
 
 /* Dialogs: ::backdrop cannot be set inline, so the dim layer lives here and

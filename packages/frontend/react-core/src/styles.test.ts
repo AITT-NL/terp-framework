@@ -589,7 +589,7 @@ describe("cascade structure", () => {
       expect(bodyFor(item), `${item}: a control's line at least a control tall`).toContain(line);
     }
     // The meta line is not a control's line (ADR 0135, amended 2026-10-04): it takes its own
-    // height, meets the line above it by cancelling the band's gap, and keeps --space-2 under
+    // height, meets the line above it by cancelling the band's gap, and keeps one inset under
     // its ink, so a lead sentence reads as the title's subtitle rather than as a line of its own.
     const meta = bodyFor(
       '[data-terp="page"]:not([data-measure="narrow"]) > [data-terp="page-header"] [data-terp="page-meta"]',
@@ -598,7 +598,7 @@ describe("cascade structure", () => {
     expect(meta, "and meets the line above it").toContain(
       `margin-block-start: calc((var(--shell-header-height) - 1px - var(--density-control-min-height)) / -2)`,
     );
-    expect(meta, "with room under its ink").toContain("padding-block-end: var(--space-2)");
+    expect(meta, "with room under its ink").toContain(`padding-block-end: max(0px, ${inset})`);
 
     // THE BLEED is gated, because the negative-margin idiom is only correct against a box
     // that pads by exactly this token. ADR 0097 section 2 kept "it works with no shell above
@@ -1453,7 +1453,7 @@ describe("cascade structure", () => {
     // a worse one than the system stack this was measured in.
     //
     // 0.28.0 made the leaf the exception (xl at the tight step) and this test followed it.
-    // The leaf is back at the trail's own size, so it is back on the trail's line box too.
+    // The larger title now shares the trail's line-height ratio and aligns on the baseline.
     const base = layerBody("terp.base");
     const trail = base.slice(base.indexOf('[data-terp="breadcrumbs"] {'));
     expect(
@@ -1906,7 +1906,7 @@ describe("cascade structure", () => {
       // rule that does not exist cannot witness anything. Dropping it costs no coverage: the
       // escalation it stood for retired for a reason this list still records once, in the entry
       // above, since both halves faced the same inline consumer in the same file.
-      '[data-terp="hubcard"]:hover [data-terp="hubcard-body"]',
+      '[data-terp="hubcard"]:hover:not(:has([aria-disabled="true"])) [data-terp="hubcard-body"]',
       // AppShell's, and it blocked these two on its own: toggleStyle declared background and
       // colour inline on the shell's two toggles, the last elements wearing the icon-button
       // marker able to out-rank a layered rule. Their resting look is a scoped base rule now,

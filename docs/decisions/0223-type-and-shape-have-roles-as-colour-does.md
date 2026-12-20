@@ -1,5 +1,8 @@
 # 0223 — Type and shape have roles, as colour does
 
+- **Amended 2026-12-20.** The section gap still separates peer sections. A short
+  introduction and a divider each use a fraction of that gap to keep related content
+  together when the app changes the spacing scale.
 - **Status:** Proposed on 2026-11-27. Held by `packages/frontend/react-core/src/roles.test.ts`
   (each role is read by exactly the rules recorded here, none of them reads the scale step
   directly any more, and every default is a reference to the step those rules read before),
@@ -86,10 +89,11 @@ and adjust the distance between its sections independently of links and grid ite
 
 | Token | Default | Read by |
 |---|---|---|
-| `--page-title-size` | `var(--font-size-sm)` | The single `page-title` heading at the end of the breadcrumb trail |
+| `--page-title-size` | `var(--font-size-xl)` | The single `page-title` heading at the end of the breadcrumb trail |
 | `--page-section-gap` | `var(--space-6)` | The `page` grid, its full-width `page-summary` inside the shell (cancels the gap), and the `page-sequence` bar (repeats it) |
 
-The title's default keeps the trail legible at one size and fits the compact shell band.
+The default 24px title fits the one-line shell band and sits above the 18px section
+heading in the type scale. A compact house style can still select the 14px step.
 The editorial direction uses a larger title with a smaller size on phones. These roles
 amend [ADR 0097 §2](0097-shell-parameters-and-ordered-navigation.md) and
 [ADR 0174](0174-a-page-spaces-its-sections-wider-than-their-blocks.md).

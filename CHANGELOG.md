@@ -42,43 +42,72 @@ decision, 0001 onwards.
 
   - **Corners and shadows.** Corners that read `--radius-md`, those of buttons and fields
     among them, go from 8px to 7px. Dialogs, popovers, toasts and tooltips take a new
-    two-layer shadow. Resting surfaces stay flat; a new token, `--shadow-surface`, gives
-    cards, tables and the other surfaces that read it a shadow when an app sets it.
+    two-layer shadow. Cards, standalone tables and the sign-in form share a small
+    shadow. Set `--shadow-surface: none` for a flat theme.
 
-  - **Components.** A selected tab, the current module link and the chosen layout button of a
-    DataView are each marked by a fill, where they had an underline or an outline in the
-    accent colour. The current page in the sidebar keeps its fill and loses its rail in the
-    brand colour. A headline `Stat` is no longer a tile filled with the brand colour: its
+  - **Navigation and spacing.** On desktop, the sidebar toggle sits with the brand
+    when there are no header actions. The phone header honours an explicit
+    `mobileTitle`. Otherwise it shows the product name for a single destination
+    or the active section when there are several destinations. Introductory
+    text and dividers sit closer to their sections. Record names use the accent
+    colour and underline on keyboard focus or pointer hover. Narrow form stacks
+    with direct fields get their own surface unless they already contain cards.
+    Direct form actions have a divider and larger phone targets.
+
+  - **Components.** The selected tab and current module link have a soft fill and a short
+    underline in the label colour. The current sidebar link has an inset mark in its
+    label colour. In the collapsed sidebar the selected icon reverses the sidebar colours.
+    A contrasting fill marks the chosen layout button of a DataView.
+    A headline `Stat` is no longer a tile filled with the brand colour: its
     value is set in the accent colour. The label of a required field is followed by the word
     "Required", in the language of the app. On a phone, a DataView card shows every column
     with its label, where it showed only the columns given the title, subtitle, status or
     date slot.
+
+  - **Page headings and actions.** The default page title grows from 14px to 24px, above
+    the 18px section headings. Explicit sizes still apply. For the former compact title,
+    set `--page-title-size: var(--font-size-sm)`. In headers up to 768px wide, including capped desktop
+    forms, the parent link sits above the page title. Both can wrap. The actions below
+    them use the available width. A short title without a parent can still share a line
+    with an action. Wider headers align the title and links on one baseline when they
+    fit and wrap the trail when space runs out. Buttons, menu triggers, navigation
+    links and tabs show hover feedback only on devices
+    whose primary pointer can hover. A tap no longer leaves the button highlighted.
 
   - **Theme and language** leave the header. Both are in account Settings (`/profile`), which
     the user menu opens.
 
   What to check:
 
-  - **A framework catalog in a language other than English or Dutch.** The app does not start
-    until that catalog, in `i18n.json` or passed to `defineAppLocales`, has the two new
-    strings: `fieldRequired` and `dataViewNoSearchResults` (with its `{query}` placeholder).
-    `defineAppLocales` throws as the app loads and names the keys that are missing; the lint
-    and the type check pass without them. English and Dutch are built in and need nothing.
+  - **A custom framework catalog.** Add `fieldRequired` and `dataViewNoSearchResults`
+    (including its `{query}` placeholder) to each non-English catalog you maintain. The
+    built-in English and Dutch catalogs need no changes. After updating the dependencies,
+    run `npm run lint`. The `terp/locale-catalogs-complete` rule reports missing keys in
+    `i18n.json`, imported JSON and catalog literals it can read at the `defineAppLocales`
+    call. Lint skips the completeness check for catalogs imported from TypeScript or
+    built at runtime. Start the app before deploying. `defineAppLocales` rejects
+    incomplete catalogs at startup and lists the missing keys.
 
   - **An app with its own `/profile` page.** Render `<ThemeToggle />` and
     `<LanguageSwitcher />` on it, or the people using the app can no longer change either.
 
-  - **A brand colour set under `:root` only.** It is shown in night too, where the label colour
-    is now dark: `#2563eb` gives the primary button's label 3.00:1 there, under the 4.5:1 it
-    needs, and the new `terp/token-contrast` rule fails the app's lint on it. Give night, under
-    both its names, a label of its own. The same rule asks the high-contrast palette for 7:1,
-    which a mid blue misses with any label, so give that palette a brand of its own as well.
-    This passes in every palette:
+  - **A brand colour set under `:root` only.** When someone selects night, the new dark
+    label on a `#2563eb` primary button has only 3.00:1 contrast. `terp/token-contrast`
+    checks the label at rest and on hover. A white label clears the 4.5:1 minimum at rest
+    but is hard to read against night's pale hover colour. A darker hover colour keeps it
+    legible and gives evening a visible hover change, since evening already uses `#2563eb`
+    on hover. Include both palettes' earlier names. The high-contrast palette needs a
+    darker brand colour to reach 7:1.
 
     ```css
     :root { --color-brand-primary: #2563eb; }
+    [data-theme='evening'],
+    [data-theme='dark'],
     [data-theme='night'],
-    [data-theme='midnight'] { --color-brand-primary-contrast: #ffffff; }
+    [data-theme='midnight'] {
+      --color-brand-primary-contrast: #ffffff;
+      --color-brand-primary-hover: #1e40af;
+    }
     [data-theme='contrast'] { --color-brand-primary: #1e40af; }
     ```
 
@@ -290,11 +319,11 @@ decision, 0001 onwards.
   Keyboard-focused fields retain an outline in system high-contrast mode. The sign-in
   card and credential fields fit narrow phones.
 
-- The phone header shows the home mark, current section and navigation menu. Theme and
+- The phone header shows the home mark, product or section name and navigation menu. Theme and
   language live in account Settings. Apps that replace `/profile` can render both
   preference controls there.
 - Cards and standalone tables share the surface fill, subtle hairline, container radius
-  and `--shadow-surface`, which defaults to flat. Field contrast is checked against the
+  and `--shadow-surface`, which defaults to `--shadow-sm`. Field contrast is checked against the
   actual canvas and surface, including app theme overrides.
 
 - Responsive DataView cards keep visible fields with their labels and put status in a
@@ -321,7 +350,7 @@ decision, 0001 onwards.
 - Midday and Night gain revised surfaces, accent colours and a bundled Inter font. Selected
   navigation and view controls use fills. Keyboard outlines and system high-contrast selection
   are preserved. Tables, card views and the sign-in form read one resting elevation,
-  `--shadow-surface`, which is flat by default.
+  `--shadow-surface`, which defaults to `--shadow-sm`.
 
 - `useResource` and `useRecord` accept `clearOnReload: true` on the source to
   clear previous results until the latest read succeeds. The user and group
@@ -343,7 +372,7 @@ decision, 0001 onwards.
   An app on `"build": "generated"` takes the new digests with `terp deployment render`.
 - A house style or app theme can set `--page-title-size` and `--page-section-gap` to
   adjust the title in the breadcrumb trail and the space between page sections. They
-  default to `var(--font-size-sm)` and `var(--space-6)`. Page titles and current
+  default to `var(--font-size-xl)` and `var(--space-6)`. Page titles and current
   breadcrumbs follow `--color-fg-default`. A zero section gap keeps the summary aligned
   with the header at both edges.
 - The boundary lint measures the colours an app sets (ADR 0239). A new rule, `terp/token-contrast` (`frontend/token-contrast`), resolves the three sheets the bootstrap imports (`@terpjs/contract/tokens.css`, `house-style.css`, `theme.css`) as a browser's cascade does, in every palette, each earlier name and the palette that follows a light or a dark system, and holds every pairing that takes a colour from the app's two sheets to the token manifest's WCAG ratio and APCA floor. A colour that falls short is refused on its sheet's import with its line, both colours, the figure, the floor and the palettes, and a colour it cannot measure (translucent, `currentColor`, `color-mix()`, a relative colour, `var()` inside a channel, outside sRGB) is refused too; a colour read through `var()` is reported on the app's declaration that set it. The escape is `// terp-allow-token-contrast: <reason>` on that import. An app that copied the framework's earlier examples may see a finding after upgrading: the template's `theme.css`, `terp guide theming` and the `no-style-imports` reference showed a dark palette's brand colour that leaves the primary button's white label at 2.54:1, and a brand colour under `:root` that misses the high-contrast palette's 7:1. They now show colours that pass, and that paint where a generated app opens, on "system" with no `data-theme`: a colour under `:root` is shown there on a light system, and a dark one takes its own under `:root:not([data-theme])` inside `@media (prefers-color-scheme: dark)`. `@terpjs/contract` publishes the two measures its palettes are held to as `@terpjs/contract/contrast` (`contrastRatio`, `apcaContrast`, `relativeLuminance`, `APCA_VERSION`), which its tests, its manifest build and the rule share, and `@terpjs/eslint-boundaries` now depends on `@terpjs/contract`.
@@ -362,8 +391,7 @@ decision, 0001 onwards.
   from the app's own `node_modules`. It reads four sources of strings: the app's `i18n.json`,
   `LOCALE_NL`, a JSON catalog the calling file imports, and a catalog written in that file. It
   leaves a catalog passed from a TypeScript module to `defineAppLocales` at startup, as before.
-  An app that starts today gets no new finding from it. The template's own call, English and
-  Dutch with `LOCALE_EN` and `LOCALE_NL`, passes as it is.
+  The template's own call, English and Dutch with `LOCALE_EN` and `LOCALE_NL`, passes as it is.
 - A new app's design brief (`frontend/DESIGN.md`) has a fifth section, Voice: how the app speaks to its people, formally or not, in the words of their work. `terp guide design` teaches what the words do (a heading says what the screen holds, a button what pressing it does, labels in sentence case) and names the habits coding agents add by default, as advice: a small label above a heading, numbered headings that are not steps, a second button beside every primary action, a welcome banner on a screen people work in, boxed cards inside boxed cards, decoration that looks like state. The review against the brief checks both, and the brief and the guide say the tokens' values are never copied into the brief, which a token block in the style of other DESIGN.md formats would do (ADR 0240).
 - `ResourceList` submits its built-in create form once while a save is pending and
   shows the Add button as busy. The input stays editable: a successful save clears only
