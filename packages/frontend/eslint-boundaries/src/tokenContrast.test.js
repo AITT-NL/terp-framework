@@ -456,6 +456,27 @@ describe("terp/token-contrast in the boundary lint", () => {
     expect(await lint(PIPELINE)).toEqual([]);
   });
 
+  it("checks the primary button label on hover even when it passes at rest", async () => {
+    const theme = (hover) => `
+      :root { --color-brand-primary: #2563eb; }
+      [data-theme='evening'], [data-theme='dark'], [data-theme='night'], [data-theme='midnight'] {
+        --color-brand-primary-contrast: #ffffff;
+        ${hover}
+      }
+      [data-theme='contrast'] { --color-brand-primary: #1e40af; }
+    `;
+    sheets("", theme(""));
+    const messages = await lint(PIPELINE);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({ ruleId: "terp/token-contrast", line: 3 });
+    expect(messages[0].message).toContain("primary-button-label-hover");
+    expect(messages[0].message).toContain("--color-brand-primary-contrast #ffffff on --color-brand-primary-hover #d9e1ff");
+    expect(messages[0].message).toContain("under the Lc 75 its reading as secondary text asks for in the night palette");
+
+    sheets("", theme("--color-brand-primary-hover: #1e40af;"));
+    expect(await lint(PIPELINE)).toEqual([]);
+  });
+
   it("is waived by the catalog's marker on one sheet's import, and on no other", async () => {
     sheets(`${PALER}\n`, `${LIGHT}\n`);
     const marked = PIPELINE.replace('import "./theme.css";', '// terp-allow-token-contrast: brand colour judged by eye\nimport "./theme.css";');

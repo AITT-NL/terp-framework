@@ -82,6 +82,14 @@
       "reading": "secondary"
     },
     {
+      "id": "primary-button-label-hover",
+      "label": "primary button label on hover",
+      "fg": "--color-brand-primary-contrast",
+      "bg": "--color-brand-primary-hover",
+      "layer": "primitive",
+      "reading": "secondary"
+    },
+    {
       "id": "danger-button-label",
       "label": "danger button label",
       "fg": "--color-status-danger-fill-contrast",
