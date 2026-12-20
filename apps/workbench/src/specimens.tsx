@@ -3615,12 +3615,9 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
         ),
       },
       {
-        // The same band below the cutovers, where the lead line is hidden. This was the defect:
-        // the empty meta group kept its row, the gap and the multi-row padding, and the lone
-        // title sat 6.8px above the centre of a band that showed one line. It is a one-row band
-        // here, and the picture is the proof it looks like one.
+        // The parent sits above the title. A hidden description must leave no extra gap.
         id: "page-header-lead-only-narrow",
-        title: "Page — a lead line alone, hidden, so one row",
+        title: "Page — parent and title with the lead line hidden",
         viewport: { width: 430, height: 700 },
         node: (
           <Page
@@ -3633,13 +3630,9 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
         ),
       },
       {
-        // The band at its tallest at a phone width: a cluster too wide to share the trail's line
-        // drops to a line of its own, and the badges take the next -- three lines. Each is a
-        // control tall with the one-row band's inset (5.5px) once above, between and below them,
-        // so the lines sit as far from each other as from the border. Two actions, not one: one
-        // button fits beside a short title and stays there (see page-header-inline-narrow).
+        // Parent, title and badge stay together above the row of actions.
         id: "page-header-root-narrow",
-        title: "Page — a badge and a cluster too wide to share the line: three lines",
+        title: "Page — a badge above two full-width actions",
         viewport: { width: 430, height: 700 },
         node: (
           <Page

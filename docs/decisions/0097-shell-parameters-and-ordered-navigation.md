@@ -157,6 +157,18 @@ reversal is narrow. `xl` was right when the title was a masthead; in a band the 
 chrome, so it is semibold at the trail's own size, because it is the trail's leaf. The
 scale's top step keeps its other readers and `tokens.guard.test.ts` holds that end.
 
+**Amendment for narrow page headers.** The current crumb remains the single heading.
+When the header has at most the medium breakpoint's width, the nearest parent link
+sits above the title. Both labels can wrap. The header's available width decides this,
+so a capped form gets the same layout on a desktop. The Civic reference form at a
+390px viewport had squeezed a 302px heading into 241px and cut both labels short.
+
+On these pages any visible badges and record description stay with the heading.
+The actions share a separate row, with the labelled buttons using the available width.
+A title without parents can still share its line with an action when both fit.
+In wider headers the ancestor links and heading share a baseline even when the
+house style gives the heading a different size.
+
 ### 3. Responsive layout props key on media queries against the token breakpoint scale
 
 The sheet contains exactly one `@media` block today (`prefers-reduced-motion`). The shell's

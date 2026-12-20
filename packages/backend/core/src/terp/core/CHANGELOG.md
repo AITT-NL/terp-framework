@@ -54,31 +54,47 @@ decision, 0001 onwards.
     with its label, where it showed only the columns given the title, subtitle, status or
     date slot.
 
+  - **Page headings and actions.** In headers up to 768px wide, including capped desktop
+    forms, the parent link sits above the page title. Both can wrap. The actions below
+    them use the available width. A short title without a parent can still share a line
+    with an action. Wider headers align the title and breadcrumb links on one baseline.
+    Buttons, menu triggers and breadcrumb links show hover feedback only on devices
+    whose primary pointer can hover. A tap no longer leaves the button highlighted.
+
   - **Theme and language** leave the header. Both are in account Settings (`/profile`), which
     the user menu opens.
 
   What to check:
 
-  - **A framework catalog in a language other than English or Dutch.** The app does not start
-    until that catalog, in `i18n.json` or passed to `defineAppLocales`, has the two new
-    strings: `fieldRequired` and `dataViewNoSearchResults` (with its `{query}` placeholder).
-    `defineAppLocales` throws as the app loads and names the keys that are missing; the lint
-    and the type check pass without them. English and Dutch are built in and need nothing.
+  - **A custom framework catalog.** Add `fieldRequired` and `dataViewNoSearchResults`
+    (including its `{query}` placeholder) to each non-English catalog you maintain. The
+    built-in English and Dutch catalogs need no changes. After updating the dependencies,
+    run `npm run lint`. The `terp/locale-catalogs-complete` rule reports missing keys in
+    `i18n.json`, imported JSON and catalog literals it can read at the `defineAppLocales`
+    call. Lint skips the completeness check for catalogs imported from TypeScript or
+    built at runtime. Start the app before deploying. `defineAppLocales` rejects
+    incomplete catalogs at startup and lists the missing keys.
 
   - **An app with its own `/profile` page.** Render `<ThemeToggle />` and
     `<LanguageSwitcher />` on it, or the people using the app can no longer change either.
 
-  - **A brand colour set under `:root` only.** It is shown in night too, where the label colour
-    is now dark: `#2563eb` gives the primary button's label 3.00:1 there, under the 4.5:1 it
-    needs, and the new `terp/token-contrast` rule fails the app's lint on it. Give night, under
-    both its names, a label of its own. The same rule asks the high-contrast palette for 7:1,
-    which a mid blue misses with any label, so give that palette a brand of its own as well.
-    This passes in every palette:
+  - **A brand colour set under `:root` only.** When someone selects night, the new dark
+    label on a `#2563eb` primary button has only 3.00:1 contrast. `terp/token-contrast`
+    checks the label at rest and on hover. A white label clears the 4.5:1 minimum at rest
+    but is hard to read against night's pale hover colour. A darker hover colour keeps it
+    legible and gives evening a visible hover change, since evening already uses `#2563eb`
+    on hover. Include both palettes' earlier names. The high-contrast palette needs a
+    darker brand colour to reach 7:1.
 
     ```css
     :root { --color-brand-primary: #2563eb; }
+    [data-theme='evening'],
+    [data-theme='dark'],
     [data-theme='night'],
-    [data-theme='midnight'] { --color-brand-primary-contrast: #ffffff; }
+    [data-theme='midnight'] {
+      --color-brand-primary-contrast: #ffffff;
+      --color-brand-primary-hover: #1e40af;
+    }
     [data-theme='contrast'] { --color-brand-primary: #1e40af; }
     ```
 
@@ -349,8 +365,7 @@ decision, 0001 onwards.
   from the app's own `node_modules`. It reads four sources of strings: the app's `i18n.json`,
   `LOCALE_NL`, a JSON catalog the calling file imports, and a catalog written in that file. It
   leaves a catalog passed from a TypeScript module to `defineAppLocales` at startup, as before.
-  An app that starts today gets no new finding from it. The template's own call, English and
-  Dutch with `LOCALE_EN` and `LOCALE_NL`, passes as it is.
+  The template's own call, English and Dutch with `LOCALE_EN` and `LOCALE_NL`, passes as it is.
 - A new app's design brief (`frontend/DESIGN.md`) has a fifth section, Voice: how the app speaks to its people, formally or not, in the words of their work. `terp guide design` teaches what the words do (a heading says what the screen holds, a button what pressing it does, labels in sentence case) and names the habits coding agents add by default, as advice: a small label above a heading, numbered headings that are not steps, a second button beside every primary action, a welcome banner on a screen people work in, boxed cards inside boxed cards, decoration that looks like state. The review against the brief checks both, and the brief and the guide say the tokens' values are never copied into the brief, which a token block in the style of other DESIGN.md formats would do (ADR 0240).
 - `ResourceList` submits its built-in create form once while a save is pending and
   shows the Add button as busy. The input stays editable: a successful save clears only

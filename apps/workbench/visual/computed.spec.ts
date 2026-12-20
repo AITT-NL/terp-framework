@@ -895,7 +895,6 @@ test("a band's control lines keep the one-line inset, and its meta line sits und
     ["page-header", 1280, 2, "badges, a lead line and an action"],
     ["page-header-root", 1280, 2, "a badge and an action"],
     ["page-header-crowded", 1280, 2, "the most crowded band the gallery ships"],
-    ["page-header-root-narrow", 430, 3, "a cluster too wide for the trail's line, and a badge"],
   ] as const) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/?theme=midday&only=${only}`);
@@ -952,6 +951,31 @@ test("a band's control lines keep the one-line inset, and its meta line sits und
   }
 });
 
+test("a narrow header keeps context above a full row of actions", async ({ page }) => {
+  await page.setViewportSize({ width: 430, height: 700 });
+  await page.goto("/?theme=midday&only=page-header-root-narrow");
+  const header = page.locator('[data-terp="page-header"]');
+  await header.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const band = (await bandLines(page))!;
+  expect(band.lines.map((line) => line.items)).toEqual([
+    ["breadcrumbs"], ["page-meta"], ["page-actions"],
+  ]);
+  const [trail, meta, actions] = band.lines;
+  const inset = (band.header - band.border - band.control) / 2;
+  expect(trail!.top).toBeCloseTo(inset, 1);
+  expect(meta!.top - trail!.bottom).toBeCloseTo(inset, 1);
+  expect(actions!.top - meta!.bottom).toBeCloseTo(inset + 8, 1);
+  expect(actions!.bottom - actions!.top).toBeCloseTo(band.control, 1);
+  expect(band.height - band.border - actions!.bottom).toBeCloseTo(inset, 1);
+  const bounds = (await header.boundingBox())!;
+  const discard = (await header.getByRole("button", { name: "Discard changes" }).boundingBox())!;
+  const publish = (await header.getByRole("button", { name: "Publish" }).boundingBox())!;
+  expect(discard.x).toBeCloseTo(bounds.x, 1);
+  expect(publish.x + publish.width).toBeCloseTo(bounds.x + bounds.width, 1);
+  expect(discard.width).toBeCloseTo(publish.width, 1);
+});
+
 test("an action that fits beside the trail stays on its line, at a phone width too", async ({
   page,
 }) => {
@@ -972,10 +996,7 @@ test("an action that fits beside the trail stays on its line, at a phone width t
 
 test("a lead line alone earns its own line only where it is shown", async ({ page }) => {
   // A lead line is hidden below the second cutover, so a band whose only meta is a lead line
-  // shows ONE line there. It used to lay out two: the empty meta group kept a track and the
-  // band's gap came with it, and the lone title sat 6.8px above the band's centre. A height
-  // check alone passes that band, which is why this reads the line count and the title's own
-  // position as well.
+  // contains only the trail there. The trail itself stacks its parent and title on a phone.
   //
   // Three widths, one per region: a phone and the middle region (both hide the lead line), and
   // the pinned 1280, above the second cutover, where the lead line shows and earns its line.
@@ -992,18 +1013,24 @@ test("a lead line alone earns its own line only where it is shown", async ({ pag
     const title = await page.evaluate(() => {
       const header = document.querySelector('[data-terp="page-header"]')!.getBoundingClientRect();
       const ink = document.querySelector('[data-terp="page-title"]')!.getBoundingClientRect();
-      return { above: ink.top - header.top, below: header.bottom - 1 - ink.bottom };
+      const parent = document.querySelector('[data-terp="breadcrumbs"] a')!.getBoundingClientRect();
+      return {
+        above: parent.top - header.top, below: header.bottom - 1 - ink.bottom,
+        gap: ink.top - parent.bottom, height: ink.bottom - parent.top,
+      };
     });
     if (shown) {
       expect(band!.lines.length, `${width}px: the shown lead line takes its own line`).toBe(2);
       expect(band!.height, `${width}px: and the band grows for it`).toBeGreaterThan(band!.header);
     } else {
       expect(band!.lines.length, `${width}px: a hidden lead line must not keep a line`).toBe(1);
-      expect(band!.height, `${width}px: a one-line band holds the header's height`).toBeCloseTo(
-        band!.header,
-        1,
-      );
-      expect(title.above, `${width}px: the lone title sits in the band's centre`).toBeCloseTo(
+      if (width === 430) {
+        expect(title.gap).toBeCloseTo(4, 1);
+        expect(band!.height).toBeCloseTo(band!.header - band!.control + title.height, 1);
+      } else {
+        expect(band!.height).toBeCloseTo(band!.header, 1);
+      }
+      expect(title.above, `${width}px: the trail sits in the band's centre`).toBeCloseTo(
         title.below,
         0,
       );

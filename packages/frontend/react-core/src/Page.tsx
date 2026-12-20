@@ -32,7 +32,7 @@ export interface PageProps {
   breadcrumbs?: readonly BreadcrumbItem[];
   /** Link renderer for ancestor crumbs; defaults to the surrounding router's `Link` (see {@link Breadcrumbs}). */
   renderLink?: RenderBreadcrumbLink;
-  /** Optional page-level actions, rendered at the band's right edge (e.g. a primary `Button`). */
+  /** Optional page actions, beside the title or in their own row when space is limited. */
   actions?: ReactNode;
   /**
    * Status pill(s) for the page's subject, shown next to the title — an entity's state, a
@@ -119,26 +119,13 @@ export interface PageProps {
  * The base content-page frame: every routed view is constructed the same way — one band
  * carrying the page's identity and its actions, then the body.
  *
- * **The band is one row, the row is the title, and the title is the trail's leaf.** Every
- * page renders a trail: its ancestors link up through the layers and its leaf is the view's
- * single `h1` (see `Breadcrumbs`' `currentAs`). An overview with no parents is a trail of
- * one, which is deliberately the same node in the same boxes as a detail's leaf — so
- * opening a record slides the name right behind its new parents instead of moving it between
- * two different layouts.
+ * The last breadcrumb is the page's single `h1`. Wide headers align it with the
+ * ancestor links. A narrow header shows the nearest parent above the heading,
+ * followed by any visible badges or description and a row of actions. A short
+ * title without a parent can still share a line with an action at any width.
  *
- * The page's name therefore appears exactly ONCE, which is the defect this shape fixed: the
- * frame used to append `title` to the trail *and* render it as an `h1`, so every `DetailPage`
- * printed its own name twice, a couple of dozen pixels apart.
- *
- * `actions` sit at the right end of the title's line when the whole trail fits beside them, and
- * drop to a line of their own when it does not, wrapping their own buttons there; `badges` and
- * `description` take a line under both. Every line is a control tall with one inset above,
- * between and below them, so a one-line band is the app header's own height. Inside a shell
- * the band bleeds to the content column's edge with a bottom border, so the two read as one
- * piece of chrome; standalone — the workbench, the unit tests — it is the same band without the
- * bleed. A `measure="narrow"`
- * frame (`FormPage`, `SettingsPage`) keeps the row and drops the chrome, because a form is
- * capped with its header (ADR 0098 §3).
+ * A shell extends the band to the edges of the content column. A `measure="narrow"`
+ * frame (`FormPage`, `SettingsPage`) caps the header with its fields (ADR 0098 §3).
  *
  * `OverviewPage` and `DetailPage` specialise it for the standard overview -> detail
  * layering; a bespoke screen composes `Page` directly.
@@ -227,12 +214,8 @@ export function Page({
   if (contract !== null && headlines > 1) {
     throw new Error(headlineViolationMessage(contract, `${headlines} figures marked headline`));
   }
-  // ALWAYS a trail, even of one, and that is the point rather than a simplification.
-  // An overview's title has to be the same node in the same boxes as a detail's, or the name
-  // moves the moment you open a record: one path rendered a bare h1 and the other rendered
-  // the h1 inside nav > ol > li, so the text sat at two slightly different places and the
-  // transition showed it. A trail of one is the overview's title; append an ancestor and the
-  // same leaf slides right behind its parents, which is the only motion there should be.
+  // Keep the heading in the same trail at every width, including on an overview
+  // with no parents. The sheet controls where the labels break onto separate lines.
   const trail: BreadcrumbItem[] = [...(breadcrumbs ?? []), { label: title }];
   // Normalised rather than branched at the site, so one badge and several take the same path
   // and the row exists or does not exist for one reason.
@@ -303,14 +286,9 @@ export function Page({
           data-record-context={(slotOwner === "DetailPage" && hasDescription) || undefined}
         >
           <div data-terp="page-heading">
-            {/* The trail carries the h1 as its leaf. No wrapper of its own any more: the crumb
-                row it used to sit in existed to hold a 2rem floor above the title row, and
-                there is no title row to be above. */}
             <Breadcrumbs items={trail} renderLink={renderLink} currentAs="h1" />
-            {/* Badges and the lead line travel together as one item: a group with a full-line
-                basis, so they take a line of their own under the trail and the cluster rather
-                than competing with either. Rendered only when there is something in it, because
-                the empty box would still take a line. */}
+            {/* Group the badge and description so both stay with the heading when
+                actions move below it. An empty group would still take a line. */}
             {hasMeta && (
               <div data-terp="page-meta">
                 {badgeList.length > 0 && (

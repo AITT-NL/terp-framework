@@ -1637,8 +1637,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    band's sake: the trail is one row of the grid, and a trail that wraps is a row whose height
    nobody declared.
 
-   What gives instead is the text, below. Every crumb can shrink and ellipsise, so a deep
-   trail degrades by losing characters rather than by growing the chrome. */
+   The page header gives the heading its own line in a narrow space below. */
 [data-terp="breadcrumbs"] ol,
 [data-terp="breadcrumbs"] li {
   list-style: none;
@@ -2320,10 +2319,9 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    heading, which a crumb need not be. So the leaf is the h1 (see page-title below) and the
    band is the trail with the page's badges, its lead line and its actions on the same line.
 
-   The title defaults to sm so the leaf and its ancestors fit the compact band at one size.
-   A house style can choose a larger
-   heading with --page-title-size. The band grows with its contents when the new type
-   needs more than the minimum control height.
+   The title defaults to sm. A house style can choose a larger heading with
+   --page-title-size. In a narrow header the parent link sits above that same h1,
+   so both labels stay readable and the title still appears only once.
 
    align-items: center rather than baseline, because the row mixes a heading, pill badges and
    a button cluster: baseline alignment lines up the text and leaves the pills sitting low.
@@ -2347,6 +2345,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
    it drops to a line of its own and wraps its own buttons there rather than pushing them off
    screen. */
 [data-terp="page-header"] {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2378,7 +2377,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   [data-terp="breadcrumbs"] li:not(:last-child):not(:nth-last-child(2)) {
     display: none;
   }
-  [data-terp="breadcrumbs"] li:nth-last-child(2):not(:first-child)::before {
+  [data-terp="breadcrumbs"]:not(:has(h1)) li:nth-last-child(2):not(:first-child)::before {
     content: "…";
     margin-inline-end: var(--space-2);
     color: var(--color-fg-muted);
@@ -2466,6 +2465,66 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   font-weight: var(--font-weight-heading);
   letter-spacing: 0;
   color: var(--color-fg-default);
+}
+/* The heading and the links can have very different faces and sizes. Align the
+   text on a shared baseline in a wide trail. Each chevron stays with its link. */
+[data-terp="page-header"] [data-terp="breadcrumbs"] ol {
+  align-items: baseline;
+}
+/* A capped form has the same constraints as a phone even on a wide screen.
+   Only change the page trail here. Standalone Breadcrumbs keep their own layout. */
+@container ${NARROW_VIEWPORT} {
+  [data-terp="page-header"] [data-terp="breadcrumbs"] ol {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+  [data-terp="page-header"] [data-terp="breadcrumbs"] li:not(:last-child):not(:nth-last-child(2)),
+  [data-terp="page-header"] [data-terp="breadcrumbs-separator"] {
+    display: none;
+  }
+  [data-terp="page-header"] [data-terp="breadcrumbs"] a {
+    color: var(--color-fg-accent);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  [data-terp="page-header"] [data-terp="breadcrumbs"] li > :is(a, h1) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: visible;
+  }
+  [data-terp="page-header"] li + li > [data-terp="page-title"] {
+    line-height: var(--font-line-height-tight);
+  }
+  /* A parent and title get the full measure. A lone short title can still
+     share its line with an action. Give it the spare room on a shared line,
+     letting the actions grow to the full width when they wrap. */
+  [data-terp="page-header"] [data-terp="breadcrumbs"] {
+    flex-grow: 999;
+  }
+  [data-terp="page-header"] [data-terp="breadcrumbs"]:has(li + li) {
+    flex-basis: 100%;
+  }
+  /* Keep the badge or record description with the title, above the buttons. */
+  [data-terp="page"] > [data-terp="page-header"]:has([data-terp="breadcrumbs"] li + li) [data-terp="page-meta"] {
+    order: 1;
+    margin-block-start: 0;
+    padding-block-end: 0;
+  }
+  [data-terp="page-header"]:has([data-terp="breadcrumbs"] li + li) > [data-terp="page-actions"] {
+    margin-block-start: var(--space-2);
+  }
+  [data-terp="page-header"] > [data-terp="page-actions"],
+  [data-terp="page-header"] > [data-terp="page-actions"] > [data-terp="page-actions"] {
+    flex-grow: 1;
+    min-width: 0;
+  }
+  /* Supporting actions can collapse to just an icon. Keep those and the
+     overflow trigger compact while the labelled buttons share the row. */
+  [data-terp="page-header"] [data-terp="page-actions"] > [data-terp="button"]:not([aria-label]:has(> [data-terp="button-icon"])) {
+    flex: 1 1 0;
+    min-inline-size: fit-content;
+  }
 }
 /* Status pills next to the title. A row of its own so a page passing several keeps them
    together when the band wraps, rather than letting one pill orphan onto the second line. */
@@ -5941,18 +6000,22 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 
 /* Buttons ------------------------------------------------------------------ */
-[data-terp="button"][data-variant="primary"]:hover:not(:disabled) {
-  background: var(--color-brand-primary-hover);
-}
-[data-terp="button"][data-variant="secondary"]:hover:not(:disabled) {
-  background: var(--color-neutral-100);
-}
-[data-terp="button"][data-variant="ghost"]:hover:not(:disabled) {
-  background: var(--color-neutral-100);
-  color: var(--color-neutral-900);
-}
-[data-terp="button"][data-variant="danger"]:hover:not(:disabled) {
-  filter: brightness(0.94);
+/* Touch browsers can keep :hover matched until the next tap. The press and
+   keyboard focus rules stay available regardless of the pointing device. */
+@media (hover: hover) {
+  [data-terp="button"][data-variant="primary"]:hover:not(:disabled) {
+    background: var(--color-brand-primary-hover);
+  }
+  [data-terp="button"][data-variant="secondary"]:hover:not(:disabled) {
+    background: var(--color-neutral-100);
+  }
+  [data-terp="button"][data-variant="ghost"]:hover:not(:disabled) {
+    background: var(--color-neutral-100);
+    color: var(--color-neutral-900);
+  }
+  [data-terp="button"][data-variant="danger"]:hover:not(:disabled) {
+    filter: brightness(0.94);
+  }
 }
 [data-terp="button"]:active:not(:disabled) {
   transform: translateY(1px);
@@ -6030,9 +6093,11 @@ button[data-terp="input"][data-placeholder="true"] {
    the four pagination arrows, which were the ONLY consumer, and which set cursor
    in pagerButtonStyle until this commit. So the escalation retired with them, and
    the day a calendar arrow gains a min/max bound the answer changes back. */
-[data-terp="iconbutton"]:hover:not(:disabled):not([aria-pressed="true"]) {
-  background: var(--color-neutral-100);
-  color: var(--color-neutral-900);
+@media (hover: hover) {
+  [data-terp="iconbutton"]:hover:not(:disabled):not([aria-pressed="true"]) {
+    background: var(--color-neutral-100);
+    color: var(--color-neutral-900);
+  }
 }
 [data-terp="iconbutton"]:disabled,
 [data-terp="iconbutton"][aria-disabled="true"] {
@@ -6164,9 +6229,11 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 /* And its hover, for the same reason: the shared iconbutton hover wash is a neutral, which is
    the header toggle's context and not this one's. */
-[data-terp="appshell-brand-row"] > [data-terp="iconbutton"]:hover {
-  background: var(--color-sidebar-accent);
-  color: var(--color-sidebar-fg);
+@media (hover: hover) {
+  [data-terp="appshell-brand-row"] > [data-terp="iconbutton"]:hover {
+    background: var(--color-sidebar-accent);
+    color: var(--color-sidebar-fg);
+  }
 }
 /* The skip link, visible only while focused.
    In terp.state, and that is not filing: the resting half is the shared visually-hidden block
@@ -6306,9 +6373,11 @@ button[data-terp="input"][data-placeholder="true"] {
 }
 
 /* Breadcrumb links -------------------------------------------------------- */
-[data-terp="breadcrumbs"] a:hover {
-  color: var(--color-neutral-900);
-  text-decoration: underline;
+@media (hover: hover) {
+  [data-terp="breadcrumbs"] a:hover {
+    color: var(--color-neutral-900);
+    text-decoration: underline;
+  }
 }
 
 /* Sequence links ----------------------------------------------------------- */
@@ -6529,9 +6598,11 @@ button[data-terp="input"][data-placeholder="true"] {
    styling that reads as live — the rule sits in the sheet looking like the state
    is handled. :not(:disabled) stays on the hover, because it costs nothing and
    the day the prop arrives the hover is already correct. */
-[data-terp="menu-trigger"]:hover:not(:disabled) {
-  background: var(--color-neutral-100);
-  color: var(--color-neutral-900);
+@media (hover: hover) {
+  [data-terp="menu-trigger"]:hover:not(:disabled) {
+    background: var(--color-neutral-100);
+    color: var(--color-neutral-900);
+  }
 }
 
 /* Dialogs: ::backdrop cannot be set inline, so the dim layer lives here and
