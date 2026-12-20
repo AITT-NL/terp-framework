@@ -1,4 +1,4 @@
-"""``terp grant`` — assign, list and revoke a subject's permission grants.
+"""``terp grant`` — assign, list, compare and revoke a subject's permission grants.
 
 Terp has had per-subject permission grants since ADR 0013, and almost nobody uses
 them. The reason is not that operators prefer broad roles; it is that granting was
@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextlib
 import pathlib
+from collections.abc import Sequence
 
 from fastapi import FastAPI
 from sqlmodel import Session
@@ -53,13 +54,12 @@ def _catalog(app: FastAPI) -> dict[str, str]:
     }
 
 
-def _resolve_permission(app: FastAPI, permission: str) -> str:
+def _resolve_permission(catalog: dict[str, str], permission: str) -> str:
     """Check *permission* against the app's catalog, or fail listing the choices.
 
     The error is the feature: "unknown permission" alone sends the reader back to
     grepping the source, which is the moment they give up and widen the role instead.
     """
-    catalog = _catalog(app)
     if permission in catalog:
         return permission
     known = "\n".join(
@@ -112,8 +112,9 @@ def grant_add_command(
 ) -> str:
     """Grant *permission* to *subject*, audited and idempotent."""
     app = load_app_for_cli(app_ref, app_root)
-    name = _resolve_permission(app, permission)
-    min_role = _catalog(app)[name]
+    catalog = _catalog(app)
+    name = _resolve_permission(catalog, permission)
+    min_role = catalog[name]
 
     from terp.capabilities.access import AccessService
     from terp.core import AppError
@@ -167,6 +168,44 @@ def grant_revoke_command(
     return f"revoked {permission!r} from {label} ({subject_id})"
 
 
+def _held(subject: str) -> tuple[str, set[str]]:
+    """Use the same subject resolution and group expansion for both inventory commands."""
+    from terp.capabilities.access import AccessService
+
+    with contextlib.closing(get_session()) as gen:
+        session = next(gen)
+        subject_id, label = resolve_subject(session, subject)
+        return f"{label} ({subject_id})", AccessService().permissions_for(session, subject_id)
+
+
+def grant_check_command(
+    subject: str,
+    permissions: Sequence[str],
+    *,
+    exact: bool = False,
+    app_ref: str = "app.main:app",
+    app_root: str | pathlib.Path = ".",
+) -> str:
+    """Compare direct and inherited grants. This makes no authorization decision."""
+    expected = {permissions} if isinstance(permissions, str) else set(permissions)
+    if not expected and not exact:
+        raise SystemExit("Name at least one expected permission, or use --exact to check for none.")
+    catalog = _catalog(load_app_for_cli(app_ref, app_root))
+    for name in sorted(expected):
+        _resolve_permission(catalog, name)
+    _, held = _held(subject)
+    missing = expected - held
+    extra = held - expected if exact else set()
+    differences = []
+    if missing:
+        differences.append("missing " + ", ".join(map(repr, sorted(missing))))
+    if extra:
+        differences.append("unexpected " + ", ".join(map(repr, sorted(extra))))
+    if differences:
+        raise SystemExit("Grant mismatch\n" + "\n".join(differences))
+    return "Grant inventory matches. Role, account status and route access were not checked."
+
+
 def grant_list_command(
     subject: str,
     *,
@@ -181,17 +220,12 @@ def grant_list_command(
     app = load_app_for_cli(app_ref, app_root)
     catalog = _catalog(app)
 
-    from terp.capabilities.access import AccessService
-
-    with contextlib.closing(get_session()) as gen:
-        session = next(gen)
-        subject_id, label = resolve_subject(session, subject)
-        held = sorted(AccessService().permissions_for(session, subject_id))
+    label, held = _held(subject)
     if not held:
-        return f"{label} ({subject_id}) holds no permission grants"
+        return f"{label} holds no permission grants"
     lines = "\n".join(
         f"  {name}"
         + ("" if name in catalog else "   [stale: this app no longer declares it]")
-        for name in held
+        for name in sorted(held)
     )
-    return f"{label} ({subject_id}) holds:\n{lines}"
+    return f"{label} holds:\n{lines}"

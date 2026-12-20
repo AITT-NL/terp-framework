@@ -228,6 +228,10 @@ decision, 0001 onwards.
   AGENTS.md points to it. The docstrings of `BaseService.get`, `create`, `update` and
   `delete`, `Transitions`, `Invariant` and `current_actor_id` now say what each refuses
   and with which status.
+- `terp grant check SUBJECT PERMISSION...` compares expected grants with direct
+  and inherited grants without changing them. Add `--exact` to flag extra grants,
+  including obsolete ones. This checks grant names only. Roles and route policies
+  still determine access. See `terp guide permissions`.
 - New modules reject an explicit null name on PATCH with a validation error.
   Omitting the name still preserves it. Generated router guidance also shows how
   to count visible rows through the service and where to add static routes.
