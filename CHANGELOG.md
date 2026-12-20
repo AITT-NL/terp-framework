@@ -15,6 +15,93 @@ decision, 0001 onwards.
 - Rule checks in a service batch look up the history of the affected row.
   Checking independent rows no longer scans the whole transaction per row.
   `terp guide service` shows how to group audited calls with `write_transaction`.
+
+- **Every app looks different after this upgrade, and none can keep the earlier look.** The
+  default design is redrawn: the midday and night palettes, the type, the corners and the
+  shadows, and the layout of several components. All 380 of the workbench's screenshots
+  changed, 190 in midday and 190 in night. An app takes all of it without changing anything,
+  and there is no flag or opt-out. An app that sets tokens in `theme.css`, or has a house
+  style, keeps the values it sets and takes the new values for the rest. The components' own
+  rules changed as well (317 declarations changed, removed or added, on 94 of the sheet's 295
+  markers), so a value an app chose can now sit in a design it was not chosen for.
+
+  What changes on screen:
+
+  - **Colour.** Midday's greys are more neutral, its canvas lighter (`--color-bg-canvas`
+    `#eef1f6` to `#f3f3f0`) and its brand blue deeper (`--color-brand-primary` `#2563eb` to
+    `#374db8`). Night is lifted from near-black (canvas `#010409` to `#17191e`, surface
+    `#0d1117` to `#21242b`), and its brand is now a light `#c6d3ff` with a dark label,
+    `#17214a`, where it was `#0b4ea8` with a white one. A dark system with no theme chosen
+    shows night's colours and changes with it. Twilight, evening and contrast keep their
+    colours apart from the page summary band and the sidebar edge; the other changes below
+    reach them too.
+
+  - **Type.** Text is set in Inter, which `@terpjs/contract` now carries with its SIL Open Font
+    License, and the app serves from its own origin. Inter is split into files by script: a page
+    fetches the 48 KB Latin file, and one more only when its text has a letter from Latin
+    Extended, Vietnamese, Greek or Cyrillic. Other scripts, such as Arabic or Chinese, are drawn
+    in the system font, as before. Words take other widths, so a label or title can wrap where
+    it did not. On a first visit the text is drawn in the system font until Inter has loaded. An
+    app that sets `--font-family-sans` keeps its own font, and the browser does not fetch Inter.
+
+  - **Corners and shadows.** Corners that read `--radius-md`, those of buttons and fields
+    among them, go from 8px to 7px. Dialogs, popovers, toasts and tooltips take a new
+    two-layer shadow. Resting surfaces stay flat; a new token, `--shadow-surface`, gives
+    cards, tables and the other surfaces that read it a shadow when an app sets it.
+
+  - **Components.** A selected tab, the current module link and the chosen layout button of a
+    DataView are each marked by a fill, where they had an underline or an outline in the
+    accent colour. The current page in the sidebar keeps its fill and loses its rail in the
+    brand colour. A headline `Stat` is no longer a tile filled with the brand colour: its
+    value is set in the accent colour. The label of a required field is followed by the word
+    "Required", in the language of the app. On a phone, a DataView card shows every column
+    with its label, where it showed only the columns given the title, subtitle, status or
+    date slot.
+
+  - **Theme and language** leave the header. Both are in account Settings (`/profile`), which
+    the user menu opens.
+
+  What to check:
+
+  - **A framework catalog in a language other than English or Dutch.** The app does not start
+    until that catalog, in `i18n.json` or passed to `defineAppLocales`, has the two new
+    strings: `fieldRequired` and `dataViewNoSearchResults` (with its `{query}` placeholder).
+    `defineAppLocales` throws as the app loads and names the keys that are missing; the lint
+    and the type check pass without them. English and Dutch are built in and need nothing.
+
+  - **An app with its own `/profile` page.** Render `<ThemeToggle />` and
+    `<LanguageSwitcher />` on it, or the people using the app can no longer change either.
+
+  - **A brand colour set under `:root` only.** It is shown in night too, where the label colour
+    is now dark: `#2563eb` gives the primary button's label 3.00:1 there, under the 4.5:1 it
+    needs, and the new `terp/token-contrast` rule fails the app's lint on it. Give night, under
+    both its names, a label of its own. The same rule asks the high-contrast palette for 7:1,
+    which a mid blue misses with any label, so give that palette a brand of its own as well.
+    This passes in every palette:
+
+    ```css
+    :root { --color-brand-primary: #2563eb; }
+    [data-theme='night'],
+    [data-theme='midnight'] { --color-brand-primary-contrast: #ffffff; }
+    [data-theme='contrast'] { --color-brand-primary: #1e40af; }
+    ```
+
+  - **A brand colour that is not blue.** The brand colour no longer marks the current page in
+    the sidebar or fills a headline `Stat`; it is left on the primary button, the avatar and
+    the selected calendar day. What marks selection and accent is the framework's own colour,
+    a blue in midday, whatever the brand: `--color-sidebar-accent` and
+    `--color-interactive-selected` fill what is selected, and `--color-fg-accent` colours the
+    headline value. An app that wants its own colour there sets those tokens in each palette.
+    Every palette declares them, so a light tint set under `:root` only is shown under the
+    dark palettes' light text, and `terp/token-contrast` refuses it.
+
+  - **A colour copied from the earlier palette.** An override that restated an earlier default,
+    such as `--color-bg-canvas: #eef1f6`, keeps that colour among the new greys; remove it to
+    take the new one. Comparing the two releases' `tokens.manifest.json` shows every value that
+    moved: 45 tokens, 39 of them in midday.
+
+  - **A DataView with many columns.** Give a column that belongs in the table only
+    `meta: { mobileSlot: "hidden" }`, so phone cards leave it out.
 - `terp rules exact-filter`, `terp rules order-number` and `terp rules date-order` each
   propose one change to a module `terp new module` made, with no model involved. Each
   prints the diff, its checks and a revision as JSON; `--apply <revision>` writes the
@@ -210,8 +297,9 @@ decision, 0001 onwards.
   Two-panel grids can put the task first on phones with `stackFirst="second"`.
 - Midday controls use the subtle header divider. Sign-in shares the app name and brand
   with the shell, profile preferences show their selected values, and required fields
-  have a visible label. Custom framework locales should supply `fieldRequired` and
-  `dataViewNoSearchResults` (including its `{query}` placeholder).
+  have a visible label. Custom framework locales must supply `fieldRequired` and
+  `dataViewNoSearchResults` (including its `{query}` placeholder): `defineAppLocales` refuses
+  a catalog without them.
 
 - Page summaries show related counts as compact, wrapping text. Headline figures emphasise
   the value. The shell subheader has balanced vertical padding and the search, view switch
@@ -226,7 +314,8 @@ decision, 0001 onwards.
   compact home link beside the drawer control.
 - Midday and Night gain revised surfaces, accent colours and a bundled Inter font. Selected
   navigation and view controls use fills. Keyboard outlines and system high-contrast selection
-  are preserved. Tables, card views and the sign-in form share a small elevation scale.
+  are preserved. Tables, card views and the sign-in form read one resting elevation,
+  `--shadow-surface`, which is flat by default.
 
 - `useResource` and `useRecord` keep the latest read's result when requests overlap.
   Earlier successes and failures cannot replace its rows, total, error or loading state;
@@ -249,6 +338,23 @@ decision, 0001 onwards.
   breadcrumbs follow `--color-fg-default`. A zero section gap keeps the summary aligned
   with the header at both edges.
 - The boundary lint measures the colours an app sets (ADR 0239). A new rule, `terp/token-contrast` (`frontend/token-contrast`), resolves the three sheets the bootstrap imports (`@terpjs/contract/tokens.css`, `house-style.css`, `theme.css`) as a browser's cascade does, in every palette, each earlier name and the palette that follows a light or a dark system, and holds every pairing that takes a colour from the app's two sheets to the token manifest's WCAG ratio and APCA floor. A colour that falls short is refused on its sheet's import with its line, both colours, the figure, the floor and the palettes, and a colour it cannot measure (translucent, `currentColor`, `color-mix()`, a relative colour, `var()` inside a channel, outside sRGB) is refused too; a colour read through `var()` is reported on the app's declaration that set it. The escape is `// terp-allow-token-contrast: <reason>` on that import. An app that copied the framework's earlier examples may see a finding after upgrading: the template's `theme.css`, `terp guide theming` and the `no-style-imports` reference showed a dark palette's brand colour that leaves the primary button's white label at 2.54:1, and a brand colour under `:root` that misses the high-contrast palette's 7:1. They now show colours that pass, and that paint where a generated app opens, on "system" with no `data-theme`: a colour under `:root` is shown there on a light system, and a dark one takes its own under `:root:not([data-theme])` inside `@media (prefers-color-scheme: dark)`. `@terpjs/contract` publishes the two measures its palettes are held to as `@terpjs/contract/contrast` (`contrastRatio`, `apcaContrast`, `relativeLuminance`, `APCA_VERSION`), which its tests, its manifest build and the rule share, and `@terpjs/eslint-boundaries` now depends on `@terpjs/contract`.
+- **The boundary lint reports a locale that lacks a framework string before the app starts
+  (ADR 0105).** When the app starts, `defineAppLocales` refuses a declared locale other than
+  English whose framework strings are incomplete. A release that adds a framework string
+  therefore stopped an app with a language of its own at startup, after a clean lint.
+  `terp/locale-catalogs-complete` (`frontend/locale-catalogs-complete`) now reports this at the
+  app's `defineAppLocales` call. The finding names the missing strings and where each goes.
+  The rule also reports two other faults that `defineAppLocales` refuses:
+  - a framework string the installed release does not read;
+  - a value out of its shape, such as one string where a string that counts something takes a
+    form per plural category.
+
+  It checks against `strings.manifest.json`, which `@terpjs/react-core` now publishes, read
+  from the app's own `node_modules`. It reads four sources of strings: the app's `i18n.json`,
+  `LOCALE_NL`, a JSON catalog the calling file imports, and a catalog written in that file. It
+  leaves a catalog passed from a TypeScript module to `defineAppLocales` at startup, as before.
+  An app that starts today gets no new finding from it. The template's own call, English and
+  Dutch with `LOCALE_EN` and `LOCALE_NL`, passes as it is.
 - A new app's design brief (`frontend/DESIGN.md`) has a fifth section, Voice: how the app speaks to its people, formally or not, in the words of their work. `terp guide design` teaches what the words do (a heading says what the screen holds, a button what pressing it does, labels in sentence case) and names the habits coding agents add by default, as advice: a small label above a heading, numbered headings that are not steps, a second button beside every primary action, a welcome banner on a screen people work in, boxed cards inside boxed cards, decoration that looks like state. The review against the brief checks both, and the brief and the guide say the tokens' values are never copied into the brief, which a token block in the style of other DESIGN.md formats would do (ADR 0240).
 - `ResourceList` submits its built-in create form once while a save is pending and
   shows the Add button as busy. The input stays editable: a successful save clears only
@@ -296,6 +402,20 @@ decision, 0001 onwards.
   uppercase four), states `NO_PROXY`'s grammar (`packages/spec/docs/proxy-variables.md`) and
   ships the examples each reader runs as `proxy-variables.fixtures.json`, in the wheel and the npm
   package alike. Release `spec-v0.54.0` before the framework release that pins it.
+
+- **The boundary lint no longer reports a locale catalog written in code as untranslated
+  copy.** `terp/no-untranslated-ui` reported a catalog's `label`. It also reported five
+  framework strings that share a name with a component's text property: `clearSelection`,
+  `loading`, `moreActions`, `errorTitle` and `description`. A catalog holds translations, so
+  the rule now reads one as a catalog when any of these holds:
+  - it is typed `LocaleCatalog` (or its strings `TerpStrings`);
+  - it is passed in the same file to `defineAppLocales`, to `renderTerpApp`'s `locales` or to
+    `LocaleProvider`'s `locales`;
+  - it spreads `LOCALE_NL` or `LOCALE_EN`.
+
+  Only its `label`, `strings` and `messages` are exempt. A catalog-shaped object that nothing
+  marks is still reported, and the finding now says to type it `LocaleCatalog`. The same names
+  in a DataView `strings` override are copy and are still reported.
 
 ## 0.52.0 — 2026-12-08
 

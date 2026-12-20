@@ -17,6 +17,10 @@
   palette selector on an element of the app's own.
 - **Amended 2026-12-10:** §1 records two page hierarchy roles.
 - **Date:** 2026-11-27.
+- **Amended by:**
+  [ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md) (2026-12-19):
+  roles reach the parts of a component, paint roles among them, declared in every palette block. "No
+  colour" holds for this record's own roles.
 - **Relates:** [ADR 0093](0093-semantic-token-layer-and-named-themes.md) (the semantic colour
   layer this gives type and shape), [ADR 0103](0103-the-ideology-one-pattern-enforced-escapable-by-proof.md)
   (a restriction that removes a capability is a defect in the restriction),

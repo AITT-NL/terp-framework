@@ -11,6 +11,10 @@
   [ADR 0217](0217-app-components-can-own-a-scoped-stylesheet.md) and
   [ADR 0223](0223-type-and-shape-have-roles-as-colour-does.md); their status lines say how.
 - **Date:** 2026-11-28.
+- **Amended by:**
+  [ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md) (2026-12-19):
+  a role's value is checked against its type, and a wrong type is reported for one release before it
+  is refused; a name under a contract prefix that the manifest does not list is reported.
 - **Relates:** [ADR 0103](0103-the-ideology-one-pattern-enforced-escapable-by-proof.md) (escape is
   possible and never quiet), [ADR 0122](0122-the-catalog-is-frozen-at-its-breadth-and-grows-in-legibility.md) (a correction to
   an existing rule rather than a new one), [ADR 0104](0104-the-spa-document-carries-its-own-security-headers.md)

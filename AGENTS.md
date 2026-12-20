@@ -216,7 +216,10 @@ in [packages/frontend/react-core/README.md](packages/frontend/react-core/README.
   non-English locale includes a complete framework `TerpStrings` catalog. The lint and runtime
   controls fail closed on missing catalogs/messages, bare static UI copy, verbatim source copies
   without `allowIdentical`, and a half-translated shell. Never bypass these checks to finish a
-  feature; add every target translation in the same change.
+  feature; add every target translation in the same change. A new `TerpStrings` key goes into
+  `LOCALE_NL` and into react-core's `strings.manifest.json` in the same change: the lint holds
+  an app's catalogs to that manifest, and `strings.manifest.test.ts` holds it equal to
+  `DEFAULT_STRINGS`.
 - **Five themes ship**, not two: `midday`, `twilight`, `evening`, `night` and `contrast`, plus
   `system` to follow the OS preference (its dark half is `night`). `light`, `dark` and `midnight`
   are the earlier names of midday, evening and night, still accepted where a theme is named. They are registered in

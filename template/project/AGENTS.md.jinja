@@ -596,8 +596,10 @@ sentence some readers cannot read.
   runtime resolver also refuses missing target-locale entries and undocumented source copies.
   Adding a language also requires a complete `TerpStrings` framework catalog: put its
   `strings` map on the locale in `i18n.json`, or pass that catalog as the second
-  `defineAppLocales` argument. App messages alone do not translate the shell, and bootstrap
-  refuses that half-translated configuration. The framework catalog covers every `DataView`'s
+  `defineAppLocales` argument. App messages alone do not translate the shell. The lint names,
+  at the `defineAppLocales` call, each framework string a locale lacks, and bootstrap refuses
+  that half-translated configuration. An upgrade can add framework strings: translate the ones
+  the lint names. The framework catalog covers every `DataView`'s
   toolbar and footer too (its `dataView*` keys). The first locale in `i18n.json` is the one
   the app opens in, and `frontend/index.html` names it in `<html lang>` for the moment before
   the bundle runs: put a different locale first and change that attribute with it.

@@ -1,0 +1,8 @@
+{
+  "sourceLocale": "en",
+  "locales": {
+    "en": { "label": "English" },
+    "nl": { "label": "Nederlands" },
+    "de": { "label": "Deutsch", "strings": { "clearSelection": "Auswahl aufheben" } }
+  }
+}
