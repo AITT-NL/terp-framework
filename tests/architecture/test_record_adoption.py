@@ -20,6 +20,9 @@ ADOPTION = {
     "RowAccess.related": (
         "packages/backend/cli/src/terp/cli/guide_ownership.py", "tests/architecture/test_related_rows.py",
     ),
+    "idempotent_replay": (
+        "packages/backend/cli/src/terp/cli/__init__.py", "tests/architecture/test_idempotent_creation.py",
+    ),
     "available_transitions": (
         "apps/example/app/modules/quotes/router.py", "apps/example/tests/test_quotes_rules.py",
     ),
