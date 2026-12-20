@@ -63,8 +63,9 @@ says. `N` below is `ALL_SPECIMENS.length`.
 Open **Compare looks** in the workbench, or visit
 [`?review=overview-page&look=civic&theme=midday`](http://localhost:5175/?review=overview-page&look=civic&theme=midday).
 Switch between Default, Civic, Dispatch and Livery. The sidebar opens the same collection,
-record, form and hub specimens in each look. The controls demonstrate the specimens with
-in-memory data. The workbench does not save records.
+record, form and hub specimens in each look. Follow a breadcrumb to Records or Sync
+definitions to keep the selected look and palette. Hub cards without a corresponding
+example are disabled. The specimens use in-memory data. The workbench does not save records.
 
 The `look` parameter also works on the catalogue and on an individual specimen such as
 `?only=field-states&look=dispatch&theme=night`. Omitting it leaves the original screenshots

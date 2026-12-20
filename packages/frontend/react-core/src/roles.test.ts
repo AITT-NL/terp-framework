@@ -238,7 +238,7 @@ describe("ADR 0223 — type and shape roles", () => {
     expect(rootValue("--font-weight-heading")).toBe("var(--font-weight-semibold)");
     expect(rootValue("--radius-control")).toBe("var(--radius-md)");
     expect(rootValue("--radius-container")).toBe("var(--radius-lg)");
-    expect(rootValue("--page-title-size")).toBe("var(--font-size-sm)");
+    expect(rootValue("--page-title-size")).toBe("var(--font-size-xl)");
     expect(rootValue("--page-section-gap")).toBe("var(--space-6)");
     // Declared once, in :root: type and shape are theme-invariant, and a theme block that
     // redeclared one would make an app's corners change with its palette.

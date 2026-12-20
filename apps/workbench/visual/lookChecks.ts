@@ -71,6 +71,44 @@ function rgb(hex: string) {
   return `rgb(${channels.join(", ")})`;
 }
 
+test("breadcrumb and hub links stay in the selected review", async ({ page }) => {
+  await page.goto("/?review=detail-page&look=civic&theme=night");
+  const trail = page.locator('[data-terp="breadcrumbs"]');
+  const records = trail.getByRole("link", { name: "Records" });
+  await trail.getByRole("link", { name: "Sync definitions" }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(records).toBeFocused();
+  await expect(records).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/?review=hub-page&look=civic&theme=night");
+  const unavailable = page.getByRole("link", { name: /Every run/ });
+  await expect(unavailable).toBeDisabled();
+  await expect(unavailable).not.toHaveAttribute("href");
+  const tile = unavailable.locator('[data-terp="hubcard-body"]');
+  const edge = await tile.evaluate((el) => getComputedStyle(el).borderColor);
+  await unavailable.hover();
+  await expect(tile).toHaveCSS("border-color", edge);
+  await page.getByRole("link", { name: /Sync definitions/ }).click();
+  await expect(page).toHaveURL("/?review=overview-page&look=civic&theme=night");
+  await expect(page.getByRole("heading", { name: "Sync definitions" })).toBeVisible();
+});
+
+test("the selected tab and module link carry an underline in their label colour", async ({ page }) => {
+  for (const [only, selector] of [
+    ["tabs", '[data-terp="tab"][aria-selected="true"]'],
+    ["module-nav", '[data-terp="module-nav-link"][data-active="true"]'],
+  ] as const) {
+    await page.goto("/?only=" + only);
+    const item = page.locator(selector).first();
+    const mark = await item.evaluate((el) => {
+      const style = getComputedStyle(el, "::after");
+      return [style.height, style.backgroundColor, getComputedStyle(el).color];
+    });
+    expect(mark[0]).toBe("2px");
+    expect(mark[1]).toBe(mark[2]);
+  }
+});
+
 test.describe("touch actions", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
@@ -177,8 +215,15 @@ for (const [id, look] of Object.entries(looks)) {
         const current = nav.getByRole("link", { name: "Overview" });
         await expect(current).toHaveAttribute("aria-current", "page");
         await expect(current).toHaveCSS("background-color", rgb(look[theme].sidebar.selected));
+        const marker = await current.evaluate((el) => getComputedStyle(el, "::before").backgroundColor);
+        expect(marker).toBe(rgb(look[theme].sidebar.ink));
         const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         expect(result.violations).toEqual([]);
+        const toggle = page.locator('[data-terp="appshell-header"] button[aria-expanded]').first();
+        await toggle.click();
+        await expect(current).toHaveCSS("background-color", rgb(look[theme].sidebar.ink));
+        await expect(current).toHaveCSS("color", rgb(look[theme].sidebar.background));
+        await toggle.click();
         await nav.getByRole("link", { name: "Record" }).click();
         await expect(page.getByRole("heading", { name: "Customer master" })).toBeVisible();
         await expect(page.locator('[data-terp="card"]').first()).toHaveCSS("background-color", rgb(look[theme].surface));

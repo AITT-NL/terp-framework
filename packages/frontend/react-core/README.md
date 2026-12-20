@@ -50,9 +50,10 @@ also carries JSDoc, so your editor shows the same guidance inline. **Never deep-
   the framework's components do.
 - **Page hierarchy** can be set for the whole app in `:root`. Set `--page-title-size` to
   size the current page heading independently of its breadcrumb links. Set `--page-section-gap`
-  to space the direct sections of a page. The defaults are `var(--font-size-sm)` and
+  to space the direct sections of a page. The defaults are `var(--font-size-xl)` and
   `var(--space-6)`. Both the page heading and a standalone current crumb use the palette's
-  `--color-fg-default`. Ancestor links use `--color-fg-muted`.
+  `--color-fg-default`. Inline ancestors use `--color-fg-muted`. In narrow headers the
+  nearest parent is underlined in `--color-fg-accent` above the title.
 - **Static user-facing text is cataloged** — use an `{id, message}` `UiText`
   descriptor for text props and `<Trans id message />` for JSX bodies. Plain strings are
   reserved for dynamic business data, identifiers and product names. The boundary lint

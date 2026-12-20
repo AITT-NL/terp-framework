@@ -212,7 +212,7 @@
   --color-sidebar-border: var(--color-border-subtle);
   --radius-control: var(--radius-md);
   --radius-container: var(--radius-lg);
-  --page-title-size: var(--font-size-sm);
+  --page-title-size: var(--font-size-xl);
   --page-section-gap: var(--space-6);
   --font-family-heading: var(--font-family-sans);
   --font-weight-heading: var(--font-weight-semibold);

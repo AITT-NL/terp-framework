@@ -342,6 +342,14 @@
       "reading": "secondary"
     },
     {
+      "id": "current-tab-label",
+      "label": "selected tab or current module link and its indicator",
+      "fg": "--color-fg-default",
+      "bg": "--color-interactive-selected",
+      "layer": "semantic",
+      "reading": "secondary"
+    },
+    {
       "id": "muted-on-selection",
       "label": "muted text on a selected row",
       "fg": "--color-fg-muted",

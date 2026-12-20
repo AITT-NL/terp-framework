@@ -1,5 +1,5 @@
 import type { NavItem } from "@terpjs/contract";
-import { AppShell } from "@terpjs/react-core";
+import { AppShell, NavLinkContext } from "@terpjs/react-core";
 
 import { looks } from "./referenceLooks";
 import { ALL_SPECIMENS } from "./specimens";
@@ -12,6 +12,11 @@ const pages: NavItem[] = [
   { to: "/form-page", label: "Form", icon: "settings" },
   { to: "/hub-page", label: "Hub", icon: "home" },
 ];
+
+const routes = new Map([
+  ["/records", "hub-page"],
+  ["/records/syncs", "overview-page"],
+]);
 
 /** The same specimen in the same shell for every look. No app styles on the components. */
 export function ReferenceReview({ id, look, theme }: { id: string; look: string; theme: string }) {
@@ -45,7 +50,7 @@ export function ReferenceReview({ id, look, theme }: { id: string; look: string;
         </label>
       </nav>
       <AppShell
-        title="Data operations"
+        title="Operations"
         nav={pages}
         activePath={"/" + id}
         density={looks[look]?.density}
@@ -53,7 +58,15 @@ export function ReferenceReview({ id, look, theme }: { id: string; look: string;
           <a href={link(item.to.slice(1))} aria-current={active ? "page" : undefined}>{children}</a>
         )}
       >
-        {specimen.node}
+        <NavLinkContext.Provider value={({ to, children, attributes }) => {
+          const target = routes.get(to);
+          if (target) return <a {...attributes} href={link(target)}>{children}</a>;
+          // Sample cards without a corresponding review page should never
+          // send someone to an unrelated URL on the workbench server.
+          return <a {...attributes} role="link" aria-disabled="true" title="No example page available">{children}</a>;
+        }}>
+          {specimen.node}
+        </NavLinkContext.Provider>
       </AppShell>
     </>
   );

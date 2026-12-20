@@ -268,7 +268,7 @@ body row on Overview. A card and field are the review card and its input on Reco
 
 | Look | Title | Primary button height | Table row | Card corner | Input corner |
 |---|---:|---:|---:|---:|---:|
-| Default | 14 | 36 | 49 | 12 | 7 |
+| Default | 24 | 36 | 49 | 12 | 7 |
 | Civic | 36 | 48 | 49 | 0 | 0 |
 | Dispatch | 20 | 32 | 40 | 0 | 0 |
 | Livery | 32 | 40 | 49 | 16 | 12 |
@@ -276,7 +276,7 @@ body row on Overview. A card and field are the review card and its input on Reco
 | Brief | Already possible | Where the brief still differs |
 |---|---|---|
 | Civic, public casework | Violet primary actions, square controls and heavy serif headings | The active item needs white on violet. A field needs a 3px baseline without thickening the other edges. A title band that combines two headers changes the shell. |
-| Dispatch, operations | A near-black sidebar in both palettes, a cyan primary action and compact controls | Compact rows still measure 40px against the requested 28px. The active item needs a rail. A clock, alarm acknowledgement and flashing rows are application behaviour. |
+| Dispatch, operations | A near-black sidebar in both palettes, a cyan primary action and compact controls | Compact rows still measure 40px against the requested 28px. The active mark follows the label colour. The brief requests cyan. A clock, alarm acknowledgement and flashing rows are application behaviour. |
 | Livery, customer service | A berry sidebar, generous cards and heavy headings | A pale selected tab needs its own dark text. The 12px button corner also rounds inputs that should stay at 8px. Cards still have a 1px edge. |
 
 The checks led to some deliberate compromises. Night's primary fills are lighter than the
@@ -300,9 +300,10 @@ and hover text white against a light surface. The two paints therefore need to m
 
 Civic's proposed white on `#74389c` measures 7.53:1 and absolute Lc 90.5. Livery's
 `#8f0f4b` on `#fbe3ee` measures 7.41:1 and Lc 76.0. The proposed dark Livery selection
-against its sidebar measures only 1.02:1. It needs a separately visible mark. The current
-soft fills also cannot serve as sole 3:1 marks. Resolve that before exposing the pair.
-Field baselines, card edges and a bounded rail treatment deserve separate trials. The
+against its sidebar measures only 1.02:1. The default now draws a mark in the label
+colour over the selected fill and reverses the sidebar colours for the collapsed icon.
+Selected tabs and module links use an underline in their label colour. Any new pair
+must preserve those contrasts. Field baselines and card edges deserve separate trials. The
 existing density controls own row height. Chamfers, motion sequences and merged headers
 do not justify individual style controls on this evidence.
 

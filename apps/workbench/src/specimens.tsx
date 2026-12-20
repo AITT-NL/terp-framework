@@ -3541,7 +3541,7 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
             actions={
               <PageActions
                 primary={<Button variant="primary">Publish</Button>}
-                secondary={<Button>Discard</Button>}
+                secondary={<Button variant="secondary">Discard</Button>}
                 overflow={[{ label: "Delete", variant: "destructive", onSelect: () => {} }]}
               />
             }
@@ -3872,7 +3872,7 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
                 />
               </Field>
               <Field label="Retention" error="Must be between 1 and 3650 days.">
-                <Input type="number" defaultValue="90" />
+                <Input type="number" defaultValue="0" min={1} max={3650} />
               </Field>
             </Stack>
           </FormPage>

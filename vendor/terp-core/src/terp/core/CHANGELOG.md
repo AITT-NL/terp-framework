@@ -45,20 +45,24 @@ decision, 0001 onwards.
     two-layer shadow. Resting surfaces stay flat; a new token, `--shadow-surface`, gives
     cards, tables and the other surfaces that read it a shadow when an app sets it.
 
-  - **Components.** A selected tab, the current module link and the chosen layout button of a
-    DataView are each marked by a fill, where they had an underline or an outline in the
-    accent colour. The current page in the sidebar keeps its fill and loses its rail in the
-    brand colour. A headline `Stat` is no longer a tile filled with the brand colour: its
+  - **Components.** The selected tab and current module link have a soft fill and a short
+    underline in the label colour. The current sidebar link has an inset mark in its
+    label colour. In the collapsed sidebar the selected icon reverses the sidebar colours.
+    A contrasting fill marks the chosen layout button of a DataView.
+    A headline `Stat` is no longer a tile filled with the brand colour: its
     value is set in the accent colour. The label of a required field is followed by the word
     "Required", in the language of the app. On a phone, a DataView card shows every column
     with its label, where it showed only the columns given the title, subtitle, status or
     date slot.
 
-  - **Page headings and actions.** In headers up to 768px wide, including capped desktop
+  - **Page headings and actions.** The default page title grows from 14px to 24px, above
+    the 18px section headings. Explicit sizes still apply. For the former compact title,
+    set `--page-title-size: var(--font-size-sm)`. In headers up to 768px wide, including capped desktop
     forms, the parent link sits above the page title. Both can wrap. The actions below
     them use the available width. A short title without a parent can still share a line
-    with an action. Wider headers align the title and breadcrumb links on one baseline.
-    Buttons, menu triggers and breadcrumb links show hover feedback only on devices
+    with an action. Wider headers align the title and links on one baseline when they
+    fit and wrap the trail when space runs out. Buttons, menu triggers, navigation
+    links and tabs show hover feedback only on devices
     whose primary pointer can hover. A tap no longer leaves the button highlighted.
 
   - **Theme and language** leave the header. Both are in account Settings (`/profile`), which
@@ -346,7 +350,7 @@ decision, 0001 onwards.
   An app on `"build": "generated"` takes the new digests with `terp deployment render`.
 - A house style or app theme can set `--page-title-size` and `--page-section-gap` to
   adjust the title in the breadcrumb trail and the space between page sections. They
-  default to `var(--font-size-sm)` and `var(--space-6)`. Page titles and current
+  default to `var(--font-size-xl)` and `var(--space-6)`. Page titles and current
   breadcrumbs follow `--color-fg-default`. A zero section gap keeps the summary aligned
   with the header at both edges.
 - The boundary lint measures the colours an app sets (ADR 0239). A new rule, `terp/token-contrast` (`frontend/token-contrast`), resolves the three sheets the bootstrap imports (`@terpjs/contract/tokens.css`, `house-style.css`, `theme.css`) as a browser's cascade does, in every palette, each earlier name and the palette that follows a light or a dark system, and holds every pairing that takes a colour from the app's two sheets to the token manifest's WCAG ratio and APCA floor. A colour that falls short is refused on its sheet's import with its line, both colours, the figure, the floor and the palettes, and a colour it cannot measure (translucent, `currentColor`, `color-mix()`, a relative colour, `var()` inside a channel, outside sRGB) is refused too; a colour read through `var()` is reported on the app's declaration that set it. The escape is `// terp-allow-token-contrast: <reason>` on that import. An app that copied the framework's earlier examples may see a finding after upgrading: the template's `theme.css`, `terp guide theming` and the `no-style-imports` reference showed a dark palette's brand colour that leaves the primary button's white label at 2.54:1, and a brand colour under `:root` that misses the high-contrast palette's 7:1. They now show colours that pass, and that paint where a generated app opens, on "system" with no `data-theme`: a colour under `:root` is shown there on a light system, and a dark one takes its own under `:root:not([data-theme])` inside `@media (prefers-color-scheme: dark)`. `@terpjs/contract` publishes the two measures its palettes are held to as `@terpjs/contract/contrast` (`contrastRatio`, `apcaContrast`, `relativeLuminance`, `APCA_VERSION`), which its tests, its manifest build and the rule share, and `@terpjs/eslint-boundaries` now depends on `@terpjs/contract`.
