@@ -151,7 +151,7 @@ interface AppShellBaseProps {
    * a nav tab's identity is its path.
    */
   activePath?: string;
-  /** Override the phone header label. Defaults to the active section, then the product name. */
+  /** Override the phone header label. Multi-section apps show the active section when known. */
   mobileTitle?: UiText;
   /**
    * The app's declared navigation groups, which {@link nav} items reference by
@@ -430,7 +430,9 @@ export function AppShell({
   const densityAttribute = density;
   const navPlacementAttribute = headerNav ? "header" : undefined;
   const resolvedTitle = resolve(title);
-  const mobileSection = isMobile ? nav.find((item) => item.to === currentTo) : undefined;
+  // A single destination usually repeats the page heading. Keep the product
+  // visible there and reserve section labels for navigation between sections.
+  const mobileSection = isMobile && nav.length > 1 ? nav.find((item) => item.to === currentTo) : undefined;
 
   // The brand takes no style object and needs none: its three looks are the resting one,
   // the collapsed one (reached from the sidebar's data-collapsed) and the mobile one

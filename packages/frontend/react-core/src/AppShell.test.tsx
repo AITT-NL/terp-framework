@@ -206,6 +206,18 @@ describe("AppShell", () => {
     expect(screen.getByRole("contentinfo")).toHaveTextContent("v1.2.3");
   });
 
+  it("keeps the product name above the only section on phones", () => {
+    stubMobileViewport();
+    renderShell({ activePath: "/notes", nav: nav.slice(0, 1) });
+    expect(screen.getByRole("banner").children[1]).toHaveTextContent("Terp");
+  });
+
+  it("honours the supplied phone title even on a known route", () => {
+    stubMobileViewport();
+    renderShell({ activePath: "/notes", mobileTitle: "Notebook" });
+    expect(screen.getByRole("banner").children[1]).toHaveTextContent("Notebook");
+  });
+
   it("shows the current section between the home link and phone menu", () => {
     stubMobileViewport();
     renderShell({ activePath: "/notes/42", headerActions: <button>Help</button> });

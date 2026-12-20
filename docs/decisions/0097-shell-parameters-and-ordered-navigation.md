@@ -2,7 +2,8 @@
 
 - **Amended 2026-12-20.** On desktop the sidebar carries its own toggle when the
   header has no other controls. Header navigation and header actions keep the bar.
-  On phones an explicit `mobileTitle` wins, followed by the active section and product name.
+  On phones an explicit `mobileTitle` wins. A single destination shows the product
+  name. With several destinations the active section is preferred when known.
 - **Status:** Accepted
 - **Amended 2026-12-10:** The title size in §2 became a role with the same default ([ADR 0223 §1](0223-type-and-shape-have-roles-as-colour-does.md#1-four-role-tokens-join-the-contract)).
 - **Date:** 2026-08-21

@@ -47,7 +47,8 @@ decision, 0001 onwards.
 
   - **Navigation and spacing.** On desktop, the sidebar toggle sits with the brand
     when there are no header actions. The phone header honours an explicit
-    `mobileTitle` before using the current section or product name. Introductory
+    `mobileTitle`. Otherwise it shows the product name for a single destination
+    or the active section when there are several destinations. Introductory
     text and dividers sit closer to their sections. Record names use the accent
     colour and underline on keyboard focus or pointer hover. Narrow form stacks
     with direct fields get their own surface unless they already contain cards.
@@ -308,7 +309,7 @@ decision, 0001 onwards.
   Keyboard-focused fields retain an outline in system high-contrast mode. The sign-in
   card and credential fields fit narrow phones.
 
-- The phone header shows the home mark, current section and navigation menu. Theme and
+- The phone header shows the home mark, product or section name and navigation menu. Theme and
   language live in account Settings. Apps that replace `/profile` can render both
   preference controls there.
 - Cards and standalone tables share the surface fill, subtle hairline, container radius
