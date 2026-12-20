@@ -12,6 +12,10 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Rule checks in a service batch look up the history of the affected row.
+  Checking independent rows no longer scans the whole transaction per row.
+  `terp guide service` shows how to group audited calls with `write_transaction`.
+
 - **Every app looks different after this upgrade, and none can keep the earlier look.** The
   default design is redrawn: the midday and night palettes, the type, the corners and the
   shadows, and the layout of several components. All 380 of the workbench's screenshots
