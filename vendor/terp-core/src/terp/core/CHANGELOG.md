@@ -323,6 +323,9 @@ decision, 0001 onwards.
   are preserved. Tables, card views and the sign-in form read one resting elevation,
   `--shadow-surface`, which is flat by default.
 
+- `useResource` and `useRecord` accept `clearOnReload: true` on the source to
+  clear previous results until the latest read succeeds. The user and group
+  detail screens use it. Other screens retain their previous results by default.
 - `useResource` and `useRecord` keep the latest read's result when requests overlap.
   Earlier successes and failures cannot replace its rows, total, error or loading state;
   changing the declared dependencies clears the previous result. A pending write still

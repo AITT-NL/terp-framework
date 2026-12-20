@@ -86,6 +86,7 @@ export function GroupDetail() {
 
   const group = useRecord<GroupRead>(
     {
+      clearOnReload: true,
       get: async () =>
         unwrap(
           await client.GET("/api/v1/groups/{group_id}", {

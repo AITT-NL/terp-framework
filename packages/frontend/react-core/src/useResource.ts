@@ -54,6 +54,12 @@ export interface ResourcePage<T> {
 /** How a module fetches (and optionally creates) its rows — typically typed contract-client calls. */
 export interface ResourceSource<T, TCreate> {
   /**
+   * Clear rows and total when a reload starts, including after a successful
+   * mutation. A failed read then leaves them empty until a read succeeds.
+   * Defaults to keeping the previous page for the same dependencies.
+   */
+  clearOnReload?: boolean;
+  /**
    * Fetch the current rows -- either the rows alone, or the page the server sent.
    *
    * Return `unwrap(await client.GET(...))` to retain the page's optional total and
@@ -79,7 +85,8 @@ export interface ResourceSource<T, TCreate> {
  * closes over) to reload automatically when they change — a detail view keyed by `$id` refreshes
  * on in-place navigation instead of showing the previous record.
  * Each dependency change starts with empty rows and a loading state. Refreshing the same
- * collection keeps its rows visible. Only the latest read publishes its result.
+ * collection keeps its rows visible unless the source sets `clearOnReload`.
+ * Only the latest read publishes its result.
  */
 export function useResource<T, TCreate = void>(
   source: ResourceSource<T, TCreate>,
@@ -109,6 +116,7 @@ export function useResource<T, TCreate = void>(
   const reload = useCallback(async () => {
     if (!scope.active) return;
     const request = ++scope.latestRead;
+    if (scope.source.clearOnReload) setPage(undefined);
     setFinished(undefined);
     setFailure(undefined);
     try {
