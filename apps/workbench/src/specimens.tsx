@@ -4235,6 +4235,7 @@ export const SPECIMEN_GROUPS: SpecimenGroup[] = [
             <AppShell
               title="Terp workbench"
               nav={SHELL_NAV}
+              headerActions={<Button variant="secondary">Download report</Button>}
               renderLink={(item, children) => (
                 <a href={item.to} aria-current={item.to === "/" ? "page" : undefined}>
                   {children}

@@ -1,5 +1,8 @@
 # 0097 — The shell is parameterised by tokens, and navigation is ordered groups
 
+- **Amended 2026-12-20.** On desktop the sidebar carries its own toggle when the
+  header has no other controls. Header navigation and header actions keep the bar.
+  On phones an explicit `mobileTitle` wins, followed by the active section and product name.
 - **Status:** Accepted
 - **Amended 2026-12-10:** The title size in §2 became a role with the same default ([ADR 0223 §1](0223-type-and-shape-have-roles-as-colour-does.md#1-four-role-tokens-join-the-contract)).
 - **Date:** 2026-08-21

@@ -7,8 +7,8 @@
 - **Date:** 2026-10-05
 - **Amended by:**
   [ADR 0246](0246-the-parts-of-a-component-have-roles-and-an-apps-look-is-its-own.md) (2026-12-19):
-  `--shadow-surface`, `none` by default, is the resting elevation this record left to be decided.
-  The flat rest stands.
+  `--shadow-surface` controls the resting elevation, initially `none`.
+- **Amended 2026-12-20.** The default is now `var(--shadow-sm)` (ADR 0246 §5).
 - **Relates:** [ADR 0169](0169-a-page-is-composed-from-the-shape-of-its-data.md) (the surface
   ladder, whose fills are kept), [ADR 0093](0093-semantic-token-layer-and-named-themes.md) (the
   shadow tokens, kept in the contract), [ADR 0094](0094-attribute-keyed-styling.md) (how the sheet
@@ -16,8 +16,10 @@
 
 ---
 
-The default design revision allows a small shadow on directory tiles, data cards and the full
-table, and a medium shadow on the sign-in card. Other resting surfaces keep the flat treatment.
+The current sheet uses one restrained shadow on the surfaces that read this role. It
+separates grouped content from the canvas in both palettes. Navigation chrome stays
+flat and floating layers keep their stronger shadows. Setting the role to `none`
+restores the original treatment described below.
 
 ## Context
 

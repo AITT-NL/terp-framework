@@ -42,8 +42,16 @@ decision, 0001 onwards.
 
   - **Corners and shadows.** Corners that read `--radius-md`, those of buttons and fields
     among them, go from 8px to 7px. Dialogs, popovers, toasts and tooltips take a new
-    two-layer shadow. Resting surfaces stay flat; a new token, `--shadow-surface`, gives
-    cards, tables and the other surfaces that read it a shadow when an app sets it.
+    two-layer shadow. Cards, standalone tables and the sign-in form share a small
+    shadow. Set `--shadow-surface: none` for a flat theme.
+
+  - **Navigation and spacing.** On desktop, the sidebar toggle sits with the brand
+    when there are no header actions. The phone header honours an explicit
+    `mobileTitle` before using the current section or product name. Introductory
+    text and dividers sit closer to their sections. Record names use the accent
+    colour and underline on keyboard focus or pointer hover. Narrow form stacks
+    with direct fields get their own surface unless they already contain cards.
+    Direct form actions have a divider and larger phone targets.
 
   - **Components.** The selected tab and current module link have a soft fill and a short
     underline in the label colour. The current sidebar link has an inset mark in its
@@ -304,7 +312,7 @@ decision, 0001 onwards.
   language live in account Settings. Apps that replace `/profile` can render both
   preference controls there.
 - Cards and standalone tables share the surface fill, subtle hairline, container radius
-  and `--shadow-surface`, which defaults to flat. Field contrast is checked against the
+  and `--shadow-surface`, which defaults to `--shadow-sm`. Field contrast is checked against the
   actual canvas and surface, including app theme overrides.
 
 - Responsive DataView cards keep visible fields with their labels and put status in a
@@ -331,7 +339,7 @@ decision, 0001 onwards.
 - Midday and Night gain revised surfaces, accent colours and a bundled Inter font. Selected
   navigation and view controls use fills. Keyboard outlines and system high-contrast selection
   are preserved. Tables, card views and the sign-in form read one resting elevation,
-  `--shadow-surface`, which is flat by default.
+  `--shadow-surface`, which defaults to `--shadow-sm`.
 
 - `useResource` and `useRecord` keep the latest read's result when requests overlap.
   Earlier successes and failures cannot replace its rows, total, error or loading state;

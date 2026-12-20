@@ -1,5 +1,8 @@
 # 0223 — Type and shape have roles, as colour does
 
+- **Amended 2026-12-20.** The section gap still separates peer sections. A short
+  introduction and a divider each use a fraction of that gap to keep related content
+  together when the app changes the spacing scale.
 - **Status:** Proposed on 2026-11-27. Held by `packages/frontend/react-core/src/roles.test.ts`
   (each role is read by exactly the rules recorded here, none of them reads the scale step
   directly any more, and every default is a reference to the step those rules read before),

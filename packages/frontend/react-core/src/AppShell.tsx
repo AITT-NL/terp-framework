@@ -151,7 +151,7 @@ interface AppShellBaseProps {
    * a nav tab's identity is its path.
    */
   activePath?: string;
-  /** Phone header label for a route outside the primary navigation. Defaults to the product name. */
+  /** Override the phone header label. Defaults to the active section, then the product name. */
   mobileTitle?: UiText;
   /**
    * The app's declared navigation groups, which {@link nav} items reference by
@@ -397,6 +397,9 @@ export function AppShell({
   // what it renders today. Deriving it here is what lets every rule keyed on the attribute skip
   // a [data-variant="desktop"] guard — the attribute is absent whenever it would not be true.
   const headerNav = !isMobile && navPlacement === "header";
+  // Give the sidebar its own toggle when that is all the header would contain.
+  // Keep the mobile trigger outside the drawer, including when it is closed.
+  const sidebarToggle = !isMobile && !headerNav && (headerActions == null || headerActions === false);
   // The drawer always shows labels; the desktop rail hides them when collapsed. `headerNav`
   // forces it false rather than leaving the persisted choice to leak: with no sidebar the
   // attribute lands nowhere, but `context.collapsed` still reaches `renderLink` and
@@ -589,6 +592,11 @@ export function AppShell({
             <Icon name="x" size="1.15rem" />
           </button>
         </div>
+      ) : sidebarToggle ? (
+        <div data-terp="appshell-brand-row">
+          {brand}
+          {navigationToggle}
+        </div>
       ) : brand}
       {navigation}
       {footerSlot}
@@ -660,10 +668,10 @@ export function AppShell({
         inert={isMobile && drawerOpen ? true : undefined}
         aria-hidden={isMobile && drawerOpen ? true : undefined}
       >
-        <header data-terp="appshell-header">
+        {!sidebarToggle && <header data-terp="appshell-header">
           {isMobile && !drawerOpen && brand}
           {isMobile && (
-            <span data-part="section-label">{resolve(mobileSection?.label ?? mobileTitle ?? title)}</span>
+            <span data-part="section-label">{resolve(mobileTitle ?? mobileSection?.label ?? title)}</span>
           )}
           {headerNav && brand}
           {!isMobile && !headerNav && navigationToggle}
@@ -673,7 +681,7 @@ export function AppShell({
             {headerActions}
             {headerNav && footerSlot}
           </div>
-        </header>
+        </header>}
         {/* tabIndex -1 so the skip link actually MOVES focus. Following a fragment link sets
             the sequential-navigation starting point, but a non-focusable target leaves
             document.activeElement on <body> — so the link would jump the viewport and leave the

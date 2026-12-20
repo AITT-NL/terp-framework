@@ -679,7 +679,7 @@
       "name": "--shadow-surface",
       "category": "shadow",
       "values": {
-        "midday": "none"
+        "midday": "var(--shadow-sm)"
       },
       "themeable": false
     },

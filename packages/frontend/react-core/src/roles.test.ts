@@ -197,6 +197,7 @@ const CONTAINERS = [
   '[data-terp="dataview"][data-variant="full"] [data-terp="dataview-table"] > thead > tr > th:first-child',
   '[data-terp="dataview"][data-variant="full"] [data-terp="dataview-table"] > thead > tr > th:last-child',
   '[data-terp="dataview-card"]',
+  '[data-terp="page"][data-measure="narrow"] > form[data-terp="stack"]:has(> [data-terp="field"]):not(:has(> [data-terp="card"]))',
   '[data-terp="empty-state"]',
   '[data-terp="error-state"]',
   '[data-terp="trend-chart"], [data-terp="bar-chart"], [data-terp="proportion-bar"]',
@@ -254,6 +255,8 @@ describe("ADR 0223 — type and shape roles", () => {
     expect(readersOf("--page-title-size")).toEqual(['[data-terp="page-title"]']);
     expect(readersOf("--page-section-gap")).toEqual(sorted([
       '[data-terp="page"]',
+      '[data-terp="page"] > [data-terp="divider"]:not([data-orientation="vertical"])',
+      '[data-terp="page"] > [data-terp="page-header"] + [data-terp="text"]',
       '[data-terp="appshell-main"] > [data-terp="page"]:not([data-measure="narrow"]) > [data-terp="page-summary"]',
       '[data-terp="page-sequence"]',
     ]));

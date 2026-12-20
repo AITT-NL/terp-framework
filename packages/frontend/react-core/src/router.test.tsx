@@ -834,7 +834,9 @@ describe("buildAppRouter", () => {
     for (let visit = 0; visit < 2; visit += 1) {
       if (mobile) fireEvent.click(await screen.findByRole("button", { name: "Open navigation" }));
       const account = await screen.findByRole("button", { name: /editor@example\.com/ });
-      expect(document.querySelector('[data-terp="appshell-header"]')!.querySelector(controls)).toBeNull();
+      const header = document.querySelector('[data-terp="appshell-header"]');
+      if (viewport === "phone") expect(header).not.toBeNull();
+      expect(header?.querySelector(controls) ?? null).toBeNull();
       fireEvent.click(account);
       fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
       expect(await screen.findByRole("heading", { level: 1, name: "Profile" })).toBeVisible();

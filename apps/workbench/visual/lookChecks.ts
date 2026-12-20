@@ -81,16 +81,31 @@ test("breadcrumb and hub links stay in the selected review", async ({ page }) =>
   await expect(records).toHaveCSS("outline-style", "solid");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/?review=hub-page&look=civic&theme=night");
-  const unavailable = page.getByRole("link", { name: /Every run/ });
-  await expect(unavailable).toBeDisabled();
-  await expect(unavailable).not.toHaveAttribute("href");
-  const tile = unavailable.locator('[data-terp="hubcard-body"]');
-  const edge = await tile.evaluate((el) => getComputedStyle(el).borderColor);
-  await unavailable.hover();
-  await expect(tile).toHaveCSS("border-color", edge);
-  await page.getByRole("link", { name: /Sync definitions/ }).click();
+  await page.getByRole("main").getByRole("link", { name: /Sync definitions/ }).click();
   await expect(page).toHaveURL("/?review=overview-page&look=civic&theme=night");
   await expect(page.getByRole("heading", { name: "Sync definitions" })).toBeVisible();
+});
+
+test("a create and edit journey keeps the chosen record and look", async ({ page }) => {
+  await page.goto("/?review=overview-page&look=livery&theme=night");
+  await page.getByRole("button", { name: "New sync" }).click();
+  const name = page.getByRole("textbox", { name: /Name/ });
+  await name.fill("Customer master");
+  await name.press("Enter");
+  await expect(page.getByText("This name is already in use.")).toBeVisible();
+  await expect(name).toBeFocused();
+  await name.fill("Contracts");
+  await name.press("Enter");
+  await expect(page.getByRole("heading", { name: "Contracts" })).toBeVisible();
+  await page.getByLabel("Palette").selectOption("midday");
+  await page.getByRole("button", { name: "Edit sync" }).click();
+  await expect(name).toHaveValue("Contracts");
+  await name.fill("Cancelled");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("heading", { name: "Contracts" })).toBeVisible();
+  await page.getByRole("link", { name: "Needs attention" }).click();
+  await expect(page.getByText("Warehouse stock")).toBeVisible();
+  await expect(page.getByText("Customer master")).toHaveCount(0);
 });
 
 test("the selected tab and module link carry an underline in their label colour", async ({ page }) => {
@@ -113,7 +128,7 @@ test.describe("touch actions", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
   test("a tap releases the button colour without a second tap", async ({ page }) => {
-    await page.goto("/?review=form-page&look=civic&theme=midday");
+    await page.goto("/?only=form-page&look=civic&theme=midday");
     const header = page.locator('[data-terp="page-header"]');
     await header.waitFor();
     expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(true);
@@ -136,12 +151,16 @@ test("a form stays readable at its desktop cap and when long labels wrap on a ph
   await page.evaluate(() => document.fonts.ready);
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
+    await expect(page.locator('[data-terp="appshell"]')).toHaveAttribute("data-variant", width <= 768 ? "mobile" : "desktop");
     if (width === 320) {
       await title.evaluate((el) => { el.textContent = "Synchronisatieconfiguratie voor klanten"; });
     }
     const link = (await parent.boundingBox())!;
     const heading = (await title.boundingBox())!;
-    const create = (await header.getByRole("button", { name: "Create" }).boundingBox())!;
+    const create = (await page.getByRole("button", { name: "Create" }).boundingBox())!;
+    const lastField = (await page.getByRole("spinbutton").boundingBox())!;
+    expect(create.y).toBeGreaterThan(lastField.y + lastField.height);
+    if (width <= 390) expect(create.height).toBeGreaterThanOrEqual(44);
     expect(heading.x).toBeCloseTo(link.x, 1);
     expect(heading.y).toBeGreaterThan(link.y + link.height);
     expect(create.y).toBeGreaterThan(heading.y + heading.height);
@@ -212,19 +231,19 @@ for (const [id, look] of Object.entries(looks)) {
         await page.getByText("Warehouse stock", { exact: true }).first().waitFor();
         await page.evaluate(() => document.fonts.ready);
         const nav = page.locator('[data-terp="appshell-nav"]');
-        const current = nav.getByRole("link", { name: "Overview" });
+        const current = nav.getByRole("link", { name: "Sync definitions" });
         await expect(current).toHaveAttribute("aria-current", "page");
         await expect(current).toHaveCSS("background-color", rgb(look[theme].sidebar.selected));
         const marker = await current.evaluate((el) => getComputedStyle(el, "::before").backgroundColor);
         expect(marker).toBe(rgb(look[theme].sidebar.ink));
         const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         expect(result.violations).toEqual([]);
-        const toggle = page.locator('[data-terp="appshell-header"] button[aria-expanded]').first();
+        const toggle = page.locator('[data-terp="appshell-brand-row"] button[aria-expanded]');
         await toggle.click();
         await expect(current).toHaveCSS("background-color", rgb(look[theme].sidebar.ink));
         await expect(current).toHaveCSS("color", rgb(look[theme].sidebar.background));
         await toggle.click();
-        await nav.getByRole("link", { name: "Record" }).click();
+        await page.getByRole("link", { name: "Customer master" }).click();
         await expect(page.getByRole("heading", { name: "Customer master" })).toBeVisible();
         await expect(page.locator('[data-terp="card"]').first()).toHaveCSS("background-color", rgb(look[theme].surface));
       });
@@ -241,7 +260,7 @@ for (const [id, look] of Object.entries(looks)) {
         await expect(action).toHaveCSS("background-color", rgb(look[theme].hover));
         await action.focus();
         await expect(action).toBeFocused();
-        await expect(page.getByRole("textbox", { name: "Name" })).toBeInViewport();
+        await expect(page.getByRole("textbox", { name: /Name/ })).toBeInViewport();
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
       });
     }

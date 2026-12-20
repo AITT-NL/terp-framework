@@ -1898,6 +1898,12 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   flex: 1;
   min-width: 0;
 }
+[data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-brand-row"] {
+  flex-direction: column;
+}
+[data-terp="appshell-brand-row"] > button {
+  flex-shrink: 0;
+}
 [data-terp="appshell-brand-title"] {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2302,6 +2308,30 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="page"][data-measure="narrow"] {
   max-width: 32rem;
 }
+/* A direct rule separates two sections. Count its surrounding whitespace
+   once, while keeping more room than the gap between controls in a group. */
+[data-terp="page"] > [data-terp="divider"]:not([data-orientation="vertical"]) {
+  margin-block: calc(var(--page-section-gap) / -3);
+  background: var(--color-border-default);
+}
+/* Keep an opening sentence with its heading. Lists and cards keep the full
+   section gap, as do the controls following the introduction. */
+[data-terp="page"] > [data-terp="page-header"] + [data-terp="text"] {
+  margin-block-start: calc(var(--page-section-gap) / -2);
+}
+/* A plain form gets one continuous reading surface. Forms made of their own
+   cards already have boundaries and keep their chosen treatment. */
+[data-terp="page"][data-measure="narrow"] > form[data-terp="stack"]:has(> [data-terp="field"]):not(:has(> [data-terp="card"])) {
+  background: var(--color-bg-surface);
+  border: var(--border-width-thin) solid var(--color-border-subtle);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-surface);
+  box-sizing: border-box;
+  min-width: 0;
+}
+[data-terp="page"][data-measure="narrow"] > form[data-terp="stack"]:has(> [data-terp="field"]):not([data-padding], :has(> [data-terp="card"])) {
+  padding: min(var(--shell-gutter), var(--space-5));
+}
 /* The page band (ADR 0097 §2, amended by building it).
 
    ONE row, and the row IS the title. The frame used to spend two: a crumb row with a 2rem
@@ -2642,6 +2672,11 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="appshell-main"] > [data-terp="page"]:not([data-measure="narrow"]) > [data-terp="page-header"] [data-terp="page-meta"] {
   margin-block-start: 0;
   padding-block-end: 0;
+}
+/* Give the page name the same breathing room as the side gutter. The
+   workspace still needs its full canvas height and existing header inset. */
+[data-terp="appshell-main"] > [data-terp="page"]:not([data-measure="narrow"], [data-fill="workspace"]) > [data-terp="page-header"] {
+  margin-block-start: calc(-1 * var(--space-1));
 }
 /* Summary figures share the page ground. The published background role remains available to
    house styles. The strip fits its contents and aligns with the title and table. */
@@ -3717,7 +3752,7 @@ input[data-terp="input"][type="password"]::-ms-reveal {
   cursor: pointer;
 }
 ${recordLinkWrapper}, ${recordAnchor} {
-  color: var(--color-fg-default);
+  color: var(--color-fg-accent);
   font-weight: var(--font-weight-semibold);
   text-decoration: none;
 }
@@ -5692,6 +5727,17 @@ button[data-terp="input"][data-placeholder="true"] {
   justify-content: flex-end;
   gap: var(--space-2);
 }
+form > [data-terp="page-actions"] {
+  padding-block-start: var(--space-4);
+  border-block-start: var(--border-width-thin) solid var(--color-border-subtle);
+}
+@media ${NARROW_VIEWPORT} {
+  form > [data-terp="page-actions"] > [data-terp="button"]:not([aria-label]:has(> [data-terp="button-icon"])) {
+    flex: 1 1 0;
+    min-width: fit-content;
+    min-height: 2.75rem;
+  }
+}
 
 /* Markdown ------------------------------------------------------------------ */
 /* One declaration, and it is the whole design. Markdown emitted a fragment of
@@ -6523,8 +6569,13 @@ button[data-terp="input"][data-placeholder="true"] {
    there — which is exactly what this comment already claimed for the neutral tone, whose
    --color-neutral-100 happens to equal this token in every theme. That was true by
    coincidence for one tone; it is true by construction for all of them now. */
-[data-terp="dataview-table"] tbody tr:not([data-tone]):not([data-selected="true"]):hover td {
-  background: var(--color-interactive-hover);
+@media (hover: hover) {
+  [data-terp="dataview-table"] tbody tr:not([data-tone]):not([data-selected="true"]):hover td {
+    background: var(--color-interactive-hover);
+  }
+  [data-terp="dataview-card"]:not([data-tone]):has(${recordAnchor}):hover {
+    background: var(--color-interactive-hover);
+  }
 }
 /* The row containing keyboard focus, highlighted because it is the one Enter would
    open. Guarded on data-clickable, and the guard is not decoration: the row marker
@@ -6558,10 +6609,19 @@ button[data-terp="input"][data-placeholder="true"] {
   background: var(--color-brand-primary-soft);
 }
 
+${recordAnchor}:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+@media (hover: hover) {
+  ${recordAnchor}:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+}
 /* Keep row selection and status colours visible. Focus follows the one native record link. */
 [data-terp="dataview-row"]:not([data-tone], [data-selected]):has(${recordAnchor}:focus-visible) > td,
-[data-terp="dataview-card"]:not([data-tone]):has(${recordAnchor}:focus-visible),
-[data-terp="dataview-card"]:not([data-tone]):has(${recordAnchor}):hover {
+[data-terp="dataview-card"]:not([data-tone]):has(${recordAnchor}:focus-visible) {
   background: var(--color-interactive-hover);
 }
 

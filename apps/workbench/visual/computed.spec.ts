@@ -2264,8 +2264,9 @@ for (const theme of THEMES) {
     await expect(table).toHaveCSS("background-color", css.fill);
     await expect(table).toHaveCSS("border-top-color", css.edge);
     await expect(table).toHaveCSS("border-radius", css.radius);
-    await expect(card).toHaveCSS("box-shadow", "none");
-    await expect(table).toHaveCSS("box-shadow", "none");
+    const shadow = await card.evaluate((element) => getComputedStyle(element).boxShadow);
+    expect(shadow).not.toBe("none");
+    await expect(table).toHaveCSS("box-shadow", shadow);
     await expect(divider).toHaveCSS("background-color", css.edge);
 
     // Distinct overrides expose a hard-coded swatch even when the shipped colours coincide.

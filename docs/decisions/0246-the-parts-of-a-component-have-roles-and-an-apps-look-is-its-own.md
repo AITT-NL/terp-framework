@@ -151,7 +151,7 @@ tracking, edge width, corner, elevation and inner spacing.
 - A fallback resolves on the element itself. It therefore follows a density or a step that is
   declared lower in the document.
 - A role is declared only when all its readers share one default that is the same wherever it
-  is read. `--shadow-surface: none` is declared already (§5).
+  is read. `--shadow-surface` is declared already (§5).
 
 ### 3. A role changes how a part looks, never whether it is there
 
@@ -222,13 +222,10 @@ The expected groups are a hypothesis, not a decision:
 - labels;
 - overlays.
 
-**One role exists already.** `--shadow-surface`, `none` by default, is read by the resting
-surfaces of 11 families, cards among them. It is the resting elevation that ADR 0172 said would
-be "a token of its own …, decided then", and this records it as the first container role.
-
-ADR 0172's flat rest stands. Its opening paragraph allows small resting shadows in a "default
-design revision". That does not describe the shipped sheet: every reader of `--shadow-surface`,
-the sign-in card and the data cards among them, renders flat by default.
+**Resting elevation (amended 2026-12-20).** The resting role anticipated by ADR 0172,
+`--shadow-surface`, now points to `--shadow-sm`. Cards, the sign-in form, tables and
+simple narrow forms get a slight separation from the page. A style can set the role
+to `none` to keep these surfaces flat without affecting dialogs or popovers.
 
 ### 6. A redesign changes values, so an app can choose its look
 

@@ -128,7 +128,6 @@
   --color-chart-3: #d97706;
   --color-chart-4: #7c3aed;
   --color-chart-5: #db2777;
-  --shadow-surface: none;
   --shadow-sm: 0 1px 3px light-dark(rgb(23 28 40 / .05), rgb(0 0 0 / .17));
   --shadow-md: 0 3px 8px -4px light-dark(rgb(23 28 40 / .10), rgb(0 0 0 / .30)), 0 16px 38px -18px light-dark(rgb(23 28 40 / .19), rgb(0 0 0 / .38));
   --shadow-lg: 0 5px 12px -4px light-dark(rgb(23 28 40 / .12), rgb(0 0 0 / .38)), 0 18px 44px -12px light-dark(rgb(23 28 40 / .20), rgb(0 0 0 / .44));
@@ -210,6 +209,7 @@
   --font-letter-spacing-base: 0;
   --font-letter-spacing-wide: 0.08em;
   --color-sidebar-border: var(--color-border-subtle);
+  --shadow-surface: var(--shadow-sm);
   --radius-control: var(--radius-md);
   --radius-container: var(--radius-lg);
   --page-title-size: var(--font-size-xl);
