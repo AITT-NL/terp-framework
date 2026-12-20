@@ -198,6 +198,30 @@ def test_sort_is_applied_in_both_directions(
     assert [row.rank for row in rows] == [3, 2, 1]
 
 
+def test_single_sort_name_preserves_scope_and_page_order(session, service):
+    class Ranked(_OpenOnlyService):
+        default_sort = "-rank"
+
+    active = Ranked()
+    rows, total = active.list(session, skip=0, limit=1)
+    assert total == 2 and rows[0].rank == 3
+    for sort in ("rank", ("rank",), ["rank"]):
+        rows, total = active.list(session, skip=0, limit=1, sort=sort)
+        assert total == 2 and rows[0].rank == 2
+    rows, _ = active.list(session, skip=1, limit=1, sort="-rank")
+    assert rows[0].rank == 2
+
+
+@pytest.mark.parametrize("sort", ["ra", "rank,name", "--rank", " rank", "-secret"])
+def test_one_string_must_name_one_declared_sort(session, service, sort):
+    class ShortNames(_ItemService):
+        sortable = (*_ItemService.sortable, SortField("r", _Item.rank), SortField("a", _Item.name))
+
+    with pytest.raises(ValidationFailedError) as exc:
+        ShortNames().list(session, skip=0, limit=1, sort=sort)
+    assert repr(sort.removeprefix("-")) in str(exc.value)
+
+
 def test_default_sort_applies_when_the_caller_asks_for_none(
     session: Session, service: _ItemService
 ) -> None:
