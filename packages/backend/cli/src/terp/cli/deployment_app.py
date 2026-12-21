@@ -5,7 +5,8 @@ environment (ADR 0184 decision 5): which migration histories exist, and which pa
 API serves. Both turn red when the declaration names one the app does not have. Both
 need the app's own environment, and the path check builds the app, so where
 ``app.main:build`` cannot be imported -- a tool reading the checkout as data, the
-platform's own tree -- the whole part skips with a named note rather than guessing.
+platform's own tree -- the whole part skips with a named note. An existing app that
+fails to load fails the check.
 
 Beside them it reads what the app's own declarations say it uses, and notes, never
 fails, where the deploy declaration says nothing about it: the files volume the files
@@ -19,7 +20,9 @@ from __future__ import annotations
 import importlib
 import pathlib
 import re
+import sys
 import tomllib
+from contextlib import redirect_stdout
 from dataclasses import dataclass
 from typing import Any
 
@@ -193,12 +196,27 @@ def audit_app(
     push_app_root(project_root)
     importlib.invalidate_caches()
     try:
-        app = load_app(APP_REF)
-    except (SystemExit, ImportError) as exc:
+        # App imports can print progress. Keep stdout for the verify envelope.
+        with redirect_stdout(sys.stderr):
+            app = load_app(APP_REF)
+    except (Exception, SystemExit) as exc:
+        # Only an absent entry module is a legitimate data-only checkout. Its
+        # dependencies, model imports and factory must load successfully.
+        module = APP_REF.partition(":")[0]
+        if isinstance(exc, ModuleNotFoundError) and (module + ".").startswith(f"{exc.name}."):
+            return AppReport(
+                notes=(
+                    f"no importable {APP_REF}: the app part (migration labels, health "
+                    "paths, what the app uses) is skipped",
+                )
+            )
         return AppReport(
-            notes=(
-                f"no importable {APP_REF} ({exc}): the app part (migration labels, health "
-                "paths, what the app uses) is skipped",
+            findings=(
+                Finding(
+                    f"Could not load {APP_REF} ({type(exc).__name__}). "
+                    "Migration labels and health paths were not checked.",
+                    "Check the app's model imports, installed dependencies and factory.",
+                ),
             )
         )
     pyproject = _pyproject(project_root)
