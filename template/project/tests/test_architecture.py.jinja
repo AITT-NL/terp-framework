@@ -85,7 +85,7 @@ def test_generic_appsec_baseline_is_wired() -> None:
     )
 
 
-def test_every_module_is_mounted() -> None:
+def test_every_module_is_mounted(terp_app) -> None:
     # App modules are mounted explicitly in app/main.py. A scaffolded module that
     # never gets added to the `modules` list ships zero routes — every request
     # 404s and the module is absent from the OpenAPI contract — while the rest of
@@ -94,9 +94,7 @@ def test_every_module_is_mounted() -> None:
     manifests = sorted((_APP_ROOT / "modules").glob("*/module.py"))
     if not manifests:
         return  # nothing scaffolded yet (blank layout)
-    from app.main import build
-
-    paths = build().openapi()["paths"]
+    paths = terp_app.openapi()["paths"]
     for manifest in manifests:
         package = manifest.parent.name
         spec = importlib.import_module(f"app.modules.{package}.module").module

@@ -12,6 +12,11 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Generated projects can request `terp_app` and `terp_db_engine` from the
+  `terp.core.testing` plugin. Each pytest worker reuses the app and migrates a
+  template once per dialect. Each test gets its own database. See `terp guide
+  testing` for the two project callbacks and when to build a fresh app.
+
 - `terp verify --format json` now reports failed deployment and API client checks when
   app imports fail during inspection or export. The remaining checks still run. A checkout
   without an app entry module retains its explicit skip note.

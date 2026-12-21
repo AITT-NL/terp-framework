@@ -21,6 +21,7 @@ from terp.core.request_authorization import _WRITE_CHECKS
 from terp.core.row_access import _serve
 from terp.core._internal.engine import (
     _isolated_test_database as _isolated_test_database,
+    _isolated_test_engine as _isolated_test_engine,
     get_engine,
     maintenance_engine,
 )

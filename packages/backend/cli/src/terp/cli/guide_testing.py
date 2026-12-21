@@ -162,9 +162,24 @@ is asked:
   it (UsersService.ensure_user does), and derive any id the seed must choose with uuid5.
   `terp_db_url` runs it on PostgreSQL too.
 
-WHAT YOU MUST STILL DO YOURSELF. The platform UNDOES a runtime; it never INSTALLS the
-one your test needs. That distinction is the whole of testing on Terp:
-      * whole runtime -> compose the app in the test, per test (START HERE, above)
+TEST THE COMPOSED APPLICATION. Generated tests/conftest.py provides two session
+fixtures. terp_app_factory returns app.main.build and terp_migrate returns a callable
+that runs upgrade(url, app_root, package="app"). Use these callbacks in existing
+projects too. Request terp_app for a TestClient and terp_db_engine for setup. Each
+worker builds once per factory, migrates once per callback and dialect, and binds
+requests to a private SQLite copy per case. To cover both dialects in a test module:
+
+      @pytest.fixture
+      def terp_test_db_url(terp_migrated_db_url):
+          return terp_migrated_db_url
+
+Point TERP_TEST_POSTGRES_URL at a dedicated scratch server that permits CREATE DATABASE.
+Use terp_db_url for migrations from empty. Reused apps require fixed configuration,
+routes, middleware and copyable custom state. Build fresh for startup, background
+tasks or mutable external stores. Close all test clients and sessions within each test.
+
+CHOOSE THE RUNTIME EACH TEST NEEDS:
+      * whole runtime -> compose per test (START HERE) or request terp_app above
       * only the event bus -> the `terp_events` fixture, which installs a catalog
         (and dispatcher) for the duration of one test:
             terp_events(event_catalog, dispatcher=dispatch_in_process)

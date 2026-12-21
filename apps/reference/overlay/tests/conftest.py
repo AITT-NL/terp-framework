@@ -1,7 +1,7 @@
 """Fixtures for the reference app's end-to-end tests.
 
 Each test gets the real composition (``app.main.build``) over its own migrated database,
-on both verified dialects (``terp_db_url``: SQLite always, PostgreSQL when
+on both verified dialects (``terp_migrated_db_url``: SQLite always, PostgreSQL when
 ``TERP_TEST_POSTGRES_URL`` names a server). Nothing here stands in for a capability; the
 three seams faked are the three that leave the process — the network, the mail relay and
 the disk — and each is faked through the capability's own documented seam.
@@ -11,14 +11,15 @@ from __future__ import annotations
 
 import pathlib
 from collections.abc import Callable, Iterator, Mapping
+from functools import partial
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
-from sqlmodel import Session, create_engine
+from sqlmodel import Session
 
-from terp.core import Roles, get_session
+from terp.core import Roles
 
 # The session a request gets: persistence only through the audited service chokepoint.
 # The kernel keeps it internal because app code never builds one; a test that stands the
@@ -53,31 +54,29 @@ APP_ROOT = pathlib.Path(__file__).resolve().parents[1] / "app"
 UPSTREAM_ADDRESS = "93.184.215.14"
 
 
-@pytest.fixture
-def db_engine(terp_db_url: str) -> Iterator[Engine]:
-    """A database migrated to head by the app's own revisions, and an engine on it."""
-    upgrade(terp_db_url, APP_ROOT, package="app")
-    engine = create_engine(terp_db_url)
-    try:
-        yield engine
-    finally:
-        engine.dispose()
+@pytest.fixture(scope="session")
+def terp_app_factory():
+    return build
+
+
+@pytest.fixture(scope="session")
+def terp_migrate():
+    return partial(upgrade, app_root=APP_ROOT, package="app")
 
 
 @pytest.fixture
-def application(db_engine: Engine) -> Iterator[FastAPI]:
-    """The composed app, every request served from *db_engine*."""
-    app = build()
+def terp_test_db_url(terp_migrated_db_url: str) -> str:
+    return terp_migrated_db_url
 
-    def _session() -> Iterator[Session]:
-        with WriteGuardedSession(db_engine) as session:
-            yield session
 
-    app.dependency_overrides[get_session] = _session
-    try:
-        yield app
-    finally:
-        app.dependency_overrides.clear()
+@pytest.fixture
+def db_engine(terp_db_engine: Engine) -> Engine:
+    return terp_db_engine
+
+
+@pytest.fixture
+def application(terp_app: FastAPI) -> FastAPI:
+    return terp_app
 
 
 @pytest.fixture

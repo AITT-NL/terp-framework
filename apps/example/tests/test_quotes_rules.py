@@ -7,15 +7,11 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, event, select
-from sqlalchemy.pool import NullPool
+from sqlalchemy import event, select
 
-from app.main import build
 from app.modules.quotes.models import Quote
 from terp.capabilities.access import AccessService
-from terp.core import db
 from terp.core.testing import assert_permission_matrix
-from terp.migrations import upgrade
 
 QUOTES = "/api/v1/quotes/"
 RULE_CASES = {
@@ -27,20 +23,14 @@ INPUTS = RULE_CASES["quotes.margin-on-create"]["changes"]
 
 
 @pytest.fixture
-def db_engine(terp_db_url):
-    upgrade(terp_db_url, Path(__file__).resolve().parents[1] / "app", package="app")
-    engine = create_engine(terp_db_url, poolclass=NullPool)
-    try:
-        yield engine
-    finally:
-        engine.dispose()
+def terp_test_db_url(terp_migrated_db_url):
+    return terp_migrated_db_url
 
 
 @pytest.fixture
-def app_db(db_engine, monkeypatch):
-    # Keep the actual request dependency, including its commit and rollback.
-    monkeypatch.setattr(db, "get_engine", lambda: db_engine)
-    return build()
+def app_db(terp_app):
+    # Keep the actual request dependency, including commit and rollback.
+    return terp_app
 
 
 @contextmanager
