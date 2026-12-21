@@ -12,6 +12,10 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `terp release gate` reads schedules from the application backend when a web
+  app also builds a browser test image. It still refuses a build without a
+  backend or with more than one candidate.
+
 - Rule checks in a service batch look up the history of the affected row.
   Checking independent rows no longer scans the whole transaction per row.
   `terp guide service` shows how to group audited calls with `write_transaction`.
