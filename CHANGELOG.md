@@ -10,6 +10,12 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
+## Unreleased
+
+- `terp verify --format json` now reports failed deployment and API client checks when
+  app imports fail during inspection or export. The remaining checks still run. A checkout
+  without an app entry module retains its explicit skip note.
+
 ## 0.53.0 — 2026-12-21
 
 - Pages and workspaces can use visually hidden titles, inline mobile
