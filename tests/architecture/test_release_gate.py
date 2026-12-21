@@ -113,6 +113,39 @@ def test_an_image_that_runs_as_root_is_never_run(tmp_path: pathlib.Path, monkeyp
     assert not runs.ran("docker", "run")
 
 
+def test_schedules_come_from_the_app_when_a_browser_suite_was_built(tmp_path: pathlib.Path, monkeypatch) -> None:
+    repo = tmp_path / "repo"
+    sha = committed_app(repo)
+    images = [
+        {"web": False, "services": [], "dockerfile": "conformance/Dockerfile.prod",
+         "repository": "example.test/suite", "digest": DIGEST},
+        {"web": True, "services": ["web"], "dockerfile": "frontend/Dockerfile.prod",
+         "repository": "example.test/web", "digest": DIGEST},
+        {"web": False, "services": ["api", "migrate"], "dockerfile": "Dockerfile.prod",
+         "repository": "example.test/backend", "digest": DIGEST},
+    ]
+    monkeypatch.setattr(gate, "run", _runs())
+    result = gate.gate(repo, sha, _build(tmp_path, sha, images))
+    assert result["image"] == f"example.test/backend@{DIGEST}"
+    assert result["schedules"] == [{"name": "nightly.sync", "cron": "0 3 * * *", "job": "sync.pull"}]
+
+
+@pytest.mark.parametrize("extra", [
+    {"services": ["worker"], "dockerfile": "conformance/Dockerfile.prod"},
+    {"services": [], "dockerfile": "Dockerfile.prod"},
+    {"dockerfile": "conformance/Dockerfile.prod"},
+])
+def test_another_non_web_image_beside_the_backend_is_ambiguous(extra: dict) -> None:
+    with pytest.raises(ReleaseError, match="pushed 2 backend images"):
+        gate._backend({"images": [{"web": False, "services": ["api"]}, {"web": False, **extra}]})
+
+
+def test_the_suite_alone_cannot_supply_the_schedule_catalog() -> None:
+    suite = {"web": False, "services": [], "dockerfile": "conformance/Dockerfile.prod"}
+    with pytest.raises(ReleaseError, match="pushed 0 backend images"):
+        gate._backend({"images": [suite]})
+
+
 def test_the_gate_runs_only_in_a_clean_checkout_of_the_build_s_commit(tmp_path: pathlib.Path, monkeypatch) -> None:
     repo = tmp_path / "repo"
     sha = committed_app(repo)
