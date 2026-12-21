@@ -176,7 +176,8 @@ jobs:
         run: |
           uv run terp ports assign
           docker compose up -d --wait api web
-          docker compose run --rm seed
+          # API readiness already required a successful migration. Do not start it again.
+          docker compose run --rm --no-deps seed
       # A docker configuration holding the pull credential and nothing else (ADR 0187), written
       # in a step of its own, so the token is in no environment the app's code runs in.
       - name: The pull credential

@@ -293,6 +293,21 @@ def test_api_waits_for_a_healthy_db_and_a_completed_migrate() -> None:
     assert deps["migrate"]["condition"] == "service_completed_successfully"
 
 
+def test_e2e_seeds_only_after_readiness_without_restarting_migrations() -> None:
+    for compose in (_compose(), _template_compose(), _reference_compose()):
+        deps = compose["services"]["api"]["depends_on"]
+        assert deps["migrate"]["condition"] == "service_completed_successfully"
+    for workflow in (
+        ".github/workflows/conformance.yml",
+        "template/project/.github/workflows/ci.yml.jinja",
+        "template/project/.github/workflows/release.yml",
+    ):
+        lines = (_REPO_ROOT / workflow).read_text().splitlines()
+        [seed] = [i for i,line in enumerate(lines) if "docker compose" in line and line.endswith(" seed")]
+        assert lines[seed].endswith(" run --rm --no-deps seed")
+        assert any(line.endswith(" up -d --wait api web") for line in lines[:seed])
+
+
 def test_seed_follows_a_completed_migrate() -> None:
     deps = _compose()["services"]["seed"]["depends_on"]
     assert deps["migrate"]["condition"] == "service_completed_successfully"
