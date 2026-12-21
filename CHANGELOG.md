@@ -12,6 +12,10 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Scoped verification now reruns the frontend type check when the API contract
+  or control plane changes. Regenerating the typed client can introduce or fix
+  a type error even when no frontend source file changed.
+
 - Rule checks in a service batch look up the history of the affected row.
   Checking independent rows no longer scans the whole transaction per row.
   `terp guide service` shows how to group audited calls with `write_transaction`.
