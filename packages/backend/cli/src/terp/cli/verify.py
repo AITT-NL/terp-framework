@@ -49,7 +49,6 @@ import subprocess
 import sys
 import textwrap
 import tomllib
-from contextlib import redirect_stdout
 from dataclasses import dataclass
 
 from terp.cli.verify_checks import AUTHZ_SURFACE, DIFF_MUTATIONS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
@@ -1852,8 +1851,7 @@ def _run_api_client(root: pathlib.Path) -> tuple[int, str]:
     to the app. Where git cannot say whether it is tracked, nothing is exported over it.
     """
     from terp.cli.api_contract import CONTRACT_ARTIFACT
-    from terp.cli.api_contract_check import contract_tracking
-    from terp.cli.openapi import export_openapi
+    from terp.cli.api_contract_check import contract_tracking, export_for_client
 
     frontend = root / "frontend"
     missing = _missing_workspace(root, "frontend", "api-client")
@@ -1885,22 +1883,9 @@ def _run_api_client(root: pathlib.Path) -> tuple[int, str]:
     if tracking.state == "tracked":
         source = f"read the committed {CONTRACT_ARTIFACT} (api-contract holds it to the app)"
     else:
-        previous = pathlib.Path.cwd()
-        try:
-            # export_openapi resolves the app package relative to its app_root.
-            os.chdir(root)
-            with redirect_stdout(sys.stderr):
-                written = export_openapi(out=CONTRACT_ARTIFACT, app_root=".")
-        except SystemExit as refusal:  # an app ref that resolves to no FastAPI app
-            return 1, f"could not export the OpenAPI document: {refusal}"
-        except Exception as exc:
-            return 1, (
-                f"could not export the OpenAPI document ({type(exc).__name__}). "
-                "Check the model imports and run `terp openapi` for details."
-            )
-        finally:
-            os.chdir(previous)
-        source = f"wrote {written.name}"
+        code, source = export_for_client(root)
+        if code:
+            return code, source
     completed = _run_argv(["npm", "--prefix", "frontend", "run", "generate"], root)
     output = f"{source}\n{completed.stdout}{completed.stderr}"
     if completed.returncode != 0:
