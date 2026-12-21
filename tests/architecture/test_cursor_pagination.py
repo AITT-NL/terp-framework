@@ -84,6 +84,7 @@ def test_cursor_round_trips() -> None:
         encode_cursor(datetime(2026, 1, 1, tzinfo=UTC), uuid.uuid4())[:-4] + "zzz=",
         "/w==",  # valid base64, not valid UTF-8
     ],
+    ids=["not-base64", "not-ascii", "not-keyset", "bad-padding", "not-utf8"],
 )
 def test_a_tampered_cursor_maps_to_a_typed_400(garbled: str) -> None:
     with pytest.raises(ValidationFailedError):

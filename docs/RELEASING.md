@@ -255,7 +255,7 @@ up and re-run the failed jobs.
    run the command the workflow runs, not an approximation of it:
 
    ```bash
-   uv run coverage run -m pytest && uv run coverage report
+   uv run coverage run -m pytest -n auto && uv run coverage combine && uv run coverage report
    ```
 
    `pytest` alone is not the gate. Coverage is `fail_under = 100`, so a passing suite and a

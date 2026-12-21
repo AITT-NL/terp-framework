@@ -55,13 +55,16 @@ jobs:
       # `coverage run -m pytest`, not `pytest --cov`: coverage must start before
       # pytest loads its entry-point plugins, or the kernel imported by terp-core's
       # own pytest plugin executes untraced and its import-time lines read as missed.
+      # `-n auto` runs one xdist worker per CPU; coverage measures every worker and every
+      # subprocess a test starts, and `combine` joins their data files (ADR 0247).
       - name: Run the gate (tests + arch rules + 100% coverage)
         env:
           # This runner has a Docker engine, and one test holds the .dockerignore matcher to
           # the engine's own builder: here a missing engine fails it instead of skipping it.
           TERP_REQUIRE_DOCKER_ENGINE: "1"
         run: |
-          uv run coverage run -m pytest
+          uv run coverage run -m pytest -n auto
+          uv run coverage combine
           uv run coverage report
 
   # The lower bound of `requires-python = ">=3.13"`, proved instead of claimed. The
@@ -87,7 +90,7 @@ jobs:
       - name: Run the suite on the oldest supported interpreter
         env:
           TERP_REQUIRE_DOCKER_ENGINE: "1"  # as in the gate
-        run: uv run --python 3.13 pytest
+        run: uv run --python 3.13 pytest -n auto
 
   # The contracts at packages/spec are a package of their own (ADR 0235). The framework gate
   # above only proves the framework's readers; this job asks the package's own questions.

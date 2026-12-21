@@ -155,7 +155,8 @@ jobs:
         env:
           TERP_REQUIRE_DOCKER_ENGINE: "1"
         run: |
-          uv run coverage run -m pytest
+          uv run coverage run -m pytest -n auto
+          uv run coverage combine
           uv run coverage report
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         # zizmor: ignore[cache-poisoning] this SHA is v4.4.0, which caches only

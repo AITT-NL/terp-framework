@@ -116,6 +116,7 @@ def test_an_edit_made_while_the_example_runs_changes_nothing_it_checks(tmp_path,
         (FloatConvertor(), "1.5", True),
         (StringConvertor(), "quote one", True),
     ],
+    ids=["uuid", "uuid-word", "uuid-digit", "int", "int-text", "int-negative", "float-text", "string"],
 )
 def test_a_path_value_is_one_its_parameters_pattern_takes(convertor, value: Any, taken: bool):
     """A value its pattern does not match goes to no route, or to a sibling, so its answer is
