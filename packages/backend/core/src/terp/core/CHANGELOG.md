@@ -10,7 +10,11 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
-## Unreleased
+## 0.53.0 — 2026-12-21
+
+- Pages and workspaces can use visually hidden titles, inline mobile
+  header actions and edge-to-edge canvases. Existing apps opt in to
+  each change separately.
 
 - `terp release gate` reads schedules from the application backend when a web
   app also builds a browser test image. It still refuses a build without a
