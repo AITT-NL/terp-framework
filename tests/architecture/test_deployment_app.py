@@ -102,14 +102,20 @@ def test_failed_model_import_keeps_one_verify_report(tmp_path, monkeypatch, caps
     """A broken module fails inspection and leaves the next check runnable."""
     monkeypatch.setattr(deployment_app, "APP_REF", "broken_entry:build")
     root = project(
-        tmp_path, seed(), files={
+        tmp_path,
+        seed(),
+        files={
             "broken_entry.py": "import broken_model\n",
             "broken_model.py": f"print('loading models')\nraise {failure}('sensitive text')\n",
         },
     )
     with pytest.raises(SystemExit) as stopped:
-        main(["verify", "--profile", "quick", "--root", str(root), "--only", "deployment",
-              "--only", "generated", "--format", "json"])
+        main(
+            [
+                "verify", "--profile", "quick", "--root", str(root),
+                "--only", "deployment", "--only", "generated", "--format", "json",
+            ]
+        )
     assert stopped.value.code == 1
     stdout = capsys.readouterr().out
     report = json.loads(stdout)

@@ -12,8 +12,8 @@ decision, 0001 onwards.
 
 ## Unreleased
 
-- `terp verify --format json` now reports a failed deployment check when an installed
-  app fails during import or construction. The remaining checks still run. A checkout
+- `terp verify --format json` now reports failed deployment and API client checks when
+  app imports fail during inspection or export. The remaining checks still run. A checkout
   without an app entry module retains its explicit skip note.
 
 ## 0.53.0 — 2026-12-21

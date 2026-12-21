@@ -49,6 +49,7 @@ import subprocess
 import sys
 import textwrap
 import tomllib
+from contextlib import redirect_stdout
 from dataclasses import dataclass
 
 from terp.cli.verify_checks import AUTHZ_SURFACE, DIFF_MUTATIONS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
@@ -1888,9 +1889,15 @@ def _run_api_client(root: pathlib.Path) -> tuple[int, str]:
         try:
             # export_openapi resolves the app package relative to its app_root.
             os.chdir(root)
-            written = export_openapi(out=CONTRACT_ARTIFACT, app_root=".")
+            with redirect_stdout(sys.stderr):
+                written = export_openapi(out=CONTRACT_ARTIFACT, app_root=".")
         except SystemExit as refusal:  # an app ref that resolves to no FastAPI app
             return 1, f"could not export the OpenAPI document: {refusal}"
+        except Exception as exc:
+            return 1, (
+                f"could not export the OpenAPI document ({type(exc).__name__}). "
+                "Check the model imports and run `terp openapi` for details."
+            )
         finally:
             os.chdir(previous)
         source = f"wrote {written.name}"
