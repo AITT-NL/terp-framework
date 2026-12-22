@@ -348,7 +348,7 @@ class ModuleAccess:
 
 @dataclass(frozen=True)
 class ModuleSpec:
-    """The single manifest a module exposes — the entire public extension API.
+    """The single manifest a module exposes: the entire extension API.
 
     Only ``name`` is required. ``policy`` is intentionally optional here so the
     composition root can **fail closed** on a missing policy (deny-by-default)
@@ -365,9 +365,9 @@ class ModuleSpec:
     as ADR 0067 meant it (ADR 0251); until then a body is held to the global cap. Set it
     when the routes that need the ceiling read the body themselves, in the handler, as the
     files upload does. Leave it off for a module whose large body is JSON or a body
-    parameter: the framework reads those before the guard. The body comes at the client's
-    pace, so such a route gives its database connection back before it reads
-    (``session.rollback()``).
+    parameter, an ``UploadFile`` among them: the framework reads those before the guard.
+    The body comes at the client's pace, so such a route gives its database connection back
+    before it reads (``session.rollback()``).
 
     ``rate_limit`` is the same declaration for request *rate* (ADR 0138), and is
     the half that was missing. An app's general limit is sized for its ordinary
