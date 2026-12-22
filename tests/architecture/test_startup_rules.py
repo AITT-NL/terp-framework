@@ -344,6 +344,7 @@ def test_in_development_a_difference_is_a_warning_and_the_app_starts(
         (b'{"schemaVersion": 1, "rules": {}}', "it holds no list of rules"),
         (b'{"schemaVersion": 1, "rules": [{"table": "t"}]}', "a rule in it has no id"),
         (b'{"schemaVersion": 1, "rules": ["x"]}', "a rule in it has no id"),
+        (b'{"schemaVersion": 1, "rules": [{"id":"a.b","kind":"future"}]}', "Unsupported rule kind for a.b"),
         (b'{"schemaVersion": 1, "rules": [{"id": "a.b"}, {"id": "a.b"}]}', "it records a.b twice"),
         (b"\xff\xfe", "codec can't decode"),
         (b"", "Expecting value"),

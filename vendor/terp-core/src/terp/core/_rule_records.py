@@ -28,6 +28,12 @@ def validate_metadata(rule_id: str, says: str, source: str | None) -> None:
         )
 
 
+def require_supported_rule(rule: dict) -> None:
+    """Never let an older reader present only the sentence of an unfamiliar rule."""
+    if rule.get("kind") not in ("invariant", "derived", "transitions"):
+        raise ValueError(f"Unsupported rule kind for {rule['id']}. Update the reader before reviewing these rules.")
+
+
 def rule_record(
     rule, table: str, kind: str, *, columns, reads, writes, dependencies, body
 ) -> dict:
