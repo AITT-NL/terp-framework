@@ -21,6 +21,7 @@ import ipaddress
 import socket
 import sys
 import threading
+import traceback
 import types
 import urllib.request
 import warnings
@@ -258,6 +259,33 @@ def test_localhost_by_name_is_resolved_and_held_at_the_connect() -> None:
         with socket.socket() as client:
             client.settimeout(1)
             client.connect(("localhost", port))  # loopback declared: the IPv4 answer passes
+
+
+def test_an_event_loop_refused_for_loopback_says_how_to_declare_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Windows has no socketpair of its own, so Python connects one over loopback, and every new
+    asyncio event loop asks for one. The traceback the process dies with names the remedy; the
+    message, all that an error response carries, stays the generic one."""
+    monkeypatch.setattr(socket, "socketpair", socket._fallback_socketpair)
+    install_egress_guard(EgressGuard(), resolver=_no_dns)
+    with pytest.raises(EgressRefusedError) as excinfo:
+        socket.socketpair()
+    assert _reason(excinfo) == "denied_address"
+    remedy = 'EgressGuard(infrastructure=("127.0.0.1",))'
+    assert remedy in "".join(traceback.format_exception(excinfo.value))
+    assert excinfo.value.message == str(excinfo.value) == "The outbound request was not permitted."
+
+    install_egress_guard(EgressGuard(infrastructure=("127.0.0.1",)), resolver=_no_dns)
+    asyncio.new_event_loop().close()
+
+
+def test_a_connect_the_app_makes_to_loopback_is_not_told_to_declare_it() -> None:
+    install_egress_guard(EgressGuard(), resolver=_no_dns)
+    with pytest.raises(EgressRefusedError) as excinfo:
+        socket.create_connection(("127.0.0.1", 9), timeout=1)
+    assert _reason(excinfo) == "denied_address"
+    assert not getattr(excinfo.value, "__notes__", [])
 
 
 def test_a_peer_that_is_neither_a_name_nor_an_address_is_refused() -> None:
