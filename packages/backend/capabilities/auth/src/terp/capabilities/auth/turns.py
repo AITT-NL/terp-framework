@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Coroutine
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from threading import Lock
 from typing import Any, TypeVar
 
@@ -86,9 +86,8 @@ class _Line:
         return place
 
     async def _comes(self, place: asyncio.Future[None], request: Request) -> bool:
-        # The request has been read, so the one thing still to be heard from its client is that
-        # it left. The server cancels nothing then: a password would be checked for nobody.
-        left = asyncio.ensure_future(request.receive())
+        # The server cancels nothing when a client leaves: a password would be checked for nobody.
+        left = asyncio.ensure_future(_left(request))
         try:
             await asyncio.wait({place, left}, timeout=self._longest_wait, return_when=asyncio.FIRST_COMPLETED)
         finally:
@@ -110,6 +109,19 @@ class _Line:
                 except RuntimeError:  # its event loop has closed: nobody is waiting there any more
                     continue
                 self._having.add(following)
+
+
+async def _left(request: Request) -> None:
+    """Return when the client has left, and at nothing else.
+
+    The request has been read, so that is the one thing still to be heard. An app's own
+    middleware may say something else though: the body again, or an error. It is not asked again
+    then, for it may never wait, and the event loop would come to nothing else.
+    """
+    with suppress(Exception):
+        if (await request.receive())["type"] == "http.disconnect":
+            return
+    await asyncio.Event().wait()
 
 
 _line = _Line(settings.PASSWORD_HASH_CONCURRENCY)
