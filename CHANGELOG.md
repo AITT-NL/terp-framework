@@ -12,6 +12,10 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- A value that a declared rule's column cannot hold is refused with what the column needs:
+  its maximum length, its range of whole numbers or its type. Two rules on one column no
+  longer report the same requirement twice.
+
 - The request session accepts `UNION`, `INTERSECT` and `EXCEPT` of ordinary selects as
   reads, without a write scope. Every branch keeps its row scope. A branch that writes is
   still refused.

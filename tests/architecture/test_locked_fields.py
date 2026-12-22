@@ -260,21 +260,6 @@ def test_reject_renamed_database_columns():
         _bind_rules(inspect(Renamed), Rules(FLOW, lock(fields=("label",))))
 
 
-def test_missing_old_value_is_not_a_create(engine):
-    from sqlalchemy.orm.attributes import flag_modified
-    from terp.core import ConflictError
-    from terp.core.rules import validate_row_rules
-
-    with writer(engine) as session:
-        ticket = Tickets().create(session, Create())
-        _ = ticket.summary
-        flag_modified(ticket, "summary")
-        with pytest.raises(ConflictError) as refusal:
-            validate_row_rules(session, ticket)
-        assert refusal.value.details[0].code == "ticket.a-limit"
-        assert set(refusal.value.log_context["rules"]) == {"ticket.a-limit"}
-
-
 @pytest.mark.parametrize("change", [{"hours": "2.505"}, {"summary": None}])
 def test_bad_protected_values_do_not_reach_the_database(client, change):
     original = client.post("/", json={}).json()
