@@ -12,6 +12,10 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- The request session accepts `UNION`, `INTERSECT` and `EXCEPT` of ordinary selects as
+  reads, without a write scope. Every branch keeps its row scope. A branch that writes is
+  still refused.
+
 - Generated projects can request `terp_app` and `terp_db_engine` from the
   `terp.core.testing` plugin. Each pytest worker reuses the app and migrates a
   template once per dialect. Each test gets its own database. See `terp guide

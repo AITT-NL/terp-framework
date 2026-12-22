@@ -20,6 +20,7 @@ from collections.abc import Callable, Sequence
 from fastapi import APIRouter
 from sqlmodel import SQLModel, Session
 
+from terp.core._rule_locks import decimal_dependencies
 from terp.core.base_models import BaseTable, BaseUpdateSchema
 from terp.core.base_service import BaseService
 from terp.core.rules import validate_rule_inputs
@@ -105,7 +106,8 @@ def build_crud_router[
     handler with ``@operation(...)``, applied here because the factory builds the
     handler rather than letting the caller decorate it.
     """
-    validate_rule_inputs(getattr(service, "model", None), create_schema, update_schema)
+    model = getattr(service, "model", None)
+    validate_rule_inputs(model, create_schema, update_schema)
     router = APIRouter(tags=list(tags or ()))
     page_model = Page[read_schema]
     # Name the routes after the entity rather than after the closures below. Left
@@ -189,7 +191,7 @@ def build_crud_router[
     # The endpoint survives inclusion in another router. Boot can identify the
     # table even when the module exposes its service only through generated CRUD.
     for endpoint in (list_items, create_item, get_item, update_item, delete_item):
-        endpoint.__terp_crud_model__ = getattr(service, "model", None)
+        endpoint.__terp_crud_model__ = model
 
     router.add_api_route(
         "/",
@@ -202,6 +204,7 @@ def build_crud_router[
         "/",
         create_item,
         methods=["POST"],
+        dependencies=decimal_dependencies(model, create_schema),
         response_model=read_schema,
         status_code=201,
         name=f"create_{entity}",
@@ -217,6 +220,7 @@ def build_crud_router[
         "/{item_id}",
         update_item,
         methods=["PATCH"],
+        dependencies=decimal_dependencies(model, update_schema),
         response_model=read_schema,
         name=f"update_{entity}",
     )
