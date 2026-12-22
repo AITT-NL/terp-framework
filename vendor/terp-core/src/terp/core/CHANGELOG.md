@@ -56,6 +56,10 @@ decision, 0001 onwards.
   app imports fail during inspection or export. The remaining checks still run. A checkout
   without an app entry module retains its explicit skip note.
 
+- Scoped verification now reruns the frontend type check when the API contract
+  or control plane changes. Regenerating the typed client can introduce or fix
+  a type error even when no frontend source file changed.
+
 ### Upgrade notes
 
 - **A release made with this version names contracts 0.57.0**, also when the app has no lock.
