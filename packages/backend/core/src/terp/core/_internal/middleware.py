@@ -27,16 +27,21 @@ from fastapi import FastAPI
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.cors import CORSMiddleware
-from starlette.requests import ClientDisconnect, Request
+from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from terp.core._request_log import CLIENT_CLOSED, AccessLogMiddleware
+from terp.core._request_log import AccessLogMiddleware
+from terp.core._request_size import (
+    RequestSizeLimitMiddleware,
+    _envelope,
+    _RequestSizeCaps,
+    _send_json_error,
+)
 from terp.core.idempotency import IdempotencyStore, StoredResponse
 from terp.core._internal.idempotency_replay import replay_response  # arch-allow-no-internal-imports: kernel middleware alone binds a stored response for guarded replay; exposing this context writer would let app modules forge replay state
 from terp.core._internal.session_guard import read_only_request  # arch-allow-no-internal-imports: kernel middleware must prohibit persistence throughout replay authentication and dependencies before the route binder runs
 from terp.core.logging import request_id_ctx
-from terp.core.request_authorization import on_admitted
 from terp.core.routing import MUTATING_METHODS
 from terp.core.security import SecurityConfig, SecurityHeaders, client_ip
 from terp.core.throttling import InMemoryThrottleStore, ThrottleStore
@@ -44,11 +49,6 @@ from terp.core.throttling import InMemoryThrottleStore, ThrottleStore
 _CallNext = Callable[[Request], Awaitable[Response]]
 
 _logger = logging.getLogger("terp.core")
-
-
-def _envelope(code: str, detail: str) -> dict[str, str]:
-    """A middleware-level error body matching the app's ``{code, detail, request_id}``."""
-    return {"code": code, "detail": detail, "request_id": request_id_ctx.get() or "-"}
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -316,172 +316,6 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         response.headers["X-RateLimit-Remaining"] = str(remaining)
         response.headers["X-RateLimit-Reset"] = str(reset)
         return response
-
-
-def _declared_length(scope: Scope) -> int | None:
-    """The request's declared ``Content-Length`` as an int, or ``None`` if absent/malformed."""
-    for key, value in scope.get("headers", []):
-        if key == b"content-length":
-            try:
-                return int(value.decode("latin-1"))
-            except ValueError:
-                return None
-    return None
-
-
-async def _send_too_large(send: Send, max_bytes: int) -> None:
-    await _send_json_error(
-        send, 413, "request_too_large", f"Request body exceeds the {max_bytes}-byte limit."
-    )
-
-
-async def _send_json_error(
-    send: Send,
-    status: int,
-    code: str,
-    detail: str,
-    *,
-    extra_headers: tuple[tuple[bytes, bytes], ...] = (),
-) -> None:
-    """Send the uniform ``{code, detail, request_id}`` envelope from an ASGI middleware."""
-    body = json.dumps(_envelope(code, detail)).encode("utf-8")
-    await send(
-        {
-            "type": "http.response.start",
-            "status": status,
-            "headers": [
-                (b"content-type", b"application/json"),
-                (b"content-length", str(len(body)).encode("latin-1")),
-                *extra_headers,
-            ],
-        }
-    )
-    await send({"type": "http.response.body", "body": body})
-
-
-class _RequestSizeCaps:
-    """The effective request-body cap for a path: a global cap plus per-mount overrides.
-
-    *overrides* maps a path prefix (a module mount, e.g. ``/api/v1/files``) to its
-    own cap (ADR 0067): a request whose path equals the prefix or lives under it
-    is bounded by that cap instead of the global one — the longest matching prefix
-    wins, and every unmatched path keeps the global cap (deny-by-default).
-
-    Shared by the two middlewares that bound a body, so the documented per-mount
-    allowance means the same thing to both. It used to live only on the size limiter,
-    which is how the idempotency buffer came to enforce a second, fixed cap that no
-    declaration could raise.
-    """
-
-    def __init__(self, max_bytes: int, overrides: Mapping[str, int] | None = None) -> None:
-        self.max_bytes = max_bytes
-        # Longest prefix first, so the most specific mount decides.
-        self._overrides = tuple(
-            sorted((overrides or {}).items(), key=lambda item: len(item[0]), reverse=True)
-        )
-
-    def for_path(self, path: str) -> int:
-        """The effective byte cap for *path*: its longest override prefix, else the global cap."""
-        for prefix, cap in self._overrides:
-            if path == prefix or path.startswith(prefix + "/"):
-                return cap
-        return self.max_bytes
-
-
-class RequestSizeLimitMiddleware:
-    """Reject over-large request bodies before they tie up a worker.
-
-    A declared ``Content-Length`` over the cap is refused up front with a clean
-    413. A body with no declared length (chunked/streaming) is counted on the fly
-    and cut off once it passes the cap, so an unbounded upload cannot exhaust the
-    worker. The app then sees a client that went away, and whatever it answers, the
-    client gets the same 413 (ADR 0251); only an answer already under way is left alone.
-
-    A client that does go away halfway is no error of the app: it is written on the
-    access line as a 499, whether the app let the disconnect out or ended without an
-    answer.
-
-    The cap for a given path comes from :class:`_RequestSizeCaps` — the global
-    ``max_bytes`` unless a longer mount prefix declares its own (ADR 0067). For a mount in
-    *after_guard* its own cap starts when the route's guard lets the caller through, and
-    whatever reads the body before that has the global one (ADR 0251).
-    """
-
-    def __init__(
-        self,
-        app: ASGIApp,
-        *,
-        max_bytes: int,
-        overrides: Mapping[str, int] | None = None,
-        after_guard: Collection[str] = (),
-    ) -> None:
-        self.app = app
-        self._caps = _RequestSizeCaps(max_bytes, overrides)
-        self._before_guard = _RequestSizeCaps(
-            max_bytes,
-            {mount: cap for mount, cap in (overrides or {}).items() if mount not in after_guard},
-        )
-
-    def _cap_for(self, path: str) -> int:
-        """The effective byte cap for *path*: its longest override prefix, else the global cap."""
-        return self._caps.for_path(path)
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-
-        path = scope.get("path", "")
-        cap = self._cap_for(path)
-        declared = _declared_length(scope)
-        if declared is not None and declared > cap:
-            await _send_too_large(send, cap)
-            return
-
-        limit = min(cap, self._before_guard.for_path(path))
-
-        def allow_the_whole_cap() -> None:
-            nonlocal limit
-            limit = cap
-
-        on_admitted(scope, allow_the_whole_cap)
-        seen = 0
-        passed: int | None = None  # the limit the body went over
-        gone = answered = False
-
-        async def counting_receive() -> Message:
-            nonlocal seen, passed, gone
-            if passed is None:
-                message = await receive()
-                seen += len(message.get("body", b"") or b"")
-                if seen <= limit:
-                    gone = message["type"] == "http.disconnect"
-                    return message
-                passed = limit
-            return {"type": "http.disconnect"}
-
-        async def send_unless_cut_off(message: Message) -> None:
-            nonlocal answered
-            if answered or passed is None:
-                answered = True
-                await send(message)
-
-        try:
-            await self.app(scope, counting_receive, send_unless_cut_off)
-        except ClientDisconnect:
-            if answered or not (passed or gone):
-                raise
-        if answered:
-            return
-        if passed is not None:
-            await _send_too_large(send, passed)
-        elif gone:
-            await _send_json_error(
-                send,
-                CLIENT_CLOSED,
-                "client_closed_request",
-                "The client went away before it had sent the whole request.",
-            )
 
 
 class NonFiniteJsonMiddleware:

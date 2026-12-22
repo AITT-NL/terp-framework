@@ -50,6 +50,7 @@ from terp.core.app import (
     register_error_handlers,
 )
 from terp.core._redaction import REDACTED as _REDACTED
+from terp.core._request_size import _declared_length
 from terp.core.logging import (
     RedactingFilter,
     RequestContextFilter,
@@ -63,7 +64,6 @@ from terp.core._internal.middleware import (
     RequestIdMiddleware,
     RequestSizeLimitMiddleware,
     SecurityHeadersMiddleware,
-    _declared_length,
     _forwarded_client_ip,
     _rate_limit_key,
 )
