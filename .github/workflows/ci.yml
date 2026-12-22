@@ -309,6 +309,8 @@ jobs:
           tests/architecture/test_declared_invariants.py
           tests/architecture/test_declared_comparisons.py
           tests/architecture/test_declared_transitions.py
+          tests/architecture/test_lock_rule_examples.py::test_a_service_refuses_in_the_order_the_disagreements_assume
+          tests/architecture/test_lock_rule_tools.py::test_a_scan_checks_the_other_rules_and_lists_each_lock
           tests/architecture/test_locked_contract.py
           tests/architecture/test_locked_fields.py
           tests/architecture/test_locked_history.py

@@ -9,13 +9,19 @@ from unittest.mock import patch
 import pytest
 
 from terp.cli.rule_condition_examples import _condition
-from terp.cli.rule_examples import _comparable_values
+from terp.cli.rule_example_values import _comparable_values
+from terp.cli.rule_kinds import unhandled_kind
 from terp.core import SoftDeleteMixin
 from terp.core._commit_validation import commit_validation
 from terp.core._rule_invariants import BoundInvariant
 from terp.core._rule_transitions import BoundTransitions
 from terp.core.errors import AppError
 from terp.core.rules import example_content_hash
+
+
+#: The bindings whose decision a run can edit. A field lock judges again at commit, against the
+#: declared binding, so an edit of its first judgement alone would look like a surviving one.
+_BINDINGS = {"invariant": BoundInvariant, "transitions": BoundTransitions}
 
 
 def _attribute_names(node, names):
@@ -77,6 +83,8 @@ def _matches_operation(example, session, state):
 
 class OperationProbe:
     def __init__(self, request):
+        if request["kind"] not in _BINDINGS:
+            raise unhandled_kind(request, "The operation replay")
         self.request = request
         self.cases = {}
         self.rows = {}
@@ -109,11 +117,7 @@ class OperationProbe:
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_call(self, item):
-        cls = (
-            BoundTransitions
-            if self.request["kind"] == "transitions"
-            else BoundInvariant
-        )
+        cls = _BINDINGS[self.request["kind"]]
         original = cls.apply
         body = self.request["body"]
 

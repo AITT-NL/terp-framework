@@ -147,11 +147,25 @@ def scan_database(raw_url, plans):
             records = [
                 record
                 for mapper, plan, schema in plans
+                if plan.revisions
                 for record in _scan_table(connection, mapper, plan, schema)
             ]
     finally:
         engine.dispose()
-    return {"rules": sorted(records, key=lambda record: record["id"])}
+    unproven = [
+        {
+            "id": key,
+            "contentHash": revision,
+            "table": mapper.local_table.fullname,
+            "reason": "needs_change_history",
+        }
+        for mapper, plan, _ in plans
+        for key, revision in plan.unproven.items()
+    ]
+    return {
+        "rules": sorted(records, key=lambda record: record["id"]),
+        "not_checked": sorted(unproven, key=lambda record: record["id"]),
+    }
 
 
 def _plans(root, package):
@@ -178,10 +192,10 @@ def _plans(root, package):
     plans = []
     for mapper in SQLModel._sa_registry.mappers:
         plan = StoredRulePlan(mapper.class_)
-        if plan.revisions:
+        if declared := plan.revisions | plan.unproven:
             schema = None
             if get_settings().DB_SCHEMA_LAYOUT == "per-module":
-                schema = owners[next(iter(plan.revisions))]
+                schema = owners[next(iter(declared))]
                 if not schema:
                     raise ScanError(
                         f"No migration schema owns {mapper.local_table.fullname}."
@@ -203,6 +217,10 @@ def _text(report):
                 for item in finding["issues"]
             ]
             lines.append(f"  {finding['row_id']}  {', '.join(reasons)}")
+    for lock in report["not_checked"]:
+        lines.append(
+            f"{lock['id']}  not checked. A field lock judges changes, and stored rows do not show them."
+        )
     return "\n".join(lines) or "No declared business rules."
 
 

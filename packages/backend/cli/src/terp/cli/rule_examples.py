@@ -4,25 +4,24 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from datetime import UTC, date, datetime, time
 from decimal import Decimal, InvalidOperation
-from functools import cache
+from itertools import chain
 from stat import S_ISREG
-from uuid import UUID
 
-from pydantic import ConfigDict, TypeAdapter
 from sqlmodel import SQLModel
-from sqlmodel.sql.sqltypes import AutoString
 
 from terp.cli.rule_condition_examples import condition_candidates, condition_coverage
 from terp.cli.rule_decimal_examples import decimal_column, decimal_targets
 from terp.cli.rule_example_report import render_examples
+from terp.cli.rule_example_values import _checked_examples, _example_columns, _scalar_kind
 from terp.cli.rule_formula_examples import (
     calculated_condition_rows,
     formula_coverage,
     formula_plans,
 )
 from terp.cli.rule_historical_examples import bound_edit, by_status, condition_history
+from terp.cli.rule_kinds import unhandled_kind
+from terp.cli.rule_lock_examples import lock_coverage
 from terp.cli.rule_steps import inclusive_decimal_bound
 from terp.cli.rule_transition_examples import transition_coverage
 from terp.cli.rules_approvals import APPROVALS, _decisions
@@ -34,10 +33,7 @@ from terp.cli.rules_surface import (
     _validator,
 )
 from terp.cli.schema import project_schema
-from terp.core import BaseSchema, Instant, UtcDateTime
-from terp.core._rule_invariants import _portable_text
-from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
-from terp.core.rules import DecimalColumn, example_content_hash
+from terp.core.rules import example_content_hash
 
 EXAMPLES = "rules-examples.json"
 
@@ -212,112 +208,12 @@ def boundary_coverage(rules, examples):
     return coverage
 
 
-def _scalar_kind(column):
-    if isinstance(column.type, AutoString):
-        return str
-    try:
-        kind = column.type.python_type
-    except NotImplementedError:
-        return None
-    return (
-        kind
-        if kind in (str, bool, int, float, Decimal, date, datetime, time, UUID)
-        else None
-    )
-
-
-@cache
-def _adapter(kind, nullable, request):
-    if request and kind is datetime:
-        kind = Instant
-    return TypeAdapter(
-        kind | None if nullable else kind,
-        config=ConfigDict(
-            allow_inf_nan=False,
-            str_strip_whitespace=request
-            and BaseSchema.model_config["str_strip_whitespace"],
-        ),
-    )
-
-
-def _scalar_value(column, kind, value, request):
-    if kind is Decimal and value is not None and not isinstance(value, str):
-        raise ValueError("Decimal example fields use strings")
-    value = _adapter(kind, column.nullable, request).validate_python(value)
-    if value is None:
-        return None
-    if isinstance(column.type, UtcDateTime) and value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    if kind is str:
-        length = getattr(column.type, "length", None)
-        if not _portable_text(value) or (length is not None and len(value) > length):
-            raise ValueError("Example text does not fit the column")
-    if (
-        kind is Decimal
-        and getattr(column.type, "precision", None) is not None
-        and column.type.scale is not None
-    ):
-        decimal = DecimalColumn(
-            column.name, column.type.precision, column.type.scale, False
-        )
-        if decimal.decimal(value) is None:
-            raise ValueError("Example decimal does not fit the column")
-    return value
-
-
-def _comparable_values(row, columns, *, request=False):
-    values = {}
-    for name, value in row.items():
-        column = columns[name]
-        if (kind := _scalar_kind(column)) is not None:
-            values[name] = _scalar_value(column, kind, value, request)
-    return values
-
-
-def _checked_rows(example, editable, columns):
-    patch = example["changes"]
-    if not patch.keys() <= editable:
-        return None
-    try:
-        return (
-            _comparable_values(example.get("before", {}), columns),
-            _comparable_values(patch, columns, request=True),
-            _comparable_values(example["expected"].get("values", {}), columns),
-        )
-    except (KeyError, ValueError):
-        return None
-
-
-def _checked_examples(examples, editable, columns, soft_delete):
-    return [
-        (example, rows)
-        for example in examples
-        if not (soft_delete and example.get("before", {}).get("deleted_at") is not None)
-        if (rows := _checked_rows(example, editable, columns)) is not None
-    ]
-
-
-def _example_columns(table, producers):
-    columns = {column.name: column for column in table.columns}
-    editable = {
-        c.name
-        for c in columns.values()
-        if not (
-            c.primary_key
-            or c.computed is not None
-            or c.identity is not None
-            or c.name in _MANAGED_INPUT_COLUMNS
-            or c.name in producers
-        )
-    }
-    return columns, editable
-
-
 def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
     by_rule = _by_rule(examples)
     boundaries = []
     historical = []
     transitions = []
+    locks = []
     other_issues = defaultdict(list)
     leaves = defaultdict(list)
     formulas = []
@@ -333,9 +229,13 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
         comparable = {
             name for name in editable if _scalar_kind(columns[name]) is not None
         }
-        for rule in declarations:
-            key = rule["id"]
-            checked = _checked_examples(by_rule[key], editable, columns, soft_delete)
+        by_id = {rule["id"]: rule for rule in declarations}
+        typed = {
+            key: _checked_examples(by_rule[key], editable, columns, soft_delete)
+            for key in by_id
+        }
+        for key, rule in by_id.items():
+            checked = typed[key]
             if rule["kind"] == "derived":
                 criteria, issues = formula_coverage(rule, plans[key], checked, editable)
                 formulas.extend(criteria)
@@ -347,6 +247,14 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
                     transitions.extend(criteria)
                     other_issues["transition_disagreements"].extend(issues)
                 continue
+            if rule["kind"] == "locked_fields":
+                every = chain.from_iterable(typed.values())
+                criteria, issues = lock_coverage(rule, by_id, every)
+                locks.extend(criteria)
+                other_issues["lock_disagreements"].extend(issues)
+                continue
+            if rule["kind"] != "invariant":
+                raise unhandled_kind(rule, "The rule example check")
             calculations = {
                 name: producers[name] for name in rule["reads"] if name in producers
             }
@@ -422,6 +330,7 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
             for name in ("null_tests", "text_comparisons", "column_comparisons")
         },
         "transitions": sorted(transitions, key=lambda item: item["ruleId"]),
+        "field_locks": sorted(locks, key=lambda item: (item["ruleId"], item["from"])),
     }
 
 
@@ -470,16 +379,7 @@ def verify_examples(root, note_prefix):
                 "except (OSError, ValueError) as exc: sys.exit(str(exc))",
             )
         else:
-            report = {
-                "boundaries": [],
-                "historical_edits": [],
-                "transitions": [],
-                "null_tests": [],
-                "text_comparisons": [],
-                "column_comparisons": [],
-                "formulas": [],
-                "formula_disagreements": [],
-            }
+            report = _table_coverage([], [], {})
+        return render_examples(report, note_prefix)
     except (OSError, ValueError) as exc:
         return 1, f"Could not check {EXAMPLES}. {exc}", {"examples_state": "unreadable"}
-    return render_examples(report, note_prefix)

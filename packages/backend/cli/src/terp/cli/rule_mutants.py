@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Context, localcontext
 
 from terp.cli.rule_decimal_examples import decimal_column
+from terp.cli.rule_kinds import unhandled_kind
 from terp.cli.rule_steps import literal_node, literal_value, shifted
 from terp.core._rule_expressions import _quantize
 
@@ -115,7 +116,9 @@ def edits(rule):
     if rule["kind"] == "transitions":
         yield from _moves(body)
         return
-    root = "formula" if rule["kind"] == "derived" else "condition"
+    root = {"derived": "formula", "invariant": "condition"}.get(rule["kind"])
+    if root is None:
+        raise unhandled_kind(rule, "Rule mutation")
     for path, node in _nodes(body[root]):
         for label, replacement in _alternatives(node, rule):
             name = ".".join((root, *path, label))
@@ -206,10 +209,10 @@ def _ticks(literal, column):
 
 
 def normal_form(rule, body):
-    if "formula" in body:
+    if rule["kind"] == "derived":
         terms, _ = _formula_key(body["formula"], rule["columns"])
         return tuple(sorted(terms.items()))
-    if "moves" in body:
+    if rule["kind"] == "transitions":
         return tuple(
             sorted(
                 (m["from"], m["to"], m.get("permission", ""))
@@ -217,4 +220,6 @@ def normal_form(rule, body):
                 if m["from"] != m["to"]
             )
         )
-    return _condition_key(body["condition"], rule["columns"])
+    if rule["kind"] == "invariant":
+        return _condition_key(body["condition"], rule["columns"])
+    raise unhandled_kind(rule, "Rule mutation")

@@ -3,7 +3,54 @@
 from itertools import chain
 
 
+def _formula(issue):
+    fields = ", ".join(issue["fields"])
+    problem = (
+        f"the calculation exceeds the column range for {fields}"
+        if issue["reason"] == "formula_out_of_range"
+        else f"the recorded values disagree with the declaration for {fields}"
+    )
+    return f"{issue['ruleId']}: {issue['exampleId']} ({issue['status']}): {problem}."
+
+
+def _transition(issue):
+    return (
+        f"{issue['ruleId']}: {issue['exampleId']} ({issue['status']}) expects "
+        f"{issue['expected']} on {issue['from']!r} to {issue['to']!r}. "
+        f"The move declaration indicates {issue['moveDecision']}."
+    )
+
+
+def _invariant(issue):
+    return (
+        f"{issue['ruleId']}: {issue['exampleId']} ({issue['status']}) expects "
+        f"{issue['expected']}. The row condition indicates {issue['conditionDecision']}."
+    )
+
+
+def _lock(issue):
+    fields = ", ".join(issue["fields"]) or "no protected field"
+    return (
+        f"{issue['ruleId']}: {issue['exampleId']} ({issue['status']}, for {issue['exampleRuleId']}) "
+        f"expects {issue['expected']} on a save that changes {fields} and finds {issue['field']} at "
+        f"{issue['from']!r}. The field lock indicates {issue['lockDecision']}."
+    )
+
+
+#: The words for each list of examples that contradict a declaration.
+_CONTRADICTIONS = {
+    "formula_disagreements": _formula,
+    "transition_disagreements": _transition,
+    "invariant_disagreements": _invariant,
+    "lock_disagreements": _lock,
+}
+
+
 def render_examples(report, note_prefix):
+    contradictions = {name for name in report if name.endswith("_disagreements")}
+    if unknown := contradictions - _CONTRADICTIONS.keys():
+        # Without words for them, the report would read as if every example agreed.
+        raise ValueError(f"No words for {', '.join(sorted(unknown))}.")
     if not any(report.values()):
         return (
             0,
@@ -12,7 +59,7 @@ def render_examples(report, note_prefix):
         )
     gaps = []
     for item in chain.from_iterable(
-        rows for name, rows in report.items() if not name.endswith("_disagreements")
+        rows for name, rows in report.items() if name not in contradictions
     ):
         if not item["confirmed"]:
             proposed = (
@@ -26,28 +73,11 @@ def render_examples(report, note_prefix):
             gaps.append(
                 f"{item['ruleId']}: No confirmed example for {item['description']}. Expected outcome: {expected}.{proposed}"
             )
-    details = []
-    for issue in report["formula_disagreements"]:
-        fields = ", ".join(issue["fields"])
-        problem = (
-            f"the calculation exceeds the column range for {fields}"
-            if issue["reason"] == "formula_out_of_range"
-            else f"the recorded values disagree with the declaration for {fields}"
-        )
-        details.append(
-            f"{issue['ruleId']}: {issue['exampleId']} ({issue['status']}): {problem}."
-        )
-    for issue in report.get("transition_disagreements", ()):
-        details.append(
-            f"{issue['ruleId']}: {issue['exampleId']} ({issue['status']}) expects "
-            f"{issue['expected']} on {issue['from']!r} to {issue['to']!r}. "
-            f"The move declaration indicates {issue['moveDecision']}."
-        )
-    for issue in report.get("invariant_disagreements", ()):
-        details.append(
-            f"{issue['ruleId']}: {issue['exampleId']} ({issue['status']}) expects "
-            f"{issue['expected']}. The row condition indicates {issue['conditionDecision']}."
-        )
+    details = [
+        words(issue)
+        for name, words in _CONTRADICTIONS.items()
+        for issue in report.get(name, ())
+    ]
     if details:
         label = (
             "Formula"

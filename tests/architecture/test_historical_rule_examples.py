@@ -18,7 +18,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.types import UserDefinedType
 
-from terp.cli import rule_examples
+from terp.cli import rule_example_values, rule_examples
 from terp.cli.rule_historical_examples import bound_edit
 from terp.cli.rule_steps import Bound as _DecimalBound
 from terp.cli.schema import build_schema_graph
@@ -209,6 +209,7 @@ def test_only_rules_in_the_inspected_graph_contribute_examples(tmp_path, monkeyp
         "boundaries": [],
         "historical_edits": [],
         "transitions": [],
+        "field_locks": [],
         "null_tests": [],
         "text_comparisons": [],
         "column_comparisons": [],
@@ -222,8 +223,8 @@ def test_historical_edit_requires_another_comparable_column():
         def python_type(self):
             raise NotImplementedError
 
-    assert rule_examples._scalar_kind(Column(CustomType())) is None
-    assert rule_examples._scalar_kind(Column(JSON())) is None
+    assert rule_example_values._scalar_kind(Column(CustomType())) is None
+    assert rule_example_values._scalar_kind(Column(JSON())) is None
 
 
 def test_opaque_fields_can_accompany_a_provable_unrelated_edit():
@@ -247,7 +248,7 @@ def test_opaque_fields_can_accompany_a_provable_unrelated_edit():
             example,
             _DecimalBound("amount", "<=", Decimal("25")),
             unrelated,
-            rule_examples._checked_rows(example, fields.keys(), fields),
+            rule_example_values._checked_rows(example, fields.keys(), fields),
         )
 
     assert counts(historical["changes"])
@@ -266,14 +267,14 @@ def test_timestamp_edit_uses_request_offsets_and_the_stored_utc_instant():
     columns = {"moment": Column("moment", UtcDateTime(), nullable=True)}
     naive = {"moment": "2026-03-01T10:00:00"}
     offset = {"moment": "2026-03-01T11:00:00+01:00"}
-    stored = rule_examples._comparable_values(naive, columns)
+    stored = rule_example_values._comparable_values(naive, columns)
     assert stored["moment"] == datetime(2026, 3, 1, 10, tzinfo=UTC)
-    assert rule_examples._comparable_values(offset, columns, request=True) == stored
+    assert rule_example_values._comparable_values(offset, columns, request=True) == stored
     assert Change.model_validate(offset).moment == stored["moment"]
     with pytest.raises(ValueError, match="offset"):
         Change.model_validate(naive)
     with pytest.raises(ValueError, match="offset"):
-        rule_examples._comparable_values(naive, columns, request=True)
+        rule_example_values._comparable_values(naive, columns, request=True)
 
 
 def test_impossible_historical_edits_do_not_create_gaps():
