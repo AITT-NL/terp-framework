@@ -234,8 +234,9 @@ function, so a full run of the framework is hours, and no single change should p
   written lines, by absolute path, with a file name and a checkout directory Stryker would read
   as a glob, and a brace refused), a mutant no test covers, an excused mutant, each way there is
   nothing to judge, a frontend with no test, and each refusal. The template-acceptance job runs
-  it with the real Stryker on every render that has a frontend: a tested function in `[id].ts`,
-  on a line a comment opens, is green, and a new file no test imports is red and named.
+  it with the real Stryker on every render that has a frontend: a module `terp new module` writes
+  is green on the change that adds it, a tested function in `[id].ts`, on a line a comment opens,
+  is green, and a new file no test imports is red and named.
 - **The frontend rule.** `no-mutation-pragmas` in `@terpjs/eslint-boundaries`, with its catalog
   entry, corpus and rule page, held by the frontend catalog and corpus tests (a marker excuses
   `disable next-line`; one above a disable that holds past its next line is still refused).
