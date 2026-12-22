@@ -46,6 +46,23 @@ decision, 0001 onwards.
   app imports fail during inspection or export. The remaining checks still run. A checkout
   without an app entry module retains its explicit skip note.
 
+- **Files over 1 MiB reach the API in production.** The web container refused every request body
+  over 1 MiB with an HTML page of nginx, while the files capability takes 25 MiB. Development
+  has no nginx, so it only showed in production. nginx now has no limit of its own for the API,
+  and passes a body on while it arrives instead of writing it to its disk first. The API has the
+  one limit: 1 MiB, or what a module asks for. A body over it gets the API's 413, which names
+  the limit, also when the request does not say how long its body is. That used to be a 500, or
+  a 400 outside the error envelope (ADR 0251).
+
+  An upload holds no database connection while it arrives, and other requests are answered
+  while a file is stored. A client that goes away in the middle of its upload is a 499 on the
+  access line. It was an error with a traceback.
+
+- `ModuleSpec` has a new field, `large_body_after_guard`. With it a module's own
+  `max_request_bytes` starts when the guard lets the caller through, and until then the app's
+  general limit holds. The files module sets it. Set it in a module of your own when its routes
+  read the body themselves, in the handler (ADR 0251).
+
 ### Upgrade notes
 
 - **Check your Terp Studio before you declare a lock.** A lock is a new kind in
@@ -54,6 +71,23 @@ decision, 0001 onwards.
 - On a table with a lock, a statement that writes many rows at once is refused in every session,
   so also in a script that opens its own. Save each row through its service. Raw SQL is not
   checked.
+- **Build your web image again to take files over 1 MiB in production.** On `"build":
+  "generated"`, run `terp deployment render`: it writes the new `frontend/Dockerfile.prod`, and
+  `terp verify --only generated` is red until you do. Your `frontend/nginx.conf` can stay as it
+  is. On `"build": "own"`, add `client_max_body_size 0;` and `proxy_request_buffering off;` to
+  its `location /api/` block.
+- **A `client_max_body_size` of your own in the `server` block of `frontend/nginx.conf` still
+  holds,** as a second limit beside the API's. Remove it to leave the limit to the API. Outside
+  the `server` block nginx no longer starts with it (`"client_max_body_size" directive is
+  duplicate`): move it into the block, or remove it. `proxy_request_buffering` is the same.
+- If your `nginx.conf` passes requests on to something else beside the API, nginx now sends it
+  bodies of any size too. Set a `client_max_body_size` in that location.
+- A module of your own that declares `max_request_bytes` now gets that allowance in production
+  too. If its routes read the body themselves, set `large_body_after_guard=True` beside it.
+- An upload over the general limit is refused with a 413 when it carries an `Idempotency-Key`.
+  Send it without one. Terp's own upload hook sends none.
+- If you run the API with a read-only root, give it a writable `/tmp`. An upload over 1 MiB is
+  kept there while it arrives.
 
 ## 0.53.0 — 2026-12-21
 
