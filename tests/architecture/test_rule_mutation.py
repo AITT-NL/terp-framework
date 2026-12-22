@@ -69,6 +69,7 @@ def test_cli_runs_live_and_selects_changes_and_retirements(
     assert run_rules(args) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["counts"] == {"detected": 5, "survived": 1}
+    assert report["notMeasured"] == []
     assert report["rules"][0]["mutations"][0]["confirmed"] == ["good"]
     args.rule = ["absent"]
     assert run_rules(args) == 2 and "Unknown rule" in capsys.readouterr().err
