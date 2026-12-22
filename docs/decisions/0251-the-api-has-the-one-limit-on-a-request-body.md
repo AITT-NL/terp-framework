@@ -39,7 +39,7 @@ database connection for the whole of the second, and wrote the third as an error
    in its own `server` block wins there. The template's and the example's `nginx.conf` say the
    same in the `/api/` location, where people look for it.
 3. **A body over the limit gets the same answer, whether or not it names its length:** the typed
-   413 that names the limit. The API stops reading at the limit. Whatever the app makes of the
+   413 that names the limit. The API stops reading at the limit. Whatever the app answers to the
    body that was cut off, the client reads the 413. Only an answer that had already started is
    left alone.
 4. **A module's own allowance starts when its guard lets the caller through,** if the module

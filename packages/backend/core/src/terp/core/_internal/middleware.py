@@ -469,7 +469,7 @@ class RequestSizeLimitMiddleware:
         try:
             await self.app(scope, counting_receive, send_unless_cut_off)
         except ClientDisconnect:
-            if answered:
+            if answered or not (passed or gone):
                 raise
         if answered:
             return

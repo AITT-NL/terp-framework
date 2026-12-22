@@ -228,6 +228,16 @@ def test_a_failure_of_the_app_is_not_mistaken_for_the_cut_off_body() -> None:
     assert got.status is None
 
 
+def test_a_disconnect_that_is_not_about_this_body_goes_on() -> None:
+    """Nobody left and nothing was cut off, so the app raised it for a reason of its own."""
+
+    async def raises_it(scope: Any, receive: Any, send: Any) -> None:
+        raise ClientDisconnect
+
+    got = _exchange(RequestSizeLimitMiddleware(raises_it, max_bytes=10), [b"x" * 6])
+    assert isinstance(got.raised, ClientDisconnect) and got.status is None
+
+
 def _intake(**declared: Any) -> ModuleSpec:
     """A module with one route that reads its body itself and one that has FastAPI read it."""
     router = APIRouter()
