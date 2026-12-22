@@ -1,9 +1,10 @@
 {
   "name": "@terpjs/spec",
-  "version": "0.56.0",
+  "version": "0.57.0",
   "description": "The contracts Terp's programs read: the deployment, workbench and layout declarations, the resolved deployment, the finding and check-report formats, the assurance profile and the conversation stream. Data only: consumers resolve the root via require.resolve('@terpjs/spec/package.json').",
   "files": [
     "VERSION",
+    "docs",
     "findings.schema.json",
     "app-check-report.schema.json",
     "assurance-profile.schema.json",
