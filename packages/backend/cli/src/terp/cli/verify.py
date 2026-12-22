@@ -519,8 +519,7 @@ _FRONTEND_TYPECHECK = VerifyCheck(
     id="frontend-typecheck",
     category="build",
     command="npm --prefix frontend run typecheck",
-    # Regenerating the ignored client can break or repair unchanged consumers.
-    scope=("frontend/**", *_API_CLIENT.scope),
+    scope=("frontend/**", *_API_CLIENT.scope),  # a new client can break unchanged consumers
 )
 
 _BACKEND_TESTS = VerifyCheck(
