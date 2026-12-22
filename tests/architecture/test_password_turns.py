@@ -20,7 +20,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -32,6 +32,8 @@ from fastapi import APIRouter, FastAPI, Request
 from pydantic import ValidationError
 from sqlalchemy import Engine
 from sqlmodel import Session, SQLModel, func, select
+from starlette.middleware import Middleware
+from starlette.middleware.base import BaseHTTPMiddleware
 
 import terp.capabilities.auth as auth
 from terp.capabilities.auth import AUTH_OPERATIONS, NativeClients, build_login_module, create_access_token, hashing
@@ -39,6 +41,7 @@ from terp.capabilities.identity import IdentityService, RefreshTokenService, Ser
 from terp.capabilities.identity.schemas import ServiceAccountCreate
 from terp.capabilities.mail import MAIL_SEND, CapturingMailTransport, MailSettings, configure_mail, reset_mail
 from terp.capabilities.users import USERS_OPERATIONS, SelfService, UsersService, build_accounts_module
+from terp.capabilities.users import module as users_module
 from terp.core import (
     AppError,
     ControlPlane,
@@ -128,11 +131,16 @@ class _Stack:
     engine: Engine
     mail: CapturingMailTransport
     member: uuid.UUID
+    administrator: uuid.UUID
     machine: tuple[str, str]
 
     @property
     def bearer(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {create_access_token(subject=self.member, role=Roles.VIEWER)}"}
+        return _bearer(self.member, Roles.VIEWER)
+
+
+def _bearer(person: uuid.UUID, role: Roles) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_access_token(subject=person, role=role)}"}
 
 
 def _members_router() -> APIRouter:
@@ -147,8 +155,11 @@ def _members_router() -> APIRouter:
 
 
 @contextlib.contextmanager
-def _composed(url: str) -> Iterator[_Stack]:
-    """Every route that checks or sets a password and an ordinary read, over the app's own session."""
+def _composed(url: str, *, middleware: Sequence[Middleware] = ()) -> Iterator[_Stack]:
+    """Every route that checks or sets a password and an ordinary read, over the app's own session.
+
+    *middleware* is what an app adds of its own.
+    """
     identity, refresh, machines = IdentityService(), RefreshTokenService(), ServiceAccountService()
     users = UsersService(refresh_revoker=refresh.revoke_all_for_user)
     mail = CapturingMailTransport()
@@ -179,8 +190,10 @@ def _composed(url: str) -> Iterator[_Stack]:
                             link_base="https://app.example.test",
                         )
                     ),
+                    users_module,
                     ModuleSpec(name="members", router=_members_router(), policy=Policy.default()),
                 ],
+                middleware=middleware,
                 principal_provider=identity.principal_provider(),
                 job_queue=InProcessJobQueue(session_factory=lambda: WriteGuardedSession(engine)),
                 control_plane=ControlPlane(
@@ -189,13 +202,17 @@ def _composed(url: str) -> Iterator[_Stack]:
                 ),
             )
             with Session(engine) as session:
-                person = User(email=_MEMBER, hashed_password=f"hashed:{_PASSWORD}", role=int(Roles.VIEWER))
-                seed_row(session, person)
+                people = [
+                    User(email=email, hashed_password=f"hashed:{_PASSWORD}", role=int(role))
+                    for email, role in ((_MEMBER, Roles.VIEWER), ("administrator@example.test", Roles.ADMIN))
+                ]
+                for person in people:
+                    seed_row(session, person)
                 session.commit()
-                member = person.id
+                member, administrator = (person.id for person in people)
                 account, secret = machines.provision(session, ServiceAccountCreate(name="sync", role_rank=int(Roles.VIEWER)))
                 machine = (account.client_id, secret)
-            yield _Stack(app, engine, mail, member, machine)
+            yield _Stack(app, engine, mail, member, administrator, machine)
     finally:
         reset_mail()
 
@@ -209,12 +226,12 @@ def stack(hasher: _Hasher, tmp_path: Path) -> Iterator[_Stack]:
 
 async def _call(
     app: FastAPI, path: str, body: Any = None, *, address: str = "192.0.2.1",
-    headers: dict[str, str] | None = None, method: str = "POST",
+    headers: dict[str, str] | None = None, method: str = "POST", content: bytes | None = None,
 ) -> httpx.Response:
     """One request on this event loop, from *address*: these routes' request limit counts by address."""
     transport = httpx.ASGITransport(app=app, client=(address, 40000), raise_app_exceptions=False)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-        return await client.request(method, path, json=body, headers=headers)
+        return await client.request(method, path, json=body, content=content, headers=headers)
 
 
 async def _sign_in(
@@ -233,10 +250,12 @@ async def _spoken(
     app: FastAPI,
     messages: asyncio.Queue[dict[str, Any]],
     *,
+    path: str = _LOGIN,
+    headers: dict[str, str] | None = None,
     content_type: bytes = b"application/json",
     reads: asyncio.Event | None = None,
 ) -> tuple[int, bytes]:
-    """A sign-in spoken message by message, for what a client library cannot be made to do.
+    """A request spoken message by message, for what a client library cannot be made to do.
 
     With *reads*, the caller takes nothing of the answer until that is set.
     """
@@ -249,8 +268,11 @@ async def _spoken(
 
     scope = {
         "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
-        "path": _LOGIN, "raw_path": _LOGIN.encode(), "root_path": "", "query_string": b"",
-        "headers": [(b"host", b"testserver"), (b"content-type", content_type)],
+        "path": path, "raw_path": path.encode(), "root_path": "", "query_string": b"",
+        "headers": [
+            (b"host", b"testserver"), (b"content-type", content_type),
+            *((name.lower().encode(), value.encode()) for name, value in (headers or {}).items()),
+        ],
         "client": ("192.0.2.99", 40000), "server": ("testserver", 80),
     }
     await app(scope, messages.get, hear)
@@ -413,28 +435,26 @@ def test_a_full_line_refuses_at_once_and_says_when_to_come_back(stack: _Stack, h
     assert served == [200, 200, 200], "the two in front were served, and then there was room again"
 
 
-def test_sixty_four_may_wait_and_the_next_is_refused(line: Callable[..., Any]) -> None:
-    """The bounds a process has, where the tests around this one choose their own."""
-    queue = line(turns=2)
+def test_a_process_lets_512_wait_and_none_longer_than_30_seconds() -> None:
+    """The bounds of the process's own line, where the tests around this one choose theirs."""
+    queue = auth.turns._line
 
     async def stand() -> None:
         async with queue.turn(_quiet_request()):
             await asyncio.Event().wait()
 
-    async def main() -> str:
-        people = [asyncio.create_task(stand()) for _ in range(66)]
-        await _until(lambda: len(queue._waiting) == 64)
-        try:
-            async with asyncio.timeout(_PATIENCE), queue.turn(_quiet_request()):
-                return "the 67th got in"
-        except AppError as refused:
-            return refused.code
-        finally:
-            for person in people:
-                person.cancel()
-            await asyncio.wait(people)
+    async def main() -> tuple[int, set[str]]:
+        people = [asyncio.create_task(stand()) for _ in range(600)]
+        refused, _ = await asyncio.wait(people, timeout=0.2)
+        waiting = len(queue._waiting)
+        for person in people:
+            person.cancel()
+        await asyncio.wait(people)
+        return waiting, {person.exception().code for person in refused}
 
-    assert asyncio.run(main()) == "password_checks_busy"
+    assert asyncio.run(main()) == (512, {"password_checks_busy"})
+    assert queue._longest_wait == 30
+    assert not queue._having and not queue._waiting
 
 
 def test_nobody_waits_longer_than_the_limit(stack: _Stack, hasher: _Hasher, line: Callable[..., Any]) -> None:
@@ -548,6 +568,83 @@ def test_a_client_that_hangs_up_gives_up_its_place(stack: _Stack, hasher: _Hashe
     assert asyncio.run(main()) == (499, 0, 1), "its place is free at once, and no password is checked for nobody"
 
 
+@pytest.mark.parametrize(("route", "done"), [("/verify", 201), ("/password-reset/confirm", 204), ("/me/close", 204)])
+def test_a_client_that_hung_up_in_the_line_can_retry_with_the_same_key(
+    stack: _Stack, hasher: _Hasher, line: Callable[..., Any], route: str, done: int
+) -> None:
+    """Nothing was done for it, so the answer that nobody read is not the answer to its key."""
+    queue = line()
+
+    async def main() -> tuple[int, int, int]:
+        path, body, headers = await _asked(stack, route)
+        said, keyed = _body(json.dumps(body).encode()), {**headers, "Idempotency-Key": "one-intention"}
+        first: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        first.put_nowait(said)
+        async with queue.turn(_quiet_request()), asyncio.timeout(_PATIENCE):
+            leaving = asyncio.create_task(_spoken(stack.app, first, path=path, headers=keyed))
+            await _until(lambda: len(queue._waiting) == 1)
+            first.put_nowait({"type": "http.disconnect"})
+            left, _ = await leaving
+        again: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        again.put_nowait(said)
+        async with asyncio.timeout(_PATIENCE):
+            retried, _ = await _spoken(stack.app, again, path=path, headers=keyed)
+        return left, retried, hasher.runs
+
+    assert asyncio.run(main()) == (499, done, 1)
+
+
+class _HandsOutTheBodyAgain:
+    """A middleware an app may have, for example to log bodies: it answers every question with the body."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        body, asked = await Request(scope, receive).body(), 0
+
+        async def again() -> dict[str, Any]:
+            nonlocal asked
+            asked += 1
+            # It never waits, so a line that kept asking would stop the event loop. This ends that.
+            return _body(body) if asked < 1000 else {"type": "http.disconnect"}
+
+        await self.app(scope, again, send)
+
+
+async def _hands_out_the_body_again(request: Request, call_next: Any) -> Any:
+    """The same in the form of a function. The framework that calls it raises at the second question."""
+    body = await request.body()
+
+    async def again() -> dict[str, Any]:
+        return _body(body)
+
+    request._receive = again
+    return await call_next(request)
+
+
+@pytest.mark.parametrize(
+    "middleware",
+    [Middleware(_HandsOutTheBodyAgain), Middleware(BaseHTTPMiddleware, dispatch=_hands_out_the_body_again)],
+    ids=["another message", "an error"],
+)
+def test_only_a_disconnect_says_that_the_client_left(
+    hasher: _Hasher, line: Callable[..., Any], tmp_path: Path, middleware: Middleware
+) -> None:
+    queue = line()
+
+    async def main(stack: _Stack) -> tuple[bool, int]:
+        async with queue.turn(_quiet_request()):
+            waiting = asyncio.create_task(_sign_in(stack, "192.0.2.1"))
+            await _until(lambda: waiting.done() or len(queue._waiting) == 1)
+            answered, _ = await asyncio.wait({waiting}, timeout=0.2)
+        async with asyncio.timeout(_PATIENCE):
+            return bool(answered), (await waiting).status_code
+
+    with _composed(f"sqlite:///{tmp_path / 'turns.db'}", middleware=[middleware]) as stack:
+        assert asyncio.run(main(stack)) == (False, 200), "its client is still there, so it waits for its turn and gets it"
+
+
 def test_a_request_that_is_cancelled_gives_up_its_place_or_its_turn(line: Callable[..., Any]) -> None:
     queue = line()
 
@@ -612,16 +709,18 @@ def test_a_caller_who_reads_slowly_holds_no_turn(stack: _Stack, line: Callable[.
     assert asyncio.run(main()) == (200, 200)
 
 
-def test_a_body_that_never_arrives_whole_is_answered_as_it_always_was(stack: _Stack) -> None:
+def test_a_body_that_is_cut_off_is_answered_and_takes_no_turn(stack: _Stack, line: Callable[..., Any]) -> None:
     """The size limit cuts an undeclared body off as if its client had gone, while the client waits."""
+    queue = line(longest_wait=0.1)
 
-    async def main() -> tuple[int, bytes]:
+    async def main() -> int:
         messages: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         messages.put_nowait(_body(b"[" + b" " * (1024 * 1024)))
-        async with asyncio.timeout(_PATIENCE):
-            return await _spoken(stack.app, messages)
+        async with queue.turn(_quiet_request()), asyncio.timeout(_PATIENCE):
+            status, _ = await _spoken(stack.app, messages)
+        return status
 
-    assert asyncio.run(main()) == (400, b'{"detail":"There was an error parsing the body"}')
+    assert asyncio.run(main()) in (400, 413), "a request that wanted a turn would get a 503 here"
 
 
 # --------------------------------------------------------------------------- #
@@ -651,10 +750,14 @@ async def _asked(stack: _Stack, route: str) -> tuple[str, dict[str, Any], dict[s
     return f"/api/v1/auth{route}", credentials, {}
 
 
-@pytest.mark.parametrize(
-    ("route", "done"),
-    [("/login", 200), ("/native/login", 200), ("/token", 200), ("/verify", 201), ("/password-reset/confirm", 204), ("/me/close", 204)],
-)
+#: Every route that checks or sets a password, but for the administrator's, and its answer when all is well.
+_WAITING = [
+    ("/login", 200), ("/native/login", 200), ("/token", 200),
+    ("/verify", 201), ("/password-reset/confirm", 204), ("/me/close", 204),
+]
+
+
+@pytest.mark.parametrize(("route", "done"), _WAITING)
 def test_a_route_that_checks_or_sets_a_password_waits_and_needs_one_turn(
     stack: _Stack, hasher: _Hasher, line: Callable[..., Any], monkeypatch: pytest.MonkeyPatch, route: str, done: int
 ) -> None:
@@ -674,6 +777,51 @@ def test_a_route_that_checks_or_sets_a_password_waits_and_needs_one_turn(
     _assert_told_to_come_back(waited)
     assert runs == 0
     assert (answer.status_code, hasher.runs) == (done, 1), answer.text
+
+
+@pytest.mark.parametrize(("route", "done"), _WAITING)
+def test_a_route_that_waits_takes_a_body_of_at_most_64_kib(stack: _Stack, hasher: _Hasher, route: str, done: int) -> None:
+    """A request keeps its body while it waits, so the memory of a full line is bounded by this number too."""
+
+    async def main() -> tuple[httpx.Response, int, httpx.Response]:
+        path, body, headers = await _asked(stack, route)
+        said, headers = json.dumps(body).encode(), {**headers, "Content-Type": "application/json"}
+        over = await _call(stack.app, path, content=said.ljust(64 * 1024 + 1), headers=headers)
+        return over, hasher.runs, await _call(stack.app, path, content=said.ljust(64 * 1024), headers=headers)
+
+    over, runs, most = asyncio.run(main())
+    assert (over.status_code, runs) == (413, 0), over.text
+    assert over.json()["code"] == "request_too_large"
+    assert most.status_code == done, most.text
+
+
+def test_the_longest_request_to_any_route_of_these_modules_fits_in_64_kib(stack: _Stack) -> None:
+    """Each field as long as it may be. JSON takes at most twelve bytes for a character, as two escapes."""
+    document = stack.app.openapi()
+    longest = {}
+    for path, operations in document["paths"].items():
+        if path.startswith(("/api/v1/auth/", "/api/v1/accounts/")) and "requestBody" in operations["post"]:
+            schema = operations["post"]["requestBody"]["content"]["application/json"]["schema"]["$ref"].split("/")[-1]
+            fields = document["components"]["schemas"][schema]["properties"]
+            longest[path] = json.dumps(
+                {name: "\U0001f511" * (field.get("maxLength") or field["anyOf"][0]["maxLength"]) for name, field in fields.items()}
+            )
+    assert len(longest) == 10, sorted(longest)
+    assert max(map(len, longest.values())) < 64 * 1024
+
+
+def test_an_administrator_who_sets_a_password_does_not_stand_in_the_line(stack: _Stack, line: Callable[..., Any]) -> None:
+    """A rush of sign-ins may not make the app refuse its administrator."""
+    queue = line(longest_wait=0.1)
+    headers = _bearer(stack.administrator, Roles.ADMIN)
+
+    async def main() -> list[int]:
+        async with queue.turn(_quiet_request()), asyncio.timeout(_PATIENCE):
+            opened = await _call(stack.app, "/api/v1/users/", {"email": "new@example.test", "password": _PASSWORD}, headers=headers)
+            reset = await _call(stack.app, f"/api/v1/users/{stack.member}/reset-password", {"password": _PASSWORD}, headers=headers)
+        return [opened.status_code, reset.status_code]
+
+    assert asyncio.run(main()) == [201, 200]
 
 
 @pytest.mark.parametrize(
