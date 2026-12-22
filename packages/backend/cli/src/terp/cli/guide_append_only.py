@@ -17,17 +17,19 @@ Rows that cannot change, and rows that cannot go (append_only)
   fixture equally. It is not a database grant: a migration or a psql session can
   still write the table. Pair it with the audit trail if you need to know that
   nothing did.
-- append_only is ALL OR NOTHING per table. "Editable until the invoice is posted"
-  and "set once, then fixed" are narrower questions with no built-in seam yet; they
-  live in the service's own update path today. Write the refusal as a typed
-  ConflictError so it reads like the built-in one:
+- append_only is ALL OR NOTHING per table. "The amounts are editable until the invoice
+  is posted" is a lock on fields by status: declare LockedFields (see: field-locks).
+- "Set once, then fixed", with no status behind it, has no built-in seam yet. It lives
+  in the service's own update path. Write the refusal as a typed ConflictError so it
+  reads like the built-in one:
       def update(self, session, entity_id, data):
           entity = self.get(session, entity_id)
-          if entity.posted_at is not None:
-              raise ConflictError("Een geboekte factuur kan niet meer wijzigen.")
+          if entity.reference and data.reference not in (None, entity.reference):
+              raise ConflictError("Een ingevuld kenmerk kan niet meer wijzigen.")
           return super().update(session, entity_id, data)
 - The neighbouring guarantees, so you pick the right one:
       append_only          the ROW cannot change after insert
+      LockedFields         some FIELDS change only in some statuses (see: field-locks)
       @read_only           the ROUTE writes nothing, though its verb is unsafe
       ModuleSpec(read_only=True)  no ROUTE in the module writes (see: policy)
       SoftDeleteMixin      the row survives its own delete (see: soft-delete)

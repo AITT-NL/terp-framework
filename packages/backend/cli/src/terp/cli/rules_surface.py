@@ -145,10 +145,14 @@ def _lock_binding(old, new, changed, moved):
         parts.append("columns")
     if "dependencies" not in changed:
         return parts, []
-    (graph,) = new["dependencies"]
-    note = f"The transitions rule {graph} changed, so this lock has a new revision."
+    (before,), (graph,) = old["dependencies"], new["dependencies"]
+    if before == graph:
+        note = f"The transitions rule {graph} changed, so this lock has a new revision."
+    else:
+        note = f"This lock now follows the transitions rule {graph}, not {before}."
     if not any(same_lock(change, rule) for change in moved for rule in (old, new)):
-        note += " When its fields can change stayed the same."
+        # A state that is gone has no entry in the comparison, though a stored row can still be in it.
+        note += " In every state that rule still has, the fields can change as before."
     return parts, [note]
 
 

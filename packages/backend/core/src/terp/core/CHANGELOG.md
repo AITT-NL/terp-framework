@@ -24,9 +24,9 @@ decision, 0001 onwards.
   `terp verify` lists the examples a lock still needs, and names a calculated column that can
   still change through an unlocked input.
 
-- A value that a declared rule's column cannot hold is refused with what the column needs:
-  its maximum length, its range of whole numbers or its type. Two rules on one column no
-  longer report the same requirement twice.
+- A value that does not fit a column of a declared rule is refused with what the column needs,
+  such as its maximum length or its type. A locked field also names its range of whole
+  numbers. Two rules on one column no longer report the same requirement twice.
 
 - The request session accepts `UNION`, `INTERSECT` and `EXCEPT` of ordinary selects as
   reads, without a write scope. Every branch keeps its row scope. A branch that writes is
@@ -46,9 +46,9 @@ decision, 0001 onwards.
 - **Check your Terp Studio before you declare a lock.** A lock is a new kind in
   `rules-surface.json` (contracts 0.56.0), and a Studio that does not read those contracts
   refuses the record. An app without a lock keeps the record it has.
-- With a lock on one table, a service can no longer run raw SQL or take the connection while it
-  writes in that database, and a statement that writes many rows at once is refused on the
-  locked table.
+- On a table with a lock, a statement that writes many rows at once is refused in every session,
+  so also in a script that opens its own. Save each row through its service. Raw SQL is not
+  checked.
 
 ## 0.53.0 — 2026-12-21
 

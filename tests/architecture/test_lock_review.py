@@ -50,7 +50,7 @@ def test_inspect_names_the_fields_the_states_and_the_way_back():
         "    booking.terms [amount, note, status]  Change the terms of a booking only while it is a draft.\n"
         "      amount and note can change only while status is 'draft'\n"
         "      A change to them and a move of status need separate transactions\n"
-        "      The row can be deleted or archived in every state\n"
+        "      The lock does not stop the row from being deleted or archived\n"
         "      'approved': after a move to a state that allows it, which requires bookings.approve\n"
         "      'ordered': fixed, no move leads to a state that allows it"
     )
@@ -62,7 +62,7 @@ def test_a_lock_on_one_field_in_a_locked_initial_state():
     assert list(rule_lines(lock, rules)) == [
         "note can change only while status is 'correction'",
         "A change to it and a move of status need separate transactions",
-        "The row can be deleted or archived in every state",
+        "The lock does not stop the row from being deleted or archived",
         "Creating a row sets the value, in 'received'",
         "'received': after a move to a state that allows it",
     ]
@@ -120,9 +120,33 @@ def test_a_reworded_graph_changes_nothing_for_the_fields(tmp_path):
     said = review(tmp_path, surface("granted flow", "granted terms"), surface("reworded flow", "reworded terms"))
     assert said.splitlines()[-1] == (
         "  The transitions rule booking.status-flow changed, so this lock has a new revision. "
-        "When its fields can change stayed the same."
+        "In every state that rule still has, the fields can change as before."
     )
     assert "When fields can change" not in said.splitlines()
+
+
+def test_a_state_that_is_gone_is_not_called_unchanged(tmp_path):
+    """Rows stored in ``ordered`` could be reopened before. The comparison has no entry for them."""
+    moves = [{"from": "approved", "to": "draft"}, {"from": "draft", "to": "approved"}]
+    looped = edited("flow", body={**RULES["flow"]["body"], "moves": [*moves, {"from": "approved", "to": "ordered"}, {"from": "ordered", "to": "draft"}]})
+    shorter = edited("flow", body={**RULES["flow"]["body"], "moves": moves})
+    before, after = (
+        {"schemaVersion": 1, "rules": [graph, edited("terms", dependencies={graph["id"]: graph["contentHash"]})]}
+        for graph in (looped, shorter)
+    )
+    said = review(tmp_path, before, after)
+    assert said.splitlines()[-1].endswith("In every state that rule still has, the fields can change as before.")
+
+
+def test_a_lock_that_moves_to_another_graph_does_not_say_that_the_graph_changed(tmp_path):
+    flow, phases = RULES["flow"], edited("flow", id="booking.phase-flow")
+    before, after = (
+        {"schemaVersion": 1, "rules": sorted([graph, edited("terms", dependencies={graph["id"]: graph["contentHash"]})], key=lambda rule: rule["id"])}
+        for graph in (flow, phases)
+    )
+    said = review(tmp_path, before, after)
+    assert "  This lock now follows the transitions rule booking.phase-flow, not booking.status-flow. " in said
+    assert "changed, so this lock" not in said
 
 
 def test_a_marked_column_is_named_as_what_moved(tmp_path):
@@ -217,3 +241,8 @@ def test_bounds_say_what_they_did_not_compare(tmp_path, monkeypatch):
     assert said == (
         "No contradiction found among the checked declarations. Field locks were not compared with row conditions."
     )
+    # Also when the check has something else to say.
+    more = ({**floor, "table": RULES["intake terms"]["table"]},)
+    said, _ = bounds(tmp_path, monkeypatch, "intake flow", "intake terms", more=more)
+    assert "fixes its fields as soon as a row is created" in said
+    assert said.splitlines()[-1] == "Field locks were not compared with row conditions."

@@ -56,9 +56,8 @@ What a lock does
 - No permission lifts a lock. Who can reopen the row is the permission on that move.
 - A statement that writes many rows at once is refused on the table: save each row through
   its service. Each saved row costs one more query, which reads the stored values.
-- Once one table has a lock, a service can no longer run raw SQL or take the connection
-  while it writes, on any table of that database. Neither shows which table it changes. Use
-  select(), and the service of the row.
+- Raw SQL is not checked: a migration, a script or a database client can change a locked
+  field. A service cannot, because the request session refuses raw SQL, lock or no lock.
 
 What a lock can name: text, integer, decimal, date and boolean columns of its own table.
 Not a reference, a timestamp, the status or a calculated column. To hold a calculated
@@ -150,8 +149,8 @@ its sentence changed, because a new move can open a locked row. The owner accept
 again, and the review says whether anything changed for the fields.
 
 A tool that reads rules-surface.json refuses a record with a rule kind it does not know. If
-Terp Studio manages the app, first check in `terp guide changelog` which Studio version
-reads locks.
+Terp Studio manages the app, first ask whoever runs it whether it reads contracts 0.56.0.
+Before that it shows none of the app's rules, and the owner cannot read what to approve.
 
 What the tools leave to you
 

@@ -127,9 +127,9 @@ def verify_bounds(root, note_prefix):
     else:
         state = "not_applicable"
         lines.append("Row and transition rule checks not applicable.")
-    output = "\n".join(lines) or "No contradiction found among the checked declarations." + (
-        " Field locks were not compared with row conditions." if locks and groups else ""
-    )
+    output = "\n".join(lines) or "No contradiction found among the checked declarations."
+    if locks and groups:
+        output += ("\n" if lines else " ") + "Field locks were not compared with row conditions."
     if lines and not failed:
         output = note_prefix + output
     return (

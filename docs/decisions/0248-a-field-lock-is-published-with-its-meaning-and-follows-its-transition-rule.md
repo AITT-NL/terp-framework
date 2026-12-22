@@ -55,8 +55,9 @@ hold in the state a row starts in.
 - Rewording the sentence of a transition rule also gives its locks a new revision, and the
   owner accepts them again. Asking once too often is the safer mistake.
 - An app that declares no lock is unchanged, record included.
-- With a lock on one table, a service can no longer run raw SQL or take the connection while it
-  writes in that database, because neither shows which table it changes.
+- Raw SQL is outside the guarantee: a migration, a script or a database client can change a
+  locked field. A service cannot, because the request session refuses raw SQL with or without a
+  lock (ADR 0204).
 
 ## What is built
 

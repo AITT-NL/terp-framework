@@ -79,7 +79,7 @@ def rule_lines(rule: Rule, rules: Mapping[str, Rule]) -> Iterator[str]:
     if kind == "locked_fields":
         graph = graph_of(rule, rules)
         yield f"A change to {'them' if len(body['fields']) > 1 else 'it'} and a move of {body['state']} need separate transactions"
-        yield "The row can be deleted or archived in every state"
+        yield "The lock does not stop the row from being deleted or archived"
         if graph["body"]["initial"] not in body["editableIn"]:
             yield f"Creating a row sets the value{'s' if len(body['fields']) > 1 else ''}, in {graph['body']['initial']!r}"
         for state, access in sorted(accesses(graph, body["editableIn"]).items()):
