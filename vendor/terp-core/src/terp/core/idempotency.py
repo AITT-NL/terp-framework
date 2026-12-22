@@ -181,8 +181,9 @@ class IdempotencyStore(ABC):
     def release(self, key: str, lease: str) -> None:
         """Drop the in-flight claim on *key* so a retry may re-execute.
 
-        Called when the execution failed (an exception, a 5xx) or its response is
-        not storable. Lease-guarded like :meth:`complete`; a no-op when stale.
+        Called when the execution failed (an exception, a 5xx), when the client left
+        first (a 499), or when the response is not storable. Lease-guarded like
+        :meth:`complete`; a no-op when stale.
         """
 
     def ping(self) -> None:
