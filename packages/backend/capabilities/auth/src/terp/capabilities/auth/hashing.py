@@ -1,6 +1,8 @@
-"""Argon2 password hashing (recommended defaults)."""
+"""Argon2 password hashing (recommended defaults), a few at a time."""
 
 from __future__ import annotations
+
+from threading import BoundedSemaphore
 
 from pwdlib import PasswordHash
 
@@ -9,6 +11,12 @@ from terp.core import WeakPasswordError, get_settings
 from terp.capabilities.auth._demo import DEMO_PASSWORD
 
 _password_hash = PasswordHash.recommended()
+
+#: How many of these runs go at once in this process, whoever asks (ADR 0250). One needs 64 MiB,
+#: so without a limit a rush of sign-ins takes as much memory as there are callers, and ends the
+#: process where that is more than it has. A request waits for its turn in ``turns.py`` before it
+#: comes here: one that waits here does so with a database connection in hand.
+_running = BoundedSemaphore(get_settings().PASSWORD_HASH_CONCURRENCY)
 
 # Lazily-built fixed hash that `verify_password_dummy` burns a verification
 # against, so a refused login costs the same as a real password check.
@@ -28,12 +36,14 @@ def hash_password(password: str) -> str:
             "This is the development seed's published demo password, which production "
             "refuses: bootstrap a real administrator with `terp user create`."
         )
-    return _password_hash.hash(password)
+    with _running:
+        return _password_hash.hash(password)
 
 
 def verify_password(password: str, password_hash: str) -> bool:
     """Return ``True`` iff *password* matches *password_hash*."""
-    return _password_hash.verify(password, password_hash)
+    with _running:
+        return _password_hash.verify(password, password_hash)
 
 
 def verify_password_dummy() -> None:
@@ -47,9 +57,10 @@ def verify_password_dummy() -> None:
     is built lazily on first use (never at import) and the result is discarded.
     """
     global _dummy_hash
-    if _dummy_hash is None:
-        _dummy_hash = _password_hash.hash("terp-timing-equalization-dummy")
-    _password_hash.verify("terp-timing-equalization-probe", _dummy_hash)
+    with _running:
+        if _dummy_hash is None:
+            _dummy_hash = _password_hash.hash("terp-timing-equalization-dummy")
+        _password_hash.verify("terp-timing-equalization-probe", _dummy_hash)
 
 
 __all__ = ["hash_password", "verify_password", "verify_password_dummy"]
