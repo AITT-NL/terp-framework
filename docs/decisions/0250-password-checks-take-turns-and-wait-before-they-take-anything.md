@@ -55,8 +55,8 @@ read took four to five seconds while 25 people signed in.
    the line listens for it.
 7. **The limit and the line are for one process.** The production profile runs one API process.
    Each further worker process has a limit and a line of its own. The most that password checks
-   can take is the number of processes, times `PASSWORD_HASH_CONCURRENCY`, times 64 MiB. One
-   process peaked at 242 MiB while 25 people signed in, and two at 496 MiB.
+   can take is the number of processes, times `PASSWORD_HASH_CONCURRENCY`, times 64 MiB. In that
+   container one process stayed below 300 MiB in every run, and two came to 490 MiB.
 
 ## Why it is not the pool
 
@@ -84,8 +84,9 @@ without knowing. And a request that waits for a connection does so with a worker
 
 - **The limit.** `terp.capabilities.auth.hashing` and the setting in `terp.core.config`.
 - **The line.** `terp.capabilities.auth.turns`: the line, the 503 and the route class.
-- **The tests.** `tests/architecture/test_password_turns.py` holds each decision above, on SQLite
-  and on PostgreSQL, against the real pool. `test_core_app.py` holds the header.
+- **The tests.** `tests/architecture/test_password_turns.py` holds decisions 1 to 6, the rush of
+  decision 2 against the real pool on SQLite and on PostgreSQL. `test_core_app.py` holds the
+  header.
 
 ## Not done
 
