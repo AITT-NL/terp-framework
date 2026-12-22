@@ -55,7 +55,8 @@ What it cannot hold is named, here and in ADR 0177:
   arrive inside an ``ExceptionGroup``.
 * **Windows.** The ``socketpair`` fallback every asyncio event loop uses there connects to
   ``127.0.0.1``, so creating an event loop after install is refused unless loopback is
-  declared infrastructure. The production target is Linux.
+  declared infrastructure. The refusal carries that remedy as a note, which a traceback
+  shows and an HTTP client never sees. The production target is Linux.
 * It holds where the process is steered, not what code running in it may do: such code
   can reach the network without the ``socket`` module at all.
 
@@ -122,6 +123,15 @@ _METADATA_ADDRESSES: frozenset[_IPAddress] = frozenset(
     {ipaddress.ip_address("169.254.169.254"), ipaddress.ip_address("fd00:ec2::254")}
 )
 
+#: The note on a refused ``socketpair``: a traceback prints it below the error, and an error
+#: response, which is built from the message, does not carry it.
+_SOCKETPAIR_NOTE = (
+    "The refused connect is Python's own socketpair, which goes over loopback where the "
+    "platform has none, as on Windows. asyncio makes one for every new event loop, so on such a "
+    'machine declare loopback: EgressGuard(infrastructure=("127.0.0.1",)). See `terp guide '
+    "capability`."
+)
+
 #: Event loops written in native code: they resolve and connect without an audit event.
 _NATIVE_EVENT_LOOPS = frozenset({"uvloop"})
 
@@ -152,6 +162,17 @@ def _refusal(reason: str, **context: str) -> EgressRefusedError:
         "The outbound request was not permitted.",
         log_context={"reason": reason, **context, "control": "egress_guard"},
     )
+
+
+def _in_socketpair() -> bool:
+    """Whether the event being judged is a connect the standard library's ``socketpair`` makes."""
+    frame = sys._getframe(1)
+    while frame is not None:
+        code = frame.f_code
+        if code.co_name.endswith("socketpair") and frame.f_globals.get("__name__") == "socket":
+            return True
+        frame = frame.f_back
+    return False
 
 
 @dataclass(frozen=True)
@@ -298,7 +319,10 @@ class _InstalledGuard:
     def check_address(self, ip: _IPAddress) -> None:
         if not is_denied_address(str(ip)) or self._is_infrastructure(_normalized(ip)):
             return
-        raise _refusal("denied_address", address=str(ip))
+        refusal = _refusal("denied_address", address=str(ip))
+        if ip.is_loopback and _in_socketpair():
+            refusal.add_note(_SOCKETPAIR_NOTE)
+        raise refusal
 
     def _is_infrastructure(self, ip: _IPAddress) -> bool:
         if any(ip.version == network.version and ip in network for network in self._networks):

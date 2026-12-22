@@ -1290,6 +1290,15 @@ _CELERY_WORKER = """\
             [],
         ),
         (
+            (_OUTBOX, _CELERY_BEAT),
+            _WORKER
+            + _SCHEDULER
+            + '  celery:\n    image: app-backend\n'
+            '    command: ["sh", "-c", "celery -A x beat & celery -A x worker"]\n',
+            None,
+            [],
+        ),
+        (
             (_OUTBOX,),
             _WORKER,
             [
@@ -1316,6 +1325,7 @@ _CELERY_WORKER = """\
         "beat-and-a-celery-worker-run",
         "a-worker-with-beat-inside-runs-both",
         "a-shell-string-worker-with-beat-runs-both",
+        "a-shell-string-starts-beat-and-a-worker",
         "neither-engine-and-no-scheduler",
         "beat-runs-but-its-capability-is-not-installed",
     ],
