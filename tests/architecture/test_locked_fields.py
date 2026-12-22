@@ -281,6 +281,7 @@ def test_bad_protected_values_do_not_reach_the_database(client, change):
     url = "/" + original["id"]
     response = client.patch(url, json={"version": original["version"], **change})
     assert response.status_code == 400
+    assert response.json()["details"][0]["code"] == "validation_failed"
     assert client.get(url).json() == original
 
 
@@ -316,6 +317,7 @@ def test_exact_input_precedes_any_float_conversion(client):
         headers={"content-type": "application/json"},
     )
     assert result.status_code == 422
+    assert result.json()["detail"][0]["loc"] == ["body", "hours"]
     assert client.get(url).json() == ticket
     accepted = client.post("/", json={"hours": 12.5})
     assert accepted.status_code == 201

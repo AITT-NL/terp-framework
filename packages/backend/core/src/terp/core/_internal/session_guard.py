@@ -48,14 +48,14 @@ from collections.abc import Iterator
 from contextvars import ContextVar
 from typing import Any, Literal
 
-from sqlalchemy import Select, event
+from sqlalchemy import event
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import ORMExecuteState, with_loader_criteria
 from sqlalchemy.sql.util import ClauseAdapter
 from sqlmodel import Session, SQLModel, select
 
 from terp.core._lock_bulk import (
-    UnauditedWriteError, check_connection, check_mapper, check_objects, check_opaque,
+    UnauditedWriteError, check_connection, check_mapper, check_objects, check_opaque, _plain_select,
     same_physical_connection as same_physical_connection,
 )
 from terp.core._commit_validation import commit_validation
@@ -294,13 +294,13 @@ def _require_write_scope(operation: str) -> None:
 def _is_read_statement(statement: Any) -> bool:
     """True for a ``SELECT`` that writes nothing (a read); every other statement is a write.
 
-    Fail-closed: only a recognised :class:`sqlalchemy.Select` (including SQLModel's
-    ``SelectOfScalar``, a subclass) is a read, and only when no part of it writes: a
+    Only a structured SELECT or a compound of such reads qualifies. Check
+    every part for writes, including the branches and the whole compound. A
     ``SELECT`` that carries an ``INSERT``, ``UPDATE`` or ``DELETE`` in a CTE runs it.
     Anything else handed to ``execute`` / ``exec`` — a Core ``insert`` / ``update`` /
     ``delete``, a raw ``text(...)`` — requires the write scope.
     """
-    return isinstance(statement, Select) and not _writes(statement)
+    return _plain_select(statement) and not _writes(statement)
 
 
 class WriteGuardedSession(Session):

@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import insert, update
+from sqlalchemy import insert, union_all, update
 from sqlmodel import Session, select
 
 from terp.core import (
@@ -483,6 +483,8 @@ def test_scoped_origin_and_tenant_are_preserved_on_reload(engine):
         key = row.id
         session.expunge(row)
     with tenant_context(other), writer(engine, app=app) as session:
+        ids = select(ScopedTicket.id)
+        assert session.execute(union_all(ids, ids)).all() == []
         row.summary = "Invisible"
         with pytest.raises(NotFoundError):
             service._save(session, row, AuditAction.UPDATED)

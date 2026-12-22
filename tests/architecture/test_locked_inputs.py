@@ -7,6 +7,9 @@ from typing import Annotated, ClassVar
 from uuid import uuid4
 
 import pytest
+from fastapi import Body, Depends, FastAPI
+from fastapi.testclient import TestClient
+from pydantic import Field as InputField
 from sqlalchemy import inspect, text, union, union_all
 from sqlmodel import Field, Session, select
 
@@ -27,6 +30,8 @@ from terp.core import (
     Rules,
     ValidationFailedError,
     bind_audit_actor,
+    build_crud_router,
+    get_session,
     write_transaction,
 )
 from terp.core._internal.job_runtime import run_job
@@ -42,6 +47,8 @@ from terp.core.rules import _bind_rules
 
 from .test_locked_fields import (
     FLOW,
+    Patch,
+    Read,
     Create,
     Ticket,
     TicketBase,
@@ -92,14 +99,27 @@ def test_cross_module_service_does_not_require_the_target_route_grant(engine):
         policy=Policy(write=grant),
         permissions=(grant,),
     )
+
+    class NewBookings(Bookings):
+        def _after_write(self, session, row, action):
+            ticket = Tickets().create(session, Create())
+            save(session, ticket, summary="Raised by another service")
+
+    Booking.__table__.create(engine)
+    source = ModuleSpec(
+        name="bookings", services=(NewBookings,), policy=Policy.default()
+    )
     app = ticket_app()
     app.state.terp_transition_authority = TransitionAuthority(
-        {Ticket: owner}, PermissionModel(permissions=(grant,)), lambda *_: False, None
+        {Ticket: owner, Booking: source},
+        PermissionModel(permissions=(grant,)),
+        lambda *_: False,
+        None,
     )
-    with writer(engine, app=app) as session, write_transaction(session):
-        row = Tickets().create(session, Create())
-        save(session, row, summary="Raised by another service")
+    with writer(engine, app=app) as session:
+        NewBookings().create(session, BaseSchema())
     with Session(engine) as reader:
+        assert reader.exec(select(Booking)).one().phase == "open"
         assert reader.exec(select(Ticket)).one().summary == "Raised by another service"
 
 
@@ -127,7 +147,7 @@ def test_scalar_changes_need_a_separate_open_transaction(engine, name, value):
     service = Bookings()
     with writer(engine) as session:
         row = service.create(session, BaseSchema())
-        row.promised, row.seats, row.confirmed = date(2030, 4, 5), 2, True
+        row.promised, row.seats, row.confirmed = date(2030, 4, 5), -(2**31), True
         service._save(session, row, AuditAction.UPDATED)
         row.phase = "fixed"
         service._save(session, row, AuditAction.UPDATED)
@@ -190,9 +210,45 @@ def test_decimal_boundaries_and_schema(client):
     assert client.post("/").status_code == 422
 
 
+def test_embedded_payload_and_empty_alias_are_checked(engine):
+    class Aliased(Patch):
+        hours: Decimal | None = InputField(None, validation_alias="")
+
+    def extra(metadata: Annotated[str, Body()] = "default"):
+        pass
+
+    app = FastAPI()
+    router = build_crud_router(
+        Tickets(), read_schema=Read, create_schema=Create, update_schema=Aliased
+    )
+    app.include_router(router, dependencies=[Depends(extra)])
+
+    async def sessions():
+        with writer(engine) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = sessions
+    with TestClient(app) as http:
+        ticket = http.post("/", json={"payload": {"hours": 3.0}}).json()
+        url = "/" + ticket["id"]
+        for key in ("hours", ""):
+            body = (
+                '{"payload":{"phase":"fixed","version":1,"'
+                + key
+                + '":3.0000000000000001}}'
+            )
+            response = http.patch(
+                url, content=body, headers={"content-type": "application/json"}
+            )
+            assert response.status_code == 422
+            assert response.json()["detail"][0]["loc"] == ["body", "payload", key]
+            assert http.get(url).json() == ticket
+
+
 def test_wide_decimal_input_is_explicit_and_the_storage_limit_still_applies():
     class Strict(BaseSchema):
         amount: Annotated[Decimal, exact_decimal_input]
+        optional: Annotated[Decimal | None, exact_decimal_input] = None
 
     assert Strict.model_validate_json(
         '{"amount":"1234567890123456.01"}'
@@ -202,6 +258,9 @@ def test_wide_decimal_input_is_explicit_and_the_storage_limit_still_applies():
         Strict.model_validate_json('{"amount":12.5}')
     choices = Strict.model_json_schema()["properties"]["amount"]["anyOf"]
     assert {choice["type"] for choice in choices} == {"integer", "string"}
+
+    nullable = Strict.model_json_schema()["properties"]["optional"]["anyOf"]
+    assert {choice["type"] for choice in nullable} == {"integer", "string", "null"}
 
     class Wide(TicketBase, table=True):
         __tablename__ = "test_lock_wide"
@@ -223,6 +282,18 @@ def test_compound_reads_and_opaque_sql_in_a_write_scope(engine):
             assert session.execute(limited).scalars().all() == [key, key]
         with pytest.raises(UnauditedWriteError, match="Raw SQL"):
             session.execute(text("SELECT 1"))
+
+
+def test_plain_union_is_a_read_outside_the_service_scope(engine):
+    with writer(engine) as session:
+        key = Tickets().create(session, Create()).id
+        ids = select(Ticket.id)
+        assert session.execute(union(ids, ids)).scalars().all() == [key]
+        with write_transaction(session):
+            assert session.execute(union_all(ids, ids)).scalars().all() == [key, key]
+        change = Ticket.__table__.update().values(summary="Bulk").cte()
+        with pytest.raises(UnauditedWriteError):
+            session.execute(union_all(ids.add_cte(change), ids))
 
 
 def test_compound_read_with_a_write_cte_is_refused(engine):

@@ -6,20 +6,25 @@ import json
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
-from fastapi import Depends, HTTPException, Request
-
+from fastapi import Depends, Request
+from fastapi.exceptions import RequestValidationError
 from pydantic import BeforeValidator
 from sqlalchemy.orm.attributes import NO_VALUE
 from sqlmodel import select
 
 from terp.core._commit_validation import commit_validation
 from terp.core._rule_expressions import DecimalColumn, NullTest
-from terp.core._rule_invariants import _bind_column
+from terp.core._rule_invariants import _RECORD_INTEGERS, _bind_column
 from terp.core._lock_history import advance, conflict
 from terp.core._rule_records import rule_record, validate_metadata, valid_text
 from terp.core._rule_transitions import Transitions
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
-from terp.core.errors import ErrorDetail, NotFoundError, StaleDataError
+from terp.core.errors import (
+    ErrorDetail,
+    NotFoundError,
+    StaleDataError,
+    ValidationFailedError,
+)
 from terp.core.scoping import apply_row_scope
 
 
@@ -30,7 +35,14 @@ def _reject_float(value):
     return value
 
 
-exact_decimal_input = BeforeValidator(_reject_float, json_schema_input_type=str | int)
+class _ExactDecimalInput:
+    def __get_pydantic_core_schema__(self, source, handler):
+        inputs = str | int | None if source == (Decimal | None) else str | int
+        validator = BeforeValidator(_reject_float, json_schema_input_type=inputs)
+        return validator.__get_pydantic_core_schema__(source, handler)
+
+
+exact_decimal_input = _ExactDecimalInput()
 
 
 def decimal_dependencies(model, schema):
@@ -42,7 +54,9 @@ def decimal_dependencies(model, schema):
         for key, column in binding.columns.items():
             field = schema.model_fields.get(key)
             if isinstance(column, DecimalColumn) and field is not None:
-                fields[key] = fields[field.validation_alias or key] = column
+                fields[key] = column
+                if field.validation_alias is not None:
+                    fields[field.validation_alias] = column
     if not fields:
         return []
 
@@ -52,12 +66,35 @@ def decimal_dependencies(model, schema):
         try:
             body = json.loads(await request.body(), parse_float=Decimal)
         except (ValueError, InvalidOperation):
-            raise HTTPException(422, "Invalid JSON or decimal.") from None
+            raise RequestValidationError(
+                [
+                    {
+                        "type": "json_invalid",
+                        "loc": ("body",),
+                        "msg": "Invalid JSON or decimal.",
+                    }
+                ]
+            ) from None
+        # Another body dependency can make FastAPI embed the generated DTO
+        # under its parameter name. Check both shapes, including wire aliases.
         if isinstance(body, dict):
-            for name, column in fields.items():
-                value = body.get(name)
-                if isinstance(value, Decimal) and column.decimal(value) is None:
-                    raise HTTPException(422, column.requirement(value))
+            check_payload(body, ("body",))
+            if isinstance(body.get("payload"), dict):
+                check_payload(body["payload"], ("body", "payload"))
+
+    def check_payload(body, location):
+        for name, column in fields.items():
+            value = body.get(name)
+            if isinstance(value, Decimal) and column.decimal(value) is None:
+                raise RequestValidationError(
+                    [
+                        {
+                            "type": "decimal_parsing",
+                            "loc": (*location, name),
+                            "msg": column.requirement(value),
+                        }
+                    ]
+                )
 
     return [Depends(check_numbers)]
 
@@ -195,12 +232,15 @@ class BoundLockedFields:
             elif isinstance(column, DecimalColumn):
                 valid = column.decimal(value) is not None
             else:
-                valid = column.accepts(value) and (
-                    column.kind != "integer" or abs(value) <= column.magnitude
-                )
+                valid = column.accepts(value)
+                if valid and column.kind == "integer":
+                    lower = max(-column.magnitude - 1, -_RECORD_INTEGERS)
+                    valid = lower <= value <= column.magnitude
             if not valid:
                 return ErrorDetail(
-                    code="invalid_value", loc=key, msg="Invalid protected value."
+                    code=ValidationFailedError.code,
+                    loc=key,
+                    msg="Invalid protected value.",
                 )
         if state.has_identity and any(value is NO_VALUE for value in before):
             raise conflict(self)
