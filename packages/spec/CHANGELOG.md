@@ -7,6 +7,28 @@ equal the checked-in `VERSION` — held by `tests/test_changelog.py`. A reader p
 to an earlier version reads this file to see exactly what changed since. Up to
 0.43.0 this package also carried the rule catalog, and the entries below record it.
 
+## 0.56.1
+
+No schema, digest rule or outcome changes, so a reader of 0.56.0 needs no change. **Write a new
+reader from `0.56.1`, not `0.56.0`**: that release shipped the cases of a field lock without the
+page that defines it. Both packages now carry the pages in `docs/`, which say what the schemas
+and the cases cannot.
+
+The page on business rules corrects three sentences about a lock. A refusal in a savepoint that
+is rolled back is discarded with it; until now the page said that every refusal refuses the whole
+transaction. A save that is also invalid or out of date can get that answer instead of the
+conflict. And archiving a row is free only while it leaves the state column and the protected
+fields alone. The page also says what a value that its column cannot hold gives, what an ignored
+refusal does, which rule answers first, how two graphs on one state column compare, and which
+control characters a digest escapes.
+
+`locked-fields.fixtures.json` gains 22 decisions, five impossible locks and 15 comparisons, so
+that a reader with one of these points wrong no longer passes. A step can carry `refusedBy`, for
+a refusal that the program catches, and an outcome can be `invalid`. Five example locks have a
+sentence that fits them, and the impossible lock whose state column can be empty no longer has a
+second fault.
+[A lock on fields](docs/business-rules.md#a-lock-on-fields)
+
 ## 0.56.0
 
 A rule can say in which states of a row some fields can change: kind `locked_fields`. Its
@@ -14,12 +36,9 @@ body names the state column, the editable states and the fields, and it depends 
 `transitions` rule of that column. The page defines what a lock accepts within one
 transaction, which locks a reader refuses beyond the schema, and how a reader compares when
 each field can change between two surfaces. `locked-fields.fixtures.json` holds the cases for
-all three. A surface without a lock is unchanged, and a reader that refused the kind reads it
-from this release. A reader that approves, enforces or compares rules refuses the whole
-surface when it does not support one rule's kind and semantics version.
-
-Both packages now carry the pages in `docs/`, which define what the schemas and the cases
-name. The recipe for a digest names the control characters it escapes. No digest changes.
+all three, in both packages. A surface without a lock is unchanged, and a reader that refused
+the kind reads it from this release. A reader that approves, enforces or compares rules
+refuses the whole surface when it does not support one rule's kind and semantics version.
 [A lock on fields](docs/business-rules.md#a-lock-on-fields)
 
 ## 0.55.0

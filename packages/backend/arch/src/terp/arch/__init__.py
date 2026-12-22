@@ -150,7 +150,7 @@ from terp.arch.rules.destructive_migrations import destructive_operations_in_his
 #: not of a generated app, and the version is a property of the toolchain build. Held
 #: equal to the pinned ``terp-spec`` release by the framework gate
 #: (``tests/architecture/test_check_json.py``), so it cannot drift silently.
-SPEC_VERSION = "0.56.0"
+SPEC_VERSION = "0.56.1"
 
 __all__ = [
     "APP_ROOT_ONLY",
