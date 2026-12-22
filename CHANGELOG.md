@@ -53,6 +53,18 @@ decision, 0001 onwards.
   reads, without a write scope. Every branch keeps its row scope. A branch that writes is
   still refused.
 
+- `terp deployment adopt` declares how many copies of a job process may run: `"many"` for a
+  service that runs `terp jobs worker`, `"one"` for `terp jobs scheduler`. It used to leave the
+  count out, which allows a worker one copy only. In a declaration adopted earlier, add
+  `"instances": "many"` to the worker yourself.
+
+- `terp verify --only production-readiness` reads every Celery command a shell string starts.
+  With `sh -c "celery … beat & celery … worker"` it saw the first one only, and asked for a
+  service that was already there.
+
+- On Windows, where an event loop needs loopback, the egress guard's refusal of a new event loop
+  now says in the traceback how to declare it. The message a client receives has not changed.
+
 - Generated projects can request `terp_app` and `terp_db_engine` from the
   `terp.core.testing` plugin. Each pytest worker reuses the app and migrates a
   template once per dialect. Each test gets its own database. See `terp guide
@@ -61,6 +73,10 @@ decision, 0001 onwards.
 - `terp verify --format json` now reports failed deployment and API client checks when
   app imports fail during inspection or export. The remaining checks still run. A checkout
   without an app entry module retains its explicit skip note.
+
+- Scoped verification now reruns the frontend type check when the API contract
+  or control plane changes. Regenerating the typed client can introduce or fix
+  a type error even when no frontend source file changed.
 
 ### Upgrade notes
 

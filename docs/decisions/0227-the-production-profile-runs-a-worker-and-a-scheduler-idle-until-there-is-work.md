@@ -119,8 +119,9 @@ not that anything drains it, and no check looked for the processes.
 - An app under `"build": "generated"` renders its profile from its own declaration, so it gets
   the services when it declares the units, and must do so in the same change as the update that
   brings the new overlay (decision 9; the upgrade note gives the two units). `terp deployment
-  adopt` reads a profile back into a declaration and cannot see `instances`, so an adopted worker
-  is declared `"one"`, the default, until someone writes `"many"`.
+  adopt` reads a profile back into a declaration. A profile names no count, so a service that runs
+  `terp jobs worker` or `terp jobs scheduler` gets the `instances` of decision 6, and any other
+  unit the default, `"one"`.
 - Every app runs two more containers. Idle, each is one Python process that has built the app
   and wakes on its poll interval to write a heartbeat; an app without jobs notices nothing else.
 - A deploy tool that discovers the profile's services by the image they share with the API
