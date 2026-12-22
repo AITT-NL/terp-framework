@@ -162,6 +162,8 @@ _REFERENCE_ALLOWLIST: dict[str, str] = {
     "test_a_viewer_reads_but_cannot_create": "worked example in `terp guide testing`",
     "test_invoices_routes": "worked example in `terp guide testing`",
     "test_invoices_access": "`terp new module invoices` writes it, in a generated app",
+    "test_an_approved_quote_keeps_its_terms": "worked example in `terp guide field-locks`",
+    "test_quotes_terms": "worked example in `terp guide field-locks`",
     # Release notes are history: they say what was true when the release shipped, and
     # `terp guide changelog` serves them as written. These tests were removed or renamed
     # when the rules moved into this repository (ADR 0203), and older notes still cite them.

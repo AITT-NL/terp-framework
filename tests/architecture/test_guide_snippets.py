@@ -154,6 +154,76 @@ def test_the_route_test_recipe_passes_against_a_scaffolded_module(tmp_path: Path
     assert "1 passed" in result.stdout
 
 
+def test_the_field_lock_recipe_passes_against_a_scaffolded_module(tmp_path: Path) -> None:
+    """The model, the request test and the refusal `terp guide field-locks` prints, as printed.
+
+    The scaffold's DTOs and manifest get what the guide says in prose: the fields, typed
+    ``Decimal``, and both rule ids in ``Decisions``.
+    """
+    from terp.cli import new_module
+
+    text = guide("field-locks")
+    blocks = dict(re.findall(r"^(\S+\.py)\n\n```python\n(.*?)^```$", text, re.MULTILINE | re.DOTALL))
+    recipe = "tests/quotes/test_quotes_terms.py"
+    assert set(blocks) == {"app/modules/quotes/models.py", recipe}
+    (refusal,) = re.findall(r"^    (\{\"code\": \"conflict\".*?)\n\n", text, re.MULTILINE | re.DOTALL)
+    shown = json.loads(refusal)
+
+    new_module("quotes", root=tmp_path)
+    module = tmp_path / "app" / "modules" / "quotes"
+    (tmp_path / "app/modules/quotes/models.py").write_text(blocks["app/modules/quotes/models.py"], encoding="utf-8")
+    (module / "schemas.py").write_text(
+        """import uuid
+from decimal import Decimal
+
+from sqlmodel import Field
+from terp.core import BaseSchema, BaseUpdateSchema
+
+
+class QuoteCreate(BaseSchema):
+    name: str = Field(max_length=200)
+    note: str = Field(default="", max_length=200)
+    revenue: Decimal = Decimal(0)
+
+
+class QuoteUpdate(BaseUpdateSchema):
+    name: str | None = Field(default=None, max_length=200)
+    note: str | None = Field(default=None, max_length=200)
+    revenue: Decimal | None = None
+    status: str | None = Field(default=None, max_length=16)
+
+
+class QuoteRead(QuoteCreate):
+    id: uuid.UUID
+    version: int
+    status: str
+""",
+        encoding="utf-8",
+    )
+    manifest = (module / "module.py").read_text(encoding="utf-8")
+    assert "decisions=Decisions()," in manifest
+    (module / "module.py").write_text(
+        manifest.replace("Decisions(),", 'Decisions("quotes.status-flow", "quotes.terms-locked"),'), encoding="utf-8"
+    )
+    code = "    assert refused.status_code == 409\n"
+    assert blocks[recipe].count(code) == 1
+    (tmp_path / recipe).write_text(
+        blocks[recipe].replace(
+            code, f"{code}    shown = {shown!r}\n    assert {{key: refused.json()[key] for key in shown}} == shown\n"
+        ),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(tmp_path / recipe)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 passed" in result.stdout
+
+
 _SERVICE_HOOKS = (
     "create", "update", "delete", "get", "find", "list", "business_filters", "_save",
     "_remove", "_after_write",

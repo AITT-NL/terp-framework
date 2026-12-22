@@ -70,6 +70,7 @@ from terp.cli import (
     guide_rules,
     guide_deployment,
     guide_design,
+    guide_field_locks,
     guide_files,
     guide_layouts,
     guide_maintenance,
@@ -105,6 +106,7 @@ from terp.cli.verify import (
 
 _GUIDE_TOPICS: dict[str, str] = {
     "business-rules": guide_business_rules.TOPIC,
+    "field-locks": guide_field_locks.TOPIC,
     "module": """\
 Add a module (the "10-minute module")
 

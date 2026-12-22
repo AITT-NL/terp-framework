@@ -38,13 +38,10 @@ from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 
 
 def col(field: str) -> ColumnRef:
-    """Reference a mapped model field inside a rule declaration.
-    <, <=, > and >= bound a decimal, integer, date or datetime column, such as
-    col("capacity") >= 1, and compare two columns of one type, such as
-    col("ends_at") > col("starts_at"). col("status").equals("draft") and .not_equals("void")
-    test a text column; col("closed_at").is_null() a nullable one, which a comparison on it
-    needs. Join them with &, | and ~. Arithmetic on dates, a rule relative to now or one
-    over other rows is not declarable: the service checks it (see BaseService.create).
+    """Name a column in a rule. <, <=, > and >= bound a decimal, integer, date or datetime
+    column (col("capacity") >= 1), or compare two of one type. .equals("draft") and
+    .not_equals() test text; .is_null() a nullable column, which a comparison on it needs.
+    Join them with &, | and ~. A rule about now or other rows belongs in the service.
     """
     return ColumnRef(field)
 

@@ -27,10 +27,9 @@ def _state_name(value: object) -> bool:
 @dataclass(frozen=True)
 class Transitions:
     """Accept an initial state and explicit (from, to) moves on one text field.
-    Every create and update that sets the field is checked: a new row in another state is
+    Every save that sets the field is checked: a new row in another state is
     a 400 validation_failed, an undeclared move a 409 conflict, and a move mapped to a
-    Permission a 403 without its role floor and subject grant. None needs only the
-    authorization of the enclosing write.
+    Permission a 403 without its role floor and grant. A None move needs no grant.
     """
 
     id: str

@@ -8,6 +8,7 @@ the existing rule IDs, sentences, columns, formulas, moves and revision hashes.
 Prefer a declaration for a decision about one stored row. Custom service methods
 remain available for cross-row queries, external calls and other orchestration.
 Save their changes through BaseService so the table's declarations still run.
+Fields that stay fixed in some states, such as after approval: terp guide field-locks.
 
 The path, in order. Each step's check names what the next one needs:
 
