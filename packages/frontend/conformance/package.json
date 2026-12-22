@@ -12,7 +12,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "https.mjs"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

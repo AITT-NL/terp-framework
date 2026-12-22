@@ -1,3 +1,43 @@
 {
-  "packages": {}
+  "packages": {
+    "libgl1": {
+      "snapshot": "20261212T000000Z",
+      "suite": "trixie"
+    },
+    "libice6": {
+      "snapshot": "20261212T000000Z",
+      "suite": "trixie"
+    },
+    "libsm6": {
+      "snapshot": "20261212T000000Z",
+      "suite": "trixie"
+    },
+    "libx11-6": {
+      "snapshot": "20261212T000000Z",
+      "suite": "trixie"
+    },
+    "libxext6": {
+      "snapshot": "20261212T000000Z",
+      "suite": "trixie"
+    },
+    "libxfixes3": {
+      "snapshot": "20261212T000000Z",
+      "suite": "trixie"
+    },
+    "libxi6": {
+      "snapshot": "20261212T000000Z",
+      "suite": "trixie"
+    },
+    "libxkbcommon0": {
+      "snapshot": "20261212T000000Z",
+      "suite": "trixie"
+    },
+    "libxrender1": {
+      "snapshot": "20261212T000000Z",
+      "suite": "trixie"
+    },
+    "python3.13": {
+      "base": "python313"
+    }
+  }
 }

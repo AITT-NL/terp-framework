@@ -212,9 +212,25 @@ def _refuse_unwrapped(model: type, declarations: object) -> None:
         )
 
 
+def _refuse_second_class(mapper: Mapper, model: type, ruled: bool) -> None:
+    """Refuse two classes on one table when either declares rules.
+
+    A save is held to the rules of the class it saves, so the other class would skip them."""
+    for other in mapper.registry.mappers:
+        if other is mapper or other.local_table is not mapper.local_table:
+            continue
+        if ruled or other.class_ in _bound:
+            raise ValueError(
+                f"{model.__qualname__} and {other.class_.__qualname__} both map the table "
+                f"{mapper.local_table}, which has business rules. A save through the class that does "
+                "not declare them would skip them. Map the table once."
+            )
+
+
 @event.listens_for(Mapper, "after_mapper_constructed")
 def _register_rules(mapper: Mapper, model: type) -> None:
     declarations = getattr(model, "rules", None)
+    _refuse_second_class(mapper, model, isinstance(declarations, Rules))
     if not isinstance(declarations, Rules):
         _refuse_unwrapped(model, declarations)
         return

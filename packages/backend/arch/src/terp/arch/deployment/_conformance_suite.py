@@ -29,6 +29,10 @@ SUITE_ROOT = "/suite"
 #: it. The manifest records it as ``outputs.suite.command``, and the runner gives it unchanged.
 SUITE_COMMAND = (f"{SUITE_ROOT}/node_modules/.bin/playwright", "test")
 
+#: A committed marker opts into the framework launcher in the locked npm package.
+HTTPS_MARKER = "conformance/terp-https"
+HTTPS_COMMAND = ("node", f"{SUITE_ROOT}/node_modules/@terpjs/conformance/https.mjs")
+
 #: The names of what the suite reads, as ``@terpjs/conformance`` and the template's suite read
 #: them: the address of the unit it drives, and the administrator it signs in as.
 SUITE_READS = {
@@ -94,18 +98,36 @@ CMD @@SUITE_COMMAND@@
 )
 
 
-def suite_dockerfile(base: str, tag: str, version: str) -> str:
+_TRUST_TOOLS = r"""RUN --mount=type=tmpfs,target=/var/lib/apt/lists \
+    apt-get --snapshot 20261212T000000Z update --error-on=any \
+    && apt-get --snapshot 20261212T000000Z install -y --no-install-recommends libnss3-tools
+"""
+
+_DISCOVER = r"""RUN --network=none test -r node_modules/@terpjs/conformance/https.mjs \
+    && TERP_E2E_BASE_URL=https://127.0.0.1:8443 \
+    node_modules/.bin/playwright test --list --reporter=list
+"""
+
+
+def suite_dockerfile(base: str, tag: str, version: str, *, https: bool = False) -> str:
     """The suite's Dockerfile on the Playwright *base* read from *tag*, for its *version*."""
+    template = _SUITE_DOCKERFILE
+    if https:
+        template = template.replace("FROM @@PLAYWRIGHT@@\n", "FROM @@PLAYWRIGHT@@\n\n" + _TRUST_TOOLS)
+        template = template.replace("CMD @@SUITE_COMMAND@@", _DISCOVER + "CMD @@SUITE_COMMAND@@")
+    command = HTTPS_COMMAND if https else SUITE_COMMAND
     return (
-        _SUITE_DOCKERFILE.replace("@@PLAYWRIGHT_TAG@@", tag)
+        template.replace("@@PLAYWRIGHT_TAG@@", tag)
         .replace("@@PLAYWRIGHT_VERSION@@", version)
         .replace("@@PLAYWRIGHT@@", base)
         .replace("@@SUITE_ROOT@@", SUITE_ROOT)
-        .replace("@@SUITE_COMMAND@@", "[" + ", ".join(f'"{part}"' for part in SUITE_COMMAND) + "]")
+        .replace("@@SUITE_COMMAND@@", "[" + ", ".join(f'"{part}"' for part in command) + "]")
     )
 
 
 __all__ = [
+    "HTTPS_COMMAND",
+    "HTTPS_MARKER",
     "SUITE_COMMAND",
     "SUITE_DOCKERFILE",
     "SUITE_LOCK",

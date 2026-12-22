@@ -59,7 +59,8 @@ def _needle(field: str) -> str:
 
 def _run(rule: str, project: pathlib.Path) -> list:
     return getattr(arch, f"check_{rule.removeprefix('backend/')}")(
-        project, datastore_table=project / "datastore-table.json"
+        project, datastore_table=project / "datastore-table.json",
+        system_package_table=project / "system-package-table.json",
     )
 
 
