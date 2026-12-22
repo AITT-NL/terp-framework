@@ -279,7 +279,7 @@ def test_render_json_covers_public_missing_policy_and_catalogs() -> None:
     assert payload["security"]["cors"] == {"mode": "deny-all", "configured": False}
     assert payload["security"]["rate_limit"] == {
         "enabled": True,
-        "requests": 240,
+        "requests": 1_200,
         "window_seconds": 60,
     }
     assert payload["security"]["max_request_bytes"] == 1024 * 1024
@@ -401,7 +401,7 @@ def test_render_text_includes_platform_policy_sections() -> None:
     assert "min_length=12  min_character_classes=2" in rendered
     assert "Security" in rendered
     assert "cors deny-all (unconfigured)" in rendered
-    assert "rate_limit 240/60s" in rendered
+    assert "rate_limit 1200/60s" in rendered
     assert "max_request_bytes=1048576  trusted_proxy_hops=0" in rendered
     assert "Schedules" in rendered
     assert rendered.count("<none declared>") == 2  # permissions + schedules
