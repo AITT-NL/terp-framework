@@ -95,6 +95,8 @@ __all__ = [
     "seed_checksum",
     "terp_audit",
     "terp_app",
+    "terp_app_factory",
+    "terp_migrate",
     "terp_db_engine",
     "terp_db_url",
     "terp_migrated_db_url",
@@ -109,7 +111,12 @@ __all__ = [
     "terp_source_root",
     "terp_validate_writes",
 ]
-from terp.core._testing_app import _terp_app_session as _terp_app_session, terp_app
+from terp.core._testing_app import (
+    _terp_app_session as _terp_app_session,
+    terp_app,
+    terp_app_factory,
+    terp_migrate,
+)
 from terp.core._testing_database import (
     TERP_POSTGRES_URL_ENV,
     TERP_REQUIRE_POSTGRES_LANE_ENV,

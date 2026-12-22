@@ -5,10 +5,32 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from copy import deepcopy
 from functools import cache
+from importlib.metadata import entry_points
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
+
+
+def _project_default(name: str) -> Callable[..., Any]:
+    """Resolve standard-layout callbacks only when the project did not override them."""
+    providers = entry_points(group="terp.testing", name=name)
+    if len(providers) != 1:
+        raise pytest.UsageError(
+            f"Expected one {name} provider, found {len(providers)}. Install terp-cli "
+            f'or define {name} with @pytest.fixture(scope="session") in conftest.py.'
+        )
+    return providers[name].load()
+
+
+@pytest.fixture(scope="session")
+def terp_app_factory():
+    return _project_default("terp_app_factory")()
+
+
+@pytest.fixture(scope="session")
+def terp_migrate(pytestconfig: pytest.Config):
+    return _project_default("terp_migrate")(pytestconfig.rootpath)
 
 
 @pytest.fixture(scope="session")

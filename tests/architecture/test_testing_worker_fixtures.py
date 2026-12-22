@@ -170,7 +170,7 @@ def test_uncopyable_custom_state_names_the_key_and_remedy(_terp_app_session):
 
 def test_plugin_defaults_follow_the_standard_layout(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from terp.cli import testing
+    from terp.core import testing
     from terp.migrations import upgrade
 
     def build():
@@ -183,3 +183,10 @@ def test_plugin_defaults_follow_the_standard_layout(tmp_path, monkeypatch):
     assert migrate.keywords == {"package": "app", "app_root": tmp_path / "app"}
     root = Path(__file__).resolve().parents[2]
     assert not (root / "template/project/tests/conftest.py").exists()
+
+
+def test_missing_project_default_describes_how_to_supply_a_callback():
+    from terp.core._testing_app import _project_default
+
+    with pytest.raises(pytest.UsageError, match=r'no_provider.*found 0.*scope="session"'):
+        _project_default("no_provider")

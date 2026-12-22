@@ -162,7 +162,7 @@ is asked:
   it (UsersService.ensure_user does), and derive any id the seed must choose with uuid5.
   `terp_db_url` runs it on PostgreSQL too.
 
-TEST THE COMPOSED APPLICATION. The pytest plugins supply the standard layout
+TEST THE COMPOSED APPLICATION. The pytest plugin supplies the standard layout
 defaults. terp_app_factory returns app.main.build and terp_migrate provides upgrade
 against the app package in the project root. For a different layout, override
 either callback in tests/conftest.py with @pytest.fixture(scope="session").
