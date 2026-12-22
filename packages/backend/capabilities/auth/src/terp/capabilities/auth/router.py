@@ -73,7 +73,7 @@ from terp.capabilities.auth.seams import (
 from terp.capabilities.auth.snapshot import resolve_token_version
 from terp.capabilities.auth.throttle import LoginThrottle
 from terp.capabilities.auth.tokens import SubjectKind, create_access_token
-from terp.capabilities.auth.turns import PasswordRoute, takes_a_turn
+from terp.capabilities.auth.turns import MAX_BODY_BYTES, PasswordRoute, takes_a_turn
 
 
 
@@ -404,6 +404,7 @@ def build_login_module(
         policy=Policy.public_write(
             reason="authentication endpoints must be reachable without a token"
         ),
+        max_request_bytes=MAX_BODY_BYTES,
         # This mount's own caps, so installing the capability is enough and there is no
         # composition-root line to forget (ADR 0138). They are keyed by route, because
         # this mount is not one cost class (ADR 0140): `/login` and `/token` verify a

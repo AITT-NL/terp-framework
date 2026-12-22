@@ -29,13 +29,16 @@ from terp.core import AppError, settings
 
 _Endpoint = TypeVar("_Endpoint", bound=Callable[..., object])
 
-#: How many requests may wait. Half a CPU checks about two passwords a second, so this is what it
-#: can serve within the longest wait. More would stand in line only to be refused at the end.
-_PLACES = 64
-
 #: How long one may wait, in seconds. On half a CPU the last of 25 people who sign in at the same
-#: moment is served within 13, and a proxy in front of an app commonly gives up after 60.
+#: moment is served within about 15, and a proxy in front of an app commonly gives up after 60.
 _LONGEST_WAIT = 30
+
+#: How many requests may wait. This bounds the memory of a full line and not the wait: half a CPU
+#: serves about 60 of them in that time, and a larger server some hundreds.
+_PLACES = 512
+
+#: The largest body a module with these routes takes. A request keeps its body while it waits.
+MAX_BODY_BYTES = 64 * 1024
 
 
 class PasswordChecksBusyError(AppError):
@@ -163,4 +166,4 @@ class PasswordRoute(APIRoute):
         return in_turn
 
 
-__all__ = ["PasswordChecksBusyError", "PasswordRoute", "takes_a_turn"]
+__all__ = ["MAX_BODY_BYTES", "PasswordChecksBusyError", "PasswordRoute", "takes_a_turn"]

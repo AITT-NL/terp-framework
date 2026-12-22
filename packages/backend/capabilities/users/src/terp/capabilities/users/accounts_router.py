@@ -34,7 +34,7 @@ from terp.core import (
 )
 
 from terp.capabilities.auth import LoginThrottle
-from terp.capabilities.auth.turns import PasswordRoute, takes_a_turn
+from terp.capabilities.auth.turns import MAX_BODY_BYTES, PasswordRoute, takes_a_turn
 from terp.capabilities.identity import User
 from terp.capabilities.mail import MAIL_SEND, mail_is_configured, parse_address
 from terp.capabilities.users.accounts import AccountsService, PasswordNotConfirmedError, SecondFactorNotConfirmedError
@@ -289,6 +289,7 @@ def build_accounts_module(declaration: SelfService, *, name: str = "accounts") -
             reason="self-service account routes must be reachable by someone with no account"
         ),
         jobs=(MAIL_SEND,),
+        max_request_bytes=MAX_BODY_BYTES,
         # Every route hashes a password or sends mail, so all of them are the credential
         # cost class.
         rate_limit=tuple(
