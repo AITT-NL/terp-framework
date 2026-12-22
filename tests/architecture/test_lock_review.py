@@ -51,8 +51,8 @@ def test_inspect_names_the_fields_the_states_and_the_way_back():
         "      amount and note can change only while status is 'draft'\n"
         "      A change to them and a move of status need separate transactions\n"
         "      The row can be deleted or archived in every state\n"
-        "      'approved': after moving back, which requires bookings.approve\n"
-        "      'ordered': fixed, no move leads back"
+        "      'approved': after a move to a state that allows it, which requires bookings.approve\n"
+        "      'ordered': fixed, no move leads to a state that allows it"
     )
 
 
@@ -64,7 +64,7 @@ def test_a_lock_on_one_field_in_a_locked_initial_state():
         "A change to it and a move of status need separate transactions",
         "The row can be deleted or archived in every state",
         "Creating a row sets the value, in 'received'",
-        "'received': after moving back",
+        "'received': after a move to a state that allows it",
     ]
     assert "Creating a row sets the values, in 'received'" in list(rule_lines(rules["booking.terms"], rules))
 
@@ -72,7 +72,7 @@ def test_a_lock_on_one_field_in_a_locked_initial_state():
 def test_ways_back_name_each_set_of_permissions():
     ways = [["a.one"], ["b.one", "b.two", "b.three"]]
     assert access_text({"when": "after_move", "permissions": ways}) == (
-        "after moving back, which requires a.one, or b.one, b.two and b.three"
+        "after a move to a state that allows it, which requires a.one, or b.one, b.two and b.three"
     )
     assert access_text({"when": "now"}) == "can change"
 
@@ -95,8 +95,8 @@ def test_a_looser_lock_says_where_and_how(tmp_path):
         "booking.terms",
         "  amount and note can change only while status is 'draft' → amount can change only while status is 'draft'",
         "When fields can change",
-        "  Looser while status is 'approved': note on booking: after moving back, which requires bookings.approve → can change.",
-        "  Looser while status is 'ordered': note on booking: fixed, no move leads back → can change.",
+        "  Looser while status is 'approved': note on booking: after a move to a state that allows it, which requires bookings.approve → can change.",
+        "  Looser while status is 'ordered': note on booking: fixed, no move leads to a state that allows it → can change.",
     ]
     found = json.loads(review(tmp_path, before, after, "json"))
     assert [change["effect"] for change in found["lock_changes"]] == ["looser", "looser"]
@@ -111,8 +111,8 @@ def test_a_new_way_back_is_a_change_for_the_fields_though_the_lock_reads_the_sam
         "  The transitions rule booking.status-flow changed, so this lock has a new revision.",
         "When fields can change",
         "  Looser while status is 'approved': amount, note on booking: "
-        "after moving back, which requires bookings.approve → after moving back.",
-        "  New state while status is 'review': amount, note on booking: after moving back.",
+        "after a move to a state that allows it, which requires bookings.approve → after a move to a state that allows it.",
+        "  New state while status is 'review': amount, note on booking: after a move to a state that allows it.",
     ]
 
 

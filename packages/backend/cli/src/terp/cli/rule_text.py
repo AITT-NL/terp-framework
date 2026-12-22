@@ -92,9 +92,9 @@ def access_text(access: Mapping[str, Any]) -> str:
     if access["when"] == "now":
         return "can change"
     if access["when"] == "never":
-        return "fixed, no move leads back"
+        return "fixed, no move leads to a state that allows it"
     ways = [listed(way) for way in access["permissions"] if way]
-    return "after moving back" + (f", which requires {', or '.join(ways)}" if ways else "")
+    return "after a move to a state that allows it" + (f", which requires {', or '.join(ways)}" if ways else "")
 
 
 def lock_change_text(change: Mapping[str, Any]) -> str:

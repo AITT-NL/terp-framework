@@ -129,8 +129,8 @@ field has one access in each state:
 | Access | Meaning |
 | --- | --- |
 | `{"when": "now"}` | The field can change in this state. |
-| `{"when": "after_move", "permissions": [["quotes.approve"]]}` | It can change after the row has moved to an editable state. Each inner list holds the permissions that one way back needs, and is empty when it needs none. A way that needs more than another way is left out. |
-| `{"when": "never"}` | No way leads back to an editable state. |
+| `{"when": "after_move", "permissions": [["quotes.approve"]]}` | It can change after the row has moved to an editable state. Each inner list holds the permissions that one way there needs, and is empty when it needs none. A way that needs more than another way is left out. |
+| `{"when": "never"}` | No moves lead to an editable state. |
 
 The editable states of a field are those that every lock on that state column allows.
 A field that no lock names can change in every state. A calculated column can change
@@ -143,7 +143,7 @@ access `before` and `after`, and an `effect`:
 - `looser`: somebody can change the fields who could not before, and nobody lost
   that. Changing them now is looser than changing them after a move.
 - `stricter`: the opposite.
-- `other`: both, for example when a way back needs another permission.
+- `other`: both, for example when the way to an editable state needs another permission.
 - `new_state`: the graph gained this state, and `before` is null.
 
 A state that the graph lost has no entry. When the graph itself is gone, its old

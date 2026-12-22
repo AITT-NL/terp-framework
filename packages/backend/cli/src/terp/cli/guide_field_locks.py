@@ -141,7 +141,7 @@ rule on the table, whose expected outcome the lock contradicts.
 Review a change
 
 Run `terp inspect schema` to read a lock as its owner does: when the fields can change, and
-for each locked state the move back and its permission, or that there is none. A review
+for each locked state whether a move opens them, and its permission. A review
 compares that for every field. "Looser while status is 'ordered'" means that somebody can
 now change a field who could not before.
 
