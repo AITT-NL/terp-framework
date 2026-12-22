@@ -57,16 +57,20 @@ COPY frontend/nginx.conf /etc/nginx/templates/default.conf.template
 ENV API_UPSTREAM=api:8000 \
     NGINX_ENVSUBST_FILTER=^API_UPSTREAM$
 
-# Two things the image sets, however old frontend/nginx.conf is. `server_tokens off` at
-# http level, in a conf.d file the base image's nginx.conf includes inside its http
-# block, so no nginx version is in a Server header or on an error page nginx writes,
-# unless frontend/nginx.conf turns it back on in its own server block, which wins there.
-# And only the bundle is served: the base image's own pages (a welcome index.html, a
-# 50x.html with an inline style the policy blocks) go before the bundle is copied in,
-# since a copy over them keeps every page it does not overwrite. The html directory is
-# root's to write (conf.d is the nginx user's own); the USER below drops back.
+# Two things the image sets, however old frontend/nginx.conf is. The first is three lines
+# at http level, in a conf.d file the base image's nginx.conf includes inside its http
+# block; what frontend/nginx.conf says in its own server block wins there. No nginx version
+# is in a Server header or on an error page nginx writes. And a request body of any size
+# goes on to the API while it arrives: the API has the one limit on it, and answers a body
+# over it with a 413 that names the limit. nginx would otherwise refuse everything over
+# 1 MiB with a page of its own, and write what it lets through to its disk first.
+# The second is that only the bundle is served: the base image's own pages (a welcome
+# index.html, a 50x.html with an inline style the policy blocks) go before the bundle is
+# copied in, since a copy over them keeps every page it does not overwrite. The html
+# directory is root's to write (conf.d is the nginx user's own); the USER below drops back.
 USER root
-RUN printf 'server_tokens off;\n' > /etc/nginx/conf.d/terp-http.conf \
+RUN printf '%s;\n' 'server_tokens off' 'client_max_body_size 0' 'proxy_request_buffering off' \
+        > /etc/nginx/conf.d/terp-http.conf \
     && find /usr/share/nginx/html -mindepth 1 -delete
 COPY --from=build /app/frontend/dist /usr/share/nginx/html
 
