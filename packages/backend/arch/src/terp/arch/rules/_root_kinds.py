@@ -63,21 +63,28 @@ class ScanRoot:
     ``no_internal_imports`` does not refuse them for spelling the names. It is a flag rather
     than a package name because an app names its own directories: ``terp check`` never sets
     it, and nothing an app declares in ``[tool.terp.arch]`` can.
+
+    ``owns_engine`` is the same for ``terp.core`` and ``terp.cli``, which hold the functions
+    that return the database engine: ``no_raw_connection_access`` refuses those by name
+    everywhere else.
     """
 
     path: pathlib.Path
     package: str = "app"
     kind: RootKind = RootKind.APP
     defines_controls: bool = field(default=False, kw_only=True)
+    owns_engine: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "path", pathlib.Path(self.path))
 
     def rule_arguments(self, rule: str) -> dict[str, object]:
         """The keywords *rule* is called with over this root: the package it is walked as, and
-        for ``no_internal_imports`` whether the root defines the kernel-only controls."""
+        for a rule that refuses names of the framework, whether the root holds them itself."""
         if rule == "no_internal_imports" and self.defines_controls:
             return {"package": self.package, "defines_controls": True}
+        if rule == "no_raw_connection_access" and self.owns_engine:
+            return {"package": self.package, "owns_engine": True}
         return {"package": self.package}
 
 

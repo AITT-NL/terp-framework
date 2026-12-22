@@ -1,0 +1,7 @@
+[
+  {
+    "rule": "backend/no_raw_connection_access",
+    "path": "modules/notes/service.py",
+    "line": 8
+  }
+]

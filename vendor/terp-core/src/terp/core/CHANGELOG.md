@@ -34,6 +34,12 @@ decision, 0001 onwards.
   `extend_existing`, declared none and saved anything. An app with such a pair no longer
   starts, and the error names both classes (ADR 0230).
 
+- **`terp check` refuses the framework's own database engine in app code.** A module could take
+  `get_engine` from `terp.core.db` and write with it, without an audit row or a write guard, and
+  the check passed it. `no_raw_connection_access` now refuses `get_engine`,
+  `maintenance_engine` and the other functions that return the engine, from whichever module of
+  the framework they are taken. An app's own function with such a name is left alone.
+
 - A value that does not fit a column of a declared rule is refused with what the column needs,
   such as its maximum length or its type. A locked field also names its range of whole
   numbers. Two rules on one column no longer report the same requirement twice.
@@ -66,6 +72,12 @@ decision, 0001 onwards.
   refuses the record. An app without a lock keeps the record it has.
 - If two model classes map one table that has business rules, keep the class that declares
   them. Move the other class's fields to a read DTO, and its writes to the first class's service.
+- **A module that uses `get_engine` or `maintenance_engine` no longer passes `terp check`.** Read
+  through `SessionDep`, or `ctx.session` in a job, and write through the model's service. A
+  scheduler process of your own passes `contextmanager(get_session)` as `session_factory`. Code
+  that must hold the engine, for example to create a database, keeps it with
+  `# arch-allow-no-raw-connection-access: <reason>` and its place in the budget. Tests are not
+  read.
 - On a table with a lock, a statement that writes many rows at once is refused in every session,
   so also in a script that opens its own. Save each row through its service. Raw SQL is not
   checked.
