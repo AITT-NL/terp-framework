@@ -324,13 +324,13 @@ def test_an_undeclared_app_is_declared_from_its_profile(tmp_path, capsys) -> Non
     written = json.loads((root / "deployment.json").read_text(encoding="utf-8"))
     expected = seed()
     del expected["units"][0]["backup"]
-    for entry in expected["units"]:
-        if entry["id"] in ("worker", "scheduler"):
-            del entry["instances"]
     assert written == {**expected, "$comment": COMMENT}, (
         "the template's own profile reads back as the template's seed, but for the backup "
-        "policy and the job units' instance counts, which a profile cannot state"
+        "policy, which a profile cannot state"
     )
+    assert {entry["id"]: entry.get("instances") for entry in written["units"]} == {
+        "db": None, "migrate": None, "api": None, "web": None, "worker": "many", "scheduler": "one"
+    }
     assert _build_files(root) == before
     assert "note: db is stateful and declares no backup policy; add one" in out
     assert "--- /dev/null\n+++ b/deployment.json" in out
@@ -428,6 +428,9 @@ def test_what_each_service_becomes_is_read_from_the_profile(tmp_path) -> None:
         "a command the generator renders by default for the role is not restated"
     )
     assert units["scheduler"]["command"] == ["terp", "jobs", "scheduler", "--poll-seconds", "5"]
+    assert {name: unit["instances"] for name, unit in units.items() if "instances" in unit} == {
+        "worker": "many", "scheduler": "one"
+    }, "only what the two job commands run has a count of its own"
     assert units["monitor"]["command"] == ["python", "-m", "monitor"]
     assert units["web"]["command"] == ["nginx", "-g", "daemon off;"]
     assert "command" not in units["echo"]
@@ -449,6 +452,18 @@ def test_what_each_service_becomes_is_read_from_the_profile(tmp_path) -> None:
         "volume tmp-data's mount is not restated: the declared units mount it at /tmp/a, "
         "var/b, not at one path inside var/",
         "volume tmp-data declares no backup policy; add one if it holds state",
+    ]
+
+
+def test_a_service_only_named_worker_gets_no_count(tmp_path) -> None:
+    """How many may run follows from what runs: only `terp jobs worker` shares work safely."""
+    raw, _, _ = _derive(
+        tmp_path,
+        "services:\n  worker:\n    build: .\n    image: demo-backend-prod\n"
+        '    command: ["python", "-m", "mailer"]\n',
+    )
+    assert raw["units"] == [
+        {"id": "worker", "role": "worker", "command": ["python", "-m", "mailer"]}
     ]
 
 
