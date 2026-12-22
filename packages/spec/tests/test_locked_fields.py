@@ -74,6 +74,8 @@ def _value(column, value):
 
 
 def _fits(column, value):
+    if column["type"] == "integer" and value is not None:
+        return abs(value) < 2**53
     if column["type"] != "decimal" or value is None:
         return True
     number = Decimal(value)

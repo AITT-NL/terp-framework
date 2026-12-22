@@ -80,8 +80,8 @@ semantics version.
    What counts is the value that is saved. An application can change its input first,
    for example by removing outer spaces. A field that a save leaves out keeps its value.
    A value that a protected or calculated column cannot hold, such as 900.001 with two
-   decimals, is refused as invalid and never rounded. A lock on that column does not
-   judge such a save.
+   decimals or a whole number beyond ±9007199254740991, is refused as invalid and never
+   rounded. A lock on that column does not judge such a save.
 2. A change to an existing row is accepted only while the row is in a state listed
    in `editableIn`. Every other state is locked, also one added to the graph later
    and a stored one that the graph does not have. The row counts as it is stored when
@@ -99,10 +99,10 @@ semantics version.
    discarded with it. Work and refusals in a released savepoint count.
 6. When a lock refuses a save, the answer is a conflict that names one of the locks
    that refused. When a graph of the table, or the permission of a move, refuses the
-   same save, that graph's rule answers before any lock. When the save is also invalid
-   or out of date, that can be the answer instead. Each of these refusals, also on its
-   own, refuses the whole transaction, even if the program goes on, unless point 5
-   discards it.
+   same save, that graph's rule answers before any lock. When the save is also invalid,
+   or out of date under point 2, that can be the answer instead. Each of these refusals,
+   also on its own, refuses the whole transaction, even if the program goes on, unless
+   point 5 discards it.
 7. Each lock holds on its own, against its own state column. A field that several
    locks protect can change only when each of them accepts the save.
 8. A lock does not restrict deleting a row, or changing a column that it does not

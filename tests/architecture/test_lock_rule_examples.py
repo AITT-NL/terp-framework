@@ -226,9 +226,11 @@ def test_an_outcome_the_lock_does_not_give_is_a_disagreement():
 
 
 def one_save(case):
-    """A published case an example can show: one update of a stored row, as a request sends it."""
-    texts = [v for step in case["steps"] for v in step.get("update", {}).values() if isinstance(v, str)]
-    return len(case["steps"]) == 1 and "update" in case["steps"][0] and all(v == v.strip() for v in texts)
+    """A published case an example can show: one update of a stored row, as a request sends it.
+    The examples' schema has no whole number beyond 2**53 - 1."""
+    values = [v for step in case["steps"] for v in step.get("update", {}).values()]
+    fits = all(v == v.strip() if isinstance(v, str) else v is None or abs(v) < 2**53 for v in values)
+    return len(case["steps"]) == 1 and "update" in case["steps"][0] and fits
 
 
 @pytest.mark.parametrize("case", [pytest.param(c, id=c["name"]) for c in filter(one_save, CASES["decisions"])])

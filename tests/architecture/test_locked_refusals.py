@@ -23,6 +23,7 @@ from terp.core import (
     LockedFields,
     Permission,
     Rules,
+    StaleDataError,
     Transitions,
     col,
     write_transaction,
@@ -105,6 +106,18 @@ def agreed(engine):
         return key
 
 
+@pytest.fixture
+def other(engine):
+    """A second row, for the work beside the refused save."""
+    with writer(engine, app=APP) as session:
+        return Jobs().create(session, Create()).id
+
+
+def stored(engine, key):
+    with Session(engine) as session:
+        return session.get(Job, key)
+
+
 @pytest.mark.parametrize(
     ("fields", "expected"),
     [
@@ -134,10 +147,8 @@ def test_the_refusal_that_answers(engine, agreed, fields, expected):
     [NOTE, TOO_FINE, TOO_LARGE, UNDECLARED, UNGRANTED],
     ids=["a lock", "a value that does not fit", "a calculated value that does not fit", "an undeclared move", "a missing permission"],
 )
-def test_an_ignored_refusal_refuses_the_transaction(engine, agreed, fields, ends):
+def test_an_ignored_refusal_refuses_the_transaction(engine, agreed, other, fields, ends):
     """Also work on another row goes, unless the savepoint around the refused save is rolled back."""
-    with writer(engine, app=APP) as session:
-        other = Jobs().create(session, Create()).id
     ended = None
     with writer(engine, app=APP) as session:
         try:
@@ -155,9 +166,31 @@ def test_an_ignored_refusal_refuses_the_transaction(engine, agreed, fields, ends
                 save(session, other, {"place": "after"})
         except AppError as error:
             ended = error
-    with Session(engine) as session:
-        place = session.get(Job, other).place
+    place = stored(engine, other).place
     if ends == "a savepoint that is rolled back":
         assert (ended, place) == (None, "after")
     else:
         assert ended is refusal.value and place == "here"
+
+
+def test_a_refusal_that_also_ends_a_nested_write_transaction_counts(engine, agreed, other):
+    """Rolling back its savepoint discards it, but the nested transaction that its error then ends
+    refuses the whole one (ADR 0230). The contracts do not speak of nested write transactions."""
+    with writer(engine, app=APP) as session, pytest.raises(AppError) as ended:
+        with write_transaction(session):
+            with pytest.raises(AppError) as refusal:
+                with write_transaction(session), session.begin_nested():
+                    save(session, agreed, NOTE)
+            save(session, other, {"place": "after"})
+    assert ended.value is refusal.value
+    assert stored(engine, other).place == "here"
+
+
+def test_a_version_that_the_caller_sent_too_late_refuses_only_its_own_save(engine, agreed, other):
+    """``update`` compares it before the save starts. So the contracts speak only of a row that
+    another transaction changed after this one read it (point 2)."""
+    with writer(engine, app=APP) as session, write_transaction(session):
+        with pytest.raises(StaleDataError):
+            Jobs().update(session, agreed, Patch(version=1, note="second"))
+        save(session, other, {"place": "after"})
+    assert (stored(engine, agreed).note, stored(engine, other).place) == ("first", "after")

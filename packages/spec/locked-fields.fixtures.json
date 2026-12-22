@@ -1494,6 +1494,38 @@
       "outcome": "invalid"
     },
     {
+      "name": "a whole number beyond 9007199254740991 is invalid",
+      "rules": ["flow", "terms"],
+      "stored": {
+        "status": "draft",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [{"update": {"seats": 9007199254740992}}],
+      "outcome": "invalid"
+    },
+    {
+      "name": "a whole number beyond -9007199254740991 is invalid, also in a locked state",
+      "rules": ["flow", "terms"],
+      "stored": {
+        "status": "approved",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [{"update": {"seats": -9007199254740992}}],
+      "outcome": "invalid"
+    },
+    {
       "name": "another case is a change of text",
       "rules": ["flow", "terms"],
       "stored": {
