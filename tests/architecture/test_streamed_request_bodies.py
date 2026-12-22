@@ -1,0 +1,459 @@
+"""A request body that reaches the API as the client sends it (ADR 0251).
+
+The production web server passes a body on while it arrives and sets no limit of its own, so
+the API meets three things a buffering proxy kept from it: a body that names no length, a body
+that takes minutes, and a client that gives up halfway. And a module's own allowance is for a
+caller its guard let through, as ADR 0067 meant it. Each test here puts one request to an app
+piece by piece, as a server behind such a proxy hands it over, and holds what the app answers
+and how much of the body it asked for.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import json
+import logging
+import threading
+import uuid
+from collections.abc import Callable, Iterator, Sequence
+from pathlib import Path
+from typing import Annotated, Any, BinaryIO
+
+import pytest
+from fastapi import APIRouter, Body, FastAPI, Request
+from sqlalchemy import Engine
+from sqlmodel import SQLModel, create_engine, select
+from starlette.requests import ClientDisconnect, HTTPConnection
+from starlette.responses import PlainTextResponse
+
+from terp.capabilities.files import (
+    FILES_OPERATIONS,
+    File,
+    LocalFilesystemStorage,
+    module as files_module,
+    reset_storage_backend,
+    set_storage_backend,
+)
+from terp.core import (
+    ADMIN,
+    ControlPlane,
+    ModuleSpec,
+    OperationCatalog,
+    Policy,
+    Principal,
+    SecurityConfig,
+    SessionDep,
+    create_app,
+    get_session,
+)
+from terp.core._internal.middleware import RequestSizeLimitMiddleware
+from terp.core._internal.session_guard import WriteGuardedSession
+
+_CALLER = Principal(id=uuid.uuid4(), role=ADMIN)
+_SIGNED_IN = {"authorization": "Bearer somebody"}
+_KIB, _MIB = 1024, 1024 * 1024
+_BOUNDARY = "terp-test-boundary"
+_FORM = {"content-type": f"multipart/form-data; boundary={_BOUNDARY}"}
+
+
+@dataclasses.dataclass
+class Exchange:
+    """What one request got back, and how much of its body the app was handed."""
+
+    taken: int = 0
+    status: int | None = None
+    body: bytes = b""
+    raised: Exception | None = None
+
+    @property
+    def answer(self) -> tuple[int | None, str | None]:
+        """The status and the ``code`` of the error envelope, when the body is one."""
+        try:
+            return self.status, json.loads(self.body)["code"]
+        except (ValueError, KeyError, TypeError):
+            return self.status, None
+
+
+def _exchange(
+    app: Any,
+    pieces: Sequence[bytes],
+    *,
+    path: str = "/",
+    method: str = "POST",
+    headers: dict[str, str] | None = None,
+    gives_up: bool = False,
+    on_receive: Callable[[], None] = lambda: None,
+) -> Exchange:
+    """Put one request to *app*, its body in *pieces*: chunked, unless a header names its length.
+
+    A client that *gives_up* goes away after its last piece, with the body unfinished.
+    """
+    result, left = Exchange(), list(pieces)
+
+    async def receive() -> dict[str, Any]:
+        on_receive()
+        if not left:
+            return {"type": "http.disconnect"}
+        piece = left.pop(0)
+        result.taken += len(piece)
+        return {"type": "http.request", "body": piece, "more_body": gives_up or bool(left)}
+
+    async def send(message: dict[str, Any]) -> None:
+        if message["type"] == "http.response.start":
+            assert result.status is None, "a request gets one answer"
+            result.status = message["status"]
+        elif message["type"] == "http.response.body":
+            result.body += message.get("body", b"")
+
+    named = {"host": "testserver", **(headers or {})}
+    if "content-length" not in named:
+        named["transfer-encoding"] = "chunked"
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(name.encode(), value.encode()) for name, value in named.items()],
+        "client": ("192.0.2.1", 1234),
+        "server": ("testserver", 80),
+        "state": {},
+    }
+    try:
+        asyncio.run(app(scope, receive, send))
+    except Exception as escaped:
+        result.raised = escaped
+    return result
+
+
+# --------------------------------------------------------------------------- #
+# A body over the limit gets the typed 413, whether or not it names its length
+# --------------------------------------------------------------------------- #
+async def _lets_the_disconnect_out(scope: Any, receive: Any, send: Any) -> None:
+    body = await Request(scope, receive).body()
+    await PlainTextResponse(f"{len(body)}")(scope, receive, send)
+
+
+async def _answers_the_disconnect_itself(scope: Any, receive: Any, send: Any) -> None:
+    try:
+        await Request(scope, receive).body()
+    except ClientDisconnect:
+        await PlainTextResponse("cannot read that", status_code=400)(scope, receive, send)
+
+
+async def _ends_without_an_answer(scope: Any, receive: Any, send: Any) -> None:
+    while (await receive())["type"] == "http.request":
+        pass
+
+
+@pytest.mark.parametrize(
+    "app", [_lets_the_disconnect_out, _answers_the_disconnect_itself, _ends_without_an_answer]
+)
+def test_a_body_without_a_length_gets_the_limit_s_own_answer(app: Any) -> None:
+    """Whatever the app makes of the body that was cut off, the client reads why it was."""
+    got = _exchange(RequestSizeLimitMiddleware(app, max_bytes=10), [b"x" * 6] * 3)
+    assert got.raised is None, repr(got.raised)
+    assert got.answer == (413, "request_too_large")
+    assert "10-byte limit" in json.loads(got.body)["detail"]
+
+
+def test_a_body_of_exactly_the_limit_passes() -> None:
+    got = _exchange(RequestSizeLimitMiddleware(_lets_the_disconnect_out, max_bytes=12), [b"x" * 6] * 2)
+    assert (got.status, got.body, got.raised) == (200, b"12", None)
+
+
+def test_nothing_more_is_read_from_the_client_once_the_body_was_cut_off() -> None:
+    """An app that goes on asking gets the same answer, and the client is left alone."""
+    seen: list[str] = []
+
+    async def goes_on_asking(scope: Any, receive: Any, send: Any) -> None:
+        seen.extend([(await receive())["type"] for _ in range(5)])
+
+    got = _exchange(RequestSizeLimitMiddleware(goes_on_asking, max_bytes=10), [b"x" * 6] * 5)
+    assert seen == ["http.request", *["http.disconnect"] * 4]
+    assert got.taken == 12, "the piece that went over the limit is the last one asked for"
+
+
+def test_an_answer_already_under_way_is_left_alone() -> None:
+    """A second status line would break the one the client is reading."""
+
+    async def answers_first(scope: Any, receive: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        while (await receive())["type"] == "http.request":
+            pass
+        await send({"type": "http.response.body", "body": b"done", "more_body": False})
+
+    got = _exchange(RequestSizeLimitMiddleware(answers_first, max_bytes=10), [b"x" * 6] * 3)
+    assert (got.status, got.body, got.raised) == (200, b"done", None)
+
+
+def test_a_failure_of_the_app_is_not_mistaken_for_the_cut_off_body() -> None:
+    async def breaks(scope: Any, receive: Any, send: Any) -> None:
+        while (await receive())["type"] == "http.request":
+            pass
+        raise RuntimeError("a bug of the app")
+
+    got = _exchange(RequestSizeLimitMiddleware(breaks, max_bytes=10), [b"x" * 6] * 3)
+    assert isinstance(got.raised, RuntimeError)
+    assert got.status is None
+
+
+def _intake(**declared: Any) -> ModuleSpec:
+    """A module with one route that reads its body itself and one that has FastAPI read it."""
+    router = APIRouter()
+
+    @router.post("/raw")
+    async def raw(request: Request) -> dict[str, int]:
+        return {"received": len(await request.body())}
+
+    @router.post("/parsed")
+    def parsed(payload: Annotated[Any, Body()]) -> dict[str, int]:
+        return {"received": len(payload)}
+
+    return ModuleSpec(name="intake", router=router, policy=Policy.default(), **declared)
+
+
+def _caller(connection: HTTPConnection) -> Principal | None:
+    return _CALLER if "authorization" in connection.headers else None
+
+
+def _app(spec: ModuleSpec, **options: Any) -> FastAPI:
+    """*spec* on an app whose general limit is 10 bytes."""
+    return create_app(
+        [spec],
+        control_plane=ControlPlane(security=SecurityConfig(max_request_bytes=10)),
+        principal_provider=_caller,
+        **options,
+    )
+
+
+@pytest.mark.parametrize("path", ["/api/v1/intake/raw", "/api/v1/intake/parsed"])
+@pytest.mark.parametrize("media_type", ["application/json", "text/plain"])
+def test_both_kinds_of_body_over_the_limit_read_alike_on_a_composed_app(path: str, media_type: str) -> None:
+    """Behind a proxy that streams, the length a client names is all that tells the two apart."""
+    app, pieces = _app(_intake()), [b'"' + b"x" * 5, *[b"x" * 6] * 3, b'"']
+    sent = {**_SIGNED_IN, "content-type": media_type}
+    declared = _exchange(app, pieces, path=path, headers={**sent, "content-length": "25"})
+    chunked = _exchange(app, pieces, path=path, headers=sent)
+    assert declared.answer == (413, "request_too_large")
+    assert chunked.answer == declared.answer, (chunked.body, repr(chunked.raised))
+    assert json.loads(chunked.body)["detail"] == json.loads(declared.body)["detail"]
+    assert json.loads(chunked.body)["request_id"] not in ("", "-")
+
+
+# --------------------------------------------------------------------------- #
+# A module's allowance is for a caller the guard let through
+# --------------------------------------------------------------------------- #
+#: Three requests whose body the framework reads itself, before the guard runs.
+READ_BEFORE_THE_GUARD = {
+    "json": ("/api/v1/intake/raw", {"content-type": "application/json"}),
+    "key": ("/api/v1/intake/raw", {"content-type": "text/plain", "idempotency-key": "one"}),
+    "parameter": ("/api/v1/intake/parsed", {"content-type": "text/plain"}),
+}
+
+
+def _after_the_guard() -> ModuleSpec:
+    """The module with an allowance of 100 bytes that starts once the guard let the caller through."""
+    known = {field.name for field in dataclasses.fields(ModuleSpec)}
+    assert "large_body_after_guard" in known, "a module can say that its large bodies are read after the guard"
+    return _intake(max_request_bytes=100, large_body_after_guard=True)
+
+
+@pytest.mark.parametrize("what", READ_BEFORE_THE_GUARD)
+@pytest.mark.parametrize("caller", [{}, _SIGNED_IN], ids=["unknown", "signed-in"])
+def test_what_is_read_before_the_guard_keeps_the_general_limit(what: str, caller: dict[str, str]) -> None:
+    path, headers = READ_BEFORE_THE_GUARD[what]
+    got = _exchange(_app(_after_the_guard()), [b"5" * 5] * 20, path=path, headers={**headers, **caller})
+    assert got.answer == (413, "request_too_large"), (got.body, repr(got.raised))
+    assert "10-byte limit" in json.loads(got.body)["detail"], "the limit that was in force"
+    assert got.taken == 15, "no more than the general limit and the piece that crossed it"
+
+
+def test_a_caller_the_guard_let_through_gets_the_whole_allowance() -> None:
+    app, sent = _app(_after_the_guard()), {**_SIGNED_IN, "content-type": "text/plain"}
+    whole = _exchange(app, [b"x" * 5] * 20, path="/api/v1/intake/raw", headers=sent)
+    assert (whole.status, json.loads(whole.body)) == (200, {"received": 100})
+    over = _exchange(app, [b"x" * 5] * 21, path="/api/v1/intake/raw", headers=sent)
+    assert over.answer == (413, "request_too_large")
+    assert "100-byte limit" in json.loads(over.body)["detail"]
+
+
+def test_a_deployment_s_own_number_starts_after_the_guard_too() -> None:
+    app = _app(_after_the_guard(), request_size_overrides={"intake": 200})
+    path, headers = READ_BEFORE_THE_GUARD["json"]
+    before = _exchange(app, [b"5" * 5] * 40, path=path, headers=headers)
+    assert (before.answer, before.taken) == ((413, "request_too_large"), 15)
+    after = _exchange(app, [b"x" * 5] * 40, path=path, headers={**_SIGNED_IN, "content-type": "text/plain"})
+    assert json.loads(after.body) == {"received": 200}
+
+
+def test_a_caller_the_guard_refuses_has_nothing_read() -> None:
+    got = _exchange(
+        _app(_after_the_guard()), [b"x" * 5] * 20, path="/api/v1/intake/raw", headers={"content-type": "text/plain"}
+    )
+    assert (got.answer, got.taken) == ((401, "authentication_required"), 0)
+
+
+@pytest.mark.parametrize("what", ["json", "key"])
+def test_a_module_that_does_not_ask_for_it_is_unchanged(what: str) -> None:
+    """An app's own import of JSON over the general limit still arrives."""
+    path, headers = READ_BEFORE_THE_GUARD[what]
+    got = _exchange(
+        _app(_intake(max_request_bytes=100)), [b"5" * 5] * 20, path=path, headers={**headers, **_SIGNED_IN}
+    )
+    assert (got.status, json.loads(got.body)) == (200, {"received": 100})
+
+
+# --------------------------------------------------------------------------- #
+# A client that goes away is no error of the app
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("headers", [{}, {"idempotency-key": "one"}], ids=["plain", "with-a-key"])
+def test_a_client_that_gives_up_halfway_is_no_error_of_the_app(
+    headers: dict[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    """A closed browser tab is not something for an operator to look at. The access line says
+    499, as it does for a client that leaves before the answer starts."""
+    app = _app(_intake())
+    sent = {**_SIGNED_IN, "content-type": "text/plain", **headers}
+    with caplog.at_level(logging.INFO):
+        got = _exchange(app, [b"x" * 5], path="/api/v1/intake/raw", headers=sent, gives_up=True)
+    assert [record.getMessage() for record in caplog.records if record.levelno >= logging.ERROR] == []
+    assert got.raised is None, repr(got.raised)
+    (line,) = [record.getMessage() for record in caplog.records if record.name == "terp.access"]
+    assert line.endswith(" 499"), line
+
+
+# --------------------------------------------------------------------------- #
+# The files module, which every app that stores a file mounts
+# --------------------------------------------------------------------------- #
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Engine]:
+    """A database with one connection for the whole app, so a request that keeps it is seen to."""
+    built = create_engine(
+        f"sqlite:///{tmp_path / 'app.db'}",
+        connect_args={"check_same_thread": False},
+        pool_size=1,
+        max_overflow=0,
+        pool_timeout=5,
+    )
+    SQLModel.metadata.create_all(built)
+    yield built
+    built.dispose()
+
+
+@pytest.fixture
+def stored(tmp_path: Path) -> Iterator[Path]:
+    root = tmp_path / "blobs"
+    set_storage_backend(LocalFilesystemStorage(root))
+    yield root
+    reset_storage_backend()
+
+
+def _files_app(engine: Engine, **options: Any) -> FastAPI:
+    """The files module on an app that looks its caller up in the database, as a sign-in does."""
+
+    def session() -> Iterator[WriteGuardedSession]:
+        with WriteGuardedSession(engine) as active:
+            yield active
+
+    def caller(connection: HTTPConnection, active: SessionDep) -> Principal | None:
+        active.exec(select(File.id)).first()
+        return _caller(connection)
+
+    app = create_app(
+        [files_module],
+        control_plane=ControlPlane(operations=OperationCatalog(operations=FILES_OPERATIONS)),
+        principal_provider=caller,
+        **options,
+    )
+    app.dependency_overrides[get_session] = session
+    return app
+
+
+def _form(data: bytes, piece: int = 64 * _KIB) -> list[bytes]:
+    """A form whose one part, ``file``, holds *data*, cut into pieces."""
+    head = (
+        f'--{_BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="a.bin"\r\n'
+        "Content-Type: application/octet-stream\r\n\r\n"
+    )
+    whole = head.encode() + data + f"\r\n--{_BOUNDARY}--\r\n".encode()
+    return [whole[start : start + piece] for start in range(0, len(whole), piece)]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "headers"),
+    [
+        ("POST", "/api/v1/files/", {"content-type": "application/json"}),
+        ("POST", "/api/v1/files/", {**_FORM, "idempotency-key": "one"}),
+        ("PATCH", f"/api/v1/files/{uuid.uuid4()}", {"content-type": "text/plain"}),
+    ],
+    ids=["json", "key", "parameter"],
+)
+def test_the_files_allowance_is_for_an_upload_the_guard_let_through(
+    engine: Engine, method: str, path: str, headers: dict[str, str]
+) -> None:
+    """Anything else that is sent to the module keeps the app's general limit, 1 MiB."""
+    got = _exchange(_files_app(engine), _form(b"5" * 3 * _MIB), method=method, path=path, headers=headers)
+    assert got.taken <= _MIB + 64 * _KIB, "no more than the general limit and the piece that crossed it"
+    assert got.answer == (413, "request_too_large"), got.body[:200]
+
+
+def test_an_upload_over_the_allowance_is_a_413_and_stores_nothing(engine: Engine, stored: Path) -> None:
+    app = _files_app(engine, request_size_overrides={"files": 2 * _MIB})
+    got = _exchange(app, _form(b"5" * 3 * _MIB), path="/api/v1/files/", headers={**_FORM, **_SIGNED_IN})
+    assert got.answer == (413, "request_too_large"), (got.body[:200], repr(got.raised))
+    assert f"{2 * _MIB}-byte limit" in json.loads(got.body)["detail"]
+    assert not [path for path in stored.rglob("*") if path.is_file()]
+
+
+def test_no_database_connection_is_held_while_an_upload_arrives(engine: Engine, stored: Path) -> None:
+    """The guard has read who is calling by then. Kept through the body, that connection is
+    gone for as long as the client takes, and twenty people on a slow line take them all."""
+    held: list[int] = []
+    got = _exchange(
+        _files_app(engine),
+        _form(b"5" * 3 * _MIB),
+        path="/api/v1/files/",
+        headers={**_FORM, **_SIGNED_IN},
+        on_receive=lambda: held.append(engine.pool.checkedout()),
+    )
+    assert got.status == 201, got.body
+    assert len(held) > 40 and set(held) == {0}
+    assert json.loads(got.body)["owner_id"] == str(_CALLER.id)
+
+
+def test_other_requests_are_answered_while_a_file_is_stored(engine: Engine, stored: Path) -> None:
+    """A store can take seconds: a large file, a scanner, a bucket on the network. The API runs
+    every request on one event loop, so a store on that loop stops all of them."""
+    storing, loop_ran = threading.Event(), threading.Event()
+    answered: list[bool] = []
+
+    class WaitsForAnotherRequest(LocalFilesystemStorage):
+        def put(self, key: str, source: BinaryIO) -> None:
+            storing.set()
+            answered.append(loop_ran.wait(timeout=5))
+            super().put(key, source)
+
+    set_storage_backend(WaitsForAnotherRequest(stored))
+    app = _files_app(engine)
+
+    async def another_request() -> None:
+        while not storing.is_set():
+            await asyncio.sleep(0.01)
+        loop_ran.set()
+
+    async def beside_another_request(scope: Any, receive: Any, send: Any) -> None:
+        other = asyncio.create_task(another_request())
+        await app(scope, receive, send)
+        other.cancel()
+
+    got = _exchange(
+        beside_another_request, _form(b"5" * 1000), path="/api/v1/files/", headers={**_FORM, **_SIGNED_IN}
+    )
+    assert got.status == 201, got.body
+    assert answered == [True], "nothing else ran while the file was stored"

@@ -20,6 +20,7 @@ import pytest
 import yaml
 
 from tests.architecture.deployment_fixtures import seed, template_profile
+from tests.architecture.nginx_config import locations, where
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _PROD_COMPOSE = _REPO_ROOT / "apps" / "example" / "docker-compose.prod.yml"
@@ -350,6 +351,25 @@ def test_prod_nginx_serves_spa_fallback_and_same_origin_api() -> None:
         assert 'proxy_set_header Connection "upgrade";' in text
 
 
+def test_prod_nginx_leaves_the_limit_on_a_body_to_the_api() -> None:
+    """The api limits every request body and answers one over it with a 413 that names the
+    limit (ADR 0067). A number here is a second limit, and nginx has one when nobody writes
+    any: 1 MiB, answered with a page of its own, while the files capability takes 25 MiB. So
+    a body of any size goes on, and it goes on while it arrives: nginx would otherwise write
+    each one to its disk first, however large (ADR 0251)."""
+    for path in (_NGINX_CONF, _TEMPLATE_NGINX_CONF):
+        text = path.read_text(encoding="utf-8")
+        (api,) = [location for location in locations(text) if where(location) == "location /api/"]
+        assert api.block is not None
+        assert [
+            (item.name, *item.args)
+            for item in api.block
+            if item.name in ("client_max_body_size", "proxy_request_buffering")
+        ] == [("client_max_body_size", "0"), ("proxy_request_buffering", "off")], path
+        # Without 1.1 nginx reads a chunked body whole before it sends the first byte on.
+        assert ("proxy_http_version", "1.1") in [(item.name, *item.args) for item in api.block], path
+
+
 def test_prod_nginx_upstream_is_substituted_with_a_compose_default() -> None:
     """The /api upstream is a start-up substitution, not a baked-in hostname.
 
@@ -385,6 +405,26 @@ def test_prod_smoke_exercises_websocket_through_nginx() -> None:
     assert "asyncio.wait_for" in script
     assert "personal.updates" in script
     assert "refresh accepted" in script
+
+
+def test_prod_smoke_sends_a_large_file_through_nginx() -> None:
+    """Development has no nginx, so only this lane sees what nginx does to a large body: a file
+    over 1 MiB comes back byte for byte, and a body over the api's own limit gets the api's
+    typed answer, whether or not it names its length (ADR 0251). It runs before the step that
+    replaces the api, whose old address nginx keeps."""
+    steps = yaml.safe_load(_PROD_SMOKE_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["prod-smoke"]["steps"]
+    names = [step.get("name") for step in steps]
+    large = "Send a file over 1 MiB through nginx, and a body over the API's limit"
+    assert large in names
+    assert names.index(large) < names.index("Store a file through the API and read it back from a new container")
+    script = steps[names.index(large)]["run"]
+    made = re.search(r'head -c (\d+) /dev/urandom > "\$RUNNER_TEMP/large.bin"', script)
+    assert made is not None and 1024 * 1024 < int(made[1]) < 25 * 1024 * 1024
+    assert '-F "file=@$RUNNER_TEMP/large.bin;type=application/octet-stream"' in script
+    assert 'cmp "$RUNNER_TEMP/large.bin" "$RUNNER_TEMP/large-back.bin"' in script
+    assert "http://localhost:23100/api/v1/notes/" in script, "a module that keeps the general limit"
+    assert 'for framing in "Expect:" "Transfer-Encoding: chunked"; do' in script
+    assert '"413 request_too_large"' in script
 
 
 def test_both_prod_images_carry_the_record_and_the_smoke_holds_the_comparison() -> None:
