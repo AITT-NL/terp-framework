@@ -55,7 +55,8 @@ A reader can pass every case and still be wrong. Among other things, no case sho
 - point 1 for a calculated column;
 - points 5 and 6 when the program goes on after a refusal for a missing permission or an
   invalid value;
-- a control character in a digest, or a `contentHash` that does not match its record;
+- the digest of a text with a control character;
+- a surface refused only because a record does not match its `contentHash`;
 - how a reader shows a lock.
 
 `locked-fields.fixtures.json` gains 22 decisions, five impossible locks and 15 comparisons. A
