@@ -16,6 +16,7 @@ from jsonschema import Draft202012Validator
 from terp_spec import spec_dir
 
 from terp.cli.authz_surface import is_pinned
+from terp.cli.rule_locks import check_locks
 from terp.cli.rule_steps import ordered_bound, rendered
 from terp.cli.schema import _condition_text, _formula_text, require_loaded_models
 from terp.core.rules import decision_content_hash, rule_content_hash
@@ -42,6 +43,7 @@ def _index(document):
         if rule["contentHash"] != rule_content_hash(rule):
             raise ValueError(f"{key} has a content hash that disagrees with its record")
         by_id[key] = rule
+    check_locks(by_id)
     return by_id
 
 

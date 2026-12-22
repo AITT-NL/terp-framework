@@ -69,7 +69,10 @@ def _without(rule_id: str) -> dict[str, Any]:
 
 
 def _fake(rule_id: str) -> dict[str, Any]:
-    return {"id": rule_id, "table": "test_startup_rules_gone", "kind": "invariant", "contentHash": "sha256:0"}
+    return {
+        "id": rule_id, "table": "test_startup_rules_gone", "kind": "invariant", "semanticsVersion": 1,
+        "contentHash": "sha256:0",
+    }
 
 
 def _deployed(monkeypatch: pytest.MonkeyPatch) -> None:

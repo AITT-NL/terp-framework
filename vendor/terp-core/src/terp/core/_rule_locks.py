@@ -1,4 +1,4 @@
-"""Transaction-wide field locks. Publication requires a supported public rule kind."""
+"""Declare which fields of a row can change only in certain states, and hold each transaction to it."""
 
 from __future__ import annotations
 
@@ -104,7 +104,11 @@ def decimal_dependencies(model, schema):
 
 @dataclass(frozen=True)
 class LockedFields:
-    """A change requires one unchanged, editable state on both sides of a save."""
+    """Let *fields* change only while the row is in one of the *editable_in* states.
+    A change in another state is a 409 conflict naming the rule's sentence. So is a change
+    and a move of *state* in one transaction: commit one before the other. Creating a row
+    sets the fields and counts as a change. Needs one Transitions on *state*.
+    """
 
     id: str
     state: str
@@ -142,16 +146,20 @@ class BoundLockedFields:
     rule: LockedFields
     table: str
     columns: dict
+    dependencies: dict[str, str]
 
     @classmethod
-    def bind(cls, mapper, rule, declarations, writers):
+    def bind(cls, mapper, rule, declarations, writers, dependencies):
         flows = [r for r in declarations.entries if isinstance(r, Transitions)]
         matching = [r for r in flows if r.column == rule.state]
         if len(matching) != 1:
             raise ValueError(f"{rule.id} requires one transition graph on {rule.state}")
         flow = matching[0]
-        if not rule.editable_in <= {flow.initial}.union(*flow.moves):
+        states = {flow.initial}.union(*flow.moves)
+        if not rule.editable_in <= states:
             raise ValueError(f"{rule.id} names an unknown editable state")
+        if rule.editable_in == states:
+            raise ValueError(f"{rule.id} locks nothing: its fields can change in every state")
         if set(rule.fields).intersection({r.column for r in flows}):
             raise ValueError(f"{rule.id} cannot protect a transition column")
         columns = {}
@@ -169,27 +177,25 @@ class BoundLockedFields:
             if not isinstance(bound, DecimalColumn) and bound.kind == "datetime":
                 raise ValueError(f"{rule.id} cannot lock a datetime field")
             columns[field] = bound
-        return cls(rule, mapper.local_table.fullname, columns)
+        return cls(rule, mapper.local_table.fullname, columns, dependencies)
 
     @property
     def tracked_fields(self):
         return tuple(self.columns)
 
     def record(self):
-        # Internal revision for audit. Public readers reject this experimental kind.
         return rule_record(
             self.rule,
             self.table,
             "locked_fields",
             columns={k: v.record() for k, v in self.columns.items()},
-            reads=list(self.tracked_fields),
+            reads=sorted(self.columns),
             writes=[],
-            dependencies={},
+            dependencies=self.dependencies.copy(),
             body={
                 "state": self.rule.state,
                 "editableIn": sorted(self.rule.editable_in),
                 "fields": list(self.rule.fields),
-                "check": "transaction_history_v1",
             },
         )
 

@@ -123,8 +123,9 @@ def read_rules_record(path: pathlib.Path) -> dict[str, dict[str, Any]]:
     """The recorded rules by id; a ``ValueError`` that says why the record cannot be read.
 
     Only what the comparison needs is read here: a record of schema version 1 whose rules each
-    have an id, recorded once, and a known kind if supplied. Release checks hold the rest to the contract. A
-    rule recorded in any other shape simply differs from the rule declared.
+    have an id, recorded once, and, where a kind is given, a kind and semantics version this framework
+    reads. Release checks hold the rest to the contract. A rule recorded in any other shape simply
+    differs from the rule declared.
     """
     return _keyed(_read_document(path).get("rules"), "rule", "id")
 

@@ -201,11 +201,39 @@ def test_transition_and_version_checks_win_over_lock(client):
     assert client.get(url).json() == ticket
 
 
-def test_no_publication_or_static_proof():
-    with pytest.raises(ValueError, match="Unsupported rule kind for ticket.a-limit"):
-        declared_rules(Ticket)
-    with pytest.raises(ValueError, match="stored row alone"):
-        StoredRulePlan(Ticket)
+def test_the_record_names_the_lock_and_its_graph():
+    record, graph = declared_rules(Ticket)
+    assert (graph["id"], graph["kind"]) == (FLOW.id, "transitions")
+    assert {key: record[key] for key in ("kind", "semanticsVersion", "reads", "writes", "dependencies", "body")} == {
+        "kind": "locked_fields",
+        "semanticsVersion": 1,
+        "reads": ["hours", "phase", "summary"],
+        "writes": [],
+        "dependencies": {FLOW.id: graph["contentHash"]},
+        "body": {"state": "phase", "editableIn": ["open"], "fields": ["hours", "summary"]},
+    }
+    assert sorted(record["columns"]) == record["reads"]
+
+
+def test_another_graph_gives_the_lock_another_revision():
+    """A new way back to an editable state changes when the fields can change."""
+
+    def revision(flow):
+        lock_first = _bind_rules(inspect(Ticket), Rules(lock(id="ticket.a"), flow))
+        (bound,) = [b for b in lock_first if isinstance(b.rule, LockedFields)]
+        return bound.record()["contentHash"]
+
+    reopened = Transitions(FLOW.id, FLOW.column, initial=FLOW.initial, moves={**FLOW.moves, ("closed", "open"): None}, says=FLOW.says)
+    assert revision(FLOW) == revision(FLOW) != revision(reopened)
+
+
+def test_a_stored_row_neither_proves_nor_breaks_a_lock():
+    plan = StoredRulePlan(Ticket)
+    record, graph = declared_rules(Ticket)
+    assert plan.unproven == {record["id"]: record["contentHash"]}
+    assert plan.revisions == {graph["id"]: graph["contentHash"]}
+    assert list(plan.check({"phase": "closed"})) == []
+    assert list(plan.check({"phase": "unknown"})) == [(FLOW.id, [{"reason": "unknown_state"}])]
 
 
 @pytest.mark.parametrize(
@@ -215,6 +243,7 @@ def test_no_publication_or_static_proof():
         {"editable_in": "open"},
         {"editable_in": set()},
         {"editable_in": {"unknown"}},
+        {"editable_in": {FLOW.initial}.union(*FLOW.moves)},
         {"fields": ()},
         {"fields": "summary"},
         {"fields": ("phase",)},
