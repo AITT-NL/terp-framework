@@ -22,7 +22,7 @@ from terp.cli.rule_mutation_evidence import (
 )
 from terp.cli.rule_steps import Bound, bound_targets, literal_value, ordered_bound, shifted
 from terp.cli.rules_surface import _explain
-from terp.cli.schema import _condition_text
+from terp.cli.rule_text import condition_text
 from terp.core import Invariant, Rules, UtcDateTime, col, declared_rules
 
 CENTURY = datetime(2100, 1, 1, 1, 0, 0, 500000, tzinfo=timezone(timedelta(hours=1)))
@@ -354,7 +354,7 @@ def test_partitions_hold_typed_values_and_render_as_the_record_writes_them():
 
 def test_the_schema_text_writes_both_sides_and_each_literal():
     texts = {
-        key: _condition_text(rule["body"]["condition"])
+        key: condition_text(rule["body"]["condition"])
         for key, rule in records(
             order=col("ends_at") > col("starts_at"),
             seats=col("capacity") >= 1,

@@ -30,6 +30,7 @@ from terp.core._rule_records import (
     decision_content_hash as decision_content_hash,
     example_content_hash as example_content_hash,
     rule_content_hash as rule_content_hash,
+    require_supported_rule,
     validate_metadata,
 )
 from terp.core._rule_transitions import BoundTransitions, Transitions
@@ -283,7 +284,10 @@ def transition_permissions(model: type):
 
 def declared_rules(model: type) -> list[dict]:
     """Return fresh, ID-ordered, bound rule records for schema inspection."""
-    return [b.record() for b in sorted(_bound.get(model, ()), key=lambda b: b.rule.id)]
+    records = [b.record() for b in sorted(_bound.get(model, ()), key=lambda b: b.rule.id)]
+    for record in records:
+        require_supported_rule(record)
+    return records
 
 
 def validate_rule_inputs(model: type | None, *schemas: type) -> None:

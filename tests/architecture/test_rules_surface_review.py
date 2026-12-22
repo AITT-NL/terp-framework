@@ -83,7 +83,7 @@ def test_owner_can_review_the_range_even_after_refreshing_the_pin(tmp_path, caps
     changes = json.loads(
         cli(tmp_path, *inspect, "--compare-rules", str(original), "--format", "json")
     )
-    assert changes == {"rule_changes": [change], "module_changes": [], "decision_changes": []}
+    assert changes == {"rule_changes": [change], "lock_changes": [], "module_changes": [], "decision_changes": []}
 
 
 @pytest.mark.parametrize(

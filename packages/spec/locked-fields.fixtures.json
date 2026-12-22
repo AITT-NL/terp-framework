@@ -625,6 +625,22 @@
       "body": {"state": "status", "editableIn": ["draft"], "fields": ["note"]},
       "contentHash": "sha256:965c9def925b558a97312d9b4987a0c92b69ac0e8a44ba98d2f5380ad3e575d2"
     },
+    "granted wording, approved open": {
+      "id": "booking.wording",
+      "table": "booking",
+      "kind": "locked_fields",
+      "says": "The note of an ordered booking is fixed.",
+      "semanticsVersion": 1,
+      "columns": {
+        "note": {"type": "text", "nullable": true, "personal": false},
+        "status": {"type": "text", "nullable": false, "personal": false}
+      },
+      "reads": ["note", "status"],
+      "writes": [],
+      "dependencies": {"booking.status-flow": "sha256:fa3ba58f299cc54dc81f93269dd8413e878801e8f237ad7a42e56d294be47db7"},
+      "body": {"state": "status", "editableIn": ["approved", "draft"], "fields": ["note"]},
+      "contentHash": "sha256:593e379bdc4a8f4a272d44aef15a3199a420975be4dd264be68f7ca2f39b9d05"
+    },
     "granted costs": {
       "id": "booking.terms",
       "table": "booking",
@@ -1863,6 +1879,28 @@
       "before": ["granted flow", "granted terms", "granted wording"],
       "after": ["granted flow", "granted terms, amount only", "granted wording"],
       "changes": []
+    },
+    {
+      "name": "a second lock that allows more changes nothing",
+      "before": ["granted flow", "granted terms"],
+      "after": ["granted flow", "granted terms", "granted wording, approved open"],
+      "changes": []
+    },
+    {
+      "name": "the stricter of two locks on a field drops it",
+      "before": ["granted flow", "granted terms", "granted wording, approved open"],
+      "after": ["granted flow", "granted terms, amount only", "granted wording, approved open"],
+      "changes": [
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "approved",
+          "fields": ["note"],
+          "before": {"when": "after_move", "permissions": [["bookings.approve"]]},
+          "after": {"when": "now"},
+          "effect": "looser"
+        }
+      ]
     },
     {
       "name": "the lock is removed",

@@ -41,6 +41,12 @@ def states_of(graph: Rule) -> set[str]:
     return {body["initial"], *(move[end] for move in body["moves"] for end in ("from", "to"))}
 
 
+def same_lock(change: Mapping[str, Any], lock: Rule) -> bool:
+    """Whether an entry of :func:`lock_changes` speaks about a field of *lock*."""
+    place = change["table"], change["stateColumn"]
+    return place == (lock["table"], lock["body"]["state"]) and not set(change["fields"]).isdisjoint(lock["body"]["fields"])
+
+
 def check_locks(rules: Mapping[str, Rule]) -> None:
     """Refuse a surface with a lock that no app can declare. Its schema compares no two rules."""
     for key, lock in rules.items():
@@ -62,8 +68,6 @@ def _problem(lock: Rule, rules: Mapping[str, Rule]) -> str | None:
         return f"{graph['id']} has no state {', '.join(sorted(unknown))}"
     if editable == states:
         return f"its fields can change in every state of {graph['id']}"
-    if state in fields:
-        return f"it protects its own state column {state}"
     for rule in rules.values():
         if rule["table"] != table:
             continue

@@ -3,8 +3,15 @@
 from collections import defaultdict
 from operator import itemgetter
 
-from terp.cli.rule_consistency import invariant_relationships, transition_reachability
+from terp.cli.rule_consistency import (
+    invariant_relationships,
+    lock_reachability,
+    partly_locked,
+    transition_reachability,
+)
+from terp.cli.rule_locks import graph_of
 from terp.cli.rule_steps import ordered_bound, rendered
+from terp.cli.rule_text import listed
 from terp.cli.rules_surface import ARTIFACT, holds_modules, live_rules
 
 
@@ -50,6 +57,23 @@ def _written(value, column):
     return rendered(value)
 
 
+def _lock_lines(rules, locks, mixed):
+    for row in locks:
+        key = row["ruleId"]
+        graph = graph_of(rules[key], rules)
+        initial = graph["body"]["initial"]
+        if row["unreachableEditable"]:
+            states = listed(map(repr, row["unreachableEditable"]))
+            yield f"{key} opens its fields in {states}, which {graph['id']} cannot reach from {initial!r}."
+        if row["fixedAtCreation"]:
+            yield f"{key} fixes its fields as soon as a row is created, because {initial!r} is locked."
+    for row in mixed:
+        yield (
+            f"{row['ruleId']} can still change {row['column']} while {listed(row['locked'])} "
+            f"{'is' if len(row['locked']) == 1 else 'are'} locked: no field lock names {listed(row['unlocked'], 'or')}."
+        )
+
+
 def verify_bounds(root, note_prefix):
     try:
         has_surface = (root / ARTIFACT).exists() or (root / ARTIFACT).is_symlink()
@@ -57,6 +81,7 @@ def verify_bounds(root, note_prefix):
         checked, _, conflicts = _compare_bounds(rules)
         groups = invariant_relationships(rules)
         flows = transition_reachability(rules)
+        locks, mixed = lock_reachability(rules), partly_locked(rules)
     except (ValueError, OSError) as exc:
         return (
             1,
@@ -94,6 +119,7 @@ def verify_bounds(root, note_prefix):
                 f"{flow['ruleId']} cannot reach {', '.join(flow['unreachable'])} "
                 f"from {flow['initial']}. Historical rows may still use these moves."
             )
+    lines.extend(_lock_lines(rules, locks, mixed))
     if failed:
         state = "conflict"
     elif groups or flows:
@@ -101,8 +127,8 @@ def verify_bounds(root, note_prefix):
     else:
         state = "not_applicable"
         lines.append("Row and transition rule checks not applicable.")
-    output = (
-        "\n".join(lines) or "No contradiction found among the checked declarations."
+    output = "\n".join(lines) or "No contradiction found among the checked declarations." + (
+        " Field locks were not compared with row conditions." if locks and groups else ""
     )
     if lines and not failed:
         output = note_prefix + output
@@ -117,5 +143,7 @@ def verify_bounds(root, note_prefix):
             "bound_conflicts": conflicts,
             "invariant_relationships": groups,
             "transition_reachability": flows,
+            "lock_reachability": locks,
+            "partly_locked": mixed,
         },
     )

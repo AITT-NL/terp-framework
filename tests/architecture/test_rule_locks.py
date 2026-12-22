@@ -19,9 +19,10 @@ def surface(names):
 
 
 @pytest.mark.parametrize("case", [pytest.param(c, id=c["name"]) for c in CASES["impossible"]])
-def test_a_surface_with_a_lock_no_app_can_have_is_refused(case):
+@pytest.mark.parametrize("order", [1, -1], ids=["as published", "reversed"])
+def test_a_surface_with_a_lock_no_app_can_have_is_refused(case, order):
     with pytest.raises(ValueError, match="is no field lock an app can declare: "):
-        _index(surface(case["rules"]))
+        _index(surface(case["rules"][::order]))
 
 
 def test_every_reason_names_what_is_wrong():
