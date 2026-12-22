@@ -14,9 +14,12 @@ body names the state column, the editable states and the fields, and it depends 
 `transitions` rule of that column. The page defines what a lock accepts within one
 transaction, which locks a reader refuses beyond the schema, and how a reader compares when
 each field can change between two surfaces. `locked-fields.fixtures.json` holds the cases for
-all three, in both packages. A surface without a lock is unchanged, and a reader that refused
-the kind reads it from this release. A reader that approves, enforces or compares rules
-refuses the whole surface when it does not support one rule's kind and semantics version.
+all three. A surface without a lock is unchanged, and a reader that refused the kind reads it
+from this release. A reader that approves, enforces or compares rules refuses the whole
+surface when it does not support one rule's kind and semantics version.
+
+Both packages now carry the pages in `docs/`, which define what the schemas and the cases
+name. The recipe for a digest names the control characters it escapes. No digest changes.
 [A lock on fields](docs/business-rules.md#a-lock-on-fields)
 
 ## 0.55.0

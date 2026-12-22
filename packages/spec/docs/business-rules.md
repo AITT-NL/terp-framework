@@ -77,16 +77,20 @@ semantics version.
    the row held before. Numbers compare by value, so 900 equals 900.00. Text
    compares character by character: another case, a space or another Unicode form of
    a letter is a change. Dates and booleans compare by value. Null equals only null.
-   A field that a save leaves out keeps its value.
+   A field that a save leaves out keeps its value. A value that its column cannot
+   hold, such as 900.001 with two decimals, is refused as invalid and never rounded.
 2. A change to an existing row is accepted only while the row is in a state listed
-   in `editableIn`. Every other state is locked, also one added to the graph later.
+   in `editableIn`. Every other state is locked, also one added to the graph later
+   and a stored one that the graph does not have. The row counts as it is stored when
+   the save is written. If another transaction changed it after this one read it, the
+   save is refused as out of date.
 3. Within one transaction, the protected fields of a row and its state column
    cannot both change. That holds in one save or several, in either order, and also
    when a later save puts one of them back. A move in another state column does not
    count.
-4. Creating a row sets its protected fields, also those left at a default, in the
-   graph's initial state, whether or not that state is editable. It counts as a
-   change under point 3. Every later save is a change to an existing row under
+4. Creating a row sets its protected fields, also those left empty or at a default,
+   in the graph's initial state, whether or not that state is editable. It counts as
+   a change under point 3. Every later save is a change to an existing row under
    point 2, also in the same transaction.
 5. Work inside a savepoint that is rolled back does not count. Work in a released
    savepoint does.
@@ -116,7 +120,8 @@ with another. A reader refuses a surface with a lock unless:
 - `state` is not one of the `fields`. No rule of the table calculates a protected
   field or moves it.
 - `reads` holds `state` and the `fields`, and `columns` describes exactly those.
-- `reads`, `editableIn` and `fields` are sorted.
+- `reads`, `editableIn` and `fields` are sorted by Unicode scalar value, so `Draft`
+  comes before `approved`.
 - The state column is text that cannot be null, and no protected column is a
   datetime.
 
@@ -136,9 +141,13 @@ The editable states of a field are those that every lock on that state column al
 A field that no lock names can change in every state. A calculated column can change
 wherever one of its inputs can.
 
-The comparison covers every state column that had a graph before. Each entry names a
-table, its `stateColumn`, one `state`, the `fields` that changed alike there, the
-access `before` and `after`, and an `effect`:
+The comparison covers every state column that had a graph before. A new graph gives no
+entries, so a reader shows a lock on it as new. After a state column is renamed, the
+entries of the old column read as looser, although a new lock can protect the same
+fields.
+
+Each entry names a table, its `stateColumn`, one `state`, the `fields` that changed
+alike there, the access `before` and `after`, and an `effect`:
 
 - `looser`: somebody can change the fields who could not before, and nobody lost
   that. Changing them now is looser than changing them after a move.
@@ -227,14 +236,15 @@ application's review process establishes who may approve the file.
    and `record` equal to that record.
 3. Encode compact UTF-8 JSON with object keys sorted recursively by Unicode scalar
    value. Preserve Unicode without normalization. Escape quotes, backslashes and
-   control characters, using the JSON short escapes where available and lowercase
-   four-digit Unicode escapes for the remaining controls. Emit other Unicode
+   the control characters U+0000 to U+001F, using the JSON short escapes where available
+   and lowercase four-digit Unicode escapes for the rest of them. Emit other Unicode
    scalar values directly. Encode each mathematical integer in base ten without a fraction, exponent or
    negative zero. Use decimal strings for quantities outside the interoperable
    integer range.
 4. Prefix the lowercase SHA-256 hex digest of those bytes with `sha256:`.
    Duplicate object keys and lone surrogate code points have no canonical encoding
-   in this contract. Readers verify computed hashes before consulting approvals.
+   in this contract. A reader hashes a rule as the surface holds it, without sorting
+   it first. Readers verify computed hashes before consulting approvals.
 
 Changing an owner's sentence, decimal scale, permission or bound dependency changes
 the rule revision. Changing a custom decision's sentence, module, operation or

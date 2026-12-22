@@ -1,7 +1,7 @@
 """terp-spec — the Terp contracts' on-disk root, as a dependency (ADR 0082).
 
 The package is data: the ``*.schema.json`` contracts more than one program reads,
-their ``*.fixtures.json`` and ``VERSION``. The rule catalog and its corpus are the
+their ``*.fixtures.json``, the pages in ``docs`` that define them and ``VERSION``. The rule catalog and its corpus are the
 framework's own and ship with its checkers (terp-framework ADR 0203). This tiny
 accessor is the only code here. Consumers locate the contracts through
 :func:`spec_dir` instead of a repo-relative path, so depending on them is a declared

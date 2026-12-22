@@ -37,6 +37,7 @@ packages = ["terp_spec"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "VERSION" = "terp_spec/VERSION"
+"docs" = "terp_spec/docs"
 "findings.schema.json" = "terp_spec/findings.schema.json"
 "app-check-report.schema.json" = "terp_spec/app-check-report.schema.json"
 "assurance-profile.schema.json" = "terp_spec/assurance-profile.schema.json"
