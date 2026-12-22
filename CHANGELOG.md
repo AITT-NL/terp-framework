@@ -47,6 +47,18 @@ decision, 0001 onwards.
   reads, without a write scope. Every branch keeps its row scope. A branch that writes is
   still refused.
 
+- `terp deployment adopt` declares how many copies of a job process may run: `"many"` for a
+  service that runs `terp jobs worker`, `"one"` for `terp jobs scheduler`. It used to leave the
+  count out, which allows a worker one copy only. In a declaration adopted earlier, add
+  `"instances": "many"` to the worker yourself.
+
+- `terp verify --only production-readiness` reads every Celery command a shell string starts.
+  With `sh -c "celery … beat & celery … worker"` it saw the first one only, and asked for a
+  service that was already there.
+
+- On Windows, where an event loop needs loopback, the egress guard's refusal of a new event loop
+  now says in the traceback how to declare it. The message a client receives has not changed.
+
 - A module made by `terp new module` passes `frontend-diff-mutation` on the change that adds
   it. Its tests missed 25 of the 45 mutants on its own frontend, so the generated workflow
   was red before anyone had written a line. The module now also tests its route, navigation
@@ -60,6 +72,10 @@ decision, 0001 onwards.
 - `terp verify --format json` now reports failed deployment and API client checks when
   app imports fail during inspection or export. The remaining checks still run. A checkout
   without an app entry module retains its explicit skip note.
+
+- Scoped verification now reruns the frontend type check when the API contract
+  or control plane changes. Regenerating the typed client can introduce or fix
+  a type error even when no frontend source file changed.
 
 ### Upgrade notes
 
@@ -1748,7 +1764,6 @@ decision, 0001 onwards.
 - Strict release gates require a unique verdict for every built-in release check
   and every check declared by the committed application. The scaffold requires
   the pytest plugin that enforces runtime isolation.
-
 
 - **`terp migrate grant-runtime` takes `EXECUTE` from `PUBLIC` on the app's routines (ADR
   0071).** PostgreSQL lets `PUBLIC` execute every function, procedure, aggregate and window

@@ -266,6 +266,17 @@ def test_every_profile_that_typechecks_the_frontend_generates_its_client() -> No
         assert ("frontend-typecheck" in ids) == ("api-client" in ids), profile
 
 
+def test_frontend_typecheck_tracks_every_input_to_its_generated_client() -> None:
+    """A contract-only edit can break or repair TypeScript without touching the UI."""
+    for profile, checks in PROFILES.items():
+        by_id = {check.id: check for check in checks}
+        if "frontend-typecheck" in by_id:
+            scope = set(by_id["frontend-typecheck"].scope)
+            assert "frontend/**" in scope, profile
+            assert {"openapi.json", "control_plane/**", "app/**"} <= scope, profile
+            assert set(by_id["api-client"].scope) <= scope, profile
+
+
 def test_no_manifest_command_needs_a_shell() -> None:
     """A driving tool runs manifest commands as a fixed argv with no shell — the
     Studio does, deliberately, because these execute project-controlled code. A
@@ -1279,6 +1290,15 @@ _CELERY_WORKER = """\
             [],
         ),
         (
+            (_OUTBOX, _CELERY_BEAT),
+            _WORKER
+            + _SCHEDULER
+            + '  celery:\n    image: app-backend\n'
+            '    command: ["sh", "-c", "celery -A x beat & celery -A x worker"]\n',
+            None,
+            [],
+        ),
+        (
             (_OUTBOX,),
             _WORKER,
             [
@@ -1305,6 +1325,7 @@ _CELERY_WORKER = """\
         "beat-and-a-celery-worker-run",
         "a-worker-with-beat-inside-runs-both",
         "a-shell-string-worker-with-beat-runs-both",
+        "a-shell-string-starts-beat-and-a-worker",
         "neither-engine-and-no-scheduler",
         "beat-runs-but-its-capability-is-not-installed",
     ],
