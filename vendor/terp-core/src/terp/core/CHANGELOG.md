@@ -59,7 +59,7 @@ decision, 0001 onwards.
 ### Upgrade notes
 
 - **If Terp Runner deploys your app, update it to 0.6.1 or later first.** A release built with
-  this version names contracts 0.56.1, also when the app has no lock, and runner 0.6.0 refuses
+  this version names contracts 0.57.0, also when the app has no lock, and runner 0.6.0 refuses
   to deploy it.
 - **Check your Terp Studio before you declare a lock.** A lock is a new kind in
   `rules-surface.json` (contracts 0.56.0), and a Studio that does not read those contracts

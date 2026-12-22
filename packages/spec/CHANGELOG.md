@@ -7,26 +7,33 @@ equal the checked-in `VERSION` — held by `tests/test_changelog.py`. A reader p
 to an earlier version reads this file to see exactly what changed since. Up to
 0.43.0 this package also carried the rule catalog, and the entries below record it.
 
-## 0.56.1
+## 0.57.0
 
-No schema, digest rule or outcome changes, so a reader of 0.56.0 needs no change. **Write a new
-reader from `0.56.1`, not `0.56.0`**: that release shipped the cases of a field lock without the
-page that defines it. Both packages now carry the pages in `docs/`, which say what the schemas
-and the cases cannot.
+The cases of a field lock hold every reader to more of its meaning, and the page that defines
+a lock corrects three sentences. No schema or digest rule changes, and every case of 0.56.0
+keeps its outcome. A reader that followed one of the three sentences can need a change.
+Fixtures are additive, so this bumps the minor.
 
-The page on business rules corrects three sentences about a lock. A refusal in a savepoint that
-is rolled back is discarded with it; until now the page said that every refusal refuses the whole
-transaction. A save that is also invalid or out of date can get that answer instead of the
-conflict. And archiving a row is free only while it leaves the state column and the protected
-fields alone. The page also says what a value that its column cannot hold gives, what an ignored
-refusal does, which rule answers first, how two graphs on one state column compare, and which
-control characters a digest escapes.
+Both packages now carry the pages in `docs/`, which say what the schemas and the cases cannot.
+0.56.0 shipped the cases of a lock without the page that defines it, so write a new reader from
+this release.
 
-`locked-fields.fixtures.json` gains 22 decisions, five impossible locks and 15 comparisons, so
-that a reader with one of these points wrong no longer passes. A step can carry `refusedBy`, for
-a refusal that the program catches, and an outcome can be `invalid`. Five example locks have a
-sentence that fits them, and the impossible lock whose state column can be empty no longer has a
-second fault.
+- **A refusal goes with the savepoint around it.** The page said that every refusal refuses the
+  whole transaction. One in a savepoint that is rolled back is discarded with it. A refusal that
+  the program ignores anywhere else still refuses the transaction, also one by the status graph
+  or for a missing permission.
+- **A lock's refusal is not always the answer.** The page said that it is always a conflict. A
+  save that is also invalid or out of date can get that answer instead.
+- **Archiving can be a move.** The page said that archiving is free. It is while it leaves the
+  state column and the protected fields alone.
+
+The page also says what a value gives that its column cannot hold, how two graphs on one state
+column compare, and which control characters a digest escapes.
+
+`locked-fields.fixtures.json` gains 22 decisions, five impossible locks and 15 comparisons. A
+step can carry `refusedBy`, for a refusal that the program catches, and an outcome can be
+`invalid`. Five example locks have a sentence that fits them, and the impossible lock whose
+state column can be empty no longer has a second fault.
 [A lock on fields](docs/business-rules.md#a-lock-on-fields)
 
 ## 0.56.0
