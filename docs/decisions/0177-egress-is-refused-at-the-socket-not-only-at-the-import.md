@@ -135,7 +135,8 @@ template, not here.
   `ResourceWarning`.
 - **Windows.** The `socketpair` fallback that every asyncio event loop uses on Windows connects
   to `127.0.0.1`, so creating an event loop after install is refused there unless loopback is
-  declared infrastructure. The production target is Linux, and the guard is built for it.
+  declared infrastructure. The refusal says how in a note, which a traceback shows and an error
+  response leaves out. The production target is Linux, and the guard is built for it.
 - **Code in the process.** The guard holds where the process is steered. Code running in it can
   reach the network without the `socket` module at all, and is not what it holds.
 

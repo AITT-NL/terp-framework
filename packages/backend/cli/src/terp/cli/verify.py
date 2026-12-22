@@ -519,7 +519,7 @@ _FRONTEND_TYPECHECK = VerifyCheck(
     id="frontend-typecheck",
     category="build",
     command="npm --prefix frontend run typecheck",
-    scope=("frontend/**", "app/**"),
+    scope=("frontend/**", *_API_CLIENT.scope),  # a new client can break unchanged consumers
 )
 
 _BACKEND_TESTS = VerifyCheck(

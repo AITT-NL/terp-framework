@@ -92,7 +92,8 @@ Using capabilities
   on asyncio.run. Native drivers that open their own sockets (libpq,
   gRPC's C core) are invisible to it and a public IP literal passes; the deployment's
   network policy holds those. Built for Linux: on Windows asyncio's socketpair connects
-  to loopback, so a new event loop is refused unless loopback is declared.
+  to loopback, so a new event loop is refused unless loopback is declared, with
+  infrastructure=("127.0.0.1",); the traceback of that refusal says so.
 - Credentials never live in module source: a credential-shaped assignment (password,
   api_key, token, ...) to a string literal — or a recognizable secret-token literal
   anywhere — is refused by the no_hardcoded_credentials rule. Wire secrets through

@@ -15,18 +15,19 @@ What a service becomes, read from the profile and nothing else:
 * a service built from the checkout, or on an image another service builds, is a unit:
   ``web`` when its build reads ``frontend/``; ``one-shot`` when it does not restart;
   ``worker`` and ``scheduler`` when it runs ``terp jobs worker`` or ``terp jobs
-  scheduler``; ``api`` when it runs the backend image's own command, with the framework's
-  own health routes (ADR 0024); and otherwise its own name as the role, which no tool
-  looks up. A command is restated unless it is what the generator renders for that role
-  by default, so the same declaration also renders; ``dependsOn`` is restated, restricted
-  to the declared units.
+  scheduler``, with the ``instances`` that command allows (ADR 0227); ``api`` when it runs
+  the backend image's own command, with the framework's own health routes (ADR 0024); and
+  otherwise its own name as the role, which no tool looks up. A command is restated unless
+  it is what the generator renders for that role by default, so the same declaration also
+  renders; ``dependsOn`` is restated, restricted to the declared units.
 * a service on an image neither built here nor in the table is refused by name: no
   declaration may name a registry, and ``--unmanaged "<reason>"`` is the way out.
 * a named volume a declared unit mounts that no stateful unit owns is a volume, with its
   mount restated where every declared unit mounts it at one path inside ``var/``.
 
 What a profile cannot say is left out and noted: a backup policy, ``env``, sizes, the
-rollback strategy. A service that runs only under a compose profile is not declared.
+rollback strategy, and how many of any other unit may run. A service that runs only under a
+compose profile is not declared.
 """
 
 from __future__ import annotations
@@ -71,6 +72,11 @@ _IMAGE_LINE = re.compile(
     r"(?P<tail>[ \t]*(?:#.*)?)$",
     re.MULTILINE,
 )
+
+#: How many of each job process may run (ADR 0227 decision 6): workers share the work, and a
+#: second scheduler can fire a schedule twice. It follows from the command, so a service that
+#: is only named ``worker`` gets no count.
+_INSTANCES = {"worker": "many", "scheduler": "one"}
 
 #: The comment the written declaration carries.
 COMMENT = (
@@ -140,6 +146,7 @@ def _built_unit(
     command = service.get("command")
     argv = None if command is None else _argv(command)
     default: tuple[str, ...] | None = None
+    instances: str | None = None
     if _reads_frontend(root, build):
         role = "web"
     elif service.get("restart") in ("no", False):
@@ -149,7 +156,7 @@ def _built_unit(
         ("scheduler",),
     ):
         role = argv[2]
-        default = DEFAULT_COMMANDS[role]
+        default, instances = DEFAULT_COMMANDS[role], _INSTANCES[role]
     elif command is None:
         role = "api"
     elif _ROLE.fullmatch(name):
@@ -161,6 +168,8 @@ def _built_unit(
         )
         return None
     unit: dict[str, Any] = {"id": name, "role": role}
+    if instances is not None:
+        unit["instances"] = instances
     if command is not None and argv is None:
         notes.append(f"{name}'s command interpolates a variable, so it is not restated")
     elif argv is not None and argv != default:
