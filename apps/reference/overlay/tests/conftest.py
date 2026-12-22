@@ -60,7 +60,8 @@ def db_engine(terp_db_engine: Engine) -> Engine:
 
 
 @pytest.fixture
-def application(terp_app: FastAPI) -> FastAPI:
+def application(terp_app: FastAPI, mailbox: CapturingMailTransport) -> FastAPI:
+    """Every request test gets a relay, even after another test reset mail."""
     return terp_app
 
 
@@ -89,11 +90,11 @@ def client_as(application: FastAPI, db_engine: Engine) -> Callable[[Roles | None
 
 
 @pytest.fixture
-def mailbox(application: FastAPI) -> Iterator[CapturingMailTransport]:
+def mailbox(terp_app: FastAPI) -> Iterator[CapturingMailTransport]:
     """Every mail the worker delivers, captured instead of sent.
 
-    Configured after the app is built, because ``build`` declares the relay from the
-    environment and a test environment names none.
+    Build first, then replace the environment relay for this test alone.
+    The mail capability lives outside the registered core runtimes.
     """
     sent = CapturingMailTransport()
     configure_mail(

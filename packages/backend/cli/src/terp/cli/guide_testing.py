@@ -177,7 +177,9 @@ requests to a private SQLite copy per case. To cover both dialects in a test mod
 Point TERP_TEST_POSTGRES_URL at a dedicated scratch server that permits CREATE DATABASE.
 Use terp_db_url for migrations from empty. Reused apps require fixed configuration,
 routes, middleware and copyable custom state. Build fresh for startup, background
-tasks or mutable external stores. Close all test clients and sessions within each test.
+tasks or mutable external stores. Install separate per-test fakes for external
+providers such as mail after terp_app, even in a test that never reads the fake.
+Close all test clients and sessions within each test.
 
 CHOOSE THE RUNTIME EACH TEST NEEDS:
       * whole runtime -> compose per test (START HERE) or request terp_app above
