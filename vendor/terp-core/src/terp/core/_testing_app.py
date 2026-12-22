@@ -48,7 +48,16 @@ def terp_app(
     fixed = {"terp_module_specs", "terp_control_plane", "terp_transition_authority"}
     state = app.state
     initial = dict(state._state)
-    local = deepcopy({key: value for key, value in initial.items() if key not in fixed})
+    local = {}
+    memo = {}
+    for key, value in initial.items():
+        if key not in fixed:
+            try:
+                local[key] = deepcopy(value, memo)
+            except Exception as exc:
+                raise RuntimeError(
+                    f"terp_app cannot copy app.state.{key}. Build a fresh app for this test."
+                ) from exc
     # Routes refer to the original app. Keep that identity while isolating
     # mutable FastAPI maps (including local overrides), extra attributes and
     # lazy caches. Never turn frozen composition maps into writable dicts.

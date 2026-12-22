@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import pathlib
 from collections.abc import Callable, Iterator, Mapping
-from functools import partial
 
 import pytest
 from fastapi import FastAPI
@@ -25,7 +24,6 @@ from terp.core import Roles
 # The kernel keeps it internal because app code never builds one; a test that stands the
 # app up over its own database has to, exactly as the platform's example app does.
 from terp.core._internal.session_guard import WriteGuardedSession
-from terp.migrations import upgrade
 
 from terp.capabilities.auth import create_access_token
 from terp.capabilities.egress import EgressClient, EgressResponse, PinnedTarget
@@ -44,24 +42,11 @@ from terp.capabilities.mail import (
 from terp.capabilities.outbox import DrainResult, OutboxWorker
 from terp.capabilities.users import UserProvision, UsersService
 
-from app.main import build
 from app.modules.notices import upstream
-
-APP_ROOT = pathlib.Path(__file__).resolve().parents[1] / "app"
 
 #: A public address for the upstream's name, so the SSRF denylist has something real to
 #: pass. Nothing ever connects to it: the sender below answers instead.
 UPSTREAM_ADDRESS = "93.184.215.14"
-
-
-@pytest.fixture(scope="session")
-def terp_app_factory():
-    return build
-
-
-@pytest.fixture(scope="session")
-def terp_migrate():
-    return partial(upgrade, app_root=APP_ROOT, package="app")
 
 
 @pytest.fixture

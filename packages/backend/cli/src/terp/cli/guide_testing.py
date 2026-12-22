@@ -162,10 +162,11 @@ is asked:
   it (UsersService.ensure_user does), and derive any id the seed must choose with uuid5.
   `terp_db_url` runs it on PostgreSQL too.
 
-TEST THE COMPOSED APPLICATION. Generated tests/conftest.py provides two session
-fixtures. terp_app_factory returns app.main.build and terp_migrate returns a callable
-that runs upgrade(url, app_root, package="app"). Use these callbacks in existing
-projects too. Request terp_app for a TestClient and terp_db_engine for setup. Each
+TEST THE COMPOSED APPLICATION. The pytest plugins supply the standard layout
+defaults. terp_app_factory returns app.main.build and terp_migrate provides upgrade
+against the app package in the project root. For a different layout, override
+either callback in tests/conftest.py with @pytest.fixture(scope="session").
+Request terp_app for a TestClient and terp_db_engine for setup. Each
 worker builds once per factory, migrates once per callback and dialect, and binds
 requests to a private SQLite copy per case. To cover both dialects in a test module:
 

@@ -192,6 +192,17 @@ _REPORT_HELP = (
 _INSTALLS_KEY: pytest.StashKey[dict[str, list[str]]] = pytest.StashKey()
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_fixture_setup(request: pytest.FixtureRequest) -> None:
+    """Reject short-lived providers before any worker cache sees a callback."""
+    if request.fixturename in {"terp_app_factory", "terp_migrate"} and request.scope != "session":
+        pytest.fail(
+            f'{request.fixturename} must use @pytest.fixture(scope="session") '
+            f'(got {request.scope} scope) to reuse one app or migration template per worker.',
+            pytrace=False,
+        )
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     """Declare the isolation switches (pytest hook, called when the plugin loads)."""
     parser.addini(_STRICT_INI, help=_STRICT_HELP, type="bool", default=False)

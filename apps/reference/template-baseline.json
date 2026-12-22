@@ -5,7 +5,6 @@
     "app/main.py": "7dd8d4ebf9b135bdc5175df85c988612820b372c62a925a78731ed6ce9bbf7a3",
     "control_plane/__init__.py": "dd04272ce182717ab84568101634dc445ad4e7b94cce86e6f4cf0616ee079cc5",
     "docker-compose.prod.yml": "5f02ee7252b979dcc7044597b12e23e4c9671a4d994821f5c42b350a770491cc",
-    "docker-compose.yml": "abe1c8fee28a71f2f37ea677f73e56de17969a1c42f20a62f7e2c0a5c07bb5bb",
-    "tests/conftest.py": "29f75f7c9321ccbc34fe86a680f76142a63dcd87b6906a9fd0e9c5509d531b40"
+    "docker-compose.yml": "abe1c8fee28a71f2f37ea677f73e56de17969a1c42f20a62f7e2c0a5c07bb5bb"
   }
 }

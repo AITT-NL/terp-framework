@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -103,3 +106,80 @@ def test_two_projects_on_the_same_worker_have_separate_caches(
     assert other != original
     assert original.stat().st_size > 0 and other.stat().st_size == 0
     assert _terp_sqlite_template(terp_migrate) == original
+
+
+@pytest.mark.parametrize("name", ["terp_app_factory", "terp_migrate"])
+def test_worker_providers_must_be_session_scoped(name):
+    from types import SimpleNamespace
+    from terp.core.testing import pytest_fixture_setup
+
+    with pytest.raises(pytest.fail.Exception, match=f"{name} must use"):
+        pytest_fixture_setup(SimpleNamespace(fixturename=name, scope="module"))
+
+
+def test_short_lived_callbacks_are_rejected_before_use(tmp_path):
+    """Run the actual exported plugin with both common mistakes in one project."""
+    (tmp_path / "test_providers.py").write_text(
+        """
+import pytest
+
+@pytest.fixture
+def terp_migrate():
+    raise AssertionError("MIGRATOR WAS CALLED")
+
+@pytest.fixture
+def terp_app_factory():
+    raise AssertionError("FACTORY WAS CALLED")
+
+def test_migration(terp_test_db_url):
+    pass
+
+def test_application(terp_app_factory):
+    pass
+"""
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "terp.core.testing", "-q"],
+        cwd=tmp_path,
+        env={**os.environ, "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+        text=True,
+        capture_output=True,
+        timeout=60,
+    )
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    for name in ("terp_migrate", "terp_app_factory"):
+        assert f'{name} must use @pytest.fixture(scope="session")' in result.stdout, (
+            result.stdout
+        )
+    assert "WAS CALLED" not in result.stdout
+
+
+def test_uncopyable_custom_state_names_the_key_and_remedy(_terp_app_session):
+    from threading import Lock
+    from terp.core.testing import terp_app
+
+    def build():
+        app = FastAPI()
+        app.state.queue_lock = Lock()
+        return app
+
+    fixture = terp_app.__wrapped__(_terp_app_session, build, None, None)
+    with pytest.raises(RuntimeError, match=r"app.state.queue_lock.*Build a fresh app"):
+        next(fixture)
+
+
+def test_plugin_defaults_follow_the_standard_layout(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from terp.cli import testing
+    from terp.migrations import upgrade
+
+    def build():
+        return FastAPI()
+
+    monkeypatch.setitem(sys.modules, "app.main", SimpleNamespace(build=build))
+    assert testing.terp_app_factory.__wrapped__() is build
+    migrate = testing.terp_migrate.__wrapped__(SimpleNamespace(rootpath=tmp_path))
+    assert isinstance(migrate, partial) and migrate.func is upgrade
+    assert migrate.keywords == {"package": "app", "app_root": tmp_path / "app"}
+    root = Path(__file__).resolve().parents[2]
+    assert not (root / "template/project/tests/conftest.py").exists()

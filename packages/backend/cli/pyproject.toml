@@ -51,6 +51,10 @@ release = [
     "terp-cap-egress==0.53.0",
 ]
 
+[project.entry-points.pytest11]
+# Standard project layout defaults live above core, alongside app discovery and migrations.
+terp_project = "terp.cli.testing"
+
 [project.scripts]
 terp = "terp.cli:main"
 
