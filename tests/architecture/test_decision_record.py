@@ -492,8 +492,8 @@ def test_the_record_the_cli_writes_is_the_one_the_app_starts_on(tmp_path):
     assert custom["implementation"] == "app.modules.quotes.module:freight_for"
     assert custom["contentHash"] == envelope_digest(custom)
     code, _, result = verify_surface(tmp_path, "note: ")
-    assert (code, result) == (0, {"rules_state": "matches", "rule_changes": [], "module_changes": [],
-                                  "decision_changes": []})
+    assert (code, result) == (0, {"rules_state": "matches", "rule_changes": [], "lock_changes": [],
+                                  "module_changes": [], "decision_changes": []})
     started = start(tmp_path)
     assert started.returncode == 0, started.stderr
     assert "matches the business rules this app declares (1) and the decision sets of 1 module(s)" in started.stderr

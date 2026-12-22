@@ -1,4 +1,4 @@
-"""Transaction-wide field locks. Publication requires a supported public rule kind."""
+"""Declare which fields of a row can change only in certain states, and hold each transaction to it."""
 
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ from decimal import Decimal, InvalidOperation
 from fastapi import Depends, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import BeforeValidator
-from sqlalchemy import event, inspect
+from sqlalchemy import Boolean, Column, Date, Integer, Numeric, event, inspect
 from sqlmodel import Session, select
 
 from terp.core._commit_validation import commit_validation
-from terp.core._rule_expressions import DecimalColumn, NullTest
-from terp.core._rule_invariants import _bind_column
+from terp.core._rule_expressions import DecimalColumn, NullTest, plain_text_type
+from terp.core._rule_invariants import _bind_column, _mapped_column
 from terp.core._lock_history import advance, changed_fields, conflict, locked_models
 from terp.core._rule_records import rule_record, validate_metadata, valid_text
 from terp.core._rule_transitions import Transitions
@@ -102,9 +102,17 @@ def decimal_dependencies(model, schema):
     return [Depends(check_numbers)]
 
 
+_HOLDS = "a lock holds text, integer, decimal, date and boolean columns that refer to no other row"
+
+
 @dataclass(frozen=True)
 class LockedFields:
-    """A change requires one unchanged, editable state on both sides of a save."""
+    """Let *fields* change only while *state* is in *editable_in*, and never in one transaction
+    with a move of *state*. Else a 409 with the rule's sentence (terp guide field-locks).
+
+    Creating a row sets the fields and counts as a change. The table needs one Transitions
+    on *state*.
+    """
 
     id: str
     state: str
@@ -115,26 +123,18 @@ class LockedFields:
 
     def __post_init__(self):
         validate_metadata(self.id, self.says, self.source)
-        if not valid_text(self.state) or not isinstance(
-            self.editable_in, (set, frozenset)
-        ):
-            raise ValueError(
-                f"{self.id} needs a state column and a set of editable states"
-            )
-        if not self.editable_in or not all(map(valid_text, self.editable_in)):
-            raise ValueError(f"{self.id} needs at least one editable state")
-        if (
-            not isinstance(self.fields, tuple)
-            or not self.fields
-            or not all(map(valid_text, self.fields))
-            or len(set(self.fields)) != len(self.fields)
-            or self.state in self.fields
-        ):
-            raise ValueError(
-                f"{self.id} needs distinct protected fields apart from the state"
-            )
-        object.__setattr__(self, "editable_in", frozenset(self.editable_in))
-        object.__setattr__(self, "fields", tuple(sorted(self.fields)))
+        states, fields = self.editable_in, self.fields
+        if not valid_text(self.state):
+            raise ValueError(f"{self.id} needs the name of its state column in state")
+        if not isinstance(states, (set, frozenset)) or not states or not all(map(valid_text, states)):
+            raise ValueError(f'{self.id} needs editable_in as a set of states, such as {{"draft"}}')
+        # ("note") without its comma is a string, not a tuple.
+        if not isinstance(fields, tuple) or not fields or not all(map(valid_text, fields)):
+            raise ValueError(f'{self.id} needs fields as a tuple of column names, such as ("note",)')
+        if len(set(fields)) != len(fields) or self.state in fields:
+            raise ValueError(f"{self.id} names a field twice, or its own state column, in fields")
+        object.__setattr__(self, "editable_in", frozenset(states))
+        object.__setattr__(self, "fields", tuple(sorted(fields)))
 
 
 @dataclass(frozen=True)
@@ -142,54 +142,56 @@ class BoundLockedFields:
     rule: LockedFields
     table: str
     columns: dict
+    dependencies: dict[str, str]
 
     @classmethod
-    def bind(cls, mapper, rule, declarations, writers):
+    def bind(cls, mapper, rule, declarations, writers, dependencies):
         flows = [r for r in declarations.entries if isinstance(r, Transitions)]
         matching = [r for r in flows if r.column == rule.state]
         if len(matching) != 1:
-            raise ValueError(f"{rule.id} requires one transition graph on {rule.state}")
+            raise ValueError(f"{rule.id} needs one Transitions on {rule.state} in the same Rules")
         flow = matching[0]
-        if not rule.editable_in <= {flow.initial}.union(*flow.moves):
-            raise ValueError(f"{rule.id} names an unknown editable state")
-        if set(rule.fields).intersection({r.column for r in flows}):
-            raise ValueError(f"{rule.id} cannot protect a transition column")
+        states = {flow.initial}.union(*flow.moves)
+        if unknown := rule.editable_in - states:
+            raise ValueError(
+                f"{rule.id} names {', '.join(sorted(unknown))} in editable_in, and {flow.id} has no such state"
+            )
+        if rule.editable_in == states:
+            raise ValueError(f"{rule.id} locks nothing: its fields can change in every state")
+        written = {*writers, *(r.column for r in flows)}
         columns = {}
         for field in (rule.state, *rule.fields):
-            if field in writers or field in _MANAGED_INPUT_COLUMNS:
-                raise ValueError(
-                    f"{rule.id} cannot lock computed or managed field {field}"
-                )
-            bound = _bind_column(mapper, rule.id, NullTest(field))
-            if (
-                bound.name != field
-                or mapper.columns[field].table is not mapper.local_table
+            if field in _MANAGED_INPUT_COLUMNS:
+                raise ValueError(f"{rule.id} cannot lock {field}: the framework writes it")
+            if field != rule.state and field in written:
+                raise ValueError(f"{rule.id} cannot lock {field}: another rule calculates or moves it")
+            column = _mapped_column(mapper, rule.id, field)
+            if not isinstance(column, Column) or (column.name, column.table) != (field, mapper.local_table):
+                raise ValueError(f"{rule.id} cannot lock {field}: its own table has no column of that name")
+            if column.foreign_keys or not (
+                isinstance(column.type, (Integer, Numeric, Date, Boolean)) or plain_text_type(column.type)
             ):
-                raise ValueError(f"{rule.id} needs an unambiguous local field {field}")
-            if not isinstance(bound, DecimalColumn) and bound.kind == "datetime":
-                raise ValueError(f"{rule.id} cannot lock a datetime field")
-            columns[field] = bound
-        return cls(rule, mapper.local_table.fullname, columns)
+                raise ValueError(f"{rule.id} cannot lock {field}: {_HOLDS}")
+            columns[field] = _bind_column(mapper, rule.id, NullTest(field))
+        return cls(rule, mapper.local_table.fullname, columns, dependencies)
 
     @property
     def tracked_fields(self):
         return tuple(self.columns)
 
     def record(self):
-        # Internal revision for audit. Public readers reject this experimental kind.
         return rule_record(
             self.rule,
             self.table,
             "locked_fields",
             columns={k: v.record() for k, v in self.columns.items()},
-            reads=list(self.tracked_fields),
+            reads=sorted(self.columns),
             writes=[],
-            dependencies={},
+            dependencies=self.dependencies.copy(),
             body={
                 "state": self.rule.state,
                 "editableIn": sorted(self.rule.editable_in),
                 "fields": list(self.rule.fields),
-                "check": "transaction_history_v1",
             },
         )
 

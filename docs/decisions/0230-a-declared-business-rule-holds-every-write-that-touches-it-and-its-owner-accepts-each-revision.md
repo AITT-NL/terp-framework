@@ -21,7 +21,9 @@
 ## Decision
 
 1. **A table declares its business rules, and nothing else holds them.** A table names them
-   in `rules: ClassVar[Rules] = Rules(...)`. There are three kinds:
+   in `rules: ClassVar[Rules] = Rules(...)`. There are three kinds, and
+   [ADR 0248](0248-a-field-lock-is-published-with-its-meaning-and-follows-its-transition-rule.md)
+   adds a fourth, `LockedFields`:
    - `Invariant`, a condition on the row;
    - `Derived`, a decimal column computed from the row's own columns;
    - `Transitions`, the initial value of a text column and the moves it may make.

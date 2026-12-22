@@ -8,6 +8,7 @@ from math import prod
 from terp.cli.rule_condition_examples import _candidate, _condition
 from terp.cli.rule_consistency import _domain
 from terp.cli.rule_decimal_examples import decimal_column
+from terp.cli.rule_kinds import unhandled_kind
 from terp.cli.rule_mutants import formula_value
 from terp.cli.rule_steps import ORIGIN, rendered
 from terp.core._rule_expressions import ColumnRef, Comparison
@@ -20,6 +21,8 @@ _MOVE_OUTCOMES = ("accepted", "conflict", "permission_denied")
 
 def pure_cases(rule, checked, plan, editable, soft_delete):
     """Yield only cases whose original agrees with the independent observation."""
+    if rule["kind"] not in ("derived", "invariant", "transitions"):
+        raise unhandled_kind(rule, "Rule mutation")
     cases, disagreements = [], []
     reads = set(rule["reads"])
     for example, rows in checked:
@@ -125,10 +128,12 @@ def move_outcome(body, row):
 
 
 def result(rule, body, row):
-    if "moves" in body:
+    if rule["kind"] == "transitions":
         return move_outcome(body, row)
-    if "condition" in body:
+    if rule["kind"] == "invariant":
         return _matches(_condition(body["condition"]), row)
+    if rule["kind"] != "derived":
+        raise unhandled_kind(rule, "Rule mutation")
     field = body["target"]
     # One substituted operation on bounded inputs, including a product in the
     # measurement fixture. Keep exact intermediates until an explicit round.

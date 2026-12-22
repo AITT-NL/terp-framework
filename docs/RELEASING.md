@@ -101,8 +101,9 @@ the `contracts` job of `ci.yml`, in `spec-release.yml` and in the platform relea
 registries keep the bytes they took and the contracts' release skips a version they carry, so a
 shipped file changed under a published version would reach no app. What no manifest ships is
 not compared: the suite, the changelog, and the README and license npm packs on its own. Then
-move **eight** declarations with the version: the three pins (`pyproject.toml`'s dev group,
-`packages/backend/cli/pyproject.toml`, and `packages/frontend/eslint-boundaries/package.json`),
+move **nine** declarations with the version: the four pins (`pyproject.toml`'s dev group,
+`packages/backend/cli/pyproject.toml`, and the `package.json` of
+`packages/frontend/eslint-boundaries` and `packages/frontend/react-core`),
 the two constants that name the check-report format the toolchain writes
 (`terp.arch.SPEC_VERSION` and the ESLint adapter's `SPEC_VERSION` in
 `packages/frontend/eslint-boundaries/src/spec.js`), and the `SPEC_RELEASE` of
@@ -113,7 +114,8 @@ re-lock (`uv lock`, and `npm install` for `package-lock.json`, which links `@ter
 workspace). `test_repo_split_readiness.py`, `test_check_json.py` and the three mirror tests fail
 the build if any of them skew. The `SPEC_RELEASE` an app's release records is the one a runner
 keys on, so the runner must carry a contracts release before an app pinning a framework that
-names it is deployed.
+names it is deployed. Studio must read a new kind of rule before a framework release can write
+it, because an owner approves rules there.
 
 **Releasing the contracts** comes before the framework release that pins them: `terp-cli`
 depends on `terp-spec` at run time, and the platform release's `verify` job refuses a tag whose

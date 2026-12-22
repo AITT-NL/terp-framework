@@ -201,63 +201,99 @@ def test_transition_and_version_checks_win_over_lock(client):
     assert client.get(url).json() == ticket
 
 
-def test_no_publication_or_static_proof():
-    with pytest.raises(ValueError, match="Unsupported rule kind for ticket.a-limit"):
-        declared_rules(Ticket)
-    with pytest.raises(ValueError, match="stored row alone"):
-        StoredRulePlan(Ticket)
+def test_the_record_names_the_lock_and_its_graph():
+    record, graph = declared_rules(Ticket)
+    assert (graph["id"], graph["kind"]) == (FLOW.id, "transitions")
+    assert {key: record[key] for key in ("kind", "semanticsVersion", "reads", "writes", "dependencies", "body")} == {
+        "kind": "locked_fields",
+        "semanticsVersion": 1,
+        "reads": ["hours", "phase", "summary"],
+        "writes": [],
+        "dependencies": {FLOW.id: graph["contentHash"]},
+        "body": {"state": "phase", "editableIn": ["open"], "fields": ["hours", "summary"]},
+    }
+    assert sorted(record["columns"]) == record["reads"]
+
+
+def test_another_graph_gives_the_lock_another_revision():
+    """A new way back to an editable state changes when the fields can change."""
+
+    def revision(flow):
+        lock_first = _bind_rules(inspect(Ticket), Rules(lock(id="ticket.a"), flow))
+        (bound,) = [b for b in lock_first if isinstance(b.rule, LockedFields)]
+        return bound.record()["contentHash"]
+
+    reopened = Transitions(FLOW.id, FLOW.column, initial=FLOW.initial, moves={**FLOW.moves, ("closed", "open"): None}, says=FLOW.says)
+    assert revision(FLOW) == revision(FLOW) != revision(reopened)
+
+
+def test_a_stored_row_neither_proves_nor_breaks_a_lock():
+    plan = StoredRulePlan(Ticket)
+    record, graph = declared_rules(Ticket)
+    assert plan.unproven == {record["id"]: record["contentHash"]}
+    assert plan.revisions == {graph["id"]: graph["contentHash"]}
+    assert list(plan.check({"phase": "closed"})) == []
+    assert list(plan.check({"phase": "unknown"})) == [(FLOW.id, [{"reason": "unknown_state"}])]
 
 
 @pytest.mark.parametrize(
-    "changes",
+    "changes, said",
     [
-        {"state": "absent"},
-        {"editable_in": "open"},
-        {"editable_in": set()},
-        {"editable_in": {"unknown"}},
-        {"fields": ()},
-        {"fields": "summary"},
-        {"fields": ("phase",)},
-        {"fields": ("summary", "summary")},
-        {"fields": ("absent",)},
-        {"fields": ("version",)},
+        ({"state": ""}, "needs the name of its state column in state"),
+        ({"state": "absent"}, "needs one Transitions on absent in the same Rules"),
+        ({"editable_in": "open"}, 'needs editable_in as a set of states, such as {"draft"}'),
+        ({"editable_in": ["open"]}, 'needs editable_in as a set of states, such as {"draft"}'),
+        ({"editable_in": set()}, 'needs editable_in as a set of states, such as {"draft"}'),
+        ({"editable_in": {"open", "new"}}, "names new in editable_in, and ticket.z-flow has no such state"),
+        (
+            {"editable_in": {FLOW.initial}.union(*FLOW.moves)},
+            "locks nothing: its fields can change in every state",
+        ),
+        ({"fields": ()}, 'needs fields as a tuple of column names, such as ("note",)'),
+        ({"fields": ("summary")}, 'needs fields as a tuple of column names, such as ("note",)'),
+        ({"fields": ["summary"]}, 'needs fields as a tuple of column names, such as ("note",)'),
+        ({"fields": ("phase",)}, "names a field twice, or its own state column, in fields"),
+        ({"fields": ("summary", "summary")}, "names a field twice, or its own state column, in fields"),
+        ({"fields": ("absent",)}, "names unknown column 'absent' on test_lock_ticket"),
+        ({"fields": ("version",)}, "cannot lock version: the framework writes it"),
+        (
+            {"fields": ("timestamp",)},
+            "cannot lock timestamp: a lock holds text, integer, decimal, date and boolean columns "
+            "that refer to no other row",
+        ),
     ],
 )
-def test_bad_declarations_fail_binding(changes):
-    with pytest.raises(ValueError):
+def test_a_declaration_that_cannot_hold_says_what_to_write(changes, said):
+    with pytest.raises(ValueError) as refusal:
         _bind_rules(inspect(Ticket), Rules(FLOW, lock(**changes)))
+    assert str(refusal.value) == f"ticket.a-limit {said}"
 
 
-def test_reject_other_state_columns_computed_outputs_and_unsupported_types():
+def test_a_lock_leaves_the_columns_of_other_rules_alone():
     from terp.core import Derived, col
 
-    mapper = inspect(Ticket)
-    extra = Transitions("ticket.other", "summary", initial="Initial", moves={}, says="Fixed.")
-    with pytest.raises(ValueError, match="transition column"):
-        _bind_rules(mapper, Rules(FLOW, extra, lock()))
-    with pytest.raises(ValueError, match="computed"):
-        _bind_rules(
-            mapper,
-            Rules(
-                FLOW,
-                Derived("ticket.result", "hours", col("estimate"), says="Hours."),
-                lock(),
-            ),
-        )
-    with pytest.raises(ValueError, match="datetime"):
-        _bind_rules(mapper, Rules(FLOW, lock(fields=("timestamp",))))
+    moved = Transitions("ticket.other", "summary", initial="Initial", moves={}, says="Fixed.")
+    calculated = Derived("ticket.result", "hours", col("estimate"), says="Hours.")
+    for field, other in {"summary": moved, "hours": calculated}.items():
+        with pytest.raises(ValueError, match=f"cannot lock {field}: another rule calculates or moves it"):
+            _bind_rules(inspect(Ticket), Rules(FLOW, other, lock(fields=(field,))))
 
 
-def test_reject_renamed_database_columns():
-    from sqlalchemy import Column, String
+def test_a_lock_holds_plain_columns_of_its_own_table():
+    from sqlalchemy import Column, ForeignKey, String
 
     class Renamed(TicketBase, table=True):
         __tablename__ = "test_lock_renamed"
         phase: str = "open"
         label: str = Field(sa_column=Column("other", String(20), nullable=False))
+        parent: int = Field(sa_column=Column(ForeignKey("test_lock_ticket.count"), nullable=False))
 
-    with pytest.raises(ValueError, match="unambiguous"):
-        _bind_rules(inspect(Renamed), Rules(FLOW, lock(fields=("label",))))
+    for field, said in {
+        "label": "its own table has no column of that name",
+        "parent": "a lock holds text, integer, decimal, date and boolean columns that refer to no other row",
+    }.items():
+        with pytest.raises(ValueError, match=f"ticket.a-limit cannot lock {field}: {said}"):
+            _bind_rules(inspect(Renamed), Rules(FLOW, lock(fields=(field,))))
 
 
 @pytest.mark.parametrize("change", [{"hours": "2.505"}, {"summary": None}])

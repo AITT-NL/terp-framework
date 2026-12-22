@@ -56,16 +56,18 @@ exposes its expression and owner-confirmed examples through inspection.
 
 ## 3. The design: declared rules
 
-### 3.1 Three kinds of rule, and nothing else
+### 3.1 Four kinds of rule, and nothing else
 
-A table may declare rules of exactly three kinds, on the model, next to the columns they read
-(the *which*, ADR 0011):
+A table may declare rules of exactly four kinds, on the model, next to the columns they read
+(the *which*, ADR 0011). The first design had three. `LockedFields` was added by
+[ADR 0248](../../decisions/0248-a-field-lock-is-published-with-its-meaning-and-follows-its-transition-rule.md):
 
 | Kind | What it says | Example |
 |---|---|---|
 | `Transitions` | the moves a status column may make, and the permission a move needs when it needs one | `draft → approved` needs `quotes.approve` |
 | `Invariant` | a condition over the row's own columns, held whenever the row is created or one of those columns changes | `discount_pct <= 25`; `ends_on >= starts_on` |
 | `Derived` | a column computed from that row's own columns | `margin = revenue − material_cost − labour_cost` |
+| `LockedFields` | in which states of a status column some fields may change | the amounts of a quote change only in `draft` |
 
 Each rule carries a stable id (`quote.discount-ceiling`), one sentence for the owner, and
 optionally a `source` naming the document it comes from ("Pricing policy 2026, §4.2"). The
@@ -350,9 +352,9 @@ The permission a move names has to be one the module already declares. Who holds
 
 The JSON shape `inspect` emits and the surface pins is a declaration vocabulary read by two
 programs, so it is published in terp-spec as `rules-declaration.schema.json` and versioned with
-the spec. The framework keeps the enforcement; the spec keeps the words. A reader that meets a
-kind it does not know reports it and carries on, per ADR 0111's degradation test. That is a
-reader's rule. A runtime asked to enforce a kind it does not know refuses to start.
+the spec. The framework keeps the enforcement; the spec keeps the words. A reader that only
+shows rules may carry on past a kind it does not know, if it names that rule in the same place.
+One that enforces, approves or compares rules refuses the whole record (ADR 0248).
 
 The approval record (§3.4) and the example file (§4.3) are read and written by the same two
 programs, so their shapes are published with it.

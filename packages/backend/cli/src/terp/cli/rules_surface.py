@@ -16,8 +16,10 @@ from jsonschema import Draft202012Validator
 from terp_spec import spec_dir
 
 from terp.cli.authz_surface import is_pinned
+from terp.cli.rule_locks import check_locks, lock_changes, same_lock
 from terp.cli.rule_steps import ordered_bound, rendered
-from terp.cli.schema import _condition_text, _formula_text, require_loaded_models
+from terp.cli.rule_text import body_text, lock_change_text
+from terp.cli.schema import require_loaded_models
 from terp.core.rules import decision_content_hash, rule_content_hash
 from terp.core.rules_surface import RULES_ARTIFACT, DecisionRecords
 
@@ -42,6 +44,7 @@ def _index(document):
         if rule["contentHash"] != rule_content_hash(rule):
             raise ValueError(f"{key} has a content hash that disagrees with its record")
         by_id[key] = rule
+    check_locks(by_id)
     return by_id
 
 
@@ -101,20 +104,11 @@ def _current(graph, decided=None):
     }
 
 
-def _body(rule):
-    body = rule["body"]
-    if rule["kind"] == "invariant":
-        return _condition_text(body["condition"])
-    if rule["kind"] == "derived":
-        return f"{body['target']} = {_formula_text(body['formula'])}"
-    return json.dumps(body, ensure_ascii=False, sort_keys=True)
-
-
-def _explain(old, new):
+def _explain(old, new, moved=()):
     if old is None:
-        return [f"Added. {new['says']}", _body(new)]
+        return [f"Added. {new['says']}", body_text(new)]
     if new is None:
-        return [f"Removed. Previously: {old['says']}", _body(old)]
+        return [f"Removed. Previously: {old['says']}", body_text(old)]
     notes = []
     binding = (
         "kind",
@@ -126,10 +120,13 @@ def _explain(old, new):
         "dependencies",
     )
     changed = [key for key in binding if old[key] != new[key]]
+    if old["kind"] == new["kind"] == "locked_fields":
+        changed, graph_note = _lock_binding(old, new, changed, moved)
+        notes.extend(graph_note)
     if changed:
         notes.append(f"Changed rule binding: {', '.join(changed)}.")
     if old["body"] != new["body"]:
-        notes.append(f"{_body(old)} → {_body(new)}")
+        notes.append(f"{body_text(old)} → {body_text(new)}")
         notes.extend(_moved_bound(ordered_bound(old), ordered_bound(new)) if not changed else ())
     for key, label in (("says", "Owner sentence"), ("source", "Source")):
         if old.get(key) != new.get(key):
@@ -137,6 +134,26 @@ def _explain(old, new):
                 f"{label}: {old.get(key, '(none)')} → {new.get(key, '(none)')}"
             )
     return notes
+
+
+def _lock_binding(old, new, changed, moved):
+    """What else moved in a lock's record: its body says which columns it reads, and its
+    dependency says that the graph of its state column changed."""
+    shared = old["columns"].keys() & new["columns"].keys()
+    parts = [key for key in changed if key not in ("columns", "reads", "dependencies")]
+    if any(old["columns"][name] != new["columns"][name] for name in shared):
+        parts.append("columns")
+    if "dependencies" not in changed:
+        return parts, []
+    (before,), (graph,) = old["dependencies"], new["dependencies"]
+    if before == graph:
+        note = f"The transitions rule {graph} changed, so this lock has a new revision."
+    else:
+        note = f"This lock now follows the transitions rule {graph}, not {before}."
+    if not any(same_lock(change, rule) for change in moved for rule in (old, new)):
+        # A state that is gone has no entry in the comparison, though a stored row can still be in it.
+        note += " In every state that rule still has, the fields can change as before."
+    return parts, [note]
 
 
 def _moved_bound(before, after):
@@ -160,7 +177,7 @@ def _moved_bound(before, after):
     yield f"{after.field} {interval} now {outcome} this rule."
 
 
-def _changes(previous, current):
+def _changes(previous, current, moved):
     changes = []
     for key in sorted(previous.keys() | current.keys()):
         old, new = previous.get(key), current.get(key)
@@ -170,7 +187,7 @@ def _changes(previous, current):
                     "id": key,
                     "before": old and old["contentHash"],
                     "after": new and new["contentHash"],
-                    "details": _explain(old, new),
+                    "details": _explain(old, new, moved),
                 }
             )
     return changes
@@ -226,7 +243,7 @@ def _level(level):
     return level or "no decision set"
 
 
-def _review_text(changes, modules=(), decisions=()):
+def _review_text(changes, moved=(), modules=(), decisions=()):
     if not (changes or modules or decisions):
         return "The recorded business rules match."
     lines = []
@@ -235,6 +252,9 @@ def _review_text(changes, modules=(), decisions=()):
     for change in changes:
         lines.append(change["id"])
         lines.extend(f"  {detail}" for detail in change["details"])
+    if moved:
+        lines.append("When fields can change")
+        lines.extend(f"  {lock_change_text(change)}" for change in moved)
     if modules or decisions:
         lines.append("The owner of each module reviews these changes to its decision set.")
     lines.extend(f"Module {m['name']}: {_level(m['before'])} → {_level(m['after'])}" for m in modules)
@@ -254,15 +274,18 @@ def render_review(graph, fmt: str, previous_path: str | None, decided=None) -> s
         raise ValueError("--compare-rules accepts --format text or json")
     previous_document = _load(previous_path)
     previous = _index(previous_document)
-    changes = _changes(previous, current)
+    moved = lock_changes(previous, current)
+    changes = _changes(previous, current, moved)
     modules, decisions = _decision_changes(_decisions_of(previous_document, previous), current_sets)
     if fmt == "json":
-        return json.dumps(
-            {"rule_changes": changes, "module_changes": modules, "decision_changes": decisions},
-            indent=2,
-            ensure_ascii=False,
-        )
-    return _review_text(changes, modules, decisions)
+        found = {
+            "rule_changes": changes,
+            "lock_changes": moved,
+            "module_changes": modules,
+            "decision_changes": decisions,
+        }
+        return json.dumps(found, indent=2, ensure_ascii=False)
+    return _review_text(changes, moved, modules, decisions)
 
 
 def _inspect_json(root, *args):
@@ -333,15 +356,21 @@ def verify_surface(root: Path, note_prefix: str):
         previous_sets = _decisions_of(document, previous)
         live = live_record(root)
         current = _index(live)
-        changes = _changes(previous, current)
+        moved = lock_changes(previous, current)
+        changes = _changes(previous, current, moved)
         modules, decisions = _decision_changes(previous_sets, _decisions_of(live, current))
     except (OSError, ValueError) as exc:
         return 1, f"Could not compare {ARTIFACT}. {exc}", {"rules_state": "unreadable"}
-    fields = {"rule_changes": changes, "module_changes": modules, "decision_changes": decisions}
+    fields = {
+        "rule_changes": changes,
+        "lock_changes": moved,
+        "module_changes": modules,
+        "decision_changes": decisions,
+    }
     if changes or modules or decisions:
         return (
             1,
-            _review_text(changes, modules, decisions)
+            _review_text(changes, moved, modules, decisions)
             + (
                 "\nCorrect unintended changes in code. For intended changes, review the record with its owner before updating it."
             ),

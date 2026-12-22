@@ -370,5 +370,64 @@
       ]
     },
     "errorContains": "request"
+  },
+  {
+    "name": "one save against a lock on the terms of a quote",
+    "valid": true,
+    "document": {
+      "schemaVersion": 1,
+      "examples": [
+        {
+          "id": "quote.terms-in-draft",
+          "ruleId": "quote.terms",
+          "operation": "update",
+          "before": {"status": "draft", "note": "Two coats"},
+          "changes": {"note": "Three coats"},
+          "grants": [],
+          "expected": {"outcome": "accepted"},
+          "contentHash": "sha256:deedf5b77fb1f82bb5720b6806a706b74e6b5a4962afd61c30387e5c31aa67e9"
+        },
+        {
+          "id": "quote.terms-when-approved",
+          "ruleId": "quote.terms",
+          "operation": "update",
+          "before": {"status": "approved", "note": "Two coats"},
+          "changes": {"note": "Three coats"},
+          "grants": [],
+          "expected": {"outcome": "refused", "reason": "conflict"},
+          "contentHash": "sha256:69ce98f5cf51134ff34ecc94eb3b91d5aeb50d69e5d8f8499d6281d2f1f1f870"
+        },
+        {
+          "id": "quote.terms-when-ordered",
+          "ruleId": "quote.terms",
+          "operation": "update",
+          "before": {"status": "ordered", "discount_pct": "10.00"},
+          "changes": {"discount_pct": "10.01"},
+          "grants": [],
+          "expected": {"outcome": "refused", "reason": "conflict"},
+          "contentHash": "sha256:7732995ed16fa96189cd010b7117514388df536b8c28deaba93ea16e79463cc2"
+        },
+        {
+          "id": "quote.same-terms-when-ordered",
+          "ruleId": "quote.terms",
+          "operation": "update",
+          "before": {"status": "ordered", "discount_pct": "10.00"},
+          "changes": {"discount_pct": "10"},
+          "grants": [],
+          "expected": {"outcome": "accepted"},
+          "contentHash": "sha256:54ca1b56886a686e3979a698899a820e19918047b88a150ddd7162223148600d"
+        },
+        {
+          "id": "quote.terms-with-approval",
+          "ruleId": "quote.terms",
+          "operation": "update",
+          "before": {"status": "draft", "note": "Two coats"},
+          "changes": {"note": "Three coats", "status": "approved"},
+          "grants": ["quotes.approve"],
+          "expected": {"outcome": "refused", "reason": "conflict"},
+          "contentHash": "sha256:3f2e1266cc3c4116c7aa520c164f33ad5e143336fdcf5cfc87b316f33f42c4e3"
+        }
+      ]
+    }
   }
 ]
