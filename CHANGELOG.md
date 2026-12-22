@@ -12,9 +12,77 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Generated backends can choose Python 3.13 and the graphics libraries listed
+  in the system package table. Both Python stages use the same pinned image.
+  Generated Chromium suites can opt into a temporary trusted HTTPS origin.
+  Update the runner before opting in. See the deployment guide and ADR 0249.
+
+- **A table can lock fields by status.** `LockedFields` in a table's `Rules` says in which
+  states some fields can change, such as the amounts of a quote while it is a draft. Any other
+  change is a 409 with the owner's sentence at the field, whichever service, import or job the
+  change comes from. A change and a move of the status never share a transaction, so nobody can
+  reopen, change and approve a row in one step. `terp guide field-locks` has the declaration, a
+  request test and the examples to propose (ADR 0248).
+
+  `terp inspect schema` and the rule review put a lock into words, and say in which status a
+  field became easier or harder to change, also when only the status flow changed.
+  `terp verify` lists the examples a lock still needs, and names a calculated column that can
+  still change through an unlocked input.
+
+- **A second model class can no longer get around a table's business rules.** A save is held to
+  the rules of the class it saves. A second class on the same table, for example with
+  `extend_existing`, declared none and saved anything. An app with such a pair no longer
+  starts, and the error names both classes (ADR 0230).
+
+- A value that does not fit a column of a declared rule is refused with what the column needs,
+  such as its maximum length or its type. A locked field also names its range of whole
+  numbers. Two rules on one column no longer report the same requirement twice.
+
+- `useVersionedEditor` no longer reports every 409 as a newer version of the record. A
+  refusal by a business rule or a duplicate value leaves `issue` empty and keeps the
+  draft, so the user can correct it and save again. `stale_data`, a 412, a 409 without a
+  code and a newer version the page already knows still ask for a fresh copy.
+
+- The request session accepts `UNION`, `INTERSECT` and `EXCEPT` of ordinary selects as
+  reads, without a write scope. Every branch keeps its row scope. A branch that writes is
+  still refused.
+
+- Generated projects can request `terp_app` and `terp_db_engine` from the
+  `terp.core.testing` plugin. Each pytest worker reuses the app and migrates a
+  template once per dialect. Each test gets its own database. See `terp guide
+  testing` for the default project callbacks and when to build a fresh app.
+
+- `terp verify --format json` now reports failed deployment and API client checks when
+  app imports fail during inspection or export. The remaining checks still run. A checkout
+  without an app entry module retains its explicit skip note.
+
 - Scoped verification now reruns the frontend type check when the API contract
   or control plane changes. Regenerating the typed client can introduce or fix
   a type error even when no frontend source file changed.
+
+### Upgrade notes
+
+- **A release made with this version names contracts 0.57.0**, also when the app has no lock.
+  An older signer image, an older `terp promote` and terp-runner before 0.7.0 refuse it. Update
+  them before the first app upgrades.
+- **Check your Terp Studio before you declare a lock.** A lock is a new kind in
+  `rules-surface.json` (contracts 0.56.0), and a Studio that does not read those contracts
+  refuses the record. An app without a lock keeps the record it has.
+- If two model classes map one table that has business rules, keep the class that declares
+  them. Move the other class's fields to a read DTO, and its writes to the first class's service.
+- On a table with a lock, a statement that writes many rows at once is refused in every session,
+  so also in a script that opens its own. Save each row through its service. Raw SQL is not
+  checked.
+
+## 0.53.0 — 2026-12-21
+
+- Pages and workspaces can use visually hidden titles, inline mobile
+  header actions and edge-to-edge canvases. Existing apps opt in to
+  each change separately.
+
+- `terp release gate` reads schedules from the application backend when a web
+  app also builds a browser test image. It still refuses a build without a
+  backend or with more than one candidate.
 
 - Rule checks in a service batch look up the history of the affected row.
   Checking independent rows no longer scans the whole transaction per row.

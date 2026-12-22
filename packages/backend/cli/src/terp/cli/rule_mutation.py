@@ -9,8 +9,10 @@ from time import perf_counter
 from sqlmodel import SQLModel
 
 from terp.cli._output import emit
-from terp.cli.rule_examples import _checked_examples, _example_columns, read_examples
+from terp.cli.rule_example_values import _checked_examples, _example_columns
+from terp.cli.rule_examples import read_examples
 from terp.cli.rule_formula_examples import formula_plans
+from terp.cli.rule_kinds import unhandled_kind
 from terp.cli.rule_mutants import edits, normal_form
 from terp.cli.rule_mutation_evidence import (
     condition_witness,
@@ -49,6 +51,17 @@ def add_mutation_parser(commands):
     p.add_argument("--format", choices=("text", "json"), default="text")
 
 
+def _question(rule, edited, plan, peers, columns, editable):
+    """What is left of an edit no example told apart: its state, and the input to ask about."""
+    if rule["kind"] == "invariant":
+        return condition_witness(rule, edited, peers, editable)
+    if rule["kind"] == "derived":
+        return formula_witness(rule, edited, plan, columns, editable)
+    if rule["kind"] == "transitions":
+        return "operation_required", move_question(rule, edited)
+    raise unhandled_kind(rule, "Rule mutation")
+
+
 def _grade(rule, cases, plan, peers, columns, editable):
     original = normal_form(rule, rule["body"])
     seen = {}
@@ -70,12 +83,7 @@ def _grade(rule, cases, plan, peers, columns, editable):
         if row["confirmed"] or row["proposed"]:
             row["state"] = "detected"
             continue
-        if rule["kind"] == "invariant":
-            state, question = condition_witness(rule, edit.body, peers, editable)
-        elif rule["kind"] == "derived":
-            state, question = formula_witness(rule, edit.body, plan, columns, editable)
-        else:
-            state, question = "operation_required", move_question(rule, edit.body)
+        state, question = _question(rule, edit.body, plan, peers, columns, editable)
         row["state"] = state
         if question:
             row["review"] = question
@@ -111,6 +119,7 @@ def measure(root, selected=None, previous=None, operation_tests=()):
         if m.local_table is not None
     }
     reports = []
+    unmeasured = []
     for entry in graph["tables"]:
         peers = entry.get("rules", [])
         if not any(r["id"] in wanted for r in peers):
@@ -124,6 +133,15 @@ def measure(root, selected=None, previous=None, operation_tests=()):
         for rule in peers:
             key = rule["id"]
             if key not in wanted:
+                continue
+            if rule["kind"] == "locked_fields":
+                unmeasured.append(
+                    dict(
+                        ruleId=key,
+                        contentHash=rule["contentHash"],
+                        reason="field_lock",
+                    )
+                )
                 continue
             subset = [e for e in examples if e["ruleId"] == key]
             checked = _checked_examples(
@@ -147,6 +165,7 @@ def measure(root, selected=None, previous=None, operation_tests=()):
             )
     return dict(
         rules=sorted(reports, key=lambda r: r["ruleId"]),
+        notMeasured=sorted(unmeasured, key=lambda r: r["ruleId"]),
         retired=removed,
         counts=dict(
             sorted(Counter(m["state"] for r in reports for m in r["mutations"]).items())
@@ -187,6 +206,11 @@ def run_mutation(args):
                     )
             for key in rule["baselineDisagreements"]:
                 emit(f"  Original declaration disagrees with {key}")
+        for lock in report["notMeasured"]:
+            emit(
+                f"{lock['ruleId']}  not measured. No edits are made to a field lock. "
+                "Run terp verify --only rule-examples for the examples it needs."
+            )
         for retired in report["retired"]:
             emit(f"Removed rule {retired}")
         emit(f"Advisory mutation counts {report['counts']}")

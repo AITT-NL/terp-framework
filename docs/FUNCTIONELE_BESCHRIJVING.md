@@ -435,8 +435,9 @@ onderhoudt er meerdere.
 ### De gate draaien
 
 ```bash
-uv run coverage run -m pytest   # synct de workspace en draait de suite
-uv run coverage report          # plus de 100%-grens die de gate ook afdwingt
+uv run coverage run -m pytest -n auto   # synct de workspace en draait de suite, één worker per CPU
+uv run coverage combine                 # voegt de coveragegegevens van elk proces samen
+uv run coverage report                  # plus de 100%-grens die de gate ook afdwingt
 ```
 
 ---

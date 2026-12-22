@@ -524,13 +524,13 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                                  deleting=action is AuditAction.DELETED, retain=False)
                 if state is not None and state.persistent:
                     _preserve_json_types(state)
-                judged = validate_row_rules(session, entity)
-                record_write(session, entity, "save")
+                # Journal lock steps only after every rule has accepted this save.
+                locks = {}
+                judged = validate_row_rules(session, entity, locks=locks)
+                record_write(session, entity, "save", locks=locks)
                 held |= _personal_in_flight(session, entity)
-                emit_audit(
-                    session, action=action, rules=judged,
-                    target_type=type(entity).__name__, target_id=str(entity.id),
-                )
+                emit_audit(session, action=action, rules=judged,
+                           target_type=type(entity).__name__, target_id=str(entity.id))
                 with forbid_session_writes():
                     self._after_write(session, entity, action)
                 held |= _personal_in_flight(session, entity)

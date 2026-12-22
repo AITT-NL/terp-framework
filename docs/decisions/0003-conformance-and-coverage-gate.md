@@ -1,6 +1,8 @@
 # 0003 - Conformance and coverage gate (drift + incompleteness detection)
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended 2026-12-21 by
+  [ADR 0247](0247-the-gate-runs-on-every-cpu-and-measures-every-process.md): the suite runs
+  on one xdist worker per CPU, and coverage measures every process the suite starts.
 - **Date:** 2026-06-24
 - **Context phase:** Phase A hardening (the enforced suite)
 - **Supersedes/relates:** [docs/IMPLEMENTATION_PLAN.md](../internal/IMPLEMENTATION_PLAN.md),

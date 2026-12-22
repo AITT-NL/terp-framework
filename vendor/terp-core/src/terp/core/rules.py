@@ -1,40 +1,36 @@
-"""Declare inspectable row invariants, computed decimal columns and status transitions on a model."""
+"""Declare inspectable row invariants, computed decimals, status transitions and field locks on a model."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
-from decimal import Context, Decimal
+from decimal import Decimal
 from graphlib import CycleError, TopologicalSorter
 from typing import get_args, get_origin
 from weakref import WeakKeyDictionary
 
 from sqlalchemy import event, inspect
-from sqlalchemy.orm import InstanceState, InstrumentedAttribute, Mapper
-from sqlalchemy.orm.attributes import NO_VALUE, flag_modified
+from sqlalchemy.orm import InstrumentedAttribute, Mapper
 from sqlmodel import Session
 
 from terp.core._commit_validation import commit_validation
-from terp.core.errors import AppError, ErrorDetail, ValidationFailedError
+from terp.core.errors import AppError, ErrorDetail, NotFoundError, StaleDataError, ValidationFailedError
 from terp.core._rule_expressions import (
     ColumnRef,
     Condition,
     DecimalColumn,
-    Formula,
-    Rounded,
-    Subtraction,
-    evaluate,
-    formula_record,
     formula_scale,
     not_a_condition,
     operands,
 )
-from terp.core._rule_invariants import BoundInvariant, _unchanged, condition_fields
+from terp.core._rule_derived import Derived, _BoundDerived
+from terp.core._rule_invariants import BoundInvariant, condition_fields
+from terp.core._lock_history import LockStep, locked_models
+from terp.core._rule_locks import BoundLockedFields, LockedFields
 from terp.core._rule_records import (
     decision_content_hash as decision_content_hash,
     example_content_hash as example_content_hash,
     rule_content_hash as rule_content_hash,
-    rule_record,
+    require_supported_rule,
     validate_metadata,
 )
 from terp.core._rule_transitions import BoundTransitions, Transitions
@@ -42,13 +38,10 @@ from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 
 
 def col(field: str) -> ColumnRef:
-    """Reference a mapped model field inside a rule declaration.
-    <, <=, > and >= bound a decimal, integer, date or datetime column, such as
-    col("capacity") >= 1, and compare two columns of one type, such as
-    col("ends_at") > col("starts_at"). col("status").equals("draft") and .not_equals("void")
-    test a text column; col("closed_at").is_null() a nullable one, which a comparison on it
-    needs. Join them with &, | and ~. Arithmetic on dates, a rule relative to now or one
-    over other rows is not declarable: the service checks it (see BaseService.create).
+    """Name a column in a rule. <, <=, > and >= bound a decimal, integer, date or datetime
+    column (col("capacity") >= 1), or compare two of one type. .equals("draft") and
+    .not_equals() test text; .is_null() a nullable column, which a comparison on it needs.
+    Join them with &, | and ~. A rule about now or other rows belongs in the service.
     """
     return ColumnRef(field)
 
@@ -98,30 +91,7 @@ class Invariant:
             )
 
 
-@dataclass(frozen=True)
-class Derived:
-    """Compute a decimal output from this row's column expressions.
-
-    A save computes it when it creates the row or changes one of its inputs. A save that
-    leaves every input alone keeps the stored output, which an earlier formula may have
-    produced: only a data migration recomputes history. A value the caller writes to the
-    output is never used."""
-
-    id: str
-    target: str
-    formula: Formula
-    says: str
-    source: str | None = None
-
-    def __post_init__(self) -> None:
-        validate_metadata(self.id, self.says, self.source)
-        if not isinstance(self.formula, (ColumnRef, Subtraction, Rounded)):
-            raise TypeError(
-                f"{self.id} needs a declared column or subtraction formula, optionally rounded"
-            )
-
-
-type Rule = Invariant | Derived | Transitions
+type Rule = Invariant | Derived | Transitions | LockedFields
 
 
 @dataclass(frozen=True, init=False)
@@ -132,10 +102,10 @@ class Rules:
 
     def __init__(self, *rules: Rule) -> None:
         if not all(
-            isinstance(rule, (Invariant, Derived, Transitions)) for rule in rules
+            isinstance(rule, (Invariant, Derived, Transitions, LockedFields)) for rule in rules
         ):
             raise TypeError(
-                "Rules expects Invariant, Derived or Transitions declarations"
+                "Rules expects Invariant, Derived, Transitions or LockedFields declarations"
             )
         ordered = tuple(sorted(rules, key=lambda rule: rule.id))
         if len({rule.id for rule in ordered}) != len(ordered):
@@ -147,98 +117,7 @@ class Rules:
         return tuple(rule for rule in self.entries if isinstance(rule, Invariant))
 
 
-@dataclass(frozen=True)
-class _BoundDerived:
-    rule: Derived
-    table: str
-    inputs: tuple[str, ...]
-    columns: dict[str, DecimalColumn]
-    dependencies: dict[str, str]
-
-    @property
-    def tracked_fields(self):
-        return self.columns.keys()
-
-    def record(self) -> dict:
-        rule = self.rule
-        target = self.columns[rule.target].name
-        return rule_record(
-            rule,
-            self.table,
-            "derived",
-            columns={column.name: column.record() for column in self.columns.values()},
-            reads=sorted({self.columns[key].name for key in self.inputs}),
-            writes=[target],
-            dependencies=self.dependencies.copy(),
-            body={
-                "target": target,
-                "formula": formula_record(
-                    rule.formula, self.columns, self.columns[rule.target].scale
-                ),
-            },
-        )
-
-    def evaluate(
-        self, formula: Formula, read: Callable[[str], object]
-    ) -> Decimal | ErrorDetail:
-        """Evaluate a formula or one of its operands at this rule's decimal precision."""
-        rule = self.rule
-        values = {}
-        for field in dict.fromkeys(self.inputs):
-            raw = read(field)
-            column = self.columns[field]
-            number = column.decimal(raw)
-            if number is None:
-                return ErrorDetail(code=ValidationFailedError.code, loc=field, msg=column.requirement(raw))
-            values[field] = number
-        # The inputs have at most 15 integer and 15 fractional places. Summing N
-        # signed terms needs at most len(str(N)) more places, including intermediates.
-        context = Context(prec=30 + len(str(len(self.inputs))))
-        return evaluate(formula, values, context, self.columns[rule.target].scale)
-
-    def calculate(self, read: Callable[[str], object]) -> Decimal | ErrorDetail:
-        rule = self.rule
-        result = self.evaluate(rule.formula, read)
-        if isinstance(result, ErrorDetail):
-            return result
-        target = self.columns[rule.target]
-        if target.decimal(result) is None:
-            return ErrorDetail(
-                code=ValidationFailedError.code, loc=rule.target, msg=target.requirement(result)
-            )
-        return result
-
-    def apply(self, session: Session, state: InstanceState) -> ErrorDetail | bool:
-        """A refusal, or whether this rule judged the write: it calculates its output on a new
-        row and on one whose inputs moved, and otherwise the stored output stands."""
-        rule = self.rule
-        if state.has_identity and all(
-            _unchanged(*commit_validation.rule_input(session, state, field)) for field in self.inputs
-        ):
-            # No input moved, so the stored output stands (ADR 0230), and a value written to it
-            # is put back: a write that leaves a rule's columns alone is not judged by it.
-            stored, written = commit_validation.rule_input(session, state, rule.target)
-            if stored is not NO_VALUE and not _unchanged(stored, written):
-                self._assign(session, state, stored)
-            return False
-        result = self.calculate(lambda field: commit_validation.rule_input(session, state, field)[1])
-        if isinstance(result, ErrorDetail):
-            return result
-        self._assign(session, state, result)
-        return True
-
-    def _assign(self, session: Session, state: InstanceState, value: Decimal) -> None:
-        target = self.rule.target
-        setattr(state.object, target, value)
-        if state.persistent and not state.attrs[target].history.has_changes():
-            # A refresh can make a driver's rounded value look equal to the output.
-            # Persist the exact output when the journal recorded a different write.
-            flushed = commit_validation.last_flushed_value(session, state, target)
-            if flushed is not NO_VALUE and self.columns[target].decimal(flushed) != value:
-                flag_modified(state.object, target)
-
-
-type _BoundRule = _BoundDerived | BoundInvariant | BoundTransitions
+type _BoundRule = _BoundDerived | BoundInvariant | BoundTransitions | BoundLockedFields
 
 
 _bound: WeakKeyDictionary[type, tuple[_BoundRule, ...]] = WeakKeyDictionary()
@@ -250,6 +129,7 @@ _revisions: WeakKeyDictionary[type, dict[str, str]] = WeakKeyDictionary()
 def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
     writers = {}
     inputs = {}
+    graphs = {}
     by_id = {rule.id: rule for rule in declarations.entries}
     for rule in declarations.entries:
         if isinstance(rule, Derived):
@@ -266,14 +146,22 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
                 )
             writers[rule.target] = rule.id
             inputs[rule.id] = tuple(operands(rule.formula))
+        elif isinstance(rule, LockedFields):
+            inputs[rule.id] = (rule.state, *rule.fields)
         elif isinstance(rule, Invariant):
             inputs[rule.id] = condition_fields(rule.condition)
         else:
             inputs[rule.id] = (rule.column,)
+            graphs.setdefault(rule.column, set()).add(rule.id)
     dependencies = {
         key: {writers[field] for field in fields if field in writers}
         for key, fields in inputs.items()
     }
+    # A new way back to an editable state changes what a lock protects, so its revision
+    # follows its graph's. Bind the graph first.
+    for rule in declarations.entries:
+        if isinstance(rule, LockedFields):
+            dependencies[rule.id] |= graphs.get(rule.state, set())
     try:
         ordered = tuple(TopologicalSorter(dependencies).static_order())
     except CycleError as exc:
@@ -284,11 +172,12 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
     bound = []
     for key in ordered:
         rule = by_id[key]
-        if isinstance(rule, Transitions):
-            bound.append(BoundTransitions.bind(mapper, rule))
-            continue
         deps = {dep: revisions[dep] for dep in sorted(dependencies[key])}
-        if isinstance(rule, Invariant):
+        if isinstance(rule, LockedFields):
+            binding = BoundLockedFields.bind(mapper, rule, declarations, writers, deps)
+        elif isinstance(rule, Transitions):
+            binding = BoundTransitions.bind(mapper, rule)
+        elif isinstance(rule, Invariant):
             binding = BoundInvariant.bind(rule, mapper, deps)
         else:
             fields = dict.fromkeys((*inputs[key], rule.target))
@@ -308,23 +197,40 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
         revisions[key] = binding.record()["contentHash"]
         bound.append(binding)
     # Compute every output before checking the proposed row.
-    return tuple(sorted(bound, key=lambda b: not isinstance(b.rule, Derived)))
+    # Check all moves before a field conflict, independent of rule ID order.
+    return tuple(sorted(bound, key=lambda b: (not isinstance(b.rule, Derived), isinstance(b.rule, LockedFields))))
 
 
 def _refuse_unwrapped(model: type, declarations: object) -> None:
     """Refuse rule declarations a table holds in any shape but ``Rules``: none of them would
     ever be checked. Anything else named ``rules`` (a column, a method) is the model's own."""
     held = declarations if isinstance(declarations, (list, tuple, set, frozenset)) else (declarations,)
-    if declarations is Rules or any(isinstance(item, (Invariant, Derived, Transitions)) for item in held):
+    if declarations is Rules or any(isinstance(item, (Invariant, Derived, Transitions, LockedFields)) for item in held):
         raise TypeError(
             f"{model.__qualname__}.rules holds business rules that would never be checked. "
             "Declare them as rules: ClassVar[Rules] = Rules(...)."
         )
 
 
+def _refuse_second_class(mapper: Mapper, model: type, ruled: bool) -> None:
+    """Refuse two classes on one table when either declares rules.
+
+    A save is held to the rules of the class it saves, so the other class would skip them."""
+    for other in mapper.registry.mappers:
+        if other is mapper or other.local_table is not mapper.local_table:
+            continue
+        if ruled or other.class_ in _bound:
+            raise ValueError(
+                f"{model.__qualname__} and {other.class_.__qualname__} both map the table "
+                f"{mapper.local_table}, which has business rules. A save through the class that does "
+                "not declare them would skip them. Map the table once."
+            )
+
+
 @event.listens_for(Mapper, "after_mapper_constructed")
 def _register_rules(mapper: Mapper, model: type) -> None:
     declarations = getattr(model, "rules", None)
+    _refuse_second_class(mapper, model, isinstance(declarations, Rules))
     if not isinstance(declarations, Rules):
         _refuse_unwrapped(model, declarations)
         return
@@ -341,9 +247,11 @@ def _register_rules(mapper: Mapper, model: type) -> None:
     for binding in bound:
         for field in binding.tracked_fields:
             mapper.get_property(field).active_history = True
-    commit_validation.track_rule_inputs(
-        model, {field for b in bound for field in b.tracked_fields}
-    )
+    fields = {field for b in bound for field in b.tracked_fields}
+    if locks := tuple(b for b in bound if isinstance(b, BoundLockedFields)):
+        locked_models[model] = locks
+        fields.update({"id", "tenant_id"})
+    commit_validation.track_rule_inputs(model, fields)
     _bound[model] = bound
     _revisions[model] = {binding.rule.id: binding.record()["contentHash"] for binding in bound}
 
@@ -389,13 +297,18 @@ def transition_permissions(model: type):
 
 def declared_rules(model: type) -> list[dict]:
     """Return fresh, ID-ordered, bound rule records for schema inspection."""
-    return [b.record() for b in sorted(_bound.get(model, ()), key=lambda b: b.rule.id)]
+    records = [b.record() for b in sorted(_bound.get(model, ()), key=lambda b: b.rule.id)]
+    for record in records:
+        require_supported_rule(record)
+    return records
 
 
 def validate_rule_inputs(model: type | None, *schemas: type) -> None:
     """Refuse a write DTO that exposes an output, including through a validation alias."""
     for binding in _bound.get(model, ()) if isinstance(model, type) else ():
         rule = binding.rule
+        if isinstance(binding, BoundLockedFields):
+            binding.validate_inputs(schemas)
         if isinstance(rule, Derived):
             for schema in schemas:
                 for name, field in getattr(schema, "model_fields", {}).items():
@@ -428,12 +341,12 @@ def _service_schemas(service: type, base: type, parameters: dict):
 def validate_service_inputs(service: type, base: type) -> None:
     model = getattr(service, "model", None)
     if isinstance(model, type) and any(
-        isinstance(b.rule, Derived) for b in _bound.get(model, ())
+        isinstance(b.rule, (Derived, LockedFields)) for b in _bound.get(model, ())
     ):
         validate_rule_inputs(model, *_service_schemas(service, base, {}))
 
 
-def validate_row_rules(session: Session, entity: object) -> dict[str, str]:
+def validate_row_rules(session: Session, entity: object, *, locks=None) -> dict[str, str]:
     """Hold *entity* to its table's rules: the revision of each rule that judged it, by id.
 
     A rule judges a write that creates the row or changes what the rule reads, calculates or
@@ -455,8 +368,10 @@ def validate_row_rules(session: Session, entity: object) -> dict[str, str]:
             rule_id = binding.rule.id
             try:
                 outcome = binding.apply(session, state)
+            except (NotFoundError, StaleDataError):
+                raise  # The row or version was unavailable. No rule decided the write.
             except AppError as exc:
-                # Only a status rule raises, and only its own verdict: a move it refuses.
+                # A refused transition or field lock logs only the deciding rule revision.
                 exc.log_context["rules"] = {rule_id: revisions[rule_id]}
                 raise
             if isinstance(outcome, ErrorDetail):
@@ -465,7 +380,13 @@ def validate_row_rules(session: Session, entity: object) -> dict[str, str]:
                     raise ValidationFailedError(details=[outcome])
                 if outcome.code == rule_id:
                     refused[rule_id] = revisions[rule_id]
-                details.append(outcome)
+                if outcome not in details:  # Two rules can need the same value of one column.
+                    details.append(outcome)
+            elif isinstance(outcome, LockStep):
+                if locks is not None:
+                    locks[rule_id] = outcome
+                if outcome.judged:
+                    judged[rule_id] = revisions[rule_id]
             elif outcome:
                 judged[rule_id] = revisions[rule_id]
     if details:

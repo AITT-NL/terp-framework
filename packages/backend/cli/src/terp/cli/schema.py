@@ -43,9 +43,10 @@ from collections.abc import Iterable, Sequence
 
 from sqlmodel import SQLModel
 
+from terp.cli.rule_text import rule_lines
 from terp.core import ActorStampedMixin, BaseTable, OwnedMixin, SoftDeleteMixin, declared_rules
+from terp.core._rule_records import require_supported_rule
 from terp.core.migrations import MigrationTree, resolve_all_migration_trees
-
 
 _schema_import_lock = RLock()
 
@@ -341,40 +342,6 @@ def build_schema_graph(
     }
 
 
-def _formula_text(node: dict) -> str:
-    if node["op"] == "col":
-        return node["name"]
-    if node["op"] == "round":
-        return f"round({_formula_text(node['arg'])}, places={node['places']}, mode={node['mode']})"
-    if node["op"] != "-":
-        return json.dumps(node, ensure_ascii=False, sort_keys=True)
-    # Preserve the expression tree when a subtraction is the right operand.
-    left, right = node["left"], node["right"]
-    rhs = _formula_text(right)
-    if right["op"] == "-":
-        rhs = f"({rhs})"
-    return f"{_formula_text(left)} - {rhs}"
-
-
-def _condition_text(node: dict) -> str:
-    op = node["op"]
-    if op in ("and", "or"):
-        return f"({_condition_text(node['left'])} {op} {_condition_text(node['right'])})"
-    if op == "not":
-        return f"not ({_condition_text(node['arg'])})"
-    if op == "is_null":
-        return f"{_condition_text(node['arg'])} is null"
-    if op in ("==", "!=", "<", "<=", ">", ">="):
-        return f"{_condition_text(node['left'])} {op} {_condition_text(node['right'])}"
-    if op == "col":
-        return node["name"]
-    if op == "text":
-        return repr(node["value"])
-    if op in ("decimal", "integer", "date", "datetime"):
-        return str(node["value"])
-    return json.dumps(node, ensure_ascii=False, sort_keys=True)
-
-
 def _render_schema_text(graph: dict[str, object]) -> str:
     lines = ["Schema graph", ""]
     for table in graph["tables"]:  # type: ignore[index, union-attr]
@@ -389,19 +356,10 @@ def _render_schema_text(graph: dict[str, object]) -> str:
             f"  {table['name']:24} {owner:12} {table['kind'] or '!':10} "
             f"{table['model']:20} {flags or '-'}"
         )
-        for rule in table.get("rules", ()):
+        rules = {rule["id"]: rule for rule in table.get("rules", ())}
+        for rule in rules.values():
             lines.append(f"    {rule['id']} [{', '.join(rule['reads'])}]  {rule['says']}")
-            if rule["kind"] == "transitions":
-                body = rule["body"]
-                lines.append(f"      {body['column']} starts as {body['initial']!r}")
-                for move in body["moves"]:
-                    grant = f" requires {move['permission']}" if "permission" in move else ""
-                    lines.append(f"      {move['from']!r} → {move['to']!r}{grant}")
-            elif rule["kind"] == "invariant":
-                lines.append(f"      {_condition_text(rule['body']['condition'])}")
-            elif rule["kind"] == "derived":
-                body = rule["body"]
-                lines.append(f"      {body['target']} = {_formula_text(body['formula'])}")
+            lines.extend(f"      {line}" for line in rule_lines(rule, rules))
     if graph.get("rule_examples"):
         from terp.cli.rule_examples import describe_example
 
@@ -426,6 +384,9 @@ def _render_schema_text(graph: dict[str, object]) -> str:
 
 def render_schema_graph(graph: dict[str, object], fmt: str = "text") -> str:
     """Render a prebuilt schema *graph* as ``text`` or ``json``."""
+    for table in graph["tables"]:
+        for rule in table.get("rules", ()):
+            require_supported_rule(rule)
     if fmt == "json":
         return json.dumps(graph, indent=2)
     return _render_schema_text(graph)

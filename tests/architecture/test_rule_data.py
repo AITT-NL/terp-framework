@@ -237,7 +237,7 @@ def test_source_discovery_refuses_an_incomplete_scan(tmp_path, monkeypatch):
     db.touch()
     result = run_cli(tmp_path, "sqlite:///" + str(db))
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == {"rules": []}
+    assert json.loads(result.stdout) == {"rules": [], "not_checked": []}
     (tmp_path / "stray.py").write_text("class Forgotten(BaseTable, table=True): pass")
     with pytest.raises(ValueError, match="Forgotten"):
         rule_data._plans(tmp_path, None)

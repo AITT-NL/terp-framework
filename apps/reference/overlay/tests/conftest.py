@@ -1,7 +1,7 @@
 """Fixtures for the reference app's end-to-end tests.
 
 Each test gets the real composition (``app.main.build``) over its own migrated database,
-on both verified dialects (``terp_db_url``: SQLite always, PostgreSQL when
+on both verified dialects (``terp_migrated_db_url``: SQLite always, PostgreSQL when
 ``TERP_TEST_POSTGRES_URL`` names a server). Nothing here stands in for a capability; the
 three seams faked are the three that leave the process — the network, the mail relay and
 the disk — and each is faked through the capability's own documented seam.
@@ -16,15 +16,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
-from sqlmodel import Session, create_engine
+from sqlmodel import Session
 
-from terp.core import Roles, get_session
+from terp.core import Roles
 
 # The session a request gets: persistence only through the audited service chokepoint.
 # The kernel keeps it internal because app code never builds one; a test that stands the
 # app up over its own database has to, exactly as the platform's example app does.
 from terp.core._internal.session_guard import WriteGuardedSession
-from terp.migrations import upgrade
 
 from terp.capabilities.auth import create_access_token
 from terp.capabilities.egress import EgressClient, EgressResponse, PinnedTarget
@@ -43,10 +42,7 @@ from terp.capabilities.mail import (
 from terp.capabilities.outbox import DrainResult, OutboxWorker
 from terp.capabilities.users import UserProvision, UsersService
 
-from app.main import build
 from app.modules.notices import upstream
-
-APP_ROOT = pathlib.Path(__file__).resolve().parents[1] / "app"
 
 #: A public address for the upstream's name, so the SSRF denylist has something real to
 #: pass. Nothing ever connects to it: the sender below answers instead.
@@ -54,30 +50,19 @@ UPSTREAM_ADDRESS = "93.184.215.14"
 
 
 @pytest.fixture
-def db_engine(terp_db_url: str) -> Iterator[Engine]:
-    """A database migrated to head by the app's own revisions, and an engine on it."""
-    upgrade(terp_db_url, APP_ROOT, package="app")
-    engine = create_engine(terp_db_url)
-    try:
-        yield engine
-    finally:
-        engine.dispose()
+def terp_test_db_url(terp_migrated_db_url: str) -> str:
+    return terp_migrated_db_url
 
 
 @pytest.fixture
-def application(db_engine: Engine) -> Iterator[FastAPI]:
-    """The composed app, every request served from *db_engine*."""
-    app = build()
+def db_engine(terp_db_engine: Engine) -> Engine:
+    return terp_db_engine
 
-    def _session() -> Iterator[Session]:
-        with WriteGuardedSession(db_engine) as session:
-            yield session
 
-    app.dependency_overrides[get_session] = _session
-    try:
-        yield app
-    finally:
-        app.dependency_overrides.clear()
+@pytest.fixture
+def application(terp_app: FastAPI, mailbox: CapturingMailTransport) -> FastAPI:
+    """Every request test gets a relay, even after another test reset mail."""
+    return terp_app
 
 
 @pytest.fixture
@@ -105,11 +90,11 @@ def client_as(application: FastAPI, db_engine: Engine) -> Callable[[Roles | None
 
 
 @pytest.fixture
-def mailbox(application: FastAPI) -> Iterator[CapturingMailTransport]:
+def mailbox(terp_app: FastAPI) -> Iterator[CapturingMailTransport]:
     """Every mail the worker delivers, captured instead of sent.
 
-    Configured after the app is built, because ``build`` declares the relay from the
-    environment and a test environment names none.
+    Build first, then replace the environment relay for this test alone.
+    The mail capability lives outside the registered core runtimes.
     """
     sent = CapturingMailTransport()
     configure_mail(

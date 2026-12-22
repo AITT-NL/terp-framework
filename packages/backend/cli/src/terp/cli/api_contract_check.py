@@ -162,4 +162,21 @@ def run_api_contract_check(project_root: pathlib.Path) -> tuple[int, str]:
     )
 
 
-__all__ = ["APP_REF", "Tracking", "contract_tracking", "run_api_contract_check"]
+def export_for_client(root: pathlib.Path) -> tuple[int, str]:
+    """Export an untracked contract without letting app output corrupt the verify report."""
+    from terp.cli.openapi import export_openapi
+
+    try:
+        with contextlib.chdir(root), contextlib.redirect_stdout(sys.stderr):
+            written = export_openapi(out=CONTRACT_ARTIFACT, app_root=".")
+    except SystemExit as refusal:
+        return 1, f"could not export the OpenAPI document: {refusal}"
+    except Exception as exc:
+        return 1, (
+            f"could not export the OpenAPI document ({type(exc).__name__}). "
+            "Check the model imports and run `terp openapi` for details."
+        )
+    return 0, f"wrote {written.name}"
+
+
+__all__ = ["APP_REF", "Tracking", "contract_tracking", "export_for_client", "run_api_contract_check"]

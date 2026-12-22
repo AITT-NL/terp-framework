@@ -218,6 +218,15 @@ describe("AppShell", () => {
     expect(screen.getByRole("banner").children[1]).toHaveTextContent("Notebook");
   });
 
+  it("places compact actions before the menu in the phone tab order on request", () => {
+    stubMobileViewport();
+    renderShell({ mobileHeaderActions: "inline", headerActions: <button>Help</button> });
+    const header = screen.getByRole("banner");
+    expect(header).toHaveAttribute("data-inline-actions");
+    expect(header.children[2]).toContainElement(screen.getByRole("button", { name: "Help" }));
+    expect(header.lastElementChild).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("shows the current section between the home link and phone menu", () => {
     stubMobileViewport();
     renderShell({ activePath: "/notes/42", headerActions: <button>Help</button> });

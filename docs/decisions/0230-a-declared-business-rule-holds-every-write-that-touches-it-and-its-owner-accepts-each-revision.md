@@ -21,7 +21,9 @@
 ## Decision
 
 1. **A table declares its business rules, and nothing else holds them.** A table names them
-   in `rules: ClassVar[Rules] = Rules(...)`. There are three kinds:
+   in `rules: ClassVar[Rules] = Rules(...)`. There are three kinds, and
+   [ADR 0248](0248-a-field-lock-is-published-with-its-meaning-and-follows-its-transition-rule.md)
+   adds a fourth, `LockedFields`:
    - `Invariant`, a condition on the row;
    - `Derived`, a decimal column computed from the row's own columns;
    - `Transitions`, the initial value of a text column and the moves it may make.
@@ -31,7 +33,9 @@
    - a rule on a column the table does not have;
    - a numeric column without declared precision;
    - two rules writing one column, or a cycle between them;
-   - a formula whose scale its target cannot hold.
+   - a formula whose scale its target cannot hold;
+   - a second class on the table, whichever of the two comes first. A save is held to the
+     rules of the class it saves, so a class without them would skip them.
 
    A `rules` attribute that holds rule declarations in any other shape (a bare `Invariant`, a
    list or tuple of rules, the `Rules` class itself) is refused too, because none of them would
@@ -121,6 +125,8 @@ says, and one where the release gate did:
   `tests/architecture/test_declared_calculations.py`:
   `test_binding_refuses_ambiguous_writes_cycles_managed_fields_and_loss_of_scale`, and
   `test_rules_held_in_any_shape_but_rules_refuse_to_bind_and_a_rules_column_is_the_models`.
+  One class for each table: `test_a_table_with_rules_is_mapped_by_one_class` in
+  `tests/architecture/test_declared_invariants.py`.
 - **Judging the proposed row.**
   - Invariants: `tests/architecture/test_declared_invariants.py`.
   - Calculations: `tests/architecture/test_declared_calculations.py`, including

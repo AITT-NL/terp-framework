@@ -6,6 +6,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from terp.cli.rule_kinds import unhandled_kind
 from terp.cli.rule_mutants import edits
 
 _WORKER = (
@@ -102,6 +103,8 @@ def replay(root, tests, rule, examples, mutations):
     }
     if not active or rule["kind"] == "derived":
         return
+    if rule["kind"] not in ("invariant", "transitions"):
+        raise unhandled_kind(rule, "The operation replay")
     request = dict(
         id=rule["id"],
         hash=rule["contentHash"],

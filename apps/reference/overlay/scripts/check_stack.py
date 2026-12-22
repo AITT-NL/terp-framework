@@ -222,7 +222,7 @@ def check_workbench(root: pathlib.Path, *, timeout: float) -> list[str]:
     """Start this checkout's development stack, drive it, and hold its background processes."""
     # Bounded: a service that never turns healthy fails the check rather than holding it.
     _compose("up", "-d", "--wait", "--wait-timeout", "600", "--build", *WORKBENCH_SERVICES)
-    _compose("run", "--rm", "seed")
+    _compose("run", "--rm", "--no-deps", "seed")
     api = f"http://127.0.0.1:{_api_port(root)}"
     mailpit = f"http://{_compose('port', 'mailcatcher', '8025', capture=True).strip()}"
     proven = check(api, mailpit, timeout=timeout)

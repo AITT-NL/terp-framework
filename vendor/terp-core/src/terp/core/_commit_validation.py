@@ -10,6 +10,7 @@ from sqlalchemy import Connection, event
 from sqlalchemy.orm import SessionTransaction, UOWTransaction
 from sqlmodel import Session
 
+from terp.core._lock_history import verify_locks
 from terp.core._write_journal import WriteJournal, _findings, _TransactionWrites
 from terp.core.config import get_settings
 from terp.core.errors import PermissionDeniedError
@@ -124,6 +125,7 @@ class CommitValidation(WriteJournal):
         with _checking_grants():
             if not all(check(session) for check in (*write_checks(session), *journal.checks)):
                 raise PermissionDeniedError()
+        verify_locks(journal.changes)
 
     def _final_flush(self, session: Session, flush: UOWTransaction) -> None:
         # A later commit listener can still stage work for SQLAlchemy's final flush.
@@ -147,6 +149,7 @@ class CommitValidation(WriteJournal):
             parent.rollback.callback(rollback.close)
             parent.changes.extend(changes)
             parent.checks.extend(journal.checks)
+            parent.origins.update(journal.origins)
             parent.refused = parent.refused or journal.refused
         elif changes and (self.reports or not journal.validating):
             rows = _findings(changes)

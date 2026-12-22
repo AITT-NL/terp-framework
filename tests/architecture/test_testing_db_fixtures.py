@@ -147,6 +147,7 @@ def test_a_missing_server_skips_rather_than_fails(monkeypatch: pytest.MonkeyPatc
     skip names the variable that turns it on.
     """
     monkeypatch.delenv(TERP_POSTGRES_URL_ENV, raising=False)
+    monkeypatch.delenv(TERP_REQUIRE_POSTGRES_LANE_ENV, raising=False)
     with pytest.raises(pytest.skip.Exception, match=TERP_POSTGRES_URL_ENV):
         next(_postgres_scratch_database())
 
@@ -239,3 +240,65 @@ def test_the_sqlite_half_needs_nothing_at_all(tmp_path: pathlib.Path) -> None:
     (url,) = list(terp_db_url.__wrapped__(request, tmp_path))
     assert url.startswith("sqlite:///")
     assert url.endswith("terp-test.db")
+
+
+def test_worker_and_template_names_are_checked_before_connecting(recorded, monkeypatch):
+    from terp.core._testing_database import _scratch
+
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", 'gw0";')
+    with pytest.raises(ValueError, match="PYTEST_XDIST_WORKER"), _scratch("unused"):
+        pass
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+    with pytest.raises(ValueError, match="this worker"), _scratch("unused", template="terp_template_gw1_" + "a" * 20):
+        pass
+    assert not recorded
+
+
+def test_a_failed_create_never_drops_an_existing_database(recorded, monkeypatch):
+    def fail_create(self, statement):
+        recorded.append(statement)
+        raise RuntimeError("database already exists")
+
+    monkeypatch.setattr(_RecordingConnection, "exec_driver_sql", fail_create)
+    with pytest.raises(RuntimeError, match="already exists"):
+        next(_postgres_scratch_database())
+    assert len(recorded) == 1
+    assert recorded[0].startswith("CREATE DATABASE")
+
+
+def test_failed_migration_drops_the_worker_template(recorded, monkeypatch):
+    from terp.core._testing_database import _terp_pg_template
+
+    def fail(url):
+        raise RuntimeError("broken migration")
+
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw6")
+    template = _terp_pg_template.__wrapped__()
+    with pytest.raises(RuntimeError, match="broken migration"):
+        next(template)(fail)
+    template.close()
+    create, drop = recorded
+    assert create.startswith('CREATE DATABASE "terp_template_gw6_')
+    assert create.split('"')[1] == drop.split('"')[1]
+
+
+def test_clone_uses_its_own_template_and_original_server(recorded, monkeypatch, tmp_path):
+    from contextlib import closing
+    from types import SimpleNamespace
+    from terp.core._testing_database import _terp_pg_template, terp_migrated_db_url
+
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw2")
+    def migrate(url):
+        pass
+
+    with closing(_terp_pg_template.__wrapped__()) as template:
+        prepare = next(template)
+        source = prepare(migrate)
+        monkeypatch.setenv(TERP_POSTGRES_URL_ENV, "postgresql://wrong.invalid/postgres")
+        request = SimpleNamespace(param="postgresql")
+        with closing(terp_migrated_db_url.__wrapped__(request, tmp_path, migrate, None, prepare)) as clone:
+            assert "@localhost:5432/terp_test_gw2_" in next(clone)
+    create, copy, drop_copy, drop = recorded
+    assert copy.endswith(f' TEMPLATE "{source[1]}"')
+    assert copy.split('"')[1] == drop_copy.split('"')[1]
+    assert create.split('"')[1] == drop.split('"')[1] == source[1]

@@ -39,6 +39,7 @@ import tempfile
 from collections.abc import Callable
 from typing import Any
 
+from terp.arch.deployment.generator import SUITE_DOCKERFILE
 from terp.cli._output import emit
 from terp.cli.release._common import (
     ReleaseError,
@@ -187,7 +188,13 @@ def _relay_inapplicable(check: dict[str, Any]) -> None:
 
 
 def _backend(build: dict[str, Any]) -> dict[str, Any]:
-    backends = [image for image in build["images"] if not image.get("web")]
+    # The build record predates the suite flag. The planner builds the browser
+    # suite from its own Dockerfile and attaches it to no deployment service.
+    backends = [
+        image for image in build["images"]
+        if not image.get("web")
+        and not (image.get("dockerfile") == SUITE_DOCKERFILE and image.get("services") == [])
+    ]
     if len(backends) != 1:
         raise ReleaseError(
             f"the build pushed {len(backends)} backend images, and the gate reads the schedules "

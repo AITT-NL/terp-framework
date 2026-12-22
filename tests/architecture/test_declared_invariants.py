@@ -399,6 +399,34 @@ def test_ids_are_unique_across_tables_and_inline_matches_helper():
     assert declared_rules(inline) == declared_rules(helper)
 
 
+@pytest.mark.parametrize("ruled", [("First",), ("Second",), ("First", "Second")], ids="-".join)
+def test_a_table_with_rules_is_mapped_by_one_class(ruled):
+    """A save is held to the rules of the class it saves, so a second class would skip them."""
+    reg = registry()
+    table = Table(
+        "terms",
+        reg.metadata,
+        Column("id", Integer, primary_key=True),
+        Column("amount", Numeric(5, 2), nullable=False),
+    )
+
+    def model(name):
+        rules = Rules(Invariant(f"{name.lower()}.cap", col("amount") <= 1, "Bound."))
+        return type(name, (), {"rules": rules} if name in ruled else {})
+
+    reg.map_imperatively(model("First"), table)
+    with pytest.raises(ValueError, match="Second and First both map the table terms.*Map the table once"):
+        reg.map_imperatively(model("Second"), table)
+
+
+def test_a_table_without_rules_can_have_two_classes():
+    reg = registry()
+    table = Table("notes", reg.metadata, Column("id", Integer, primary_key=True))
+    for name in ("First", "Second"):
+        reg.map_imperatively(type(name, (), {}), table)
+    assert {mapper.class_.__name__ for mapper in reg.mappers} == {"First", "Second"}
+
+
 class _QuotesWithSibling(Quotes):
     """Its create hook writes a sibling quote the ceiling refuses, and carries on."""
 

@@ -47,6 +47,7 @@ from terp.arch.deployment.generator import (
     SITE_DOCKERFILE,
     SITE_LOCK,
     SUITE_DOCKERFILE,
+    HTTPS_MARKER,
     SUITE_LOCK,
     generate,
 )
@@ -329,6 +330,7 @@ def check(project_root: pathlib.Path, declaration: Declaration, tables: Tables) 
             frontend_lock=(project_root / FRONTEND_LOCK).is_file(),
             site_lock=(project_root / SITE_LOCK).is_file(),
             conformance_lock=(project_root / SUITE_LOCK).is_file(),
+            conformance_https=(project_root / HTTPS_MARKER).is_file(),
         )
         drift.files = files
         drift.findings.extend(refused if refused else _drift(project_root, files, declaration))

@@ -8,6 +8,7 @@ the existing rule IDs, sentences, columns, formulas, moves and revision hashes.
 Prefer a declaration for a decision about one stored row. Custom service methods
 remain available for cross-row queries, external calls and other orchestration.
 Save their changes through BaseService so the table's declarations still run.
+Fields that stay fixed in some states, such as after approval: terp guide field-locks.
 
 The path, in order. Each step's check names what the next one needs:
 
@@ -95,7 +96,8 @@ class Quote(BaseTable, SoftDeleteMixin, table=True):
 The helper builds an expression from symbolic columns when the model is loaded.
 Give each rule a stable ID and an owner-readable sentence. Declare precision
 and scale on decimal fields. If the result needs rounding, use an explicit
-mode such as .rounded(mode="half_even") on the expression.
+mode such as .rounded(mode="half_even") on the expression. Map the table with one
+class: a second one would skip the rules, so the app refuses to start.
 
 What a condition can say: <, <=, > and >= bound a decimal, integer, date or
 datetime column, as in col("discount_pct") <= 25, col("capacity") >= 1 and

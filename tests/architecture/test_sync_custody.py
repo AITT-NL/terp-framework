@@ -227,7 +227,11 @@ def test_postgres_heartbeat_refuses_an_expired_holder_after_takeover(postgres_en
 
 
 def test_postgres_final_fence_holds_until_business_commit(postgres_engine, custody):
+    # A field lock in the same database must still permit custody to prove isolation.
+    from .test_locked_fields import Ticket
+
     engine = postgres_engine
+    Ticket.__table__.create(engine)
     clock, store = custody
     pid = Queue()
     result = Queue()

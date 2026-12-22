@@ -10,13 +10,14 @@ leaves unstated; a note never turns the check red.
 from __future__ import annotations
 
 import copy
+import json
 import pathlib
 import sys
 
 import pytest
 
 from terp.arch.deployment import Datastore, DatastoreTable, published_table
-from terp.cli import deployment_app
+from terp.cli import deployment_app, main
 from terp.cli.deployment_check import run_deployment_check
 from tests.architecture.deployment_fixtures import (
     PROBE_REF,
@@ -94,6 +95,37 @@ def test_no_importable_app_skips_the_app_part_by_name(tmp_path, monkeypatch) -> 
     assert code == 0, "skipped, never failed"
     assert output.startswith("note: ")
     assert "no importable no.such.module:build" in output and "is skipped" in output
+
+
+@pytest.mark.parametrize("failure", ["ValueError", "ImportError", "ModuleNotFoundError", "SystemExit"])
+def test_failed_model_import_keeps_one_verify_report(tmp_path, monkeypatch, capsys, failure) -> None:
+    """A broken module fails inspection and leaves the next check runnable."""
+    monkeypatch.setattr(deployment_app, "APP_REF", "broken_entry:build")
+    root = project(
+        tmp_path,
+        seed(),
+        files={
+            "broken_entry.py": "import broken_model\n",
+            "broken_model.py": f"print('loading models')\nraise {failure}('sensitive text')\n",
+        },
+    )
+    with pytest.raises(SystemExit) as stopped:
+        main(
+            [
+                "verify", "--profile", "quick", "--root", str(root),
+                "--only", "deployment", "--only", "generated", "--format", "json",
+            ]
+        )
+    assert stopped.value.code == 1
+    stdout = capsys.readouterr().out
+    report = json.loads(stdout)
+    assert report["terp_verify"] == 1 and report["ok"] is False
+    failed, following = report["checks"]
+    assert failed["id"] == "deployment" and failed["ok"] is False
+    assert failed["exit_code"] == 1 and failed["applicable"] is True
+    assert "broken_entry:build" in failed["output_tail"] and failure in failed["output_tail"]
+    assert "sensitive text" not in stdout and "loading models" not in stdout
+    assert following["id"] == "generated" and following["ok"] is True
 
 
 # --- notes, never red ------------------------------------------------------

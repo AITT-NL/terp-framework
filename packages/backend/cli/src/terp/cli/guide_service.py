@@ -4,6 +4,7 @@ TOPIC = """\
 Services (BaseService)
 
 For a row invariant, a calculated column or a status change, start with terp guide business-rules.
+For fields that nobody may change in some states, such as after approval, see terp guide field-locks.
 
 - Subclass BaseService[Model, Create, Update] and set `model`. You get
   create/update/delete/get/list — all audited, OCC-checked and scope-honored.

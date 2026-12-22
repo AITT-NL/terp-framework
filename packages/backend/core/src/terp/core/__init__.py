@@ -39,7 +39,7 @@ from terp.core.base_service import BaseService, write_transaction
 from terp.core._transition_authority import bind_transition_principal
 from terp.core.row_access import RowAccess
 from terp.core.relations import Relation
-from terp.core.rules import Derived, Invariant, Rules, Transitions, available_transitions, col, declared_rules, round_to_column
+from terp.core.rules import Derived, Invariant, LockedFields, Rules, Transitions, available_transitions, col, declared_rules, round_to_column
 from terp.core.decisions import Custom, Decisions
 from terp.core.filtering import FilterField, FilterOp, SortField
 from terp.core.cache import (
@@ -318,6 +318,7 @@ __all__ = [
     "LeaseResource",
     "LeaseStore",
     "LocalTimeIn",
+    "LockedFields",
     "Measure",
     "MigrationDiscoveryError",
     "MigrationTree",

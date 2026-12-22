@@ -613,7 +613,7 @@ _CONFORMANCE = VerifyCheck(
     scope=("app/**", "frontend/**", "conformance/**"),
     requires=(
         "the Docker workbench running on this checkout's assigned ports (terp ports "
-        "assign, then docker compose up -d --wait api web && docker compose run --rm "
+        "assign, then docker compose up -d --wait api web && docker compose run --rm --no-deps "
         "seed), or TERP_E2E_BASE_URL naming a stack started some other way"
     ),
     runner="conformance",
@@ -1852,8 +1852,7 @@ def _run_api_client(root: pathlib.Path) -> tuple[int, str]:
     to the app. Where git cannot say whether it is tracked, nothing is exported over it.
     """
     from terp.cli.api_contract import CONTRACT_ARTIFACT
-    from terp.cli.api_contract_check import contract_tracking
-    from terp.cli.openapi import export_openapi
+    from terp.cli.api_contract_check import contract_tracking, export_for_client
 
     frontend = root / "frontend"
     missing = _missing_workspace(root, "frontend", "api-client")
@@ -1885,16 +1884,9 @@ def _run_api_client(root: pathlib.Path) -> tuple[int, str]:
     if tracking.state == "tracked":
         source = f"read the committed {CONTRACT_ARTIFACT} (api-contract holds it to the app)"
     else:
-        previous = pathlib.Path.cwd()
-        try:
-            # export_openapi resolves the app package relative to its app_root.
-            os.chdir(root)
-            written = export_openapi(out=CONTRACT_ARTIFACT, app_root=".")
-        except SystemExit as refusal:  # an app ref that resolves to no FastAPI app
-            return 1, f"could not export the OpenAPI document: {refusal}"
-        finally:
-            os.chdir(previous)
-        source = f"wrote {written.name}"
+        code, source = export_for_client(root)
+        if code:
+            return code, source
     completed = _run_argv(["npm", "--prefix", "frontend", "run", "generate"], root)
     output = f"{source}\n{completed.stdout}{completed.stderr}"
     if completed.returncode != 0:
@@ -1983,7 +1975,7 @@ def _run_conformance(root: pathlib.Path) -> tuple[int, str]:
         return 1, (
             f"conformance has no stack to drive: {source}.\n"
             "  Start this checkout's workbench first: `terp ports assign`, then "
-            "`docker compose up -d --wait api web` and `docker compose run --rm seed` "
+            "`docker compose up -d --wait api web` and `docker compose run --rm --no-deps seed` "
             "(`terp docker dev` assigns and starts in one command); the address is "
             "read from the assignment.\n"
             f"  Or name a stack you started another way: {CONFORMANCE_BASE_URL_ENV}="

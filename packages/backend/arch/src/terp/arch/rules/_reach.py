@@ -14,12 +14,12 @@ from collections.abc import Iterator
 
 from terp.arch.rules.patching import _dotted, _File
 
-#: Kernel-only controls of the owner read filter (ADR 0238), refused by name wherever a kernel
-#: or capability module that imported them would let an app module reach them: a module's
-#: own imports are attributes of it, so ``from terp.capabilities.files.service import
-#: vouched_owner_read`` would otherwise pass. One is not under ``_internal`` but binds a
-#: reader all the same, from whatever principal it is handed: the kernel's request binder
-#: factory. Held equal to
+#: Kernel-only controls of the row filters (ADR 0238, ADR 0248), refused by name wherever a
+#: kernel or capability module that imported them would let an app module reach them: a
+#: module's own imports are attributes of it, so ``from terp.capabilities.files.service import
+#: vouched_owner_read`` would otherwise pass. Two are not under ``_internal``. The kernel's
+#: request binder factory binds a reader all the same, from whatever principal it is handed,
+#: and ``including_archived_rows`` would show archived rows. Held equal to
 #: ``terp.core._internal.row_reader.KERNEL_ONLY_CONTROLS`` by the harness's tests.
 KERNEL_ONLY_CONTROLS = frozenset(
     {
@@ -27,6 +27,7 @@ KERNEL_ONLY_CONTROLS = frozenset(
         "bind_request_reader",
         "build_audit_actor_binder",
         "current_row_reader",
+        "including_archived_rows",
         "owner_read_is_vouched",
         "vouched_owner_read",
     }

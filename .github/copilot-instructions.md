@@ -114,6 +114,7 @@ than one program reads live in `packages/spec/` (ADR 0235): a package of their o
 (`terp-spec` / `@terpjs/spec`, own `VERSION`, released by a `spec-vX.Y.Z` tag), with no
 `terp` import and no dependency, consumed as a package, never a repo-relative path
 (ADR 0082). A contract and its framework reader land in one pull request.
-Run the gate with `uv run coverage run -m pytest` followed by `uv run coverage
-report` — both, since the 100% bar is a separate control and a plain `pytest`
-run passes without it. Never `pytest --cov` (see `pyproject.toml` for why).
+Run the gate with `uv run coverage run -m pytest -n auto`, then `uv run coverage
+combine`, then `uv run coverage report` — all three, since the 100% bar is a
+separate control and a plain `pytest` run passes without it, and the report reads
+only combined data (ADR 0247). Never `pytest --cov` (see `pyproject.toml` for why).

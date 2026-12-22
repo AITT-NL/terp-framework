@@ -88,6 +88,8 @@ interface AppShellBaseProps {
   logoDark?: ReactNode;
   /** App-specific header actions. On phones these wrap beneath the navigation row. */
   headerActions?: ReactNode;
+  /** Keep a compact action beside the phone menu. Defaults to a separate wrapping row. */
+  mobileHeaderActions?: "inline" | "row";
   /**
    * Cap the routed content at the published measure (`--shell-content-max-width`), leaving
    * each page's own header spanning the full track above it.
@@ -309,6 +311,7 @@ export function AppShell({
   logo,
   logoDark,
   headerActions,
+  mobileHeaderActions,
   contentWidth = "full",
   density,
   activePath,
@@ -396,6 +399,7 @@ export function AppShell({
   // placements ARE the drawer, so a shell asked for a header nav on a phone renders exactly
   // what it renders today. Deriving it here is what lets every rule keyed on the attribute skip
   // a [data-variant="desktop"] guard — the attribute is absent whenever it would not be true.
+  const inlineActions = isMobile && mobileHeaderActions === "inline" && !!headerActions;
   const headerNav = !isMobile && navPlacement === "header";
   // Give the sidebar its own toggle when that is all the header would contain.
   // Keep the mobile trigger outside the drawer, including when it is closed.
@@ -670,7 +674,7 @@ export function AppShell({
         inert={isMobile && drawerOpen ? true : undefined}
         aria-hidden={isMobile && drawerOpen ? true : undefined}
       >
-        {!sidebarToggle && <header data-terp="appshell-header">
+        {!sidebarToggle && <header data-terp="appshell-header" data-inline-actions={inlineActions || undefined}>
           {isMobile && !drawerOpen && brand}
           {isMobile && (
             <span data-part="section-label">{resolve(mobileTitle ?? mobileSection?.label ?? title)}</span>
@@ -678,11 +682,12 @@ export function AppShell({
           {headerNav && brand}
           {!isMobile && !headerNav && navigationToggle}
           {headerNav && navigation}
-          {isMobile && navigationToggle}
+          {isMobile && !inlineActions && navigationToggle}
           <div data-terp="appshell-header-group">
             {headerActions}
             {headerNav && footerSlot}
           </div>
+          {inlineActions && navigationToggle}
         </header>}
         {/* tabIndex -1 so the skip link actually MOVES focus. Following a fragment link sets
             the sequential-navigation starting point, but a non-focusable target leaves

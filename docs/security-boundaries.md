@@ -44,7 +44,8 @@ named exists. A case, its row and its tests land in one change.
 | `webhooks.envelope` | Authenticated webhook routing and replay metadata | `tests/architecture/test_webhooks.py` |
 | `files.binding` | Authority to bind a file reference | `tests/architecture/test_file_binding.py` |
 
-Run the framework gate with `uv run coverage run -m pytest` and `uv run coverage report`.
+Run the framework gate with `uv run coverage run -m pytest -n auto`, `uv run coverage combine`
+and `uv run coverage report`.
 Set `TERP_TEST_POSTGRES_URL` to a disposable PostgreSQL server when running the full
 coverage gate locally. PostgreSQL-specific sync custody paths need a real server;
 skipping them leaves the 100% coverage gate incomplete. CI supplies PostgreSQL 17 to

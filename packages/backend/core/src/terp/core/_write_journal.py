@@ -12,6 +12,7 @@ from sqlalchemy.orm import InstanceState, SessionTransaction, UOWTransaction
 from sqlalchemy.orm.attributes import NO_VALUE
 from sqlmodel import Session
 
+from terp.core._lock_history import LockStep, row_key
 from terp.core._insert_defaults import accept_insert_defaults, flushed_insert_defaults
 from terp.core._orm_values import _json_column_fields, _json_snapshot, _snapshot
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
@@ -24,6 +25,7 @@ class _Change:
     operation: str
     values: dict[str, Any]
     previous: dict[str, Any] = field(default_factory=dict)
+    locks: dict[str, LockStep] = field(default_factory=dict)
 
 
 @dataclass
@@ -67,7 +69,7 @@ def _findings(changes: list[_Change]) -> list[str]:
     rows: dict[Any, _Row] = {}
     lifetimes: list[tuple[type, _Row]] = []
     for change in changes:
-        key = change.state.identity_key or change.state
+        key = row_key(change.state)
         row = rows.get(key)
         if row is None or row.deleted:
             row = rows[key] = _Row()
@@ -88,6 +90,8 @@ class _TransactionWrites:
     indexed: int = 0
     by_row: dict[Any, list[_Change]] = field(default_factory=dict)
     row_keys: dict[InstanceState, Any] = field(default_factory=dict)
+    #: A locked row's stored values before this transaction wrote it.
+    origins: dict[Any, dict[str, Any]] = field(default_factory=dict)
     checks: list[Callable[[Session], bool]] = field(default_factory=list)
     committing: bool = False
     validating: bool = False
@@ -98,11 +102,11 @@ class _TransactionWrites:
 
     def row_changes(self, state: InstanceState) -> list[_Change]:
         for change in self.changes[self.indexed:]:
-            key = change.state.identity_key or change.state
+            key = row_key(change.state)
             self.row_keys[change.state] = key
             self.by_row.setdefault(key, []).append(change)
         self.indexed = len(self.changes)
-        return self.by_row.get(state.identity_key or state, [])
+        return self.by_row.get(row_key(state), [])
 
     def reset_index(self) -> None:
         self.indexed = 0
@@ -113,7 +117,7 @@ class _TransactionWrites:
         # A hook can ask about a pending instance before its first flush.
         # On insert, its history must follow the database identity on reload.
         previous = self.row_keys.get(state)
-        key = state.identity_key or state
+        key = row_key(state)
         if previous is None or previous == key:
             return
         if previous is state and key not in self.by_row:
@@ -186,6 +190,29 @@ class WriteJournal:
                         yield change
             tx = tx.parent
 
+    def last_lock(self, session: Session, state: InstanceState, column: str, name: str) -> LockStep | None:
+        for change in self._column_changes(session, state, column):
+            if change.operation in ("create", "save"):
+                return change.locks.get(name)
+        return None
+
+    def lock_origin(
+        self, session: Session, state: InstanceState, read: Callable[[], dict[str, Any]]
+    ) -> dict[str, Any]:
+        """What the database held for a locked row before this transaction first wrote it.
+
+        *read* asks the database, once: afterwards it answers with the transaction's own writes."""
+        key = row_key(state)
+        tx = session.get_nested_transaction() or session.get_transaction()
+        journals = session.info.get(self, {})
+        while tx is not None:
+            if tx in journals and key in journals[tx].origins:
+                return journals[tx].origins[key]
+            tx = tx.parent
+        origin = read()
+        self._journal(session).origins[key] = origin
+        return origin
+
     def last_flushed_value(self, session: Session, state: InstanceState, key: str):
         for change in self._column_changes(session, state, key):
             if change.operation in ("update", "insert"):
@@ -216,6 +243,7 @@ class WriteJournal:
 
     def accept(
         self, session: Session, entity: object, operation: str, fields: tuple[str, ...] = (),
+        *, locks: dict[str, LockStep] | None = None,
     ) -> None:
         if not isinstance(session, Session):
             return  # A test double has no ORM transaction to observe.
@@ -248,7 +276,7 @@ class WriteJournal:
                     previous[key] = _json_snapshot(state.committed_state[key])
                 elif history.has_changes():
                     previous[key] = _snapshot(history.deleted[0]) if history.deleted else NO_VALUE
-        self._journal(session).changes.append(_Change(state, operation, values, previous))
+        self._journal(session).changes.append(_Change(state, operation, values, previous, locks or {}))
 
     def _flushed(self, session: Session, flush: UOWTransaction) -> None:
         journal = self._journal(session).changes

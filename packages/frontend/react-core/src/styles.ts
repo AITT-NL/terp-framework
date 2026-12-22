@@ -1850,6 +1850,16 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
   overflow-wrap: anywhere;
   padding-block-end: var(--space-2);
 }
+[data-terp="appshell"][data-variant="mobile"] [data-terp="appshell-header"][data-inline-actions] {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+[data-variant="mobile"] [data-terp="appshell-header"][data-inline-actions] > [data-terp="appshell-header-group"] {
+  grid-column: 3;
+  padding-block-end: 0;
+}
+[data-variant="mobile"] [data-terp="appshell-header"][data-inline-actions] > [data-terp="iconbutton"] {
+  grid-column: 4;
+}
 [data-variant="mobile"] [data-terp="appshell-header-group"]:empty {
   display: none;
 }
@@ -2032,6 +2042,7 @@ select[data-terp="input"][size]:not([size="0"]):not([size="1"]) {
 [data-terp="chart-table"],
 [data-terp="status-history-data"],
 [data-terp="breadcrumbs-pending-text"],
+[data-terp="page-header"][data-title-hidden],
 [data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-brand-title"],
 [data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav-label"],
 [data-terp="appshell-sidebar"][data-collapsed="true"] [data-terp="appshell-nav-group-label"] {
@@ -2983,6 +2994,27 @@ html:has([data-terp="page-sequence"]) {
   border: var(--border-width-thin) solid var(--color-border-subtle);
   border-radius: var(--radius-container);
   box-shadow: var(--shadow-surface);
+}
+/* An edge-to-edge workspace owns the space inside the drawing. Extend only
+   the host, leaving visible headings, summaries and other pages aligned. */
+[data-terp="canvas-host"][data-edge-to-edge] {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+[data-terp="appshell-main"] > [data-fill="workspace"] > [data-terp="canvas-host"][data-edge-to-edge] {
+  margin-inline: calc(-1 * var(--shell-gutter));
+  min-height: 0;
+}
+[data-terp="appshell-main"]:has(> [data-fill="workspace"]:only-child > [data-title-hidden] + [data-edge-to-edge]) {
+  padding-block: 0;
+}
+[data-terp="appshell"]:has([data-fill="workspace"] > [data-edge-to-edge]) {
+  min-height: 100dvh;
+}
+/* A drawing that fits the viewport needs no reserved scrollbar track. */
+html:has([data-terp="appshell-main"] > [data-fill="workspace"] > [data-edge-to-edge]) {
+  scrollbar-gutter: auto;
 }
 /* The layer the canvas is drawn in, laid over the whole host, and the framework's own element.
    The host's height comes from flex growth inside a column that is only min-height tall, so a
@@ -6500,6 +6532,11 @@ form > [data-terp="page-actions"] {
   outline: 2px solid var(--color-fg-accent);
   outline-offset: 1px;
   box-shadow: 0 0 0 3px var(--color-focus-ring);
+}
+
+[data-terp="canvas-host"][data-edge-to-edge]:has(> [data-terp="canvas-host-layer"] > :focus-visible) {
+  outline-offset: -3px;
+  box-shadow: none;
 }
 
 /* Keep the keyboard indicator inside the panel, including where the host clips its edge. */

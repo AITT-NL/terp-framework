@@ -1305,14 +1305,20 @@ def _owned_database(pg_url: str) -> Iterator[tuple[str, str, str]]:
             _run(pg_url, f'ALTER DATABASE "{database}" OWNER TO "{admin}"')
 
 
-#: Every role, membership and owner the server holds, one line each, beside _PRIVILEGES.
+#: The two named roles, their memberships, and who owns the database and what it holds, one
+#: line each, beside _PRIVILEGES. Not every role and database of the server: the gate runs other
+#: tests on it at the same time, and theirs come and go.
 _ROLES_AND_OWNERS = """
 SELECT string_agg(entry, E'\\n' ORDER BY entry) FROM (
     SELECT 'role ' || rolname || ' ' || concat_ws(',', rolsuper, rolinherit, rolcreaterole,
         rolcreatedb, rolcanlogin, rolreplication, rolbypassrls) AS entry FROM pg_roles
+    WHERE rolname IN (:owner, :role)
     UNION ALL
     SELECT 'member ' || roleid::regrole::text || ' ' || member::regrole::text || ' '
         || admin_option::text FROM pg_auth_members
+    WHERE EXISTS (
+        SELECT FROM pg_roles WHERE oid IN (roleid, member) AND rolname IN (:owner, :role)
+    )
     UNION ALL
     SELECT 'schema ' || nspname || ' ' || nspowner::regrole::text FROM pg_namespace
     UNION ALL
@@ -1321,6 +1327,7 @@ SELECT string_agg(entry, E'\\n' ORDER BY entry) FROM (
     WHERE n.nspname !~ '^(pg_|information_schema$)'
     UNION ALL
     SELECT 'database ' || datname || ' ' || datdba::regrole::text FROM pg_database
+    WHERE datname = current_database()
 ) AS entries
 """
 
@@ -1503,18 +1510,26 @@ def test_check_roles_lists_every_failure_at_once(pg_url: str) -> None:
 
 def test_check_roles_changes_nothing(pg_url: str) -> None:
     """It holds the transaction read-only, sends only reads, and leaves every privilege, role,
-    membership and owner as it found them, though it finds faults to report."""
+    membership and owner as it found them, though it finds faults to report. The owner role it
+    logs in as can change no other database and no other role, so those are not compared."""
     with _owned_database(pg_url) as (owner, owner_url, role):
+
+        def state() -> tuple[object, object]:
+            return (
+                _answer(pg_url, _PRIVILEGES),
+                _answer(pg_url, _ROLES_AND_OWNERS, owner=owner, role=role),
+            )
+
         _run(
             pg_url,
             f'ALTER ROLE "{role}" CREATEDB',
             "CREATE TABLE public.probe (id int)",
             f'ALTER TABLE public.probe OWNER TO "{role}"',
         )
-        before = (_answer(pg_url, _PRIVILEGES), _answer(pg_url, _ROLES_AND_OWNERS))
+        before = state()
         with _sent() as seen:
             found = check_roles(owner_url, role, APP_ROOT, owner_role=owner, schema_layout="flat")
-        after = (_answer(pg_url, _PRIVILEGES), _answer(pg_url, _ROLES_AND_OWNERS))
+        after = state()
     assert len(found.failures) == 2 and after == before
     statements = [statement.strip() for statement in seen]
     start = statements.index("SET TRANSACTION READ ONLY")

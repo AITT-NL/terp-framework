@@ -2730,6 +2730,32 @@ def test_an_app_ref_that_resolves_to_no_fastapi_app_is_a_red_not_a_crash(
     assert "no app at app.main:build" in output
 
 
+def test_model_import_failure_during_client_export_keeps_the_json_envelope(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import terp.cli.openapi as openapi_module
+
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    _generating_frontend(tmp_path)
+    previous = pathlib.Path.cwd()
+
+    def broken_model(*_args):
+        print("loading models")
+        raise ValueError("sensitive text")
+
+    monkeypatch.setattr(openapi_module, "_load_app", broken_model)
+    with pytest.raises(SystemExit) as stopped:
+        main(["verify", "--root", str(tmp_path), "--only", "api-client", "--format", "json"])
+    assert stopped.value.code == 1 and pathlib.Path.cwd() == previous
+    stdout = capsys.readouterr().out
+    report = json.loads(stdout)
+    assert report["ok"] is False
+    (failed,) = report["checks"]
+    assert failed["id"] == "api-client" and failed["ok"] is False
+    assert "ValueError" in failed["output_tail"] and "sensitive text" not in stdout
+    assert not (tmp_path / "openapi.json").exists()
+
+
 def _stub_generation(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, *, returncode: int
 ) -> list[dict[str, object]]:

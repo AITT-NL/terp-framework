@@ -57,7 +57,7 @@ from terp.core import (
 )
 
 from terp.core._internal.job_runtime import defer_after_job_transaction  # arch-allow-no-internal-imports: source custody must remain held until the atomic job transaction finishes, then release even after rollback
-from terp.core._internal.session_guard import WriteGuardedSession, allow_session_writes, fresh_write_scope  # arch-allow-no-internal-imports: source custody uses a fresh guarded write scope; its narrow connection inspection must prove isolation before any independent commit
+from terp.core._internal.session_guard import WriteGuardedSession, fresh_write_scope, same_physical_connection  # arch-allow-no-internal-imports: source custody uses a fresh guarded write scope; its narrow connection inspection must prove isolation before any independent commit
 
 from terp.capabilities.sync.models import STATUS_FAILED, STATUS_RUNNING, SyncRun
 from terp.capabilities.sync.schemas import SyncRunUpdate
@@ -128,10 +128,7 @@ class SourceLeaseGuard:
         if self._independent:
             # A custom pool can hand two Sessions the same physical connection.
             # Committing that connection would commit the job's business writes.
-            with allow_session_writes():
-                business = self._business.connection().connection.driver_connection  # arch-allow-no-raw-connection-access: compare physical connection identities before custody DML so an unusual pool cannot commit the business transaction through its second Session
-                coordination = self._coordination.connection().connection.driver_connection  # arch-allow-no-raw-connection-access: identity inspection only, to refuse a shared physical connection before an independent custody commit
-            if business is coordination:
+            if same_physical_connection(self._business, self._coordination):
                 raise RuntimeError("Sync job custody requires independent database connections")
             return fresh_write_scope()
         return nullcontext()

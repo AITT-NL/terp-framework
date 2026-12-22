@@ -1532,7 +1532,7 @@
       "project": "demo",
       "frontendLock": true,
       "refused": [
-        "generator.systemPackages[0] \"curl\" is not in the system-package table (allowed: a package of the system-package table: none - this table carries no package)"
+        "generator.systemPackages[0] \"curl\" is not in the system-package table (allowed: a package of the system-package table: libgl1, libice6, libsm6, libx11-6, libxext6, libxfixes3, libxi6, libxkbcommon0, libxrender1, python3.13)"
       ]
     },
     "a-unit-id-in-capitals": {

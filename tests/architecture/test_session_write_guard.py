@@ -85,7 +85,12 @@ class _ScopedWidgetService(
 def guarded_session() -> Iterator[WriteGuardedSession]:
     """A write-guarded session over a throwaway in-memory database."""
     engine = create_engine("sqlite://")
-    SQLModel.metadata.create_all(engine)
+    # This database has no field lock. Loading every table discovered by the
+    # worker can introduce an unrelated locked table, correctly refusing direct
+    # connections and bulk writes even inside the service write scope.
+    SQLModel.metadata.create_all(
+        engine, tables=[_GuardWidget.__table__, _ScopedWidget.__table__]
+    )
     with WriteGuardedSession(engine) as session:
         yield session
     engine.dispose()

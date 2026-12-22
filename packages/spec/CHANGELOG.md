@@ -7,6 +7,75 @@ equal the checked-in `VERSION` — held by `tests/test_changelog.py`. A reader p
 to an earlier version reads this file to see exactly what changed since. Up to
 0.43.0 this package also carried the rule catalog, and the entries below record it.
 
+## 0.57.0
+
+The page that defines a field lock is corrected and says more, and the cases hold every reader
+to more of it. No schema changes, the framework gives every record the same digest as before,
+and every case of 0.56.0 keeps its outcome. A reader can still need a change: the contract's
+own reader of 0.56.0 fails 13 of the new cases. Cases are added and a few example records
+change, so this bumps the minor.
+
+Both packages now carry the pages in `docs/`, which say what the schemas and the cases cannot.
+The wheel and the npm package of 0.56.0 hold the cases of a lock without the page that defines
+it, so write a new reader from this release.
+
+If you have a reader, compare it with what is new in
+[A lock on fields](https://github.com/AITT-NL/terp-framework/blob/spec-v0.57.0/packages/spec/docs/business-rules.md#a-lock-on-fields):
+
+- **Point 1.** A value that a protected or calculated column cannot hold, such as a whole number
+  beyond ±9007199254740991, is refused as invalid and never rounded. A lock on that column does
+  not judge such a save.
+- **Point 2.** If another transaction changed the row after this one read it, any save of it is
+  refused as out of date.
+- **Point 4.** Creating a row sets its protected fields, also those left empty. A later save that
+  changes them is a change under point 2; the page said that every later save is.
+- **Points 5 and 6.** Each refusal that point 6 names refuses the whole transaction, even if the
+  program goes on, unless it is inside a savepoint that is rolled back. When a lock refuses a
+  save that is also invalid, or out of date under point 2, that can be the answer instead of
+  the conflict.
+- **Point 8.** Archiving a row is free only while it changes no column that the lock names.
+- **Point 9.** A statement that can write many rows at once is refused on the table, whatever it
+  writes.
+- **The comparison.** The editable states of a field are those that every lock that protects it
+  on that state column allows. Ways that need the same permissions share one list, and those
+  lists are ordered item by item. If a column has more than one graph, the one whose rule ID
+  sorts last by Unicode scalar value counts. A state column that had no graph before gives no
+  entries, so a reader shows a lock on it as new.
+
+And in [Reproducing a revision](https://github.com/AITT-NL/terp-framework/blob/spec-v0.57.0/packages/spec/docs/business-rules.md#reproducing-a-revision):
+
+- A reader does not repeat the sorting of step 1 for a rule. It keeps each list in the order
+  that the surface holds.
+- Of the control characters, only U+0000 to U+001F are escaped.
+- A reader refuses a surface with a hash that does not match.
+
+A reader can pass every case and still be wrong. Among other things, no case shows:
+
+- points 2, 8 and 9 as quoted here;
+- point 1 for a calculated column;
+- points 5 and 6 when the program goes on after a refusal for a missing permission or an
+  invalid value;
+- the digest of a text with a control character;
+- a surface refused only because a record does not match its `contentHash`;
+- how a reader shows a lock.
+
+`locked-fields.fixtures.json` gains 22 decisions, five impossible locks and 15 comparisons. A
+step can carry `refusedBy`, for a refusal that the program catches, and an outcome can be
+`invalid`. Five example locks have a sentence that fits them, and the impossible lock whose
+state column can be empty no longer has a second fault.
+
+## 0.56.0
+
+A rule can say in which states of a row some fields can change: kind `locked_fields`. Its
+body names the state column, the editable states and the fields, and it depends on the
+`transitions` rule of that column. The page defines what a lock accepts within one
+transaction, which locks a reader refuses beyond the schema, and how a reader compares when
+each field can change between two surfaces. `locked-fields.fixtures.json` holds the cases for
+all three, in both packages. A surface without a lock is unchanged, and a reader that refused
+the kind reads it from this release. A reader that approves, enforces or compares rules
+refuses the whole surface when it does not support one rule's kind and semantics version.
+[A lock on fields](docs/business-rules.md#a-lock-on-fields)
+
 ## 0.55.0
 
 The [unit manifest](docs/unit-manifest.md) describes capabilities, interfaces, providers,

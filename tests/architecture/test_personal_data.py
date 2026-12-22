@@ -476,6 +476,7 @@ def _app() -> FastAPI:
         ("/api/v1/pii/boom", 500),
         ("/api/v1/pii/invalid", 500),
     ],
+    ids=["read", "by-name", "by-model", "logged", "boom", "invalid"],
 )
 def test_no_request_path_writes_a_declared_value(path: str, status: int) -> None:
     client = TestClient(_app(), raise_server_exceptions=False)

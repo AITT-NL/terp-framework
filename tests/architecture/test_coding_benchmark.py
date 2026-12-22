@@ -1,9 +1,12 @@
 """The offline comparison must not execute a response during review."""
 
+import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -75,3 +78,45 @@ def test_review_does_not_import_candidate_or_accept_changed_bytes(tmp_path):
 def test_reject_unsafe_display_or_unbounded_output(tmp_path, content):
     (tmp_path / "schemas.py").write_bytes(content)
     assert invoke("review", "validate", tmp_path).returncode == 2
+
+
+@pytest.mark.parametrize("link", ["hard", "symbolic"])
+def test_reject_a_candidate_file_that_is_a_link(tmp_path, link):
+    # Review would show the link's target while scoring copies whatever it points at then.
+    target = tmp_path / "elsewhere.py"
+    target.write_text("x = 1\n", encoding="utf-8")
+    folder = tmp_path / "answer"
+    folder.mkdir()
+    try:
+        (os.link if link == "hard" else os.symlink)(target, folder / "schemas.py")
+    except OSError as exc:  # a filesystem or platform without that kind of link
+        pytest.skip(f"cannot create a {link} link here: {exc}")
+    review = invoke("review", "validate", folder)
+    assert review.returncode == 2 and "regular unlinked files" in review.stderr, review.stderr
+
+
+def _runner(monkeypatch):
+    """Load run.py in process. Its sibling ``tasks`` module leaves with the test."""
+    def load(name, path):
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    monkeypatch.setitem(sys.modules, "tasks", load("tasks", BENCH / "tasks.py"))
+    return load("coding_benchmark_run", BENCH / "run.py")
+
+
+def test_a_check_that_outlives_its_limit_scores_as_a_timeout(monkeypatch):
+    run = _runner(monkeypatch)
+    limits = []
+
+    def expire(argv, *, timeout, **_):
+        limits.append(timeout)
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    monkeypatch.setattr(run, "subprocess", SimpleNamespace(run=expire, TimeoutExpired=subprocess.TimeoutExpired))
+    files = {"schemas.py": (run.BASE / run.MODULE / "schemas.py").read_text(encoding="utf-8")}
+    result = run.score("validate", files, run.fingerprint("validate", files), "timeout")
+    assert result["checks"] == {"lint": 124, "architecture": 124, "tests": 124}
+    assert not result["passed"] and limits == [120, 120, 120]

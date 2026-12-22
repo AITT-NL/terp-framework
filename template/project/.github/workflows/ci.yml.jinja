@@ -183,7 +183,8 @@ jobs:
       - name: Start the workbench
         run: |
           docker compose up -d --wait api web
-          docker compose run --rm seed
+          # API readiness already required a successful migration. Do not start it again.
+          docker compose run --rm --no-deps seed
       - run: uv run terp verify --profile release --only conformance
       # `--wait` reports only "container X is unhealthy", never why, and a failed suite says
       # what the browser saw rather than what the API did. The containers' logs say both, and

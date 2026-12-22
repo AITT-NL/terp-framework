@@ -30,6 +30,7 @@ from typing import Any, NamedTuple
 
 from sqlmodel import SQLModel
 
+from terp.core._rule_records import require_supported_rule
 from terp.core.rules import declared_rules
 
 _logger = logging.getLogger("terp.core")
@@ -111,6 +112,9 @@ def _keyed(items: Any, what: str, key: str, label: str = "") -> dict[str, dict[s
             raise ValueError(f"a {what} in it has no {key}")
         if item[key] in keyed:
             raise ValueError(f"it records {label}{item[key]} twice")
+        # This comparison reader also accepts ID-only projections.
+        if what == "rule" and "kind" in item:
+            require_supported_rule(item)
         keyed[item[key]] = item
     return keyed
 
@@ -119,8 +123,9 @@ def read_rules_record(path: pathlib.Path) -> dict[str, dict[str, Any]]:
     """The recorded rules by id; a ``ValueError`` that says why the record cannot be read.
 
     Only what the comparison needs is read here: a record of schema version 1 whose rules each
-    have an id, recorded once. The release checks hold the rest of it to the contract, and a
-    rule recorded in any other shape simply differs from the rule declared.
+    have an id, recorded once, and, where a kind is given, a kind and semantics version this framework
+    reads. Release checks hold the rest to the contract. A rule recorded in any other shape simply
+    differs from the rule declared.
     """
     return _keyed(_read_document(path).get("rules"), "rule", "id")
 
