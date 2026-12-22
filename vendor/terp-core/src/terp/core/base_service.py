@@ -524,8 +524,9 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                                  deleting=action is AuditAction.DELETED, retain=False)
                 if state is not None and state.persistent:
                     _preserve_json_types(state)
-                judged = validate_row_rules(session, entity)
-                record_write(session, entity, "save")
+                locks = {}
+                judged = validate_row_rules(session, entity, locks=locks)
+                commit_validation.accept(session, entity, "save", locks=locks)
                 held |= _personal_in_flight(session, entity)
                 emit_audit(
                     session, action=action, rules=judged,

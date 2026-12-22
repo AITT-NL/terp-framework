@@ -30,6 +30,7 @@ from terp.core._rule_expressions import (
     operands,
 )
 from terp.core._rule_invariants import BoundInvariant, _unchanged, condition_fields
+from terp.core._lock_history import LockStep, locked_models
 from terp.core._rule_locks import BoundLockedFields, LockedFields
 from terp.core._rule_records import (
     decision_content_hash as decision_content_hash,
@@ -353,6 +354,8 @@ def _register_rules(mapper: Mapper, model: type) -> None:
         model, {field for b in bound for field in b.tracked_fields}
     )
     _bound[model] = bound
+    if locks := tuple(b for b in bound if isinstance(b, BoundLockedFields)):
+        locked_models[model] = locks
     _revisions[model] = {binding.rule.id: binding.record()["contentHash"] for binding in bound}
 
 
@@ -444,7 +447,7 @@ def validate_service_inputs(service: type, base: type) -> None:
         validate_rule_inputs(model, *_service_schemas(service, base, {}))
 
 
-def validate_row_rules(session: Session, entity: object) -> dict[str, str]:
+def validate_row_rules(session: Session, entity: object, *, locks=None) -> dict[str, str]:
     """Hold *entity* to its table's rules: the revision of each rule that judged it, by id.
 
     A rule judges a write that creates the row or changes what the rule reads, calculates or
@@ -477,6 +480,11 @@ def validate_row_rules(session: Session, entity: object) -> dict[str, str]:
                 if outcome.code == rule_id:
                     refused[rule_id] = revisions[rule_id]
                 details.append(outcome)
+            elif isinstance(outcome, LockStep):
+                if locks is not None:
+                    locks[rule_id] = outcome
+                if outcome.judged:
+                    judged[rule_id] = revisions[rule_id]
             elif outcome:
                 judged[rule_id] = revisions[rule_id]
     if details:

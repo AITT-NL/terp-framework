@@ -54,6 +54,7 @@ from sqlalchemy.orm import ORMExecuteState, with_loader_criteria
 from sqlalchemy.sql.util import ClauseAdapter
 from sqlmodel import Session, SQLModel, select
 
+from terp.core._lock_bulk import check_mapper, check_objects
 from terp.core._commit_validation import commit_validation
 from terp.core.row_access import _reading_through
 from terp.core.scoping import (
@@ -107,7 +108,6 @@ _write_depth: ContextVar[int] = ContextVar("terp_session_write_depth", default=0
 
 class UnauditedWriteError(RuntimeError):
     """A write was attempted on the request ``Session`` outside the audited chokepoint.
-
     Raised by :class:`WriteGuardedSession` when ``add`` / ``commit`` / a DML
     ``execute`` / etc. run outside :func:`allow_session_writes`. It is a
     *programming* error (a bypass of ``BaseService``), so it surfaces as a generic
@@ -119,7 +119,6 @@ class UnauditedWriteError(RuntimeError):
 
 class ReadOnlyRequestError(RuntimeError):
     """A write was attempted while serving a safe (read-only) HTTP method.
-
     The deny-by-default guard authorizes a request by HTTP method — a safe method
     (``GET`` / ``HEAD`` / ``OPTIONS``) is checked against the policy's *read*
     requirement — so a write during one is a privilege-tier escape: a caller cleared
@@ -352,17 +351,19 @@ class WriteGuardedSession(Session):
         _require_write_scope("commit")
         super().commit()
 
-    def bulk_save_objects(self, *args: Any, **kwargs: Any) -> None:
+    def bulk_save_objects(self, objects, *args: Any, **kwargs: Any) -> None:
         _require_write_scope("bulk_save_objects")
-        super().bulk_save_objects(*args, **kwargs)
+        super().bulk_save_objects(check_objects(self, objects), *args, **kwargs)
 
-    def bulk_insert_mappings(self, *args: Any, **kwargs: Any) -> None:
+    def bulk_insert_mappings(self, mapper, *args: Any, **kwargs: Any) -> None:
         _require_write_scope("bulk_insert_mappings")
-        super().bulk_insert_mappings(*args, **kwargs)
+        check_mapper(self, mapper)
+        super().bulk_insert_mappings(mapper, *args, **kwargs)
 
-    def bulk_update_mappings(self, *args: Any, **kwargs: Any) -> None:
+    def bulk_update_mappings(self, mapper, *args: Any, **kwargs: Any) -> None:
         _require_write_scope("bulk_update_mappings")
-        super().bulk_update_mappings(*args, **kwargs)
+        check_mapper(self, mapper)
+        super().bulk_update_mappings(mapper, *args, **kwargs)
 
     def exec(self, statement: Any, *args: Any, **kwargs: Any) -> Any:
         if not _is_read_statement(statement):

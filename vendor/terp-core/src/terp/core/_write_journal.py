@@ -24,6 +24,7 @@ class _Change:
     operation: str
     values: dict[str, Any]
     previous: dict[str, Any] = field(default_factory=dict)
+    locks: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -186,6 +187,12 @@ class WriteJournal:
                         yield change
             tx = tx.parent
 
+    def last_lock(self, session, state, column, name):
+        for change in self._column_changes(session, state, column):
+            if change.operation in ("create", "save"):
+                return change.locks.get(name)
+        return None
+
     def last_flushed_value(self, session: Session, state: InstanceState, key: str):
         for change in self._column_changes(session, state, key):
             if change.operation in ("update", "insert"):
@@ -215,7 +222,7 @@ class WriteJournal:
         return original, current
 
     def accept(
-        self, session: Session, entity: object, operation: str, fields: tuple[str, ...] = (),
+        self, session: Session, entity: object, operation: str, fields: tuple[str, ...] = (), *, locks=None,
     ) -> None:
         if not isinstance(session, Session):
             return  # A test double has no ORM transaction to observe.
@@ -248,7 +255,7 @@ class WriteJournal:
                     previous[key] = _json_snapshot(state.committed_state[key])
                 elif history.has_changes():
                     previous[key] = _snapshot(history.deleted[0]) if history.deleted else NO_VALUE
-        self._journal(session).changes.append(_Change(state, operation, values, previous))
+        self._journal(session).changes.append(_Change(state, operation, values, previous, locks or {}))
 
     def _flushed(self, session: Session, flush: UOWTransaction) -> None:
         journal = self._journal(session).changes

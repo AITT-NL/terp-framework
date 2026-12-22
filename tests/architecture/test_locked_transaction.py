@@ -1,0 +1,332 @@
+"""Transaction boundary of field locks, with no application policy."""
+
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import insert, update
+from sqlmodel import Session, select
+
+from terp.core import (
+    AuditAction,
+    ConflictError,
+    PermissionDeniedError,
+    write_transaction,
+)
+from terp.core._internal.session_guard import WriteGuardedSession, allow_session_writes
+from terp.core.request_authorization import retain_write_check
+from tests.architecture.test_locked_fields import Create, Ticket, Tickets, engine as engine
+
+
+def save(session, row, **fields):
+    for name, value in fields.items():
+        setattr(row, name, value)
+    return Tickets()._save(session, row, AuditAction.UPDATED)
+
+
+def reload(session, row):
+    key = row.id
+    session.flush()
+    session.expunge(row)
+    other = session.get(Ticket, key)
+    assert other is not row
+    return other
+
+
+def check_refusal(exc):
+    assert isinstance(exc.value, ConflictError)
+    assert exc.value.details[0].code == "ticket.a-limit"
+    assert set(exc.value.log_context["rules"]) == {"ticket.a-limit"}
+
+
+def test_insert_is_an_edit_even_with_defaults(engine):
+    with WriteGuardedSession(engine) as session:
+        with pytest.raises(ConflictError) as err, write_transaction(session):
+            ticket = Tickets().create(session, Create())
+            save(session, reload(session, ticket), phase="fixed")
+        check_refusal(err)
+    with Session(engine) as read:
+        assert not read.exec(select(Ticket)).all()
+
+
+def test_reopen_edit_approve_stops_at_edit_even_after_release(engine):
+    with WriteGuardedSession(engine) as session:
+        ticket = Tickets().create(session, Create())
+        save(session, ticket, phase="fixed")
+        key = ticket.id
+        with pytest.raises(ConflictError) as err, write_transaction(session):
+            with session.begin_nested(), session.begin_nested():
+                save(session, ticket, phase="open")
+            ticket = reload(session, ticket)
+            save(session, ticket, summary="Revised")
+            pytest.fail("An edit needs a committed editable state before reapproval")
+        check_refusal(err)
+    with Session(engine) as read:
+        row = read.get(Ticket, key)
+        assert (row.phase, row.summary) == ("fixed", "Initial")
+
+
+@pytest.mark.parametrize("first", ["move", "edit"])
+def test_a_round_trip_still_counts_across_savepoints(engine, first):
+    with WriteGuardedSession(engine) as session:
+        ticket = Tickets().create(session, Create())
+        with pytest.raises(ConflictError) as err, write_transaction(session):
+            if first == "move":
+                save(session, ticket, phase="fixed")
+                save(session, ticket, phase="open")
+                last = dict(hours=Decimal("4.00"))
+            else:
+                save(session, ticket, summary="Changed")
+                save(session, ticket, summary="Initial")
+                last = dict(phase="fixed")
+            with session.begin_nested(), session.begin_nested():
+                save(session, reload(session, ticket), **last)
+        check_refusal(err)
+
+
+def test_savepoint_rollback_restores_each_side_and_discards_refusals(engine):
+    with WriteGuardedSession(engine) as session:
+        row = Tickets().create(session, Create())
+        with write_transaction(session):
+            with session.begin_nested() as outer:
+                with session.begin_nested():
+                    save(session, row, phase="fixed")
+                outer.rollback()
+            assert row.phase == "open"
+            save(session, row, summary="Allowed")
+        save(session, row, phase="fixed")
+        with write_transaction(session):
+            with session.begin_nested() as child:
+                save(session, row, phase="open")
+                child.rollback()
+            assert row.phase == "fixed"
+            with pytest.raises(ConflictError), session.begin_nested():
+                save(session, row, summary="Refused")
+            save(session, row, phase="closed")
+        assert (row.phase, row.summary) == ("closed", "Allowed")
+
+
+def test_rollback_of_edit_does_not_block_approval(engine):
+    with WriteGuardedSession(engine) as session:
+        row = Tickets().create(session, Create())
+        with write_transaction(session):
+            with session.begin_nested() as child:
+                save(session, row, summary="Discarded")
+                child.rollback()
+            save(session, row, phase="fixed")
+        assert (row.summary, row.phase) == ("Initial", "fixed")
+
+
+def test_independent_rows_multiple_edits_and_equal_values(engine):
+    with WriteGuardedSession(engine) as session:
+        a = Tickets().create(session, Create())
+        b = Tickets().create(session, Create())
+        with write_transaction(session):
+            save(session, a, summary="First")
+            save(session, b, phase="fixed", hours=Decimal("3"))
+            save(session, a, summary="Second")
+            save(session, b, phase="closed")
+        assert (a.summary, b.phase) == ("Second", "closed")
+
+
+def test_revoking_the_request_grant_after_a_released_savepoint_aborts_all_rows(engine):
+    with WriteGuardedSession(engine) as session:
+        a = Tickets().create(session, Create())
+        b = Tickets().create(session, Create())
+        grants = {"edit"}
+        retain_write_check(session, lambda active: active is session and "edit" in grants)
+        with pytest.raises(PermissionDeniedError), write_transaction(session):
+            with session.begin_nested():
+                save(session, a, summary="Edited")
+            save(session, b, phase="fixed")
+            grants.clear()
+        assert (a.summary, b.phase) == ("Initial", "open")
+
+
+@pytest.mark.parametrize("verb", ["update", "insert", "table", "mapping", "create", "objects", "cte", "text"])
+def test_bulk_cannot_skip_a_lock_in_an_authorized_scope(engine, verb):
+    from terp.core._internal.session_guard import UnauditedWriteError
+
+    with WriteGuardedSession(engine) as session:
+        row = Tickets().create(session, Create())
+        save(session, row, phase="fixed")
+        key = row.id
+        patch = update(Ticket).where(Ticket.id == key).values(summary="Bulk")
+        with pytest.raises(UnauditedWriteError, match="field lock"), allow_session_writes():
+            match verb:
+                case "update":
+                    session.execute(patch)
+                case "insert":
+                    session.exec(insert(Ticket).values(phase="fixed"))
+                case "table":
+                    session.execute(Ticket.__table__.update().values(summary="Bulk"))
+                case "mapping":
+                    session.bulk_update_mappings(Ticket, [{"id": key, "summary": "Bulk", "version": row.version}])
+                case "create":
+                    session.bulk_insert_mappings(Ticket, [{"phase": "fixed"}])
+                case "objects":
+                    session.bulk_save_objects(iter([Ticket(phase="fixed")]))
+                case "text":
+                    from sqlalchemy import text
+                    session.execute(text("UPDATE test_lock_ticket SET summary='Bulk'"))
+                case "cte":
+                    session.execute(select(Ticket).add_cte(patch.cte()))
+        session.rollback()
+        row = session.exec(select(Ticket)).one()
+        assert (row.phase, row.summary) == ("fixed", "Initial")
+
+
+
+def test_forged_loaded_state_cannot_unlock_a_persisted_row(engine):
+    from sqlalchemy.orm.attributes import set_committed_value
+
+    with WriteGuardedSession(engine) as session:
+        row = Tickets().create(session, Create())
+        save(session, row, phase="fixed")
+        key = row.id
+        set_committed_value(row, "phase", "open")
+        with pytest.raises(ConflictError) as err:
+            save(session, row, summary="Forged")
+        check_refusal(err)
+    with Session(engine) as read:
+        assert read.get(Ticket, key).summary == "Initial"
+
+
+@pytest.mark.parametrize("damage", ["missing", "inconsistent", "chain"])
+def test_outer_commit_rejects_missing_or_inconsistent_history(engine, damage):
+    from dataclasses import replace
+    from terp.core._commit_validation import UnvalidatedWriteError, commit_validation
+
+    with WriteGuardedSession(engine) as session:
+        row = Tickets().create(session, Create())
+        key = row.id
+        with pytest.raises((UnvalidatedWriteError, ConflictError)), write_transaction(session):
+            save(session, row, summary="First")
+            save(session, row, summary="Second")
+            journal = commit_validation._journal(session)
+            proof = [item.locks for item in journal.changes if item.locks][-1]
+            name = "ticket.a-limit"
+            if damage == "missing":
+                proof.clear()
+            elif damage == "inconsistent":
+                proof[name] = replace(proof[name], edited=False)
+            else:
+                proof[name] = replace(proof[name], before=("open", "Wrong", Decimal("3")))
+    with Session(engine) as read:
+        assert read.get(Ticket, key).summary == "Initial"
+
+
+def test_flush_without_a_save_refuses_the_commit_even_in_report_mode(engine):
+    from terp.core._commit_validation import UnvalidatedWriteError, commit_validation
+
+    with Session(engine) as session, commit_validation.pytest_mode("report"):
+        row = Tickets().create(session, Create())
+        save(session, row, phase="fixed")
+        key = row.id
+        row.summary = "Unapproved"
+        session.flush()
+        session.expunge(row)
+        with pytest.raises(UnvalidatedWriteError, match="field lock"):
+            session.commit()
+        session.rollback()
+        assert session.get(Ticket, key).summary == "Initial"
+
+
+def test_commit_rechecks_the_named_move_grant_after_release(engine, monkeypatch):
+    from uuid import uuid4
+
+    from fastapi import FastAPI
+    from sqlalchemy import inspect
+    from terp.core import (
+        ADMIN, EDITOR, ModuleSpec, Permission, PermissionModel, Principal, Rules,
+        Transitions, bind_transition_principal,
+    )
+    from terp.core._transition_authority import TransitionAuthority
+    from terp.core.rules import _bind_rules, _bound
+    from tests.architecture.test_locked_fields import FLOW, lock
+
+    grant = Permission("ticket.resolve", EDITOR)
+    restricted = Transitions(
+        FLOW.id, "phase", initial="open", moves={("open", "fixed"): grant},
+        says="Requires the resolution grant.",
+    )
+    monkeypatch.setitem(_bound, Ticket, _bind_rules(inspect(Ticket), Rules(lock(), restricted)))
+    live = {grant.name}
+    app = FastAPI()
+    app.state.terp_transition_authority = TransitionAuthority(
+        {Ticket: ModuleSpec(name="ticket", services=(Tickets,), permissions=(grant,))},
+        PermissionModel(permissions=(grant,)),
+        lambda session, subject, name: name in live,
+        None,
+    )
+    actor = Principal(uuid4(), ADMIN)
+    with WriteGuardedSession(engine) as session, bind_transition_principal(app, session, actor):
+        row = Tickets().create(session, Create())
+        with pytest.raises(PermissionDeniedError), write_transaction(session):
+            with session.begin_nested():
+                save(session, row, phase="fixed")
+            live.clear()
+        assert row.phase == "open"
+        live.add(grant.name)
+        with write_transaction(session):
+            with session.begin_nested() as child:
+                save(session, row, phase="fixed")
+                child.rollback()
+            live.clear()
+            save(session, row, summary="Still allowed")
+        assert (row.phase, row.summary) == ("open", "Still allowed")
+
+
+
+def test_first_save_checks_database_once_per_lock_per_transaction(engine):
+    from terp.core.testing import count_queries
+
+    with WriteGuardedSession(engine, expire_on_commit=False) as session:
+        row = Tickets().create(session, Create())
+        with count_queries(session) as queries, write_transaction(session):
+            save(session, row, summary="First edit")
+            save(session, row, summary="Second edit")
+        origins = [sql for sql in queries.selects if "test_lock_ticket.phase" in sql]
+        assert len(origins) == 1, queries
+
+
+def test_stale_origin_is_not_a_lock_refusal(engine):
+    from terp.core import StaleDataError
+
+    with WriteGuardedSession(engine, expire_on_commit=False) as session:
+        row = Tickets().create(session, Create())
+        with WriteGuardedSession(engine) as other:
+            save(other, other.get(Ticket, row.id), phase="fixed")
+        with pytest.raises(StaleDataError):
+            save(session, row, summary="Outdated")
+        assert row.summary == "Initial"
+
+
+def test_an_insert_hook_cannot_approve_before_identity_assignment(engine):
+    class Nested(Tickets):
+        def _after_write(self, session, row, action):
+            if action is AuditAction.CREATED:
+                save(session, row, phase="fixed")
+
+    with WriteGuardedSession(engine) as session:
+        with pytest.raises(ConflictError) as err:
+            Nested().create(session, Create())
+        check_refusal(err)
+        assert not session.exec(select(Ticket)).all()
+
+
+def test_caught_bulk_refusal_poisoning_stays_with_its_savepoint(engine):
+    from terp.core._internal.session_guard import UnauditedWriteError
+
+    with WriteGuardedSession(engine) as session:
+        row = Tickets().create(session, Create())
+        with pytest.raises(UnauditedWriteError), write_transaction(session):
+            save(session, row, summary="Undone")
+            with allow_session_writes(), pytest.raises(UnauditedWriteError):
+                session.execute(insert(Ticket).values(phase="fixed"))
+        assert row.summary == "Initial"
+        with write_transaction(session):
+            with pytest.raises(UnauditedWriteError), session.begin_nested(), allow_session_writes():
+                session.execute(update(Ticket).values(phase="fixed"))
+            save(session, row, summary="Allowed")
+        assert row.summary == "Allowed"
+

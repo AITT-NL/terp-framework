@@ -1,4 +1,4 @@
-"""Private single-save experiment. No transaction-wide or public export support yet."""
+"""Transaction-wide field locks. Publication requires a supported public rule kind."""
 
 from __future__ import annotations
 
@@ -8,11 +8,12 @@ from sqlalchemy.orm.attributes import NO_VALUE
 
 from terp.core._commit_validation import commit_validation
 from terp.core._rule_expressions import DecimalColumn, NullTest
-from terp.core._rule_invariants import _bind_column, _unchanged
+from terp.core._rule_invariants import _bind_column
+from terp.core._lock_history import advance, conflict
 from terp.core._rule_records import rule_record, validate_metadata, valid_text
 from terp.core._rule_transitions import Transitions
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
-from terp.core.errors import ConflictError, ErrorDetail
+from terp.core.errors import ErrorDetail
 
 
 @dataclass(frozen=True)
@@ -91,7 +92,7 @@ class BoundLockedFields:
         return tuple(self.columns)
 
     def record(self):
-        # The internal audit revision must not claim transaction-wide semantics.
+        # Internal revision for audit. Public readers reject this experimental kind.
         return rule_record(
             self.rule,
             self.table,
@@ -104,17 +105,35 @@ class BoundLockedFields:
                 "state": self.rule.state,
                 "editableIn": sorted(self.rule.editable_in),
                 "fields": list(self.rule.fields),
-                "check": "single_save_experiment",
+                "check": "transaction_history_v1",
             },
         )
 
+    def _verify_origin(self, session, state, before):
+        """A reattached or manually marked clean instance is not proof of the old state."""
+        from sqlmodel import select
+        from terp.core.errors import NotFoundError, StaleDataError
+
+        model = state.class_
+        columns = tuple(getattr(model, key) for key in self.tracked_fields)
+        statement = select(*columns, model.version).where(model.id == state.identity[0])
+        if hasattr(model, "tenant_id"):
+            statement = statement.where(model.tenant_id == state.object.tenant_id)
+        stored = session.exec(statement).one_or_none()
+        if stored is None:
+            raise NotFoundError()
+        if stored[-1] != state.object.version:
+            raise StaleDataError()
+        if tuple(stored[:-1]) != before:
+            raise conflict(self)
+
     def apply(self, session, state):
         rule = self.rule
-        before, after = commit_validation.rule_input(session, state, rule.state)
-        insert = before is NO_VALUE and not state.has_identity
-        changed = False
-        for key in rule.fields:
-            previous, value = commit_validation.rule_input(session, state, key)
+        pairs = tuple(
+            commit_validation.rule_input(session, state, key) for key in self.tracked_fields
+        )
+        before, after = zip(*pairs, strict=True)
+        for key, value in zip(rule.fields, after[1:], strict=True):
             column = self.columns[key]
             if value is None:
                 valid = column.nullable
@@ -126,14 +145,9 @@ class BoundLockedFields:
                 return ErrorDetail(
                     code="invalid_value", loc=key, msg="Invalid protected value."
                 )
-            if previous is NO_VALUE and not insert:
-                raise ConflictError(details=[ErrorDetail(code=rule.id, msg=rule.says)])
-            changed |= not _unchanged(previous, value)
-        # Transitions checks the initial state and authorizes moves before this rule runs.
-        if (
-            changed
-            and not insert
-            and (before != after or before not in rule.editable_in)
-        ):
-            raise ConflictError(details=[ErrorDetail(code=rule.id, msg=rule.says)])
-        return insert or changed
+        if state.has_identity and any(value is NO_VALUE for value in before):
+            raise conflict(self)
+        previous = commit_validation.last_lock(session, state, rule.state, rule.id)
+        if state.has_identity and previous is None:
+            self._verify_origin(session, state, before)
+        return advance(self, previous, before, after)
