@@ -156,6 +156,7 @@ def test_new_module_emits_frontend_when_app_present(tmp_path: pathlib.Path) -> N
     paths = new_module("invoices", root=tmp_path)
     assert _written(paths, tmp_path) == _SLOTS | _TEST_SLOTS | {
         "frontend/src/modules/invoices/module.tsx",
+        "frontend/src/modules/invoices/module.test.tsx",
         "frontend/src/modules/invoices/title.ts",
         "frontend/src/modules/invoices/InvoicesList.tsx",
         "frontend/src/modules/invoices/InvoicesList.test.tsx",
@@ -187,6 +188,13 @@ def test_new_module_emits_frontend_when_app_present(tmp_path: pathlib.Path) -> N
     assert "findByText(DEFAULT_STRINGS.emptyList)" in spec
     assert "resource-list-items" in spec
     assert 'queryByRole("alert")' in spec
+    # Every line the module writes is one its tests hold, or `frontend-diff-mutation` is red on
+    # the change that adds it (ADR 0232). The acceptance job measures that with Stryker.
+    assert 'findByText("First")' in spec
+    declared = (frontend / "module.test.tsx").read_text()
+    assert 'routes: [{ path: "/invoices", view: "InvoicesList" }],' in declared
+    assert 'expect(moduleTitle.id).toBe("invoices.title");' in declared
+    assert "expect(moduleTitle.message).toMatch(/\\S/);" in declared
 
 
 def test_new_module_skips_frontend_without_app(tmp_path: pathlib.Path) -> None:

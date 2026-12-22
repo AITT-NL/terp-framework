@@ -123,6 +123,7 @@ from terp.arch.rules._rule_kinds import (  # re-exported: the registry's importe
     RULES_ESCAPED_BY_THEIR_DECLARATION,
     RULES_WITHOUT_AN_OPT_OUT,
 )
+from terp.arch.rules.connections import check_no_raw_connection_access
 from terp.arch.rules.patching import check_no_framework_patching
 from terp.arch.rules.operations import (
     check_operations_reference_catalog,
@@ -138,7 +139,6 @@ from terp.arch.rules.persistence import (
     check_mutations_emit_audit,
     check_no_manual_table_schema,
     check_no_dynamic_sql,
-    check_no_raw_connection_access,
     check_no_raw_session_construction,
     check_forwarded_filters_are_declared,
     check_declared_read_controls_are_forwarded,

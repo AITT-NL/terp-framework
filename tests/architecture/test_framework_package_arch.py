@@ -71,6 +71,9 @@ _BUDGETED = ("arch",)
 #: The kernel, which holds the kernel-only controls (ADR 0238), and this checker, which keeps a
 #: copy to refuse them by: they define the names, so `no_internal_imports` lets them spell them.
 _DEFINE_CONTROLS = ("core", "arch")
+#: The kernel and the operator's command line, which hold the functions that return the engine:
+#: `no_raw_connection_access` refuses those by name everywhere else.
+_OWN_THE_ENGINE = ("core", "cli")
 
 
 def _root(name: str) -> pathlib.Path:
@@ -82,7 +85,12 @@ def _package(name: str) -> str:
 
 
 def _scan(name: str) -> ScanRoot:
-    return ScanRoot(_root(name), package=_package(name), defines_controls=name in _DEFINE_CONTROLS)
+    return ScanRoot(
+        _root(name),
+        package=_package(name),
+        defines_controls=name in _DEFINE_CONTROLS,
+        owns_engine=name in _OWN_THE_ENGINE,
+    )
 
 
 def _recorded() -> dict[str, dict[str, int]]:
