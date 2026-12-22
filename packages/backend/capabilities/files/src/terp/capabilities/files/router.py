@@ -42,6 +42,7 @@ from typing import Annotated, BinaryIO, Final
 
 from fastapi import APIRouter, Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from terp.core import (
@@ -238,6 +239,11 @@ def _content_disposition(filename: str) -> str:
 @router.post("/", response_model=FileRead, status_code=201)
 @operation(FILES_UPLOAD)
 async def upload_file(request: Request, session: WriteSessionDep) -> FileRead:
+    # The guard read who is calling through this session. Its connection goes back to the
+    # pool before the body is read: the body comes at the client's pace, and a few slow
+    # uploads would otherwise hold every connection the API has (ADR 0251). What the guard
+    # decided is kept on the session, and is checked again when the upload is committed.
+    await run_in_threadpool(session.rollback)
     form = await request.form(max_files=1, max_fields=0, max_part_size=1024)
     uploaded = form.get("file")
     if not isinstance(uploaded, UploadFile):
@@ -255,18 +261,18 @@ async def upload_file(request: Request, session: WriteSessionDep) -> FileRead:
         )
     # Stream the parsed part's spooled file straight into the backend: the service hashes
     # and size-caps the bytes in flight (refusing + compensating past the active limit), so
-    # the write path never holds the whole upload in memory. A sync handler runs in the
-    # threadpool, so the blocking copy never stalls the event loop.
+    # the write path never holds the whole upload in memory. In the threadpool, because the
+    # copy, a scanner and a remote store all block, and this handler is on the event loop.
     file.file.seek(0)
-    return FileRead.model_validate(
-        _service.store(
-            session,
-            filename=filename,
-            content_type=content_type,
-            source=file.file,
-            max_bytes=active_upload_limit(),
-        )
+    row = await run_in_threadpool(
+        _service.store,
+        session,
+        filename=filename,
+        content_type=content_type,
+        source=file.file,
+        max_bytes=active_upload_limit(),
     )
+    return FileRead.model_validate(row)
 
 
 @router.get("/", response_model=Page[FileRead])
@@ -346,6 +352,9 @@ module = ModuleSpec(
     # stored-bytes cap plus multipart framing headroom, so a maximum-size upload fits
     # through the kernel's request-size middleware without widening the global cap.
     max_request_bytes=MAX_UPLOAD_BYTES + _MULTIPART_HEADROOM_BYTES,
+    # The allowance is for an upload the guard let through, and that route reads its own
+    # body. Anything else sent to this module keeps the app's general limit (ADR 0251).
+    large_body_after_guard=True,
     # The one public route verifies a credential (the sealed link token), so it declares
     # its own rate limit (ADR 0138). Opening a sealed token is cheap, and a player makes
     # many range requests over one session, so the application's general limit is the
