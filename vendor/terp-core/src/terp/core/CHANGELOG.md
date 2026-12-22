@@ -33,6 +33,17 @@ decision, 0001 onwards.
   draft, so the user can correct it and save again. `stale_data`, a 412, a 409 without a
   code and a newer version the page already knows still ask for a fresh copy.
 
+- **A rush of sign-ins no longer ends the API.** Checking one password takes 64 MiB of memory,
+  and nothing limited how many were checked at once. Eight people who signed in at the same
+  moment ended an API with 512 MiB. A process now checks two at a time and the others wait for
+  their turn, without a database connection or a worker thread, so every other request goes on.
+  With half a CPU, 25 people who sign in at the same moment are all served within 13 seconds. At
+  most 64 requests wait, and none longer than 30 seconds. Past that the answer is a 503
+  `password_checks_busy` with a `Retry-After` header (ADR 0250).
+
+- An `AppError` class can set `retry_after`, the seconds to wait before another try. The answer
+  then has them as its `Retry-After` header.
+
 - The request session accepts `UNION`, `INTERSECT` and `EXCEPT` of ordinary selects as
   reads, without a write scope. Every branch keeps its row scope. A branch that writes is
   still refused.
@@ -54,6 +65,13 @@ decision, 0001 onwards.
 - On a table with a lock, a statement that writes many rows at once is refused in every session,
   so also in a script that opens its own. Save each row through its service. Raw SQL is not
   checked.
+- `PASSWORD_HASH_CONCURRENCY` is a new setting, and you do not have to set it. It is how many
+  passwords one API process checks at once, 2 by default. Each takes 64 MiB, so set it higher
+  only where the API has the CPU and the memory for more. An API that runs two worker processes
+  has the limit twice, and can take twice the memory (`docs/DEPLOYMENT.md`, *Sign-ins and
+  memory*).
+- A client of your own that signs in, a mobile app or a script, can now get a 503
+  `password_checks_busy`. Let it wait for the seconds in `Retry-After` and try again.
 
 ## 0.53.0 — 2026-12-21
 

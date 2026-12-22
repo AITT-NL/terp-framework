@@ -141,6 +141,7 @@ weak `SECRET_KEY`, `DEBUG=true`, SQLite, CORS `*`, or an insecure refresh cookie
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` / `DB_POOL_TIMEOUT` / `DB_POOL_RECYCLE` | no | Pool tuning (ADR 0024) |
 | `REFRESH_TOKEN_TTL_SECONDS` / `REFRESH_FAMILY_TTL_SECONDS` | no | Session windows (ADR 0054) |
 | `REFRESH_COOKIE_SECURE` | no | Derived on in production; do not disable |
+| `PASSWORD_HASH_CONCURRENCY` | no | How many passwords one API process checks at once (default 2, ADR 0250). Each takes 64 MiB. A value below 1 refuses the boot. See *Sign-ins and memory* below |
 | `DB_SCHEMA_LAYOUT` | no | `per-module` places each package's tables in its own PostgreSQL schema (ADR 0070) |
 | `WEB_PORT` | no | Host port for nginx (default 8080) |
 | `WEB_PORT_<UNIT>` | no | Host port of a static site's nginx, e.g. `WEB_PORT_SITE` for unit `site` (default 23101; ADR 0198) |
@@ -313,6 +314,15 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
   idempotency-key replay use in-memory stores by default — multi-instance deployments
   must plug the shared stores (ADR 0036); `terp-cap-redis` ships Redis-backed
   `ThrottleStore` / `IdempotencyStore` / `CacheStore` adapters (ADR 0078).
+- **Sign-ins and memory:** checking one password takes 64 MiB, so an API process checks two at a
+  time and the other sign-ins wait. At most 64 wait, and none longer than 30 seconds. Past that
+  the answer is a 503 `password_checks_busy` with `Retry-After` (ADR 0250). With half a CPU, 25
+  people who sign in at the same moment are all served within 13 seconds, and the API takes at
+  most about 250 MiB. With a whole CPU they are served in 5 seconds. A higher
+  `PASSWORD_HASH_CONCURRENCY` does not help a small CPU: at 4 the last one waited as long, other
+  requests were slower, and the API took 130 MiB more. Every process has a limit and a line of
+  its own. The profile runs one API process. Two of them (`--workers 2`) took close to 500 MiB,
+  so give them more than 512 MiB.
 - **Background work runs in the profile's `worker` and `scheduler`** (ADR 0227): `terp jobs
   worker --forever` drains the durable outbox and `terp jobs scheduler` fires the declared
   schedules, both on the backend image. The template's profile always runs the two. With nothing

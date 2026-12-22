@@ -33,6 +33,14 @@ The security declaration (SecurityConfig, refused at production boot)
   purpose - a credential endpoint and an asset read share a process, not a counter, so
   exhausting one family must not 429 the other. The shape mirrors the per-mount
   max_request_bytes map: one way to scope a limit to a path, not two.
+- PASSWORD CHECKS TAKE TURNS (ADR 0250), and an app declares nothing for it. One check takes
+  64 MiB of memory, so an API process runs PASSWORD_HASH_CONCURRENCY of them at once (an
+  environment setting, 2 by default) and the other sign-ins wait. At most 64 wait, and none
+  longer than 30 seconds. Past that the answer is a 503 password_checks_busy with Retry-After:
+  a client of your own waits that long and tries again. Every worker process has a limit of
+  its own. A route of your own that calls hash_password or verify_password keeps to the limit
+  too, but it waits with its database connection in hand. Leave passwords to the login and
+  accounts modules: their routes wait first.
 - trusted_proxy_hops: NAME THE PROXY YOU ACTUALLY RUN BEHIND. It defaults to 0, meaning
   the direct TCP peer identifies the caller and X-Forwarded-For is ignored as
   attacker-supplied. Behind one reverse proxy (the shipped nginx profile) set 1, or every
