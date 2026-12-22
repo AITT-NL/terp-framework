@@ -20,22 +20,23 @@ import logging
 import math
 import re
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from typing import NoReturn
 
 from fastapi import FastAPI
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.cors import CORSMiddleware
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from terp.core._request_log import AccessLogMiddleware
+from terp.core._request_log import CLIENT_CLOSED, AccessLogMiddleware
 from terp.core.idempotency import IdempotencyStore, StoredResponse
 from terp.core._internal.idempotency_replay import replay_response  # arch-allow-no-internal-imports: kernel middleware alone binds a stored response for guarded replay; exposing this context writer would let app modules forge replay state
 from terp.core._internal.session_guard import read_only_request  # arch-allow-no-internal-imports: kernel middleware must prohibit persistence throughout replay authentication and dependencies before the route binder runs
 from terp.core.logging import request_id_ctx
+from terp.core.request_authorization import on_admitted
 from terp.core.routing import MUTATING_METHODS
 from terp.core.security import SecurityConfig, SecurityHeaders, client_ip
 from terp.core.throttling import InMemoryThrottleStore, ThrottleStore
@@ -392,11 +393,18 @@ class RequestSizeLimitMiddleware:
 
     A declared ``Content-Length`` over the cap is refused up front with a clean
     413. A body with no declared length (chunked/streaming) is counted on the fly
-    and the connection is dropped once the cap is exceeded, so an unbounded upload
-    cannot exhaust the worker.
+    and cut off once it passes the cap, so an unbounded upload cannot exhaust the
+    worker. The app then sees a client that went away, and whatever it answers, the
+    client gets the same 413 (ADR 0251); only an answer already under way is left alone.
+
+    A client that does go away halfway is no error of the app: it is written on the
+    access line as a 499, whether the app let the disconnect out or ended without an
+    answer.
 
     The cap for a given path comes from :class:`_RequestSizeCaps` — the global
-    ``max_bytes`` unless a longer mount prefix declares its own (ADR 0067).
+    ``max_bytes`` unless a longer mount prefix declares its own (ADR 0067). For a mount in
+    *after_guard* its own cap starts when the route's guard lets the caller through, and
+    whatever reads the body before that has the global one (ADR 0251).
     """
 
     def __init__(
@@ -405,9 +413,14 @@ class RequestSizeLimitMiddleware:
         *,
         max_bytes: int,
         overrides: Mapping[str, int] | None = None,
+        after_guard: Collection[str] = (),
     ) -> None:
         self.app = app
         self._caps = _RequestSizeCaps(max_bytes, overrides)
+        self._before_guard = _RequestSizeCaps(
+            max_bytes,
+            {mount: cap for mount, cap in (overrides or {}).items() if mount not in after_guard},
+        )
 
     def _cap_for(self, path: str) -> int:
         """The effective byte cap for *path*: its longest override prefix, else the global cap."""
@@ -418,24 +431,57 @@ class RequestSizeLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        cap = self._cap_for(scope.get("path", ""))
+        path = scope.get("path", "")
+        cap = self._cap_for(path)
         declared = _declared_length(scope)
         if declared is not None and declared > cap:
             await _send_too_large(send, cap)
             return
 
+        limit = min(cap, self._before_guard.for_path(path))
+
+        def allow_the_whole_cap() -> None:
+            nonlocal limit
+            limit = cap
+
+        on_admitted(scope, allow_the_whole_cap)
         seen = 0
+        passed: int | None = None  # the limit the body went over
+        gone = answered = False
 
         async def counting_receive() -> Message:
-            nonlocal seen
-            message = await receive()
-            if message["type"] == "http.request":
+            nonlocal seen, passed, gone
+            if passed is None:
+                message = await receive()
                 seen += len(message.get("body", b"") or b"")
-                if seen > cap:
-                    return {"type": "http.disconnect"}
-            return message
+                if seen <= limit:
+                    gone = message["type"] == "http.disconnect"
+                    return message
+                passed = limit
+            return {"type": "http.disconnect"}
 
-        await self.app(scope, counting_receive, send)
+        async def send_unless_cut_off(message: Message) -> None:
+            nonlocal answered
+            if answered or passed is None:
+                answered = True
+                await send(message)
+
+        try:
+            await self.app(scope, counting_receive, send_unless_cut_off)
+        except ClientDisconnect:
+            if answered:
+                raise
+        if answered:
+            return
+        if passed is not None:
+            await _send_too_large(send, passed)
+        elif gone:
+            await _send_json_error(
+                send,
+                CLIENT_CLOSED,
+                "client_closed_request",
+                "The client went away before it had sent the whole request.",
+            )
 
 
 class NonFiniteJsonMiddleware:
@@ -615,7 +661,9 @@ class IdempotencyMiddleware:
     whose declared allowance was larger accepted the body at the outer layer and then
     refused it here — the documented lever appeared to work and the request still failed.
     A body over the effective cap is refused with a typed 413 naming that cap, so an
-    over-sized upload never buffers in memory.
+    over-sized upload never buffers in memory. A mount whose allowance starts after the
+    guard keeps the global cap here, since this buffer comes before the guard: the size
+    limiter outside cuts the body off (ADR 0251).
     """
 
     _VALID_KEY = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")
@@ -877,6 +925,7 @@ def install_security_middleware(
     throttle_store: ThrottleStore,
     idempotency_store: IdempotencyStore,
     request_size_overrides: Mapping[str, int] | None = None,
+    request_sizes_after_guard: Collection[str] = (),
     rate_limit_overrides: Mapping[str, tuple[int, int]] | None = None,
 ) -> None:
     """Attach the full security stack to *app* from its central ``SecurityConfig``.
@@ -903,7 +952,8 @@ def install_security_middleware(
     ``max_request_bytes`` (ADR 0067); unmatched paths keep the global cap. **Both**
     body-bounding middlewares receive it: the idempotency buffer used to carry its own
     fixed 1 MiB default that nothing here passed, so a mount raising its declared
-    allowance was still refused one layer in.
+    allowance was still refused one layer in. *request_sizes_after_guard* names the
+    mounts whose cap starts once the guard let the caller through (ADR 0251).
     """
     # One declared list, installed through one call. ``add_middleware`` wraps whatever is
     # already there, so the first entry ends up nearest the app and the last outermost;
@@ -922,6 +972,7 @@ def install_security_middleware(
             RequestSizeLimitMiddleware,
             max_bytes=config.max_request_bytes,
             overrides=request_size_overrides,
+            after_guard=request_sizes_after_guard,
         ),
     ]
     if config.rate_limit.enabled:

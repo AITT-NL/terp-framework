@@ -361,6 +361,14 @@ class ModuleSpec:
     file upload) can accept more than the global cap without widening it for
     every other endpoint (ADR 0067). ``None`` (the default) keeps the global cap.
 
+    ``large_body_after_guard`` makes that ceiling one for a caller the guard let through,
+    as ADR 0067 meant it (ADR 0251); until then a body is held to the global cap. Set it
+    when the routes that need the ceiling read the body themselves, in the handler, as the
+    files upload does. Leave it off for a module whose large body is JSON or a body
+    parameter: the framework reads those before the guard. The body comes at the client's
+    pace, so such a route gives its database connection back before it reads
+    (``session.rollback()``).
+
     ``rate_limit`` is the same declaration for request *rate* (ADR 0138), and is
     the half that was missing. An app's general limit is sized for its ordinary
     traffic; a route that verifies credentials is not ordinary traffic, because
@@ -433,6 +441,7 @@ class ModuleSpec:
     tenant_scoped: bool = False
     read_only: bool = False
     max_request_bytes: int | None = None
+    large_body_after_guard: bool = False
     #: Declared as a mapping and normalised to a tuple of pairs, for the reason
     #: ``SecurityConfig.rate_limit_overrides`` is: every other field on this frozen
     #: dataclass is hashable and a dict field would quietly take that away.

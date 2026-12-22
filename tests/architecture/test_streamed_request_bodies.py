@@ -24,6 +24,7 @@ import pytest
 from fastapi import APIRouter, Body, FastAPI, Request
 from sqlalchemy import Engine
 from sqlmodel import SQLModel, create_engine, select
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import ClientDisconnect, HTTPConnection
 from starlette.responses import PlainTextResponse
 
@@ -151,8 +152,22 @@ async def _ends_without_an_answer(scope: Any, receive: Any, send: Any) -> None:
         pass
 
 
+class _MiddlewareOfTheApp(BaseHTTPMiddleware):
+    """What an app adds itself, a tenant resolver say: it sits between the limit and the routes."""
+
+    async def dispatch(self, request: Request, call_next: Any) -> Any:
+        return await call_next(request)
+
+
 @pytest.mark.parametrize(
-    "app", [_lets_the_disconnect_out, _answers_the_disconnect_itself, _ends_without_an_answer]
+    "app",
+    [
+        _lets_the_disconnect_out,
+        _MiddlewareOfTheApp(_lets_the_disconnect_out),
+        _answers_the_disconnect_itself,
+        _ends_without_an_answer,
+    ],
+    ids=["lets-it-out", "behind-a-middleware", "answers-it", "ends-silently"],
 )
 def test_a_body_without_a_length_gets_the_limit_s_own_answer(app: Any) -> None:
     """Whatever the app makes of the body that was cut off, the client reads why it was."""
@@ -180,7 +195,8 @@ def test_nothing_more_is_read_from_the_client_once_the_body_was_cut_off() -> Non
 
 
 def test_an_answer_already_under_way_is_left_alone() -> None:
-    """A second status line would break the one the client is reading."""
+    """A second status line would break the one the client is reading, so an app that began to
+    answer finishes, and one that fails halfway through its answer fails as it always did."""
 
     async def answers_first(scope: Any, receive: Any, send: Any) -> None:
         await send({"type": "http.response.start", "status": 200, "headers": []})
@@ -188,8 +204,14 @@ def test_an_answer_already_under_way_is_left_alone() -> None:
             pass
         await send({"type": "http.response.body", "body": b"done", "more_body": False})
 
-    got = _exchange(RequestSizeLimitMiddleware(answers_first, max_bytes=10), [b"x" * 6] * 3)
-    assert (got.status, got.body, got.raised) == (200, b"done", None)
+    async def breaks_off_its_answer(scope: Any, receive: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await Request(scope, receive).body()
+
+    finished = _exchange(RequestSizeLimitMiddleware(answers_first, max_bytes=10), [b"x" * 6] * 3)
+    assert (finished.status, finished.body, finished.raised) == (200, b"done", None)
+    broken = _exchange(RequestSizeLimitMiddleware(breaks_off_its_answer, max_bytes=10), [b"x" * 6] * 3)
+    assert (broken.status, broken.body) == (200, b"") and isinstance(broken.raised, ClientDisconnect)
 
 
 def test_a_failure_of_the_app_is_not_mistaken_for_the_cut_off_body() -> None:
@@ -290,6 +312,15 @@ def test_a_deployment_s_own_number_starts_after_the_guard_too() -> None:
     assert (before.answer, before.taken) == ((413, "request_too_large"), 15)
     after = _exchange(app, [b"x" * 5] * 40, path=path, headers={**_SIGNED_IN, "content-type": "text/plain"})
     assert json.loads(after.body) == {"received": 200}
+
+
+def test_a_module_s_own_smaller_number_holds_before_the_guard_as_well() -> None:
+    """The general limit may be the larger of the two. It is a limit until the guard, not a grant."""
+    app = _app(_after_the_guard(), request_size_overrides={"intake": 7})
+    path, headers = READ_BEFORE_THE_GUARD["json"]
+    got = _exchange(app, [b"5" * 5] * 2, path=path, headers=headers)
+    assert got.answer == (413, "request_too_large")
+    assert "7-byte limit" in json.loads(got.body)["detail"]
 
 
 def test_a_caller_the_guard_refuses_has_nothing_read() -> None:

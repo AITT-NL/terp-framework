@@ -85,7 +85,7 @@ from terp.core._internal.session_guard import read_only_request
 from terp.core._internal.row_reader import bind_request_reader  # arch-allow-no-internal-imports: the kernel composition root binds each request's reader for the owner read filter; app modules must not bind a reader or its role
 from terp.core.row_access import row_access_refusal
 from terp.core.module_spec import ModuleSpec, Policy, decide
-from terp.core.request_authorization import retain_authorization
+from terp.core.request_authorization import admit, retain_authorization
 from terp.core.request_authorization import _AUTHORIZATION_SCOPE_KEY, RequestAuthorization, declared_rank_only
 from terp.core.decisions import decision_set_refusal
 from terp.core.passwords import configure_password_policy
@@ -280,6 +280,7 @@ def build_guard(
             actor_id=None if principal is None else principal.id,
         )
         if decision.allowed:
+            admit(scope)
             if method in MUTATING_METHODS and not applied.is_public:
                 retain_authorization(scope, session, lambda active: evaluate(active).allowed)
             return
@@ -2035,6 +2036,9 @@ def create_app(
             idempotency_store if idempotency_store is not None else InMemoryIdempotencyStore()
         ),
         request_size_overrides=_request_size_override_map(collected, request_size_overrides),
+        request_sizes_after_guard=[
+            f"/api/v1/{spec.name}" for spec in collected if spec.large_body_after_guard
+        ],
         rate_limit_overrides=_rate_limit_override_map(collected, resolved_plane.security),
     )
     if principal_provider is not get_principal:
