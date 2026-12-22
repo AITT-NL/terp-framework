@@ -29,10 +29,12 @@ from terp.core import AppError, settings
 
 _Endpoint = TypeVar("_Endpoint", bound=Callable[..., object])
 
-#: How many requests may wait.
+#: How many requests may wait. Half a CPU checks about two passwords a second, so this is what it
+#: can serve within the longest wait. More would stand in line only to be refused at the end.
 _PLACES = 64
 
-#: How long one may wait, in seconds.
+#: How long one may wait, in seconds. On half a CPU the last of 25 people who sign in at the same
+#: moment is served after 12, and a proxy in front of an app commonly gives up after 60.
 _LONGEST_WAIT = 30
 
 
