@@ -12,6 +12,11 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- `useVersionedEditor` no longer reports every 409 as a newer version of the record. A
+  refusal by a business rule or a duplicate value leaves `issue` empty and keeps the
+  draft, so the user can correct it and save again. `stale_data`, a 412, a 409 without a
+  code and a newer version the page already knows still ask for a fresh copy.
+
 - The request session accepts `UNION`, `INTERSECT` and `EXCEPT` of ordinary selects as
   reads, without a write scope. Every branch keeps its row scope. A branch that writes is
   still refused.

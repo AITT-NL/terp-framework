@@ -83,8 +83,10 @@ function editor<R extends RecordVersion, D>(record: R, project: (row: R) => D) {
         if (!active) return false;
         const refused = error instanceof ApiError && error.status >= 400 && error.status < 500
           && error.status !== 408;
-        const stale = refused && (error.code === "stale_data" || error.status === 409
-          || error.status === 412 || state.latest.version > base.version);
+        // Only a newer version makes a draft stale. A business rule or a duplicate name also
+        // answers 409, under its own code, and refuses the same draft on a fresh copy too.
+        const stale = refused && (error.status === 412 || state.latest.version > base.version
+          || (error.status === 409 && (error.code ?? "stale_data") === "stale_data"));
         update({ saving: false, error, issue: !refused ? "interrupted" : stale ? "conflict" : null });
         return false;
       }
@@ -97,6 +99,8 @@ function editor<R extends RecordVersion, D>(record: R, project: (row: R) => D) {
  * component survives switching either. Project only editable fields and replace
  * drafts immutably. A save returns true on confirmation. After a conflict or an
  * interrupted response, fetch a fresh row and let the user explicitly resolve it.
+ * Any other refusal leaves issue null: show the reason in error and let the user
+ * change the draft and save again.
  */
 export function useVersionedEditor<R extends RecordVersion, D>(
   record: R, project: (row: R) => D, scope?: string,

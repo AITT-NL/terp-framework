@@ -41,6 +41,11 @@ invariants again. A draft belongs to a caller, workspace and record. A backgroun
 read cannot silently rebase a dirty draft. After an interrupted response the user
 can fetch the persisted row and explicitly discard or reconcile changes.
 
+A refusal asks for a fresh row only when the record has a newer version. A business rule
+answers 409 as well, and refuses the same draft on a fresh row, so sending the user back to
+the latest copy never ends. The editor keeps such a draft, reports the reason and lets the
+user change it.
+
 ## Boundaries and verification
 
 These checks see changes visible to the database transaction at its last check.
