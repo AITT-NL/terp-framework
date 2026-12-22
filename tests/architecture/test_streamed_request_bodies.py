@@ -11,6 +11,7 @@ and how much of the body it asked for.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import json
 import logging
@@ -20,6 +21,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Annotated, Any, BinaryIO
 
+import anyio
 import pytest
 from fastapi import APIRouter, Body, FastAPI, Request
 from sqlalchemy import Engine
@@ -36,6 +38,7 @@ from terp.capabilities.files import (
     reset_storage_backend,
     set_storage_backend,
 )
+from terp.capabilities.files.router import upload_file
 from terp.core import (
     ADMIN,
     ControlPlane,
@@ -456,6 +459,29 @@ def test_no_database_connection_is_held_while_an_upload_arrives(engine: Engine, 
     assert got.status == 201, got.body
     assert len(held) > 40 and set(held) == {0}
     assert json.loads(got.body)["owner_id"] == str(_CALLER.id)
+
+
+def test_the_connection_goes_back_while_every_shared_thread_is_busy(engine: Engine) -> None:
+    """An upload does not queue for one of them to give its connection back: it has a thread of
+    its own for that."""
+    held: list[int] = []
+
+    async def receive() -> dict[str, Any]:
+        held.append(engine.pool.checkedout())
+        return {"type": "http.disconnect"}
+
+    async def upload() -> None:
+        threads = anyio.to_thread.current_default_thread_limiter()
+        threads.total_tokens = 1
+        await threads.acquire_on_behalf_of("another request")
+        request = Request({"type": "http", "headers": [(b"content-type", _FORM["content-type"].encode())]}, receive)
+        with WriteGuardedSession(engine) as session, anyio.move_on_after(2), contextlib.suppress(ClientDisconnect):
+            session.exec(select(File.id)).first()
+            held.append(engine.pool.checkedout())
+            await upload_file(request, session)
+
+    anyio.run(upload)
+    assert held == [1, 0], "the body is asked for once the connection is back in the pool"
 
 
 def test_other_requests_are_answered_while_a_file_is_stored(engine: Engine, stored: Path) -> None:
