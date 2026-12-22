@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
+from itertools import chain
 from stat import S_ISREG
 
 from sqlmodel import SQLModel
@@ -19,6 +20,8 @@ from terp.cli.rule_formula_examples import (
     formula_plans,
 )
 from terp.cli.rule_historical_examples import bound_edit, by_status, condition_history
+from terp.cli.rule_kinds import unhandled_kind
+from terp.cli.rule_lock_examples import lock_coverage
 from terp.cli.rule_steps import inclusive_decimal_bound
 from terp.cli.rule_transition_examples import transition_coverage
 from terp.cli.rules_approvals import APPROVALS, _decisions
@@ -210,6 +213,7 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
     boundaries = []
     historical = []
     transitions = []
+    locks = []
     other_issues = defaultdict(list)
     leaves = defaultdict(list)
     formulas = []
@@ -225,9 +229,13 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
         comparable = {
             name for name in editable if _scalar_kind(columns[name]) is not None
         }
-        for rule in declarations:
-            key = rule["id"]
-            checked = _checked_examples(by_rule[key], editable, columns, soft_delete)
+        by_id = {rule["id"]: rule for rule in declarations}
+        typed = {
+            key: _checked_examples(by_rule[key], editable, columns, soft_delete)
+            for key in by_id
+        }
+        for key, rule in by_id.items():
+            checked = typed[key]
             if rule["kind"] == "derived":
                 criteria, issues = formula_coverage(rule, plans[key], checked, editable)
                 formulas.extend(criteria)
@@ -239,6 +247,14 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
                     transitions.extend(criteria)
                     other_issues["transition_disagreements"].extend(issues)
                 continue
+            if rule["kind"] == "locked_fields":
+                every = chain.from_iterable(typed.values())
+                criteria, issues = lock_coverage(rule, by_id, every)
+                locks.extend(criteria)
+                other_issues["lock_disagreements"].extend(issues)
+                continue
+            if rule["kind"] != "invariant":
+                raise unhandled_kind(rule, "The rule example check")
             calculations = {
                 name: producers[name] for name in rule["reads"] if name in producers
             }
@@ -314,6 +330,7 @@ def _table_coverage(tables, examples, plans, *, soft_delete_tables=()):
             for name in ("null_tests", "text_comparisons", "column_comparisons")
         },
         "transitions": sorted(transitions, key=lambda item: item["ruleId"]),
+        "field_locks": sorted(locks, key=lambda item: (item["ruleId"], item["from"])),
     }
 
 
@@ -362,16 +379,7 @@ def verify_examples(root, note_prefix):
                 "except (OSError, ValueError) as exc: sys.exit(str(exc))",
             )
         else:
-            report = {
-                "boundaries": [],
-                "historical_edits": [],
-                "transitions": [],
-                "null_tests": [],
-                "text_comparisons": [],
-                "column_comparisons": [],
-                "formulas": [],
-                "formula_disagreements": [],
-            }
+            report = _table_coverage([], [], {})
+        return render_examples(report, note_prefix)
     except (OSError, ValueError) as exc:
         return 1, f"Could not check {EXAMPLES}. {exc}", {"examples_state": "unreadable"}
-    return render_examples(report, note_prefix)

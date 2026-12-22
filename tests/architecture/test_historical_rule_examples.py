@@ -209,6 +209,7 @@ def test_only_rules_in_the_inspected_graph_contribute_examples(tmp_path, monkeyp
         "boundaries": [],
         "historical_edits": [],
         "transitions": [],
+        "field_locks": [],
         "null_tests": [],
         "text_comparisons": [],
         "column_comparisons": [],
