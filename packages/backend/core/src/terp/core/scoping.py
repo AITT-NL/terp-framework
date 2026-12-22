@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from sqlalchemy import Column, Select, Table, event, literal_column
@@ -69,6 +71,25 @@ def registered_scope_predicates() -> tuple[ScopePredicate, ...]:
     return tuple(_scope_predicates)
 
 
+_archived: ContextVar[frozenset[type]] = ContextVar("terp_archived_reads", default=frozenset())
+
+
+@contextmanager
+def including_archived_rows(model: type) -> Iterator[None]:
+    """Read *model*'s archived rows too, to judge a save and never to show a row (ADR 0248).
+
+    A service can save a row that was archived earlier, so a field lock has to find its stored
+    values. Only the soft-delete filter steps aside, and only for *model*: the owner filter,
+    tenancy and every registered predicate still apply. Keep the block to that one read. An app
+    module may not open it: ``no_internal_imports`` refuses the name (``KERNEL_ONLY_CONTROLS``).
+    """
+    token = _archived.set(_archived.get() | {model})
+    try:
+        yield
+    finally:
+        _archived.reset(token)
+
+
 def apply_row_scope(model: type[SQLModel], query: SelectOfScalar) -> SelectOfScalar:
     """Compose the framework's non-droppable row scope onto *query* for *model*.
 
@@ -84,7 +105,7 @@ def apply_row_scope(model: type[SQLModel], query: SelectOfScalar) -> SelectOfSca
     and it is a no-op for a model with no scope trait. An owner table's rows are narrowed
     to the ones its reader may see (:func:`~terp.core.row_access.owner_read_scope`, ADR 0238).
     """
-    if issubclass(model, SoftDeleteMixin):
+    if issubclass(model, SoftDeleteMixin) and model not in _archived.get():
         query = query.where(model.deleted_at.is_(None))  # type: ignore[attr-defined]
     query = owner_read_scope(model, query)
     for predicate in _scope_predicates:

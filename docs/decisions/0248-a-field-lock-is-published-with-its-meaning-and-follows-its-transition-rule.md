@@ -73,6 +73,10 @@ hold in the state a row starts in.
 - **The readers.** `terp.cli.rule_locks` refuses and compares
   (`tests/architecture/test_rule_locks.py`), and `terp.cli.rule_text` explains
   (`tests/architecture/test_lock_review.py`).
+- **Nothing else about the table.** A lock reads the stored values of an archived row too, so
+  such a row can be saved as it could without a lock
+  (`tests/architecture/test_locked_transaction.py`). `no_internal_imports` keeps that read out
+  of an app's reach.
 - **The guide.** `terp guide field-locks`, whose model and request test run as printed in
   `tests/architecture/test_guide_snippets.py`.
 
