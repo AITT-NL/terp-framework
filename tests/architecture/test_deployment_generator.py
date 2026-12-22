@@ -872,12 +872,51 @@ def test_the_published_tables_carry_every_base_by_digest_and_say_where_it_came_f
     assert set(BASE_IMAGE_SOURCES) == set(BASE_IMAGE_NAMES)
     for base in tables.base_images.images:
         assert re.fullmatch(r"[a-z0-9./-]+@sha256:[0-9a-f]{64}", base.image), base
-    assert tables.system_packages.packages == (), "empty until a measured need"
+    assert tables.system_packages.packages == (
+        "libgl1", "libice6", "libsm6", "libx11-6", "libxext6", "libxfixes3",
+        "libxi6", "libxkbcommon0", "libxrender1", "python3.13",
+    )
     assert [recipe.kind for recipe in tables.recipes] == ["postgres"]
     assert {entry.kind for entry in tables.datastores.entries} <= {
         recipe.kind for recipe in tables.recipes
     }, "every published kind has a recipe"
     assert tables.recipe("redis") is None
+
+
+def test_runtime_inputs_are_closed_ordered_and_only_change_the_backend() -> None:
+    tables = published_tables()
+    def render(*names: str) -> dict[str, bytes]:
+        app = dataclasses.replace(_seed(), system_packages=names)
+        files, found = generate(app, "demo", tables=tables, frontend_lock=True)
+        assert not found
+        return files
+
+    base = render()
+    assert b"apt-get" not in render("python3.13")[BACKEND_DOCKERFILE]
+    assert b"python:3.15-slim" in render("libgl1")[BACKEND_DOCKERFILE]
+    files = render("libxrender1", "python3.13", "libgl1")
+    assert files == render("libgl1", "libxrender1", "python3.13")
+    recipe = files.pop(BACKEND_DOCKERFILE).decode()
+    base.pop(BACKEND_DOCKERFILE)
+    assert files == base
+    assert recipe.count(tables.base_images.get("python313").image) == 2
+    assert "python:3.15" not in recipe and "@@" not in recipe
+    assert recipe.count("apt-get install") == 1
+    assert "--no-install-recommends libgl1 libxrender1 " in recipe
+    assert recipe.index("FROM python@", recipe.index("AS app")) < recipe.index("apt-get")
+    sources = json.loads(pathlib.Path(generator.__file__).with_name("system-packages.json").read_text())
+    for name in tables.system_packages.packages:
+        if name != "python3.13":
+            entry = sources["packages"][name]
+            assert f"/{entry['snapshot']}/ {entry['suite']} main" in recipe
+    app = dataclasses.replace(_seed(), system_packages=("libgl1",), units=())
+    _, found = generate(app, "demo", tables=tables, frontend_lock=True)
+    assert any("requires a backend image" in f.message for f in found)
+    fake = read_system_packages({"packages": {"bad;exit": {}}})
+    app = dataclasses.replace(_seed(), system_packages=("bad;exit",))
+    files, found = generate(app, "demo", tables=dataclasses.replace(tables, system_packages=fake),
+                            frontend_lock=True)
+    assert not files and "no runtime recipe" in found[0].message
 
 
 _BASES = json.loads(

@@ -10,9 +10,8 @@ builds from by shipping them, and moving one is a release like any other:
   Dockerfiles build from. A tag can move between two builds of one commit; a digest cannot.
   The template pins the same digests, because its Dockerfiles are the generator's render;
 * **the system-package table** (``system-packages.json``): the operating-system packages a
-  declaration may ask for in ``generator.systemPackages``. Empty in this release, so every
-  name is refused, and the first entry waits for a measured need and a pinned source two
-  cold builds read alike;
+  declaration may ask for in ``generator.systemPackages``. The interpreter comes from an image index
+  and libraries from a dated Debian archive (ADR 0249);
 * **a kind recipe** per datastore kind: what a ``kind`` unit's service carries beyond its
   image - where its data lives, how it says it is healthy, its own environment, and the
   variable the backend units reach it through. Framework-internal, so it is Python here
@@ -36,7 +35,7 @@ SYSTEM_PACKAGES_FILE = "system-packages.json"
 #: The bases the generated Dockerfiles name, each once: the backend's interpreter, the uv
 #: binary its build stages mount, the frontend's build toolchain and its web server, and the
 #: browsers the conformance suite runs in (ADR 0219).
-BASE_IMAGE_NAMES = ("nginx", "node", "playwright", "python", "uv")
+BASE_IMAGE_NAMES = ("nginx", "node", "playwright", "python", "python313", "uv")
 
 #: How the Playwright base's tag names its release, which the suite's own ``@playwright/test``
 #: must be: the image holds the browsers of that release alone (ADR 0219).
@@ -61,6 +60,10 @@ BASE_IMAGE_SOURCES: dict[str, str] = {
         "2026-11-23: the OCI image index for Playwright 1.62.1 on Ubuntu 24.04, its browsers "
         "installed for that release, for linux/amd64 and arm64; the index digest was recomputed "
         "from the registry response"
+    ),
+    "python313": (
+        "the registry's OCI image index for python:3.13-slim, read 2026-12-22 from "
+        "Docker Hub (library/python)"
     ),
     "python": (
         "the registry's OCI image index for python:3.15-slim, read 2026-12-10 from the "
@@ -135,7 +138,7 @@ def read_base_images(raw: Any) -> BaseImageTable:
 
 @dataclass(frozen=True)
 class SystemPackageTable:
-    """The packages a declaration may name; an entry's own shape waits for its first use."""
+    """The package names a declaration may request. Only framework recipes can install them."""
 
     packages: tuple[str, ...]
 

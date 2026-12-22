@@ -12,6 +12,11 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Generated backends can choose Python 3.13 and the graphics libraries listed
+  in the system package table. Both Python stages use the same pinned image.
+  Generated Chromium suites can opt into a temporary trusted HTTPS origin.
+  Update the runner before opting in. See the deployment guide and ADR 0249.
+
 - **A table can lock fields by status.** `LockedFields` in a table's `Rules` says in which
   states some fields can change, such as the amounts of a quote while it is a draft. Any other
   change is a 409 with the owner's sentence at the field, whichever service, import or job the

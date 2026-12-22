@@ -20,6 +20,8 @@ import pytest
 from terp.arch.deployment import published_tables, reader
 from terp.arch.deployment.generator import (
     OWNED_PATHS,
+    HTTPS_COMMAND,
+    HTTPS_MARKER,
     SUITE_COMMAND,
     SUITE_DOCKERFILE,
     SUITE_LOCK,
@@ -31,7 +33,7 @@ from terp.arch.deployment.tables import TableError, read_base_images
 from terp.cli.release import _render as _signer_render
 from terp.cli.release import sign
 from terp.cli.release._common import ReleaseError, write_document
-from terp.cli.release._git import Tree
+from terp.cli.release._git import Tree, head
 from terp.cli.release._plan import release_plan
 from terp.cli.release.manifest import parse
 from tests.architecture.release_fixtures import PROJECT, app_files, committed_app
@@ -63,6 +65,24 @@ def test_the_suite_s_dockerfile_is_rendered_where_its_lock_is_committed_alone() 
     assert {path: data for path, data in with_lock.items() if path != SUITE_DOCKERFILE} == without, (
         "the suite changes no other file"
     )
+
+
+def test_the_https_launcher_is_locked_discovered_offline_and_signed(tmp_path: pathlib.Path) -> None:
+    app = app_files(suite=True)
+    app[HTTPS_MARKER] = b""
+    files, found = generate(_declared(app), PROJECT, tables=published_tables(),
+                            frontend_lock=True, conformance_lock=True, conformance_https=True)
+    assert not found
+    app.update(files)
+    text = files[SUITE_DOCKERFILE].decode()
+    assert text.index("libnss3-tools") < text.index("USER pwuser") < text.index("RUN --network=none")
+    assert "--list --reporter=list" in text
+    assert text.rstrip().endswith("CMD " + json.dumps(list(HTTPS_COMMAND)))
+    plan = _plan(tmp_path, app)
+    repo = tmp_path / "repo"
+    assert sign._suite(plan, Tree.read(repo, head(repo)[0])) == {
+        "image": SUITE, "command": list(HTTPS_COMMAND), "target": "web", "reads": SUITE_READS,
+    }
 
 
 def test_the_suite_s_dockerfile_builds_on_the_pinned_playwright_and_runs_its_command() -> None:
