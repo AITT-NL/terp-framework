@@ -75,14 +75,19 @@ def decimal_dependencies(model, schema):
                     }
                 ]
             ) from None
-        # Another body dependency can make FastAPI embed the generated DTO
-        # under its parameter name. Check both shapes, including wire aliases.
-        if isinstance(body, dict):
-            check_payload(body, ("body",))
-            if isinstance(body.get("payload"), dict):
-                check_payload(body["payload"], ("body", "payload"))
-
-    def check_payload(body, location):
+        # Mounted dependencies may embed the DTO under the handler's payload
+        # parameter. As in _request_log, prefer the effective route on lazy mounts.
+        context = request.scope.get("fastapi", {}).get("effective_route_context")
+        route = context or request.scope["route"]
+        location = ("body",)
+        if (
+            isinstance(body, dict)
+            and route.body_field.field_info.annotation is not schema
+        ):
+            body = body.get("payload")
+            location += ("payload",)
+        if not isinstance(body, dict):
+            return
         for name, column in fields.items():
             value = body.get(name)
             if isinstance(value, Decimal) and column.decimal(value) is None:

@@ -214,7 +214,7 @@ def test_embedded_payload_and_empty_alias_are_checked(engine):
     class Aliased(Patch):
         hours: Decimal | None = InputField(None, validation_alias="")
 
-    def extra(metadata: Annotated[str, Body()] = "default"):
+    def extra(hours: Annotated[float, Body()] = 0):
         pass
 
     app = FastAPI()
@@ -229,7 +229,9 @@ def test_embedded_payload_and_empty_alias_are_checked(engine):
 
     app.dependency_overrides[get_session] = sessions
     with TestClient(app) as http:
-        ticket = http.post("/", json={"payload": {"hours": 3.0}}).json()
+        response = http.post("/", json={"payload": {"hours": 3.0}, "hours": 3.125})
+        assert response.status_code == 201
+        ticket = response.json()
         url = "/" + ticket["id"]
         for key in ("hours", ""):
             body = (
