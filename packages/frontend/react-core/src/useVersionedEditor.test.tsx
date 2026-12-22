@@ -11,8 +11,9 @@ const third = { ...first, version: 3, title: "Third" };
 
 function deferred() {
   let resolve!: (row: typeof first) => void;
-  const promise = new Promise<typeof first>((done) => { resolve = done; });
-  return { promise, resolve };
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<typeof first>((done, refuse) => { resolve = done; reject = refuse; });
+  return { promise, resolve, reject };
 }
 
 function mounted() {
@@ -69,6 +70,9 @@ it.each(["id", "scope", "unmount"])("expires stale actions after %s changes", as
 
 it.each([
   [new ApiError("stale", { status: 409 }), "conflict"],
+  [new ApiError("stale", { status: 409, code: "stale_data" }), "conflict"],
+  [new ApiError("changed", { status: 412 }), "conflict"],
+  [new ApiError("refused by a rule", { status: 409, code: "conflict" }), null],
   [new ApiError("invalid", { status: 422 }), null],
   [new ApiError("server", { status: 500 }), "interrupted"],
   [new Error("connection lost"), "interrupted"],
@@ -88,6 +92,31 @@ it.each([
   expect(result.current).toMatchObject({ issue: null, draft: "Second", dirty: false });
 });
 
+
+it("lets the user correct a draft a business rule refused, without fetching the row again", async () => {
+  const { result } = mounted();
+  const refusal = new ApiError("The request conflicts with the current state.", {
+    status: 409, code: "conflict", fields: { title: "Change the title in draft." },
+  });
+  act(() => result.current.setDraft("refused"));
+  await act(async () => { await result.current.save(async () => { throw refusal; }); });
+  expect(result.current).toMatchObject({ issue: null, error: refusal, draft: "refused", dirty: true });
+  act(() => result.current.setDraft("accepted"));
+  const write = vi.fn(async () => second);
+  await act(async () => { expect(await result.current.save(write)).toBe(true); });
+  expect(write).toHaveBeenCalledWith("accepted", first.version, first.id);
+});
+
+it("still calls a refusal stale when a newer version of the row is known", async () => {
+  const { result, rerender } = mounted();
+  const pending = deferred();
+  act(() => { result.current.setDraft("mine"); void result.current.save(() => pending.promise); });
+  rerender({ row: second, scope: "one" });
+  await act(async () => {
+    pending.reject(new ApiError("refused by a rule", { status: 409, code: "conflict" }));
+  });
+  expect(result.current).toMatchObject({ issue: "conflict", latest: second });
+});
 
 it("clears a reverted edit and adopts the confirmed version for edits made during save", async () => {
   const { result } = mounted();
