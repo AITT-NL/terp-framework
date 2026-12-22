@@ -64,15 +64,15 @@ def test_example_operations_are_classified_individually():
     assert update["transition"]["revision"].startswith("sha256:")
 
 
-# Once per worker: a parallel run can come back to this file after another one, and a table
-# cannot be defined twice in one process.
+# Once per worker, under a name no other test scaffolds: a table cannot be defined twice in
+# one process, and a parallel run can mix this file with any other.
 @pytest.fixture(scope="session")
 def generated(tmp_path_factory):
     root = tmp_path_factory.mktemp("facts")
-    new_module("parcels", root=root, package="factapp")
+    new_module("consignments", root=root, package="factapp")
     sys.path.insert(0, str(root))
     try:
-        yield importlib.import_module("factapp.modules.parcels.module").module
+        yield importlib.import_module("factapp.modules.consignments.module").module
     finally:
         sys.path.remove(str(root))
         for name in list(sys.modules):
@@ -119,7 +119,7 @@ def test_a_matching_signature_is_insufficient(
     from dataclasses import replace
     import importlib.util
 
-    source = sys.modules["factapp.modules.parcels.router"].__file__
+    source = sys.modules["factapp.modules.consignments.router"].__file__
     path = tmp_path / "changed.py"
     path.write_text(Path(source).read_text().replace(original, changed))
     spec = importlib.util.spec_from_file_location("changed", path)
@@ -132,15 +132,15 @@ def test_a_matching_signature_is_insufficient(
 
 
 def _factory(generated, **changes):
-    schemas = sys.modules["factapp.modules.parcels.schemas"]
+    schemas = sys.modules["factapp.modules.consignments.schemas"]
     options = dict(
-        read_schema=schemas.ParcelRead,
-        create_schema=schemas.ParcelCreate,
-        update_schema=schemas.ParcelUpdate,
+        read_schema=schemas.ConsignmentRead,
+        create_schema=schemas.ConsignmentCreate,
+        update_schema=schemas.ConsignmentUpdate,
     )
     router = build_crud_router(generated.services[0](), **(options | changes))
     return create_app(
-        [ModuleSpec(name="parcels", router=router, policy=Policy.default())]
+        [ModuleSpec(name="consignments", router=router, policy=Policy.default())]
     )
 
 
@@ -182,7 +182,7 @@ def test_duplicate_ids_are_withheld(generated):
         generated,
         ModuleSpec(name="headless", policy=Policy.default()),
     )
-    app.include_router(generated.router, prefix="/parcels")
+    app.include_router(generated.router, prefix="/consignments")
     with pytest.warns(UserWarning, match="Duplicate Operation ID"):
         data = report(app)
     assert len(data["operations"]) == 5
