@@ -213,11 +213,14 @@ def _changes(before, after):
         }
         for field in fields:
             sides = _editable(before, table, column, field), _editable(after, table, column, field)
-            for state in _states(now) if sides != (None, None) else ():
-                old = _access(graph, state, sides[0]) if state in _states(graph) else None
-                new = _access(now, state, sides[1])
-                if old != new:
-                    grouped.setdefault((table, column, state, json.dumps([old, new])), []).append(field)
+            old = {state: _access(graph, state, sides[0]) for state in _states(graph)}
+            new = {state: _access(now, state, sides[1]) for state in _states(now)}
+            if all(access == {"when": "now"} for access in (*old.values(), *new.values())):
+                continue
+            for state in new:
+                pair = [old.get(state), new[state]]
+                if pair[0] != pair[1]:
+                    grouped.setdefault((table, column, state, json.dumps(pair)), []).append(field)
     entries = [
         {"table": table, "stateColumn": column, "state": state, "fields": sorted(fields),
          "before": json.loads(pair)[0], "after": json.loads(pair)[1], "effect": _effect(*json.loads(pair))}

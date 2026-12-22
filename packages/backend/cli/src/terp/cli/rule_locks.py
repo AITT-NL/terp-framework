@@ -148,10 +148,15 @@ class _Surface:
                 self.locks[lock["table"], lock["body"]["state"], field].append(frozenset(lock["body"]["editableIn"]))
                 self.fields[lock["table"]].add(field)
 
-    def editable(self, table: str, column: str, field: str) -> frozenset[str] | None:
-        """The states of *column* in which *field* can change, or None for every state."""
-        if (table, field) in self.inputs:
-            inputs = [self.editable(table, column, name) for name in self.inputs[table, field]]
+    def editable(
+        self, table: str, column: str, field: str, within: frozenset[str] = frozenset()
+    ) -> frozenset[str] | None:
+        """The states of *column* in which *field* can change, or None for every state.
+
+        *within* holds the calculations that led here, so a record with a loop still ends."""
+        if (table, field) in self.inputs and field not in within:
+            reads = self.inputs[table, field]
+            inputs = [self.editable(table, column, name, within | {field}) for name in reads]
             return None if None in inputs else frozenset().union(*inputs)
         allowed = self.locks.get((table, column, field))
         return frozenset.intersection(*allowed) if allowed else None
@@ -186,9 +191,9 @@ def lock_changes(previous: Mapping[str, Rule], current: Mapping[str, Rule]) -> l
         moved = defaultdict(list)
         for field in sorted(old.fields[table] | new.fields[table]):
             sides = old.editable(table, column, field), new.editable(table, column, field)
-            if sides == (None, None):
-                continue
             was, now = accesses(before, sides[0]), accesses(after, sides[1])
+            if all(access == NOW for access in (*was.values(), *now.values())):
+                continue
             for state in now:
                 if was.get(state) != now[state]:
                     moved[state, json.dumps([was.get(state), now[state]])].append(field)

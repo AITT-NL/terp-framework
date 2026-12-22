@@ -906,6 +906,54 @@
       "body": {"state": "status", "editableIn": ["draft"], "fields": ["amount", "note"]},
       "contentHash": "sha256:cceda108b5a315c34f654e9cf1c4eb2e1277d5d5cffa84b468fa1155d442585d"
     },
+    "detour terms, amount only": {
+      "id": "booking.terms",
+      "table": "booking",
+      "kind": "locked_fields",
+      "says": "Change the terms of a booking only while it is a draft.",
+      "semanticsVersion": 1,
+      "columns": {
+        "amount": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+        "status": {"type": "text", "nullable": false, "personal": false}
+      },
+      "reads": ["amount", "status"],
+      "writes": [],
+      "dependencies": {"booking.status-flow": "sha256:8a62d67809d149224f9eddb9add8a1c8489385c9806b12d64ceca85cd4b5008a"},
+      "body": {"state": "status", "editableIn": ["draft"], "fields": ["amount"]},
+      "contentHash": "sha256:1e6ed67a77457b599c1ceac21b6f700018e3e2ef2158e4248ca568697f1a7851"
+    },
+    "late costs": {
+      "id": "booking.costs",
+      "table": "booking",
+      "kind": "locked_fields",
+      "says": "Change the costs of a booking once it is approved.",
+      "semanticsVersion": 1,
+      "columns": {
+        "cost": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+        "status": {"type": "text", "nullable": false, "personal": false}
+      },
+      "reads": ["cost", "status"],
+      "writes": [],
+      "dependencies": {"booking.status-flow": "sha256:fa3ba58f299cc54dc81f93269dd8413e878801e8f237ad7a42e56d294be47db7"},
+      "body": {"state": "status", "editableIn": ["approved", "ordered"], "fields": ["cost"]},
+      "contentHash": "sha256:0f50e69bb18dd11a9b3cde49c0df524aea52c65afb60e0b120ffab3a3124c830"
+    },
+    "detour late costs": {
+      "id": "booking.costs",
+      "table": "booking",
+      "kind": "locked_fields",
+      "says": "Change the costs of a booking once it is approved.",
+      "semanticsVersion": 1,
+      "columns": {
+        "cost": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+        "status": {"type": "text", "nullable": false, "personal": false}
+      },
+      "reads": ["cost", "status"],
+      "writes": [],
+      "dependencies": {"booking.status-flow": "sha256:8a62d67809d149224f9eddb9add8a1c8489385c9806b12d64ceca85cd4b5008a"},
+      "body": {"state": "status", "editableIn": ["approved", "ordered", "review"], "fields": ["cost"]},
+      "contentHash": "sha256:c3c75d8113878b6ac6fe7db3471916ed953fde7010e079dbb6b640f97acb4232"
+    },
     "no way back flow": {
       "id": "booking.status-flow",
       "table": "booking",
@@ -2097,6 +2145,40 @@
           "fields": ["amount", "note"],
           "before": null,
           "after": {"when": "after_move", "permissions": [[]]},
+          "effect": "new_state"
+        }
+      ]
+    },
+    {
+      "name": "a state joins the graph, and two locks leave a calculation open in every state",
+      "before": ["late costs", "margin", "granted flow", "granted terms, amount only"],
+      "after": ["detour late costs", "margin", "detour flow", "detour terms, amount only"],
+      "changes": [
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "approved",
+          "fields": ["amount"],
+          "before": {"when": "after_move", "permissions": [["bookings.approve"]]},
+          "after": {"when": "after_move", "permissions": [[]]},
+          "effect": "looser"
+        },
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "review",
+          "fields": ["amount"],
+          "before": null,
+          "after": {"when": "after_move", "permissions": [[]]},
+          "effect": "new_state"
+        },
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "review",
+          "fields": ["cost"],
+          "before": null,
+          "after": {"when": "now"},
           "effect": "new_state"
         }
       ]
