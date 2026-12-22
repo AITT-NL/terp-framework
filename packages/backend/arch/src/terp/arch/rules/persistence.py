@@ -164,50 +164,6 @@ def check_no_raw_session_construction(
     return violations
 
 
-_RAW_CONNECTION_ACCESSORS: frozenset[str] = frozenset({"get_bind", "connection"})
-
-
-def check_no_raw_connection_access(
-    app_root: str | pathlib.Path, *, package: str = "app"
-) -> list[ArchViolation]:
-    """Modules never reach the raw DB connection / engine behind the session.
-
-    The runtime write guard (ADR 0015) covers the request ``Session``'s own
-    persistence methods, but the bound ``Engine`` / ``Connection`` it exposes can
-    issue DML directly -- ``session.get_bind().connect().execute(insert(...))`` or
-    ``session.connection().execute(...)`` -- bypassing the audited chokepoint (the F3
-    follow-up). A module must never call ``get_bind`` / ``connection``; persist
-    through ``BaseService`` so every write is audited. A ``get_bind().connect()``
-    escape is already caught here at the ``get_bind`` call, and raw ``Session`` /
-    engine *construction* (``create_engine`` / ``sessionmaker``) is separately banned
-    by ``no_raw_session_construction`` -- so an unrelated ``.connect()`` on a domain
-    object (a websocket / cache / search client) is deliberately *not* flagged.
-    """
-    root = pathlib.Path(app_root)
-    violations: list[ArchViolation] = []
-    for path in iter_python_files(root):
-        tree = parse(path)
-        rel = _rel(path, root)
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr in _RAW_CONNECTION_ACCESSORS
-            ):
-                violations.append(
-                    ArchViolation(
-                        "no_raw_connection_access",
-                        rel,
-                        node.lineno,
-                        f"module calls {node.func.attr!r}() to reach the raw DB "
-                        "connection/engine, which can issue a write outside the audited "
-                        "BaseService chokepoint (the write guard only covers the request "
-                        "Session); persist through BaseService instead",
-                    )
-                )
-    return violations
-
-
 def check_mutations_emit_audit(
     app_root: str | pathlib.Path, *, package: str = "app"
 ) -> list[ArchViolation]:

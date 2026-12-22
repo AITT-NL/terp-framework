@@ -103,7 +103,9 @@ early-warning.
   connection obtained from `session.get_bind().connect()` is a separate transaction
   this method guard cannot reach. That residual is closed at *build* time by the
   `no_raw_connection_access` rule (a module may not call `get_bind` / `connection`;
-  the `get_bind().connect()` escape is caught at the `get_bind` call); so this ADR's
+  the `get_bind().connect()` escape is caught at the `get_bind` call). Since 0.54.0 the rule
+  also refuses the framework's own functions that return the engine, such as
+  `terp.core.db.get_engine`, from whichever module they are taken; so this ADR's
   "every shape … regardless of how the session variable is
   named" claim is precise for the **session** surface, with the engine surface
   covered by the paired build rule rather than the runtime method guard.

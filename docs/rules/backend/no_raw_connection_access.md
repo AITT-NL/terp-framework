@@ -8,11 +8,11 @@
 
 ## Why this rule exists
 
-The runtime write guard covers the request session's own persistence methods, but the bound engine / connection the session exposes can issue data-modification statements directly, bypassing the audited chokepoint. A module must never reach for the session's underlying bind or connection; persist through the model's service so every write is audited. The escape is caught at the reach itself, and raw session / engine construction is separately banned by no_raw_session_construction — so an unrelated connect call on a domain object (a websocket / cache / search client) is deliberately not flagged.
+The runtime write guard covers the request session's own persistence methods, but the engine behind it, and the connection the session exposes, can issue data-modification statements directly, bypassing the audited chokepoint. A module must never reach for the session's underlying bind or connection, nor for the framework's own functions that hand out or replace the engine; persist through the model's service so every write is audited. The escape is caught at the reach itself, and raw session / engine construction is separately banned by no_raw_session_construction — so an unrelated connect call on a domain object (a websocket / cache / search client), or an app's own function of the same name, is deliberately not flagged.
 
 ## How Terp realises this
 
-session.get_bind() / session.connection() calls are refused (ADR 0015, F3); BaseService is the audited write path, and WriteGuardedSession gates session.connection() at runtime.
+session.get_bind() / session.connection() calls are refused (ADR 0015, F3), and so is a reach for an engine function of the framework, whichever of its modules it is taken from (terp.core.db.get_engine, maintenance_engine); BaseService is the audited write path, and WriteGuardedSession gates session.connection() at runtime.
 
 ## If you really need an exception
 
@@ -25,6 +25,21 @@ in your app's escape-hatch budget:
 
 An unjustified marker is itself a violation, and marker counts must
 exactly match the checked-in budget (which can only shrink).
+
+## What the check is not required to catch
+
+A check precise enough to have no false positives has limits. This
+rule's limits are recorded as data (its corpus's `RESIDUALS.json`), so
+where detection ends is a statement rather than a guess:
+
+- a name bound in another file (`from app.wiring import kernel_db`, where `kernel_db` is `terp.core.db`) or by a star import is not required to be followed to an engine function: the rule reads one file at a time, and follows a name only through plain assignments
+- an engine function named by a string that is no path into the framework (`operator.attrgetter('get_engine')(db)`) or that the source does not spell out is not required to be seen
+- a file under a `tests` or `migrations` directory is not read, so an engine taken there and imported by app code is not required to be seen
+
+**These are not exemptions.** The rule governs those forms exactly as it
+governs any other — a checker is simply not required to find them, so
+review is the control there. The list only shrinks: closing one means
+adding the corpus case that contracts it.
 
 ## Enforcement
 

@@ -5,9 +5,12 @@ each :class:`~terp.core.ScheduleDefinition` on its cron using APScheduler, with 
 change. Wiring is composition-root / scheduler-process only::
 
     # a dedicated scheduler process (or a single-instance web process)
-    scheduler = ApschedulerScheduler(session_factory=lambda: WriteGuardedSession(get_engine()))
+    scheduler = ApschedulerScheduler(session_factory=contextmanager(get_session))
     scheduler.register_all(active_schedule_catalog())   # after create_app configured it
     scheduler.start()                                   # then block the process
+
+``get_session`` is ``terp.core``'s, so a tick runs on the same guarded session a request
+gets. ``terp jobs scheduler`` is this wiring as a command.
 
 Each tick opens a session and settles the schedule through
 :func:`~terp.core.settle_schedule` — it **enqueues** the schedule's job through the typed
