@@ -49,8 +49,9 @@ database connection for the whole of the second, and wrote the third as an error
 5. **An upload holds no database connection while it arrives, and is stored off the event
    loop.** The guard's connection goes back to the pool before the body is read. What the guard
    decided stays with the request, and is checked again when the upload is committed.
-6. **A client that goes away in the middle of its body is not an error of the app.** The access
-   line says 499, the word it already had for a client that leaves before the answer starts.
+6. **A client that goes away in the middle of its body is not an error of the app.** If the app
+   has no answer to the half body, the access line says 499, the word it already had for a client
+   that leaves before the answer starts.
 
 ## Consequences
 
