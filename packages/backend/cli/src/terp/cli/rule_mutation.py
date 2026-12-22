@@ -9,7 +9,8 @@ from time import perf_counter
 from sqlmodel import SQLModel
 
 from terp.cli._output import emit
-from terp.cli.rule_examples import _checked_examples, _example_columns, read_examples
+from terp.cli.rule_example_values import _checked_examples, _example_columns
+from terp.cli.rule_examples import read_examples
 from terp.cli.rule_formula_examples import formula_plans
 from terp.cli.rule_mutants import edits, normal_form
 from terp.cli.rule_mutation_evidence import (

@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from terp.cli.rule_condition_examples import _condition
-from terp.cli.rule_examples import _comparable_values
+from terp.cli.rule_example_values import _comparable_values
 from terp.core import SoftDeleteMixin
 from terp.core._commit_validation import commit_validation
 from terp.core._rule_invariants import BoundInvariant
