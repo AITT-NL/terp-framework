@@ -260,8 +260,9 @@ function documents(dir) {
     });
 }
 
-if (process.argv[2] !== undefined) {
-  const root = process.argv[2];
+// It sets process.exitCode and never calls process.exit, which ends Node before a pipe has
+// taken every line: the build log would then name fewer pages than were refused.
+function check(root) {
   const made = lstatSync(root, { throwIfNoEntry: false });
   if (made === undefined || !made.isDirectory()) {
     const what = made === undefined ? "does not exist" : made.isSymbolicLink() ? "is a symbolic link" : "is not a directory";
@@ -270,7 +271,8 @@ if (process.argv[2] !== undefined) {
         `there (terp-framework ADR 0198). Make the site's build write its pages to ${root}/, or ` +
         `build the site under "build": "own".`,
     );
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
   const refused = documents(root).flatMap(([path, linked]) => {
     const why = linked ?? firstOffense(readFileSync(path, "utf8"), XML.test(path));
@@ -286,9 +288,11 @@ if (process.argv[2] !== undefined) {
         "and a page it passes is no promise: change each as its line says, or build the site " +
         "under \"build\": \"own\".",
     );
-    process.exit(1);
+    process.exitCode = 1;
   }
 }
+
+if (process.argv[2] !== undefined) check(process.argv[2]);
 """
 
 __all__ = ["SITE_CHECK"]

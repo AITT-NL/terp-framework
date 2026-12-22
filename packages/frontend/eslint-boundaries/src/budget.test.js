@@ -1,6 +1,8 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
+import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -230,6 +232,20 @@ describe("terp-boundaries-budget --format json (the findings envelope)", () => {
     const run = runBin(root, ["--format", "json", "other-budget.json"]);
     expect(run.status).toBe(1);
     expect(JSON.parse(run.stdout).findings[0].path).toBe("other-budget.json");
+  });
+
+  it("writes every problem and the whole envelope however late they are read", async () => {
+    // Node drops what a pipe has not taken yet when a program calls process.exit. Atomics.wait
+    // stops this process, the reader, so the program finds a full pipe.
+    const names = Array.from({ length: 8000 }, (_, index) => `terp-allow-no-such-rule-${index}`);
+    const root = appRoot({}, JSON.stringify(Object.fromEntries(names.map((name) => [name, 1]))));
+    const bin = spawn(process.execPath, [BUDGET_BIN, "--format", "json"], { cwd: root });
+    const ended = Promise.all([text(bin.stdout), text(bin.stderr), once(bin, "close")]);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+    const [stdout, stderr, [code]] = await ended;
+    expect(code).toBe(1);
+    expect(stderr.trimEnd().split("\n")).toHaveLength(names.length);
+    expect(JSON.parse(stdout).findings).toHaveLength(names.length);
   });
 
   it("refuses an unsupported format (fail closed, exit 2)", () => {
