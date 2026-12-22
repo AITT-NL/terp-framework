@@ -63,7 +63,9 @@ def test_example_operations_are_classified_individually():
     assert update["transition"]["revision"].startswith("sha256:")
 
 
-@pytest.fixture(scope="module")
+# Once per worker: a parallel run can come back to this file after another one, and a table
+# cannot be defined twice in one process.
+@pytest.fixture(scope="session")
 def generated(tmp_path_factory):
     root = tmp_path_factory.mktemp("facts")
     new_module("parcels", root=root, package="factapp")
