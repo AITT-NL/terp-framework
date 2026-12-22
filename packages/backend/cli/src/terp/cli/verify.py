@@ -612,7 +612,7 @@ _CONFORMANCE = VerifyCheck(
     scope=("app/**", "frontend/**", "conformance/**"),
     requires=(
         "the Docker workbench running on this checkout's assigned ports (terp ports "
-        "assign, then docker compose up -d --wait api web && docker compose run --rm "
+        "assign, then docker compose up -d --wait api web && docker compose run --rm --no-deps "
         "seed), or TERP_E2E_BASE_URL naming a stack started some other way"
     ),
     runner="conformance",
@@ -1974,7 +1974,7 @@ def _run_conformance(root: pathlib.Path) -> tuple[int, str]:
         return 1, (
             f"conformance has no stack to drive: {source}.\n"
             "  Start this checkout's workbench first: `terp ports assign`, then "
-            "`docker compose up -d --wait api web` and `docker compose run --rm seed` "
+            "`docker compose up -d --wait api web` and `docker compose run --rm --no-deps seed` "
             "(`terp docker dev` assigns and starts in one command); the address is "
             "read from the assignment.\n"
             f"  Or name a stack you started another way: {CONFORMANCE_BASE_URL_ENV}="

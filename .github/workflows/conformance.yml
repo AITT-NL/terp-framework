@@ -60,7 +60,8 @@ jobs:
           # a local tag no registry has.
           docker compose -f apps/example/docker-compose.yml build migrate web
           docker compose -f apps/example/docker-compose.yml up -d --wait api web
-          docker compose -f apps/example/docker-compose.yml run --rm seed
+          # API readiness already required a successful migration. Do not start it again.
+          docker compose -f apps/example/docker-compose.yml run --rm --no-deps seed
 
       # `--wait` reports only "container X is unhealthy" — never why. Without this
       # the log shows a stack that did not come up and nothing about the process
