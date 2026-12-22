@@ -25,6 +25,7 @@ from terp.core import (
 from terp.core._internal.session_guard import WriteGuardedSession
 from terp.core.scoping import (
     apply_row_scope,
+    including_archived_rows,
     register_scope_predicate,
     registered_scope_predicates,
 )
@@ -42,6 +43,12 @@ class _Doc(BaseTable, SoftDeleteMixin, _ScopedMixin, table=True):
     kind: str = Field(max_length=20, default="note")
 
 
+class _Page(BaseTable, SoftDeleteMixin, table=True):
+    __tablename__ = "scope_registry_page"
+
+    name: str = Field(max_length=50)
+
+
 class _DocCreate(BaseSchema):
     name: str
     kind: str = "note"
@@ -53,6 +60,10 @@ class _DocUpdate(BaseUpdateSchema):
 
 class _DocService(BaseService[_Doc, _DocCreate, _DocUpdate]):
     model = _Doc
+
+
+class _PageService(BaseService[_Page, _DocCreate, _DocUpdate]):
+    model = _Page
 
 
 class _NotesOnlyService(BaseService[_Doc, _DocCreate, _DocUpdate]):
@@ -164,6 +175,27 @@ def test_request_session_rescopes_a_raw_select(isolated_registry: None) -> None:
             assert {row.name for row in all_rows} == {"kept", "gone"}
     finally:
         engine.dispose()
+
+
+def test_archived_rows_are_included_for_one_model_in_one_block(isolated_registry: None) -> None:
+    """Every other predicate still applies, in the query and in the request session's own scope."""
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as seed:
+        for service, kind in ((_DocService(), "note"), (_DocService(), "task"), (_PageService(), "note")):
+            service.delete(seed, service.create(seed, _DocCreate(name=kind, kind=kind)).id)
+    register_scope_predicate(_notes_scope_predicate)
+
+    def names(model: type[SQLModel]) -> set[str]:
+        with WriteGuardedSession(engine) as session:
+            composed = set(session.exec(apply_row_scope(model, select(model.name))))
+            assert composed == set(session.exec(select(model.name)))
+            return composed
+
+    with including_archived_rows(_Doc):
+        assert (names(_Doc), names(_Page)) == ({"note"}, set())
+    assert names(_Doc) == set()
+    engine.dispose()
 
 
 def test_the_trait_docstring_does_not_retract_the_guarantee_it_documents() -> None:

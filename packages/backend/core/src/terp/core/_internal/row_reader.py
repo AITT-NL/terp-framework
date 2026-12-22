@@ -123,15 +123,16 @@ def vouched_owner_read(model: type) -> Iterator[None]:
 
 
 #: The controls an app module must never reach, by name, wherever a kernel module imported
-#: them: the import rule reads this list (``terp.arch`` keeps its own copy, held equal). One
-#: is not here but binds a reader all the same, from whatever principal it is handed: the
-#: kernel's request binder factory.
+#: them: the import rule reads this list (``terp.arch`` keeps its own copy, held equal). Two
+#: are not here. The kernel's request binder factory binds a reader all the same, from
+#: whatever principal it is handed, and ``including_archived_rows`` lives with the row scope.
 KERNEL_ONLY_CONTROLS = frozenset(
     {
         "bind_job_reader",
         "bind_request_reader",
         "build_audit_actor_binder",
         "current_row_reader",
+        "including_archived_rows",
         "owner_read_is_vouched",
         "vouched_owner_read",
     }

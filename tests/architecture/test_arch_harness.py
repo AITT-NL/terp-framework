@@ -158,6 +158,9 @@ def test_no_internal_imports(tmp_path: pathlib.Path) -> None:
         "import terp.capabilities.files.service as files\nwith files.vouched_owner_read(object):\n    pass\n",
         "from terp.core import row_access\nrow_access.current_row_reader()\n",
         "from terp.core import row_access\nrow_access.owner_read_is_vouched(object)\n",
+        # A field lock includes archived rows in one read, and shows none.
+        "from terp.core.scoping import including_archived_rows\n",
+        "from terp.core import scoping\nwith scoping.including_archived_rows(object):\n    pass\n",
         # The request binder factory binds whichever principal it is handed.
         "from terp.core.app import build_audit_actor_binder\n",
         "import terp.core.app\nterp.core.app.build_audit_actor_binder()\n",

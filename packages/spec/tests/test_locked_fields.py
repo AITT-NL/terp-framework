@@ -39,7 +39,8 @@ def _locks(rules):
 
 
 def _graphs(rules, table, column):
-    return [r for r in rules if (r["kind"], r["table"], r["body"].get("column")) == ("transitions", table, column)]
+    found = [r for r in rules if (r["kind"], r["table"], r["body"].get("column")) == ("transitions", table, column)]
+    return sorted(found, key=lambda rule: rule["id"])
 
 
 def _states(graph):
@@ -64,33 +65,67 @@ class _Refused(Exception):
     pass
 
 
+class _Invalid(Exception):
+    pass
+
+
 def _value(column, value):
     return Decimal(value) if column["type"] == "decimal" and value is not None else value
 
 
-def _save(locks, row, seen, changes):
+def _fits(column, value):
+    if column["type"] == "integer" and value is not None:
+        return abs(value) < 2**53
+    if column["type"] != "decimal" or value is None:
+        return True
+    number = Decimal(value)
+    return number == round(number, column["scale"]) and abs(number) < 10 ** (column["precision"] - column["scale"])
+
+
+def _save(rules, row, seen, changes):
     """The row after one save. ``seen`` holds, per lock, what this transaction did to the row."""
     after = {**(row or {}), **changes}
-    for lock in locks:
+    for graph in (rule for rule in rules if rule["kind"] == "transitions" and row is not None):
+        old, new = row[graph["body"]["column"]], after[graph["body"]["column"]]
+        if old != new and (old, new) not in {(move["from"], move["to"]) for move in graph["body"]["moves"]}:
+            raise _Refused(graph["id"])
+    for lock in _locks(rules):
         state, history = lock["body"]["state"], seen.setdefault(lock["id"], set())
-        edited = row is None or any(
-            _value(lock["columns"][field], row[field]) != _value(lock["columns"][field], after[field])
+        changed = [
+            field
             for field in lock["body"]["fields"]
-        )
-        moved = row is not None and row[state] != after[state]
+            if row is None
+            or _value(lock["columns"][field], row.get(field)) != _value(lock["columns"][field], after.get(field))
+        ]
+        if not all(_fits(lock["columns"][field], after.get(field)) for field in changed):
+            raise _Invalid
+        edited, moved = bool(changed), row is not None and row[state] != after[state]
         history |= {name for name, happened in (("edit", edited), ("move", moved)) if happened}
         if len(history) == 2 or (row is not None and edited and row[state] not in lock["body"]["editableIn"]):
             raise _Refused(lock["id"])
     return after
 
 
+def _copy(seen):
+    return {lock: set(history) for lock, history in seen.items()}
+
+
 def _run(steps, rules, row, seen):
+    """The row after *steps*, and the refusals that the program ignored and that stay."""
+    ignored = []
     for step in steps:
         if "savepoint" in step:
-            inner = {lock: set(history) for lock, history in seen.items()}
-            result = _run(step["savepoint"], rules, row, inner)
+            inner = _copy(seen)
+            if "refusedBy" in step:  # The refusal goes when the savepoint is rolled back.
+                assert _end(step["savepoint"], rules, row, inner) == ("refused", step["refusedBy"])
+                assert not step["released"]
+                continue
+            result, left = _run(step["savepoint"], rules, row, inner)
             if step["released"]:
-                row, seen = result, inner
+                row, seen, ignored = result, inner, ignored + left
+        elif "refusedBy" in step:  # The program goes on, and the refusal stays.
+            assert _end([{"update": step["update"]}], rules, row, seen) == ("refused", step["refusedBy"])
+            ignored.append(step["refusedBy"])
         elif "delete" in step:
             row, seen = None, {}
         else:
@@ -98,20 +133,24 @@ def _run(steps, rules, row, seen):
                 **step["create"],
                 **{r["body"]["column"]: r["body"]["initial"] for r in rules if r["kind"] == "transitions"},
             }
-            row = _save(_locks(rules), row, seen, changes)
-    return row
+            row = _save(rules, row, seen, changes)
+    return row, ignored
+
+
+def _end(steps, rules, row, seen):
+    """The outcome of these steps, and the rule that refuses the last save or one that the program ignored."""
+    try:
+        ignored = _run(steps, rules, row, _copy(seen))[1]
+    except (_Refused, _Invalid) as refusal:
+        _run(steps[:-1], rules, row, _copy(seen))  # Only the last save is refused.
+        return ("refused", str(refusal)) if isinstance(refusal, _Refused) else ("invalid", None)
+    return ("refused", ignored[0]) if ignored else ("accepted", None)
 
 
 @pytest.mark.parametrize("case", _named("decisions"))
 def test_a_transaction_ends_as_published(case):
-    rules, steps = _surface(case["rules"]), case["steps"]
-    if case["outcome"] == "accepted":
-        _run(steps, rules, case["stored"], {})
-        return
-    with pytest.raises(_Refused) as refusal:
-        _run(steps, rules, case["stored"], {})
-    assert str(refusal.value) == case["refusedBy"]
-    _run(steps[:-1], rules, case["stored"], {})  # Only the last save is refused.
+    ended = _end(case["steps"], _surface(case["rules"]), case["stored"], {})
+    assert ended == (case["outcome"], case.get("refusedBy"))
 
 
 # Which locks a reader refuses
@@ -201,10 +240,9 @@ def _effect(before, after):
 
 def _changes(before, after):
     grouped = {}
-    for graph in (rule for rule in before if rule["kind"] == "transitions"):
-        table, column = graph["table"], graph["body"]["column"]
-        left = _graphs(after, table, column)
-        now = left[0] if left else graph
+    for table, column in {(r["table"], r["body"]["column"]) for r in before if r["kind"] == "transitions"}:
+        graph = _graphs(before, table, column)[-1]
+        now = (_graphs(after, table, column) or [graph])[-1]
         fields = {
             name
             for rule in (*before, *after)

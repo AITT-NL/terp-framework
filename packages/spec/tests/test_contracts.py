@@ -47,8 +47,9 @@ def test_the_packaging_manifests_carry_the_spec_version() -> None:
 
 
 #: What the spec ships, beside the root-level ``*.json`` artifacts discovered below.
-#: ``package.json`` is the npm manifest itself, never a payload.
-_SHIPPED_DIRECTORIES: tuple[str, ...] = ()
+#: ``package.json`` is the npm manifest itself, never a payload. ``docs`` holds the pages
+#: that say what a schema cannot, so a reader needs them beside the data.
+_SHIPPED_DIRECTORIES = ("docs",)
 _SHIPPED_FILES = ("VERSION",)
 
 
