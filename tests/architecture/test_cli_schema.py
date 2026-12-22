@@ -258,3 +258,31 @@ def test_import_declared_models_skips_route_only_trees_and_raises_on_real_errors
             schema_mod.import_declared_models(None)
     finally:
         sys.path.remove(str(tmp_path))
+
+
+@pytest.mark.parametrize("fmt", ["text", "json"])
+def test_a_prebuilt_graph_cannot_report_only_the_sentence_of_an_unknown_rule(fmt):
+    graph = build_schema_graph(
+        _TREES,
+        mappers=[_mapper(_FakeTable("note"), _model("Note", "app.modules.notes.models"))],
+        metadata_tables=[],
+        source_models={},
+    )
+    graph["tables"][0]["rules"] = [
+        {"id": "notes.future", "kind": "future", "reads": [], "says": "A sentence."}
+    ]
+    with pytest.raises(ValueError, match="Unsupported rule kind.*notes.future"):
+        render_schema_graph(graph, fmt=fmt)
+
+
+def test_declared_rules_reject_an_unknown_kind_before_publication(monkeypatch):
+    from terp.core import rules
+
+    model = _model("Note", "app.modules.notes.models")
+    binding = types.SimpleNamespace(
+        rule=types.SimpleNamespace(id="notes.future"),
+        record=lambda: {"id": "notes.future", "kind": "future"},
+    )
+    monkeypatch.setitem(rules._bound, model, (binding,))
+    with pytest.raises(ValueError, match="Unsupported rule kind.*notes.future"):
+        rules.declared_rules(model)

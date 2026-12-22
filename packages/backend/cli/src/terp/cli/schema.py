@@ -44,8 +44,8 @@ from collections.abc import Iterable, Sequence
 from sqlmodel import SQLModel
 
 from terp.core import ActorStampedMixin, BaseTable, OwnedMixin, SoftDeleteMixin, declared_rules
+from terp.core._rule_records import require_supported_rule
 from terp.core.migrations import MigrationTree, resolve_all_migration_trees
-
 
 _schema_import_lock = RLock()
 
@@ -426,6 +426,9 @@ def _render_schema_text(graph: dict[str, object]) -> str:
 
 def render_schema_graph(graph: dict[str, object], fmt: str = "text") -> str:
     """Render a prebuilt schema *graph* as ``text`` or ``json``."""
+    for table in graph["tables"]:
+        for rule in table.get("rules", ()):
+            require_supported_rule(rule)
     if fmt == "json":
         return json.dumps(graph, indent=2)
     return _render_schema_text(graph)
