@@ -40,7 +40,7 @@ built wheels with `UV_FIND_LINKS`, as template acceptance does.
 | **Scheduler** (`terp-cap-scheduler-apscheduler`) | `control_plane/schedules.py` declares `notices.snapshot.hourly`, whose missed hour runs once late (`Misfire.RUN_ONCE`), and `app/main.py` wires the outbox's `DatabaseScheduleLedger`, so a scheduler a deploy restarted takes the hour it missed. The `scheduler` service runs `terp jobs scheduler`, with nothing depending on it, so it stays out of readiness; the production profile checks it on its heartbeat. | The suite fires a tick through `trigger_schedule`, registers the cron with APScheduler, and restarts a scheduler across two cron times; CI reads the registration from the scheduler's log. |
 | **File storage** (`terp-cap-files`) | The snapshot job stores what the upstream returned through `FileService`; `Snapshot.file_id` is a declared `FileRef`; one `files-data` volume is shared by the API and the worker. | The suite reads the bytes back with `load_for`, and through the snapshot's link route; the stack check follows that link and compares the size. |
 | **Mail** (`terp-cap-mail`) | `configure_mail` reads the relay from `MAIL_FROM` / `SMTP_*`; a new notice is mailed from `NoticeService._after_write`. In development the relay is the `mailcatcher` service (Mailpit), which is what `terp env init` writes from the declared defaults. | The suite captures the delivery with `CapturingMailTransport`; the stack check finds the mail in the catcher's inbox. |
-| **Egress** (`terp-cap-egress`) | `app/modules/notices/upstream.py` declares one `EgressPolicy`: `example.com` (the domain reserved for documentation), HTTPS only, bounded. The snapshot job makes the one call. | The suite swaps the transport and keeps the policy, and proves every other host and plain HTTP are refused before a lookup; the stack check makes the real call from the worker container. |
+| **Egress** (`terp-cap-egress`) | `app/modules/notices/upstream.py` declares one `EgressPolicy`: `example.com` (the domain reserved for documentation), HTTPS only, bounded. The snapshot job makes the one call. | The suite swaps the transport and keeps the policy, and proves every other host and plain HTTP are refused before a lookup; the stack check makes the call from the worker container, through a proxy inside the stack that answers for `example.com`, and with `--api` a deployment makes the real one. |
 | **Companion root** | `monitor/` is declared in `[tool.terp.arch] companions`, fenced from `app` by import-linter contracts, built into the wheel, and runs as the `monitor` service with its own source mount. It logs the outbox backlog and warns once due work has gone stale. | `terp check` scans it as a companion root; `tests/test_monitor.py`; CI reads the backlog line from its log. |
 
 `POST /api/v1/notices/snapshots/` asks for a snapshot now, so a lane can drive the
@@ -95,6 +95,15 @@ uv run python scripts/check_stack.py --workbench
 through it, and checks the scheduler's and the companion's logs. Against a stack started
 some other way, `--api URL --mailpit URL` runs the HTTP steps alone. Caught mail is in
 the inbox at the address `docker compose port mailcatcher 8025` prints.
+
+The snapshot needs a 200 from `https://example.com/`, and the check does not leave that to a
+host somebody else runs. While it runs, the worker's way out is a proxy inside the stack
+(`HTTPS_PROXY`, `SSL_CERT_FILE`) that serves that one page itself:
+`scripts/upstream_stand_in.py`, added by `scripts/check_stack.compose.yml`. The app and its
+egress policy are the ones that ship. When the check has passed, the worker is back on the
+ordinary compose file and the stand-in is gone, so the next hourly snapshot asks the real
+host. After a failure both are still there, and
+`docker compose -f docker-compose.yml -f scripts/check_stack.compose.yml logs` shows them.
 
 ## Known gaps
 
