@@ -9,13 +9,13 @@ from decimal import Decimal, InvalidOperation
 from fastapi import Depends, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import BeforeValidator
-from sqlalchemy.orm.attributes import NO_VALUE
-from sqlmodel import select
+from sqlalchemy import event, inspect
+from sqlmodel import Session, select
 
 from terp.core._commit_validation import commit_validation
 from terp.core._rule_expressions import DecimalColumn, NullTest
-from terp.core._rule_invariants import _RECORD_INTEGERS, _bind_column
-from terp.core._lock_history import advance, conflict
+from terp.core._rule_invariants import _bind_column
+from terp.core._lock_history import advance, changed_fields, conflict, locked_models
 from terp.core._rule_records import rule_record, validate_metadata, valid_text
 from terp.core._rule_transitions import Transitions
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
@@ -47,8 +47,6 @@ exact_decimal_input = _ExactDecimalInput()
 
 def decimal_dependencies(model, schema):
     """Check original number tokens before a rounded value can pass as an equal edit."""
-    from terp.core._lock_history import locked_models
-
     fields = {}
     for binding in locked_models.get(model, ()) if isinstance(model, type) else ():
         for key, column in binding.columns.items():
@@ -208,48 +206,57 @@ class BoundLockedFields:
                             f"{self.rule.id} requires a decimal input with a flat name on {schema.__name__}.{key}"
                         )
 
-    def _verify_origin(self, session, state, before):
-        """A reattached or manually marked clean instance is not proof of the old state."""
-        model = state.class_
-        columns = tuple(getattr(model, key) for key in self.tracked_fields)
-        statement = apply_row_scope(model, select(*columns, model.version)).where(
-            model.id == state.identity[0]
-        )
-        stored = session.exec(statement).one_or_none()
-        if stored is None:
-            raise NotFoundError()
-        if stored[-1] != state.object.version:
-            raise StaleDataError()
-        if tuple(stored[:-1]) != before:
-            raise conflict(self)
-
     def apply(self, session, state):
         rule = self.rule
-        pairs = tuple(
-            commit_validation.rule_input(session, state, key)
-            for key in self.tracked_fields
+        after = tuple(
+            commit_validation.rule_input(session, state, key)[1] for key in self.tracked_fields
         )
-        before, after = zip(*pairs, strict=True)
-        for key, value in zip(rule.fields, after[1:], strict=True):
-            column = self.columns[key]
-            if value is None:
-                valid = column.nullable
-            elif isinstance(column, DecimalColumn):
-                valid = column.decimal(value) is not None
-            else:
-                valid = column.accepts(value)
-                if valid and column.kind == "integer":
-                    lower = max(-column.magnitude - 1, -_RECORD_INTEGERS)
-                    valid = lower <= value <= column.magnitude
-            if not valid:
+        previous = commit_validation.last_lock(session, state, rule.state, rule.id)
+        before = None
+        if previous is not None:
+            before = previous.after
+        elif state.has_identity:
+            origin = commit_validation.lock_origin(session, state, lambda: _stored(session, state))
+            before = tuple(origin[key] for key in self.tracked_fields)
+        # A value this save leaves alone can predate the lock. It blocks no other change.
+        for position in changed_fields(before, after):
+            key, value = self.tracked_fields[position], after[position]
+            if not self.columns[key].holds(value):
                 return ErrorDetail(
                     code=ValidationFailedError.code,
                     loc=key,
-                    msg="Invalid protected value.",
+                    msg=self.columns[key].requirement(value),
                 )
-        if state.has_identity and any(value is NO_VALUE for value in before):
-            raise conflict(self)
-        previous = commit_validation.last_lock(session, state, rule.state, rule.id)
-        if state.has_identity and previous is None:
-            self._verify_origin(session, state, before)
-        return advance(self, previous, before, after)
+        step = advance(rule.editable_in, previous, before, after)
+        if step is None:
+            raise conflict(self, before, after)
+        return step
+
+
+def _stored(session, state):
+    """The locked columns as the database holds them now, at the version this row was read.
+
+    An instance that was reattached or marked clean by hand is no proof of the old values."""
+    model = state.class_
+    keys = tuple(dict.fromkeys(key for lock in locked_models[model] for key in lock.tracked_fields))
+    statement = apply_row_scope(
+        model, select(*(getattr(model, key) for key in keys), model.version)
+    ).where(model.id == state.identity[0])
+    stored = session.exec(statement).one_or_none()
+    if stored is None:
+        raise NotFoundError()
+    if stored[-1] != state.object.version:
+        raise StaleDataError()
+    return dict(zip(keys, stored[:-1], strict=True))
+
+
+@event.listens_for(Session, "before_flush")
+def _keep_origins(session, flush, instances):
+    """A query flushes what a service assigned before it saves the row. Read the old values first."""
+    if not locked_models:
+        return
+    for row in session.dirty:
+        state = inspect(row)
+        tracked = {key for lock in locked_models.get(type(row), ()) for key in lock.tracked_fields}
+        if any(state.attrs[key].history.has_changes() for key in tracked):
+            commit_validation.lock_origin(session, state, lambda: _stored(session, state))

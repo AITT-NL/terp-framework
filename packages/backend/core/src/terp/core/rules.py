@@ -483,7 +483,8 @@ def validate_row_rules(session: Session, entity: object, *, locks=None) -> dict[
                     raise ValidationFailedError(details=[outcome])
                 if outcome.code == rule_id:
                     refused[rule_id] = revisions[rule_id]
-                details.append(outcome)
+                if outcome not in details:  # Two rules can need the same value of one column.
+                    details.append(outcome)
             elif isinstance(outcome, LockStep):
                 if locks is not None:
                     locks[rule_id] = outcome
