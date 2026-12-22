@@ -119,9 +119,16 @@ def maintenance_engine(url: str) -> Engine:
 @contextmanager
 def _isolated_test_database(path: Path) -> Iterator[Engine]:
     """Bind all users of get_engine to a disposable database for this test."""
+    with _isolated_test_engine(f"sqlite:///{path}") as engine:
+        yield engine
+
+
+@contextmanager
+def _isolated_test_engine(url: str) -> Iterator[Engine]:
+    """Use a test-owned clone for the lifetime of the calling fixture."""
     global _engine
     previous = _engine
-    isolated = _build(f"sqlite:///{path}")
+    isolated = _build(url)
     _engine = isolated
     try:
         yield isolated

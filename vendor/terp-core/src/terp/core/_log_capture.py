@@ -199,6 +199,13 @@ def _restore_logger(logger: logging.Logger, state: tuple[Any, ...]) -> None:
 def _logging_state() -> tuple[Any, ...]:
     return (
         _logger_state(logging.getLogger()),
+        # Reset consumes these entries. Replaying a composed app must also
+        # replay how to undo each formatter, including an original of None.
+        tuple(
+            (handler, _original_formatters[handler])
+            for handler in logging.getLogger().handlers
+            if handler in _original_formatters
+        ),
         tuple(_logger_state(logging.getLogger(name)) for name in _SERVER_LOGGERS),
         (
             sys.excepthook,
@@ -212,8 +219,11 @@ def _logging_state() -> tuple[Any, ...]:
 
 def _restore_logging_state(state: tuple[Any, ...]) -> None:
     global _replaced_showwarning
-    root, server, process = state
+    root, originals, server, process = state
     _restore_logger(logging.getLogger(), root)
+    for handler in logging.getLogger().handlers:
+        _original_formatters.pop(handler, None)
+    _original_formatters.update(originals)
     for name, logger_state in zip(_SERVER_LOGGERS, server, strict=True):
         _restore_logger(logging.getLogger(name), logger_state)
     (

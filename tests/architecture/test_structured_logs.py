@@ -1251,6 +1251,27 @@ def test_the_next_test_finds_the_root_as_the_test_runner_left_it(
     assert caplog.text.rstrip().endswith("plain text")
 
 
+@pytest.mark.parametrize("original", [None, logging.Formatter("%(message)s")])
+def test_reset_after_restoring_a_composed_app_preserves_the_original_formatter(original):
+    from terp.core.runtime import capture_runtimes, restore_runtimes
+
+    root = logging.getLogger()
+    handler = logging.StreamHandler(io.StringIO())
+    handler.setFormatter(original)
+    root.addHandler(handler)
+    try:
+        configure_logging()
+        composed = capture_runtimes()
+        for _ in range(2):
+            restore_runtimes(composed)
+            assert _framework_dressed(handler)
+            reset_logging_runtime()
+            assert handler.formatter is original
+            assert not _framework_dressed(handler)
+    finally:
+        root.removeHandler(handler)
+
+
 def test_the_logging_seam_puts_back_everything_configure_logging_changes(
     default_hooks: None, server_loggers: None
 ) -> None:

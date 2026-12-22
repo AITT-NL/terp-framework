@@ -1,7 +1,7 @@
-"""Every test module that takes ``terp_db_url`` or ``terp_pg_url`` runs in CI's PostgreSQL lane.
+"""Every test module that takes ``terp_db_url``, ``terp_migrated_db_url`` or ``terp_pg_url`` runs in CI's PostgreSQL lane.
 
-The first runs a test on SQLite and again on PostgreSQL wherever ``TERP_TEST_POSTGRES_URL``
-names a server, and the second on PostgreSQL alone. The dedicated lane requires every
+The first two run on SQLite and again on PostgreSQL wherever ``TERP_TEST_POSTGRES_URL``
+names a server. The third runs on PostgreSQL alone. The dedicated lane requires every
 case to run, including restore drills with a matching client. A skip is green, and the
 module's claim to cover both dialects reads as true. That happened to the audit activity's
 per-day counts in 0.32.0's development: claimed for both, run on one.
@@ -107,7 +107,7 @@ def test_the_lane_installs_the_committed_key_and_apt_retries() -> None:
 
 
 def _modules_taking_the_fixture() -> set[str]:
-    taking = re.compile(r"\bterp_(?:db|pg)_url\b")
+    taking = re.compile(r"\bterp_(?:db|pg|migrated_db)_url\b")
     return {
         path.relative_to(_REPO_ROOT).as_posix()
         for path in (_REPO_ROOT / "tests").rglob("test_*.py")
@@ -130,6 +130,7 @@ def test_the_fixture_is_found_where_it_is_taken() -> None:
     assert {
         "tests/architecture/test_migrations_conformance.py",
         "tests/architecture/test_audit_activity.py",
+        "tests/architecture/test_testing_worker_fixtures.py",
         # terp_pg_url, the PostgreSQL-only half: it skips anywhere but the lane just the same.
         "tests/architecture/test_readiness_postgres.py",
     } <= _modules_taking_the_fixture()

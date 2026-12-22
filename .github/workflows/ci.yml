@@ -313,6 +313,7 @@ jobs:
           tests/architecture/test_related_rows.py
           tests/architecture/test_rule_audit.py
           tests/architecture/test_quote_persistence.py
+          tests/architecture/test_testing_worker_fixtures.py
           apps/example/tests/test_quotes_rules.py
           tests/architecture/test_write_report.py
           tests/architecture/test_utc_datetime.py

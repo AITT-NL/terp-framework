@@ -1,7 +1,7 @@
 """Fixtures for the example-app end-to-end slice.
 
-Exercises the real composition over an in-memory SQLite database: it overrides
-the ``terp.core.db.get_session`` seam and authenticates by minting real JWT
+Exercises the real composition over a fresh migrated database per test.
+The suite authenticates by minting real JWT
 access tokens via the auth capability.
 """
 
@@ -10,15 +10,16 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
+from functools import partial
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
-from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session
 
-from terp.core import Principal, Roles, get_session
+from terp.core import Principal, Roles
 from terp.core._internal.session_guard import WriteGuardedSession
 
 from terp.capabilities.auth import create_access_token
@@ -26,7 +27,6 @@ from terp.capabilities.identity import User
 
 from app import auth as app_auth
 from app.auth import login_throttle
-from app.main import build
 from identity_fixtures import FixtureUsers
 
 
@@ -68,52 +68,40 @@ def _reset_login_throttle() -> Iterator[None]:
     login_throttle.reset()
 
 
-@pytest.fixture
-def db_engine() -> Iterator[Engine]:
-    """An isolated in-memory engine with every table created."""
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    # Register every table on the shared metadata before creating them.
-    import app.modules.journals.models  # noqa: F401
-    import app.modules.notes.models  # noqa: F401
-    import app.modules.projects.models  # noqa: F401
-    import app.modules.tasks.models  # noqa: F401
-    import terp.capabilities.access.models  # noqa: F401
-    import terp.capabilities.audit.models  # noqa: F401
-    import terp.capabilities.files.models  # noqa: F401
-    import terp.capabilities.groups.models  # noqa: F401
-    import terp.capabilities.identity.models  # noqa: F401
-    import terp.capabilities.outbox.models  # noqa: F401
-    import terp.capabilities.webhooks.models  # noqa: F401
+@pytest.fixture(scope="session")
+def terp_app_factory():
+    from app.main import build
 
-    SQLModel.metadata.create_all(engine)
-    try:
-        yield engine
-    finally:
-        SQLModel.metadata.drop_all(engine)
-        engine.dispose()
+    return build
+
+
+@pytest.fixture(scope="session")
+def terp_migrate():
+    from terp.migrations import upgrade
+
+    return partial(upgrade, app_root=Path(__file__).resolve().parents[1] / "app", package="app")
 
 
 @pytest.fixture
-def app_db(db_engine: Engine) -> Iterator[FastAPI]:
-    """A freshly composed app bound to *db_engine*."""
-    application = build()
+def db_engine(terp_db_engine: Engine) -> Engine:
+    return terp_db_engine
+
+
+@pytest.fixture
+def app_db(db_engine: Engine, terp_app: FastAPI) -> Iterator[FastAPI]:
+    """Bind the example's realtime seam to this test's clone."""
+    application = terp_app
 
     def _session_override() -> Iterator[Session]:
         with WriteGuardedSession(db_engine) as session:
             yield session
 
-    application.dependency_overrides[get_session] = _session_override
     original_realtime_factory = app_auth.realtime_session_factory
     app_auth.realtime_session_factory = _session_override
     try:
         yield application
     finally:
         app_auth.realtime_session_factory = original_realtime_factory
-        application.dependency_overrides.clear()
 
 
 @pytest.fixture

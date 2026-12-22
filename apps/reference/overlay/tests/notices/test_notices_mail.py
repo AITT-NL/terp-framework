@@ -64,7 +64,9 @@ def test_a_notice_that_could_not_be_mailed_is_refused_before_it_is_written(
 
 def test_a_viewer_reads_notices_and_cannot_post_one(client_as) -> None:
     editor, viewer = client_as(Roles.EDITOR), client_as(Roles.VIEWER)
-    notice = editor.post("/api/v1/notices/", json=_NOTICE).json()
+    created = editor.post("/api/v1/notices/", json=_NOTICE)
+    assert created.status_code == 201, created.text
+    notice = created.json()
 
     listed = viewer.get("/api/v1/notices/")
     assert listed.status_code == 200

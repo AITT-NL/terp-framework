@@ -51,6 +51,11 @@ release = [
     "terp-cap-egress==0.53.0",
 ]
 
+[project.entry-points."terp.testing"]
+# Lazy defaults for the core plugin. A pytest11 entry here would rewrite CLI commands.
+terp_app_factory = "terp.cli.testing:app_factory"
+terp_migrate = "terp.cli.testing:migrate"
+
 [project.scripts]
 terp = "terp.cli:main"
 
