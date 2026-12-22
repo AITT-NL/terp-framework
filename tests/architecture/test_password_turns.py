@@ -28,13 +28,13 @@ from typing import Any
 import httpx
 import pytest
 from anyio import to_thread
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, FastAPI, Request
 from pydantic import ValidationError
 from sqlalchemy import Engine
-from sqlmodel import Session, SQLModel
+from sqlmodel import Session, SQLModel, func, select
 
 import terp.capabilities.auth as auth
-from terp.capabilities.auth import AUTH_OPERATIONS, NativeClients, build_login_module, build_me_module, create_access_token, hashing
+from terp.capabilities.auth import AUTH_OPERATIONS, NativeClients, build_login_module, create_access_token, hashing
 from terp.capabilities.identity import IdentityService, RefreshTokenService, ServiceAccountService, User
 from terp.capabilities.identity.schemas import ServiceAccountCreate
 from terp.capabilities.mail import MAIL_SEND, CapturingMailTransport, MailSettings, configure_mail, reset_mail
@@ -45,8 +45,11 @@ from terp.core import (
     InMemoryThrottleStore,
     InProcessJobQueue,
     JobCatalog,
+    ModuleSpec,
     OperationCatalog,
+    Policy,
     Roles,
+    SessionDep,
     create_app,
 )
 from terp.core._internal.session_guard import WriteGuardedSession
@@ -58,7 +61,7 @@ from .write_fixtures import seed_row
 _PASSWORD = "a long and unremarkable passphrase"
 _MEMBER = "member@example.test"
 _LOGIN = "/api/v1/auth/login"
-_ME = "/api/v1/me/"
+_MEMBERS = "/api/v1/members/"
 
 #: Longer than anything here takes, so a test of a wait that never ends fails instead of hanging.
 _PATIENCE = 10
@@ -132,6 +135,17 @@ class _Stack:
         return {"Authorization": f"Bearer {create_access_token(subject=self.member, role=Roles.VIEWER)}"}
 
 
+def _members_router() -> APIRouter:
+    """An ordinary read: for anyone signed in, and answered from the database."""
+    router = APIRouter()
+
+    @router.get("/", response_model=int)
+    def count_members(session: SessionDep) -> int:
+        return session.exec(select(func.count()).select_from(User)).one()
+
+    return router
+
+
 @contextlib.contextmanager
 def _composed(url: str) -> Iterator[_Stack]:
     """Every route that checks or sets a password and an ordinary read, over the app's own session."""
@@ -165,7 +179,7 @@ def _composed(url: str) -> Iterator[_Stack]:
                             link_base="https://app.example.test",
                         )
                     ),
-                    build_me_module(identity.current_user),
+                    ModuleSpec(name="members", router=_members_router(), policy=Policy.default()),
                 ],
                 principal_provider=identity.principal_provider(),
                 job_queue=InProcessJobQueue(session_factory=lambda: WriteGuardedSession(engine)),
@@ -357,7 +371,7 @@ def test_a_rush_of_sign_ins_leaves_connections_and_threads_to_everyone_else(hash
         threads = to_thread.current_default_thread_limiter().borrowed_tokens
         try:
             async with asyncio.timeout(5):
-                read = (await _call(stack.app, _ME, headers=stack.bearer, method="GET")).status_code
+                read = (await _call(stack.app, _MEMBERS, headers=stack.bearer, method="GET")).status_code
         except TimeoutError:
             read = None
         hasher.go.set()

@@ -73,6 +73,7 @@ from terp.capabilities.auth.seams import (
 from terp.capabilities.auth.snapshot import resolve_token_version
 from terp.capabilities.auth.throttle import LoginThrottle
 from terp.capabilities.auth.tokens import SubjectKind, create_access_token
+from terp.capabilities.auth.turns import PasswordRoute, takes_a_turn
 
 
 
@@ -129,7 +130,7 @@ def build_login_router(
     reuse detection through the same seams, and refuse any request with browser provenance.
     They need the refresh seams, and declaring them without the seams raises here.
     """
-    router = APIRouter(tags=["auth"])
+    router = APIRouter(tags=["auth"], route_class=PasswordRoute)
     active_throttle = throttle if throttle is not None else LoginThrottle()
 
     # Refresh rotation is all-or-nothing: a token issued at login that nothing can rotate
@@ -237,6 +238,7 @@ def build_login_router(
     @no_idempotency
     @route_policy(Policy.public_write(reason="a caller has no token yet; this route is how they get one"))
     @operation(AUTH_LOGIN)
+    @takes_a_turn
     def login(
         request: Request,
         credentials: LoginRequest,

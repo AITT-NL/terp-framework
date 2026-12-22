@@ -25,6 +25,7 @@ from terp.capabilities.auth.operations import AUTH_TOKEN
 from terp.capabilities.auth.schemas import AccessToken, ClientCredentialsRequest
 from terp.capabilities.auth.seams import ClientAuthenticator
 from terp.capabilities.auth.throttle import LoginThrottle
+from terp.capabilities.auth.turns import takes_a_turn
 
 
 def add_token_route(
@@ -40,6 +41,7 @@ def add_token_route(
     @no_idempotency
     @route_policy(Policy.public_write(reason="a caller has no token yet; this route is how they get one"))
     @operation(AUTH_TOKEN)
+    @takes_a_turn
     def token(
         request: Request,
         credentials: ClientCredentialsRequest,
