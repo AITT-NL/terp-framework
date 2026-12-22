@@ -298,16 +298,24 @@ def test_two_password_runs_at_once_and_never_more(hasher: _Hasher, name: str) ->
 
 
 def test_a_run_that_fails_leaves_room_for_the_next(hasher: _Hasher) -> None:
-    hasher.broken = True
-    for _ in range(3):
-        for call in _CALLS.values():
-            with pytest.raises(RuntimeError, match="the hasher broke"):
+    failures: list[str] = []
+
+    def fail_three_times_each_and_then_succeed() -> None:
+        hasher.broken = True
+        for call in [*_CALLS.values()] * 3:
+            try:
                 call()
-    hasher.broken = False
-    again = threading.Thread(target=lambda: [call() for call in _CALLS.values()], daemon=True)
-    again.start()
-    again.join(_PATIENCE)
-    assert not again.is_alive(), "a failed run kept its place, so nobody can check a password any more"
+            except RuntimeError as error:
+                failures.append(str(error))
+        hasher.broken = False
+        for call in _CALLS.values():
+            call()
+
+    caller = threading.Thread(target=fail_three_times_each_and_then_succeed, daemon=True)
+    caller.start()
+    caller.join(_PATIENCE)
+    assert not caller.is_alive(), "a failed run kept its place, so nobody can check a password any more"
+    assert failures == ["the hasher broke"] * 9
     assert hasher.most == 1
 
 
@@ -766,6 +774,7 @@ def test_a_turn_passes_over_someone_whose_event_loop_has_closed(line: Callable[.
     async def main() -> tuple[int, int]:
         async with queue.turn(_quiet_request()):
             closed = asyncio.new_event_loop()
+            closed.set_exception_handler(lambda loop, context: None)  # what it leaves unfinished is the point
             stranded = wait_for_a_turn()
             closed.create_task(stranded)
             await asyncio.to_thread(closed.run_until_complete, asyncio.sleep(0.01))
