@@ -238,11 +238,14 @@ def test_one_save_is_decided_as_the_contract_says(case):
     columns, editable = _example_columns(model.__table__, {})
     shown = example("case", case["steps"][0]["update"], before=case["stored"])
     ((_, rows),) = _checked_examples([shown], editable, columns, False)
-    refusing = {
-        lock["id"]
-        for lock in locks_of(rules.values())
-        if lock_decision(lock, graph_of(lock, rules), shown, rows).outcome == "conflict"
-    }
+    refusing = set()
+    for lock in locks_of(rules.values()):
+        graph = graph_of(lock, rules)
+        decision = lock_decision(lock, graph, shown, rows)
+        if decision is None:  # The graph refuses the move before a lock is asked.
+            refusing.add(graph["id"])
+        elif decision.outcome == "conflict":
+            refusing.add(lock["id"])
     assert bool(refusing) is (case["outcome"] == "refused")
     assert case.get("refusedBy") in {None, *refusing}
 

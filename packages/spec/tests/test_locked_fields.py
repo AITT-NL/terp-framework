@@ -68,13 +68,17 @@ def _value(column, value):
     return Decimal(value) if column["type"] == "decimal" and value is not None else value
 
 
-def _save(locks, row, seen, changes):
+def _save(rules, row, seen, changes):
     """The row after one save. ``seen`` holds, per lock, what this transaction did to the row."""
     after = {**(row or {}), **changes}
-    for lock in locks:
+    for graph in (rule for rule in rules if rule["kind"] == "transitions" and row is not None):
+        old, new = row[graph["body"]["column"]], after[graph["body"]["column"]]
+        if old != new and (old, new) not in {(move["from"], move["to"]) for move in graph["body"]["moves"]}:
+            raise _Refused(graph["id"])
+    for lock in _locks(rules):
         state, history = lock["body"]["state"], seen.setdefault(lock["id"], set())
         edited = row is None or any(
-            _value(lock["columns"][field], row[field]) != _value(lock["columns"][field], after[field])
+            _value(lock["columns"][field], row.get(field)) != _value(lock["columns"][field], after.get(field))
             for field in lock["body"]["fields"]
         )
         moved = row is not None and row[state] != after[state]
@@ -98,7 +102,7 @@ def _run(steps, rules, row, seen):
                 **step["create"],
                 **{r["body"]["column"]: r["body"]["initial"] for r in rules if r["kind"] == "transitions"},
             }
-            row = _save(_locks(rules), row, seen, changes)
+            row = _save(rules, row, seen, changes)
     return row
 
 

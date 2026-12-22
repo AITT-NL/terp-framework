@@ -1,5 +1,5 @@
 {
-  "_comment": "What a reader of a locked_fields rule can test beside its schema (docs/business-rules.md, section 'A lock on fields'). 'rules' holds complete records, and the other parts name them. 'decisions': the steps run in one transaction on the stored row, or without a row when it is null. In a refused case the last save is refused by the rule named in refusedBy and every earlier step is accepted. 'impossible': each surface passes the schema and has correct digests, and a reader refuses it. 'comparisons': what changed for the fields between two surfaces of one application.",
+  "_comment": "What a reader of a locked_fields rule can test beside its schema (docs/business-rules.md in this package, section 'A lock on fields'). 'rules' holds complete records, and the other parts name them. Each contentHash is the digest of its record as written. 'decisions': the steps run in one transaction on the stored row, or without a row when it is null. A field that a create step leaves out is null. In a refused case the last save is refused by the rule named in refusedBy and every earlier step is accepted. 'impossible': each surface passes the schema, and a reader refuses it. 'comparisons': what changed for the fields between two surfaces of one application.",
   "semanticsVersion": 1,
   "rules": {
     "flow": {
@@ -146,6 +146,44 @@
       "body": {"state": "status", "editableIn": ["draft"], "fields": ["due", "note"]},
       "contentHash": "sha256:164f89ecc60771107e1103009eb47bdc6e216e31faccd3eff8b0660ed6e8c009"
     },
+    "flow with capitals": {
+      "id": "booking.status-flow",
+      "table": "booking",
+      "kind": "transitions",
+      "says": "A booking of €500 or more is \"approved\" before the café sees it.",
+      "semanticsVersion": 1,
+      "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+      "reads": ["status"],
+      "writes": [],
+      "dependencies": {},
+      "body": {
+        "column": "status",
+        "initial": "Draft",
+        "moves": [
+          {"from": "Draft", "to": "approved"},
+          {"from": "approved", "to": "Draft"},
+          {"from": "approved", "to": "ordered"}
+        ]
+      },
+      "contentHash": "sha256:ee6c2defcd9a1a701079993fd2958ef0607b7da1916bb4e030584e022887afc5"
+    },
+    "terms with capitals": {
+      "id": "booking.terms",
+      "table": "booking",
+      "kind": "locked_fields",
+      "says": "Change the terms of a booking until it is ordered.",
+      "semanticsVersion": 1,
+      "columns": {
+        "amount": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+        "note": {"type": "text", "nullable": true, "personal": false},
+        "status": {"type": "text", "nullable": false, "personal": false}
+      },
+      "reads": ["amount", "note", "status"],
+      "writes": [],
+      "dependencies": {"booking.status-flow": "sha256:ee6c2defcd9a1a701079993fd2958ef0607b7da1916bb4e030584e022887afc5"},
+      "body": {"state": "status", "editableIn": ["Draft", "approved"], "fields": ["amount", "note"]},
+      "contentHash": "sha256:be2c2e1b93ec9a3a2110a178bd669a7ad39836f5680903059c1b3c461376a3a1"
+    },
     "margin": {
       "id": "booking.margin",
       "table": "booking",
@@ -261,7 +299,7 @@
       "id": "booking.terms",
       "table": "booking",
       "kind": "locked_fields",
-      "says": "Change the terms of a booking only while it is a draft.",
+      "says": "Change the note of a booking only while its delivery is planned.",
       "semanticsVersion": 1,
       "columns": {
         "note": {"type": "text", "nullable": true, "personal": false},
@@ -271,7 +309,7 @@
       "writes": [],
       "dependencies": {"booking.delivery-flow": "sha256:82282ecb6f272827a6a87b95cc05d54355c7ca57bdae0a7ad6a0fa8738b1053f"},
       "body": {"state": "status", "editableIn": ["planned"], "fields": ["note"]},
-      "contentHash": "sha256:0e3afacbf2b0f7e4e5eabc4eb8dfc20e2fac6ee70cfa494c9904318e4fac69ca"
+      "contentHash": "sha256:40b40d3a67c0f0ed3767aa9a81f7ff5f3bc089d2fa14a1060dc324b106231f77"
     },
     "lock on two flows": {
       "id": "booking.terms",
@@ -328,7 +366,7 @@
       "id": "booking.terms",
       "table": "booking",
       "kind": "locked_fields",
-      "says": "Change the terms of a booking only while it is a draft.",
+      "says": "Change the note of a booking in every state.",
       "semanticsVersion": 1,
       "columns": {
         "note": {"type": "text", "nullable": true, "personal": false},
@@ -338,7 +376,7 @@
       "writes": [],
       "dependencies": {"booking.status-flow": "sha256:0382f0037663f08cc7e051bf261c6f90ad11e98a08c912560a8fc84b9d1720d7"},
       "body": {"state": "status", "editableIn": ["approved", "draft", "ordered"], "fields": ["note"]},
-      "contentHash": "sha256:3ebd9a8f8917bbf8914c6698acd01d057f95dbb8e36ccbee2ad37b2362e63f1f"
+      "contentHash": "sha256:9a619b14e27ed5aeafe06aaa4930b0a28a816942713a504df03803228885807f"
     },
     "lock on its own state": {
       "id": "booking.terms",
@@ -373,6 +411,22 @@
       "body": {"state": "status", "editableIn": ["draft"], "fields": ["amount", "note"]},
       "contentHash": "sha256:cdcd58de261e03ffe68c47401b1494b3d8d4c93334a77bf6379ea061901f3410"
     },
+    "lock with a missing read and column": {
+      "id": "booking.terms",
+      "table": "booking",
+      "kind": "locked_fields",
+      "says": "Change the terms of a booking only while it is a draft.",
+      "semanticsVersion": 1,
+      "columns": {
+        "note": {"type": "text", "nullable": true, "personal": false},
+        "status": {"type": "text", "nullable": false, "personal": false}
+      },
+      "reads": ["note", "status"],
+      "writes": [],
+      "dependencies": {"booking.status-flow": "sha256:0382f0037663f08cc7e051bf261c6f90ad11e98a08c912560a8fc84b9d1720d7"},
+      "body": {"state": "status", "editableIn": ["draft"], "fields": ["amount", "note"]},
+      "contentHash": "sha256:2b213a72b62055b9b5ab23d570ea737669a07ce30f4d865d32d2dc14bd1672f8"
+    },
     "lock with an extra read": {
       "id": "booking.terms",
       "table": "booking",
@@ -405,6 +459,23 @@
       "dependencies": {"booking.status-flow": "sha256:0382f0037663f08cc7e051bf261c6f90ad11e98a08c912560a8fc84b9d1720d7"},
       "body": {"state": "status", "editableIn": ["draft"], "fields": ["amount", "note"]},
       "contentHash": "sha256:f042d1860a241c3e0fc0ccd77d713c80d017cff5c781ec0527316912a49de567"
+    },
+    "lock with an extra column": {
+      "id": "booking.terms",
+      "table": "booking",
+      "kind": "locked_fields",
+      "says": "Change the terms of a booking only while it is a draft.",
+      "semanticsVersion": 1,
+      "columns": {
+        "amount": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+        "note": {"type": "text", "nullable": true, "personal": false},
+        "status": {"type": "text", "nullable": false, "personal": false}
+      },
+      "reads": ["note", "status"],
+      "writes": [],
+      "dependencies": {"booking.status-flow": "sha256:0382f0037663f08cc7e051bf261c6f90ad11e98a08c912560a8fc84b9d1720d7"},
+      "body": {"state": "status", "editableIn": ["draft"], "fields": ["note"]},
+      "contentHash": "sha256:5c6b61d506d50256ea66464708d6577acbe0841180b824d8e9361b49b33f8e3c"
     },
     "lock on the margin": {
       "id": "booking.terms",
@@ -461,7 +532,7 @@
       "id": "booking.terms",
       "table": "booking",
       "kind": "locked_fields",
-      "says": "Change the terms of a booking only while it is a draft.",
+      "says": "The note of an ordered booking is fixed.",
       "semanticsVersion": 1,
       "columns": {
         "note": {"type": "text", "nullable": true, "personal": false},
@@ -471,7 +542,23 @@
       "writes": [],
       "dependencies": {"booking.status-flow": "sha256:0382f0037663f08cc7e051bf261c6f90ad11e98a08c912560a8fc84b9d1720d7"},
       "body": {"state": "status", "editableIn": ["draft", "approved"], "fields": ["note"]},
-      "contentHash": "sha256:f3815ffa4fd88c2b647ad9439f07601cc7d66d533ac6f487bac957685d7ab533"
+      "contentHash": "sha256:14dd1543db34327ce6ba1d131173a9f8fc55fd2da13f101f310c6110b7f51bc4"
+    },
+    "lock with states as in a dictionary": {
+      "id": "booking.terms",
+      "table": "booking",
+      "kind": "locked_fields",
+      "says": "The note of an ordered booking is fixed.",
+      "semanticsVersion": 1,
+      "columns": {
+        "note": {"type": "text", "nullable": true, "personal": false},
+        "status": {"type": "text", "nullable": false, "personal": false}
+      },
+      "reads": ["note", "status"],
+      "writes": [],
+      "dependencies": {"booking.status-flow": "sha256:ee6c2defcd9a1a701079993fd2958ef0607b7da1916bb4e030584e022887afc5"},
+      "body": {"state": "status", "editableIn": ["approved", "Draft"], "fields": ["note"]},
+      "contentHash": "sha256:6e530caadddc330496cabf938a463b3c31496f6ddcb65c5a8651af2313a41f47"
     },
     "lock with unsorted reads": {
       "id": "booking.terms",
@@ -489,7 +576,49 @@
       "body": {"state": "status", "editableIn": ["draft"], "fields": ["note"]},
       "contentHash": "sha256:f630f392333e2d4e91f95b7f066d2d65747d03b0f68e7efcd7201368679ba7a7"
     },
-    "lock on a nullable state": {
+    "flow of an optional state": {
+      "id": "booking.status-flow",
+      "table": "booking",
+      "kind": "transitions",
+      "says": "A booking is approved before it is placed.",
+      "semanticsVersion": 1,
+      "columns": {"status": {"type": "text", "nullable": true, "personal": false}},
+      "reads": ["status"],
+      "writes": [],
+      "dependencies": {},
+      "body": {
+        "column": "status",
+        "initial": "draft",
+        "moves": [
+          {"from": "approved", "to": "draft"},
+          {"from": "approved", "to": "ordered"},
+          {"from": "draft", "to": "approved"}
+        ]
+      },
+      "contentHash": "sha256:30ddedd040eff7c21b82905e7b9a9303eb6c9a087fb207b943f83ebb13b9e00a"
+    },
+    "flow of a numbered state": {
+      "id": "booking.status-flow",
+      "table": "booking",
+      "kind": "transitions",
+      "says": "A booking is approved before it is placed.",
+      "semanticsVersion": 1,
+      "columns": {"status": {"type": "integer", "nullable": false, "personal": false}},
+      "reads": ["status"],
+      "writes": [],
+      "dependencies": {},
+      "body": {
+        "column": "status",
+        "initial": "draft",
+        "moves": [
+          {"from": "approved", "to": "draft"},
+          {"from": "approved", "to": "ordered"},
+          {"from": "draft", "to": "approved"}
+        ]
+      },
+      "contentHash": "sha256:317b2342196ccea326a674fe47aac4b224c6fcf1212882fb754d91687628aa9e"
+    },
+    "lock on an optional state": {
       "id": "booking.terms",
       "table": "booking",
       "kind": "locked_fields",
@@ -501,9 +630,25 @@
       },
       "reads": ["note", "status"],
       "writes": [],
-      "dependencies": {"booking.status-flow": "sha256:0382f0037663f08cc7e051bf261c6f90ad11e98a08c912560a8fc84b9d1720d7"},
+      "dependencies": {"booking.status-flow": "sha256:30ddedd040eff7c21b82905e7b9a9303eb6c9a087fb207b943f83ebb13b9e00a"},
       "body": {"state": "status", "editableIn": ["draft"], "fields": ["note"]},
-      "contentHash": "sha256:842ac97b65d5e6ee3b1bfb4eba5efdee6b590d608602afd0b3d10f95b18471b3"
+      "contentHash": "sha256:d22e2c0ce5d992f647570adcc47826f93ad3705ad6390507f9e6e8ad19a5a403"
+    },
+    "lock on a numbered state": {
+      "id": "booking.terms",
+      "table": "booking",
+      "kind": "locked_fields",
+      "says": "Change the terms of a booking only while it is a draft.",
+      "semanticsVersion": 1,
+      "columns": {
+        "note": {"type": "text", "nullable": true, "personal": false},
+        "status": {"type": "integer", "nullable": false, "personal": false}
+      },
+      "reads": ["note", "status"],
+      "writes": [],
+      "dependencies": {"booking.status-flow": "sha256:317b2342196ccea326a674fe47aac4b224c6fcf1212882fb754d91687628aa9e"},
+      "body": {"state": "status", "editableIn": ["draft"], "fields": ["note"]},
+      "contentHash": "sha256:4d05df62b60f70ba7a025a518f4d0db7e5b85c8fad5495534bc39bf135ecc9b1"
     },
     "lock on a datetime": {
       "id": "booking.terms",
@@ -563,7 +708,7 @@
       "id": "booking.terms",
       "table": "booking",
       "kind": "locked_fields",
-      "says": "Change the terms of a booking only while it is a draft.",
+      "says": "Change the terms of a booking until it is ordered.",
       "semanticsVersion": 1,
       "columns": {
         "amount": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
@@ -574,13 +719,13 @@
       "writes": [],
       "dependencies": {"booking.status-flow": "sha256:fa3ba58f299cc54dc81f93269dd8413e878801e8f237ad7a42e56d294be47db7"},
       "body": {"state": "status", "editableIn": ["approved", "draft"], "fields": ["amount", "note"]},
-      "contentHash": "sha256:0939962ffa3001643c80e9864d9821ab5fa2a2eccf2d196657cdd835cffd4285"
+      "contentHash": "sha256:08a442fe94f76aaa47394cbe2700d15884bdfe45b79f93e6b7863ade605d1ab5"
     },
     "granted terms, only approved open": {
       "id": "booking.terms",
       "table": "booking",
       "kind": "locked_fields",
-      "says": "Change the terms of a booking only while it is a draft.",
+      "says": "Change the terms of a booking only while it is approved.",
       "semanticsVersion": 1,
       "columns": {
         "amount": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
@@ -591,7 +736,7 @@
       "writes": [],
       "dependencies": {"booking.status-flow": "sha256:fa3ba58f299cc54dc81f93269dd8413e878801e8f237ad7a42e56d294be47db7"},
       "body": {"state": "status", "editableIn": ["approved"], "fields": ["amount", "note"]},
-      "contentHash": "sha256:7c61e8e90e3dce64be3315b88b189d5df084784dcbae6c2167ee82f086e37f4c"
+      "contentHash": "sha256:e53ac376a8150fee5629cb027de63fbe9629668ae00069ec05e74005473c1255"
     },
     "granted terms, amount only": {
       "id": "booking.terms",
@@ -641,6 +786,22 @@
       "body": {"state": "status", "editableIn": ["approved", "draft"], "fields": ["note"]},
       "contentHash": "sha256:593e379bdc4a8f4a272d44aef15a3199a420975be4dd264be68f7ca2f39b9d05"
     },
+    "granted wording, only approved open": {
+      "id": "booking.wording",
+      "table": "booking",
+      "kind": "locked_fields",
+      "says": "Change the note of a booking only while it is approved.",
+      "semanticsVersion": 1,
+      "columns": {
+        "note": {"type": "text", "nullable": true, "personal": false},
+        "status": {"type": "text", "nullable": false, "personal": false}
+      },
+      "reads": ["note", "status"],
+      "writes": [],
+      "dependencies": {"booking.status-flow": "sha256:fa3ba58f299cc54dc81f93269dd8413e878801e8f237ad7a42e56d294be47db7"},
+      "body": {"state": "status", "editableIn": ["approved"], "fields": ["note"]},
+      "contentHash": "sha256:9d5878a5319d99bacdd12f0772ad5da0402a93af3bbd858a0f05fe925fea8283"
+    },
     "granted costs": {
       "id": "booking.terms",
       "table": "booking",
@@ -657,6 +818,30 @@
       "dependencies": {"booking.status-flow": "sha256:fa3ba58f299cc54dc81f93269dd8413e878801e8f237ad7a42e56d294be47db7"},
       "body": {"state": "status", "editableIn": ["draft"], "fields": ["amount", "cost"]},
       "contentHash": "sha256:68df14553cceb5329aaa2c2dd1a3cf8f37414aa5437abd044bd86d729761273e"
+    },
+    "commission": {
+      "id": "booking.commission",
+      "table": "booking",
+      "kind": "derived",
+      "says": "The commission is a tenth of the margin.",
+      "semanticsVersion": 1,
+      "columns": {
+        "commission": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+        "margin": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false}
+      },
+      "reads": ["margin"],
+      "writes": ["commission"],
+      "dependencies": {"booking.margin": "sha256:365c8f5ae6c49f63d7a03aa9186717057045a0834c57c39511c9a5eed2848a94"},
+      "body": {
+        "target": "commission",
+        "formula": {
+          "op": "round",
+          "arg": {"op": "*", "left": {"op": "col", "name": "margin"}, "right": {"op": "decimal", "value": "0.1"}},
+          "places": 2,
+          "mode": "half_even"
+        }
+      },
+      "contentHash": "sha256:3bfefa03738f1a8b746c6403ef9dd41bb2a1e6dd60c6aa5677bbfc2c10098ae0"
     },
     "agreed terms": {
       "id": "booking.agreed-terms",
@@ -789,6 +974,46 @@
       "dependencies": {"booking.status-flow": "sha256:280f4f9b3fbbe402f2b24905bc6e9e5b2c9ef811defa07d20a792476d99dec0b"},
       "body": {"state": "status", "editableIn": ["draft"], "fields": ["amount", "note"]},
       "contentHash": "sha256:5ac45d83f2781f0354459a802543b6484c0126b9f9620f98e455da695d26d6cf"
+    },
+    "undo flow": {
+      "id": "booking.status-flow",
+      "table": "booking",
+      "kind": "transitions",
+      "says": "A booking is approved before it is placed.",
+      "semanticsVersion": 1,
+      "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+      "reads": ["status"],
+      "writes": [],
+      "dependencies": {},
+      "body": {
+        "column": "status",
+        "initial": "draft",
+        "moves": [
+          {"from": "approved", "to": "draft", "permission": "bookings.approve"},
+          {"from": "approved", "to": "ordered", "permission": "bookings.place"},
+          {"from": "draft", "to": "approved", "permission": "bookings.approve"},
+          {"from": "ordered", "to": "approved", "permission": "bookings.reopen"},
+          {"from": "ordered", "to": "draft", "permission": "bookings.undo"}
+        ]
+      },
+      "contentHash": "sha256:33e987799dcedcbd7c07abf292335693abe87ad1fe6ddb6603c5a496bbe604c2"
+    },
+    "undo terms": {
+      "id": "booking.terms",
+      "table": "booking",
+      "kind": "locked_fields",
+      "says": "Change the terms of a booking only while it is a draft.",
+      "semanticsVersion": 1,
+      "columns": {
+        "amount": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+        "note": {"type": "text", "nullable": true, "personal": false},
+        "status": {"type": "text", "nullable": false, "personal": false}
+      },
+      "reads": ["amount", "note", "status"],
+      "writes": [],
+      "dependencies": {"booking.status-flow": "sha256:33e987799dcedcbd7c07abf292335693abe87ad1fe6ddb6603c5a496bbe604c2"},
+      "body": {"state": "status", "editableIn": ["draft"], "fields": ["amount", "note"]},
+      "contentHash": "sha256:72ec3859a32e3263b1882dd67b23132f16037983b77fe6b54106e6444ca9ba1c"
     },
     "open reopen flow": {
       "id": "booking.status-flow",
@@ -990,6 +1215,23 @@
       "dependencies": {"booking.status-flow": "sha256:d16e5039e065836cf30d82933949c13f50063aaeb955fe8b061832315345809d"},
       "body": {"state": "status", "editableIn": ["draft"], "fields": ["amount", "note"]},
       "contentHash": "sha256:47ab8929b44686d548679bdc0b5abea6f23ac20e46c8af92a7fdd89de74cf3de"
+    },
+    "other table's terms": {
+      "id": "offer.terms",
+      "table": "offer",
+      "kind": "locked_fields",
+      "says": "Change the terms of an offer only while it is a draft.",
+      "semanticsVersion": 1,
+      "columns": {
+        "amount": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+        "note": {"type": "text", "nullable": true, "personal": false},
+        "status": {"type": "text", "nullable": false, "personal": false}
+      },
+      "reads": ["amount", "note", "status"],
+      "writes": [],
+      "dependencies": {"offer.status-flow": "sha256:e9854c4135fedf377dc935ad677a0c469fbfa5addcfb2a3188f736c0ec7f6d82"},
+      "body": {"state": "status", "editableIn": ["draft"], "fields": ["amount", "note"]},
+      "contentHash": "sha256:13b4c90f82e6b3c11803b1581caf66eab082cb1eefe043bdf84e337e61713fee"
     }
   },
   "decisions": [
@@ -1325,6 +1567,140 @@
       "refusedBy": "booking.terms"
     },
     {
+      "name": "a change and a move between two editable states in one save",
+      "rules": ["flow", "wording"],
+      "stored": {
+        "status": "draft",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [{"update": {"status": "approved", "note": "Garden"}}],
+      "outcome": "refused",
+      "refusedBy": "booking.wording"
+    },
+    {
+      "name": "a change and then a move between two editable states",
+      "rules": ["flow", "wording"],
+      "stored": {
+        "status": "draft",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [{"update": {"note": "Garden"}}, {"update": {"status": "approved"}}],
+      "outcome": "refused",
+      "refusedBy": "booking.wording"
+    },
+    {
+      "name": "a move between two editable states and then a change",
+      "rules": ["flow", "wording"],
+      "stored": {
+        "status": "draft",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [{"update": {"status": "approved"}}, {"update": {"note": "Garden"}}],
+      "outcome": "refused",
+      "refusedBy": "booking.wording"
+    },
+    {
+      "name": "the state sent again beside a change is no move",
+      "rules": ["flow", "terms"],
+      "stored": {
+        "status": "draft",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [{"update": {"status": "draft", "note": "Garden"}}],
+      "outcome": "accepted"
+    },
+    {
+      "name": "the graph answers first when a lock refuses too",
+      "rules": ["flow", "terms"],
+      "stored": {
+        "status": "draft",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [{"update": {"status": "ordered", "note": "Garden"}}],
+      "outcome": "refused",
+      "refusedBy": "booking.status-flow"
+    },
+    {
+      "name": "a row in a state that the graph does not have is locked",
+      "rules": ["flow", "terms"],
+      "stored": {
+        "status": "withdrawn",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [{"update": {"note": "Garden"}}],
+      "outcome": "refused",
+      "refusedBy": "booking.terms"
+    },
+    {
+      "name": "a state is editable by its exact name",
+      "rules": ["flow with capitals", "terms with capitals"],
+      "stored": {
+        "status": "Draft",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [{"update": {"note": "Garden"}}],
+      "outcome": "accepted"
+    },
+    {
+      "name": "a state in small letters is another state",
+      "rules": ["flow with capitals", "terms with capitals"],
+      "stored": {
+        "status": "draft",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [{"update": {"note": "Garden"}}],
+      "outcome": "refused",
+      "refusedBy": "booking.terms"
+    },
+    {
       "name": "a change and then a move",
       "rules": ["flow", "terms"],
       "stored": {
@@ -1538,6 +1914,38 @@
       "refusedBy": "booking.terms"
     },
     {
+      "name": "a new row cannot move to another editable state either",
+      "rules": ["flow", "wording"],
+      "stored": null,
+      "steps": [
+        {
+          "create": {
+            "delivery": "planned",
+            "note": "Café terrace",
+            "remark": null,
+            "amount": "900.00",
+            "seats": 2,
+            "confirmed": false,
+            "due": "2030-04-05"
+          }
+        },
+        {"update": {"status": "approved"}}
+      ],
+      "outcome": "refused",
+      "refusedBy": "booking.wording"
+    },
+    {
+      "name": "a new row also sets the fields that it leaves empty",
+      "rules": ["delivery flow", "delivery terms", "flow", "note terms"],
+      "stored": null,
+      "steps": [
+        {"create": {"delivery": "planned", "remark": null, "amount": "900.00", "seats": 2, "confirmed": false}},
+        {"update": {"status": "approved"}}
+      ],
+      "outcome": "refused",
+      "refusedBy": "booking.terms"
+    },
+    {
       "name": "creation sets the fields in a locked initial state",
       "rules": ["intake flow", "intake terms"],
       "stored": null,
@@ -1593,6 +2001,27 @@
           }
         },
         {"update": {"note": "Garden"}}
+      ],
+      "outcome": "refused",
+      "refusedBy": "booking.terms"
+    },
+    {
+      "name": "a row created in a locked state cannot move in the same transaction",
+      "rules": ["intake flow", "intake terms"],
+      "stored": null,
+      "steps": [
+        {
+          "create": {
+            "delivery": "planned",
+            "note": "Café terrace",
+            "remark": null,
+            "amount": "900.00",
+            "seats": 2,
+            "confirmed": false,
+            "due": "2030-04-05"
+          }
+        },
+        {"update": {"status": "correction"}}
       ],
       "outcome": "refused",
       "refusedBy": "booking.terms"
@@ -1657,6 +2086,35 @@
           }
         },
         {"update": {"note": "Garden"}}
+      ],
+      "outcome": "accepted"
+    },
+    {
+      "name": "a row deleted in a locked state can be created again with other values",
+      "rules": ["flow", "terms"],
+      "stored": {
+        "status": "ordered",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [
+        {"delete": true},
+        {
+          "create": {
+            "delivery": "planned",
+            "note": "Garden",
+            "remark": null,
+            "amount": "900.00",
+            "seats": 2,
+            "confirmed": false,
+            "due": "2030-04-05"
+          }
+        }
       ],
       "outcome": "accepted"
     },
@@ -1785,6 +2243,7 @@
       "name": "the dependency is the graph of another state column",
       "rules": ["delivery flow", "flow", "lock on the delivery flow"]
     },
+    {"name": "the graph is not in the surface", "rules": ["terms"]},
     {"name": "two dependencies", "rules": ["delivery flow", "flow", "lock on two flows"]},
     {"name": "a dependency at another revision", "rules": ["flow", "lock on an older flow"]},
     {"name": "two graphs on the state column", "rules": ["second graph on status", "flow", "terms"]},
@@ -1792,14 +2251,24 @@
     {"name": "no state is locked", "rules": ["flow", "lock that locks nothing"]},
     {"name": "the state is one of the fields", "rules": ["flow", "lock on its own state"]},
     {"name": "a field that the lock does not read", "rules": ["flow", "lock with a missing read"]},
+    {
+      "name": "a field that the lock neither reads nor describes",
+      "rules": ["flow", "lock with a missing read and column"]
+    },
     {"name": "a read that is no field", "rules": ["flow", "lock with an extra read"]},
     {"name": "a field without its column", "rules": ["flow", "lock with a missing column"]},
+    {"name": "a column that the lock does not read", "rules": ["flow", "lock with an extra column"]},
     {"name": "a calculated field", "rules": ["margin", "flow", "lock on the margin"]},
     {"name": "a field that another graph moves", "rules": ["delivery flow", "flow", "lock on the delivery"]},
     {"name": "the fields are not sorted", "rules": ["flow", "lock with unsorted fields"]},
     {"name": "the editable states are not sorted", "rules": ["flow", "lock with unsorted states"]},
+    {
+      "name": "the editable states are sorted without regard to case",
+      "rules": ["flow with capitals", "lock with states as in a dictionary"]
+    },
     {"name": "the reads are not sorted", "rules": ["flow", "lock with unsorted reads"]},
-    {"name": "a state column that can be empty", "rules": ["flow", "lock on a nullable state"]},
+    {"name": "a state column that can be empty", "rules": ["flow of an optional state", "lock on an optional state"]},
+    {"name": "a state column that is not text", "rules": ["flow of a numbered state", "lock on a numbered state"]},
     {"name": "a datetime field", "rules": ["flow", "lock on a datetime"]}
   ],
   "comparisons": [
@@ -1951,6 +2420,99 @@
       ]
     },
     {
+      "name": "a second lock that shares no editable state",
+      "before": ["granted flow", "granted terms"],
+      "after": ["granted flow", "granted terms", "granted wording, only approved open"],
+      "changes": [
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "approved",
+          "fields": ["note"],
+          "before": {"when": "after_move", "permissions": [["bookings.approve"]]},
+          "after": {"when": "never"},
+          "effect": "stricter"
+        },
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "draft",
+          "fields": ["note"],
+          "before": {"when": "now"},
+          "after": {"when": "never"},
+          "effect": "stricter"
+        }
+      ]
+    },
+    {
+      "name": "the locks on two state columns are removed",
+      "before": ["delivery flow", "delivery terms", "flow", "note terms"],
+      "after": ["delivery flow", "flow"],
+      "changes": [
+        {
+          "table": "booking",
+          "stateColumn": "delivery",
+          "state": "sent",
+          "fields": ["due"],
+          "before": {"when": "after_move", "permissions": [[]]},
+          "after": {"when": "now"},
+          "effect": "looser"
+        },
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "approved",
+          "fields": ["due", "note"],
+          "before": {"when": "after_move", "permissions": [[]]},
+          "after": {"when": "now"},
+          "effect": "looser"
+        },
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "ordered",
+          "fields": ["due", "note"],
+          "before": {"when": "never"},
+          "after": {"when": "now"},
+          "effect": "looser"
+        }
+      ]
+    },
+    {
+      "name": "a lock opens another state, and the lock of another table is removed",
+      "before": ["granted flow", "granted terms", "other table's flow", "other table's terms"],
+      "after": ["granted flow", "granted terms, approved open", "other table's flow"],
+      "changes": [
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "approved",
+          "fields": ["amount", "note"],
+          "before": {"when": "after_move", "permissions": [["bookings.approve"]]},
+          "after": {"when": "now"},
+          "effect": "looser"
+        },
+        {
+          "table": "offer",
+          "stateColumn": "status",
+          "state": "approved",
+          "fields": ["amount", "note"],
+          "before": {"when": "after_move", "permissions": [[]]},
+          "after": {"when": "now"},
+          "effect": "looser"
+        },
+        {
+          "table": "offer",
+          "stateColumn": "status",
+          "state": "ordered",
+          "fields": ["amount", "note"],
+          "before": {"when": "never"},
+          "after": {"when": "now"},
+          "effect": "looser"
+        }
+      ]
+    },
+    {
       "name": "the lock is removed",
       "before": ["granted flow", "granted terms"],
       "after": ["granted flow"],
@@ -2027,6 +2589,12 @@
     },
     {"name": "a graph and its lock are new", "before": [], "after": ["granted flow", "granted terms"], "changes": []},
     {
+      "name": "a graph and its lock are new on a table with a calculation",
+      "before": ["margin"],
+      "after": ["margin", "granted flow", "granted costs"],
+      "changes": []
+    },
+    {
       "name": "a lock with another id covers one field less",
       "before": ["granted flow", "granted terms"],
       "after": ["agreed terms", "granted flow"],
@@ -2093,6 +2661,31 @@
       ]
     },
     {
+      "name": "two new ways back that need different permissions",
+      "before": ["granted flow", "granted terms"],
+      "after": ["undo flow", "undo terms"],
+      "changes": [
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "approved",
+          "fields": ["amount", "note"],
+          "before": {"when": "after_move", "permissions": [["bookings.approve"]]},
+          "after": {"when": "after_move", "permissions": [["bookings.approve"], ["bookings.place", "bookings.undo"]]},
+          "effect": "looser"
+        },
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "ordered",
+          "fields": ["amount", "note"],
+          "before": {"when": "never"},
+          "after": {"when": "after_move", "permissions": [["bookings.approve", "bookings.reopen"], ["bookings.undo"]]},
+          "effect": "looser"
+        }
+      ]
+    },
+    {
       "name": "the move back loses its permission",
       "before": ["granted flow", "granted terms"],
       "after": ["open reopen flow", "open reopen terms"],
@@ -2146,6 +2739,22 @@
           "before": null,
           "after": {"when": "after_move", "permissions": [[]]},
           "effect": "new_state"
+        }
+      ]
+    },
+    {
+      "name": "a state leaves the graph, and the way through it",
+      "before": ["detour flow", "detour terms"],
+      "after": ["granted flow", "granted terms"],
+      "changes": [
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "approved",
+          "fields": ["amount", "note"],
+          "before": {"when": "after_move", "permissions": [[]]},
+          "after": {"when": "after_move", "permissions": [["bookings.approve"]]},
+          "effect": "stricter"
         }
       ]
     },
@@ -2204,6 +2813,81 @@
       "before": ["margin", "granted flow", "granted costs"],
       "after": ["margin", "granted flow", "granted costs"],
       "changes": []
+    },
+    {
+      "name": "a calculation of locked fields is new",
+      "before": ["granted flow", "granted costs"],
+      "after": ["margin", "granted flow", "granted costs"],
+      "changes": [
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "approved",
+          "fields": ["margin"],
+          "before": {"when": "now"},
+          "after": {"when": "after_move", "permissions": [["bookings.approve"]]},
+          "effect": "stricter"
+        },
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "ordered",
+          "fields": ["margin"],
+          "before": {"when": "now"},
+          "after": {"when": "never"},
+          "effect": "stricter"
+        }
+      ]
+    },
+    {
+      "name": "a calculation of locked fields is gone, and its column stays",
+      "before": ["margin", "granted flow", "granted costs"],
+      "after": ["granted flow", "granted costs"],
+      "changes": [
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "approved",
+          "fields": ["margin"],
+          "before": {"when": "after_move", "permissions": [["bookings.approve"]]},
+          "after": {"when": "now"},
+          "effect": "looser"
+        },
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "ordered",
+          "fields": ["margin"],
+          "before": {"when": "never"},
+          "after": {"when": "now"},
+          "effect": "looser"
+        }
+      ]
+    },
+    {
+      "name": "a lock joins the inputs of a calculation that another calculation reads",
+      "before": ["commission", "margin", "granted flow"],
+      "after": ["commission", "margin", "granted flow", "granted costs"],
+      "changes": [
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "approved",
+          "fields": ["amount", "commission", "cost", "margin"],
+          "before": {"when": "now"},
+          "after": {"when": "after_move", "permissions": [["bookings.approve"]]},
+          "effect": "stricter"
+        },
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "ordered",
+          "fields": ["amount", "commission", "cost", "margin"],
+          "before": {"when": "now"},
+          "after": {"when": "never"},
+          "effect": "stricter"
+        }
+      ]
     },
     {
       "name": "a calculation gains an unlocked input",

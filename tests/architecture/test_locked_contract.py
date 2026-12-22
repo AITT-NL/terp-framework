@@ -45,12 +45,12 @@ AS_SAVED = ConfigDict(str_strip_whitespace=False)
 class Create(BaseSchema):
     model_config = AS_SAVED
     delivery: str
-    note: str | None
+    note: str | None = None
     remark: str | None
     amount: Decimal
     seats: int
     confirmed: bool
-    due: date | None
+    due: date | None = None
 
 
 class Stored(Create):
