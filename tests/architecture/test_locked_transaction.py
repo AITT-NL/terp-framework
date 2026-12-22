@@ -14,7 +14,7 @@ from terp.core import (
 )
 from terp.core._internal.session_guard import WriteGuardedSession, allow_session_writes
 from terp.core.request_authorization import retain_write_check
-from tests.architecture.test_locked_fields import Create, Ticket, Tickets, engine as engine
+from tests.architecture.test_locked_fields import Create, Patch, Ticket, Tickets, engine as engine
 
 
 def save(session, row, **fields):
@@ -142,7 +142,23 @@ def test_revoking_the_request_grant_after_a_released_savepoint_aborts_all_rows(e
         assert (a.summary, b.phase) == ("Initial", "open")
 
 
-@pytest.mark.parametrize("verb", ["update", "insert", "table", "mapping", "create", "objects", "cte", "text"])
+@pytest.mark.parametrize(
+    "verb",
+    [
+        "update",
+        "insert",
+        "table",
+        "mapping",
+        "create",
+        "objects",
+        "cte",
+        "text",
+        "connection",
+        "ddl",
+        "case",
+        "alias",
+    ],
+)
 def test_bulk_cannot_skip_a_lock_in_an_authorized_scope(engine, verb):
     from terp.core._internal.session_guard import UnauditedWriteError
 
@@ -160,20 +176,36 @@ def test_bulk_cannot_skip_a_lock_in_an_authorized_scope(engine, verb):
                 case "table":
                     session.execute(Ticket.__table__.update().values(summary="Bulk"))
                 case "mapping":
-                    session.bulk_update_mappings(Ticket, [{"id": key, "summary": "Bulk", "version": row.version}])
+                    session.bulk_update_mappings(
+                        Ticket, [{"id": key, "summary": "Bulk", "version": row.version}]
+                    )
                 case "create":
                     session.bulk_insert_mappings(Ticket, [{"phase": "fixed"}])
                 case "objects":
                     session.bulk_save_objects(iter([Ticket(phase="fixed")]))
+                case "connection":
+                    session.connection()
+                case "ddl":
+                    from sqlalchemy import DDL
+
+                    session.execute(DDL("UPDATE test_lock_ticket SET summary='Bulk'"))
+                case "alias":
+                    session.execute(update(Ticket.__table__.alias()).values(summary="Bulk"))
+                case "case":
+                    from sqlalchemy import column, table
+                    from sqlalchemy.sql import quoted_name
+
+                    target = table(quoted_name("TEST_LOCK_TICKET", False), column("summary"))
+                    session.execute(update(target).values(summary="Bulk"))
                 case "text":
                     from sqlalchemy import text
+
                     session.execute(text("UPDATE test_lock_ticket SET summary='Bulk'"))
                 case "cte":
                     session.execute(select(Ticket).add_cte(patch.cte()))
         session.rollback()
         row = session.exec(select(Ticket)).one()
         assert (row.phase, row.summary) == ("fixed", "Initial")
-
 
 
 def test_forged_loaded_state_cannot_unlock_a_persisted_row(engine):
@@ -237,8 +269,15 @@ def test_commit_rechecks_the_named_move_grant_after_release(engine, monkeypatch)
     from fastapi import FastAPI
     from sqlalchemy import inspect
     from terp.core import (
-        ADMIN, EDITOR, ModuleSpec, Permission, PermissionModel, Principal, Rules,
-        Transitions, bind_transition_principal,
+        ADMIN,
+        EDITOR,
+        ModuleSpec,
+        Permission,
+        PermissionModel,
+        Principal,
+        Rules,
+        Transitions,
+        bind_transition_principal,
     )
     from terp.core._transition_authority import TransitionAuthority
     from terp.core.rules import _bind_rules, _bound
@@ -246,7 +285,10 @@ def test_commit_rechecks_the_named_move_grant_after_release(engine, monkeypatch)
 
     grant = Permission("ticket.resolve", EDITOR)
     restricted = Transitions(
-        FLOW.id, "phase", initial="open", moves={("open", "fixed"): grant},
+        FLOW.id,
+        "phase",
+        initial="open",
+        moves={("open", "fixed"): grant},
         says="Requires the resolution grant.",
     )
     monkeypatch.setitem(_bound, Ticket, _bind_rules(inspect(Ticket), Rules(lock(), restricted)))
@@ -276,7 +318,6 @@ def test_commit_rechecks_the_named_move_grant_after_release(engine, monkeypatch)
         assert (row.phase, row.summary) == ("open", "Still allowed")
 
 
-
 def test_first_save_checks_database_once_per_lock_per_transaction(engine):
     from terp.core.testing import count_queries
 
@@ -296,8 +337,9 @@ def test_stale_origin_is_not_a_lock_refusal(engine):
         row = Tickets().create(session, Create())
         with WriteGuardedSession(engine) as other:
             save(other, other.get(Ticket, row.id), phase="fixed")
-        with pytest.raises(StaleDataError):
+        with pytest.raises(StaleDataError) as err:
             save(session, row, summary="Outdated")
+        assert "rules" not in err.value.log_context
         assert row.summary == "Initial"
 
 
@@ -330,3 +372,113 @@ def test_caught_bulk_refusal_poisoning_stays_with_its_savepoint(engine):
             save(session, row, summary="Allowed")
         assert row.summary == "Allowed"
 
+
+def test_audit_tracks_only_judged_and_committed_changes(engine, terp_audit):
+    from terp.capabilities.audit import AuditEvent, persist_audit
+    from terp.core import AuditPolicy
+    from terp.core.rules import _revisions
+
+    AuditEvent.__table__.create(engine)
+    terp_audit(AuditPolicy.default(), sink=persist_audit)
+    revisions = _revisions[Ticket]
+    with WriteGuardedSession(engine) as session:
+        row = Tickets().create(session, Create())
+        with write_transaction(session):
+            save(session, row, summary="Committed")
+            with session.begin_nested() as child:
+                save(session, row, hours=Decimal("4"))
+                child.rollback()
+        save(session, row, phase="fixed")
+        save(session, row, count=2)
+        with pytest.raises(ConflictError) as err, write_transaction(session):
+            save(session, row, phase="open")
+            save(session, row, summary="Rolled back")
+        assert err.value.log_context["rules"] == {"ticket.a-limit": revisions["ticket.a-limit"]}
+    with Session(engine) as read:
+        events = [event.rules for event in read.exec(select(AuditEvent))]
+        assert len(events) == 4
+        assert events.count(revisions) == 2  # Insert and move
+        assert {"ticket.a-limit": revisions["ticket.a-limit"]} in events
+        assert None in events
+
+
+def test_rejects_an_identity_switch_after_a_save(engine):
+    from uuid import uuid4
+    from terp.core._commit_validation import UnvalidatedWriteError
+
+    with WriteGuardedSession(engine) as session:
+        row = Tickets().create(session, Create())
+        key = row.id
+        with pytest.raises(UnvalidatedWriteError, match="identity"), write_transaction(session):
+            save(session, row, summary="Changed")
+            save(session, row, id=uuid4())
+    with Session(engine) as read:
+        assert read.get(Ticket, key).summary == "Initial"
+
+
+def test_unloaded_origin_refuses_an_absent_row(engine):
+    from terp.core import NotFoundError
+
+    with WriteGuardedSession(engine, expire_on_commit=False) as session:
+        row = Tickets().create(session, Create())
+        with WriteGuardedSession(engine) as other:
+            Tickets().delete(other, row.id)
+        with pytest.raises(NotFoundError) as err:
+            save(session, row, summary="Absent")
+        assert "rules" not in err.value.log_context
+
+
+def test_no_registered_locks_leave_unrelated_sessions_alone(monkeypatch):
+    from terp.core import _lock_bulk, _lock_history
+
+    monkeypatch.setattr(_lock_bulk, "locked_models", {})
+    monkeypatch.setattr(_lock_history, "locked_models", {})
+    rows = iter([Ticket()])
+    assert _lock_bulk.check_objects(None, rows) is rows
+    _lock_history.verify_locks([])
+
+
+def test_scoped_origin_and_tenant_are_preserved_on_reload(engine):
+    from typing import ClassVar
+    from uuid import uuid4
+
+    from sqlalchemy.orm import registry
+    from terp.capabilities.tenancy import TenantScopedMixin, TenantScopedService, tenant_context
+    from terp.core import BaseTable, NotFoundError, Rules
+    from terp.core._commit_validation import UnvalidatedWriteError
+    from tests.architecture.test_locked_fields import FLOW, lock
+
+    class ScopedBase(BaseTable, registry=registry()):
+        pass
+
+    class ScopedTicket(ScopedBase, TenantScopedMixin, table=True):
+        __tablename__ = "test_lock_scoped"
+        phase: str = "open"
+        summary: str = "Initial"
+        hours: Decimal = Decimal("3")
+        rules: ClassVar[Rules] = Rules(FLOW, lock(fields=("summary",)))
+
+    class ScopedTickets(TenantScopedService[ScopedTicket, Create, Patch]):
+        model = ScopedTicket
+
+    ScopedTicket.__table__.create(engine)
+    owner, other = uuid4(), uuid4()
+    service = ScopedTickets()
+    with tenant_context(owner), WriteGuardedSession(engine, expire_on_commit=False) as session:
+        row = service.create(session, Create())
+        key = row.id
+        session.expunge(row)
+    with tenant_context(other), WriteGuardedSession(engine) as session:
+        row.summary = "Invisible"
+        with pytest.raises(NotFoundError):
+            service._save(session, row, AuditAction.UPDATED)
+    with tenant_context(owner), WriteGuardedSession(engine) as session:
+        with pytest.raises(UnvalidatedWriteError, match="identity"), write_transaction(session):
+            row = service.get(session, key)
+            row.summary = "Changed"
+            service._save(session, row, AuditAction.UPDATED)
+            session.expunge(row)
+            row = service.get(session, key)
+            row.tenant_id = other
+            service._save(session, row, AuditAction.UPDATED)
+        assert service.get(session, key).summary == "Initial"

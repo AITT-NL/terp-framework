@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from sqlalchemy.orm.attributes import NO_VALUE
+from sqlmodel import select
 
 from terp.core._commit_validation import commit_validation
 from terp.core._rule_expressions import DecimalColumn, NullTest
@@ -13,7 +14,8 @@ from terp.core._lock_history import advance, conflict
 from terp.core._rule_records import rule_record, validate_metadata, valid_text
 from terp.core._rule_transitions import Transitions
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
-from terp.core.errors import ErrorDetail
+from terp.core.errors import ErrorDetail, NotFoundError, StaleDataError
+from terp.core.scoping import apply_row_scope
 
 
 @dataclass(frozen=True)
@@ -29,12 +31,8 @@ class LockedFields:
 
     def __post_init__(self):
         validate_metadata(self.id, self.says, self.source)
-        if not valid_text(self.state) or not isinstance(
-            self.editable_in, (set, frozenset)
-        ):
-            raise ValueError(
-                f"{self.id} needs a state column and a set of editable states"
-            )
+        if not valid_text(self.state) or not isinstance(self.editable_in, (set, frozenset)):
+            raise ValueError(f"{self.id} needs a state column and a set of editable states")
         if not self.editable_in or not all(map(valid_text, self.editable_in)):
             raise ValueError(f"{self.id} needs at least one editable state")
         if (
@@ -44,9 +42,7 @@ class LockedFields:
             or len(set(self.fields)) != len(self.fields)
             or self.state in self.fields
         ):
-            raise ValueError(
-                f"{self.id} needs distinct protected fields apart from the state"
-            )
+            raise ValueError(f"{self.id} needs distinct protected fields apart from the state")
         object.__setattr__(self, "editable_in", frozenset(self.editable_in))
         object.__setattr__(self, "fields", tuple(sorted(self.fields)))
 
@@ -71,19 +67,12 @@ class BoundLockedFields:
         columns = {}
         for field in (rule.state, *rule.fields):
             if field in writers or field in _MANAGED_INPUT_COLUMNS:
-                raise ValueError(
-                    f"{rule.id} cannot lock computed or managed field {field}"
-                )
+                raise ValueError(f"{rule.id} cannot lock computed or managed field {field}")
             bound = _bind_column(mapper, rule.id, NullTest(field))
-            if (
-                bound.name != field
-                or mapper.columns[field].table is not mapper.local_table
-            ):
+            if bound.name != field or mapper.columns[field].table is not mapper.local_table:
                 raise ValueError(f"{rule.id} needs an unambiguous local field {field}")
             if not isinstance(bound, DecimalColumn) and bound.kind != "text":
-                raise ValueError(
-                    f"{rule.id} supports text and exact decimal fields only"
-                )
+                raise ValueError(f"{rule.id} supports text and exact decimal fields only")
             columns[field] = bound
         return cls(rule, mapper.local_table.fullname, columns)
 
@@ -111,14 +100,11 @@ class BoundLockedFields:
 
     def _verify_origin(self, session, state, before):
         """A reattached or manually marked clean instance is not proof of the old state."""
-        from sqlmodel import select
-        from terp.core.errors import NotFoundError, StaleDataError
-
         model = state.class_
         columns = tuple(getattr(model, key) for key in self.tracked_fields)
-        statement = select(*columns, model.version).where(model.id == state.identity[0])
-        if hasattr(model, "tenant_id"):
-            statement = statement.where(model.tenant_id == state.object.tenant_id)
+        statement = apply_row_scope(model, select(*columns, model.version)).where(
+            model.id == state.identity[0]
+        )
         stored = session.exec(statement).one_or_none()
         if stored is None:
             raise NotFoundError()
@@ -142,9 +128,7 @@ class BoundLockedFields:
             else:
                 valid = column.accepts(value)
             if not valid:
-                return ErrorDetail(
-                    code="invalid_value", loc=key, msg="Invalid protected value."
-                )
+                return ErrorDetail(code="invalid_value", loc=key, msg="Invalid protected value.")
         if state.has_identity and any(value is NO_VALUE for value in before):
             raise conflict(self)
         previous = commit_validation.last_lock(session, state, rule.state, rule.id)

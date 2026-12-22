@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
 
 from sqlalchemy.orm.attributes import NO_VALUE
@@ -11,8 +11,13 @@ from sqlalchemy.orm.attributes import NO_VALUE
 from terp.core.errors import ConflictError, ErrorDetail
 
 
+if TYPE_CHECKING:
+    from terp.core._write_journal import _Change
+    from terp.core._rule_locks import BoundLockedFields
+
+
 # A test process can host several mapper registries. No session or model is retained.
-locked_models: WeakKeyDictionary[type, tuple] = WeakKeyDictionary()
+locked_models: WeakKeyDictionary[type, tuple[BoundLockedFields, ...]] = WeakKeyDictionary()
 
 
 @dataclass(frozen=True)
@@ -25,11 +30,13 @@ class LockStep:
     judged: bool
 
 
-def conflict(binding) -> ConflictError:
+def conflict(binding: BoundLockedFields) -> ConflictError:
     return ConflictError(details=[ErrorDetail(code=binding.rule.id, msg=binding.rule.says)])
 
 
-def advance(binding, previous: LockStep | None, before: tuple, after: tuple) -> LockStep:
+def advance(
+    binding: BoundLockedFields, previous: LockStep | None, before: tuple, after: tuple
+) -> LockStep:
     """Keep both directions of the exclusion even if a later save undoes a change."""
     from terp.core._rule_invariants import _unchanged
 
@@ -50,7 +57,7 @@ def advance(binding, previous: LockStep | None, before: tuple, after: tuple) -> 
     return LockStep(initial, before, after, edited, moved, changed or move)
 
 
-def verify_locks(changes: list[Any]) -> None:
+def verify_locks(changes: list[_Change]) -> None:
     """Replay accepted steps against flushed writes, even in diagnostic mode."""
     if not locked_models:
         return
@@ -61,6 +68,9 @@ def verify_locks(changes: list[Any]) -> None:
         bindings = locked_models.get(entry.state.class_)
         if not bindings:
             continue
+        # A persistent identity belongs to one tenant throughout the transaction.
+        if entry.operation == "update" and entry.values.keys() & {"id", "tenant_id"}:
+            raise UnvalidatedWriteError("Cannot change a field lock's row identity")
         key = entry.state.identity_key or entry.state
         prior = rows.setdefault(key, {})
         for binding in bindings:
@@ -69,9 +79,7 @@ def verify_locks(changes: list[Any]) -> None:
             previous = prior.get(name)
             if entry.operation in ("save", "create"):
                 step = entry.locks.get(name)
-                if step is None or any(
-                    column not in entry.values for column in columns
-                ):
+                if step is None or any(column not in entry.values for column in columns):
                     raise UnvalidatedWriteError(f"Missing field lock history for {name}")
                 after = tuple(entry.values[column] for column in columns)
                 if step != advance(binding, previous, step.before, after):
@@ -80,7 +88,8 @@ def verify_locks(changes: list[Any]) -> None:
             elif entry.operation in ("insert", "update"):
                 touched = entry.values.keys() & set(columns)
                 if (entry.operation == "insert" or touched) and (
-                    previous is None or any(
+                    previous is None
+                    or any(
                         entry.values[column] != previous.after[columns.index(column)]
                         for column in touched
                     )

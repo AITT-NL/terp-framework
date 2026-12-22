@@ -15,7 +15,7 @@ from sqlalchemy.orm.attributes import NO_VALUE, flag_modified
 from sqlmodel import Session
 
 from terp.core._commit_validation import commit_validation
-from terp.core.errors import AppError, ErrorDetail, ValidationFailedError
+from terp.core.errors import AppError, ErrorDetail, NotFoundError, StaleDataError, ValidationFailedError
 from terp.core._rule_expressions import (
     ColumnRef,
     Condition,
@@ -350,12 +350,12 @@ def _register_rules(mapper: Mapper, model: type) -> None:
     for binding in bound:
         for field in binding.tracked_fields:
             mapper.get_property(field).active_history = True
-    commit_validation.track_rule_inputs(
-        model, {field for b in bound for field in b.tracked_fields}
-    )
-    _bound[model] = bound
+    fields = {field for b in bound for field in b.tracked_fields}
     if locks := tuple(b for b in bound if isinstance(b, BoundLockedFields)):
         locked_models[model] = locks
+        fields.update({"id", "tenant_id"})
+    commit_validation.track_rule_inputs(model, fields)
+    _bound[model] = bound
     _revisions[model] = {binding.rule.id: binding.record()["contentHash"] for binding in bound}
 
 
@@ -469,6 +469,8 @@ def validate_row_rules(session: Session, entity: object, *, locks=None) -> dict[
             rule_id = binding.rule.id
             try:
                 outcome = binding.apply(session, state)
+            except (NotFoundError, StaleDataError):
+                raise  # The row or version was unavailable. No rule decided the write.
             except AppError as exc:
                 # A refused transition or field lock logs only the deciding rule revision.
                 exc.log_context["rules"] = {rule_id: revisions[rule_id]}

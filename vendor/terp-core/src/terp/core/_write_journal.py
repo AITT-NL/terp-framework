@@ -12,6 +12,7 @@ from sqlalchemy.orm import InstanceState, SessionTransaction, UOWTransaction
 from sqlalchemy.orm.attributes import NO_VALUE
 from sqlmodel import Session
 
+from terp.core._lock_history import LockStep
 from terp.core._insert_defaults import accept_insert_defaults, flushed_insert_defaults
 from terp.core._orm_values import _json_column_fields, _json_snapshot, _snapshot
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
@@ -24,7 +25,7 @@ class _Change:
     operation: str
     values: dict[str, Any]
     previous: dict[str, Any] = field(default_factory=dict)
-    locks: dict = field(default_factory=dict)
+    locks: dict[str, LockStep] = field(default_factory=dict)
 
 
 @dataclass
@@ -187,7 +188,7 @@ class WriteJournal:
                         yield change
             tx = tx.parent
 
-    def last_lock(self, session, state, column, name):
+    def last_lock(self, session: Session, state: InstanceState, column: str, name: str) -> LockStep | None:
         for change in self._column_changes(session, state, column):
             if change.operation in ("create", "save"):
                 return change.locks.get(name)
@@ -222,7 +223,8 @@ class WriteJournal:
         return original, current
 
     def accept(
-        self, session: Session, entity: object, operation: str, fields: tuple[str, ...] = (), *, locks=None,
+        self, session: Session, entity: object, operation: str, fields: tuple[str, ...] = (),
+        *, locks: dict[str, LockStep] | None = None,
     ) -> None:
         if not isinstance(session, Session):
             return  # A test double has no ORM transaction to observe.

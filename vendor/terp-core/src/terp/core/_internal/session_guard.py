@@ -54,7 +54,9 @@ from sqlalchemy.orm import ORMExecuteState, with_loader_criteria
 from sqlalchemy.sql.util import ClauseAdapter
 from sqlmodel import Session, SQLModel, select
 
-from terp.core._lock_bulk import check_mapper, check_objects
+from terp.core._lock_bulk import (
+    UnauditedWriteError, check_connection, check_mapper, check_objects, check_opaque,
+)
 from terp.core._commit_validation import commit_validation
 from terp.core.row_access import _reading_through
 from terp.core.scoping import (
@@ -68,10 +70,10 @@ from terp.core.scoping import (
 
 def record_write(
     session: Session, entity: object, operation: Literal["save", "remove", "append", "fields"],
-    *fields: str,
+    *fields: str, locks=None,
 ) -> None:
     """Capture the row and operation accepted by the writer in this transaction."""
-    commit_validation.accept(session, entity, operation, fields)
+    commit_validation.accept(session, entity, operation, fields, locks=locks)
 
 
 # Dynamic-scope flag: True only while BaseService._save / _remove are persisting.
@@ -106,19 +108,9 @@ _write_session: ContextVar[Session | None] = ContextVar("terp_write_session", de
 _write_depth: ContextVar[int] = ContextVar("terp_session_write_depth", default=0)
 
 
-class UnauditedWriteError(RuntimeError):
-    """A write was attempted on the request ``Session`` outside the audited chokepoint.
-    Raised by :class:`WriteGuardedSession` when ``add`` / ``commit`` / a DML
-    ``execute`` / etc. run outside :func:`allow_session_writes`. It is a
-    *programming* error (a bypass of ``BaseService``), so it surfaces as a generic
-    500 through the composition root's catch-all handler — never the uniform
-    :class:`~terp.core.AppError` envelope, which would imply a handled,
-    client-facing condition.
-    """
-
-
 class ReadOnlyRequestError(RuntimeError):
     """A write was attempted while serving a safe (read-only) HTTP method.
+
     The deny-by-default guard authorizes a request by HTTP method — a safe method
     (``GET`` / ``HEAD`` / ``OPTIONS``) is checked against the policy's *read*
     requirement — so a write during one is a privilege-tier escape: a caller cleared
@@ -345,7 +337,10 @@ class WriteGuardedSession(Session):
         # ``no_raw_connection_access`` rule is the layer that forbids *obtaining* the
         # engine/connection in a module.)
         _require_write_scope("connection")
-        return super().connection(*args, **kwargs)
+        return self._checked_connection(*args, **kwargs)
+
+    def _checked_connection(self, *args, **kwargs):
+        return check_connection(self, super().connection(*args, **kwargs))
 
     def commit(self) -> None:
         _require_write_scope("commit")
@@ -417,6 +412,9 @@ class WriteGuardedSession(Session):
                     return super().get(entity, ident, *args, **kwargs)
                 return super().exec(scoped.where(pk_column == ident)).first()
         return super().get(entity, ident, *args, **kwargs)
+
+
+event.listen(WriteGuardedSession, "do_orm_execute", check_opaque)
 
 
 @event.listens_for(WriteGuardedSession, "do_orm_execute")
