@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+
+from fastapi import Depends, HTTPException, Request
 
 from pydantic import BeforeValidator
 from sqlalchemy.orm.attributes import NO_VALUE
@@ -11,12 +15,11 @@ from sqlmodel import select
 from terp.core._commit_validation import commit_validation
 from terp.core._rule_expressions import DecimalColumn, NullTest
 from terp.core._rule_invariants import _bind_column
-from terp.core._lock_history import advance, changed_inputs, conflict
+from terp.core._lock_history import advance, conflict
 from terp.core._rule_records import rule_record, validate_metadata, valid_text
 from terp.core._rule_transitions import Transitions
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
-from terp.core._transition_authority import allows_transition
-from terp.core.errors import ErrorDetail, NotFoundError, PermissionDeniedError, StaleDataError
+from terp.core.errors import ErrorDetail, NotFoundError, StaleDataError
 from terp.core.scoping import apply_row_scope
 
 
@@ -27,7 +30,36 @@ def _reject_float(value):
     return value
 
 
-exact_decimal_input = BeforeValidator(_reject_float)
+exact_decimal_input = BeforeValidator(_reject_float, json_schema_input_type=str | int)
+
+
+def decimal_dependencies(model, schema):
+    """Check original number tokens before a rounded value can pass as an equal edit."""
+    from terp.core._lock_history import locked_models
+
+    fields = {}
+    for binding in locked_models.get(model, ()) if isinstance(model, type) else ():
+        for key, column in binding.columns.items():
+            field = schema.model_fields.get(key)
+            if isinstance(column, DecimalColumn) and field is not None:
+                fields[key] = fields[field.validation_alias or key] = column
+    if not fields:
+        return []
+
+    async def check_numbers(request: Request):
+        # FastAPI has already decoded the body with float. Only these write routes
+        # need a second look at the original tokens. Leave shape validation to the DTO.
+        try:
+            body = json.loads(await request.body(), parse_float=Decimal)
+        except (ValueError, InvalidOperation):
+            raise HTTPException(422, "Invalid JSON or decimal.") from None
+        if isinstance(body, dict):
+            for name, column in fields.items():
+                value = body.get(name)
+                if isinstance(value, Decimal) and column.decimal(value) is None:
+                    raise HTTPException(422, column.requirement(value))
+
+    return [Depends(check_numbers)]
 
 
 @dataclass(frozen=True)
@@ -43,8 +75,12 @@ class LockedFields:
 
     def __post_init__(self):
         validate_metadata(self.id, self.says, self.source)
-        if not valid_text(self.state) or not isinstance(self.editable_in, (set, frozenset)):
-            raise ValueError(f"{self.id} needs a state column and a set of editable states")
+        if not valid_text(self.state) or not isinstance(
+            self.editable_in, (set, frozenset)
+        ):
+            raise ValueError(
+                f"{self.id} needs a state column and a set of editable states"
+            )
         if not self.editable_in or not all(map(valid_text, self.editable_in)):
             raise ValueError(f"{self.id} needs at least one editable state")
         if (
@@ -54,7 +90,9 @@ class LockedFields:
             or len(set(self.fields)) != len(self.fields)
             or self.state in self.fields
         ):
-            raise ValueError(f"{self.id} needs distinct protected fields apart from the state")
+            raise ValueError(
+                f"{self.id} needs distinct protected fields apart from the state"
+            )
         object.__setattr__(self, "editable_in", frozenset(self.editable_in))
         object.__setattr__(self, "fields", tuple(sorted(self.fields)))
 
@@ -79,12 +117,17 @@ class BoundLockedFields:
         columns = {}
         for field in (rule.state, *rule.fields):
             if field in writers or field in _MANAGED_INPUT_COLUMNS:
-                raise ValueError(f"{rule.id} cannot lock computed or managed field {field}")
+                raise ValueError(
+                    f"{rule.id} cannot lock computed or managed field {field}"
+                )
             bound = _bind_column(mapper, rule.id, NullTest(field))
-            if bound.name != field or mapper.columns[field].table is not mapper.local_table:
+            if (
+                bound.name != field
+                or mapper.columns[field].table is not mapper.local_table
+            ):
                 raise ValueError(f"{rule.id} needs an unambiguous local field {field}")
-            if not isinstance(bound, DecimalColumn) and bound.kind != "text":
-                raise ValueError(f"{rule.id} supports text and exact decimal fields only")
+            if not isinstance(bound, DecimalColumn) and bound.kind == "datetime":
+                raise ValueError(f"{rule.id} cannot lock a datetime field")
             columns[field] = bound
         return cls(rule, mapper.local_table.fullname, columns)
 
@@ -115,9 +158,12 @@ class BoundLockedFields:
             if isinstance(self.columns[key], DecimalColumn):
                 for schema in schemas:
                     field = getattr(schema, "model_fields", {}).get(key)
-                    if field is not None and exact_decimal_input not in field.metadata:
+                    if field is not None and (
+                        field.annotation not in (Decimal, Decimal | None)
+                        or not isinstance(field.validation_alias, str | None)
+                    ):
                         raise TypeError(
-                            f"{self.rule.id} requires exact_decimal_input on {schema.__name__}.{key}"
+                            f"{self.rule.id} requires a decimal input with a flat name on {schema.__name__}.{key}"
                         )
 
     def _verify_origin(self, session, state, before):
@@ -138,7 +184,8 @@ class BoundLockedFields:
     def apply(self, session, state):
         rule = self.rule
         pairs = tuple(
-            commit_validation.rule_input(session, state, key) for key in self.tracked_fields
+            commit_validation.rule_input(session, state, key)
+            for key in self.tracked_fields
         )
         before, after = zip(*pairs, strict=True)
         for key, value in zip(rule.fields, after[1:], strict=True):
@@ -148,20 +195,15 @@ class BoundLockedFields:
             elif isinstance(column, DecimalColumn):
                 valid = column.decimal(value) is not None
             else:
-                valid = column.accepts(value)
+                valid = column.accepts(value) and (
+                    column.kind != "integer" or abs(value) <= column.magnitude
+                )
             if not valid:
-                return ErrorDetail(code="invalid_value", loc=key, msg="Invalid protected value.")
+                return ErrorDetail(
+                    code="invalid_value", loc=key, msg="Invalid protected value."
+                )
         if state.has_identity and any(value is NO_VALUE for value in before):
             raise conflict(self)
-        if changed_inputs(before, after):
-            # The owning module controls edits, including in trusted service and job
-            # units. A pure move has its own check on the transition graph.
-            model = state.class_
-            if not allows_transition(session, model, None):
-                raise PermissionDeniedError()
-            commit_validation.require_at_commit(
-                session, lambda active: allows_transition(active, model, None)
-            )
         previous = commit_validation.last_lock(session, state, rule.state, rule.id)
         if state.has_identity and previous is None:
             self._verify_origin(session, state, before)

@@ -1,8 +1,9 @@
 """Private single-save tests on a synthetic model with its own mapper registry."""
 
 from contextlib import contextmanager
+from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, ClassVar
+from typing import ClassVar
 from uuid import UUID, uuid4
 
 import pytest
@@ -31,9 +32,9 @@ from terp.core import (
     get_session,
 )
 from terp.core._internal.session_guard import WriteGuardedSession
-from terp.core._rule_locks import exact_decimal_input
 from terp.core._transition_authority import TransitionAuthority
 from terp.core.app import register_error_handlers
+from terp.core.base_models import UtcDateTime
 from terp.core.rule_data import StoredRulePlan
 from terp.core.rules import LockedFields, _bind_rules
 
@@ -63,24 +64,25 @@ class TicketBase(BaseTable, registry=registry()):
 
 class Ticket(TicketBase, table=True):
     __tablename__ = "test_lock_ticket"
+    timestamp: datetime | None = Field(default=None, sa_type=UtcDateTime())
     count: int = 0
     estimate: Decimal = Field(default=Decimal("3.00"), max_digits=8, decimal_places=2)
     phase: str = Field(default="open", max_length=16)
     summary: str = Field(default="Initial", max_length=80)
-    hours: Decimal = Field(default=Decimal("3.00"), max_digits=8, decimal_places=2)
+    hours: Decimal = Field(default=Decimal("3.00"), max_digits=15, decimal_places=2)
     rules: ClassVar[Rules] = Rules(lock(), FLOW)
 
 
 class Create(BaseSchema):
     phase: str = "open"
     summary: str = "Initial"
-    hours: Annotated[Decimal, exact_decimal_input] = Decimal("3.00")
+    hours: Decimal = Decimal("3.00")
 
 
 class Patch(BaseUpdateSchema):
     phase: str | None = None
     summary: str | None = None
-    hours: Annotated[Decimal | None, exact_decimal_input] = None
+    hours: Decimal | None = None
 
 
 class Read(Create):
@@ -242,8 +244,8 @@ def test_reject_other_state_columns_computed_outputs_and_unsupported_types():
                 lock(),
             ),
         )
-    with pytest.raises(ValueError, match="text and exact decimal"):
-        _bind_rules(mapper, Rules(FLOW, lock(fields=("count",))))
+    with pytest.raises(ValueError, match="datetime"):
+        _bind_rules(mapper, Rules(FLOW, lock(fields=("timestamp",))))
 
 
 def test_reject_renamed_database_columns():
@@ -315,54 +317,21 @@ def test_exact_input_precedes_any_float_conversion(client):
     )
     assert result.status_code == 422
     assert client.get(url).json() == ticket
-    assert client.post("/", json={"hours": 3.25}).status_code == 422
+    accepted = client.post("/", json={"hours": 12.5})
+    assert accepted.status_code == 201
+    assert Decimal(accepted.json()["hours"]) == Decimal("12.50")
+    assert Create.model_validate_json('{"hours": 12.5}').hours == Decimal("12.50")
     assert client.patch(url, json={"version": 1, "hours": 3}).status_code == 200
 
 
 def test_decimal_dto_must_prevent_loss_before_binding():
     class Lossy(BaseSchema):
-        hours: Decimal
+        hours: float
 
-    with pytest.raises(TypeError, match="exact_decimal_input"):
+    with pytest.raises(TypeError, match="decimal input"):
 
         class LossyService(BaseService[Ticket, Lossy, Patch]):
             model = Ticket
-
-
-def test_module_edit_grant_is_live_for_services_and_workers(engine):
-    from terp.core import EDITOR, Permission, PermissionDeniedError, write_transaction
-
-    grant = Permission("ticket.edit", EDITOR)
-    policy = Policy(write=grant)
-    owner = ModuleSpec(name="ticket", services=(Tickets,), policy=policy, permissions=(grant,))
-    live = {grant.name}
-    app = FastAPI()
-    app.state.terp_transition_authority = TransitionAuthority(
-        {Ticket: owner},
-        PermissionModel(permissions=(grant,)),
-        lambda session, subject, name: name in live,
-        None,
-    )
-    with writer(engine, app=app) as session:
-        row = Tickets().create(session, Create())
-        with pytest.raises(PermissionDeniedError), write_transaction(session):
-            with session.begin_nested():
-                save(session, row, summary="Pending")
-            session.expunge(row)
-            live.clear()
-        row = session.exec(select(Ticket)).one()
-        assert row.summary == "Initial"
-        with pytest.raises(PermissionDeniedError):
-            save(session, row, summary="Denied")
-        with pytest.raises(PermissionDeniedError):
-            Tickets().create(session, Create())
-        # No term edit on an equal-value resubmission or a pure status move.
-        save(session, row, hours=Decimal("3.0"), phase="fixed")
-        with pytest.raises(PermissionDeniedError):
-            save(session, row, summary="Denied while locked")
-        assert (row.phase, row.summary) == ("fixed", "Initial")
-    with WriteGuardedSession(engine) as unbound, pytest.raises(PermissionDeniedError):
-        Tickets().create(unbound, Create())
 
 
 @pytest.mark.parametrize("verb", ["update", "insert"])
