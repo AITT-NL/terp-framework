@@ -168,15 +168,17 @@ def test_a_tick_is_settled_on_the_session_app_code_may_use(
     guarded session of ``terp.core.get_session`` carries a tick's job and its record."""
     job = _job()
     configure_jobs(JobCatalog([job]), queue=OutboxJobQueue())
+    # A name of its own: Celery shares a task by name with every later app of the process.
+    schedule = _schedule(job, name="documented.session", cron="0 * * * *")
     clock = _Clock(_at(8, 50))
     with _isolated_test_engine(f"sqlite:///{tmp_path / 'scheduler.db'}"):
         scheduler = adapter(contextmanager(get_session), clock)
-        scheduler.register_all(ScheduleCatalog([_schedule(job, cron="0 * * * *")]))
+        scheduler.register_all(ScheduleCatalog([schedule]))
         scheduler.catch_up()
-        assert (_queued(outbox_db), _outcomes(outbox_db)) == (0, {"sync.customers.nightly": "baseline"})
+        assert (_queued(outbox_db), _outcomes(outbox_db)) == (0, {schedule.name: "baseline"})
         clock.now = _at(9, 0, 5)
         scheduler.catch_up()
-    assert (_queued(outbox_db), _outcomes(outbox_db)) == (1, {"sync.customers.nightly": "fired"})
+    assert (_queued(outbox_db), _outcomes(outbox_db)) == (1, {schedule.name: "fired"})
 
 
 # --------------------------------------------------------------------------- #
