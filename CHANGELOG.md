@@ -24,6 +24,11 @@ decision, 0001 onwards.
   `terp verify` lists the examples a lock still needs, and names a calculated column that can
   still change through an unlocked input.
 
+- **A second model class can no longer get around a table's business rules.** A save is held to
+  the rules of the class it saves. A second class on the same table, for example with
+  `extend_existing`, declared none and saved anything. An app with such a pair no longer
+  starts, and the error names both classes (ADR 0230).
+
 - A value that does not fit a column of a declared rule is refused with what the column needs,
   such as its maximum length or its type. A locked field also names its range of whole
   numbers. Two rules on one column no longer report the same requirement twice.
@@ -51,6 +56,8 @@ decision, 0001 onwards.
 - **Check your Terp Studio before you declare a lock.** A lock is a new kind in
   `rules-surface.json` (contracts 0.56.0), and a Studio that does not read those contracts
   refuses the record. An app without a lock keeps the record it has.
+- If two model classes map one table that has business rules, keep the class that declares
+  them. Move the other class's fields to a read DTO, and its writes to the first class's service.
 - On a table with a lock, a statement that writes many rows at once is refused in every session,
   so also in a script that opens its own. Save each row through its service. Raw SQL is not
   checked.
