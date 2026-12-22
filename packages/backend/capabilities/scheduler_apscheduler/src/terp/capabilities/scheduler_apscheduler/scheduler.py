@@ -20,6 +20,7 @@ scheduler was down or merely slow.
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime, timedelta, tzinfo
 
 from sqlmodel import Session
@@ -71,7 +72,7 @@ class ApschedulerScheduler(Scheduler):
 
     def __init__(
         self,
-        session_factory: Callable[[], Session],
+        session_factory: Callable[[], AbstractContextManager[Session]],
         *,
         scheduler: object | None = None,
         ledger: ScheduleLedger | None = None,
