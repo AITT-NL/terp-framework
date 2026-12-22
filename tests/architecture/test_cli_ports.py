@@ -75,6 +75,18 @@ def _ports(root: pathlib.Path) -> dict:
     return recorded["ports"]
 
 
+@pytest.fixture
+def quiet_host(monkeypatch):
+    """A host where no other application holds a port.
+
+    A test that expects the first pair is about how the ledger is read, not about the
+    host. On a workstation another app may already publish that pair, and the probe
+    rightly moves on to the next one, so here the probe answers that every port is free.
+    The probe itself is tested against a port this process really holds.
+    """
+    monkeypatch.setattr(ports_module, "port_is_free", lambda _port: True)
+
+
 # --------------------------------------------------------------------------- #
 # two checkouts never get one pair
 # --------------------------------------------------------------------------- #
@@ -222,7 +234,7 @@ def test_reassign_still_works_when_we_own_the_definition(tmp_path, capsys):
     assert _dotenv(root).count(BLOCK_BEGIN) == 1
 
 
-def test_a_half_published_pair_is_not_adopted(tmp_path, capsys):
+def test_a_half_published_pair_is_not_adopted(tmp_path, capsys, quiet_host):
     """One name of the two is not an answer, and half-adopting it would keep a
     number whose partner was picked from a different generation."""
     root = _checkout(tmp_path / "app", env="WEB_PORT=29999\n")
@@ -473,7 +485,7 @@ def test_release_drops_the_claim_and_the_block(tmp_path, capsys):
     assert claim_for(ledger, root) is None
 
 
-def test_a_corrupt_ledger_is_not_fatal(tmp_path, capsys):
+def test_a_corrupt_ledger_is_not_fatal(tmp_path, capsys, quiet_host):
     """A file a developer did not know existed must not be able to stop them.
 
     The worst case of reading a broken ledger as empty is a second checkout
@@ -517,7 +529,7 @@ def test_home_ignores_a_blank_terp_home(monkeypatch):
     assert home().name == ".terp"
 
 
-def test_a_ledger_that_is_not_an_object_is_read_as_empty(tmp_path, capsys):
+def test_a_ledger_that_is_not_an_object_is_read_as_empty(tmp_path, capsys, quiet_host):
     ledger_path().parent.mkdir(parents=True, exist_ok=True)
     ledger_path().write_text("[1, 2, 3]", encoding="utf-8")
 
@@ -1060,7 +1072,7 @@ def test_concurrent_assigns_do_not_lose_a_claim(tmp_path, capsys, monkeypatch):
     assert first.isdisjoint(second)
 
 
-def test_a_stale_lock_is_broken_rather_than_waited_on(tmp_path, capsys):
+def test_a_stale_lock_is_broken_rather_than_waited_on(tmp_path, capsys, quiet_host):
     """A crashed process must not leave a machine unable to assign a port."""
     lock = ledger_path().with_name(ledger_path().name + ".lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
