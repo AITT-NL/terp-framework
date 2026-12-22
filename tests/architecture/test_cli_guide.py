@@ -9,9 +9,14 @@ from __future__ import annotations
 
 import pathlib
 import re
+import runpy
 import sys
 
 import pytest
+
+from terp.core import RateLimit
+from terp.core._internal.middleware import _RateLimits
+from terp.core.app import _rate_limit_override_map
 
 # terp-cli is not pip-installed in the dev venv; inject its src (as test_cli_inspect does).
 _CLI_SRC = pathlib.Path(__file__).resolve().parents[2] / "packages" / "backend" / "cli" / "src"
@@ -690,3 +695,35 @@ def test_the_rotation_guide_waits_out_every_signature_a_fallback_keeps_alive() -
         assert lifetime in step_four, lifetime
     assert {"sign_up_ttl", "reset_ttl"} <= fields
 
+
+def test_the_security_topic_limits_a_route_and_leaves_every_page_load_alone(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The printed override runs as a reader pastes it, and holds what it names and no more.
+
+    It named the whole sign-in mount. That holds ``/auth/refresh`` to a sign-in's thirty a
+    minute too, and every page load asks that route: an office behind one address would be
+    refused far below the general limit (ADR 0140, ADR 0252).
+    """
+    printed = [line.strip() for line in guide("security").splitlines()]
+    (imports,) = [line for line in printed if line.startswith("from terp.core import")]
+    (override,) = [line for line in printed if "rate_limit_overrides={" in line]
+    recipe = tmp_path / "security.py"
+    recipe.write_text(f"{imports}\nsecurity = {override}\n", encoding="utf-8")
+    security = runpy.run_path(str(recipe))["security"]
+
+    general = RateLimit()
+    limits = _RateLimits(
+        general.requests, general.window_seconds, _rate_limit_override_map([], security)
+    )
+    unnamed = ("", general.requests, general.window_seconds)
+    assert limits.for_path("/api/v1/auth/refresh") == unnamed
+    assert limits.for_path("/api/v1/auth/native/refresh") == unnamed
+    ((route, limit),) = security.rate_limit_overrides
+    assert limits.for_path(route) == (route, limit.requests, limit.window_seconds)
+
+
+def test_the_security_topic_names_the_general_limit_an_app_really_has() -> None:
+    general = RateLimit()
+    assert general.window_seconds == 60
+    assert f"{general.requests:,} requests a minute by default" in guide("security")
