@@ -1,15 +1,18 @@
 """The tools that cannot judge a field lock measure the other rules and name each lock they leave out."""
 
 import json
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import inspect
+from sqlalchemy import insert, inspect
+from sqlmodel import create_engine
 
-from terp.cli import rule_mutation, rule_operation_tests
+from terp.cli import rule_data, rule_mutation, rule_operation_tests
 from terp.cli.rule_mutants import edits, normal_form
 from terp.cli.rule_mutation_evidence import pure_cases, result
 from terp.cli.rule_operation_worker import OperationProbe
+from terp.core.rule_data import StoredRulePlan
 from terp.core.rules import declared_rules, rule_content_hash
 
 from .test_lock_rule_examples import Job, ticket_project
@@ -92,3 +95,60 @@ def test_no_mutation_step_takes_a_kind_for_another(use, kind, monkeypatch):
     monkeypatch.setattr(rule_operation_tests, "_run", lambda *args: pytest.fail("a test process started"))
     with pytest.raises(ValueError, match=f"does not handle the rule kind '{kind}' of job.a-terms"):
         use({**RULES["job.a-terms"], "kind": kind})
+
+
+UNCHECKED = [
+    {
+        "id": key,
+        "contentHash": RULES[key]["contentHash"],
+        "table": "test_lock_example_job",
+        "reason": "needs_change_history",
+    }
+    for key in ("job.a-terms", "job.b-note")
+]
+
+
+@pytest.fixture
+def job_rows(terp_db_url):
+    engine = create_engine(terp_db_url)
+    Job.__table__.create(engine)
+    with engine.begin() as connection:
+        rows = [Job(status="agreed", price=Decimal(price), margin=Decimal(price)) for price in (100, 901)]
+        connection.execute(insert(Job.__table__), [row.model_dump() for row in rows])
+    engine.dispose()
+    return terp_db_url
+
+
+def test_a_scan_checks_the_other_rules_and_lists_each_lock(job_rows):
+    report = rule_data.scan_database(job_rows, [(inspect(Job), StoredRulePlan(Job), None)])
+    assert {rule["id"]: (rule["checked_rows"], rule["failed_rows"]) for rule in report["rules"]} == {
+        "job.ceiling": (2, 1),
+        "job.flow": (2, 0),
+        "job.margin": (2, 0),
+    }
+    assert report["not_checked"] == UNCHECKED
+    lines = rule_data._text(report).splitlines()
+    assert "job.flow  0 of 2 rows failed" in lines
+    assert "job.b-note  not checked. A field lock judges changes, and stored rows do not show them." in lines
+
+
+def test_a_table_with_only_a_lock_is_not_scanned_and_not_called_clean(tmp_path, monkeypatch, capsys):
+    """No table has a lock without a transition rule today. The scan does not rely on that."""
+    root = tmp_path / "sales"
+    root.mkdir()
+    (tmp_path / "empty.db").touch()
+    entry = {"module": "jobs", "rules": [{"id": row["id"]} for row in UNCHECKED]}
+    plan = SimpleNamespace(revisions={}, unproven={row["id"]: row["contentHash"] for row in reversed(UNCHECKED)})
+    monkeypatch.setattr(rule_data, "project_schema", lambda *args, **kw: {"unimported_models": [], "tables": [entry]})
+    monkeypatch.setattr(rule_data, "SQLModel", SimpleNamespace(_sa_registry=SimpleNamespace(mappers=[inspect(Job)])))
+    monkeypatch.setattr(rule_data, "StoredRulePlan", lambda model: plan)
+    monkeypatch.setattr(rule_data, "get_settings", lambda: SimpleNamespace(DB_SCHEMA_LAYOUT="per-module"))
+    assert [schema for _, _, schema in rule_data._plans(tmp_path, "sales")] == ["jobs"]
+    options = dict(app_root=str(tmp_path), package="sales", database_url=f"sqlite:///{tmp_path / 'empty.db'}")
+    # The database has no table, so a scan of it would fail.
+    assert rule_data.run_check_data(SimpleNamespace(**options, format="json")) == 0
+    assert json.loads(capsys.readouterr().out) == {"rules": [], "not_checked": UNCHECKED}
+    assert rule_data.run_check_data(SimpleNamespace(**options, format="text")) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"{row['id']}  not checked. A field lock judges changes, and stored rows do not show them." for row in UNCHECKED
+    ]
