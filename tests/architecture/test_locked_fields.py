@@ -380,3 +380,44 @@ def test_bulk_with_qualified_identifier(engine, verb):
             session.execute(stmt.values(phase="fixed"))
     with Session(engine) as reader:
         assert reader.exec(select(Ticket)).one().phase == "open"
+
+
+def test_pending_hook_can_edit_before_the_first_flush(engine):
+    class Nested(Tickets):
+        def _after_write(self, session, row, action):
+            if action is AuditAction.CREATED:
+                assert not inspect(row).has_identity
+                save(session, row, summary="Pending edit")
+
+    with writer(engine) as session:
+        key = Nested().create(session, Create()).id
+    with Session(engine) as read:
+        assert read.get(Ticket, key).summary == "Pending edit"
+
+
+def test_even_an_equal_save_requires_recorded_history(engine):
+    from terp.core import write_transaction
+    from terp.core._commit_validation import UnvalidatedWriteError, commit_validation
+
+    with writer(engine) as session:
+        row = Tickets().create(session, Create())
+        with (
+            pytest.raises(UnvalidatedWriteError, match="Missing field lock history"),
+            write_transaction(session),
+        ):
+            save(session, row, summary="Initial")
+            journal = commit_validation._journal(session)
+            next(change for change in journal.changes if change.operation == "save").locks.clear()
+
+
+def test_quoted_unrelated_bulk_target_is_still_available(engine):
+    from sqlalchemy import Column, Integer, MetaData, Table, insert
+    from terp.core._internal.session_guard import allow_session_writes
+
+    events = Table("event-log", MetaData(), Column("number", Integer))
+    events.create(engine)
+    with writer(engine) as session, allow_session_writes():
+        session.execute(insert(events).values(number=1))
+        session.commit()
+    with Session(engine) as read:
+        assert read.scalar(select(events.c.number)) == 1

@@ -25,9 +25,10 @@ def check_table(session, table):
     # Core DML can address the same table without its mapper or through an alias.
     while hasattr(table, "original"):
         table = table.original
-    # Reject opaque identifiers including manually qualified SQL. A schema
-    # supplied through Table.schema keeps its target name separate.
-    if not table.name.isidentifier() or any(
+    # Normally SQLAlchemy quotes punctuation, including a literal dot. Only a
+    # caller forcing an unquoted name can make it denote a qualified SQL target.
+    ambiguous = getattr(table.name, "quote", None) is False and not table.name.isidentifier()
+    if ambiguous or any(
         model.__table__.name.casefold() == table.name.casefold() for model in locked_models
     ):
         _deny(session)

@@ -198,7 +198,7 @@ def test_bulk_cannot_skip_a_lock_in_an_authorized_scope(engine, verb):
 
                     session.execute(DDL("UPDATE test_lock_ticket SET summary='Bulk'"))
                 case "alias":
-                    session.execute(update(Ticket.__table__.alias()).values(summary="Bulk"))
+                    session.execute(update(Ticket.__table__.alias("target")).values(summary="Bulk"))
                 case "case":
                     from sqlalchemy import column, table
                     from sqlalchemy.sql import quoted_name
