@@ -309,6 +309,7 @@ jobs:
           tests/architecture/test_declared_invariants.py
           tests/architecture/test_declared_comparisons.py
           tests/architecture/test_declared_transitions.py
+          tests/architecture/test_locked_fields.py
           tests/architecture/test_transition_permissions.py
           tests/architecture/test_related_rows.py
           tests/architecture/test_rule_audit.py

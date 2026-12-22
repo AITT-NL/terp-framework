@@ -6,6 +6,7 @@ from sqlalchemy import inspect
 
 from terp.core._rule_expressions import DecimalColumn
 from terp.core._rule_invariants import BoundInvariant
+from terp.core._rule_locks import BoundLockedFields
 from terp.core._rule_transitions import BoundTransitions
 from terp.core.errors import ErrorDetail
 from terp.core.rules import _bound, _BoundDerived, _revisions
@@ -17,6 +18,8 @@ class StoredRulePlan:
     def __init__(self, model):
         mapper = inspect(model)
         self._bindings = _bound.get(model, ())
+        if any(isinstance(binding, BoundLockedFields) for binding in self._bindings):
+            raise ValueError("A stored row alone cannot prove a field lock")
         self.revisions = dict(_revisions.get(model, {}))
         self.columns = {
             field: mapper.columns[field]

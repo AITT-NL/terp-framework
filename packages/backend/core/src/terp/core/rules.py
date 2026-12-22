@@ -30,6 +30,7 @@ from terp.core._rule_expressions import (
     operands,
 )
 from terp.core._rule_invariants import BoundInvariant, _unchanged, condition_fields
+from terp.core._rule_locks import BoundLockedFields, LockedFields
 from terp.core._rule_records import (
     decision_content_hash as decision_content_hash,
     example_content_hash as example_content_hash,
@@ -122,7 +123,7 @@ class Derived:
             )
 
 
-type Rule = Invariant | Derived | Transitions
+type Rule = Invariant | Derived | Transitions | LockedFields
 
 
 @dataclass(frozen=True, init=False)
@@ -133,10 +134,10 @@ class Rules:
 
     def __init__(self, *rules: Rule) -> None:
         if not all(
-            isinstance(rule, (Invariant, Derived, Transitions)) for rule in rules
+            isinstance(rule, (Invariant, Derived, Transitions, LockedFields)) for rule in rules
         ):
             raise TypeError(
-                "Rules expects Invariant, Derived or Transitions declarations"
+                "Rules expects Invariant, Derived or Transitions declarations, or an experimental field lock"
             )
         ordered = tuple(sorted(rules, key=lambda rule: rule.id))
         if len({rule.id for rule in ordered}) != len(ordered):
@@ -239,7 +240,7 @@ class _BoundDerived:
                 flag_modified(state.object, target)
 
 
-type _BoundRule = _BoundDerived | BoundInvariant | BoundTransitions
+type _BoundRule = _BoundDerived | BoundInvariant | BoundTransitions | BoundLockedFields
 
 
 _bound: WeakKeyDictionary[type, tuple[_BoundRule, ...]] = WeakKeyDictionary()
@@ -267,6 +268,8 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
                 )
             writers[rule.target] = rule.id
             inputs[rule.id] = tuple(operands(rule.formula))
+        elif isinstance(rule, LockedFields):
+            inputs[rule.id] = (rule.state, *rule.fields)
         elif isinstance(rule, Invariant):
             inputs[rule.id] = condition_fields(rule.condition)
         else:
@@ -285,6 +288,9 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
     bound = []
     for key in ordered:
         rule = by_id[key]
+        if isinstance(rule, LockedFields):
+            bound.append(BoundLockedFields.bind(mapper, rule, declarations, writers))
+            continue
         if isinstance(rule, Transitions):
             bound.append(BoundTransitions.bind(mapper, rule))
             continue
@@ -309,14 +315,15 @@ def _bind_rules(mapper: Mapper, declarations: Rules) -> tuple[_BoundRule, ...]:
         revisions[key] = binding.record()["contentHash"]
         bound.append(binding)
     # Compute every output before checking the proposed row.
-    return tuple(sorted(bound, key=lambda b: not isinstance(b.rule, Derived)))
+    # Check all moves before a field conflict, independent of rule ID order.
+    return tuple(sorted(bound, key=lambda b: (not isinstance(b.rule, Derived), isinstance(b.rule, LockedFields))))
 
 
 def _refuse_unwrapped(model: type, declarations: object) -> None:
     """Refuse rule declarations a table holds in any shape but ``Rules``: none of them would
     ever be checked. Anything else named ``rules`` (a column, a method) is the model's own."""
     held = declarations if isinstance(declarations, (list, tuple, set, frozenset)) else (declarations,)
-    if declarations is Rules or any(isinstance(item, (Invariant, Derived, Transitions)) for item in held):
+    if declarations is Rules or any(isinstance(item, (Invariant, Derived, Transitions, LockedFields)) for item in held):
         raise TypeError(
             f"{model.__qualname__}.rules holds business rules that would never be checked. "
             "Declare them as rules: ClassVar[Rules] = Rules(...)."
@@ -460,7 +467,7 @@ def validate_row_rules(session: Session, entity: object) -> dict[str, str]:
             try:
                 outcome = binding.apply(session, state)
             except AppError as exc:
-                # Only a status rule raises, and only its own verdict: a move it refuses.
+                # A refused transition or field lock logs only the deciding rule revision.
                 exc.log_context["rules"] = {rule_id: revisions[rule_id]}
                 raise
             if isinstance(outcome, ErrorDetail):
