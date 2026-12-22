@@ -368,10 +368,9 @@ def register_error_handlers(app: FastAPI) -> None:
     exception is logged (with the request id) and rendered as a generic 500
     envelope, so a bug never leaks a stack trace nor escapes the uniform contract.
 
-    Each is logged **once**, here and nowhere else: an ``AppError`` as one ``error.app``
-    record carrying its code, its status and its redacted ``log_context`` (the reason the
-    envelope does not say), an unexpected exception as one ``error.unhandled`` record
-    with its redacted traceback.
+    Each is logged **once**, here and nowhere else: an ``AppError`` as one ``error.app`` record
+    with its code, its status and its redacted ``log_context`` (the reason the envelope does not
+    say), an unexpected exception as one ``error.unhandled`` record with its redacted traceback.
     """
 
     @app.exception_handler(AppError)
@@ -379,6 +378,7 @@ def register_error_handlers(app: FastAPI) -> None:
         log_app_error(exc)
         return JSONResponse(
             status_code=exc.status_code,
+            headers=None if exc.retry_after is None else {"Retry-After": str(exc.retry_after)},
             content=build_error_envelope(exc, request_id=_resolve_request_id(request)),
         )
 
