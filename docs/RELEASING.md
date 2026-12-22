@@ -113,9 +113,11 @@ even when the release leaves their files as they were; copy over any file it cha
 re-lock (`uv lock`, and `npm install` for `package-lock.json`, which links `@terpjs/spec` to the
 workspace). `test_repo_split_readiness.py`, `test_check_json.py` and the three mirror tests fail
 the build if any of them skew. The `SPEC_RELEASE` an app's release records is the one a runner
-keys on, so the runner must carry a contracts release before an app pinning a framework that
-names it is deployed. Studio must read a new kind of rule before a framework release can write
-it, because an owner approves rules there.
+keys on, so the runner must read a contracts release before an app pinning a framework that
+names it is deployed. It reads the ones it carries and, from runner 0.7.0, a newer one that
+leaves the deployment schema as it was. Studio must read a new kind of rule before a framework
+release can write it, because an owner approves rules there. It also takes the contracts over
+from their tag before it pins a framework release that names them.
 
 **Releasing the contracts** comes before the framework release that pins them: `terp-cli`
 depends on `terp-spec` at run time, and the platform release's `verify` job refuses a tag whose

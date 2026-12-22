@@ -9,32 +9,41 @@ to an earlier version reads this file to see exactly what changed since. Up to
 
 ## 0.57.0
 
-The cases of a field lock hold every reader to more of its meaning, and the page that defines
-a lock corrects three sentences. No schema or digest rule changes, and every case of 0.56.0
-keeps its outcome. A reader that followed one of the three sentences can need a change.
-Fixtures are additive, so this bumps the minor.
+The cases of a field lock hold every reader to more of its meaning, and the page that defines a
+lock is corrected. No schema changes, the framework gives every record the same digest as
+before, and every case of 0.56.0 keeps its outcome. A reader can still need a change: the
+contract's own reader of 0.56.0 fails 13 of the new cases. Cases are added and a few example
+records change, so this bumps the minor.
 
 Both packages now carry the pages in `docs/`, which say what the schemas and the cases cannot.
-0.56.0 shipped the cases of a lock without the page that defines it, so write a new reader from
-this release.
+The wheel and the npm package of 0.56.0 hold the cases of a lock without the page that defines
+it, so write a new reader from this release.
 
-- **A refusal goes with the savepoint around it.** The page said that every refusal refuses the
-  whole transaction. One in a savepoint that is rolled back is discarded with it. A refusal that
-  the program ignores anywhere else still refuses the transaction, also one by the status graph
-  or for a missing permission.
+What the page corrects:
+
+- **A refusal goes with the savepoint around it.** The page said that a lock's refusal refuses
+  the whole transaction. One in a savepoint that is rolled back is discarded with it. Anywhere
+  else a refusal by a lock, by the status graph or for a missing permission still refuses the
+  transaction, also when the program ignores it. Point 6 has the full list.
 - **A lock's refusal is not always the answer.** The page said that it is always a conflict. A
   save that is also invalid or out of date can get that answer instead.
 - **Archiving can be a move.** The page said that archiving is free. It is while it leaves the
   state column and the protected fields alone.
+- **A reader does not sort the lists of a rule again.** Step 1 of the recipe for a digest sorts
+  them, and the page did not say that a reader hashes each list in the order that it finds. A
+  digest escapes only the control characters U+0000 to U+001F.
+- A save after creation counts only when it changes a protected field. The editable states of a
+  field come from the locks that protect it, not from every lock on its state column. The
+  fixtures hold digests for three subjects, not two.
 
-The page also says what a value gives that its column cannot hold, how two graphs on one state
-column compare, and which control characters a digest escapes.
+The page also answers points that it left open, such as what a value gives that its column
+cannot hold, and which of two graphs on one state column counts in a comparison.
 
 `locked-fields.fixtures.json` gains 22 decisions, five impossible locks and 15 comparisons. A
 step can carry `refusedBy`, for a refusal that the program catches, and an outcome can be
 `invalid`. Five example locks have a sentence that fits them, and the impossible lock whose
 state column can be empty no longer has a second fault.
-[A lock on fields](docs/business-rules.md#a-lock-on-fields)
+[A lock on fields](https://github.com/AITT-NL/terp-framework/blob/spec-v0.57.0/packages/spec/docs/business-rules.md#a-lock-on-fields)
 
 ## 0.56.0
 

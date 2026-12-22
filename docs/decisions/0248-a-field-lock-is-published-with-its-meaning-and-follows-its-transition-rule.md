@@ -63,8 +63,8 @@ hold in the state a row starts in.
 
 - **The contract.** `packages/spec/locked-fields.fixtures.json` and the reference reader in
   `packages/spec/tests/test_locked_fields.py`, written from the page and not from the
-  framework. Contracts 0.57.0 corrects three sentences of the page, adds cases and ships the
-  page in both packages.
+  framework. Contracts 0.57.0 corrects the page, adds cases and ships the page in both
+  packages.
 - **The meaning.** `tests/architecture/test_locked_contract.py` replays every decision case.
   `tests/architecture/test_locked_refusals.py` holds which refusal answers and what an ignored
   one does, and `tests/architecture/test_locked_fields_concurrency_postgres.py` has two
