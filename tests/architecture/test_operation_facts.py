@@ -14,6 +14,7 @@ from terp.core import build_crud_router, create_app, ModuleSpec, Policy
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
+import operation_facts
 from operation_facts import report
 
 
@@ -206,3 +207,46 @@ def test_managed_input_and_custom_validator_are_withheld(generated):
     )
     assert "managed" in rows["POST", False]["reason"]
     assert rows["PATCH", True]["reason"] == "Custom DTO processing"
+
+
+def _tickets():
+    """A stock CRUD app over a table with a field lock, whose update takes one of its two fields."""
+    from terp.core import BaseUpdateSchema
+    from .test_locked_fields import Create, Read, Tickets
+
+    class Patch(BaseUpdateSchema):
+        phase: str | None = None
+        summary: str | None = None
+
+    router = build_crud_router(Tickets(), read_schema=Read, create_schema=Create, update_schema=Patch)
+    return create_app([ModuleSpec(name="tickets", router=router, policy=Policy.default())])
+
+
+def test_an_update_names_the_inputs_a_lock_can_refuse():
+    from terp.core import declared_rules
+    from .test_locked_fields import Ticket
+
+    (lock,) = [rule for rule in declared_rules(Ticket) if rule["kind"] == "locked_fields"]
+    rows = _by_method(_tickets())
+    update = rows["PATCH", True]["facts"]
+    assert update["locks"] == [
+        {
+            "rule": "ticket.a-limit",
+            "column": "phase",
+            "editableIn": ["open"],
+            "inputs": ["summary"],
+            "revision": lock["contentHash"],
+        }
+    ]
+    assert update["inputs"] == ["summary"] and update["stateInputs"] == ["phase"]
+    # Creating or deleting a row is outside a lock.
+    assert all("locks" not in row["facts"] for key, row in rows.items() if key != ("PATCH", True))
+
+
+def test_a_rule_kind_the_report_does_not_handle_is_named(monkeypatch):
+    app = _tickets()
+    rules = [{"id": "ticket.later", "kind": "later", "writes": []}]
+    monkeypatch.setattr(operation_facts, "declared_rules", lambda model: rules)
+    assert {row["reason"] for row in _by_method(app).values()} == {
+        "The operation report does not handle the rule kind 'later' of ticket.later."
+    }

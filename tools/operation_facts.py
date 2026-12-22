@@ -23,6 +23,8 @@ from sqlalchemy import inspect as mapper
 
 from terp.capabilities.tenancy import TenantScopedService
 from terp.cli._appref import load_app, push_app_root
+from terp.cli.rule_kinds import unhandled_kind
+from terp.cli.rule_locks import locks_of
 from terp.cli.scaffold import _router_py
 from terp.core import (
     BaseService,
@@ -52,6 +54,8 @@ _FACTORY = {
     for code in build_crud_router.__code__.co_consts
     if isinstance(code, CodeType)
 }
+#: A row condition adds no fact, and a calculation only takes its output out of the inputs.
+_KINDS = ("derived", "invariant", "locked_fields", "transitions")
 _LOOKUP = ("get", "find", "base_query")
 _WRITE = ("_dump", "_without_managed_columns", "_save")
 _METHODS = {
@@ -215,6 +219,18 @@ def _inputs(role, payload, read, model, records, flows, hints):
                 "hints": hints,
                 "revision": flows[0]["contentHash"],
             }
+        # A change to these inputs is refused in another state, and beside a move of the column.
+        if locks := locks_of(records):
+            facts["locks"] = [
+                {
+                    "rule": lock["id"],
+                    "column": lock["body"]["state"],
+                    "editableIn": lock["body"]["editableIn"],
+                    "inputs": sorted(fields.keys() & lock["body"]["fields"]),
+                    "revision": lock["contentHash"],
+                }
+                for lock in locks
+            ]
     ordinary = []
     for key, field in fields.items():
         require(
@@ -298,6 +314,9 @@ def _inspect(route, spec, operation):
     _verify_service(service, spec, role)
     model = service.model
     records = declared_rules(model)
+    for record in records:
+        if record["kind"] not in _KINDS:
+            raise unhandled_kind(record, "The operation report")
     flows = [r for r in records if r["kind"] == "transitions"]
     facts = {"role": role, "source": "factory" if factory else "scaffold", "key": "id"}
     decisions = []
