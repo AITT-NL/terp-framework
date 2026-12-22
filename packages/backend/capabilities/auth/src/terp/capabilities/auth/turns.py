@@ -34,7 +34,7 @@ _Endpoint = TypeVar("_Endpoint", bound=Callable[..., object])
 _PLACES = 64
 
 #: How long one may wait, in seconds. On half a CPU the last of 25 people who sign in at the same
-#: moment is served after 12, and a proxy in front of an app commonly gives up after 60.
+#: moment is served within 13, and a proxy in front of an app commonly gives up after 60.
 _LONGEST_WAIT = 30
 
 
