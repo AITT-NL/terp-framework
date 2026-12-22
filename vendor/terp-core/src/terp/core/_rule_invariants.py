@@ -61,6 +61,31 @@ class ScalarColumn:
         )
 
 
+    def holds(self, value) -> bool:
+        """Whether the column and the record can both hold *value*."""
+        if value is None:
+            return self.nullable
+        return self.accepts(value) and (self.kind != "integer" or self._low <= value <= self.magnitude)
+
+    @property
+    def _low(self) -> int:
+        return max(-self.magnitude - 1, -_RECORD_INTEGERS)
+
+    def requirement(self, value: object) -> str:
+        if value is None:
+            return f"{self.name} needs a value."
+        needs = {
+            "text": "a text value" + (f" of at most {self.length} characters" if self.length else ""),
+            "integer": "a whole number",
+            "boolean": "true or false",
+            "date": "a date",
+            "datetime": "a date and time",
+        }[self.kind]
+        if self.kind == "integer" and self.magnitude is not None:
+            needs += f" from {self._low} to {self.magnitude}"
+        return f"{self.name} requires {needs}."
+
+
 def _portable_text(value) -> bool:
     return (
         type(value) is str
@@ -408,7 +433,7 @@ class BoundInvariant:
                     return ErrorDetail(
                         code=ValidationFailedError.code,
                         loc=field,
-                        msg=f"{column.name} requires a {column.kind} value.",
+                        msg=column.requirement(value),
                     )
             values[field] = value
         if _matches(self.rule.condition, values):

@@ -7,6 +7,18 @@ equal the checked-in `VERSION` — held by `tests/test_changelog.py`. A reader p
 to an earlier version reads this file to see exactly what changed since. Up to
 0.43.0 this package also carried the rule catalog, and the entries below record it.
 
+## 0.56.0
+
+A rule can say in which states of a row some fields can change: kind `locked_fields`. Its
+body names the state column, the editable states and the fields, and it depends on the
+`transitions` rule of that column. The page defines what a lock accepts within one
+transaction, which locks a reader refuses beyond the schema, and how a reader compares when
+each field can change between two surfaces. `locked-fields.fixtures.json` holds the cases for
+all three, in both packages. A surface without a lock is unchanged, and a reader that refused
+the kind reads it from this release. A reader that approves, enforces or compares rules
+refuses the whole surface when it does not support one rule's kind and semantics version.
+[A lock on fields](docs/business-rules.md#a-lock-on-fields)
+
 ## 0.55.0
 
 The [unit manifest](docs/unit-manifest.md) describes capabilities, interfaces, providers,

@@ -14,6 +14,7 @@ from terp.core import build_crud_router, create_app, ModuleSpec, Policy
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
+import operation_facts
 from operation_facts import report
 
 
@@ -63,13 +64,15 @@ def test_example_operations_are_classified_individually():
     assert update["transition"]["revision"].startswith("sha256:")
 
 
-@pytest.fixture(scope="module")
+# Once per worker, under a name no other test scaffolds: a table cannot be defined twice in
+# one process, and a parallel run can mix this file with any other.
+@pytest.fixture(scope="session")
 def generated(tmp_path_factory):
     root = tmp_path_factory.mktemp("facts")
-    new_module("parcels", root=root, package="factapp")
+    new_module("consignments", root=root, package="factapp")
     sys.path.insert(0, str(root))
     try:
-        yield importlib.import_module("factapp.modules.parcels.module").module
+        yield importlib.import_module("factapp.modules.consignments.module").module
     finally:
         sys.path.remove(str(root))
         for name in list(sys.modules):
@@ -116,7 +119,7 @@ def test_a_matching_signature_is_insufficient(
     from dataclasses import replace
     import importlib.util
 
-    source = sys.modules["factapp.modules.parcels.router"].__file__
+    source = sys.modules["factapp.modules.consignments.router"].__file__
     path = tmp_path / "changed.py"
     path.write_text(Path(source).read_text().replace(original, changed))
     spec = importlib.util.spec_from_file_location("changed", path)
@@ -129,15 +132,15 @@ def test_a_matching_signature_is_insufficient(
 
 
 def _factory(generated, **changes):
-    schemas = sys.modules["factapp.modules.parcels.schemas"]
+    schemas = sys.modules["factapp.modules.consignments.schemas"]
     options = dict(
-        read_schema=schemas.ParcelRead,
-        create_schema=schemas.ParcelCreate,
-        update_schema=schemas.ParcelUpdate,
+        read_schema=schemas.ConsignmentRead,
+        create_schema=schemas.ConsignmentCreate,
+        update_schema=schemas.ConsignmentUpdate,
     )
     router = build_crud_router(generated.services[0](), **(options | changes))
     return create_app(
-        [ModuleSpec(name="parcels", router=router, policy=Policy.default())]
+        [ModuleSpec(name="consignments", router=router, policy=Policy.default())]
     )
 
 
@@ -179,7 +182,7 @@ def test_duplicate_ids_are_withheld(generated):
         generated,
         ModuleSpec(name="headless", policy=Policy.default()),
     )
-    app.include_router(generated.router, prefix="/parcels")
+    app.include_router(generated.router, prefix="/consignments")
     with pytest.warns(UserWarning, match="Duplicate Operation ID"):
         data = report(app)
     assert len(data["operations"]) == 5
@@ -206,3 +209,46 @@ def test_managed_input_and_custom_validator_are_withheld(generated):
     )
     assert "managed" in rows["POST", False]["reason"]
     assert rows["PATCH", True]["reason"] == "Custom DTO processing"
+
+
+def _tickets():
+    """A stock CRUD app over a table with a field lock, whose update takes one of its two fields."""
+    from terp.core import BaseUpdateSchema
+    from .test_locked_fields import Create, Read, Tickets
+
+    class Patch(BaseUpdateSchema):
+        phase: str | None = None
+        summary: str | None = None
+
+    router = build_crud_router(Tickets(), read_schema=Read, create_schema=Create, update_schema=Patch)
+    return create_app([ModuleSpec(name="tickets", router=router, policy=Policy.default())])
+
+
+def test_an_update_names_the_inputs_a_lock_can_refuse():
+    from terp.core import declared_rules
+    from .test_locked_fields import Ticket
+
+    (lock,) = [rule for rule in declared_rules(Ticket) if rule["kind"] == "locked_fields"]
+    rows = _by_method(_tickets())
+    update = rows["PATCH", True]["facts"]
+    assert update["locks"] == [
+        {
+            "rule": "ticket.a-limit",
+            "column": "phase",
+            "editableIn": ["open"],
+            "inputs": ["summary"],
+            "revision": lock["contentHash"],
+        }
+    ]
+    assert update["inputs"] == ["summary"] and update["stateInputs"] == ["phase"]
+    # Creating or deleting a row is outside a lock.
+    assert all("locks" not in row["facts"] for key, row in rows.items() if key != ("PATCH", True))
+
+
+def test_a_rule_kind_the_report_does_not_handle_is_named(monkeypatch):
+    app = _tickets()
+    rules = [{"id": "ticket.later", "kind": "later", "writes": []}]
+    monkeypatch.setattr(operation_facts, "declared_rules", lambda model: rules)
+    assert {row["reason"] for row in _by_method(app).values()} == {
+        "The operation report does not handle the rule kind 'later' of ticket.later."
+    }

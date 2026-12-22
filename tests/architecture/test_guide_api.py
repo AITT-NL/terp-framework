@@ -62,6 +62,7 @@ def test_the_page_shows_each_name_with_its_call_shape() -> None:
     assert "SessionDep = Annotated[Session, Depends(get_session)]" in text
     assert "OnDelete: CASCADE, RESTRICT" in text
     assert "BaseTable  (fields: " in text
+    assert "LockedFields(id: str, state: str, editable_in:" in text
 
 
 def test_the_page_prints_code_not_reprs() -> None:

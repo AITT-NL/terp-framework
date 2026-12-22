@@ -382,23 +382,17 @@ def _python_spec_pins() -> dict[str, str]:
     return pins
 
 
-def _js_spec_pin() -> str:
-    """The ``@terpjs/spec`` release from the eslint-boundaries manifest."""
+def _js_spec_pin(package: str) -> str:
+    """The ``@terpjs/spec`` release one frontend package's manifest names."""
     manifest = json.loads(
-        (
-            _REPO_ROOT
-            / "packages"
-            / "frontend"
-            / "eslint-boundaries"
-            / "package.json"
-        ).read_text(encoding="utf-8")
+        (_REPO_ROOT / "packages" / "frontend" / package / "package.json").read_text(encoding="utf-8")
     )
     declared = {
         section: manifest.get(section, {}).get("@terpjs/spec", "")
         for section in ("dependencies", "devDependencies", "peerDependencies")
     }
     values = {value for value in declared.values() if value}
-    assert values, "eslint-boundaries declares no @terpjs/spec dependency"
+    assert values, f"{package} declares no @terpjs/spec dependency"
     assert len(values) == 1, (
         f"@terpjs/spec is declared inconsistently across sections: {declared}"
     )
@@ -419,7 +413,10 @@ def test_every_spec_pin_names_the_contracts_version() -> None:
     installs it, and with it the release it names.
     """
     version = _contracts_version()
-    pins = {**_python_spec_pins(), "@terpjs/spec in eslint-boundaries": _js_spec_pin()}
+    manifests = (_REPO_ROOT / "packages" / "frontend").glob("*/package.json")
+    readers = sorted(m.parent.name for m in manifests if '"@terpjs/spec"' in m.read_text(encoding="utf-8"))
+    assert readers == ["eslint-boundaries", "react-core"], readers
+    pins = {**_python_spec_pins(), **{f"@terpjs/spec in {name}": _js_spec_pin(name) for name in readers}}
     skewed = {label: pin for label, pin in pins.items() if pin != version}
     assert skewed == {}, (
         f"these pins do not name packages/spec/VERSION ({version}): {skewed} — move every "

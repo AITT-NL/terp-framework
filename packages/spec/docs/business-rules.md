@@ -43,6 +43,7 @@ bound expression as writing it directly on the model.
 - An `invariant` has a boolean `condition`. Its `reads` are the referenced columns and its `writes` are empty.
 - A `derived` rule has a `formula` and writes its single `target`. Its `reads` are the formula's inputs. A directly referenced derived input also identifies its rule and revision in `dependencies`. Each dependency hash in turn covers its own dependencies.
 - A `transitions` rule reads its state column. Its body names the initial state and each allowed pair of states. A move can name a required permission. Creation checks the initial state. An unchanged state permits an unrelated edit. An undeclared move yields a conflict, and a declared move without its required grant yields permission denial.
+- A `locked_fields` rule says in which states of a row some fields can change. Its body names the `state` column, the `editableIn` states and the protected `fields`. Its `reads` are the state column and the fields, and its `writes` are empty. Its one dependency is the `transitions` rule of the state column, so a changed graph gives the lock a new revision. [A lock on fields](#a-lock-on-fields) defines what it accepts.
 
 The expression grammar uses tagged nodes. A column node names its bound column.
 Arithmetic, comparison, boolean conjunction/disjunction and binary `min`/`max`
@@ -56,9 +57,99 @@ A schema validator checks the document structure. The composing framework checks
 the actual model and grants, operand and result types, dependency hashes and
 cycles, decimal bounds, and agreement between the expression, bindings and column
 metadata. It rejects duplicate IDs, competing derived writers and duplicate
-transition pairs. A read-only inspector can identify an unsupported rule by ID and
-continue with other rules. Runtime enforcement requires a supported kind and
-semantics version for every active rule.
+transition pairs.
+
+A reader supports pairs of a kind and a semantics version. A reader that enforces,
+approves or compares rules refuses the whole surface when it does not support a
+pair, and names the rule. A read-only inspector can show the other rules only if
+it names the unsupported one in the same place, because a list without it reads as
+complete.
+
+## A lock on fields
+
+`locked-fields.fixtures.json` holds cases for every part of this section. A reader
+runs the ones it needs. Changing the outcome of a `decisions` case is a new
+semantics version.
+
+**What a lock accepts.** This is semantics version 1.
+
+1. A save changes a protected field when the value it saves differs from the value
+   the row held before. Numbers compare by value, so 900 equals 900.00. Text
+   compares character by character: another case, a space or another Unicode form of
+   a letter is a change. Dates and booleans compare by value. Null equals only null.
+   A field that a save leaves out keeps its value.
+2. A change to an existing row is accepted only while the row is in a state listed
+   in `editableIn`. Every other state is locked, also one added to the graph later.
+3. Within one transaction, the protected fields of a row and its state column
+   cannot both change. That holds in one save or several, in either order, and also
+   when a later save puts one of them back. A move in another state column does not
+   count.
+4. Creating a row sets its protected fields, also those left at a default, in the
+   graph's initial state, whether or not that state is editable. It counts as a
+   change under point 3. Every later save is a change to an existing row under
+   point 2, also in the same transaction.
+5. Work inside a savepoint that is rolled back does not count. Work in a released
+   savepoint does.
+6. A refusal is a conflict that names a lock that refused, and it refuses the whole
+   transaction. A move that the graph or its permission refuses is answered by the
+   graph's rule first.
+7. Each lock holds on its own, against its own state column. A field that several
+   locks protect can change only when each of them accepts the save.
+8. A lock does not restrict deleting or archiving a row, or changing a column that
+   it does not name. A row created again under the same id is a new row.
+9. A lock decides when fields can change, never who can change them, and no
+   permission lifts it. It covers every write through the application's services.
+   A statement that writes many rows at once is refused on the table. Migrations and
+   direct access to the database are outside it.
+
+A stored row can neither satisfy nor break a lock, so no check of stored data proves
+one. A reader that shows a lock names the state column, the editable states, the
+fields, and points 3 and 8.
+
+**Which locks a reader refuses.** The schema cannot compare one part of a surface
+with another. A reader refuses a surface with a lock unless:
+
+- `dependencies` names exactly one rule, at its revision in the surface. It is the
+  only `transitions` rule of the same table on the lock's state column.
+- Every state in `editableIn` belongs to that graph, and the graph has at least one
+  other state.
+- `state` is not one of the `fields`. No rule of the table calculates a protected
+  field or moves it.
+- `reads` holds `state` and the `fields`, and `columns` describes exactly those.
+- `reads`, `editableIn` and `fields` are sorted.
+- The state column is text that cannot be null, and no protected column is a
+  datetime.
+
+**What changed between two surfaces.** Two revisions of one lock do not show
+everything. A new move can open a locked state, another lock can still cover a
+dropped field, and a calculation can gain an input that nothing locks. So a reader
+compares when each field can change, over the whole surface. For one state column, a
+field has one access in each state:
+
+| Access | Meaning |
+| --- | --- |
+| `{"when": "now"}` | The field can change in this state. |
+| `{"when": "after_move", "permissions": [["quotes.approve"]]}` | It can change after the row has moved to an editable state. Each inner list holds the permissions that one way there needs, and is empty when it needs none. A way that needs more than another way is left out. |
+| `{"when": "never"}` | No moves lead to an editable state. |
+
+The editable states of a field are those that every lock on that state column allows.
+A field that no lock names can change in every state. A calculated column can change
+wherever one of its inputs can.
+
+The comparison covers every state column that had a graph before. Each entry names a
+table, its `stateColumn`, one `state`, the `fields` that changed alike there, the
+access `before` and `after`, and an `effect`:
+
+- `looser`: somebody can change the fields who could not before, and nobody lost
+  that. Changing them now is looser than changing them after a move.
+- `stricter`: the opposite.
+- `other`: both, for example when the way to an editable state needs another permission.
+- `new_state`: the graph gained this state, and `before` is null.
+
+A state that the graph lost has no entry. When the graph itself is gone, its old
+states are compared. Fields that could change in every state on both sides are left
+out. Entries are in order of table, state column, state and fields, and `fields` and
+`permissions` are sorted.
 
 ## Reading a decision set
 
@@ -92,6 +183,11 @@ Decimal inputs and expected decimal outputs use strings and can retain column
 scale. Grants name the permissions available for the operation. Accepted examples
 may name expected output values. A refusal names its category.
 
+An example of a lock is one save. Its `before` gives the state and the old value of
+each protected field in `changes`, because a reader cannot judge it without them. A
+lock refuses with `conflict`. So does the graph, for a move it does not have, and it
+is judged first. An example cannot show two saves in one transaction.
+
 A decision example names a decision made in code by `decisionId`, and no rule. It
 describes a call through the operation that makes the decision, never around it:
 `request` holds the call's `path` parameters, `query` and JSON `body`, each where the
@@ -123,8 +219,8 @@ application's review process establishes who may approve the file.
 ## Reproducing a revision
 
 1. Build the bound rule, custom decision or example record. Omit optional fields that are absent.
-   Sort and deduplicate `reads`, `writes` and example `grants`. Sort moves by
-   `from` then `to`. String ordering uses Unicode scalar values. Keep expression
+   Sort and deduplicate `reads`, `writes`, a lock's `editableIn` and `fields`, and
+   example `grants`. Sort moves by `from` then `to`. String ordering uses Unicode scalar values. Keep expression
    operands in their declared order. Keep bound rule dependencies by ID.
 2. Remove only the record's own `contentHash`. Wrap the resulting record in an
    object with `schemaVersion` equal to 1, `subject` equal to `rule`, `decision` or `example`,

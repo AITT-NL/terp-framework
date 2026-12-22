@@ -621,5 +621,517 @@
       ]
     },
     "errorContains": "level"
+  },
+  {
+    "name": "fields that change only in some states, and a lock that starts at creation",
+    "valid": true,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "intake.fixed",
+          "table": "intake",
+          "kind": "locked_fields",
+          "says": "Change a received form only while it is in correction.",
+          "semanticsVersion": 1,
+          "columns": {
+            "note": {"type": "text", "nullable": true, "personal": false},
+            "status": {"type": "text", "nullable": false, "personal": false}
+          },
+          "reads": ["note", "status"],
+          "writes": [],
+          "dependencies": {"intake.flow": "sha256:854a7b5073e0d413943b6c1ea25a59dbe64e7b56fcefbd6e4cfd2a64b4bf694d"},
+          "body": {"state": "status", "editableIn": ["correction"], "fields": ["note"]},
+          "contentHash": "sha256:3bd602fbba34fcda2865257bb11baadd8c8e29e1997002c2539931143ecf6ed8"
+        },
+        {
+          "id": "intake.flow",
+          "table": "intake",
+          "kind": "transitions",
+          "says": "A received form is corrected on request.",
+          "semanticsVersion": 1,
+          "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "column": "status",
+            "initial": "received",
+            "moves": [{"from": "correction", "to": "received"}, {"from": "received", "to": "correction"}]
+          },
+          "contentHash": "sha256:854a7b5073e0d413943b6c1ea25a59dbe64e7b56fcefbd6e4cfd2a64b4bf694d"
+        },
+        {
+          "id": "quote.flow",
+          "table": "quote",
+          "kind": "transitions",
+          "says": "A quote is approved before it is ordered.",
+          "semanticsVersion": 1,
+          "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "column": "status",
+            "initial": "draft",
+            "moves": [
+              {"from": "approved", "to": "draft", "permission": "quotes.approve"},
+              {"from": "approved", "to": "ordered", "permission": "quotes.place"},
+              {"from": "draft", "to": "approved", "permission": "quotes.approve"}
+            ]
+          },
+          "contentHash": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"
+        },
+        {
+          "id": "quote.terms",
+          "table": "quote",
+          "kind": "locked_fields",
+          "says": "Change the terms of a quote only while it is a draft.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false},
+            "note": {"type": "text", "nullable": true, "personal": false},
+            "status": {"type": "text", "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct", "note", "status"],
+          "writes": [],
+          "dependencies": {"quote.flow": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"},
+          "body": {"state": "status", "editableIn": ["draft"], "fields": ["discount_pct", "note"]},
+          "contentHash": "sha256:3457879e192d9f5d0671af93f3e0b768a5974be182a1b37610b738863c2e4867"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a lock without an editable state",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.flow",
+          "table": "quote",
+          "kind": "transitions",
+          "says": "A quote is approved before it is ordered.",
+          "semanticsVersion": 1,
+          "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "column": "status",
+            "initial": "draft",
+            "moves": [
+              {"from": "approved", "to": "draft", "permission": "quotes.approve"},
+              {"from": "approved", "to": "ordered", "permission": "quotes.place"},
+              {"from": "draft", "to": "approved", "permission": "quotes.approve"}
+            ]
+          },
+          "contentHash": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"
+        },
+        {
+          "id": "quote.terms",
+          "table": "quote",
+          "kind": "locked_fields",
+          "says": "Change the terms of a quote only while it is a draft.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false},
+            "note": {"type": "text", "nullable": true, "personal": false},
+            "status": {"type": "text", "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct", "note", "status"],
+          "writes": [],
+          "dependencies": {"quote.flow": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"},
+          "body": {"state": "status", "editableIn": [], "fields": ["discount_pct", "note"]},
+          "contentHash": "sha256:2de82a777ba7748fc84f57a28cc3e41a6c4ef1549e477f47519919c81a78e7ee"
+        }
+      ]
+    },
+    "errorContains": "editableIn"
+  },
+  {
+    "name": "a lock without a field",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.flow",
+          "table": "quote",
+          "kind": "transitions",
+          "says": "A quote is approved before it is ordered.",
+          "semanticsVersion": 1,
+          "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "column": "status",
+            "initial": "draft",
+            "moves": [
+              {"from": "approved", "to": "draft", "permission": "quotes.approve"},
+              {"from": "approved", "to": "ordered", "permission": "quotes.place"},
+              {"from": "draft", "to": "approved", "permission": "quotes.approve"}
+            ]
+          },
+          "contentHash": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"
+        },
+        {
+          "id": "quote.terms",
+          "table": "quote",
+          "kind": "locked_fields",
+          "says": "Change the terms of a quote only while it is a draft.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false},
+            "note": {"type": "text", "nullable": true, "personal": false},
+            "status": {"type": "text", "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct", "note", "status"],
+          "writes": [],
+          "dependencies": {"quote.flow": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"},
+          "body": {"state": "status", "editableIn": ["draft"], "fields": []},
+          "contentHash": "sha256:a48ba64ed92314a81f31a48bf2effe9bfeeff5cc22e3c754e82d868e4f1017eb"
+        }
+      ]
+    },
+    "errorContains": "fields"
+  },
+  {
+    "name": "a lock that names a field twice",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.flow",
+          "table": "quote",
+          "kind": "transitions",
+          "says": "A quote is approved before it is ordered.",
+          "semanticsVersion": 1,
+          "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "column": "status",
+            "initial": "draft",
+            "moves": [
+              {"from": "approved", "to": "draft", "permission": "quotes.approve"},
+              {"from": "approved", "to": "ordered", "permission": "quotes.place"},
+              {"from": "draft", "to": "approved", "permission": "quotes.approve"}
+            ]
+          },
+          "contentHash": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"
+        },
+        {
+          "id": "quote.terms",
+          "table": "quote",
+          "kind": "locked_fields",
+          "says": "Change the terms of a quote only while it is a draft.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false},
+            "note": {"type": "text", "nullable": true, "personal": false},
+            "status": {"type": "text", "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct", "note", "status"],
+          "writes": [],
+          "dependencies": {"quote.flow": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"},
+          "body": {"state": "status", "editableIn": ["draft"], "fields": ["note", "note"]},
+          "contentHash": "sha256:08b3a870c14a23a7f77bed2f63e5ccb6500559b4a0e51d8a6e3349b246e51ecb"
+        }
+      ]
+    },
+    "errorContains": "fields"
+  },
+  {
+    "name": "a lock without its state column",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.flow",
+          "table": "quote",
+          "kind": "transitions",
+          "says": "A quote is approved before it is ordered.",
+          "semanticsVersion": 1,
+          "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "column": "status",
+            "initial": "draft",
+            "moves": [
+              {"from": "approved", "to": "draft", "permission": "quotes.approve"},
+              {"from": "approved", "to": "ordered", "permission": "quotes.place"},
+              {"from": "draft", "to": "approved", "permission": "quotes.approve"}
+            ]
+          },
+          "contentHash": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"
+        },
+        {
+          "id": "quote.terms",
+          "table": "quote",
+          "kind": "locked_fields",
+          "says": "Change the terms of a quote only while it is a draft.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false},
+            "note": {"type": "text", "nullable": true, "personal": false},
+            "status": {"type": "text", "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct", "note", "status"],
+          "writes": [],
+          "dependencies": {"quote.flow": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"},
+          "body": {"editableIn": ["draft"], "fields": ["discount_pct", "note"]},
+          "contentHash": "sha256:d1033b3d7630b7698bdf3a34147965bf73613c7c71620627d66b10d4250e7976"
+        }
+      ]
+    },
+    "errorContains": "state"
+  },
+  {
+    "name": "a lock with an unknown part",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.flow",
+          "table": "quote",
+          "kind": "transitions",
+          "says": "A quote is approved before it is ordered.",
+          "semanticsVersion": 1,
+          "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "column": "status",
+            "initial": "draft",
+            "moves": [
+              {"from": "approved", "to": "draft", "permission": "quotes.approve"},
+              {"from": "approved", "to": "ordered", "permission": "quotes.place"},
+              {"from": "draft", "to": "approved", "permission": "quotes.approve"}
+            ]
+          },
+          "contentHash": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"
+        },
+        {
+          "id": "quote.terms",
+          "table": "quote",
+          "kind": "locked_fields",
+          "says": "Change the terms of a quote only while it is a draft.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false},
+            "note": {"type": "text", "nullable": true, "personal": false},
+            "status": {"type": "text", "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct", "note", "status"],
+          "writes": [],
+          "dependencies": {"quote.flow": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"},
+          "body": {"state": "status", "editableIn": ["draft"], "fields": ["discount_pct", "note"], "check": "history"},
+          "contentHash": "sha256:ea1adbfc47dda5e70788be2f0d7604c13c9e0f3fef10ab3c7621ea360eb8e004"
+        }
+      ]
+    },
+    "errorContains": "check"
+  },
+  {
+    "name": "a lock that claims a write",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.flow",
+          "table": "quote",
+          "kind": "transitions",
+          "says": "A quote is approved before it is ordered.",
+          "semanticsVersion": 1,
+          "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "column": "status",
+            "initial": "draft",
+            "moves": [
+              {"from": "approved", "to": "draft", "permission": "quotes.approve"},
+              {"from": "approved", "to": "ordered", "permission": "quotes.place"},
+              {"from": "draft", "to": "approved", "permission": "quotes.approve"}
+            ]
+          },
+          "contentHash": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"
+        },
+        {
+          "id": "quote.terms",
+          "table": "quote",
+          "kind": "locked_fields",
+          "says": "Change the terms of a quote only while it is a draft.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false},
+            "note": {"type": "text", "nullable": true, "personal": false},
+            "status": {"type": "text", "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct", "note", "status"],
+          "writes": ["note"],
+          "dependencies": {"quote.flow": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"},
+          "body": {"state": "status", "editableIn": ["draft"], "fields": ["discount_pct", "note"]},
+          "contentHash": "sha256:6e622c3ef4f3309c318971a8dcaf447632983e90c708a7a8a003d256b696515e"
+        }
+      ]
+    },
+    "errorContains": "writes"
+  },
+  {
+    "name": "a lock that reads only its state",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.flow",
+          "table": "quote",
+          "kind": "transitions",
+          "says": "A quote is approved before it is ordered.",
+          "semanticsVersion": 1,
+          "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "column": "status",
+            "initial": "draft",
+            "moves": [
+              {"from": "approved", "to": "draft", "permission": "quotes.approve"},
+              {"from": "approved", "to": "ordered", "permission": "quotes.place"},
+              {"from": "draft", "to": "approved", "permission": "quotes.approve"}
+            ]
+          },
+          "contentHash": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"
+        },
+        {
+          "id": "quote.terms",
+          "table": "quote",
+          "kind": "locked_fields",
+          "says": "Change the terms of a quote only while it is a draft.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false},
+            "note": {"type": "text", "nullable": true, "personal": false},
+            "status": {"type": "text", "nullable": false, "personal": false}
+          },
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {"quote.flow": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"},
+          "body": {"state": "status", "editableIn": ["draft"], "fields": ["discount_pct", "note"]},
+          "contentHash": "sha256:7b6df98f13c1a5f1200c5dbda13e6f04169d5a56dde45eaa6aba01689453f8bd"
+        }
+      ]
+    },
+    "errorContains": "reads"
+  },
+  {
+    "name": "a lock without the graph of its state column",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.flow",
+          "table": "quote",
+          "kind": "transitions",
+          "says": "A quote is approved before it is ordered.",
+          "semanticsVersion": 1,
+          "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "column": "status",
+            "initial": "draft",
+            "moves": [
+              {"from": "approved", "to": "draft", "permission": "quotes.approve"},
+              {"from": "approved", "to": "ordered", "permission": "quotes.place"},
+              {"from": "draft", "to": "approved", "permission": "quotes.approve"}
+            ]
+          },
+          "contentHash": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"
+        },
+        {
+          "id": "quote.terms",
+          "table": "quote",
+          "kind": "locked_fields",
+          "says": "Change the terms of a quote only while it is a draft.",
+          "semanticsVersion": 1,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false},
+            "note": {"type": "text", "nullable": true, "personal": false},
+            "status": {"type": "text", "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct", "note", "status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {"state": "status", "editableIn": ["draft"], "fields": ["discount_pct", "note"]},
+          "contentHash": "sha256:8b444f7cedca6cffd9f3cbde27d9ca00ea15feb1a9c2c3fe7060feb40ea013b1"
+        }
+      ]
+    },
+    "errorContains": "dependencies"
+  },
+  {
+    "name": "a lock with a meaning this version does not have",
+    "valid": false,
+    "document": {
+      "schemaVersion": 1,
+      "rules": [
+        {
+          "id": "quote.flow",
+          "table": "quote",
+          "kind": "transitions",
+          "says": "A quote is approved before it is ordered.",
+          "semanticsVersion": 1,
+          "columns": {"status": {"type": "text", "nullable": false, "personal": false}},
+          "reads": ["status"],
+          "writes": [],
+          "dependencies": {},
+          "body": {
+            "column": "status",
+            "initial": "draft",
+            "moves": [
+              {"from": "approved", "to": "draft", "permission": "quotes.approve"},
+              {"from": "approved", "to": "ordered", "permission": "quotes.place"},
+              {"from": "draft", "to": "approved", "permission": "quotes.approve"}
+            ]
+          },
+          "contentHash": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"
+        },
+        {
+          "id": "quote.terms",
+          "table": "quote",
+          "kind": "locked_fields",
+          "says": "Change the terms of a quote only while it is a draft.",
+          "semanticsVersion": 2,
+          "columns": {
+            "discount_pct": {"type": "decimal", "precision": 5, "scale": 2, "nullable": false, "personal": false},
+            "note": {"type": "text", "nullable": true, "personal": false},
+            "status": {"type": "text", "nullable": false, "personal": false}
+          },
+          "reads": ["discount_pct", "note", "status"],
+          "writes": [],
+          "dependencies": {"quote.flow": "sha256:aedfc30c8fe40bea3793e9b4baa9799e7d14a5174482259cfba2cd58e98ade08"},
+          "body": {"state": "status", "editableIn": ["draft"], "fields": ["discount_pct", "note"]},
+          "contentHash": "sha256:bf1c7a3bbcf2d86f4b548ce6ffd42faa975882f7e073193506e0e82d6f2ec7d8"
+        }
+      ]
+    },
+    "errorContains": "semanticsVersion"
   }
 ]

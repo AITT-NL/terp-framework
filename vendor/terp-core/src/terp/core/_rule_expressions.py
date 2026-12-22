@@ -375,6 +375,9 @@ class DecimalColumn:
             return None
         return value
 
+    def holds(self, value: object) -> bool:
+        return self.nullable if value is None else self.decimal(value) is not None
+
     def rounded(self, value: Decimal | int, mode: str) -> Decimal | None:
         if type(value) is int:
             value = Decimal(value)

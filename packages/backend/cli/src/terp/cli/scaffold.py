@@ -462,7 +462,7 @@ def new_module_message(
         f"import module as {name}_module; add {name}_module to the modules list",
         f"  uv run pytest tests/{name} -q   # now, and after each change: the generated tests "
         "compose the module, so a declaration the runtime refuses fails here with its fix",
-        "  uv run terp guide business-rules   # for row constraints, calculated columns and status moves",
+        "  uv run terp guide business-rules   # for row constraints, calculated columns, status moves and locked fields",
         f"  uv run terp migrate make {name}{migrate_args}   # generate the first migration",
         f"  uv run terp openapi{app_arg}   # regenerate the contract for /api/v1/{name}/",
     ]

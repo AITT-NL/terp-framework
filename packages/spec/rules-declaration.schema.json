@@ -45,7 +45,7 @@
           "type": "string",
           "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
         },
-        "kind": {"enum": ["invariant", "derived", "transitions"]},
+        "kind": {"enum": ["invariant", "derived", "transitions", "locked_fields"]},
         "says": {
           "type": "string",
           "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
@@ -147,6 +147,39 @@
               },
               "reads": {"minItems": 1, "maxItems": 1},
               "writes": {"maxItems": 0}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"enum": ["locked_fields"]}}, "required": ["kind"]},
+          "then": {
+            "properties": {
+              "body": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["state", "editableIn", "fields"],
+                "properties": {
+                  "state": {"$ref": "#/$defs/columnName"},
+                  "editableIn": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {"$ref": "#/$defs/columnName"},
+                    "minItems": 1,
+                    "uniqueItems": true
+                  }
+                }
+              },
+              "reads": {"minItems": 2},
+              "writes": {"maxItems": 0},
+              "dependencies": {"minProperties": 1}
             }
           }
         }

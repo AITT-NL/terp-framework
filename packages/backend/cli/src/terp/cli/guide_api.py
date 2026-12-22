@@ -26,7 +26,7 @@ SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "RowAccess.shared",
         ),
     ),
-    ("Business rules (models.py)", ("Rules", "Invariant", "Transitions", "Derived", "col")),
+    ("Business rules (models.py)", ("Rules", "Invariant", "Transitions", "LockedFields", "Derived", "col")),
     ("Schemas (schemas.py)", ("BaseSchema", "BaseUpdateSchema", "Instant", "Page")),
     (
         "Service (service.py)",

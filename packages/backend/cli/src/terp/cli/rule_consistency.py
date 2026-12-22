@@ -6,6 +6,7 @@ from itertools import product
 from math import prod
 
 from terp.cli.rule_condition_examples import _condition
+from terp.cli.rule_locks import graph_of, locks_of, ways_back
 from terp.cli.rule_steps import ORDERED, ORIGIN, shifted
 from terp.core._rule_expressions import ColumnRef, Comparison
 from terp.core._rule_invariants import _matches, leaves
@@ -41,6 +42,47 @@ def transition_reachability(rules):
             )
         )
     return rows
+
+
+def lock_reachability(rules):
+    """Where the fields of each lock are fixed: an editable state no row reaches, a state
+    without a way back, and creation in a locked state."""
+    reachable = {row["ruleId"]: set(row["reachable"]) for row in transition_reachability(rules)}
+    rows = []
+    for lock in sorted(locks_of(rules.values()), key=lambda rule: rule["id"]):
+        graph, editable = graph_of(lock, rules), set(lock["body"]["editableIn"])
+        rows.append(
+            dict(
+                ruleId=lock["id"],
+                stateColumn=lock["body"]["state"],
+                unreachableEditable=sorted(editable - reachable[graph["id"]]),
+                fixedIn=sorted(state for state, ways in ways_back(graph, editable).items() if not ways),
+                fixedAtCreation=graph["body"]["initial"] not in editable,
+            )
+        )
+    return rows
+
+
+def partly_locked(rules):
+    """Calculated columns that can still change while some of their inputs are locked."""
+    named = defaultdict(set)
+    for lock in locks_of(rules.values()):
+        named[lock["table"]].update(lock["body"]["fields"])
+    formulas = {(r["table"], r["body"]["target"]): r for r in rules.values() if r["kind"] == "derived"}
+
+    def inputs(table, column):
+        formula = formulas.get((table, column))
+        return {column} if formula is None else set().union(*(inputs(table, name) for name in formula["reads"]))
+
+    rows = []
+    for (table, column), formula in formulas.items():
+        read = inputs(table, column)
+        locked = read & named[table]
+        if locked and locked != read:
+            rows.append(
+                dict(ruleId=formula["id"], column=column, locked=sorted(locked), unlocked=sorted(read - locked))
+            )
+    return sorted(rows, key=lambda row: row["ruleId"])
 
 
 def _components(rules):

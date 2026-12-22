@@ -90,6 +90,8 @@ class _TransactionWrites:
     indexed: int = 0
     by_row: dict[Any, list[_Change]] = field(default_factory=dict)
     row_keys: dict[InstanceState, Any] = field(default_factory=dict)
+    #: A locked row's stored values before this transaction wrote it.
+    origins: dict[Any, dict[str, Any]] = field(default_factory=dict)
     checks: list[Callable[[Session], bool]] = field(default_factory=list)
     committing: bool = False
     validating: bool = False
@@ -193,6 +195,23 @@ class WriteJournal:
             if change.operation in ("create", "save"):
                 return change.locks.get(name)
         return None
+
+    def lock_origin(
+        self, session: Session, state: InstanceState, read: Callable[[], dict[str, Any]]
+    ) -> dict[str, Any]:
+        """What the database held for a locked row before this transaction first wrote it.
+
+        *read* asks the database, once: afterwards it answers with the transaction's own writes."""
+        key = row_key(state)
+        tx = session.get_nested_transaction() or session.get_transaction()
+        journals = session.info.get(self, {})
+        while tx is not None:
+            if tx in journals and key in journals[tx].origins:
+                return journals[tx].origins[key]
+            tx = tx.parent
+        origin = read()
+        self._journal(session).origins[key] = origin
+        return origin
 
     def last_flushed_value(self, session: Session, state: InstanceState, key: str):
         for change in self._column_changes(session, state, key):

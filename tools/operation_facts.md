@@ -21,7 +21,9 @@ client version, transition mapping and paging where applicable.
   the author. A request type only lists what the API accepts. Select ordinary
   create and edit inputs separately. A transition column is a state input,
   distinct from ordinary inputs. Review a custom projection even when it
-  directly copies the standard transition hints.
+  directly copies the standard transition hints. An update of a table with field
+  locks lists each lock under `locks`: the inputs it protects, and the states in
+  which they can change. A change to them and a move of its column cannot share a save.
 - `unsupported` withholds the facts and gives the reason. Inspect that
   implementation directly. Never infer exact paging from the shape of a page.
 

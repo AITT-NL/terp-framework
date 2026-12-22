@@ -28,10 +28,19 @@ def validate_metadata(rule_id: str, says: str, source: str | None) -> None:
         )
 
 
+#: The meaning this framework writes and reads for each kind. A changed meaning is a new version.
+RULE_SEMANTICS = {"invariant": 1, "derived": 1, "transitions": 1, "locked_fields": 1}
+
+
 def require_supported_rule(rule: dict) -> None:
     """Never let an older reader present only the sentence of an unfamiliar rule."""
-    if rule.get("kind") not in ("invariant", "derived", "transitions"):
+    kind = rule.get("kind")
+    if kind not in RULE_SEMANTICS:
         raise ValueError(f"Unsupported rule kind for {rule['id']}. Update the reader before reviewing these rules.")
+    if rule.get("semanticsVersion") != RULE_SEMANTICS[kind]:
+        raise ValueError(
+            f"Unsupported semantics version for {rule['id']}. Update the reader before reviewing these rules."
+        )
 
 
 def rule_record(
@@ -42,7 +51,7 @@ def rule_record(
         "table": table,
         "kind": kind,
         "says": rule.says,
-        "semanticsVersion": 1,
+        "semanticsVersion": RULE_SEMANTICS[kind],
         "columns": columns,
         "reads": reads,
         "writes": writes,

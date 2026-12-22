@@ -149,6 +149,7 @@ class CommitValidation(WriteJournal):
             parent.rollback.callback(rollback.close)
             parent.changes.extend(changes)
             parent.checks.extend(journal.checks)
+            parent.origins.update(journal.origins)
             parent.refused = parent.refused or journal.refused
         elif changes and (self.reports or not journal.validating):
             rows = _findings(changes)

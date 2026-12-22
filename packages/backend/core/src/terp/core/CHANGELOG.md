@@ -12,6 +12,22 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- **A table can lock fields by status.** `LockedFields` in a table's `Rules` says in which
+  states some fields can change, such as the amounts of a quote while it is a draft. Any other
+  change is a 409 with the owner's sentence at the field, whichever service, import or job the
+  change comes from. A change and a move of the status never share a transaction, so nobody can
+  reopen, change and approve a row in one step. `terp guide field-locks` has the declaration, a
+  request test and the examples to propose (ADR 0248).
+
+  `terp inspect schema` and the rule review put a lock into words, and say in which status a
+  field became easier or harder to change, also when only the status flow changed.
+  `terp verify` lists the examples a lock still needs, and names a calculated column that can
+  still change through an unlocked input.
+
+- A value that does not fit a column of a declared rule is refused with what the column needs,
+  such as its maximum length or its type. A locked field also names its range of whole
+  numbers. Two rules on one column no longer report the same requirement twice.
+
 - `useVersionedEditor` no longer reports every 409 as a newer version of the record. A
   refusal by a business rule or a duplicate value leaves `issue` empty and keeps the
   draft, so the user can correct it and save again. `stale_data`, a 412, a 409 without a
@@ -29,6 +45,15 @@ decision, 0001 onwards.
 - `terp verify --format json` now reports failed deployment and API client checks when
   app imports fail during inspection or export. The remaining checks still run. A checkout
   without an app entry module retains its explicit skip note.
+
+### Upgrade notes
+
+- **Check your Terp Studio before you declare a lock.** A lock is a new kind in
+  `rules-surface.json` (contracts 0.56.0), and a Studio that does not read those contracts
+  refuses the record. An app without a lock keeps the record it has.
+- On a table with a lock, a statement that writes many rows at once is refused in every session,
+  so also in a script that opens its own. Save each row through its service. Raw SQL is not
+  checked.
 
 ## 0.53.0 — 2026-12-21
 
