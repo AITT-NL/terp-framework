@@ -130,6 +130,13 @@ _SERVED_APP = textwrap.dedent(
 _REFUSED_APP = "from terp.core import create_app\n\napp = create_app([])\n"
 
 
+# An app that raises after its 500 is sent leaves uvicorn to close the connection, and it
+# does so only after logging the error. A client that reuses that connection for its next
+# request can have it reset in between, more often the slower the log write. So a request
+# that ends in an unhandled error is the last one on its connection.
+_LAST_ON_ITS_CONNECTION = {"Connection": "close"}
+
+
 def _closed_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -245,6 +252,8 @@ def test_every_line_a_served_production_app_writes_is_a_terp_log_record(tmp_path
                 ("GET", f"/elsewhere/{item}?token={_TOKEN}", {}, 404),
             ]
             for method, path, headers, status in calls:
+                if status == 500:
+                    headers = {**headers, **_LAST_ON_ITS_CONNECTION}
                 assert client.request(method, path, headers=headers).status_code == status, path
                 requests += 1
     finally:
@@ -412,7 +421,8 @@ def test_no_declared_personal_value_reaches_a_served_production_log(tmp_path: Pa
                 ("/api/v1/people/invalid", 500),
             ]
             for path, status in calls:
-                assert client.get(path, headers=auth).status_code == status, path
+                headers = {**auth, **_LAST_ON_ITS_CONNECTION} if status == 500 else auth
+                assert client.get(path, headers=headers).status_code == status, path
     finally:
         _stop(process)
 

@@ -367,22 +367,25 @@ coverage gate includes PostgreSQL-specific custody paths and cannot reach 100%
 when those tests skip. CI supplies PostgreSQL 17 to both coverage jobs.
 
 ```bash
-uv run coverage run -m pytest   # the gate: the suite ...
-uv run coverage report          # ... and the 100% bar it is held to
+uv run coverage run -m pytest -n auto   # the gate: the suite, one worker per CPU ...
+uv run coverage combine                 # ... every process's data joined ...
+uv run coverage report                  # ... and the 100% bar it is held to
 ```
 
-Both commands, not the first alone. The suite passing and the gate passing are two
+All three commands, not the first alone. The suite passing and the gate passing are two
 different claims: `fail_under = 100` lives in `[tool.coverage.report]`, so a branch
-with no test reaching it leaves the suite green and fails CI. Use `coverage run -m
-pytest`, never `pytest --cov` — coverage has to start before pytest loads its
-entry-point plugins, or what terp-core's own plugin imports runs untraced and reads
-as missed. `pyproject.toml` carries the full reasoning.
+with no test reaching it leaves the suite green and fails CI. Coverage measures every
+worker and every subprocess a test starts, each into its own data file, so the report
+reads nothing until `combine` has joined them (ADR 0247). Use `coverage run -m pytest`,
+never `pytest --cov` — coverage has to start before pytest loads its entry-point
+plugins, or what terp-core's own plugin imports runs untraced and reads as missed.
+`pyproject.toml` carries the full reasoning.
 
 Plain `uv run pytest` stays right for a fast subset while working; it just is not
 the gate.
 
 ```bash
 # without uv (use .venv/Scripts/python on Windows):
-python -m venv .venv && .venv/bin/python -m pip install pytest httpx httpx2 coverage -e packages/backend/core
-.venv/bin/python -m coverage run -m pytest && .venv/bin/python -m coverage report
+python -m venv .venv && .venv/bin/python -m pip install pytest pytest-xdist httpx httpx2 coverage -e packages/backend/core
+.venv/bin/python -m coverage run -m pytest -n auto && .venv/bin/python -m coverage combine && .venv/bin/python -m coverage report
 ```

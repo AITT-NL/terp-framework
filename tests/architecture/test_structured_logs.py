@@ -463,6 +463,11 @@ def test_the_formatter_alone_still_redacts_what_it_renders() -> None:
         # A driver that prints the password raw: an unencoded "/" does not end it.
         (f"postgresql://app:a/{_PASSWORD}@db/app", "postgresql://app:[REDACTED]@db/app"),
     ],
+    ids=[
+        "bearer-header", "basic", "json-key", "bearer-text", "cookie", "dsn", "password-call",
+        "client-secret", "api-key", "dsn-percent", "client-secret-percent", "bearer-percent",
+        "dsn-slash",
+    ],
 )
 def test_free_text_secrets_are_redacted(text: str, kept: str) -> None:
     line = _render(_record(text))
