@@ -59,8 +59,8 @@ decision, 0001 onwards.
 ### Upgrade notes
 
 - **A release made with this version names contracts 0.57.0**, also when the app has no lock.
-  Tools that only know older contracts refuse it. Before the first app upgrades, update the
-  signer image and `terp promote` to this version, and terp-runner to 0.7.0 or later.
+  An older signer image, an older `terp promote` and terp-runner before 0.7.0 refuse it. Update
+  them before the first app upgrades.
 - **Check your Terp Studio before you declare a lock.** A lock is a new kind in
   `rules-surface.json` (contracts 0.56.0), and a Studio that does not read those contracts
   refuses the record. An app without a lock keeps the record it has.

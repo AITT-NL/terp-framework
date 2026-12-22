@@ -9,41 +9,52 @@ to an earlier version reads this file to see exactly what changed since. Up to
 
 ## 0.57.0
 
-The cases of a field lock hold every reader to more of its meaning, and the page that defines a
-lock is corrected. No schema changes, the framework gives every record the same digest as
-before, and every case of 0.56.0 keeps its outcome. A reader can still need a change: the
-contract's own reader of 0.56.0 fails 13 of the new cases. Cases are added and a few example
-records change, so this bumps the minor.
+The page that defines a field lock is corrected and says more, and the cases hold every reader
+to more of it. No schema changes, the framework gives every record the same digest as before,
+and every case of 0.56.0 keeps its outcome. A reader can still need a change: the contract's
+own reader of 0.56.0 fails 13 of the new cases. Cases are added and a few example records
+change, so this bumps the minor.
 
 Both packages now carry the pages in `docs/`, which say what the schemas and the cases cannot.
 The wheel and the npm package of 0.56.0 hold the cases of a lock without the page that defines
 it, so write a new reader from this release.
 
-What the page corrects:
+If you have a reader, compare it with what is new in
+[A lock on fields](https://github.com/AITT-NL/terp-framework/blob/spec-v0.57.0/packages/spec/docs/business-rules.md#a-lock-on-fields):
 
-- **A refusal goes with the savepoint around it.** The page said that a lock's refusal refuses
-  the whole transaction. One in a savepoint that is rolled back is discarded with it. Anywhere
-  else a refusal by a lock, by the status graph or for a missing permission still refuses the
-  transaction, also when the program ignores it. Point 6 has the full list.
-- **A lock's refusal is not always the answer.** The page said that it is always a conflict. A
-  save that is also invalid or out of date can get that answer instead.
-- **Archiving can be a move.** The page said that archiving is free. It is while it leaves the
-  state column and the protected fields alone.
-- **A reader does not sort the lists of a rule again.** Step 1 of the recipe for a digest sorts
-  them, and the page did not say that a reader hashes each list in the order that it finds. A
-  digest escapes only the control characters U+0000 to U+001F.
-- A save after creation counts only when it changes a protected field. The editable states of a
-  field come from the locks that protect it, not from every lock on its state column. The
-  fixtures hold digests for three subjects, not two.
+- **Point 1.** A value that a protected or calculated column cannot hold is refused as invalid
+  and never rounded.
+- **Point 2.** If another transaction changed the row after this one read it, any save of it is
+  refused as out of date.
+- **Point 4.** Creating a row also sets the protected fields that are left empty. A later save
+  that changes them is a change under point 2; the page said that every later save is.
+- **Points 5 and 6.** Each refusal that point 6 names refuses the whole transaction, even if the
+  program goes on, unless it is inside a savepoint that is rolled back. When a lock refuses a
+  save that is also invalid, or out of date under point 2, that can be the answer instead of
+  the conflict.
+- **Point 8.** Archiving a row is free only while it changes no column that the lock names.
+- **Point 9.** A statement that can write many rows at once is refused on the table, whatever it
+  writes.
+- **The comparison.** The editable states of a field are those that every lock that protects it
+  on that state column allows. Ways that need the same permissions share one list, and those
+  lists are ordered item by item. If a column has more than one graph, the one whose rule ID
+  sorts last by Unicode scalar value counts. A state column that had no graph before gives no
+  entries, so a reader shows a lock on it as new.
 
-The page also answers points that it left open, such as what a value gives that its column
-cannot hold, and which of two graphs on one state column counts in a comparison.
+And in [Reproducing a revision](https://github.com/AITT-NL/terp-framework/blob/spec-v0.57.0/packages/spec/docs/business-rules.md#reproducing-a-revision):
+
+- A reader does not repeat the sorting of step 1 for a rule. It keeps each list in the order
+  that the surface holds.
+- Of the control characters, only U+0000 to U+001F are escaped.
+- A reader refuses a surface with a hash that does not match.
+
+Running the cases does not show everything. There is none for point 2 as quoted here, for
+point 9, for a hash that does not match, or for how a reader shows a lock.
 
 `locked-fields.fixtures.json` gains 22 decisions, five impossible locks and 15 comparisons. A
 step can carry `refusedBy`, for a refusal that the program catches, and an outcome can be
 `invalid`. Five example locks have a sentence that fits them, and the impossible lock whose
 state column can be empty no longer has a second fault.
-[A lock on fields](https://github.com/AITT-NL/terp-framework/blob/spec-v0.57.0/packages/spec/docs/business-rules.md#a-lock-on-fields)
 
 ## 0.56.0
 
