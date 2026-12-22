@@ -16,6 +16,10 @@
       "image": "python@sha256:41ffdbb4535cfbbf0217721cee1e491b961b3e72f2bd53b5504317a11f3ad381",
       "tag": "python:3.15-slim"
     },
+    "python313": {
+      "image": "python@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7",
+      "tag": "python:3.13-slim"
+    },
     "uv": {
       "image": "ghcr.io/astral-sh/uv@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9",
       "tag": "ghcr.io/astral-sh/uv:0.13.17"

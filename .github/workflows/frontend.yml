@@ -78,6 +78,7 @@ jobs:
           npm run -w @terpjs/conformance build
           test -f packages/frontend/conformance/dist/index.js
           test -f packages/frontend/conformance/dist/index.d.ts
+          node --test packages/frontend/conformance/https.test.mjs
 
       - name: Regenerate the example client and fail on drift from openapi.json
         run: |
