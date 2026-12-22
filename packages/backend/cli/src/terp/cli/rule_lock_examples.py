@@ -10,6 +10,7 @@ from typing import NamedTuple
 from terp.cli.rule_historical_examples import by_status
 from terp.cli.rule_locks import graph_of, states_of
 from terp.cli.rule_mutation_evidence import move_outcome
+from terp.cli.rule_text import listed
 
 
 class LockDecision(NamedTuple):
@@ -58,11 +59,6 @@ def _contradicts(lock, decision, named, observed):
     )
 
 
-def _any_of(names):
-    *others, last = names
-    return f"{', '.join(others)} or {last}" if others else last
-
-
 def lock_coverage(lock, rules, checked):
     """One criterion per state of the lock's graph, and the examples the lock contradicts.
 
@@ -89,6 +85,7 @@ def lock_coverage(lock, rules, checked):
                     field=state,
                     **{"from": decision.start},
                     fields=decision.changed,
+                    moved=decision.moved,
                     expected=observed,
                     lockDecision=decision.outcome,
                 )
@@ -111,7 +108,7 @@ def lock_coverage(lock, rules, checked):
                 **{"from": start},
                 expected="accepted" if editable else "refused",
                 **({} if editable else {"reason": "conflict"}),
-                description=f"a change to {_any_of(body['fields'])} while {state} is {start!r}",
+                description=f"a change to {listed(body['fields'], 'or')} while {state} is {start!r}",
                 **by_status(matches[start]),
             )
         )

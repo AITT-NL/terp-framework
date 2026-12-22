@@ -212,6 +212,7 @@ def test_an_outcome_the_lock_does_not_give_is_a_disagreement():
         "field": "status",
         "from": "review",
         "fields": ["note"],
+        "moved": False,
         "expected": "accepted",
         "lockDecision": "conflict",
     }
@@ -283,6 +284,7 @@ def test_the_report_words_a_disagreement_and_never_calls_a_bare_lock_covered():
     cases = [
         example("agreed", EDIT, "accepted", rule="job.ceiling"),
         example("equal", {"price": "500"}),
+        example("move", {**EDIT, "status": "review"}, "accepted", before={**ROW, "status": "draft"}),
     ]
     code, message, result = render_examples(report(cases), "note: ")
     assert code == 0 and result["examples_state"] == "disagreements"
@@ -291,6 +293,7 @@ def test_the_report_words_a_disagreement_and_never_calls_a_bare_lock_covered():
         "and finds status at 'agreed'. The field lock indicates conflict."
     ) in message
     assert "changes no protected field and finds status at 'agreed'. The field lock indicates accepted." in message
+    assert "changes price, moves status and finds status at 'draft'. The field lock indicates conflict." in message
     assert (
         "job.b-note: No confirmed example for a change to note while status is 'draft'. Expected outcome: accepted."
     ) in message

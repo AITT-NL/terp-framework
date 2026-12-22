@@ -23,6 +23,8 @@ from pathlib import Path
 import pytest
 
 from terp.cli import _GUIDE_TOPICS, guide
+from terp.cli.rule_examples import verify_examples
+from terp.core.rules import example_content_hash
 
 _SNIPPETS = (
     Path(__file__).resolve().parents[2]
@@ -222,6 +224,18 @@ class QuoteRead(QuoteCreate):
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "1 passed" in result.stdout
+
+    # The example the guide proposes answers the question the check asks for that state.
+    (printed,) = re.findall(r'^    (\{"id": "quotes.approved-revenue".*?)\n\n', text, re.MULTILINE | re.DOTALL)
+    example = json.loads(printed)
+    example["contentHash"] = example_content_hash(example)
+    (tmp_path / "rules-examples.json").write_text(json.dumps({"schemaVersion": 1, "examples": [example]}), encoding="utf-8")
+    code, _, report = verify_examples(tmp_path, "note: ")
+    assert code == 0 and "lock_disagreements" not in report
+    assert {row["from"]: row["proposed"] for row in report["field_locks"]} == {
+        "approved": ["quotes.approved-revenue"],
+        "draft": [],
+    }
 
 
 _SERVICE_HOOKS = (

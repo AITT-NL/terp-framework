@@ -30,9 +30,10 @@ def _invariant(issue):
 
 def _lock(issue):
     fields = ", ".join(issue["fields"]) or "no protected field"
+    move = f", moves {issue['field']}" if issue["moved"] else ""
     return (
         f"{issue['ruleId']}: {issue['exampleId']} ({issue['status']}, for {issue['exampleRuleId']}) "
-        f"expects {issue['expected']} on a save that changes {fields} and finds {issue['field']} at "
+        f"expects {issue['expected']} on a save that changes {fields}{move} and finds {issue['field']} at "
         f"{issue['from']!r}. The field lock indicates {issue['lockDecision']}."
     )
 

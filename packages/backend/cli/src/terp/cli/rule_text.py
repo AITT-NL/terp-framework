@@ -6,6 +6,7 @@ import json
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
+from terp.cli.rule_kinds import unhandled_kind
 from terp.cli.rule_locks import Rule, accesses, graph_of
 
 _EFFECTS = {"looser": "Looser", "stricter": "Stricter", "other": "Changed", "new_state": "New state"}
@@ -62,7 +63,7 @@ def body_text(rule: Rule) -> str:
     if kind == "locked_fields":
         states = listed(map(repr, body["editableIn"]), "or")
         return f"{listed(body['fields'])} can change only while {body['state']} is {states}"
-    raise _unsupported(rule)
+    raise unhandled_kind(rule, "The rule review")
 
 
 def rule_lines(rule: Rule, rules: Mapping[str, Rule]) -> Iterator[str]:
@@ -100,7 +101,3 @@ def lock_change_text(change: Mapping[str, Any]) -> str:
     where = f"while {change['stateColumn']} is {change['state']!r}: {', '.join(change['fields'])} on {change['table']}"
     before = f"{access_text(change['before'])} → " if change["before"] else ""
     return f"{_EFFECTS[change['effect']]} {where}: {before}{access_text(change['after'])}."
-
-
-def _unsupported(rule: Rule) -> ValueError:
-    return ValueError(f"No words for the {rule['kind']} rule {rule['id']}. Update the reader before reviewing these rules.")

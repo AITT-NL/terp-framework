@@ -79,9 +79,9 @@ def test_ways_back_name_each_set_of_permissions():
 
 def test_a_kind_without_words_is_refused_and_never_half_shown():
     unknown = {**RULES["terms"], "kind": "future"}
-    with pytest.raises(ValueError, match="No words for the future rule booking.terms"):
+    with pytest.raises(ValueError, match="does not handle the rule kind 'future' of booking.terms"):
         body_text(unknown)
-    with pytest.raises(ValueError, match="No words for the future rule booking.terms"):
+    with pytest.raises(ValueError, match="does not handle the rule kind 'future' of booking.terms"):
         list(rule_lines(unknown, {}))
     with pytest.raises(ValueError, match="Unsupported rule kind for booking.terms"):
         render_schema_graph(graph(unknown))
