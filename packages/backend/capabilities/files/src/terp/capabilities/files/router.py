@@ -40,6 +40,7 @@ from collections.abc import Iterator
 from datetime import timedelta
 from typing import Annotated, BinaryIO, Final
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
@@ -243,7 +244,9 @@ async def upload_file(request: Request, session: WriteSessionDep) -> FileRead:
     # pool before the body is read: the body comes at the client's pace, and a few slow
     # uploads would otherwise hold every connection the API has (ADR 0251). What the guard
     # decided is kept on the session, and is checked again when the upload is committed.
-    await run_in_threadpool(session.rollback)
+    # In a thread of its own, as FastAPI runs a dependency's cleanup, so that this never
+    # queues for a shared one.
+    await to_thread.run_sync(session.rollback, limiter=CapacityLimiter(1))
     form = await request.form(max_files=1, max_fields=0, max_part_size=1024)
     uploaded = form.get("file")
     if not isinstance(uploaded, UploadFile):
