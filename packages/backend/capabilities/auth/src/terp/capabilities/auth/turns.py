@@ -114,7 +114,7 @@ class _Line:
 
 _line = _Line(settings.PASSWORD_HASH_CONCURRENCY)
 
-_TAKES_A_TURN = "_terp_takes_a_turn"
+_TAKES_A_TURN = "__terp_takes_a_turn__"
 
 
 def takes_a_turn(endpoint: _Endpoint) -> _Endpoint:
