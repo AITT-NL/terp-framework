@@ -104,6 +104,11 @@ def service(records):
 
 def run(session, bookings, key, steps, saved):
     for step in steps:
+        if "refusedBy" in step:
+            with pytest.raises(ConflictError) as refusal, session.begin_nested():
+                run(session, bookings, key, step["savepoint"], saved)
+            assert refusal.value.details[0].code == step["refusedBy"]
+            continue
         if "savepoint" in step:
             with session.begin_nested() as savepoint:
                 run(session, bookings, key, step["savepoint"], saved)
@@ -150,7 +155,7 @@ def published(case, initial):
         return row
 
     def count(steps):
-        return sum(count(step["savepoint"]) if "savepoint" in step else 1 for step in steps)
+        return sum(count(step["savepoint"]) - ("refusedBy" in step) if "savepoint" in step else 1 for step in steps)
 
     refused = case["outcome"] == "refused"
     row = case["stored"] if refused else left(case["steps"], case["stored"])

@@ -77,8 +77,10 @@ semantics version.
    the row held before. Numbers compare by value, so 900 equals 900.00. Text
    compares character by character: another case, a space or another Unicode form of
    a letter is a change. Dates and booleans compare by value. Null equals only null.
-   A field that a save leaves out keeps its value. A value that its column cannot
-   hold, such as 900.001 with two decimals, is refused as invalid and never rounded.
+   What counts is the value that is saved. An application can change its input first,
+   for example by removing outer spaces. A field that a save leaves out keeps its value.
+   A value that its column cannot hold, such as 900.001 with two decimals, is refused as
+   invalid and never rounded.
 2. A change to an existing row is accepted only while the row is in a state listed
    in `editableIn`. Every other state is locked, also one added to the graph later
    and a stored one that the graph does not have. The row counts as it is stored when
@@ -90,13 +92,14 @@ semantics version.
    count.
 4. Creating a row sets its protected fields, also those left empty or at a default,
    in the graph's initial state, whether or not that state is editable. It counts as
-   a change under point 3. Every later save is a change to an existing row under
-   point 2, also in the same transaction.
-5. Work inside a savepoint that is rolled back does not count. Work in a released
-   savepoint does.
-6. A refusal is a conflict that names a lock that refused, and it refuses the whole
-   transaction. A move that the graph or its permission refuses is answered by the
-   graph's rule first.
+   a change under point 3. A later save that changes them is a change to an existing
+   row under point 2, also in the same transaction.
+5. Work inside a savepoint that is rolled back does not count, and a refusal there is
+   discarded with it. Work and refusals in a released savepoint count.
+6. When a lock refuses a save, the answer is a conflict that names one of the locks
+   that refused. It refuses the whole transaction, even if the program goes on, unless
+   point 5 discards it. When a graph of the table, or the permission of a move, refuses
+   the same save, that graph's rule answers before any lock.
 7. Each lock holds on its own, against its own state column. A field that several
    locks protect can change only when each of them accepts the save.
 8. A lock does not restrict deleting or archiving a row, or changing a column that
@@ -107,8 +110,8 @@ semantics version.
    direct access to the database are outside it.
 
 A stored row can neither satisfy nor break a lock, so no check of stored data proves
-one. A reader that shows a lock names the state column, the editable states, the
-fields, and points 3 and 8.
+one. A reader that explains a lock names the state column, the editable states, the
+fields, and points 3 and 8. A list of what changed can leave out points 3 and 8.
 
 **Which locks a reader refuses.** The schema cannot compare one part of a surface
 with another. A reader refuses a surface with a lock unless:
@@ -119,11 +122,14 @@ with another. A reader refuses a surface with a lock unless:
   other state.
 - `state` is not one of the `fields`. No rule of the table calculates a protected
   field or moves it.
-- `reads` holds `state` and the `fields`, and `columns` describes exactly those.
+- `reads` holds exactly `state` and the `fields`, and `columns` describes exactly those.
 - `reads`, `editableIn` and `fields` are sorted by Unicode scalar value, so `Draft`
   comes before `approved`.
 - The state column is text that cannot be null, and no protected column is a
   datetime.
+
+A reader can set a limit on how much it compares. It then refuses a surface above that
+limit, and never leaves anything out.
 
 **What changed between two surfaces.** Two revisions of one lock do not show
 everything. A new move can open a locked state, another lock can still cover a
@@ -134,17 +140,18 @@ field has one access in each state:
 | Access | Meaning |
 | --- | --- |
 | `{"when": "now"}` | The field can change in this state. |
-| `{"when": "after_move", "permissions": [["quotes.approve"]]}` | It can change after the row has moved to an editable state. Each inner list holds the permissions that one way there needs, and is empty when it needs none. A way that needs more than another way is left out. |
+| `{"when": "after_move", "permissions": [["quotes.approve"]]}` | It can change after the row has moved to an editable state. Each inner list holds the permissions that one way there needs, and is empty when it needs none. Ways that need the same share one list, and a way that needs more than another way is left out. |
 | `{"when": "never"}` | No moves lead to an editable state. |
 
 The editable states of a field are those that every lock on that state column allows.
 A field that no lock names can change in every state. A calculated column can change
 wherever one of its inputs can.
 
-The comparison covers every state column that had a graph before. A new graph gives no
-entries, so a reader shows a lock on it as new. After a state column is renamed, the
-entries of the old column read as looser, although a new lock can protect the same
-fields.
+The comparison covers every state column that had a graph before. If a column has more
+than one graph, the one whose rule ID sorts last by Unicode scalar value counts. A state
+column that had none before gives no entries, so a reader shows a lock on it as new.
+After a state column is renamed, the entries of the old column read as looser, although
+a new lock can protect the same fields.
 
 Each entry names a table, its `stateColumn`, one `state`, the `fields` that changed
 alike there, the access `before` and `after`, and an `effect`:
@@ -156,9 +163,10 @@ alike there, the access `before` and `after`, and an `effect`:
 - `new_state`: the graph gained this state, and `before` is null.
 
 A state that the graph lost has no entry. When the graph itself is gone, its old
-states are compared. Fields that could change in every state on both sides are left
-out. Entries are in order of table, state column, state and fields, and `fields` and
-`permissions` are sorted.
+states are compared. A field that could change in every state of its graph, both before
+and after, is left out. Entries are in order of table, state column, state and fields.
+`fields` and each list of permissions are sorted, and those lists are ordered item by
+item, so `["a", "c"]` comes before `["b"]`.
 
 ## Reading a decision set
 
@@ -243,11 +251,12 @@ application's review process establishes who may approve the file.
    integer range.
 4. Prefix the lowercase SHA-256 hex digest of those bytes with `sha256:`.
    Duplicate object keys and lone surrogate code points have no canonical encoding
-   in this contract. A reader hashes a rule as the surface holds it, without sorting
-   it first. Readers verify computed hashes before consulting approvals.
+   in this contract. A reader does not repeat the sorting of step 1 for a rule. It
+   keeps each list in the order that the surface holds. Readers verify computed hashes
+   before consulting approvals, and refuse a surface with a hash that does not match.
 
 Changing an owner's sentence, decimal scale, permission or bound dependency changes
 the rule revision. Changing a custom decision's sentence, module, operation or
 implementation changes its revision; a change inside the code it names does not.
 Changing an example changes its own revision. The valid quote
-fixtures include complete documents and reproducible digests for both subjects.
+fixtures include complete documents and reproducible digests for all three subjects.
