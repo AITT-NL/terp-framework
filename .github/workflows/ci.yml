@@ -316,6 +316,7 @@ jobs:
           tests/architecture/test_locked_fields_concurrency_postgres.py
           tests/architecture/test_locked_history.py
           tests/architecture/test_locked_inputs.py
+          tests/architecture/test_locked_refusals.py
           tests/architecture/test_locked_transaction.py
           tests/architecture/test_transition_permissions.py
           tests/architecture/test_related_rows.py

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
 
 import pytest
@@ -62,6 +63,25 @@ def test_a_save_of_a_row_read_before_another_commit_is_refused(engine, ticket, f
         with pytest.raises(StaleDataError):
             save(late, row, **second)
     assert stored(engine, key) == {"phase": "open", "summary": "Initial", **first}
+
+
+def test_ignoring_that_refusal_refuses_the_transaction(engine, ticket):
+    """Reading the row again and saving it does not bring the transaction back."""
+    key, version = ticket
+
+    def save_elsewhere():
+        with writer(engine) as early:
+            Tickets().update(early, key, Patch(version=version, summary="First"))
+
+    with writer(engine) as late, ThreadPoolExecutor(1) as other:
+        with pytest.raises(StaleDataError), write_transaction(late):
+            row = Tickets().get(late, key)
+            other.submit(save_elsewhere).result()
+            with pytest.raises(StaleDataError):
+                save(late, row, **CHANGE)
+            late.refresh(row)
+            save(late, row, **CHANGE)
+    assert stored(engine, key) == {"phase": "open", "summary": "First"}
 
 
 @either_order

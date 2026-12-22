@@ -1,5 +1,5 @@
 {
-  "_comment": "What a reader of a locked_fields rule can test beside its schema (docs/business-rules.md in this package, section 'A lock on fields'). 'rules' holds complete records, and the other parts name them. Each contentHash is the digest of its record as written. 'decisions': the steps run in one transaction on the stored row, or without a row when it is null. A field that a create step leaves out is null. In a refused case the last save is refused by the rule named in refusedBy and every earlier step is accepted. A savepoint with a refusedBy ends in such a save too, and is then rolled back. 'impossible': each surface passes the schema, and a reader refuses it. 'comparisons': what changed for the fields between two surfaces of one application. The rules of a surface can come in any order.",
+  "_comment": "What a reader of a locked_fields rule can test beside its schema (docs/business-rules.md in this package, section 'A lock on fields'). 'rules' holds complete records, and the other parts name them. Each contentHash is the digest of its record as written. 'decisions': the steps run in one transaction on the stored row, or without a row when it is null. A field that a create step leaves out is null. The rule in a step's refusedBy refuses that save, and the program ignores it and goes on. On a savepoint it refuses the last save inside, and the program rolls the savepoint back. The rule in the refusedBy of a refused case refuses the last save, or an earlier one that the program ignored. When the outcome is invalid, the last save has a value that its column cannot hold. Every other save is accepted. 'impossible': each surface passes the schema, and a reader refuses it. 'comparisons': what changed for the fields between two surfaces of one application. The rules of a surface can come in any order.",
   "semanticsVersion": 1,
   "rules": {
     "flow": {
@@ -1369,6 +1369,62 @@
       "dependencies": {"offer.status-flow": "sha256:e9854c4135fedf377dc935ad677a0c469fbfa5addcfb2a3188f736c0ec7f6d82"},
       "body": {"state": "status", "editableIn": ["draft"], "fields": ["amount", "note"]},
       "contentHash": "sha256:13b4c90f82e6b3c11803b1581caf66eab082cb1eefe043bdf84e337e61713fee"
+    },
+    "confirmed": {
+      "id": "booking.confirmed",
+      "table": "booking",
+      "kind": "derived",
+      "says": "A booking above €500 is confirmed.",
+      "semanticsVersion": 1,
+      "columns": {
+        "amount": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+        "confirmed": {"type": "boolean", "nullable": false, "personal": false}
+      },
+      "reads": ["amount"],
+      "writes": ["confirmed"],
+      "dependencies": {},
+      "body": {
+        "target": "confirmed",
+        "formula": {"op": ">", "left": {"op": "col", "name": "amount"}, "right": {"op": "decimal", "value": "500"}}
+      },
+      "contentHash": "sha256:082e17c6d4734d2d5b2bf0c10c4ec203dda5b1c46e2816327930ab9a0f49bc73"
+    },
+    "confirmed by state": {
+      "id": "booking.confirmed",
+      "table": "booking",
+      "kind": "derived",
+      "says": "A booking above €500 is confirmed, and so is an ordered one.",
+      "semanticsVersion": 1,
+      "columns": {
+        "amount": {"type": "decimal", "precision": 12, "scale": 2, "nullable": false, "personal": false},
+        "confirmed": {"type": "boolean", "nullable": false, "personal": false},
+        "status": {"type": "text", "nullable": false, "personal": false}
+      },
+      "reads": ["amount", "status"],
+      "writes": ["confirmed"],
+      "dependencies": {},
+      "body": {
+        "target": "confirmed",
+        "formula": {
+          "op": "or",
+          "left": {"op": ">", "left": {"op": "col", "name": "amount"}, "right": {"op": "decimal", "value": "500"}},
+          "right": {"op": "==", "left": {"op": "col", "name": "status"}, "right": {"op": "text", "value": "ordered"}}
+        }
+      },
+      "contentHash": "sha256:e9cdffc79dafb8df81bbf844af6e64057ed0e6ef81345a0e181384b5a7a05a7e"
+    },
+    "always confirmed": {
+      "id": "booking.confirmed",
+      "table": "booking",
+      "kind": "derived",
+      "says": "Every booking is confirmed.",
+      "semanticsVersion": 1,
+      "columns": {"confirmed": {"type": "boolean", "nullable": false, "personal": false}},
+      "reads": [],
+      "writes": ["confirmed"],
+      "dependencies": {},
+      "body": {"target": "confirmed", "formula": {"op": "boolean", "value": true}},
+      "contentHash": "sha256:3a6646e3a220c8512d55f9554166e9dcae2f40331638b1ce3bcf65a18a458317"
     }
   },
   "decisions": [
@@ -1404,6 +1460,38 @@
       "steps": [{"update": {"amount": "900.01"}}],
       "outcome": "refused",
       "refusedBy": "booking.terms"
+    },
+    {
+      "name": "a value with too many decimals is invalid, and not rounded to the old value",
+      "rules": ["flow", "terms"],
+      "stored": {
+        "status": "approved",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [{"update": {"amount": "900.001"}}],
+      "outcome": "invalid"
+    },
+    {
+      "name": "a value with too many decimals is invalid in an editable state too",
+      "rules": ["flow", "terms"],
+      "stored": {
+        "status": "draft",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [{"update": {"amount": "850.001"}}],
+      "outcome": "invalid"
     },
     {
       "name": "another case is a change of text",
@@ -2009,6 +2097,82 @@
       },
       "steps": [
         {"savepoint": [{"update": {"note": "Garden"}}], "released": false, "refusedBy": "booking.terms"},
+        {"update": {"status": "ordered"}}
+      ],
+      "outcome": "accepted"
+    },
+    {
+      "name": "a refusal that the program ignores refuses the transaction at its end",
+      "rules": ["flow", "terms"],
+      "stored": {
+        "status": "approved",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [{"update": {"note": "Garden"}, "refusedBy": "booking.terms"}, {"update": {"remark": "Called back"}}],
+      "outcome": "refused",
+      "refusedBy": "booking.terms"
+    },
+    {
+      "name": "a refusal by the graph that the program ignores refuses it too",
+      "rules": ["flow", "terms"],
+      "stored": {
+        "status": "ordered",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [{"update": {"status": "draft"}, "refusedBy": "booking.status-flow"}, {"update": {"remark": "Called back"}}],
+      "outcome": "refused",
+      "refusedBy": "booking.status-flow"
+    },
+    {
+      "name": "an ignored refusal in a released savepoint stays",
+      "rules": ["flow", "terms"],
+      "stored": {
+        "status": "approved",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [
+        {"savepoint": [{"update": {"note": "Garden"}, "refusedBy": "booking.terms"}], "released": true},
+        {"update": {"remark": "Called back"}}
+      ],
+      "outcome": "refused",
+      "refusedBy": "booking.terms"
+    },
+    {
+      "name": "an ignored refusal goes when its savepoint is rolled back",
+      "rules": ["flow", "terms"],
+      "stored": {
+        "status": "approved",
+        "delivery": "planned",
+        "note": "Café terrace",
+        "remark": null,
+        "amount": "900.00",
+        "seats": 2,
+        "confirmed": false,
+        "due": "2030-04-05"
+      },
+      "steps": [
+        {
+          "savepoint": [{"update": {"note": "Garden"}, "refusedBy": "booking.terms"}, {"update": {"remark": "Called back"}}],
+          "released": false
+        },
         {"update": {"status": "ordered"}}
       ],
       "outcome": "accepted"
@@ -3162,6 +3326,56 @@
           "before": {"when": "never"},
           "after": {"when": "now"},
           "effect": "looser"
+        }
+      ]
+    },
+    {
+      "name": "a calculation also reads the state column",
+      "before": ["confirmed", "granted flow", "granted terms"],
+      "after": ["confirmed by state", "granted flow", "granted terms"],
+      "changes": [
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "approved",
+          "fields": ["confirmed"],
+          "before": {"when": "after_move", "permissions": [["bookings.approve"]]},
+          "after": {"when": "now"},
+          "effect": "looser"
+        },
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "ordered",
+          "fields": ["confirmed"],
+          "before": {"when": "never"},
+          "after": {"when": "now"},
+          "effect": "looser"
+        }
+      ]
+    },
+    {
+      "name": "a calculation loses its last input",
+      "before": ["confirmed", "granted flow", "granted terms"],
+      "after": ["always confirmed", "granted flow", "granted terms"],
+      "changes": [
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "approved",
+          "fields": ["confirmed"],
+          "before": {"when": "after_move", "permissions": [["bookings.approve"]]},
+          "after": {"when": "never"},
+          "effect": "stricter"
+        },
+        {
+          "table": "booking",
+          "stateColumn": "status",
+          "state": "draft",
+          "fields": ["confirmed"],
+          "before": {"when": "now"},
+          "after": {"when": "never"},
+          "effect": "stricter"
         }
       ]
     }

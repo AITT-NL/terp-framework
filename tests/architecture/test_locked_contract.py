@@ -29,6 +29,7 @@ from terp.core import (
     LockedFields,
     Rules,
     Transitions,
+    ValidationFailedError,
     declared_rules,
     write_transaction,
 )
@@ -104,10 +105,15 @@ def service(records):
 
 def run(session, bookings, key, steps, saved):
     for step in steps:
-        if "refusedBy" in step:
-            with pytest.raises(ConflictError) as refusal, session.begin_nested():
-                run(session, bookings, key, step["savepoint"], saved)
+        if "refusedBy" in step:  # The program catches this refusal, and goes on.
+            with pytest.raises(ConflictError) as refusal:
+                if "savepoint" in step:
+                    with session.begin_nested():
+                        run(session, bookings, key, step["savepoint"], saved)
+                else:
+                    run(session, bookings, key, [{"update": step["update"]}], saved)
             assert refusal.value.details[0].code == step["refusedBy"]
+            session.refresh(session.get(bookings.model, key))
             continue
         if "savepoint" in step:
             with session.begin_nested() as savepoint:
@@ -127,7 +133,7 @@ def run(session, bookings, key, steps, saved):
 
 
 def decided(engine, bookings, case):
-    """The rule that refused the transaction, the step it refused, and the row that is left."""
+    """What refused the transaction, how many saves were accepted, and the row that is left."""
     model, key, saved, refused = bookings.model, uuid4(), [], None
     if case["stored"] is not None:
         with engine.begin() as connection:
@@ -136,7 +142,7 @@ def decided(engine, bookings, case):
         try:
             with write_transaction(session):
                 run(session, bookings, key, case["steps"], saved)
-        except ConflictError as refusal:
+        except (ConflictError, ValidationFailedError) as refusal:
             refused = refusal.details[0].code
     with Session(engine) as read:
         row = read.get(model, key)
@@ -155,11 +161,19 @@ def published(case, initial):
         return row
 
     def count(steps):
-        return sum(count(step["savepoint"]) - ("refusedBy" in step) if "savepoint" in step else 1 for step in steps)
+        return sum(
+            count(step["savepoint"]) - ("refusedBy" in step) if "savepoint" in step else "refusedBy" not in step
+            for step in steps
+        )
 
-    refused = case["outcome"] == "refused"
-    row = case["stored"] if refused else left(case["steps"], case["stored"])
-    return case.get("refusedBy"), count(case["steps"]) - refused, row and Stored(**row).model_dump()
+    def ignored(steps):
+        return any(ignored(step["savepoint"]) if "savepoint" in step else "refusedBy" in step for step in steps)
+
+    accepted, invalid = case["outcome"] == "accepted", case["outcome"] == "invalid"
+    row = left(case["steps"], case["stored"]) if accepted else case["stored"]
+    saved = count(case["steps"]) - (not accepted and not ignored(case["steps"]))
+    refused = ValidationFailedError.code if invalid else case.get("refusedBy")
+    return refused, saved, row and Stored(**row).model_dump()
 
 
 @pytest.mark.parametrize("names", SURFACES, ids=" and ".join)

@@ -65,8 +65,19 @@ class _Refused(Exception):
     pass
 
 
+class _Invalid(Exception):
+    pass
+
+
 def _value(column, value):
     return Decimal(value) if column["type"] == "decimal" and value is not None else value
+
+
+def _fits(column, value):
+    if column["type"] != "decimal" or value is None:
+        return True
+    number = Decimal(value)
+    return number == round(number, column["scale"]) and abs(number) < 10 ** (column["precision"] - column["scale"])
 
 
 def _save(rules, row, seen, changes):
@@ -78,27 +89,41 @@ def _save(rules, row, seen, changes):
             raise _Refused(graph["id"])
     for lock in _locks(rules):
         state, history = lock["body"]["state"], seen.setdefault(lock["id"], set())
-        edited = row is None or any(
-            _value(lock["columns"][field], row.get(field)) != _value(lock["columns"][field], after.get(field))
+        changed = [
+            field
             for field in lock["body"]["fields"]
-        )
-        moved = row is not None and row[state] != after[state]
+            if row is None
+            or _value(lock["columns"][field], row.get(field)) != _value(lock["columns"][field], after.get(field))
+        ]
+        if not all(_fits(lock["columns"][field], after.get(field)) for field in changed):
+            raise _Invalid
+        edited, moved = bool(changed), row is not None and row[state] != after[state]
         history |= {name for name, happened in (("edit", edited), ("move", moved)) if happened}
         if len(history) == 2 or (row is not None and edited and row[state] not in lock["body"]["editableIn"]):
             raise _Refused(lock["id"])
     return after
 
 
+def _copy(seen):
+    return {lock: set(history) for lock, history in seen.items()}
+
+
 def _run(steps, rules, row, seen):
+    """The row after *steps*, and the refusals that the program ignored and that stay."""
+    ignored = []
     for step in steps:
         if "savepoint" in step:
-            inner = {lock: set(history) for lock, history in seen.items()}
+            inner = _copy(seen)
             if "refusedBy" in step:  # The refusal goes when the savepoint is rolled back.
-                assert _refusal(step["savepoint"], rules, row, inner) == step["refusedBy"] and not step["released"]
+                assert _end(step["savepoint"], rules, row, inner) == ("refused", step["refusedBy"])
+                assert not step["released"]
                 continue
-            result = _run(step["savepoint"], rules, row, inner)
+            result, left = _run(step["savepoint"], rules, row, inner)
             if step["released"]:
-                row, seen = result, inner
+                row, seen, ignored = result, inner, ignored + left
+        elif "refusedBy" in step:  # The program goes on, and the refusal stays.
+            assert _end([{"update": step["update"]}], rules, row, seen) == ("refused", step["refusedBy"])
+            ignored.append(step["refusedBy"])
         elif "delete" in step:
             row, seen = None, {}
         else:
@@ -107,24 +132,23 @@ def _run(steps, rules, row, seen):
                 **{r["body"]["column"]: r["body"]["initial"] for r in rules if r["kind"] == "transitions"},
             }
             row = _save(rules, row, seen, changes)
-    return row
+    return row, ignored
 
 
-def _refusal(steps, rules, row, seen):
-    """The rule that refuses the last of *steps*, and only that one."""
-    _run(steps[:-1], rules, row, {lock: set(history) for lock, history in seen.items()})
-    with pytest.raises(_Refused) as refusal:
-        _run(steps, rules, row, seen)
-    return str(refusal.value)
+def _end(steps, rules, row, seen):
+    """The outcome of these steps, and the rule that refuses the last save or one that the program ignored."""
+    try:
+        ignored = _run(steps, rules, row, _copy(seen))[1]
+    except (_Refused, _Invalid) as refusal:
+        _run(steps[:-1], rules, row, _copy(seen))  # Only the last save is refused.
+        return ("refused", str(refusal)) if isinstance(refusal, _Refused) else ("invalid", None)
+    return ("refused", ignored[0]) if ignored else ("accepted", None)
 
 
 @pytest.mark.parametrize("case", _named("decisions"))
 def test_a_transaction_ends_as_published(case):
-    rules, steps = _surface(case["rules"]), case["steps"]
-    if case["outcome"] == "accepted":
-        _run(steps, rules, case["stored"], {})
-    else:
-        assert _refusal(steps, rules, case["stored"], {}) == case["refusedBy"]
+    ended = _end(case["steps"], _surface(case["rules"]), case["stored"], {})
+    assert ended == (case["outcome"], case.get("refusedBy"))
 
 
 # Which locks a reader refuses

@@ -237,7 +237,11 @@ def test_one_save_is_decided_as_the_contract_says(case):
     rules = {rule["id"]: rule for rule in declared_rules(model)}
     columns, editable = _example_columns(model.__table__, {})
     shown = example("case", case["steps"][0]["update"], before=case["stored"])
-    ((_, rows),) = _checked_examples([shown], editable, columns, False)
+    checked = _checked_examples([shown], editable, columns, False)
+    if case["outcome"] == "invalid":  # Its column cannot hold the value, so no lock is asked.
+        assert checked == []
+        return
+    ((_, rows),) = checked
     refusing = set()
     for lock in locks_of(rules.values()):
         graph = graph_of(lock, rules)

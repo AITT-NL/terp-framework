@@ -67,7 +67,7 @@ complete.
 
 ## A lock on fields
 
-`locked-fields.fixtures.json` holds cases for every part of this section. A reader
+`locked-fields.fixtures.json` holds cases for all three parts of this section. A reader
 runs the ones it needs. Changing the outcome of a `decisions` case is a new
 semantics version.
 
@@ -79,13 +79,14 @@ semantics version.
    a letter is a change. Dates and booleans compare by value. Null equals only null.
    What counts is the value that is saved. An application can change its input first,
    for example by removing outer spaces. A field that a save leaves out keeps its value.
-   A value that its column cannot hold, such as 900.001 with two decimals, is refused as
-   invalid and never rounded.
+   A value that a protected or calculated column cannot hold, such as 900.001 with two
+   decimals, is refused as invalid and never rounded. A lock on that column does not
+   judge such a save.
 2. A change to an existing row is accepted only while the row is in a state listed
    in `editableIn`. Every other state is locked, also one added to the graph later
    and a stored one that the graph does not have. The row counts as it is stored when
-   the save is written. If another transaction changed it after this one read it, the
-   save is refused as out of date.
+   the save is written. If another transaction changed it after this one read it, any
+   save of it is refused as out of date.
 3. Within one transaction, the protected fields of a row and its state column
    cannot both change. That holds in one save or several, in either order, and also
    when a later save puts one of them back. A move in another state column does not
@@ -97,17 +98,20 @@ semantics version.
 5. Work inside a savepoint that is rolled back does not count, and a refusal there is
    discarded with it. Work and refusals in a released savepoint count.
 6. When a lock refuses a save, the answer is a conflict that names one of the locks
-   that refused. It refuses the whole transaction, even if the program goes on, unless
-   point 5 discards it. When a graph of the table, or the permission of a move, refuses
-   the same save, that graph's rule answers before any lock.
+   that refused. When a graph of the table, or the permission of a move, refuses the
+   same save, that graph's rule answers before any lock. When the save is also invalid
+   or out of date, that can be the answer instead. Each of these refusals, also on its
+   own, refuses the whole transaction, even if the program goes on, unless point 5
+   discards it.
 7. Each lock holds on its own, against its own state column. A field that several
    locks protect can change only when each of them accepts the save.
-8. A lock does not restrict deleting or archiving a row, or changing a column that
-   it does not name. A row created again under the same id is a new row.
+8. A lock does not restrict deleting a row, or changing a column that it does not
+   name, such as the date on which a row is archived. A row created again under the
+   same id is a new row.
 9. A lock decides when fields can change, never who can change them, and no
    permission lifts it. It covers every write through the application's services.
-   A statement that writes many rows at once is refused on the table. Migrations and
-   direct access to the database are outside it.
+   A statement that can write many rows at once is refused on the table, whatever it
+   writes. Migrations and direct access to the database are outside it.
 
 A stored row can neither satisfy nor break a lock, so no check of stored data proves
 one. A reader that explains a lock names the state column, the editable states, the
@@ -143,9 +147,10 @@ field has one access in each state:
 | `{"when": "after_move", "permissions": [["quotes.approve"]]}` | It can change after the row has moved to an editable state. Each inner list holds the permissions that one way there needs, and is empty when it needs none. Ways that need the same share one list, and a way that needs more than another way is left out. |
 | `{"when": "never"}` | No moves lead to an editable state. |
 
-The editable states of a field are those that every lock on that state column allows.
-A field that no lock names can change in every state. A calculated column can change
-wherever one of its inputs can.
+The editable states of a field are those that every lock that protects it on that state
+column allows. A field that no lock protects can change in every state, and so can a
+state column that a calculation reads. A calculated column can change wherever one of
+its inputs can, and never when it has none.
 
 The comparison covers every state column that had a graph before. If a column has more
 than one graph, the one whose rule ID sorts last by Unicode scalar value counts. A state

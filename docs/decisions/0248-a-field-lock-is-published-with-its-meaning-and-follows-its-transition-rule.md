@@ -64,9 +64,10 @@ hold in the state a row starts in.
 - **The contract.** `packages/spec/locked-fields.fixtures.json` and the reference reader in
   `packages/spec/tests/test_locked_fields.py`, written from the page and not from the
   framework.
-- **The meaning.** `tests/architecture/test_locked_contract.py` replays every decision case, and
-  `tests/architecture/test_locked_fields_concurrency_postgres.py` has two transactions save one
-  row at the same time.
+- **The meaning.** `tests/architecture/test_locked_contract.py` replays every decision case.
+  `tests/architecture/test_locked_refusals.py` holds which refusal answers and what an ignored
+  one does, and `tests/architecture/test_locked_fields_concurrency_postgres.py` has two
+  transactions save one row at the same time.
 - **The record and its dependency.** `tests/architecture/test_locked_fields.py`.
 - **The readers.** `terp.cli.rule_locks` refuses and compares
   (`tests/architecture/test_rule_locks.py`), and `terp.cli.rule_text` explains
