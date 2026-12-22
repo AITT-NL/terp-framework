@@ -151,7 +151,8 @@ def bind_transition_principal(
         _binding.reset(token)
 
 
-def allows_transition(session: Session, model: type, permission: Permission) -> bool:
+def allows_transition(session: Session, model: type, permission: Permission | None) -> bool:
+    """Check a named grant, or the owning module's write policy for a field edit."""
     current = _binding.get()
     return (
         current is not None

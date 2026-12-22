@@ -410,6 +410,8 @@ def validate_rule_inputs(model: type | None, *schemas: type) -> None:
     """Refuse a write DTO that exposes an output, including through a validation alias."""
     for binding in _bound.get(model, ()) if isinstance(model, type) else ():
         rule = binding.rule
+        if isinstance(binding, BoundLockedFields):
+            binding.validate_inputs(schemas)
         if isinstance(rule, Derived):
             for schema in schemas:
                 for name, field in getattr(schema, "model_fields", {}).items():
@@ -442,7 +444,7 @@ def _service_schemas(service: type, base: type, parameters: dict):
 def validate_service_inputs(service: type, base: type) -> None:
     model = getattr(service, "model", None)
     if isinstance(model, type) and any(
-        isinstance(b.rule, Derived) for b in _bound.get(model, ())
+        isinstance(b.rule, (Derived, LockedFields)) for b in _bound.get(model, ())
     ):
         validate_rule_inputs(model, *_service_schemas(service, base, {}))
 

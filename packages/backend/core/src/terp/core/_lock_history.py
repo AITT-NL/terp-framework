@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
 
+from sqlalchemy.orm import InstanceState
 from sqlalchemy.orm.attributes import NO_VALUE
 
 from terp.core.errors import ConflictError, ErrorDetail
@@ -30,6 +31,21 @@ class LockStep:
     judged: bool
 
 
+def row_key(state: InstanceState):
+    """The same physical row can have multiple ORM identity-map tokens."""
+    if state.has_identity and state.class_ in locked_models:
+        return state.class_, state.identity
+    return state.identity_key or state
+
+
+def changed_inputs(before: tuple, after: tuple) -> bool:
+    from terp.core._rule_invariants import _unchanged
+
+    return before[0] is NO_VALUE or any(
+        not _unchanged(old, new) for old, new in zip(before[1:], after[1:], strict=True)
+    )
+
+
 def conflict(binding: BoundLockedFields) -> ConflictError:
     return ConflictError(details=[ErrorDetail(code=binding.rule.id, msg=binding.rule.says)])
 
@@ -38,15 +54,11 @@ def advance(
     binding: BoundLockedFields, previous: LockStep | None, before: tuple, after: tuple
 ) -> LockStep:
     """Keep both directions of the exclusion even if a later save undoes a change."""
-    from terp.core._rule_invariants import _unchanged
-
     insert = before[0] is NO_VALUE
     if previous is not None and before != previous.after:
         raise conflict(binding)
     initial = before if previous is None else previous.initial
-    changed = insert or any(
-        not _unchanged(old, new) for old, new in zip(before[1:], after[1:], strict=True)
-    )
+    changed = changed_inputs(before, after)
     move = not insert and before[0] != after[0]
     edited = changed or (previous is not None and previous.edited)
     moved = move or (previous is not None and previous.moved)
@@ -71,7 +83,7 @@ def verify_locks(changes: list[_Change]) -> None:
         # A persistent identity belongs to one tenant throughout the transaction.
         if entry.operation == "update" and entry.values.keys() & {"id", "tenant_id"}:
             raise UnvalidatedWriteError("Cannot change a field lock's row identity")
-        key = entry.state.identity_key or entry.state
+        key = row_key(entry.state)
         prior = rows.setdefault(key, {})
         for binding in bindings:
             name = binding.rule.id

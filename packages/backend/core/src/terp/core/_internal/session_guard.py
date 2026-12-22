@@ -56,6 +56,7 @@ from sqlmodel import Session, SQLModel, select
 
 from terp.core._lock_bulk import (
     UnauditedWriteError, check_connection, check_mapper, check_objects, check_opaque,
+    same_physical_connection as same_physical_connection,
 )
 from terp.core._commit_validation import commit_validation
 from terp.core.row_access import _reading_through
@@ -337,10 +338,7 @@ class WriteGuardedSession(Session):
         # ``no_raw_connection_access`` rule is the layer that forbids *obtaining* the
         # engine/connection in a module.)
         _require_write_scope("connection")
-        return self._checked_connection(*args, **kwargs)
-
-    def _checked_connection(self, *args, **kwargs):
-        return check_connection(self, super().connection(*args, **kwargs))
+        return check_connection(self, *args, **kwargs)
 
     def commit(self) -> None:
         _require_write_scope("commit")

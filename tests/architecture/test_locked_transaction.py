@@ -14,20 +14,23 @@ from terp.core import (
 )
 from terp.core._internal.session_guard import WriteGuardedSession, allow_session_writes
 from terp.core.request_authorization import retain_write_check
-from tests.architecture.test_locked_fields import Create, Patch, Ticket, Tickets, engine as engine
+from tests.architecture.test_locked_fields import (
+    Create,
+    Patch,
+    Ticket,
+    Tickets,
+    engine as engine,
+    save,
+    ticket_app,
+    writer,
+)
 
 
-def save(session, row, **fields):
-    for name, value in fields.items():
-        setattr(row, name, value)
-    return Tickets()._save(session, row, AuditAction.UPDATED)
-
-
-def reload(session, row):
+def reload(session, row, token=None):
     key = row.id
     session.flush()
     session.expunge(row)
-    other = session.get(Ticket, key)
+    other = session.get(Ticket, key, identity_token=token)
     assert other is not row
     return other
 
@@ -38,27 +41,32 @@ def check_refusal(exc):
     assert set(exc.value.log_context["rules"]) == {"ticket.a-limit"}
 
 
-def test_insert_is_an_edit_even_with_defaults(engine):
-    with WriteGuardedSession(engine) as session:
+@pytest.mark.parametrize("token", [None, "reload"])
+def test_insert_is_an_edit_even_with_defaults(engine, token):
+    with writer(engine) as session:
         with pytest.raises(ConflictError) as err, write_transaction(session):
             ticket = Tickets().create(session, Create())
-            save(session, reload(session, ticket), phase="fixed")
+            save(session, reload(session, ticket, token), phase="fixed")
         check_refusal(err)
     with Session(engine) as read:
         assert not read.exec(select(Ticket)).all()
 
 
-def test_reopen_edit_approve_stops_at_edit_even_after_release(engine):
-    with WriteGuardedSession(engine) as session:
+@pytest.mark.parametrize("token", [None, "reload"])
+def test_reopen_edit_approve_stops_at_edit_even_after_release(engine, token):
+    with writer(engine) as session:
         ticket = Tickets().create(session, Create())
         save(session, ticket, phase="fixed")
         key = ticket.id
+        edited = False
         with pytest.raises(ConflictError) as err, write_transaction(session):
             with session.begin_nested(), session.begin_nested():
                 save(session, ticket, phase="open")
-            ticket = reload(session, ticket)
+            ticket = reload(session, ticket, token)
             save(session, ticket, summary="Revised")
-            pytest.fail("An edit needs a committed editable state before reapproval")
+            edited = True
+            save(session, reload(session, ticket, "approval"), phase="fixed")
+        assert not edited, "An edit needs a committed editable state before reapproval"
         check_refusal(err)
     with Session(engine) as read:
         row = read.get(Ticket, key)
@@ -67,7 +75,7 @@ def test_reopen_edit_approve_stops_at_edit_even_after_release(engine):
 
 @pytest.mark.parametrize("first", ["move", "edit"])
 def test_a_round_trip_still_counts_across_savepoints(engine, first):
-    with WriteGuardedSession(engine) as session:
+    with writer(engine) as session:
         ticket = Tickets().create(session, Create())
         with pytest.raises(ConflictError) as err, write_transaction(session):
             if first == "move":
@@ -84,7 +92,7 @@ def test_a_round_trip_still_counts_across_savepoints(engine, first):
 
 
 def test_savepoint_rollback_restores_each_side_and_discards_refusals(engine):
-    with WriteGuardedSession(engine) as session:
+    with writer(engine) as session:
         row = Tickets().create(session, Create())
         with write_transaction(session):
             with session.begin_nested() as outer:
@@ -106,7 +114,7 @@ def test_savepoint_rollback_restores_each_side_and_discards_refusals(engine):
 
 
 def test_rollback_of_edit_does_not_block_approval(engine):
-    with WriteGuardedSession(engine) as session:
+    with writer(engine) as session:
         row = Tickets().create(session, Create())
         with write_transaction(session):
             with session.begin_nested() as child:
@@ -117,7 +125,7 @@ def test_rollback_of_edit_does_not_block_approval(engine):
 
 
 def test_independent_rows_multiple_edits_and_equal_values(engine):
-    with WriteGuardedSession(engine) as session:
+    with writer(engine) as session:
         a = Tickets().create(session, Create())
         b = Tickets().create(session, Create())
         with write_transaction(session):
@@ -129,7 +137,7 @@ def test_independent_rows_multiple_edits_and_equal_values(engine):
 
 
 def test_revoking_the_request_grant_after_a_released_savepoint_aborts_all_rows(engine):
-    with WriteGuardedSession(engine) as session:
+    with writer(engine) as session:
         a = Tickets().create(session, Create())
         b = Tickets().create(session, Create())
         grants = {"edit"}
@@ -162,7 +170,7 @@ def test_revoking_the_request_grant_after_a_released_savepoint_aborts_all_rows(e
 def test_bulk_cannot_skip_a_lock_in_an_authorized_scope(engine, verb):
     from terp.core._internal.session_guard import UnauditedWriteError
 
-    with WriteGuardedSession(engine) as session:
+    with writer(engine) as session:
         row = Tickets().create(session, Create())
         save(session, row, phase="fixed")
         key = row.id
@@ -211,7 +219,7 @@ def test_bulk_cannot_skip_a_lock_in_an_authorized_scope(engine, verb):
 def test_forged_loaded_state_cannot_unlock_a_persisted_row(engine):
     from sqlalchemy.orm.attributes import set_committed_value
 
-    with WriteGuardedSession(engine) as session:
+    with writer(engine) as session:
         row = Tickets().create(session, Create())
         save(session, row, phase="fixed")
         key = row.id
@@ -228,7 +236,7 @@ def test_outer_commit_rejects_missing_or_inconsistent_history(engine, damage):
     from dataclasses import replace
     from terp.core._commit_validation import UnvalidatedWriteError, commit_validation
 
-    with WriteGuardedSession(engine) as session:
+    with writer(engine) as session:
         row = Tickets().create(session, Create())
         key = row.id
         with pytest.raises((UnvalidatedWriteError, ConflictError)), write_transaction(session):
@@ -250,7 +258,7 @@ def test_outer_commit_rejects_missing_or_inconsistent_history(engine, damage):
 def test_flush_without_a_save_refuses_the_commit_even_in_report_mode(engine):
     from terp.core._commit_validation import UnvalidatedWriteError, commit_validation
 
-    with Session(engine) as session, commit_validation.pytest_mode("report"):
+    with writer(engine, factory=Session) as session, commit_validation.pytest_mode("report"):
         row = Tickets().create(session, Create())
         save(session, row, phase="fixed")
         key = row.id
@@ -274,6 +282,7 @@ def test_commit_rechecks_the_named_move_grant_after_release(engine, monkeypatch)
         ModuleSpec,
         Permission,
         PermissionModel,
+        Policy,
         Principal,
         Rules,
         Transitions,
@@ -295,7 +304,11 @@ def test_commit_rechecks_the_named_move_grant_after_release(engine, monkeypatch)
     live = {grant.name}
     app = FastAPI()
     app.state.terp_transition_authority = TransitionAuthority(
-        {Ticket: ModuleSpec(name="ticket", services=(Tickets,), permissions=(grant,))},
+        {
+            Ticket: ModuleSpec(
+                name="ticket", services=(Tickets,), permissions=(grant,), policy=Policy.default()
+            )
+        },
         PermissionModel(permissions=(grant,)),
         lambda session, subject, name: name in live,
         None,
@@ -321,7 +334,7 @@ def test_commit_rechecks_the_named_move_grant_after_release(engine, monkeypatch)
 def test_first_save_checks_database_once_per_lock_per_transaction(engine):
     from terp.core.testing import count_queries
 
-    with WriteGuardedSession(engine, expire_on_commit=False) as session:
+    with writer(engine, expire_on_commit=False) as session:
         row = Tickets().create(session, Create())
         with count_queries(session) as queries, write_transaction(session):
             save(session, row, summary="First edit")
@@ -333,9 +346,9 @@ def test_first_save_checks_database_once_per_lock_per_transaction(engine):
 def test_stale_origin_is_not_a_lock_refusal(engine):
     from terp.core import StaleDataError
 
-    with WriteGuardedSession(engine, expire_on_commit=False) as session:
+    with writer(engine, expire_on_commit=False) as session:
         row = Tickets().create(session, Create())
-        with WriteGuardedSession(engine) as other:
+        with writer(engine) as other:
             save(other, other.get(Ticket, row.id), phase="fixed")
         with pytest.raises(StaleDataError) as err:
             save(session, row, summary="Outdated")
@@ -349,7 +362,7 @@ def test_an_insert_hook_cannot_approve_before_identity_assignment(engine):
             if action is AuditAction.CREATED:
                 save(session, row, phase="fixed")
 
-    with WriteGuardedSession(engine) as session:
+    with writer(engine) as session:
         with pytest.raises(ConflictError) as err:
             Nested().create(session, Create())
         check_refusal(err)
@@ -359,7 +372,7 @@ def test_an_insert_hook_cannot_approve_before_identity_assignment(engine):
 def test_caught_bulk_refusal_poisoning_stays_with_its_savepoint(engine):
     from terp.core._internal.session_guard import UnauditedWriteError
 
-    with WriteGuardedSession(engine) as session:
+    with writer(engine) as session:
         row = Tickets().create(session, Create())
         with pytest.raises(UnauditedWriteError), write_transaction(session):
             save(session, row, summary="Undone")
@@ -381,7 +394,7 @@ def test_audit_tracks_only_judged_and_committed_changes(engine, terp_audit):
     AuditEvent.__table__.create(engine)
     terp_audit(AuditPolicy.default(), sink=persist_audit)
     revisions = _revisions[Ticket]
-    with WriteGuardedSession(engine) as session:
+    with writer(engine) as session:
         row = Tickets().create(session, Create())
         with write_transaction(session):
             save(session, row, summary="Committed")
@@ -406,7 +419,7 @@ def test_rejects_an_identity_switch_after_a_save(engine):
     from uuid import uuid4
     from terp.core._commit_validation import UnvalidatedWriteError
 
-    with WriteGuardedSession(engine) as session:
+    with writer(engine) as session:
         row = Tickets().create(session, Create())
         key = row.id
         with pytest.raises(UnvalidatedWriteError, match="identity"), write_transaction(session):
@@ -419,9 +432,9 @@ def test_rejects_an_identity_switch_after_a_save(engine):
 def test_unloaded_origin_refuses_an_absent_row(engine):
     from terp.core import NotFoundError
 
-    with WriteGuardedSession(engine, expire_on_commit=False) as session:
+    with writer(engine, expire_on_commit=False) as session:
         row = Tickets().create(session, Create())
-        with WriteGuardedSession(engine) as other:
+        with writer(engine) as other:
             Tickets().delete(other, row.id)
         with pytest.raises(NotFoundError) as err:
             save(session, row, summary="Absent")
@@ -464,15 +477,16 @@ def test_scoped_origin_and_tenant_are_preserved_on_reload(engine):
     ScopedTicket.__table__.create(engine)
     owner, other = uuid4(), uuid4()
     service = ScopedTickets()
-    with tenant_context(owner), WriteGuardedSession(engine, expire_on_commit=False) as session:
+    app = ticket_app(ScopedTickets)
+    with tenant_context(owner), writer(engine, app=app, expire_on_commit=False) as session:
         row = service.create(session, Create())
         key = row.id
         session.expunge(row)
-    with tenant_context(other), WriteGuardedSession(engine) as session:
+    with tenant_context(other), writer(engine, app=app) as session:
         row.summary = "Invisible"
         with pytest.raises(NotFoundError):
             service._save(session, row, AuditAction.UPDATED)
-    with tenant_context(owner), WriteGuardedSession(engine) as session:
+    with tenant_context(owner), writer(engine, app=app) as session:
         with pytest.raises(UnvalidatedWriteError, match="identity"), write_transaction(session):
             row = service.get(session, key)
             row.summary = "Changed"

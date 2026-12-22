@@ -4,18 +4,30 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from pydantic import BeforeValidator
 from sqlalchemy.orm.attributes import NO_VALUE
 from sqlmodel import select
 
 from terp.core._commit_validation import commit_validation
 from terp.core._rule_expressions import DecimalColumn, NullTest
 from terp.core._rule_invariants import _bind_column
-from terp.core._lock_history import advance, conflict
+from terp.core._lock_history import advance, changed_inputs, conflict
 from terp.core._rule_records import rule_record, validate_metadata, valid_text
 from terp.core._rule_transitions import Transitions
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
-from terp.core.errors import ErrorDetail, NotFoundError, StaleDataError
+from terp.core._transition_authority import allows_transition
+from terp.core.errors import ErrorDetail, NotFoundError, PermissionDeniedError, StaleDataError
 from terp.core.scoping import apply_row_scope
+
+
+def _reject_float(value):
+    # JSON fractional numbers have already passed through binary floating point.
+    if isinstance(value, (float, bool)):
+        raise ValueError("Supply an exact decimal as text or an integer.")
+    return value
+
+
+exact_decimal_input = BeforeValidator(_reject_float)
 
 
 @dataclass(frozen=True)
@@ -98,6 +110,16 @@ class BoundLockedFields:
             },
         )
 
+    def validate_inputs(self, schemas):
+        for key in self.rule.fields:
+            if isinstance(self.columns[key], DecimalColumn):
+                for schema in schemas:
+                    field = getattr(schema, "model_fields", {}).get(key)
+                    if field is not None and exact_decimal_input not in field.metadata:
+                        raise TypeError(
+                            f"{self.rule.id} requires exact_decimal_input on {schema.__name__}.{key}"
+                        )
+
     def _verify_origin(self, session, state, before):
         """A reattached or manually marked clean instance is not proof of the old state."""
         model = state.class_
@@ -131,6 +153,15 @@ class BoundLockedFields:
                 return ErrorDetail(code="invalid_value", loc=key, msg="Invalid protected value.")
         if state.has_identity and any(value is NO_VALUE for value in before):
             raise conflict(self)
+        if changed_inputs(before, after):
+            # The owning module controls edits, including in trusted service and job
+            # units. A pure move has its own check on the transition graph.
+            model = state.class_
+            if not allows_transition(session, model, None):
+                raise PermissionDeniedError()
+            commit_validation.require_at_commit(
+                session, lambda active: allows_transition(active, model, None)
+            )
         previous = commit_validation.last_lock(session, state, rule.state, rule.id)
         if state.has_identity and previous is None:
             self._verify_origin(session, state, before)

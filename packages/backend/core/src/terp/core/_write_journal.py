@@ -12,7 +12,7 @@ from sqlalchemy.orm import InstanceState, SessionTransaction, UOWTransaction
 from sqlalchemy.orm.attributes import NO_VALUE
 from sqlmodel import Session
 
-from terp.core._lock_history import LockStep
+from terp.core._lock_history import LockStep, row_key
 from terp.core._insert_defaults import accept_insert_defaults, flushed_insert_defaults
 from terp.core._orm_values import _json_column_fields, _json_snapshot, _snapshot
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
@@ -69,7 +69,7 @@ def _findings(changes: list[_Change]) -> list[str]:
     rows: dict[Any, _Row] = {}
     lifetimes: list[tuple[type, _Row]] = []
     for change in changes:
-        key = change.state.identity_key or change.state
+        key = row_key(change.state)
         row = rows.get(key)
         if row is None or row.deleted:
             row = rows[key] = _Row()
@@ -100,11 +100,11 @@ class _TransactionWrites:
 
     def row_changes(self, state: InstanceState) -> list[_Change]:
         for change in self.changes[self.indexed:]:
-            key = change.state.identity_key or change.state
+            key = row_key(change.state)
             self.row_keys[change.state] = key
             self.by_row.setdefault(key, []).append(change)
         self.indexed = len(self.changes)
-        return self.by_row.get(state.identity_key or state, [])
+        return self.by_row.get(row_key(state), [])
 
     def reset_index(self) -> None:
         self.indexed = 0
@@ -115,7 +115,7 @@ class _TransactionWrites:
         # A hook can ask about a pending instance before its first flush.
         # On insert, its history must follow the database identity on reload.
         previous = self.row_keys.get(state)
-        key = state.identity_key or state
+        key = row_key(state)
         if previous is None or previous == key:
             return
         if previous is state and key not in self.by_row:

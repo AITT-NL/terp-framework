@@ -25,7 +25,11 @@ def check_table(session, table):
     # Core DML can address the same table without its mapper or through an alias.
     while hasattr(table, "original"):
         table = table.original
-    if any(model.__table__.name.casefold() == table.name.casefold() for model in locked_models):
+    # Reject opaque identifiers including manually qualified SQL. A schema
+    # supplied through Table.schema keeps its target name separate.
+    if not table.name.isidentifier() or any(
+        model.__table__.name.casefold() == table.name.casefold() for model in locked_models
+    ):
         _deny(session)
 
 
@@ -37,7 +41,20 @@ def check_statement(state):
                 check_table(state.session, part.table)
 
 
-def check_connection(session, connection):
+def _connection(session, *args, **kwargs):
+    return Session.connection(session, *args, **kwargs)
+
+
+def same_physical_connection(left: Session, right: Session) -> bool:
+    """Let lease coordination compare connections without handing either one out."""
+    return (
+        _connection(left).connection.driver_connection
+        is _connection(right).connection.driver_connection
+    )
+
+
+def check_connection(session, *args, **kwargs):
+    connection = _connection(session, *args, **kwargs)
     # Neither a raw connection nor opaque SQL reveals the target of a future write.
     # Inspect only this exceptional path, so other databases keep their normal access.
     for model in locked_models:
@@ -50,11 +67,12 @@ def check_connection(session, connection):
 def check_opaque(state):
     if locked_models and not isinstance(state.statement, (Select, UpdateBase)):
         # Route opaque SQL through the guarded connection check before execution.
-        state.session._checked_connection()
+        check_connection(state.session)
 
 
 def check_mapper(session, mapper):
-    check_table(session, inspect(mapper).local_table)
+    if locked_models:
+        check_table(session, inspect(mapper).local_table)
 
 
 def check_objects(session, objects):
