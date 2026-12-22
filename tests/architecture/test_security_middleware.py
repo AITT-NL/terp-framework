@@ -785,10 +785,11 @@ def test_one_address_has_twenty_requests_a_second_and_is_told_when_to_return() -
 
 
 def test_an_office_behind_one_address_works_on_and_guesses_no_password_faster() -> None:
-    """A measured minute: 25 people who each open a page every six seconds, 887 requests.
+    """In a load test, 25 people who each open a page every six seconds made 887 requests a minute.
 
-    A sign-in keeps the thirty a minute it had. It is counted by itself, so neither spends
-    what the other has.
+    All of them go to the limiter here. That is more than it counted in the test, because a web
+    server answered 204 of them and 25 were sign-ins. A sign-in keeps the thirty a minute it had.
+    It is counted by itself, so neither spends what the other has.
     """
     login = "/api/v1/auth/login"
     config = SecurityConfig(rate_limit_overrides={login: RateLimit.credentials()})

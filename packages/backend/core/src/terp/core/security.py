@@ -222,14 +222,17 @@ class CorsPolicy:
 
 @dataclass(frozen=True)
 class RateLimit:
-    """A fixed-window request-rate cap; ``requests <= 0`` disables it.
+    """A fixed-window request-rate cap for one client address; ``requests <= 0`` disables it.
+
+    The default is the application's general limit, and it is sized for an office rather than
+    a person: everybody behind one connection to the internet has one address (ADR 0252).
 
     :meth:`general` is a declaration rather than a number: the application's general limit,
     counted in a bucket of its own (ADR 0138). It is read where a module's declarations and an
     application's overrides are merged, so it follows whatever the application sets.
     """
 
-    requests: int = 240
+    requests: int = 1_200
     window_seconds: int = 60
     #: Read as the application's general limit where it is declared: :meth:`general`.
     follows_general: bool = False
@@ -276,8 +279,8 @@ class RateLimit:
         CPU, and the general allowance was never chosen with that in mind.
 
         Thirty per minute per caller: one attempt every two seconds sustained, which no
-        person reaches and no honest client needs, against an eighth of the CPU the
-        general limit would have allowed a single address to spend. It is a ceiling on
+        person reaches and no honest client needs, against a fortieth of the attempts the
+        general limit would have allowed a single address to make. It is a ceiling on
         one address rather than a defence against many — a distributed guesser is what
         the per-account lockout is for — and the two are deliberately different
         controls, because a per-address lockout cannot exist (it would let anyone take

@@ -60,7 +60,7 @@ function header(value: string | undefined): number | null {
  * Record the first 429 *page* receives, so a later failure can say what actually happened.
  *
  * The rate limiter is one fixed window keyed by client IP and applied to every request
- * (240/60s by default, health checks included), so a conformance run that logs in, navigates
+ * (health checks included), so a conformance run that logs in, navigates
  * and asserts can reach the cap on a shared runner — and every symptom of that is an element
  * that never appears. The server already says so precisely: a typed `rate_limited` envelope
  * with `Retry-After` and the `X-RateLimit-*` triple. Nothing in this harness read it, so the

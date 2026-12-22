@@ -56,6 +56,12 @@ decision, 0001 onwards.
   app imports fail during inspection or export. The remaining checks still run. A checkout
   without an app entry module retains its explicit skip note.
 
+- **The request limit leaves room for an office.** The general limit counts requests per client
+  address, and everybody in an office has the same one. It allowed 240 a minute, which 25 people
+  at work went over. It is 1,200 a minute now. An app for a larger office sets a higher number:
+  `SecurityConfig(rate_limit=RateLimit(requests=...))`. Signing in and the other routes that
+  check a credential keep their own thirty a minute (ADR 0252).
+
 ### Upgrade notes
 
 - **Check your Terp Studio before you declare a lock.** A lock is a new kind in
@@ -66,6 +72,13 @@ decision, 0001 onwards.
 - On a table with a lock, a statement that writes many rows at once is refused in every session,
   so also in a script that opens its own. Save each row through its service. Raw SQL is not
   checked.
+- An app that sets no `rate_limit` allows 1,200 requests a minute from one address after the
+  upgrade, where it allowed 240. To keep the old number, set
+  `SecurityConfig(rate_limit=RateLimit(requests=240))`. An app that gives its own number of
+  requests keeps it. `RateLimit()` without a number, or with only a window, gets the new one. Give
+  a public route of your own that does heavy work a limit of its own, with
+  `ModuleSpec.rate_limit`. Give `/health/detail` one too if you switched it on:
+  `SecurityConfig(rate_limit_overrides={"/health/detail": RateLimit(requests=60)})`.
 
 ## 0.53.0 — 2026-12-21
 
