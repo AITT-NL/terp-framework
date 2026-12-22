@@ -22,12 +22,13 @@ it, so write a new reader from this release.
 If you have a reader, compare it with what is new in
 [A lock on fields](https://github.com/AITT-NL/terp-framework/blob/spec-v0.57.0/packages/spec/docs/business-rules.md#a-lock-on-fields):
 
-- **Point 1.** A value that a protected or calculated column cannot hold is refused as invalid
-  and never rounded.
+- **Point 1.** A value that a protected or calculated column cannot hold, such as a whole number
+  beyond ±9007199254740991, is refused as invalid and never rounded. A lock on that column does
+  not judge such a save.
 - **Point 2.** If another transaction changed the row after this one read it, any save of it is
   refused as out of date.
-- **Point 4.** Creating a row also sets the protected fields that are left empty. A later save
-  that changes them is a change under point 2; the page said that every later save is.
+- **Point 4.** Creating a row sets its protected fields, also those left empty. A later save that
+  changes them is a change under point 2; the page said that every later save is.
 - **Points 5 and 6.** Each refusal that point 6 names refuses the whole transaction, even if the
   program goes on, unless it is inside a savepoint that is rolled back. When a lock refuses a
   save that is also invalid, or out of date under point 2, that can be the answer instead of
@@ -48,8 +49,14 @@ And in [Reproducing a revision](https://github.com/AITT-NL/terp-framework/blob/s
 - Of the control characters, only U+0000 to U+001F are escaped.
 - A reader refuses a surface with a hash that does not match.
 
-Running the cases does not show everything. There is none for point 2 as quoted here, for
-point 9, for a hash that does not match, or for how a reader shows a lock.
+A reader can pass every case and still be wrong. Among other things, no case shows:
+
+- points 2, 8 and 9 as quoted here;
+- point 1 for a calculated column;
+- points 5 and 6 when the program goes on after a refusal for a missing permission or an
+  invalid value;
+- a control character in a digest, or a `contentHash` that does not match its record;
+- how a reader shows a lock.
 
 `locked-fields.fixtures.json` gains 22 decisions, five impossible locks and 15 comparisons. A
 step can carry `refusedBy`, for a refusal that the program catches, and an outcome can be

@@ -203,10 +203,11 @@ create packages.
 `build-signer` publishes the **signer image**, `ghcr.io/aitt-nl/terp-signer:v<version>`, the
 same way (ADR 0228 decision 6). It is pushed by digest; `attest-signer` attests its build
 provenance, and only then does `tag-signer` give it the release's tag. An app's release
-workflow, in the app's own repository, pulls it by the version its framework pin names. So the
-package must be **public**. GitHub creates a package private and offers no API to change that.
-After the first release that publishes it, open the package's settings once and change its
-visibility to public. Until then, an app's release workflow cannot pull it.
+workflow, in the app's own repository, runs the signer of the newest framework release,
+whatever version the app pins. So the package must be **public**. GitHub creates a package
+private and offers no API to change that. After the first release that publishes it, open the
+package's settings once and change its visibility to public. Until then, an app's release
+workflow cannot pull it.
 
 **Who may make a `v*` tag is who may make a signer.** An app trusts a signer image because its
 attestation says this repository's `release.yml` built it at a `v*` tag. Anyone who can create,
