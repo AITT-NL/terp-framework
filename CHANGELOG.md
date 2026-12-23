@@ -63,6 +63,11 @@ decision, 0001 onwards.
   With `sh -c "celery … beat & celery … worker"` it saw the first one only, and asked for a
   service that was already there.
 
+- The build of a static site names every page it refuses, and then says what to do. When the
+  build log was read slowly, its check ended before all its lines were written, so some pages
+  were missing from the list. `terp-boundaries-budget` and `terp-routes` lost lines the same
+  way, and now write them all.
+
 - On Windows, where an event loop needs loopback, the egress guard's refusal of a new event loop
   now says in the traceback how to declare it. The message a client receives has not changed.
 
@@ -105,6 +110,8 @@ decision, 0001 onwards.
   `session_factory`. Code that must hold the engine, for example to create a database, keeps it
   with `# arch-allow-no-raw-connection-access: <reason>` and its place in the budget. Tests are
   not read.
+- **A generated app with a static site takes the new `site/Dockerfile.prod` with
+  `terp deployment render`.** `terp verify --only generated` is red until it does.
 - On a table with a lock, a statement that writes many rows at once is refused in every session,
   so also in a script that opens its own. Save each row through its service. Raw SQL is not
   checked.
