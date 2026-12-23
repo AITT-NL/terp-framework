@@ -8,6 +8,7 @@ operation for each way a read can fail or be left alone.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import importlib
 import importlib.util
@@ -15,9 +16,11 @@ import json
 import pathlib
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
+import types
 from typing import Any
 
 import pytest
@@ -443,6 +446,7 @@ module = ModuleSpec(name="vault", router=router, policy=Policy(read=Roles.ADMIN,
 DESK = '''
 import http.client
 import time
+import types
 
 from fastapi import UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -788,6 +792,7 @@ def test_the_frameworks_own_reads_are_named_only_when_they_fail():
 FIGURE = '''
 import os
 import time
+import types
 
 
 class Figure(BaseSchema):
@@ -844,16 +849,33 @@ def test_an_app_that_calls_out_before_it_serves_is_not_red(tmp_path):
     assert code == 0 and output.startswith("note: no read was opened: the app calls settings.example.invalid:443"), output
 
 
-def test_an_app_without_accounts_or_a_ready_made_instance_is_asked_too(tmp_path):
-    """No user table, no grants, no token: the caller is the administrator all the same."""
+BARE = """
+from app.modules.figures.module import module
+from terp.core import create_app
+
+
+def build():
+    return create_app([module]{more})
+"""
+
+
+def test_an_app_that_names_its_one_caller_is_asked_too(tmp_path):
+    """No user table, no grants, no token, and no ready-made instance beside its factory."""
     root = figures(tmp_path)
-    write(root, {
-        "app/main.py": "from app.modules.figures.module import module\nfrom terp.core import create_app\n\n\n"
-        "def build():\n    return create_app([module])\n",
-    })
+    write(root, {"app/main.py": "import uuid\n\nfrom terp.core import Principal, Roles\n" + BARE.replace(
+        "{more}", ", principal_provider=lambda: Principal(id=uuid.UUID(int=1), role=Roles.ADMIN)")})
     code, output = reads(root)
     assert code == 1 and "ZeroDivisionError" in entry(output, "GET /api/v1/figures/fails"), output
     assert "0 of the app's 1 reads and 2 of the framework's opened, with nothing saved" in output, output
+
+
+def test_an_app_that_knows_no_administrator_of_this_check_is_not_red(tmp_path):
+    """Its accounts are its own, so every read answers 401 and none of them says anything."""
+    root = figures(tmp_path)
+    write(root, {"app/main.py": BARE.replace("{more}", "")})
+    code, output = reads(root)
+    assert code == 0 and output.startswith("note: no read was opened: the app reads its callers"), output
+    assert "every read of the app answers 401" in output and "GET /" not in output, output
 
 
 def test_an_app_that_ends_the_process_is_red_and_leaves_nothing(tmp_path, monkeypatch):
@@ -885,6 +907,7 @@ def test_a_read_that_holds_its_thread_is_red_and_the_others_are_still_reported(t
     code, output = reads(root, answer=1)
     assert code == 1 and "GET /api/v1/figures/holds" in output, output
     assert "no answer within 1 seconds" in output and "ZeroDivisionError" in output, output
+    assert held == "def" or "app/modules/figures/module.py:" in entry(output, "GET /api/v1/figures/holds"), output
     assert time.monotonic() - started < 60
 
 
@@ -910,13 +933,16 @@ def test_an_app_that_never_finishes_composing_is_red(tmp_path):
     assert code == 1 and "the app could not be composed and migrated within 3 seconds" in output, output
 
 
-def test_a_process_that_reports_nothing_is_stopped_and_red(tmp_path, monkeypatch):
-    backend_reads = part("backend_reads")
+def test_a_process_that_finished_is_ended_though_the_app_keeps_it_alive(tmp_path):
+    """A thread the app leaves behind does not take the whole round's time, nor its result."""
     root = figures(tmp_path)
-    monkeypatch.setattr(backend_reads, "_CHILD", "import time; time.sleep(600)")
-    monkeypatch.setattr(backend_reads, "_BACKSTOP_SECONDS", 1.0)
-    code, output = reads(root, limit=1)
-    assert code == 1 and "composing the app: the app's process had to be stopped after 2 seconds" in output, output
+    control_plane = (root / "control_plane/__init__.py").read_text(encoding="utf-8")
+    write(root, {"control_plane/__init__.py": "import threading\nimport time\n\n"
+                 f"threading.Thread(target=time.sleep, args=(600,)).start()\n{control_plane}"})
+    started = time.monotonic()
+    code, output = reads(root)
+    assert code == 1 and output.startswith("1 operation(s) of the app fail"), output
+    assert time.monotonic() - started < 60
 
 
 def test_a_module_the_framework_writes_the_routes_of_is_the_apps_own(tmp_path):
@@ -989,18 +1015,14 @@ def test_a_change_sqlite_cannot_make_is_no_fault_of_the_app():
         assert beyond_sqlite(fault) == ""
 
 
-@pytest.mark.parametrize(("state", "code", "unfinished"), [
-    ({"done": True}, 0, ""),
-    ({"asking": "GET /holds"}, 1, "held"),
-    ({}, 1, "late"),
-])
-def test_a_process_that_cannot_end_itself_is_ended(tmp_path, monkeypatch, state, code, unfinished):
+def test_an_app_without_the_accounts_capabilities_gets_no_token(monkeypatch):
+    """Nothing is saved for a person there, and no import of a package that is not installed."""
     child = part("backend_reads_child")
-    monkeypatch.setattr(child, "_MARGIN_SECONDS", 0.2)
-    monkeypatch.setattr(child, "_ENDING_SECONDS", 0.2)
-    report = child.Report(tmp_path / "report.json")
-    report.write(**state)
-    left: list[int] = []
-    child.watch(report, 0.1, 0.6, left.append)
-    assert left == [code]
-    assert json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))["unfinished"] == unfinished
+    from terp.core import PermissionModel
+
+    monkeypatch.setattr(child, "cli_session", contextlib.nullcontext)
+    for name in ("users", "access", "auth"):
+        monkeypatch.delitem(sys.modules, f"terp.capabilities.{name}", raising=False)
+    composed = types.SimpleNamespace(permissions=PermissionModel())
+    app = types.SimpleNamespace(state=types.SimpleNamespace(terp_control_plane=composed))
+    assert child.sign_in(app).token is None

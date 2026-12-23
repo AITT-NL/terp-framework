@@ -213,14 +213,14 @@ def run_inspect_decisions(args) -> int:
     return 1 if view["problems"] else 0
 
 
-def run_python(root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
+def run_python(root: pathlib.Path, *args: str, **options: Any) -> subprocess.CompletedProcess[str]:
     """This interpreter run on *args* at *root*, in a process of its own, its output captured.
 
     The app's imports and state never reach the process that asks; ``terp verify`` reads only
-    what the child prints or writes.
+    what the child prints or writes. *options* are ``subprocess.run``'s: an environment, a limit.
     """
     return subprocess.run(  # noqa: S603 - fixed interpreter and internal command; root sets only cwd
-        [sys.executable, *args], cwd=root, text=True, capture_output=True, check=False,
+        [sys.executable, *args], cwd=root, text=True, capture_output=True, check=False, **options,
     )
 
 
