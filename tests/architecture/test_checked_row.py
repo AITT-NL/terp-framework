@@ -8,15 +8,16 @@ of its own: the services below call ``between`` after their check, and no test w
 
 from __future__ import annotations
 
-import tracemalloc
 import uuid
 import weakref
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from itertools import cycle, islice
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import Engine, insert, update
+from sqlalchemy.orm import defer
 from sqlmodel import Field, Session, create_engine, select
 
 from terp.core import (
@@ -25,13 +26,13 @@ from terp.core import (
     BaseTable,
     BaseUpdateSchema,
     ConflictError,
+    NotFoundError,
     OnDelete,
     Ref,
     SoftDeleteMixin,
     StaleDataError,
     write_transaction,
 )
-from terp.core._checked_versions import _Versions
 from terp.core.audit import AuditAction
 
 
@@ -337,6 +338,42 @@ def test_a_held_row_that_the_write_itself_loads_again_was_not_checked(engine, ch
     assert _stored(engine, key) == "paid"
 
 
+class _Visited(_Bills):
+    """Notes on another row that this one was looked at, in its own ``get``."""
+
+    def __init__(self, visits: uuid.UUID) -> None:
+        super().__init__()
+        self.visits = visits
+
+    def get(self, session: Session, entity_id: uuid.UUID) -> _Bill:
+        tools = _Tools()
+        tools.update(session, self.visits, _Update(version=tools.get(session, self.visits).version, status="seen"))
+        return super().get(session, entity_id)
+
+
+def test_a_write_inside_the_read_of_a_removal_does_not_end_that_read(engine) -> None:
+    key, bills = _new(engine), _Visited(_new(engine, _Tools))
+    with Session(engine) as session, pytest.raises(StaleDataError), write_transaction(session):
+        row = _Bills().get(session, key)
+        session.expire(row)
+        _save(engine, key, "paid")
+        BaseService.delete(bills, session, key)
+    assert _stored(engine, key) == "paid"
+
+
+def test_a_removal_that_finds_no_row_ends_its_own_read(engine) -> None:
+    """What the app loads again after it still counts as asked for."""
+    key, bills = _new(engine), _Bills()
+    with Session(engine) as session:
+        row = bills.get(session, key)
+        with pytest.raises(NotFoundError):
+            BaseService.delete(bills, session, uuid.uuid4())
+        _save(engine, key, "sent")
+        session.refresh(row)
+        assert _refusal(BaseService.delete, bills, session, key) is None
+    assert _stored(engine, key) is None
+
+
 @pytest.mark.parametrize("again", ["refresh", "expire", "expire and get", "populate_existing"])
 def test_a_row_the_app_holds_and_asks_for_again_counts_as_read_again(engine, again) -> None:
     key, other, bills = _new(engine), _new(engine), _Bills()
@@ -389,6 +426,138 @@ def test_a_bulk_statement_of_the_unit_itself_is_no_reason_to_refuse(engine) -> N
     assert _stored(engine, key) is None
 
 
+@pytest.mark.parametrize("read", ["by id", "with a query"])
+@pytest.mark.parametrize(
+    ("statement", "options"),
+    [
+        (update(_Bill), {"synchronize_session": "evaluate"}),
+        (update(_Bill), {"synchronize_session": "fetch"}),
+        (update(_Bill).returning(_Bill), {}),
+        (update(_Bill).values(version=_Bill.version + 1), {}),
+    ],
+    ids=["evaluate", "fetch", "returning", "raises the version"],
+)
+def test_a_statement_that_updates_a_row_the_unit_holds(engine, statement, options, read) -> None:
+    """The statement also brings the held row up to date, and that is no reason to refuse."""
+    key, other, bills = _new(engine), _new(engine), _Bills()
+    with Session(engine) as session, write_transaction(session):
+        bills.check(session, other)
+        row = bills.get(session, key) if read == "by id" else session.exec(select(_Bill).where(_Bill.id == key)).one()
+        session.execute(statement.where(_Bill.id == key).values(status="sent"), execution_options=options)
+        assert row.status == "sent"
+        assert _refusal(BaseService.delete, bills, session, key) is None
+    assert _stored(engine, key) is None
+
+
+def test_a_bulk_update_by_key_of_a_row_the_unit_holds(engine) -> None:
+    key, bills = _new(engine), _Bills()
+    with Session(engine) as session, write_transaction(session):
+        row = bills.get(session, key)
+        session.execute(update(_Bill), [{"id": key, "version": 1, "status": "sent"}])
+        session.refresh(row)
+        assert (row.status, row.version) == ("sent", 2)
+        assert _refusal(BaseService.delete, bills, session, key) is None
+    assert _stored(engine, key) is None
+
+
+# -- a row that the app locks ------------------------------------------------------------------
+
+
+def _lock_the_row(bills: _Bills, session: Session, key: uuid.UUID, parent: uuid.UUID) -> _Bill:
+    return session.exec(select(_Bill).where(_Bill.id == key).with_for_update()).one()
+
+
+def _lock_the_id_and_get(bills: _Bills, session: Session, key: uuid.UUID, parent: uuid.UUID) -> _Bill:
+    session.exec(select(_Bill.id).where(_Bill.id == key).with_for_update()).one()
+    return bills.get(session, key)
+
+
+def _get_with_a_lock(bills: _Bills, session: Session, key: uuid.UUID, parent: uuid.UUID) -> _Bill:
+    return session.get(_Bill, key, with_for_update=True)
+
+
+def _lock_the_parent_and_get(bills: _Bills, session: Session, key: uuid.UUID, parent: uuid.UUID) -> _Bill:
+    session.exec(select(_Tool.id).where(_Tool.id == parent).with_for_update()).one()
+    return bills.get(session, key)
+
+
+_locks = pytest.mark.parametrize(
+    "lock", [_lock_the_row, _lock_the_id_and_get, _get_with_a_lock, _lock_the_parent_and_get]
+)
+
+
+@_locks
+@pytest.mark.parametrize("change", [False, True], ids=["removal", "change"])
+def test_a_row_read_again_under_a_lock_counts_as_checked_again(engine, lock, change) -> None:
+    """Read by id, lock, decide on the newest row: whoever locks has asked for that one."""
+    key, parent, bills = _new(engine), _new(engine, _Tools), _Bills()
+    with Session(engine) as session, write_transaction(session):
+        bills.check(session, key)
+        _save(engine, key, "sent")
+        row = lock(bills, session, key, parent)
+        assert row.status == "sent"
+        version = row.version
+        del row
+        if change:
+            assert _refusal(bills.update, session, key, _Update(version=version, status="late")) is None
+        else:
+            assert _refusal(BaseService.delete, bills, session, key) is None
+    assert _stored(engine, key) == ("late" if change else None)
+
+
+def test_a_check_before_a_lock_is_held_to_the_version_it_saw(engine) -> None:
+    """Closing an account has this order: read by id, lock the id, remove."""
+    key, bills = _new(engine), _Bills()
+    with Session(engine) as session, pytest.raises(StaleDataError), write_transaction(session):
+        bills.check(session, key)
+        _save(engine, key, "paid")
+        session.exec(select(_Bill.id).where(_Bill.id == key).with_for_update()).one()
+        BaseService.delete(bills, session, key)
+    assert _stored(engine, key) == "paid"
+
+
+def test_only_the_first_read_after_a_lock_counts_as_a_new_check(engine) -> None:
+    key, parent, bills = _new(engine), _new(engine, _Tools), _Bills()
+    with Session(engine) as session:
+        bills.check(session, key)
+        session.exec(select(_Tool.id).where(_Tool.id == parent).with_for_update()).one()
+        bills.check(session, key)
+        _save(engine, key, "paid")
+        assert bills.get(session, key).status == "paid"  # read again, and not for the check
+        with pytest.raises(StaleDataError):
+            BaseService.delete(bills, session, key)
+    assert _stored(engine, key) == "paid"
+
+
+class _LockedBills(_Bills):
+    def base_query(self):
+        return super().base_query().with_for_update()
+
+
+@pytest.mark.parametrize("change", [False, True], ids=["removal", "change"])
+def test_a_lock_that_the_write_itself_takes_is_no_new_check(engine, change) -> None:
+    key, bills, locked = _new(engine), _Bills(), _LockedBills()
+    with Session(engine) as session, pytest.raises(StaleDataError):
+        bills.check(session, key)
+        _save(engine, key, "paid")
+        if change:
+            locked.update(session, key, _Update(version=2, status="void"))
+        else:
+            BaseService.delete(locked, session, key)
+    assert _stored(engine, key) == "paid"
+
+
+def test_a_row_that_a_merge_adds_under_a_lock(engine) -> None:
+    """SQLAlchemy reports such a row as loaded, without the statement that loaded it."""
+    key, bills = _new(engine), _Bills()
+    with Session(engine) as session, write_transaction(session):
+        _lock_the_id_and_get(bills, session, key, key)
+        added = session.merge(_Bill(status="sent"))
+        bills._save(session, added, AuditAction.CREATED)
+        new = added.id
+    assert _stored(engine, new) == "sent"
+
+
 # -- the reads that do not count, and what is kept of the ones that do ------------------------
 
 
@@ -425,28 +594,28 @@ def test_a_row_read_by_id_is_not_kept_in_memory(engine) -> None:
         assert session.in_transaction() and row() is None
 
 
-def test_the_first_version_counts_wherever_the_reads_are_kept() -> None:
-    """Every row is read once in 6,000 reads, each time with a newer version."""
-    versions = _Versions()
-    for read in range(30_000):
-        key = read * 7919 % 6_000
-        versions.read(key, read)
-        assert versions.get(key) == read % 6_000
+class _WithoutVersion(_Bills):
+    def base_query(self):
+        return super().base_query().options(defer(_Bill.version, raiseload=True))
 
 
-@pytest.mark.parametrize("rows", [100_000, 2_000], ids=["another row each time", "the same rows over and over"])
-def test_a_hundred_thousand_reads_take_sixteen_bytes_for_each_row(rows) -> None:
-    keys = [hash((_Bill, uuid.uuid4())) for _ in range(rows)]
-    tracemalloc.start()
-    try:
-        versions = _Versions()
-        for key in islice(cycle(keys), 100_000):
-            versions.read(key, 1)
-        taken, _peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
-    assert versions.get(keys[0]) == versions.get(keys[-1]) == 1
-    assert taken < 2 * 16 * rows + 200_000  # a dict takes about a hundred bytes for a row
+def test_a_row_that_is_read_without_its_version_is_not_noted(engine) -> None:
+    key, bills = _new(engine), _WithoutVersion()
+    with Session(engine) as session:
+        assert bills.get(session, key).status == "open"
+        BaseService.delete(bills, session, key)
+    assert _stored(engine, key) is None
+
+
+@pytest.mark.parametrize("row", [_Bill, SimpleNamespace], ids=["a row", "a stand-in for a row"])
+def test_a_service_works_with_a_stand_in_for_the_session(row) -> None:
+    """A test of an app may hand a service such a session, and nothing is noted for it."""
+    key, bills, session = uuid.uuid4(), _Bills(), MagicMock(spec=["exec", "add", "delete", "flush", "commit", "refresh", "rollback", "no_autoflush"])
+    session.exec.return_value.first.return_value = stored = row(id=key, version=1, status="open")
+    assert bills.get(session, key) is stored
+    assert bills.update(session, key, _Update(version=1, status="sent")).status == "sent"
+    BaseService.delete(bills, session, key)
+    session.delete.assert_called_once_with(stored)
 
 
 # -- a check that counts other rows ("a paid bill may not go") --------------------------------

@@ -540,6 +540,17 @@ def test_an_account_that_somebody_saved_since_it_was_checked_is_not_closed(engin
     assert (user.is_active, user.email) == (True, "leaving@example.test")
 
 
+def test_an_account_that_keeps_its_row_is_closed_whoever_saved_it_last(engine: Any) -> None:
+    user_id, users = _user(engine, "leaving@example.test"), UsersService()
+    with Session(engine) as session:
+        assert users.get(session, user_id).is_active
+        with Session(engine) as other:
+            users.revoke_sessions(other, user_id)
+        users.close_account(session, user_id, remove=False)
+    (user,) = _rows(engine, User)
+    assert (user.is_active, user.hashed_password) == (False, None)
+
+
 def test_closing_is_refused_without_a_session_a_password_or_an_active_account(engine: Any, mail: CapturingMailTransport) -> None:
     assert _client(engine).post(_CLOSE, json={"password": _PASSWORD}).status_code == 401
     sso = _user(engine, "sso@example.test", password=None)
