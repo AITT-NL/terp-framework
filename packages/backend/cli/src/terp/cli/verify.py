@@ -245,16 +245,13 @@ NON_GOALS: tuple[VerifyNonGoal, ...] = (
     VerifyNonGoal(
         id="test-efficacy",
         reason=(
-            "`no_empty_tests` and `modules_ship_tests` check that tests EXIST and are not "
-            "empty. Whether a test would FAIL if the code were wrong is asked by the full and "
-            "release profiles (`diff-mutation`, `frontend-diff-mutation`), and only of the "
-            "lines a change writes: not of older code, of a route handler or another decorated "
+            "`no_empty_tests` and `modules_ship_tests` check that tests EXIST. Whether a "
+            "test would FAIL if the code were wrong is asked by the full and release "
+            "profiles (`diff-mutation`, `frontend-diff-mutation`), and only of the lines a "
+            "change writes: not of older code, of a route handler or another decorated "
             "function, or of the wording of a text"
         ),
-        instead=(
-            "run `terp verify --profile full` on every change; put logic in a function the "
-            "handler calls, and assert a text that matters"
-        ),
+        instead="run `terp verify --profile full`; put logic in what a handler calls; assert a text that matters",
     ),
 )
 
