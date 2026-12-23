@@ -319,7 +319,8 @@ class Round:
                 del self._left[operation]
             elif operation in self._left and answer.status in (400, 422):
                 self._left[operation] += f" ({_HINT})"
-            return 0
+            if answer.status is None or answer.status >= 400:  # below it, only what came after the answer failed
+                return 0
         try:
             row = json.loads(answer.body)["id"]
             key = uuid.UUID(row)

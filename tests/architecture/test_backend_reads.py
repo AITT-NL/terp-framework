@@ -17,6 +17,7 @@ import importlib.util
 import inspect
 import json
 import pathlib
+import runpy
 import socket
 import subprocess
 import sys
@@ -865,7 +866,7 @@ def test_what_opens_is_not_named():
     for path in ("GET /api/v1/desk/:", "GET /api/v1/desk/{ticket_id}:", "GET /api/v1/desk/export", "GET /api/v1/desk/letters/{letter_id}",
                  "GET /api/v1/desk/cached-rates", "POST /api/v1/desk/:", "POST /api/v1/desk/seasons", "POST /api/v1/desk/visits", "POST /api/v1/desk/refresh"):
         assert path not in output, output
-    assert "with 5 example row(s)" in output, output
+    assert "with 6 example row(s)" in output, output
 
 
 def test_no_connection_leaves_the_process():
@@ -1169,6 +1170,10 @@ def test_a_forgotten_migration_stays_a_fault_of_the_app(tmp_path, statement):
     assert beyond_sqlite(_refused(statement), tmp_path)
 
 
+def test_a_wrong_statement_is_a_fault_of_the_app(tmp_path):
+    assert beyond_sqlite(_refused("INSERT INTO ticket (id) VALUES (1, 2)"), tmp_path) == ""
+
+
 def test_a_moment_without_its_zone_is_no_fault_of_the_app(tmp_path):
     class Seen(pydantic.BaseModel):
         at: pydantic.AwareDatetime
@@ -1183,9 +1188,10 @@ def test_a_moment_without_its_zone_is_no_fault_of_the_app(tmp_path):
     assert beyond_sqlite(more.value, tmp_path) == ""
 
 
-def _raised(code: str, file: str = "<string>") -> BaseException:
+def _raised(folder: pathlib.Path, code: str) -> BaseException:
+    write(folder, {"raises.py": code})
     try:
-        exec(compile(code, file, "exec"), {})
+        runpy.run_path(str(folder / "raises.py"))
     except Exception as error:
         return error
     raise AssertionError(f"nothing was raised by {code}")
@@ -1194,14 +1200,14 @@ def _raised(code: str, file: str = "<string>") -> BaseException:
 def test_what_this_machine_lacks_is_no_fault_of_the_app(tmp_path):
     missing_here = getattr(part("backend_reads_errors"), "missing_here", None)
     assert missing_here, "what this machine lacks is held against the app"
-    assert missing_here(_raised("import os; os.environ['EXAMPLE_KEY']")) == "the variable EXAMPLE_KEY is not set"
-    assert missing_here(_raised("import subprocess; subprocess.run(['example-tool'])")) == (
+    assert missing_here(_raised(tmp_path, "import os; os.environ['EXAMPLE_KEY']")) == "the variable EXAMPLE_KEY is not set"
+    assert missing_here(_raised(tmp_path, "import subprocess; subprocess.run(['example-tool'])")) == (
         "there is no program example-tool")
-    assert "example-library" in missing_here(_raised("import ctypes; ctypes.CDLL('example-library')"))
+    assert "example-library" in missing_here(_raised(tmp_path, "import ctypes; ctypes.CDLL('example-library')"))
     settings = "import pydantic_settings as p\nclass S(p.BaseSettings):\n    example_key: str\nS()"
-    assert "example_key" in missing_here(_raised(settings))
+    assert "example_key" in missing_here(_raised(tmp_path, settings))
     for code in ("{}['EXAMPLE_KEY']", "open('example.txt')", "import pydantic\nclass S(pydantic.BaseModel):\n    a: str\nS()"):
-        assert missing_here(_raised(code)) == "", code
+        assert missing_here(_raised(tmp_path, code)) == "", code
 
 
 def test_an_app_without_the_accounts_capabilities_gets_no_token(monkeypatch):

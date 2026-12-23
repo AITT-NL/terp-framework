@@ -117,7 +117,7 @@ class ExampleBodies:
 
     def _list(self, name: str, schema: Mapping[str, Any], number: int, depth: int) -> list[Any]:
         fewest = schema.get("minItems", 0)
-        count = min(max(fewest, int(number > 1 and depth < _DEPTH)), schema.get("maxItems", 1))
+        count = max(fewest, int(number > 1 and depth < _DEPTH and schema.get("maxItems") != 0))
         try:
             return [self._value(name, schema.get("items", {}), number, depth + 1) for _ in range(count)]
         except NoExample:
