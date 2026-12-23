@@ -13,11 +13,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import itertools
 import json
 import logging
 import threading
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections import Counter
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Annotated, Any, BinaryIO
 
@@ -93,16 +95,18 @@ async def _ask(
     method: str = "POST",
     headers: dict[str, str] | None = None,
     gives_up: bool = False,
-    on_receive: Callable[[], None] = lambda: None,
+    on_receive: Callable[[], Awaitable[None] | None] = lambda: None,
 ) -> Exchange:
     """Put one request to *app*, its body in *pieces*: chunked, unless a header names its length.
 
-    A client that *gives_up* goes away after its last piece, with the body unfinished.
+    A client that *gives_up* goes away after its last piece, with the body unfinished. One whose
+    *on_receive* is a coroutine function is slow: each piece is there when that is done.
     """
     result, left = Exchange(), list(pieces)
 
     async def receive() -> dict[str, Any]:
-        on_receive()
+        if (arrival := on_receive()) is not None:
+            await arrival
         if not left:
             return {"type": "http.disconnect"}
         piece = left.pop(0)
@@ -117,7 +121,7 @@ async def _ask(
             result.body += message.get("body", b"")
 
     named = {"host": "testserver", **(headers or {})}
-    if "content-length" not in named:
+    if any(pieces) and "content-length" not in named:
         named["transfer-encoding"] = "chunked"
     scope = {
         "type": "http",
@@ -433,14 +437,13 @@ def test_a_client_that_gives_up_halfway_is_no_error_of_the_app(
 # The files module, which every app that stores a file mounts
 # --------------------------------------------------------------------------- #
 @pytest.fixture
-def engine(tmp_path: Path) -> Iterator[Engine]:
-    """A database with one connection for the whole app, so a request that keeps it is seen to."""
+def engine(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[Engine]:
+    """A database with one connection for the whole app, so a request that keeps it is seen to.
+    A test that needs more of them says how many."""
     built = create_engine(
         f"sqlite:///{tmp_path / 'app.db'}",
         connect_args={"check_same_thread": False},
-        pool_size=1,
-        max_overflow=0,
-        pool_timeout=5,
+        **getattr(request, "param", {"pool_size": 1, "max_overflow": 0, "pool_timeout": 5}),
     )
     SQLModel.metadata.create_all(built)
     yield built
@@ -734,3 +737,230 @@ def test_an_upload_that_is_cancelled_while_it_waits_leaves_its_turn_to_the_next(
         return [await first, await _upload(app)]
 
     assert asyncio.run(the_second_of_three_is_cancelled()) == [201, 201]
+
+
+# --------------------------------------------------------------------------- #
+# Uploads that start together take turns for the guard
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("engine", [{"pool_size": 5, "max_overflow": 10, "pool_timeout": 2}], indirect=True)
+def test_sixty_uploads_that_start_together_are_stored_beside_an_ordinary_request(
+    engine: Engine, stored: Path
+) -> None:
+    """Somebody selects sixty files, and the app sends them all at once. The API has the threads
+    and the connections it has by default. Here no file arrives before a list that was asked for
+    just after them has its answer."""
+    app = _files_app(engine)
+
+    async def together() -> tuple[int | None, Counter[int | None]]:
+        listed = asyncio.Event()
+
+        async def arrives() -> None:
+            with anyio.move_on_after(10):
+                await listed.wait()
+
+        async def lists() -> int | None:
+            answer = await _ask(app, [b""], method="GET", path="/api/v1/files/", headers=_SIGNED_IN)
+            listed.set()
+            return answer.status
+
+        sent = {**_FORM, **_SIGNED_IN}
+        uploads = [_ask(app, _form(b"x"), path="/api/v1/files/", headers=sent, on_receive=arrives) for _ in range(60)]
+        *files, beside = await asyncio.gather(*uploads, lists())
+        return beside, Counter(each.status for each in files)
+
+    assert asyncio.run(together()) == (200, {201: 60})
+
+
+#: A module whose own number starts after its guard, on an app whose general limit is 10 bytes.
+_MOUNT = "/api/v1/intake"
+
+
+def _limited(app: Any) -> RequestSizeLimitMiddleware:
+    return RequestSizeLimitMiddleware(app, max_bytes=10, overrides={_MOUNT: 100}, after_guard=[_MOUNT])
+
+
+async def _in_time(request: Awaitable[Exchange], seconds: float = 5) -> int | None:
+    """The status of *request*, or ``None`` when its turn does not come."""
+    with anyio.move_on_after(seconds):
+        return (await request).status
+    return None
+
+
+@pytest.mark.parametrize("length", [{}, {"content-length": "6"}], ids=["chunked", "declared"])
+@pytest.mark.parametrize("around", [lambda app: app, _MiddlewareOfTheApp], ids=["bare", "behind-a-middleware"])
+def test_uploads_that_start_together_go_through_the_guard_a_few_at_a_time(
+    around: Any, length: dict[str, str]
+) -> None:
+    """Five of twenty are with the guard at one time, in the order they came. An upload whose
+    body is asked for is past it and counts no more, however slow its client is: here no file
+    arrives before all twenty are asked for. A second selection finds the same five turns."""
+    entered: list[str] = []
+    with_guard = most = 0
+
+    async def guarded(scope: Any, receive: Any, send: Any) -> None:
+        nonlocal with_guard, most
+        entered.append(scope["path"])
+        with_guard += 1
+        most = max(most, with_guard)
+        await asyncio.sleep(0.01)  # the guard asks the database who is calling
+        with_guard -= 1
+        await _lets_the_disconnect_out(scope, receive, send)
+
+    async def twenty(app: Any) -> list[int | None]:
+        asked, everybody = itertools.count(1), asyncio.Event()
+
+        async def arrives() -> None:
+            if next(asked) == 20:
+                everybody.set()
+            await everybody.wait()
+
+        return await asyncio.gather(
+            *(
+                _in_time(_ask(app, [b"x" * 6], path=f"{_MOUNT}/{n}", headers=length, on_receive=arrives))
+                for n in range(20)
+            )
+        )
+
+    async def twice() -> list[int | None]:
+        app = _limited(around(guarded))
+        return [*await twenty(app), *await twenty(app)]
+
+    assert (asyncio.run(twice()), most) == ([200] * 40, 5)
+    assert entered == [f"{_MOUNT}/{n}" for n in range(20)] * 2
+
+
+async def _refuses(scope: Any, receive: Any, send: Any) -> None:
+    await PlainTextResponse("no", status_code=401)(scope, receive, send)
+
+
+async def _breaks(scope: Any, receive: Any, send: Any) -> None:
+    raise RuntimeError("the database is away")
+
+
+async def _says_nothing(scope: Any, receive: Any, send: Any) -> None:
+    return
+
+
+class _Guard:
+    """An app that is all guard. An upload to ``held`` stays there until *let_go* is set, and then
+    ends as *end* does. Those to ``next`` are answered once five of them are there together."""
+
+    def __init__(self, end: Callable[[Any, Any, Any], Awaitable[None]] = _refuses) -> None:
+        self.entered: list[str] = []
+        self.let_go, self._five = asyncio.Event(), asyncio.Event()
+        self._end = end
+        self.app = _limited(self)
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        who = scope["path"].rsplit("/", 1)[-1]
+        self.entered.append(who)
+        if who == "held":
+            await self.let_go.wait()
+            await self._end(scope, receive, send)
+            return
+        if who == "next":
+            if self.entered.count(who) == 5:
+                self._five.set()
+            await self._five.wait()
+        await PlainTextResponse("let through")(scope, receive, send)
+
+    async def upload(self, who: str) -> Exchange:
+        """One upload, of a client that sends a byte and goes away."""
+        return await _ask(self.app, [b"x"], path=f"{_MOUNT}/{who}", gives_up=True)
+
+    def five(self, who: str) -> list[asyncio.Task[Exchange]]:
+        return [asyncio.create_task(self.upload(who)) for _ in range(5)]
+
+
+@pytest.mark.parametrize(
+    "end",
+    [_refuses, _breaks, _says_nothing, _lets_the_disconnect_out, None],
+    ids=["refused", "an-error", "no-answer", "the-client-left", "cancelled"],
+)
+def test_an_upload_that_ends_leaves_its_turn_to_the_next(end: Any) -> None:
+    """However it ends: a turn that it kept would be gone for every upload after it."""
+
+    async def five_and_the_next_five() -> tuple[list[str], list[int | None]]:
+        guard = _Guard(end)
+        held = guard.five("held")
+        following = guard.five("next")
+        await asyncio.sleep(0.05)
+        entered = list(guard.entered)
+        if end is None:
+            for each in held:
+                each.cancel()
+        guard.let_go.set()
+        return entered, [await _in_time(each) for each in following]
+
+    entered, answers = asyncio.run(five_and_the_next_five())
+    assert entered == ["held"] * 5, "the next five wait for their turns"
+    assert answers == [200] * 5
+
+
+@pytest.mark.parametrize("moment", ["while-it-waits", "as-its-turn-comes"])
+def test_an_upload_that_is_cancelled_before_its_guard_leaves_its_turn_to_the_next(moment: str) -> None:
+    """An app may put a time limit on its requests, and one can end while it waits in line."""
+
+    async def the_sixth_is_cancelled() -> tuple[list[str], list[int | None]]:
+        guard = _Guard()
+
+        async def the_first() -> None:
+            await guard.upload("held")
+            sixth.cancel()  # nothing ran since the first gave its turn back, to the sixth
+
+        first = asyncio.create_task(the_first())
+        held = [asyncio.create_task(guard.upload("held")) for _ in range(4)]
+        sixth = asyncio.create_task(guard.upload("sixth"))
+        following = guard.five("next")
+        await asyncio.sleep(0.05)
+        entered = list(guard.entered)
+        if moment == "while-it-waits":
+            sixth.cancel()
+        guard.let_go.set()
+        await asyncio.wait([first, *held])
+        return entered, [await _in_time(each) for each in following]
+
+    entered, answers = asyncio.run(the_sixth_is_cancelled())
+    assert entered == ["held"] * 5, "the sixth waits for its turn"
+    assert answers == [200] * 5
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "headers", "body", "status"),
+    [
+        ("POST", _MOUNT, {}, b"x", None),
+        ("GET", _MOUNT, {}, b"", 200),
+        ("POST", f"{_MOUNT}/7/restore", {"content-length": "0"}, b"", 200),
+        ("POST", f"{_MOUNT}s", {}, b"x", 200),
+    ],
+    ids=["an-upload", "a-list", "an-action-without-a-body", "another-module"],
+)
+def test_only_an_upload_waits_while_every_turn_is_taken(
+    method: str, path: str, headers: dict[str, str], body: bytes, status: int | None
+) -> None:
+    async def beside_five_uploads() -> int | None:
+        guard = _Guard()
+        held = guard.five("held")
+        await asyncio.sleep(0.05)
+        request = _ask(guard.app, [body], method=method, path=path, headers=headers)
+        answer = await _in_time(request, 5 if status else 0.2)
+        guard.let_go.set()
+        await asyncio.wait(held)
+        return answer
+
+    assert asyncio.run(beside_five_uploads()) == status
+
+
+def test_another_event_loop_has_turns_of_its_own() -> None:
+    """A server runs an app on one event loop. Tests run it on several, and some at one time."""
+
+    async def five_here_and_one_elsewhere() -> int | None:
+        guard = _Guard()
+        held = guard.five("held")
+        await asyncio.sleep(0.05)
+        answer = await asyncio.to_thread(asyncio.run, _in_time(guard.upload("elsewhere")))
+        guard.let_go.set()
+        await asyncio.wait(held)
+        return answer
+
+    assert asyncio.run(five_here_and_one_elsewhere()) == 200
