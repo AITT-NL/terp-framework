@@ -32,9 +32,14 @@ from starlette.responses import PlainTextResponse
 
 from terp.capabilities.files import (
     FILES_OPERATIONS,
+    SCAN_CLEAN,
+    SCAN_REJECTED,
     File,
     LocalFilesystemStorage,
+    ScanSubject,
     module as files_module,
+    register_file_scanner,
+    reset_file_scanner,
     reset_storage_backend,
     set_storage_backend,
 )
@@ -50,6 +55,7 @@ from terp.core import (
     SessionDep,
     create_app,
     get_session,
+    route_policy,
 )
 from terp.core._internal.middleware import RequestSizeLimitMiddleware
 from terp.core._internal.session_guard import WriteGuardedSession
@@ -79,7 +85,7 @@ class Exchange:
             return self.status, None
 
 
-def _exchange(
+async def _ask(
     app: Any,
     pieces: Sequence[bytes],
     *,
@@ -129,10 +135,15 @@ def _exchange(
         "state": {},
     }
     try:
-        asyncio.run(app(scope, receive, send))
+        await app(scope, receive, send)
     except Exception as escaped:
         result.raised = escaped
     return result
+
+
+def _exchange(app: Any, pieces: Sequence[bytes], **request: Any) -> Exchange:
+    """One request, on an event loop of its own."""
+    return asyncio.run(_ask(app, pieces, **request))
 
 
 # --------------------------------------------------------------------------- #
@@ -281,6 +292,33 @@ def test_both_kinds_of_body_over_the_limit_read_alike_on_a_composed_app(path: st
     assert json.loads(chunked.body)["request_id"] not in ("", "-")
 
 
+@pytest.mark.parametrize(
+    ("policy", "caller"),
+    [(Policy.default(), _SIGNED_IN), (Policy.public_write(reason="a sign-out needs no sign-in"), {})],
+    ids=["guarded", "public"],
+)
+def test_a_route_that_takes_no_body_is_not_run_for_one_that_was_cut_off(
+    policy: Policy, caller: dict[str, str]
+) -> None:
+    """A client that reads a 413 may well send its request again, so nothing may have been done.
+    A sign-out takes no body, but a body that says it is JSON is read all the same, before the
+    route. A body that nobody reads is in nobody's way: there the route answers."""
+    router, ran = APIRouter(), []
+
+    @router.post("/end")
+    @route_policy(policy)
+    def end() -> dict[str, int]:
+        ran.append("end")
+        return {"ended": len(ran)}
+
+    app = _app(ModuleSpec(name="intake", router=router, policy=Policy.default()))
+    pieces, path = [b"5" * 6] * 3, "/api/v1/intake/end"
+    cut_off = _exchange(app, pieces, path=path, headers={**caller, "content-type": "application/json"})
+    assert (cut_off.answer, ran) == ((413, "request_too_large"), [])
+    unread = _exchange(app, pieces, path=path, headers={**caller, "content-type": "text/plain"})
+    assert (unread.status, unread.taken, ran) == (200, 0, ["end"])
+
+
 # --------------------------------------------------------------------------- #
 # A module's allowance is for a caller the guard let through
 # --------------------------------------------------------------------------- #
@@ -334,6 +372,25 @@ def test_a_module_s_own_smaller_number_holds_before_the_guard_as_well() -> None:
     got = _exchange(app, [b"5" * 5] * 2, path=path, headers=headers)
     assert got.answer == (413, "request_too_large")
     assert "7-byte limit" in json.loads(got.body)["detail"]
+
+
+@pytest.mark.parametrize("after_guard", [False, True], ids=["from-the-start", "after-the-guard"])
+@pytest.mark.parametrize(
+    ("what", "caller"),
+    [*((what, caller) for what in READ_BEFORE_THE_GUARD for caller in ({}, _SIGNED_IN)), ("handler", _SIGNED_IN)],
+    ids=[*(f"{what}-{who}" for what in READ_BEFORE_THE_GUARD for who in ("unknown", "signed-in")), "handler-signed-in"],
+)
+def test_a_module_may_ask_for_less_than_the_general_limit(
+    what: str, caller: dict[str, str], after_guard: bool
+) -> None:
+    """A sign-in needs no megabyte. The number of such a module holds from the first byte, for
+    everybody: for what is read before its guard and for what its own route reads after it."""
+    path, headers = {**READ_BEFORE_THE_GUARD, "handler": ("/api/v1/intake/raw", {"content-type": "text/plain"})}[what]
+    app = _app(_intake(max_request_bytes=7, large_body_after_guard=after_guard))
+    got = _exchange(app, [b"5" * 5] * 4, path=path, headers={**headers, **caller})
+    assert got.answer == (413, "request_too_large"), (got.body, repr(got.raised))
+    assert "7-byte limit" in json.loads(got.body)["detail"]
+    assert got.taken == 10, "no more than its own number and the piece that crossed it"
 
 
 def test_a_caller_the_guard_refuses_has_nothing_read() -> None:
@@ -524,3 +581,69 @@ def test_other_requests_are_answered_while_a_file_is_stored(engine: Engine, stor
     )
     assert got.status == 201, got.body
     assert answered == [True], "nothing else ran while the file was stored"
+
+
+@pytest.fixture
+def scanned() -> Iterator[None]:
+    """The test registers a scanner; the next one has none."""
+    yield
+    reset_file_scanner()
+
+
+def test_a_scanner_has_one_file_at_a_time(engine: Engine, stored: Path, scanned: None) -> None:
+    """A scanner is usually one client with one connection to its engine, made once, and it takes
+    one file at a time. So files that arrive together are stored one after the other."""
+    connection, crossed = threading.Lock(), threading.Event()
+
+    def one_connection(subject: ScanSubject) -> str:
+        if not connection.acquire(blocking=False):
+            crossed.set()
+            raise ConnectionError("the connection has another file on it")
+        try:
+            crossed.wait(timeout=0.2)  # long enough for another file to get here
+            with subject.open_stream() as stream:
+                return SCAN_REJECTED if b"infected" in stream.read() else SCAN_CLEAN
+        finally:
+            connection.release()
+
+    register_file_scanner(one_connection)
+    app, files = _files_app(engine), [b"infected", b"safe", b"infected", b"safe"]
+
+    async def together() -> list[Exchange]:
+        sent = {**_FORM, **_SIGNED_IN}
+        return await asyncio.gather(*(_ask(app, _form(data), path="/api/v1/files/", headers=sent) for data in files))
+
+    got = [(each.status, json.loads(each.body).get("scan_state")) for each in asyncio.run(together())]
+    assert got == [(201, SCAN_REJECTED if data == b"infected" else SCAN_CLEAN) for data in files]
+
+
+def test_files_that_wait_for_their_turn_take_no_thread_from_other_requests(
+    engine: Engine, stored: Path, scanned: None
+) -> None:
+    """Nearly every other route runs in one of the shared threads, so a file that waits while
+    another one is scanned waits without one."""
+    scanning, answered = threading.Event(), threading.Event()
+    in_time: list[bool] = []
+
+    def slow(subject: ScanSubject) -> str:
+        scanning.set()
+        in_time.append(answered.wait(timeout=5))
+        return SCAN_CLEAN
+
+    register_file_scanner(slow)
+    app = _files_app(engine)
+
+    async def a_list_beside_four_uploads() -> tuple[Exchange, list[Exchange]]:
+        anyio.to_thread.current_default_thread_limiter().total_tokens = 2
+        sent = {**_FORM, **_SIGNED_IN}
+        uploads = [asyncio.create_task(_ask(app, _form(b"x"), path="/api/v1/files/", headers=sent)) for _ in range(4)]
+        while not scanning.is_set():
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.1)  # the other three have arrived by now
+        listed = await _ask(app, [b""], method="GET", path="/api/v1/files/", headers=_SIGNED_IN)
+        answered.set()
+        return listed, await asyncio.gather(*uploads)
+
+    listed, uploads = asyncio.run(a_list_beside_four_uploads())
+    assert in_time[0], "nothing else was answered while the first file was scanned"
+    assert (listed.status, [each.status for each in uploads]) == (200, [201] * 4)

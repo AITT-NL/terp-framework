@@ -15,7 +15,7 @@ and the server configuration is the template's own ``frontend/nginx.conf``:
   (ADR 0251). The API here is real: this tree's core and files capability, served as the backend
   image serves an app. A file of almost 25 MiB arrives byte for byte through an nginx that has no
   disk to keep it on; the API's own 413 reaches the client fifty times out of fifty; uploads that
-  stand still hold up nobody; and an app's own number in its server block still wins.
+  stand still hold up nobody; and an app's own number still wins, wherever it wrote it.
 
 Selected with ``-m release_lane``, with the rest of the lane; skipped without an engine, and
 failed instead where ``TERP_REQUIRE_RELEASE_LANE`` is set.
@@ -367,19 +367,25 @@ def test_uploads_that_stand_still_hold_up_nobody(proxied: int) -> None:
     assert finished == {201: 20}
 
 
-def test_an_app_s_own_limit_in_its_server_block_still_wins(
-    image: tuple[str, str], api: str, tmp_path: pathlib.Path
-) -> None:
-    """The image's settings are at http level, so what the server block says replaces them there."""
+@pytest.mark.parametrize(
+    "line", ["    server_name _;", "        proxy_pass http://${API_UPSTREAM};"], ids=["server-block", "api-location"]
+)
+def test_an_app_s_own_limit_still_wins(image: tuple[str, str], api: str, tmp_path: pathlib.Path, line: str) -> None:
+    """An app keeps the ``nginx.conf`` it was made with, and ``copier update`` merges the
+    template's into it. So this is the template's file with one line of an app's own, in either
+    of the two places it can stand: nginx starts with it, and that number is the one that holds."""
     kind, tag = image
-    text = _predating()
-    assert text.count("server_name _;") == 1
+    text = NGINX_CONF.read_text(encoding="utf-8")
+    assert text.count(f"{line}\n") == 1
+    own = line[: len(line) - len(line.lstrip())] + "client_max_body_size 2m;"
     config = tmp_path / "nginx.conf"
-    config.write_text(text.replace("server_name _;", "server_name _;\n    client_max_body_size 2m;"), encoding="utf-8")
+    config.write_text(text.replace(f"{line}\n", f"{line}\n{own}\n"), encoding="utf-8")
     name = f"{rl.prefix()}spa-{kind}-own"
-    mounted = ["-v", f"{config}:/etc/nginx/templates/default.conf.template:ro"]
+    runs_with = ["--network", api, "-v", f"{config}:/etc/nginx/templates/default.conf.template:ro", tag]
+    tested = rl.run(["docker", "run", "--rm", *runs_with, "nginx", "-t"], check=False)
+    assert tested.returncode == 0, tested.stderr[-1000:]
     try:
-        port = rl.publish(name, 8080, ["--network", api, *mounted, tag], "/")
+        port = rl.publish(name, 8080, runs_with, "/")
         assert _post(port, "/api/v1/files/", *_form(bytes(3 * MIB // 2)), chunked=False)[0] == 201
         status, body = _post(port, "/api/v1/files/", *_form(bytes(3 * MIB)), chunked=False)
         assert status == 413 and "<center>nginx</center>" in body, (status, body[:300])

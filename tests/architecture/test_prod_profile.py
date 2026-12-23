@@ -20,7 +20,7 @@ import pytest
 import yaml
 
 from tests.architecture.deployment_fixtures import seed, template_profile
-from tests.architecture.nginx_config import locations, where
+from tests.architecture.nginx_config import Directive, locations, parse, where
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _PROD_COMPOSE = _REPO_ROOT / "apps" / "example" / "docker-compose.prod.yml"
@@ -356,16 +356,26 @@ def test_prod_nginx_leaves_the_limit_on_a_body_to_the_api() -> None:
     limit (ADR 0067). A number here is a second limit, and nginx has one when nobody writes
     any: 1 MiB, answered with a page of its own, while the files capability takes 25 MiB. So
     a body of any size goes on, and it goes on while it arrives: nginx would otherwise write
-    each one to its disk first, however large (ADR 0251)."""
-    for path in (_NGINX_CONF, _TEMPLATE_NGINX_CONF):
+    each one to its disk first, however large (ADR 0251).
+
+    The example's file says both in ``/api/``. The template's names neither, anywhere: an app's
+    web image sets them outside that file, and ``copier update`` merges the file into the app's
+    own. There a line of ours would take away the number an app wrote in its server block, and
+    beside a number in ``/api/`` it would be a second one, with which nginx does not start."""
+    limits = ("client_max_body_size", "proxy_request_buffering")
+
+    def everywhere(block: list[Directive]) -> list[Directive]:
+        return [each for item in block for each in (item, *everywhere(item.block or []))]
+
+    for path, expected in (
+        (_NGINX_CONF, [("client_max_body_size", "0"), ("proxy_request_buffering", "off")]),
+        (_TEMPLATE_NGINX_CONF, []),
+    ):
         text = path.read_text(encoding="utf-8")
         (api,) = [location for location in locations(text) if where(location) == "location /api/"]
         assert api.block is not None
-        assert [
-            (item.name, *item.args)
-            for item in api.block
-            if item.name in ("client_max_body_size", "proxy_request_buffering")
-        ] == [("client_max_body_size", "0"), ("proxy_request_buffering", "off")], path
+        assert [(item.name, *item.args) for item in api.block if item.name in limits] == expected, path
+        assert sum(item.name in limits for item in everywhere(parse(text))) == len(expected), path
         # Without 1.1 nginx reads a chunked body whole before it sends the first byte on.
         assert ("proxy_http_version", "1.1") in [(item.name, *item.args) for item in api.block], path
 
