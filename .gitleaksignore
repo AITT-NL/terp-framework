@@ -40,3 +40,8 @@ a1d66b636b2249b398513dff9b972938b6c23ca5:tests/architecture/test_audit_activity.
 # the curve it expects checks the key's curve attribute against a curve class, which
 # the generic rule reads as an assignment to something called a key.
 1d78e290facac24a607f6b140a52ae531b84a2a2:packages/backend/cli/src/terp/cli/release/dsse.py:generic-api-key:61
+
+# Not a credential: the update schema of a webhook gives the shortest and the longest length of
+# its signing value as two named constants, which the generic rule reads as an assignment to
+# something secret.
+3543a0298a0cffacf22eb800b4c7ef228d156a41:packages/backend/capabilities/webhooks/src/terp/capabilities/webhooks/schemas.py:generic-api-key:41

@@ -46,8 +46,9 @@ class UserAdminUpdate(BaseUpdateSchema):
     ``reactivate`` actions, not this generic patch.
     """
 
-    email: str | None = Personal(default=None, max_length=320)
-    role: int | None = Field(default=None, ge=0)
+    # Left out, a field is ``None`` here and keeps its value; an explicit null is refused.
+    email: str = Personal(default_factory=lambda: None, max_length=320)
+    role: int = Field(default_factory=lambda: None, ge=0)
 
 
 class UserPasswordReset(BaseSchema):
