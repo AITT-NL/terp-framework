@@ -3,7 +3,8 @@
 The app's general limit is ``SecurityConfig.max_request_bytes``. A module declares its own for
 its mount and the composition root can retune that for a deployment (ADR 0067), and a module
 can have it start once the guard let the caller through (ADR 0251). There is no second limit:
-the web server of the production profile passes a body of any size on.
+the web server of the production profile passes a body of any size on. The uploads to such a
+module take turns for its guard.
 
 The error body a middleware answers with is defined here, below the middlewares that send it.
 """
@@ -12,7 +13,10 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection, Mapping, Sequence
+from typing import Final
 
+from anyio import Semaphore
+from anyio.lowlevel import RunVar
 from starlette.requests import ClientDisconnect
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -22,6 +26,24 @@ from terp.core._request_log import CLIENT_CLOSED
 from terp.core.logging import request_id_ctx
 from terp.core.module_spec import ModuleSpec
 from terp.core.request_authorization import on_admitted
+
+#: How many uploads are with a guard at one time, in an API process (ADR 0251). Each holds a
+#: shared thread and a database connection there, for some milliseconds. Five is a third of the
+#: 15 connections a process has by default, so many files that are sent at once leave the rest
+#: to other requests.
+_GUARD_TURNS: Final = 5
+
+# The turns belong to the event loop, and an API process has one.
+_guard_turns: Final[RunVar[Semaphore]] = RunVar("terp_guard_turns")
+
+
+def _turns_for_the_guard() -> Semaphore:
+    """The turns that uploads take for the guard, first come first served."""
+    turns = _guard_turns.get(None)
+    if turns is None:
+        turns = Semaphore(_GUARD_TURNS)
+        _guard_turns.set(turns)
+    return turns
 
 
 def _request_size_override_map(
@@ -156,6 +178,11 @@ class RequestSizeLimitMiddleware:
     ``max_bytes`` unless a longer mount prefix declares its own (ADR 0067). For a mount in
     *after_guard* its own cap starts when the route's guard lets the caller through, and
     whatever reads the body before that has the global one (ADR 0251).
+
+    Requests that bring a body to such a mount take turns for its guard, since the body comes
+    after it: many uploads that start together all want the guard at once. A turn ends when the
+    app first asks for the body. An upload has given its database connection back by then, so
+    a client that is slow to send never keeps one.
     """
 
     def __init__(
@@ -167,6 +194,7 @@ class RequestSizeLimitMiddleware:
         after_guard: Collection[str] = (),
     ) -> None:
         self.app = app
+        self._after_guard = tuple(after_guard)
         self._caps = _RequestSizeCaps(max_bytes, overrides)
         self._before_guard = _RequestSizeCaps(
             max_bytes,
@@ -176,6 +204,13 @@ class RequestSizeLimitMiddleware:
     def _cap_for(self, path: str) -> int:
         """The effective byte cap for *path*: its longest override prefix, else the global cap."""
         return self._caps.for_path(path)
+
+    def _takes_a_turn(self, scope: Scope, path: str, declared: int | None) -> bool:
+        """Whether the request brings a body to a mount whose cap starts after its guard."""
+        if not any(path == mount or path.startswith(mount + "/") for mount in self._after_guard):
+            return False
+        headers = scope.get("headers", [])
+        return bool(declared) or any(name == b"transfer-encoding" for name, _ in headers)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -198,12 +233,20 @@ class RequestSizeLimitMiddleware:
             limit = cap
 
         on_admitted(scope, allow_the_whole_cap)
+        turn = _turns_for_the_guard() if self._takes_a_turn(scope, path, declared) else None
         seen = 0
         passed: int | None = None  # the limit the body went over
         gone = answered = False
 
+        def give_the_turn_back() -> None:
+            nonlocal turn
+            if turn is not None:
+                turn.release()
+                turn = None
+
         async def counting_receive() -> Message:
             nonlocal seen, passed, gone
+            give_the_turn_back()
             if passed is None:
                 message = await receive()
                 seen += len(message.get("body", b"") or b"")
@@ -219,11 +262,15 @@ class RequestSizeLimitMiddleware:
                 answered = True
                 await send(message)
 
+        if turn is not None:
+            await turn.acquire()
         try:
             await self.app(scope, counting_receive, send_unless_cut_off)
         except ClientDisconnect:
             if answered or not (passed or gone):
                 raise
+        finally:
+            give_the_turn_back()
         if answered:
             return
         if passed is not None:
