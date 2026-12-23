@@ -19,6 +19,7 @@ from terp.core.app import register_error_handlers
 from terp.core.pagination import MAX_SKIP, PaginationDep
 from terp.core import (
     ADMIN,
+    AppError,
     AuditPolicy,
     BootError,
     AuthorizationRequirement,
@@ -208,6 +209,32 @@ def test_an_exception_handler_added_after_composition_is_refused() -> None:
 
 
 # --- the API root is a signpost, not a dead end ------------------------------
+
+
+def test_an_error_that_names_a_wait_sends_it_as_retry_after() -> None:
+    """The envelope tells a person to try again; the header tells a client when."""
+
+    class Busy(AppError):
+        status_code = 503
+        code = "busy"
+        retry_after = 7
+
+    app = FastAPI()
+    register_error_handlers(app)
+
+    @app.get("/busy")
+    def busy() -> None:
+        raise Busy()
+
+    @app.get("/denied")
+    def denied() -> None:
+        raise PermissionDeniedError()
+
+    client = TestClient(app)
+    refused = client.get("/busy")
+    assert (refused.status_code, refused.headers.get("retry-after")) == (503, "7")
+    assert set(refused.json()) == {"code", "detail", "request_id"}
+    assert "retry-after" not in client.get("/denied").headers
 
 
 def test_the_api_root_says_what_it_is_instead_of_answering_not_found() -> None:

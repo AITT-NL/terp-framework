@@ -476,8 +476,8 @@ class IdempotencyMiddleware:
       explicit replay authorizer. A denied replay retains its completed record.
     - A concurrent duplicate (the key is still executing) gets a typed 409 with
       ``Retry-After``, never a second execution.
-    - Only completed non-5xx responses are stored; a crash or a 5xx releases the key so
-      the retry re-executes (at-least-once, matching the platform's jobs contract).
+    - Only completed non-5xx responses are stored; a crash, a 5xx or a 499 (the client left
+      first) releases the key so the retry re-executes (at-least-once, like the platform's jobs).
     - The store failing on claim is **fail closed** (typed 503): without the dedup
       guarantee the mutation is refused, never silently double-executable.
 
@@ -724,7 +724,7 @@ class IdempotencyMiddleware:
         except BaseException:
             self._store.release(store_key, lease)
             raise
-        if completed and storable and status is not None and status < 500:
+        if completed and storable and status is not None and status < 500 and status != 499:
             self._store.complete(
                 store_key,
                 lease,
@@ -734,8 +734,8 @@ class IdempotencyMiddleware:
                 ttl_seconds=self._replay_ttl,
             )
         else:
-            # An incomplete, over-large, or 5xx response is never replayed: drop the
-            # claim so the client's retry re-executes (at-least-once).
+            # An incomplete, over-large, 5xx or 499 (the client left first) response is never
+            # replayed: drop the claim so the client's retry re-executes (at-least-once).
             self._store.release(store_key, lease)
 
 

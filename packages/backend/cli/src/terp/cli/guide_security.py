@@ -27,12 +27,27 @@ The security declaration (SecurityConfig, refused at production boot)
   that declaration the variable opens nothing, and a boot that finds it set says so.
   `terp verify --only production-readiness` asks these before you ship, so the refusal
   arrives in the gate rather than at the deploy.
+- rate_limit is counted for one client ADDRESS, and everybody in an office has the same one:
+  1,200 requests a minute by default, enough for 25 people who each go to another page every
+  six seconds (ADR 0252). Set your own with RateLimit(requests=...): higher for a larger
+  office, lower if nobody shares an address. A public route of your own whose request costs
+  more than a query declares its own: ModuleSpec(rate_limit={"/quote": ...}).
 - rate_limit_overrides is a PER-PREFIX BUCKET, not a shared counter (ADR 0115):
-      SecurityConfig(rate_limit_overrides={"/api/v1/auth": RateLimit.for_credentials()})
-  Longest prefix wins; everything unmatched keeps rate_limit. Separate buckets on
-  purpose - a credential endpoint and an asset read share a process, not a counter, so
-  exhausting one family must not 429 the other. The shape mirrors the per-mount
-  max_request_bytes map: one way to scope a limit to a path, not two.
+      SecurityConfig(rate_limit_overrides={"/api/v1/notes/export": RateLimit(requests=60)})
+  Longest prefix wins; everything unmatched keeps rate_limit. A key covers EVERY route below
+  it, so name the route and not its mount: a key on /api/v1/auth also holds /auth/refresh,
+  which every page load asks (ADR 0140). The sign-in routes already have their own,
+  RateLimit.credentials(), 30 a minute. Separate buckets on purpose - a credential endpoint
+  and an asset read share a process, not a counter, so exhausting one family must not 429
+  the other. The shape mirrors the per-mount max_request_bytes map: one way to scope a limit
+  to a path, not two.
+- PASSWORD CHECKS TAKE TURNS (ADR 0250), and an app declares nothing for it. One check takes
+  64 MiB of memory, so an API process runs PASSWORD_HASH_CONCURRENCY of them at once (an
+  environment setting, 2 by default) and the other sign-ins wait. Nobody waits longer than 30
+  seconds, and at most 512 wait. Past that the answer is a 503 password_checks_busy with
+  Retry-After: a client of your own waits that long and tries again. Every worker process has
+  a limit of its own. Leave passwords to the login and accounts modules. A body to their
+  routes is at most 64 KiB; create_app(request_size_overrides={"auth": ...}) sets another.
 - trusted_proxy_hops: NAME THE PROXY YOU ACTUALLY RUN BEHIND. It defaults to 0, meaning
   the direct TCP peer identifies the caller and X-Forwarded-For is ignored as
   attacker-supplied. Behind one reverse proxy (the shipped nginx profile) set 1, or every

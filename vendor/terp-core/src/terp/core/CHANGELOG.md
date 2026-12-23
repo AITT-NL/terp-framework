@@ -51,6 +51,25 @@ decision, 0001 onwards.
   draft, so the user can correct it and save again. `stale_data`, a 412, a 409 without a
   code and a newer version the page already knows still ask for a fresh copy.
 
+- **A rush of sign-ins no longer ends the API.** Checking one password takes 64 MiB of memory,
+  and nothing limited how many were checked at once. Eight people who signed in at the same
+  moment ended an API with 512 MiB. A process now checks two at a time and the others wait for
+  their turn, without a database connection or a worker thread, so every other request goes on.
+  With half a CPU, 25 people who sign in at the same moment are all served within about 15
+  seconds. Nobody waits in the line for longer than 30 seconds, and at most 512 requests wait.
+  Past that the answer is a 503 `password_checks_busy` with a `Retry-After` header (ADR 0250).
+
+- The auth and accounts modules take a body of at most 64 KiB. It was the app's general limit,
+  which is 1 MiB unless the app says otherwise. The longest request to any of their routes is
+  smaller than 64 KiB (ADR 0250).
+
+- A client that hangs up while it waits for its password check can try again with the same
+  `Idempotency-Key`. Its first request ended with status 499, and nothing was done for it. An
+  answer with status 499 no longer completes a key, whichever route gave it (ADR 0250).
+
+- An `AppError` class can set `retry_after`, the seconds to wait before another try. The answer
+  then has them as its `Retry-After` header.
+
 - The request session accepts `UNION`, `INTERSECT` and `EXCEPT` of ordinary selects as
   reads, without a write scope. Every branch keeps its row scope. A branch that writes is
   still refused.
@@ -103,6 +122,12 @@ decision, 0001 onwards.
   `max_request_bytes` starts when the guard lets the caller through, and until then the app's
   general limit holds. The files module sets it. Set it in a module of your own when its routes
   read the body themselves, in the handler (ADR 0251).
+
+- **The request limit leaves room for an office.** The general limit counts requests per client
+  address, and everybody in an office has the same one. It allowed 240 a minute, which 25 people
+  at work went over. It is 1,200 a minute now. An app for a larger office sets a higher number:
+  `SecurityConfig(rate_limit=RateLimit(requests=...))`. Signing in and the other routes that
+  check a credential keep their own thirty a minute (ADR 0252).
 
 - Scoped verification now reruns the frontend type check when the API contract
   or control plane changes. Regenerating the typed client can introduce or fix
@@ -163,6 +188,29 @@ decision, 0001 onwards.
   so give the scanner's client a timeout.
 - If you run the API with a read-only root, give it a writable `/tmp`. An upload over 1 MiB is
   kept there while it arrives.
+
+- `PASSWORD_HASH_CONCURRENCY` is a new setting, and you do not have to set it. It is how many
+  passwords one API process checks at once, 2 by default. Each takes 64 MiB, so set it higher
+  only where the API has the CPU and the memory for more. An API that runs two worker processes
+  has the limit twice, and can take twice the memory (`docs/DEPLOYMENT.md`, *Sign-ins and
+  memory*).
+- A client of your own that signs in, a mobile app or a script, can now get a 503
+  `password_checks_busy`. Let it wait for the seconds in `Retry-After` and try again.
+- A body over 64 KiB to a route of the auth or accounts module is now refused with a 413
+  `request_too_large`. No route of theirs needs that much. To set another size, name the module
+  in the composition root: `create_app(request_size_overrides={"auth": 128 * 1024})`. A request
+  keeps its body while it waits, so with a larger size a rush of sign-ins takes more memory. The
+  size of a module takes the place of `SecurityConfig.max_request_bytes`. An app that set that one
+  below 64 KiB, and wants its own number on these routes too, names there whichever of `auth` and
+  `accounts` it mounts.
+
+- An app that sets no `rate_limit` allows 1,200 requests a minute from one address after the
+  upgrade, where it allowed 240. To keep the old number, set
+  `SecurityConfig(rate_limit=RateLimit(requests=240))`. An app that gives its own number of
+  requests keeps it. `RateLimit()` without a number, or with only a window, gets the new one. Give
+  a public route of your own that does heavy work a limit of its own, with
+  `ModuleSpec.rate_limit`. Give `/health/detail` one too if you switched it on:
+  `SecurityConfig(rate_limit_overrides={"/health/detail": RateLimit(requests=60)})`.
 
 ## 0.53.0 — 2026-12-21
 

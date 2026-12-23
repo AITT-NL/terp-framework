@@ -203,6 +203,10 @@ hergebruikt als mutatiepredicaat.
   `PasswordPolicy.relaxed(reason=…)`.
 - **`LoginThrottle`** (ADR 0031): per-account lockout tegen credential stuffing
   (typed 429), standaard aan; expliciete `LoginThrottle.disabled(reason=…)`.
+- **Wachtwoordcontroles om de beurt** (ADR 0250): één controle kost 64 MiB geheugen, dus
+  een proces doet er hooguit twee tegelijk (`PASSWORD_HASH_CONCURRENCY`). Andere
+  aanmeldingen wachten zonder databaseverbinding; is de rij vol of duurt het te lang,
+  dan volgt een typed 503 met `Retry-After`.
 - **Token-revocatie** (ADR 0031): een per-user token-epoch (`token_version`) rijdt op
   elk access token; de principal-provider hercontroleert `is_active` én de epoch bij
   elk request. Deactivate / rolwijziging / password-reset / logout bumpt de epoch en

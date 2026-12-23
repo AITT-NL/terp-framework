@@ -158,6 +158,12 @@ class Settings(BaseSettings):
     # construction, and the production guardrail below refuses the combination early.
     DB_SCHEMA_LAYOUT: Literal["flat", "per-module"] = "flat"
 
+    # How many password hashes one process computes at once (ADR 0250). Each needs 64 MiB,
+    # whoever asks for it, so this times 64 MiB is the most a rush of sign-ins can take. The
+    # others wait for their turn. A second worker process has a limit, and the memory, of its
+    # own. Read once, when the process starts.
+    PASSWORD_HASH_CONCURRENCY: int = Field(default=2, ge=1)
+
     # Refresh-token sessions (ADR 0054). A rotating opaque refresh token rides an httpOnly
     # cookie; only wired when the app supplies the refresh seams (else no cookie, no change).
     # TTLs are the per-token idle window and the absolute per-family session cap.

@@ -563,6 +563,16 @@ def test_a_5xx_response_is_released_not_replayed() -> None:
     assert store._entries == {}  # released → a retry re-executes
 
 
+@pytest.mark.parametrize(("status", "kept"), [(422, True), (499, False)])
+def test_a_refusal_answers_a_key_and_a_client_that_left_does_not(status: int, kept: bool) -> None:
+    """A retry gets the same refusal again. A 499 says that the client left before anything was
+    done for it, so its retry is the first execution."""
+    store = InMemoryIdempotencyStore()
+    middleware = IdempotencyMiddleware(_echo_app(status=status), store=store)
+    _run_middleware(middleware, _http_scope(), [{"type": "http.request", "body": b"{}"}])
+    assert [entry.done for entry in store._entries.values()] == ([True] if kept else [])
+
+
 def test_an_over_large_response_is_released_not_replayed() -> None:
     store = InMemoryIdempotencyStore()
     middleware = IdempotencyMiddleware(

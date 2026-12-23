@@ -40,6 +40,7 @@ from terp.capabilities.auth.operations import AUTH_NATIVE_LOGIN, AUTH_NATIVE_LOG
 from terp.capabilities.auth.refresh import RefreshRotation
 from terp.capabilities.auth.schemas import LoginRequest, NativeRefreshRequest, NativeSession
 from terp.capabilities.auth.seams import RefreshIssuer, RefreshRevoker
+from terp.capabilities.auth.turns import takes_a_turn
 
 #: The sign-in steps ``/login`` takes, handed over so the native route takes exactly them.
 SignIn = Callable[[Request, LoginRequest, Session], tuple[Principal, tuple[str, ...]]]
@@ -130,6 +131,7 @@ def add_native_routes(
         Policy.public_write(reason="a native client has no token yet; this route is how it gets one")
     )
     @operation(AUTH_NATIVE_LOGIN)
+    @takes_a_turn
     def native_login(request: Request, credentials: LoginRequest, session: SessionDep) -> NativeSession:
         # The route's dependency has already refused browser provenance, before the body was
         # validated or the password read: a page may never be handed a refresh token its
