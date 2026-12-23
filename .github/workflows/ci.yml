@@ -939,6 +939,7 @@ jobs:
             > /tmp/frontend-diff-mutation-loop.json \
             || { cat /tmp/frontend-diff-mutation-loop.json; exit 1; }
           grep -F "in 2 frontend file(s), each detected" /tmp/frontend-diff-mutation-loop.json
+          rm frontend/src/modules/limits/pages.ts frontend/src/modules/limits/pages.test.ts
           printf '%s\n' 'export function floor(value: number, least: number): number {' \
             '  return Math.max(value, least);' '}' > frontend/src/modules/limits/floor.ts
           # `terp verify` writes a check's report to stderr.
