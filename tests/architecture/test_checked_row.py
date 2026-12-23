@@ -8,10 +8,12 @@ of its own: the services below call ``between`` after their check, and no test w
 
 from __future__ import annotations
 
+import tracemalloc
 import uuid
 import weakref
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from itertools import cycle, islice
 
 import pytest
 from sqlalchemy import Engine, insert, update
@@ -29,6 +31,7 @@ from terp.core import (
     StaleDataError,
     write_transaction,
 )
+from terp.core._checked_versions import _Versions
 from terp.core.audit import AuditAction
 
 
@@ -144,6 +147,15 @@ def _stored(engine: Engine, key: uuid.UUID, service: type[_Checking] = _Bills) -
         return row and row.status
 
 
+def _refusal(write: Callable[..., object], *args: object) -> StaleDataError | None:
+    """The refusal of a write that nobody else came in between of, which must be None."""
+    try:
+        write(*args)
+    except StaleDataError as refusal:
+        return refusal
+    return None
+
+
 # -- somebody else saves the row between the check and the write ----------------------------
 
 
@@ -205,6 +217,17 @@ def test_a_refusal_lets_the_same_unit_check_the_new_row_and_go_on(engine) -> Non
     assert _stored(engine, key) is None
 
 
+def test_a_refused_change_lets_the_same_unit_read_the_new_version_and_go_on(engine) -> None:
+    key, bills = _new(engine), _Bills()
+    with Session(engine) as session:
+        seen = bills.get(session, key).version
+        _save(engine, key, "sent")
+        with pytest.raises(StaleDataError):
+            bills.update(session, key, _Update(version=seen, status="void"))
+        assert _refusal(bills.change, session, key, "void") is None
+    assert _stored(engine, key) == "void"
+
+
 def test_a_save_by_the_unit_itself_does_not_hide_the_one_that_came_before_it(engine) -> None:
     key, bills = _new(engine), _Bills()
     with Session(engine) as session, pytest.raises(StaleDataError), write_transaction(session):
@@ -229,6 +252,44 @@ def test_a_unit_removes_the_row_it_changed_itself(engine, service) -> None:
         rows.change(session, key, "late")
         rows.delete(session, key)
     assert _stored(engine, key, service) is None
+
+
+@removed_or_stamped
+def test_a_change_that_the_removal_writes_first_is_the_units_own(engine, service) -> None:
+    """The change waits on the row until the removal reads that row, which saves it first."""
+    key, rows = _new(engine, service), service()
+    with Session(engine) as session:
+        row = rows.get(session, key)
+        row.status = "void"
+        assert _refusal(BaseService.delete, rows, session, key) is None
+    assert _stored(engine, key, service) is None
+
+
+@pytest.mark.parametrize("in_one_flush", [False, True], ids=["removed first", "in one flush"])
+def test_a_row_that_the_unit_removes_and_creates_again_is_its_own(engine, in_one_flush) -> None:
+    key, bills = _new(engine), _Bills()
+    with Session(engine) as session, write_transaction(session):
+        bills.change(session, key, "sent")
+        if in_one_flush:
+            session.delete(bills.get(session, key))
+        else:
+            bills.delete(session, key)
+        bills._save(session, _Bill(id=key), AuditAction.CREATED)
+        assert _refusal(bills.change, session, key, "late") is None
+        bills.delete(session, key)
+    assert _stored(engine, key) is None
+
+
+def test_a_row_created_again_in_a_rolled_back_savepoint_is_the_old_one_again(engine) -> None:
+    key, bills = _new(engine), _Bills()
+    with Session(engine) as session, write_transaction(session):
+        bills.change(session, key, "sent")
+        with pytest.raises(LookupError), session.begin_nested():
+            bills.delete(session, key)
+            bills._save(session, _Bill(id=key), AuditAction.CREATED)
+            raise LookupError
+        assert _refusal(bills.delete, session, key) is None
+    assert _stored(engine, key) is None
 
 
 @pytest.mark.parametrize("read_first", [True, False], ids=["checked first", "first read inside"])
@@ -272,7 +333,7 @@ def test_a_held_row_that_the_removal_itself_loads_again_was_not_checked(engine) 
     assert _stored(engine, key) == "paid"
 
 
-@pytest.mark.parametrize("again", ["refresh", "expire", "populate_existing"])
+@pytest.mark.parametrize("again", ["refresh", "expire", "expire and get", "populate_existing"])
 def test_a_row_the_app_holds_and_asks_for_again_counts_as_read_again(engine, again) -> None:
     key, bills = _new(engine), _Bills()
     with Session(engine) as session:
@@ -280,8 +341,9 @@ def test_a_row_the_app_holds_and_asks_for_again_counts_as_read_again(engine, aga
         _save(engine, key, "sent")
         if again == "refresh":
             session.refresh(row)
-        elif again == "expire":
+        elif again.startswith("expire"):
             session.expire(row)
+            assert again == "expire" or bills.get(session, key) is row
         else:
             session.exec(select(_Bill).execution_options(populate_existing=True)).all()
         assert row.status == "sent"
@@ -333,11 +395,36 @@ def test_a_row_read_in_a_list_does_not_count(engine) -> None:
     assert _stored(engine, key) is None
 
 
+def test_a_row_from_a_list_counts_while_the_app_holds_it(engine) -> None:
+    key, bills = _new(engine), _Bills()
+    with Session(engine) as session:
+        held, _total = bills.list(session, skip=0, limit=10)
+        _save(engine, key, "paid")
+        with pytest.raises(StaleDataError):
+            BaseService.delete(bills, session, held[0].id)
+    assert _stored(engine, key) == "paid"
+
+
 def test_a_row_read_by_id_is_not_kept_in_memory(engine) -> None:
     key = _new(engine)
     with Session(engine) as session:
         row = weakref.ref(_Bills().get(session, key))
         assert session.in_transaction() and row() is None
+
+
+@pytest.mark.parametrize("rows", [100_000, 2_000], ids=["another row each time", "the same rows over and over"])
+def test_a_hundred_thousand_reads_take_sixteen_bytes_for_each_row(rows) -> None:
+    keys = [hash((_Bill, uuid.uuid4())) for _ in range(rows)]
+    tracemalloc.start()
+    try:
+        versions = _Versions()
+        for key in islice(cycle(keys), 100_000):
+            versions.read(key, 1)
+        taken, _peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert versions.get(keys[0]) == versions.get(keys[-1]) == 1
+    assert taken < 2 * 16 * rows + 200_000  # a dict takes about a hundred bytes for a row
 
 
 # -- a check that counts other rows ("a paid bill may not go") --------------------------------
