@@ -35,8 +35,8 @@ decision, 0001 onwards.
 - **The mutation checks ask less.** `diff-mutation` runs only the mutants on the changed lines, on no
   more workers than the CPUs its container may use. A small change to a large function takes less
   time. In the frontend, the app's own type check answers the mutants it refuses, unless no test
-  covers them, and the check takes about a third of the time. Neither check asks about the wording
-  of a text any more.
+  covers them: on one app the check took a third of the time. Neither check asks about the wording of
+  a text any more.
 
 - **A red mutation report lists every place**, by file and line, at its end. It showed ten findings
   and counted the rest. `terp verify --list` now says which part of "would a test fail" is asked.
