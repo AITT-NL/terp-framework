@@ -28,10 +28,8 @@ import importlib
 import json
 import logging
 import pathlib
-import signal
 import sys
 import textwrap
-from collections.abc import Callable, Iterator
 from threading import Event
 
 from fastapi import FastAPI
@@ -47,39 +45,9 @@ from terp.cli.heartbeat import (
     Heartbeat,
     worker_stale_after,
 )
+from terp.cli.idle import idle, on_stop
 
 _logger = logging.getLogger("terp.cli.jobs")
-
-
-@contextlib.contextmanager
-def _on_stop(handler: Callable[[], None]) -> Iterator[None]:
-    """Run *handler* on SIGTERM or SIGINT for the block; the previous handlers come back after."""
-    previous = {
-        number: signal.signal(number, lambda _signum, _frame: handler())
-        for number in (signal.SIGTERM, signal.SIGINT)
-    }
-    try:
-        yield
-    finally:
-        for number, restored in previous.items():
-            signal.signal(number, restored)
-
-
-def _idle(heartbeat: Heartbeat, stopping: Event, *, every: float) -> None:
-    """Beat every *every* seconds until SIGTERM or SIGINT sets *stopping* (ADR 0227).
-
-    The process has provably nothing to do. Exiting instead would be a restart loop under
-    ``restart: unless-stopped``, which ``docker compose up --wait`` reads as a failed deploy,
-    so it waits as a healthy idle process waits: its heartbeat fresh, its healthcheck green.
-    The heartbeat goes with the process.
-    """
-    try:
-        with _on_stop(stopping.set):
-            while not stopping.is_set():
-                heartbeat.beat()
-                stopping.wait(every)
-    finally:
-        heartbeat.clear()
 
 
 def _absent(exc: ImportError, *modules: str) -> bool:
@@ -282,7 +250,7 @@ def run_worker_command(
                 if declared
                 else "",
             )
-            _idle(heartbeat, stop if stop is not None else Event(), every=poll_seconds)
+            idle(heartbeat, stop if stop is not None else Event(), every=poll_seconds)
             return (
                 "outbox worker idled until stopped: terp-cap-outbox is not installed, "
                 "so there was no outbox to drain"
@@ -307,7 +275,7 @@ def run_worker_command(
     stopping = stop if stop is not None else Event()
     results: list[object] = []
     try:
-        with _on_stop(stopping.set):
+        with on_stop(stopping.set):
             while not stopping.is_set():
                 # The drain beats before each claim and after each job, so an idle worker
                 # beats once per pass and a worker stuck in one job not at all.
@@ -449,7 +417,7 @@ def run_scheduler_command(
                 "terp-cap-scheduler-apscheduler to give it work"
             ),
         )
-        _idle(heartbeat, stopping, every=SCHEDULER_BEAT_SECONDS)
+        idle(heartbeat, stopping, every=SCHEDULER_BEAT_SECONDS)
         return "scheduler idled until stopped: " + (
             "terp-cap-scheduler-apscheduler is not installed, and schedules fire on Celery beat"
             if on_beat
@@ -476,7 +444,7 @@ def run_scheduler_command(
             scheduler.shutdown(wait=True)
 
     try:
-        with _on_stop(_stop):
+        with on_stop(_stop):
             scheduler.start()  # blocks until the process is stopped (a long-running daemon)
     finally:
         heartbeat.clear()
