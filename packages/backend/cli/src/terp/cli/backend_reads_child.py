@@ -41,7 +41,7 @@ from terp.cli.backend_reads_request import (
     refuse_connections,
     refuse_databases,
 )
-from terp.cli.example_bodies import ExampleBodies, NoRowYet
+from terp.cli.example_bodies import ExampleBodies, NoExample, NoRowYet
 
 EMPTY, FILLED = "with nothing saved yet", "with example rows"
 
@@ -294,6 +294,10 @@ class Round:
                     later.append((path, schema, number))
                     if f"POST {path}" not in self._opened:
                         self._leave(f"POST {path}", f"{missing} needs a row that no operation here saves")
+                    continue
+                except NoExample as unknown:
+                    if f"POST {path}" not in self._opened:
+                        self._leave(f"POST {path}", f"{str(unknown) or 'the body'} takes any value, so no example row was saved ({_HINT})")
                     continue
                 count += await self._save(path, body)
             if len(later) == len(waiting):

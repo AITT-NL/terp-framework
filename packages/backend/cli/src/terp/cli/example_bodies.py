@@ -26,6 +26,10 @@ class NoRowYet(LookupError):
     """The field points at a table that holds no example row."""
 
 
+class NoExample(LookupError):
+    """The field takes any value, so nothing says what the app reads from it."""
+
+
 def references(tables: Mapping[str, Any]) -> dict[str, set[str]]:
     """Each foreign key column's name, and the tables a column of that name points at."""
     found: dict[str, set[str]] = {}
@@ -99,16 +103,27 @@ class ExampleBodies:
         if "enum" in schema:
             return schema["enum"][0]
         kind = schema.get("type")
-        if kind == "object" or "properties" in schema:
+        if "properties" in schema or (kind == "object" and isinstance(schema.get("additionalProperties"), Mapping)):
             return self._object(schema, number, depth)
         if kind == "array":
-            count = min(max(schema.get("minItems", 0), int(number > 1 and depth < _DEPTH)), schema.get("maxItems", 1))
-            return [self._value(name, schema.get("items", {}), number, depth + 1) for _ in range(count)]
+            return self._list(name, schema, number, depth)
         if kind == "boolean":
             return False
         if kind in ("integer", "number"):
             return _number(schema, kind == "integer")
+        if kind != "string":
+            raise NoExample(name)
         return self._text(name, schema, number)
+
+    def _list(self, name: str, schema: Mapping[str, Any], number: int, depth: int) -> list[Any]:
+        fewest = schema.get("minItems", 0)
+        count = min(max(fewest, int(number > 1 and depth < _DEPTH)), schema.get("maxItems", 1))
+        try:
+            return [self._value(name, schema.get("items", {}), number, depth + 1) for _ in range(count)]
+        except NoExample:
+            if fewest:
+                raise
+            return []
 
     def _object(self, schema: Mapping[str, Any], number: int, depth: int) -> dict[str, Any]:
         body = {}
@@ -120,6 +135,9 @@ class ExampleBodies:
                 body[name] = self._value(name, field, number, depth + 1)
             except NoRowYet:
                 if name in required or not self.settled:
+                    raise
+            except NoExample:
+                if name in required:
                     raise
         return body
 
@@ -179,4 +197,4 @@ def _fits(pattern: str, text: str) -> bool:
         return False
 
 
-__all__ = ["ExampleBodies", "NoRowYet", "references"]
+__all__ = ["ExampleBodies", "NoExample", "NoRowYet", "references"]

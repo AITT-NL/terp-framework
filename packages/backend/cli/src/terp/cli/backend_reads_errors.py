@@ -99,7 +99,7 @@ def beyond_sqlite(error: BaseException | None, root: pathlib.Path) -> str:
 def _made_elsewhere(error: Any, root: pathlib.Path) -> bool:
     """Whether PostgreSQL has what SQLite misses: a function that gives rows, or something that a
     migration of the app's own makes after it asked which database it runs on."""
-    found = re.search(r"no such (?:table|column): ([\w.]+)", str(error.orig))
+    found = re.search(r"(?:no such (?:table|column):|has no column named) ([\w.]+)", str(error.orig))
     if found is None:
         return False
     name = re.compile(rf"\b{found[1].rpartition('.')[2]}\b")
