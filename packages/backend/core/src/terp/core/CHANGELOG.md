@@ -10,6 +10,28 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
+## Unreleased
+
+- **A worker and a scheduler with nothing to do give their memory back.** The production profile
+  runs both in every app. In an app without background work each kept the whole app in memory,
+  about 100 MiB, only to wait. Each now replaces its process by a small one that only writes the
+  heartbeat, and holds about 9 MiB. The log line, the heartbeat file, the health check and the
+  way it stops are the same (ADR 0262).
+
+- **The scheduler also waits when an engine is installed and no schedule is declared.** It started
+  the whole engine, which had nothing to fire. The log now says that no schedule is declared (ADR
+  0262).
+
+### Upgrade notes
+
+- **An app without jobs or schedules** has nothing to change. Update `terp-cli` and build the image
+  again. Leave the memory limit of the two containers as it is: each still builds the app when it
+  starts. An app that adds a job, an outbox or a schedule runs the full worker or scheduler from
+  its next deploy, as before.
+- **Python code that calls `run_worker_command` or `run_scheduler_command`** keeps its own process.
+  `run_scheduler_command` without a schedule now returns "scheduler idled until stopped" where an
+  installed engine used to run.
+
 ## 0.54.0 — 2026-12-23
 
 - Generated backends can choose Python 3.13 and the graphics libraries listed
