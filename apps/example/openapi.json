@@ -695,17 +695,10 @@
         "description": "Patch a file's mutable metadata (OCC via the inherited required ``version``).\n\nOnly ``filename`` is patchable; the content-derived fields (``content_type`` /\n``size`` / ``sha256`` / ``storage_key``) are append-only \u2014 replacing content is a new\nupload, never an edit.",
         "properties": {
           "filename": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Filename"
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
           },
           "version": {
             "description": "Version from the most recent read response, used for optimistic concurrency control. A stale value is rejected with HTTP 409.",
@@ -908,28 +901,14 @@
         "additionalProperties": false,
         "properties": {
           "description": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
           },
           "name": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
           },
           "version": {
             "description": "Version from the most recent read response, used for optimistic concurrency control. A stale value is rejected with HTTP 409.",
@@ -2484,28 +2463,14 @@
         "description": "Admin edits a user's email / role rank (OCC ``version`` required).\n\nActivation state is changed through the dedicated ``deactivate`` /\n``reactivate`` actions, not this generic patch.",
         "properties": {
           "email": {
-            "anyOf": [
-              {
-                "maxLength": 320,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
+            "maxLength": 320,
+            "title": "Email",
+            "type": "string"
           },
           "role": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Role"
+            "minimum": 0.0,
+            "title": "Role",
+            "type": "integer"
           },
           "version": {
             "description": "Version from the most recent read response, used for optimistic concurrency control. A stale value is rejected with HTTP 409.",
@@ -2811,52 +2776,24 @@
         "description": "Patch a webhook (optimistic concurrency via the inherited required ``version``).",
         "properties": {
           "active": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Active"
+            "title": "Active",
+            "type": "boolean"
           },
           "event": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event"
+            "maxLength": 128,
+            "title": "Event",
+            "type": "string"
           },
           "secret": {
-            "anyOf": [
-              {
-                "maxLength": 256,
-                "minLength": 16,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Secret"
+            "maxLength": 256,
+            "minLength": 16,
+            "title": "Secret",
+            "type": "string"
           },
           "target_url": {
-            "anyOf": [
-              {
-                "maxLength": 2048,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Url"
+            "maxLength": 2048,
+            "title": "Target Url",
+            "type": "string"
           },
           "version": {
             "description": "Version from the most recent read response, used for optimistic concurrency control. A stale value is rejected with HTTP 409.",

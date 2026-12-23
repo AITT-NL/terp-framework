@@ -21,8 +21,9 @@ class GroupCreate(BaseSchema):
 
 
 class GroupUpdate(BaseUpdateSchema):
-    name: str | None = Field(default=None, max_length=200)
-    description: str | None = Field(default=None, max_length=500)
+    # Left out, a field is ``None`` here and keeps its value; an explicit null is refused.
+    name: str = Field(default_factory=lambda: None, max_length=200)
+    description: str = Field(default_factory=lambda: None, max_length=500)
 
 
 class GroupRead(BaseSchema):

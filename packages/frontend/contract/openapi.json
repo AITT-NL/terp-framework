@@ -769,28 +769,14 @@
         "additionalProperties": false,
         "properties": {
           "description": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
           },
           "name": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
           },
           "version": {
             "description": "Version from the most recent read response, used for optimistic concurrency control. A stale value is rejected with HTTP 409.",
@@ -1272,28 +1258,14 @@
         "description": "Admin edits a user's email / role rank (OCC ``version`` required).\n\nActivation state is changed through the dedicated ``deactivate`` /\n``reactivate`` actions, not this generic patch.",
         "properties": {
           "email": {
-            "anyOf": [
-              {
-                "maxLength": 320,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
+            "maxLength": 320,
+            "title": "Email",
+            "type": "string"
           },
           "role": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Role"
+            "minimum": 0.0,
+            "title": "Role",
+            "type": "integer"
           },
           "version": {
             "description": "Version from the most recent read response, used for optimistic concurrency control. A stale value is rejected with HTTP 409.",
