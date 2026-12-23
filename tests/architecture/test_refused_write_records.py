@@ -401,9 +401,8 @@ def test_an_engine_of_the_apps_own_is_held_the_same_way(terp_pg_url: str) -> Non
 
 
 @pytest.fixture
-def said(terp_pg_url: str) -> Iterator[Callable[..., str]]:
+def said(terp_pg_url: str) -> Callable[..., str]:
     """What the error of a statement says, on a PostgreSQL engine of the app's own."""
-    engines = []
 
     def say(
         statement: str,
@@ -413,19 +412,19 @@ def said(terp_pg_url: str) -> Iterator[Callable[..., str]]:
         **options: Any,
     ) -> str:
         own = create_engine(terp_pg_url, hide_parameters=True, **options)
-        engines.append(own)
-        with own.connect() as connection:
-            for step in before:
-                connection.exec_driver_sql(step)
-            with pytest.raises(DBAPIError) as refused:
-                connection.execute(text(statement), values or {})
+        try:
+            with own.connect() as connection:
+                for step in before:
+                    connection.exec_driver_sql(step)
+                with pytest.raises(DBAPIError) as refused:
+                    connection.execute(text(statement), values or {})
+        finally:
+            own.dispose()
         words = str(refused.value.orig)
         assert words in str(refused.value)
         return words
 
-    yield say
-    for own in engines:
-        own.dispose()
+    return say
 
 
 @pytest.mark.parametrize(
