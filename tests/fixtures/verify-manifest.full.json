@@ -340,8 +340,8 @@
     },
     {
       "id": "test-efficacy",
-      "reason": "`no_empty_tests` and `modules_ship_tests` check that tests EXIST and are not empty. Nothing here checks that a test would fail if the code were wrong, so a suite can be green, fully populated, pass every gate, and still not discriminate -- list filters and boundary conditions are the usual blind spot",
-      "instead": "no tooling ships for this yet; assert the exclusion case by hand"
+      "reason": "`no_empty_tests` and `modules_ship_tests` check that tests EXIST and are not empty. Whether a test would FAIL if the code were wrong is asked by the full and release profiles (`diff-mutation`, `frontend-diff-mutation`), and only of the lines a change writes: not of older code, of a route handler or another decorated function, or of the wording of a text",
+      "instead": "run `terp verify --profile full` on every change; put logic in a function the handler calls, and assert a text that matters"
     }
   ]
 }

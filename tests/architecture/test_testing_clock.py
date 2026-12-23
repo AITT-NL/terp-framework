@@ -102,9 +102,13 @@ def test_a_mutant_that_holds_more_than_the_peak_still_gets_the_room(monkeypatch:
     assert limits.memory == [((300 + 512) * MIB, 8192 * MIB)]
 
 
-def test_a_failed_test_gets_its_memory_back_and_a_passed_one_keeps_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("phase", ["setup", "call", "teardown"])
+def test_a_failed_test_gets_its_memory_back_and_a_passed_one_keeps_the_limit(
+    monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
     limits = _limits(monkeypatch)
-    call = limits.plugin.pytest_runtest_call
+    call = getattr(limits.plugin, f"pytest_runtest_{phase}", None)
+    assert call is not None, f"a failure in a test's {phase} does not lift the limit"
     # Outside a mutant's process there is no limit to lift.
     untouched = call()
     next(untouched)

@@ -608,19 +608,32 @@ def filled(total, size):
         rows.append(at)
         at += size
     return rows
+
+
+def prepared(total, size):
+    rows = []
+    at = 0
+    while at < total:
+        rows.append({at: size})
+        at += size
+    return rows
 """
 
 
 def test_a_loop_that_never_ends_is_caught_however_long_the_clock_allows(
     tmp_path: pathlib.Path, runs: _Runs
 ) -> None:
-    """The mutants of ``at += size`` never leave the loop, and one of them fills a list as well."""
+    """The mutants of ``at += size`` never leave the loop, and some of them fill a list as well: in
+    a test, or in the fixture that prepares one."""
     root = _project(tmp_path, {
         "app/loops.py": LOOPS.replace("at += size", "at = at + size + 0"),
         "tests/conftest.py": SHORT_LIMITS,
         "tests/test_loops.py": (
-            "from app.loops import filled, pages\n\n\ndef test_pages():\n    assert pages(5, 2) == 3\n"
-            "\n\ndef test_filled():\n    assert filled(5, 2) == [0, 2, 4]\n"
+            "import pytest\n\nfrom app.loops import filled, pages, prepared\n\n\n"
+            "def test_pages():\n    assert pages(5, 2) == 3\n\n\n"
+            "def test_filled():\n    assert filled(5, 2) == [0, 2, 4]\n\n\n"
+            "@pytest.fixture\ndef rows():\n    return prepared(5, 2)\n\n\n"
+            "def test_prepared(rows):\n    assert rows == [{0: 2}, {2: 2}, {4: 2}]\n"
         ),
     })
     _write(root, {"app/loops.py": LOOPS})
@@ -628,7 +641,7 @@ def test_a_loop_that_never_ends_is_caught_however_long_the_clock_allows(
     assert code == 0, report
     assert "each detected by a test" in report
     ended = {key: status for key, status in runs.codes.items() if status is not None}
-    # The processor time ended the one, and a MemoryError failed the test of the other.
+    # The processor time ended the one, and a MemoryError failed the tests of the others.
     assert sorted(set(ended.values())) == [-27, 1], ended
     assert {key.rpartition(".")[2].partition("__")[0] for key, status in ended.items() if status == -27} == {"x_pages"}
 
@@ -767,7 +780,8 @@ def test_every_place_is_listed_at_the_end_however_many_there_are(tmp_path: pathl
     kept = report[-_OUTPUT_TAIL_CHARS:]
     places = kept.partition("All places no test notices")[2]
     listed = places.partition("app/many.py: ")[2].partition("\n")[0]
-    assert listed == ", ".join(str(2 + 4 * n) for n in range(30))
+    # Two mutants on each line: `>` for `>=` and the number moved by one.
+    assert listed == ", ".join(f"{2 + 4 * n} (2)" for n in range(30))
     assert report.count(" no test runs it\n") == 10
     assert "more, in the list below" in report
     assert "Write the test that tells the two apart" in places
