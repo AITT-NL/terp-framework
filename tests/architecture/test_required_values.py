@@ -384,25 +384,30 @@ def test_a_model_hook_can_fill_the_value(session: Session) -> None:
 
 
 def _name_the_line(mapper: object, connection: object, row: _Line) -> None:
-    row.label = "chair"
+    row.label = "desk"
 
 
 @pytest.mark.usefixtures("deployed")
+@pytest.mark.parametrize("moment", ["before_insert", "before_update"])
 @pytest.mark.parametrize(
     ("options", "fields"), [({}, ["label"]), ({"insert": True}, [])], ids=["last", "first"]
 )
 def test_a_hook_added_after_the_first_use_counts_when_it_goes_first(
-    session: Session, options: dict[str, bool], fields: list[str]
+    session: Session, moment: str, options: dict[str, bool], fields: list[str]
 ) -> None:
     order = _order(session)  # The first use of any model settles every model's hooks.
-    event.listen(_Line, "before_insert", _name_the_line, **options)
+    if moment == "before_insert":
+        line, action = _Line(order_id=order.id), AuditAction.CREATED
+    else:
+        line, action = _line(session, order), AuditAction.UPDATED
+        line.label = None
+    event.listen(_Line, moment, _name_the_line, **options)
     try:
-        line = _Line(order_id=order.id)
-        refusal = _refusal(lambda: _Lines()._save(session, line, AuditAction.CREATED))
+        refusal = _refusal(lambda: _Lines()._save(session, line, action))
     finally:
-        event.remove(_Line, "before_insert", _name_the_line)
+        event.remove(_Line, moment, _name_the_line)
     assert _fields(refusal) == fields
-    assert session.exec(select(_Line.label)).all() == ([] if fields else ["chair"])
+    assert ("desk" in session.exec(select(_Line.label)).all()) == (not fields)
 
 
 def test_a_default_fills_an_empty_value_on_create(session: Session) -> None:

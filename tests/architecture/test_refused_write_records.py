@@ -535,8 +535,9 @@ def test_a_detail_and_a_hint_stay_where_they_are_never_a_rows(said: Callable[...
         ("DROP TABLE base", ("view reader depends on table base", "CASCADE")),
         ("ALTER TABLE base ALTER COLUMN id TYPE bigint", ('view reader depends on column "id"',)),
         ("SELECT id,\n  nothing\nFROM base", ('column "nothing" does not exist', "LINE 2:   nothing")),
+        ("SELECT id FORM base", ('syntax error at or near "base"', "LINE 1: SELECT id FORM base")),
     ],
-    ids=["a-table-in-use", "a-column-in-use", "a-wrong-statement"],
+    ids=["a-table-in-use", "a-column-in-use", "an-unknown-name", "a-wrong-statement"],
 )
 def test_an_error_about_the_schema_says_all_it_has_to_say(
     said: Callable[..., str], statement: str, words: tuple[str, ...]

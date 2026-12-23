@@ -59,7 +59,7 @@ def _own_words(context: ExceptionContext) -> str | None:
     kind = state[:2]
     if kind in _NEVER_A_ROW and not (context.parameters or diagnostic.context):
         return None  # beside the message it repeats a line of the statement as the app wrote it
-    message = diagnostic.message_primary or ""
+    message = diagnostic.message_primary
     lines = [_without_value(message) if kind == _DATA_EXCEPTION else message]
     # 22003 is a number too large: the detail is the column's precision and scale.
     if diagnostic.message_detail and (kind in _NEVER_A_ROW or state == "22003"):
