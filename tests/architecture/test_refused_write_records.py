@@ -23,7 +23,7 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint, insert, text
-from sqlalchemy.exc import DBAPIError, OperationalError
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.schema import CreateTable
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 from starlette.requests import HTTPConnection
@@ -47,6 +47,7 @@ from terp.core import (
     create_app,
     settings,
 )
+from terp.core._driver_errors import refusal_record
 from terp.core._internal.engine import get_engine, reset_engine
 from terp.core._internal.session_guard import WriteGuardedSession
 from terp.core.jobs import configure_jobs
@@ -61,7 +62,7 @@ class _Doc(BaseTable, table=True):
     __tablename__ = "refused_doc"
     __table_args__ = (
         UniqueConstraint("code", name="refused_doc_code_once"),
-        CheckConstraint("amount > 0", name="refused_doc_amount_positive"),
+        CheckConstraint("amount > 0", name="amount_positive"),
     )
     code: str = Field(max_length=80)
     title: str = Field(default=_MARK, max_length=80)
@@ -149,8 +150,8 @@ _REFUSALS: dict[str, tuple[dict[str, Any], dict[str, str], dict[str, str]]] = {
     ),
     "check": (
         {"amount": -1},
-        {"error_code": "23514", "constraint": "refused_doc_amount_positive", "table": _DOC},
-        {"error_code": "SQLITE_CONSTRAINT_CHECK", "constraint": "refused_doc_amount_positive"},
+        {"error_code": "23514", "constraint": "ck_refused_doc_amount_positive", "table": _DOC},
+        {"error_code": "SQLITE_CONSTRAINT_CHECK", "constraint": "ck_refused_doc_amount_positive"},
     ),
     "not-null": (
         {"owner_name": None},
@@ -205,6 +206,23 @@ def test_a_refused_delete_is_recorded_by_its_rule(engine: Any) -> None:
     assert refusal.log_context.get("error_code") in ("23503", "SQLITE_CONSTRAINT_FOREIGNKEY")
     for value in (_MARK, str(parent_id)):
         assert value not in json.dumps(refusal.log_context) + str(refusal.__cause__)
+
+
+def test_an_index_on_an_expression_is_named(engine: Any) -> None:
+    with engine.begin() as connection:
+        connection.execute(text("CREATE UNIQUE INDEX refused_doc_title ON refused_doc (lower(title))"))
+    with Session(engine) as session:
+        _Docs()._save(session, _doc(), AuditAction.CREATED)
+        refusal = _refused(
+            lambda: _Docs()._save(session, _doc(f"{_MARK}-2"), AuditAction.CREATED)
+        )
+    assert refusal.log_context["constraint"] == "refused_doc_title"
+    assert _MARK not in json.dumps(refusal.log_context)
+
+
+def test_a_driver_with_no_known_form_is_recorded_by_its_kind() -> None:
+    error = IntegrityError("INSERT", {"code": _MARK}, LookupError(f"code {_MARK} is taken"))
+    assert refusal_record(error, ()) == {"integrity_error": "LookupError"}
 
 
 # --------------------------------------------------------------------------- #

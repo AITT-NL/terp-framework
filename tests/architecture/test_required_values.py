@@ -257,11 +257,11 @@ def test_an_empty_required_field_is_a_422_at_the_field_and_saves_nothing(client:
 
     assert refused.status_code == 422, refused.text
     body = refused.json()
-    assert body["code"] == "validation_failed"
+    assert body["code"] == "required_value"
     assert body["detail"] == "number needs a value."
     assert body["request_id"]
     assert body["details"] == [
-        {"code": "validation_failed", "loc": "number", "msg": "number needs a value."}
+        {"code": "required_value", "loc": "number", "msg": "number needs a value."}
     ]
     assert _stored() == before == ([("A-1", 3, 1)], 1)
     # Leaving the field out keeps it, and an optional field can still be emptied.

@@ -38,7 +38,9 @@ from sqlalchemy.orm.exc import StaleDataError as ORMStaleDataError
 from sqlmodel import Session, SQLModel, select
 from sqlmodel.sql.expression import SelectOfScalar
 
+from terp.core import _required_values as _required_values  # judges every row the ORM writes
 from terp.core._commit_validation import commit_validation
+from terp.core._driver_errors import refusal_record
 from terp.core._orm_values import _json_column_fields, _preserve_json_types
 from terp.core._service_declarations import _CONSUMED_DECLARATIONS
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
@@ -75,7 +77,7 @@ from terp.core.pagination import (
     decode_cursor,
     encode_cursor,
 )
-from terp.core.personal import _integrity_detail, _personal_in_flight
+from terp.core.personal import _personal_in_flight
 from terp.core.rules import validate_row_rules, validate_rule_inputs, validate_service_inputs
 from terp.core.scoping import apply_row_scope
 from terp.core.relations import require_relation
@@ -540,15 +542,14 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                     return entity
                 commit_validation.commit(session)
             except IntegrityError as exc:
-                # A unique / referential constraint violation becomes a uniform
-                # 409 envelope instead of a leaked 500, whether it surfaces during
-                # nested flush or outer commit; the raw detail rides log_context.
-                detail = _integrity_detail(exc, held | _personal_in_flight(session, entity))
+                # A constraint violation becomes a uniform 409 instead of a leaked 500, in a
+                # nested flush or the outer commit; the rule that refused rides log_context.
+                refusal = refusal_record(exc, held | _personal_in_flight(session, entity))
                 if outermost:
                     session.rollback()
                 raise ConflictError(
                     "This write conflicts with a unique or referential constraint.",
-                    log_context={"integrity_error": detail},
+                    log_context=refusal,
                 ) from exc
             except ORMStaleDataError as exc:
                 # A concurrent UPDATE/DELETE changed the row since it was read, so the
@@ -603,16 +604,15 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                     return
                 commit_validation.commit(session)
             except IntegrityError as exc:
-                # A referential constraint (e.g. a row still referenced by an FK)
-                # becomes a uniform 409 envelope instead of a leaked 500, whether it
-                # surfaces during nested flush or outer commit; the raw detail rides
-                # log_context.
-                detail = _integrity_detail(exc, held | _personal_in_flight(session, entity))
+                # A referential constraint (e.g. a row still referenced by an FK) becomes a
+                # uniform 409 instead of a leaked 500, in a nested flush or the outer commit;
+                # the rule that refused rides log_context.
+                refusal = refusal_record(exc, held | _personal_in_flight(session, entity))
                 if outermost:
                     session.rollback()
                 raise ConflictError(
                     "This delete conflicts with a referential constraint.",
-                    log_context={"integrity_error": detail},
+                    log_context=refusal,
                 ) from exc
             except ORMStaleDataError as exc:
                 # A concurrent UPDATE/DELETE changed the row since it was read, so the

@@ -50,7 +50,6 @@ from typing import Any, Final, TypeVar, get_args
 from pydantic import BaseModel
 from pydantic_core import PydanticUndefined
 from sqlalchemy import MetaData
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy import inspect as _inspect
 from sqlmodel import Field, Session, SQLModel
 
@@ -426,18 +425,6 @@ def _personal_in_flight(session: Session, entity: object) -> frozenset[str]:
     if isinstance(session, Session):
         rows.extend((*session.new, *session.dirty, *session.deleted))
     return frozenset(value for row in rows if isinstance(row, SQLModel) for value in held_personal_values(row))
-
-
-def _integrity_detail(exc: IntegrityError, held: Iterable[str]) -> str:
-    """The database's refusal as text, without the personal values of the rows it was about.
-
-    The framework's engines keep SQLAlchemy from repeating the statement's parameters, but
-    the database's own detail repeats the conflicting key (``Key (email)=(...) already
-    exists``), and a session on another engine still carries the parameters, so a refused
-    signup would write the address into the log. The rows in flight were in hand, so their
-    declared personal values, *held*, are what is removed (ADR 0190).
-    """
-    return withhold_values(str(exc), held)
 
 
 __all__ = [

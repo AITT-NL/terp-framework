@@ -28,6 +28,7 @@ import json
 import logging
 import pathlib
 import secrets
+import sqlite3
 import uuid
 from collections.abc import Iterator
 from typing import Annotated, Any
@@ -70,10 +71,11 @@ from terp.core import (
     settings,
 )
 from terp.core._internal.engine import get_engine, maintenance_engine, reset_engine
+from terp.core._driver_errors import refusal_record
 from terp.core._redaction import LoggedModel
 from terp.core.logging import RedactingFilter, StructuredFormatter, _protect_handler
 from terp.core.audit import emit_audit
-from terp.core.personal import _integrity_detail, _personal_in_flight
+from terp.core.personal import _personal_in_flight
 from terp.core.jobs import JobDefinition, JobVisibility
 from terp.core.personal import (
     MaskedModel,
@@ -525,30 +527,50 @@ def lane_session(terp_db_url: str) -> Iterator[Session]:
 
 
 def test_a_refused_duplicate_does_not_log_the_address(lane_session: Session) -> None:
-    # PostgreSQL repeats the conflicting key in its own detail, Key (email)=(...), and the
-    # refused flush expires the row that held it, which left nothing to withhold: the values
-    # are read before the flush now, so the key goes with them.
+    # The record is the rule's own words and names (ADR 0253), and the key is in neither.
     _Customers().create(lane_session, _CustomerCreate(email=_EMAIL, phone=_PHONE))
     with pytest.raises(ConflictError) as refused:
         _Customers().create(lane_session, _CustomerCreate(email=_EMAIL, phone=_PHONE))
-    detail = refused.value.log_context["integrity_error"]
-    assert "unique" in detail.lower() and PERSONAL in detail
-    _no_personal_value_in(detail)
+    record = refused.value.log_context
+    assert "unique" in record["integrity_error"].lower()
+    assert record["table"] == "pii_probe_customer"
+    _no_personal_value_in(json.dumps(record))
+    _no_personal_value_in(str(refused.value.__cause__.orig))  # type: ignore[union-attr]
 
 
 def test_a_refused_change_to_a_stored_row_does_not_log_the_address(lane_session: Session) -> None:
-    # A stored row is expired by its refused flush while the session waits for the rollback,
-    # so read afterwards it held nothing to withhold, and PostgreSQL's detail kept the address.
-    # The chokepoint reads the values before it flushes.
     service = _Customers()
     service.create(lane_session, _CustomerCreate(email=_EMAIL))
     other = service.create(lane_session, _CustomerCreate(email=_OTHER_EMAIL, phone=_PHONE))
     other.email = _EMAIL
     with pytest.raises(ConflictError) as refused:
         service._save(lane_session, other, AuditAction.UPDATED)
-    detail = refused.value.log_context["integrity_error"]
-    assert PERSONAL in detail
-    _no_personal_value_in(detail)
+    record = refused.value.log_context
+    assert record["table"] == "pii_probe_customer"
+    _no_personal_value_in(json.dumps(record))
+
+
+def test_a_trigger_that_repeats_the_address_has_it_withheld(terp_pg_url: str) -> None:
+    # A trigger writes its own message, the one refusal whose words can hold a row's value. The
+    # refused flush expires the row, so the chokepoint reads the values before it flushes.
+    engine = create_engine(terp_pg_url)
+    SQLModel.metadata.create_all(engine, tables=[_Customer.__table__])  # type: ignore[attr-defined]
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE FUNCTION refuse_customer() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+            "RAISE EXCEPTION 'customer %% is blocked', NEW.email USING ERRCODE = '23514'; END $$"
+        )
+        connection.exec_driver_sql(
+            "CREATE TRIGGER refuse_customer BEFORE INSERT ON pii_probe_customer "
+            "FOR EACH ROW EXECUTE FUNCTION refuse_customer()"
+        )
+    with Session(engine) as session, pytest.raises(ConflictError) as refused:
+        _Customers().create(session, _CustomerCreate(email=_EMAIL))
+    engine.dispose()
+    assert refused.value.log_context == {
+        "integrity_error": f"customer {PERSONAL} is blocked",
+        "error_code": "23514",
+    }
 
 
 def test_a_value_is_withheld_in_any_case_the_database_repeats_it() -> None:
@@ -647,8 +669,11 @@ def test_every_row_in_flight_loses_its_values(session: Session) -> None:
     first, second = _Customer(email=_EMAIL), _Customer(email=_OTHER_EMAIL, phone=_PHONE)
     session.add(first)
     session.add(second)
-    exc = IntegrityError("INSERT", {"a": _EMAIL, "b": _OTHER_EMAIL, "c": _PHONE}, Exception("dup"))
-    _no_personal_value_in(_integrity_detail(exc, _personal_in_flight(session, first)))
+    said = sqlite3.IntegrityError(f"{_EMAIL}, {_OTHER_EMAIL} and {_PHONE} are blocked")
+    said.sqlite_errorname = "SQLITE_CONSTRAINT_TRIGGER"
+    exc = IntegrityError("INSERT", {}, said)
+    record = refusal_record(exc, _personal_in_flight(session, first))
+    assert record["integrity_error"] == f"{PERSONAL}, {PERSONAL} and {PERSONAL} are blocked"
     session.expunge_all()
 
 
