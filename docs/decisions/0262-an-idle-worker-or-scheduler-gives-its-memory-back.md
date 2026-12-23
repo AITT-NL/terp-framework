@@ -6,6 +6,8 @@
 - **Amends:** [ADR 0227](0227-the-production-profile-runs-a-worker-and-a-scheduler-idle-until-there-is-work.md),
   decision 2 (the scheduler also idles where an engine is installed and no schedule is declared)
   and the consequence that an idle one is a process that has built the app.
+  [ADR 0049](0049-scheduler-cli-entrypoint.md) repeats decision 2 in its status line, which now
+  points here as well.
 - **Relates:** [ADR 0191](0191-readiness-asks-the-stores-a-deployment-requires-and-a-worker-reports-a-heartbeat.md),
   whose heartbeat stays as it is: the same file, the same keys, the same bound.
 
@@ -37,10 +39,15 @@ Two thirds of what an unused app held was two processes that wait.
 2. **The heartbeat does not change.** The old process beats once just before it hands over, and
    the small one counts on from there, so the healthcheck of an older profile reads it as before.
    A heartbeat that cannot be written is said once on stderr, and the process goes on.
-3. **No stop is lost.** SIGTERM and SIGINT are blocked just before that last beat. A blocked signal
-   waits, also through the `exec`, until the small process asks for it. It asks between two beats,
-   so a stop never interrupts a write. It then removes the heartbeat, prints the sentence the
-   command always printed, and ends with exit code 0.
+3. **A stop in the hand-over is not lost.** SIGTERM and SIGINT are blocked just before that last
+   beat. A blocked signal waits, also through the `exec`, until the small process asks for it. It
+   asks between two beats, so a stop never interrupts a write. It then removes the heartbeat,
+   prints the sentence the command always printed, and ends with exit code 0.
+
+   A signal is blocked for one thread. Where the app has started another, that one can take the
+   stop, so the command looks once more right before the `exec`. Only a stop that such a thread
+   takes during the `exec` call itself, less than a millisecond, is missed. The container then
+   ends when its stop grace runs out, and an idle process has nothing to lose.
 4. **Only the command line hands its process over.** `run_worker_command` and
    `run_scheduler_command` have a keyword `hand_over`, off by default, which `terp jobs` sets.
    Python code that calls them keeps its process.
@@ -61,7 +68,9 @@ Two thirds of what an unused app held was two processes that wait.
 - An app with work does not change: the same process, the same command line.
 - Memory at the start does not change. The app is built to decide, so each of the two needs about
   100 MiB for some seconds, and a memory limit has to leave room for that.
-- `docker top` shows `python -I -S .../_idle_process.py worker` for an idle worker.
+- `docker top` shows `python -I -S .../_idle_process.py worker` for an idle worker. A check that
+  looks for `terp jobs worker` in a list of processes no longer finds it. The profile's own check
+  reads the heartbeat.
 - `exec` ends every thread and runs no `atexit` handler. The two commands never start the app's
   lifespan, so nothing that starts there is lost. What logging and the output streams still hold is
   written out first. Something an app starts while it is imported, and relies on `atexit` to
@@ -75,8 +84,8 @@ There is no setting to turn it off, and no migration.
 
 ## Alternatives considered
 
-- **A shell loop** that writes the heartbeat. It holds 3 to 5 MiB less for each of the
-  two. It is also a second language that writes the heartbeat, a new process at each beat, and an assumption
+- **A shell loop** that writes the heartbeat. It holds 3 to 5 MiB less for each of the two. It is
+  also a second language that writes the heartbeat, a new process at each beat, and an assumption
   about what the image contains. The Python file is tested and measured by the coverage gate.
 - **Not running the two containers.** It saves the last 9 MiB of each, and brings back what ADR
   0227 rejected: a job added later that nobody runs.

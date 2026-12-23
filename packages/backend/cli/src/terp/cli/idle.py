@@ -41,12 +41,14 @@ def _become_the_small_process(
 ) -> None:
     """Replace this process, under the same process id, by one that only beats (ADR 0262).
 
-    Returns only where that cannot be done, or where *stopping* is set already. Python has to
-    know its own program, and the system has to be able to wait for a signal with a time limit:
-    Linux can, Windows and macOS cannot.
+    Returns only where that cannot be done, or where *stopping* is set. Python has to know its own
+    program, and the system has to be able to wait for a signal with a time limit: Linux can,
+    Windows and macOS cannot.
 
     The heartbeat is written just before, so there is no moment without one. The stop signals are
     blocked from before that beat, and a blocked signal waits for the small process to take it.
+    They are blocked for this thread only. Where the app started another, that one can take a
+    stop, so *stopping* is read last.
 
     ``exec`` ends every thread and runs no ``atexit`` handler, so what logging and the two output
     streams still hold is written out first. An application's lifespan is not started in these
@@ -60,11 +62,11 @@ def _become_the_small_process(
     argv += [str(heartbeat.stale_after), str(max(every, 0.0)), farewell]
     before = signal.pthread_sigmask(signal.SIG_BLOCK, _STOPS)
     try:
+        heartbeat.beat()
+        logging.shutdown()
+        sys.stdout.flush()
+        sys.stderr.flush()
         if not stopping.is_set():
-            heartbeat.beat()
-            logging.shutdown()
-            sys.stdout.flush()
-            sys.stderr.flush()
             os.execv(sys.executable, argv)  # noqa: S606 - this interpreter and this package's own file, no shell
     except OSError as exc:
         _logger.warning(

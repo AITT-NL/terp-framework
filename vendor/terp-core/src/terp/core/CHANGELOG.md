@@ -28,6 +28,9 @@ decision, 0001 onwards.
   again. Leave the memory limit of the two containers as it is: each still builds the app when it
   starts. An app that adds a job, an outbox or a schedule runs the full worker or scheduler from
   its next deploy, as before.
+- **A check of your own that looks for `terp jobs worker` or `terp jobs scheduler` in a list of
+  processes** no longer finds an idle one: it runs as `_idle_process.py`. Read the heartbeat, as the
+  production profile's health check does.
 - **Python code that calls `run_worker_command` or `run_scheduler_command`** keeps its own process.
   `run_scheduler_command` without a schedule now returns "scheduler idled until stopped" where an
   installed engine used to run.

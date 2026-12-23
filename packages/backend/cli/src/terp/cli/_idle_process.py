@@ -5,8 +5,9 @@ process that built the app and found nothing to do. It keeps a small process sma
 Terp, nothing installed, and no ``json``, which alone costs about a megabyte. The record is the
 one ``terp.cli.heartbeat.Heartbeat`` writes.
 
-The process before this one blocked SIGTERM and SIGINT, and a blocked signal waits. So a stop is
-never lost, however early it arrives, and never interrupts a write: it is taken between two beats.
+The process before this one blocked SIGTERM and SIGINT, and a blocked signal waits. So a stop that
+arrives before this program listens is not lost, and no stop interrupts a write: it is taken
+between two beats.
 """
 
 import os

@@ -1079,10 +1079,12 @@ Background jobs (terp.core.enqueue + JobCatalog)
   worker --forever` finishes the job it is running and gives the rest of its batch back
   (another worker takes it at once), and `terp jobs scheduler` lets its ticks in flight
   finish. A worker killed before that (the stop grace ran out) loses nothing: its job is
-  redelivered once its lease lapses, so a handler must tolerate running twice. Each loop beats
-  into <tmp>/terp-<worker|scheduler>.heartbeat, with its bound (worker: max(--lease-seconds,
-  --poll-seconds) + 30s; scheduler: 60s), and the production profile probes it. With nothing to
-  do (no terp-cap-outbox; no schedule, or beat fires them) each logs why and idles, app unloaded.
+  redelivered once its lease lapses, so a handler must tolerate running twice. Each
+  process writes a heartbeat from its own loop, <tmp>/terp-<worker|scheduler>.heartbeat, with
+  the bound it may not outgrow (worker: max(--lease-seconds, --poll-seconds) + 30s; scheduler:
+  60s); the production profile probes it (`terp guide deployment`). With nothing to do (no
+  terp-cap-outbox; no schedule, or beat fires them) each logs why, gives the app's memory back
+  and waits.
 - On Celery, the Terp task acknowledges a message only after the job ran (acks_late,
   reject_on_worker_lost), so a killed worker's job is redelivered. Set
   worker_prefetch_multiplier=1, and on Redis a visibility_timeout above your longest job.
