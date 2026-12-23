@@ -152,6 +152,17 @@
       ]
     },
     {
+      "id": "backend-reads",
+      "category": "backend-tests",
+      "command": "terp verify --only backend-reads",
+      "scope": [
+        "app/**",
+        "**/*.py",
+        "pyproject.toml",
+        "uv.lock"
+      ]
+    },
+    {
       "id": "diff-mutation",
       "category": "backend-tests",
       "command": "terp verify --profile full --only diff-mutation",

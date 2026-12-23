@@ -10,6 +10,7 @@ the in-process architecture check so the suite spawns no npm/uv toolchains.
 from __future__ import annotations
 
 import functools
+import inspect
 import itertools
 import json
 import pathlib
@@ -26,7 +27,7 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _CLI_SRC = _REPO_ROOT / "packages" / "backend" / "cli" / "src"
 sys.path.insert(0, str(_CLI_SRC))
 
-from terp.cli import main, profile_ids, verify_manifest
+from terp.cli import main, profile_ids, verify_checks, verify_manifest
 from terp.cli.verify import (
     PROFILES,
     VerifyCheck,
@@ -96,8 +97,14 @@ def test_every_in_process_runner_is_dispatched() -> None:
         check.runner for checks in PROFILES.values() for check in checks
     } - {"subprocess"}
     assert declared, "no in-process runners found — this test would check nothing"
+    branch = re.compile(r'check\.runner == "([a-z0-9-]+)"')
     source = (_CLI_SRC / "terp" / "cli" / "verify.py").read_text(encoding="utf-8")
-    dispatched = set(re.findall(r'check\.runner == "([a-z0-9-]+)"', source))
+    dispatched = set(branch.findall(source))
+    # The runners that live beside their checks are handed over as one set, each with a branch
+    # there; "rules" is the function's last line, which reads the check's id.
+    named = getattr(verify_checks, "NAMED_RUNNERS", frozenset())
+    if "check.runner in NAMED_RUNNERS" in source:
+        dispatched |= named & ({"rules"} | set(branch.findall(inspect.getsource(verify_checks.run_named_check))))
     missing = sorted(declared - dispatched)
     assert not missing, (
         f"{missing} declare an in-process runner that nothing dispatches. The chain's "
@@ -169,6 +176,10 @@ def test_the_full_profile_is_the_template_ci_surface() -> None:
         "production-readiness",
         "architecture",
         "backend-tests",
+        # ...and does every read of the app open, with nothing saved and with example rows? A
+        # test asks what somebody thought of; a list that answers 500 for everybody passes the
+        # type check, the rules and every test that does not ask for it (ADR 0257).
+        "backend-reads",
         # ...and could those tests have failed on the lines this change writes? A change
         # may not add a mutant no test notices (ADR 0232): coverage says a line ran, this
         # says a test would see it change. Its TypeScript half asks the same of the
