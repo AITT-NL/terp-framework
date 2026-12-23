@@ -14,6 +14,23 @@ For fields that nobody may change in some states, such as after approval, see te
       snapshot = self._snapshots.find(session, snapshot_id)   # None is an answer
 - A bespoke mutation must route through self._save(...) / self._remove(...) (never a
   raw session write), so it stays audited.
+- A rule about which rows may go overrides delete: read the row, refuse, else call super().
+  A rule about a change does the same in update:
+      def delete(self, session, entity_id):
+          if self.get(session, entity_id).status == "paid":
+              raise ConflictError("A paid invoice stays.")
+          super().delete(session, entity_id)
+  Somebody can save the row between that check and the removal. The removal is then refused
+  with a 409 stale_data, because get and find note the version of the row they hand out.
+  They note it until the transaction ends, so keep the check and the write in one. Other
+  reads (a list, base_query()) note nothing: hold such a row in a variable until the write.
+- A rule that counts OTHER rows ("a tool with an open loan stays") needs more, because a
+  loan can arrive after the count. If the tool is really removed, let the reference refuse:
+  declared RESTRICT or NO_ACTION (terp guide references), it answers 409 conflict.
+  A SoftDeleteMixin row is only stamped, so no reference refuses. Nor does one that is
+  declared CASCADE or SET_NULL. Then save the fact on the tool itself: lending sets
+  tool.status in the same write_transaction as the loan, and the rule reads that status.
+  Of two people who save one row at the same moment, the second gets a 409 stale_data.
 - A standalone service write commits once. To make several writes atomic, pass
   the same session to every service and choose the boundary explicitly. For
   example, return the IDs while the rows are still loaded.

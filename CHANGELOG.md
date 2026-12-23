@@ -10,6 +10,34 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
+## Unreleased
+
+- **A removal removes the row that was checked.** A service that reads a row, refuses if it may
+  not go and then calls `super().delete` could remove a version it had never checked, when
+  somebody saved the row in that moment. Such a removal now gets a 409 `stale_data`, for a row
+  that is removed and for one that is stamped as deleted. The same holds for an `update` with a
+  version that was read after the check. `get` and `find` note the version of the row they hand
+  out until the transaction ends, so no app has to change its code. `terp guide service` has the
+  rule for a removal, and what a rule needs that counts other rows (ADR 0254).
+
+- **Closing an account no longer blames a reference that did not refuse.** An app with
+  `AccountDeletion.REMOVE` deletes the account's row. When the account was saved in that moment, by
+  a sign-out on another device for example, the row stayed without its address and password, and
+  the log said that a reference refused. The answer is now a 409 `stale_data`, and the same request
+  again deletes the row (ADR 0254).
+
+### Upgrade notes
+
+- **A removal or a change can be refused where it went through before.** This only happens when
+  somebody else saved the row after the same transaction first read it by id. The same request
+  again reads the new row. A job that reads a row, works for a long time and then writes it in one
+  transaction can meet this more often: end the transaction after each row, or handle the 409.
+- **A test that changes a row through one session and removes it through another** gets the 409
+  if the second session read the row first. End its transaction, or call `session.refresh(row)`.
+- **Code that catches `ConflictError` around a removal** also catches this 409, because
+  `StaleDataError` is a kind of `ConflictError`. If it is there for a reference that refuses, let
+  `StaleDataError` pass before it.
+
 ## 0.54.0 — 2026-12-23
 
 - Generated backends can choose Python 3.13 and the graphics libraries listed
