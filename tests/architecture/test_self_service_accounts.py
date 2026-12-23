@@ -29,6 +29,7 @@ from terp.core import (
     Principal,
     RateLimit,
     Roles,
+    StaleDataError,
     get_principal,
     mark_shared_throttle_store,
     settings,
@@ -524,6 +525,19 @@ def test_a_removal_a_reference_refuses_closes_the_account_by_scrubbing_it(
     assert (user.is_active, user.hashed_password, user.email) == (False, None, f"closed-{user_id.hex}@closed.invalid")
     assert "scrubbed instead" in caplog.text and "leaving@example.test" not in caplog.text
     engine.dispose()
+
+
+def test_an_account_that_somebody_saved_since_it_was_checked_is_not_closed(engine: Any) -> None:
+    """No reference refused here (ADR 0254), so the account is not scrubbed either: 409, and nothing has changed."""
+    user_id, users = _user(engine, "leaving@example.test"), UsersService()
+    with Session(engine) as session:
+        assert users.get(session, user_id).is_active  # an app's own check, which does not hold the row
+        with Session(engine) as other:
+            users.revoke_sessions(other, user_id)
+        with pytest.raises(StaleDataError):
+            users.close_account(session, user_id, remove=True)
+    (user,) = _rows(engine, User)
+    assert (user.is_active, user.email) == (True, "leaving@example.test")
 
 
 def test_closing_is_refused_without_a_session_a_password_or_an_active_account(engine: Any, mail: CapturingMailTransport) -> None:
