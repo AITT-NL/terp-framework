@@ -7,13 +7,25 @@ one ``terp.cli.heartbeat.Heartbeat`` writes.
 
 The process before this one blocked SIGTERM and SIGINT, and a blocked signal waits. So a stop that
 arrives before this program listens is not lost, and no stop interrupts a write: it is taken
-between two beats.
+between two beats. It also blocked the signals the app handled. Those are never taken here.
 """
 
 import os
 import signal
 import sys
 import time
+
+
+def say(descriptor: int, text: str) -> None:
+    """Write *text*, or go on where nobody can read it.
+
+    ``sys.stderr`` would keep what it could not write, try again at the end, and change the exit
+    code to 120.
+    """
+    try:
+        os.write(descriptor, f"{text}\n".encode("utf-8", "backslashreplace"))
+    except OSError:
+        pass
 
 
 def main(role: str, path: str, stale_after: str, every: str, farewell: str) -> None:
@@ -32,21 +44,22 @@ def main(role: str, path: str, stale_after: str, every: str, farewell: str) -> N
             os.replace(partial, path)
         except OSError as exc:
             if not failing:
-                sys.stderr.write(
+                say(
+                    2,
                     f"the {role} heartbeat could not be written to {path} ({exc}); its "
-                    "healthcheck will report it unhealthy until it can\n"
+                    "healthcheck will report it unhealthy until it can",
                 )
             failing = True
             continue
         if failing:
-            sys.stderr.write(f"the {role} heartbeat is written to {path} again\n")
+            say(2, f"the {role} heartbeat is written to {path} again")
         failing = False
     for left in (partial, path):
         try:
             os.unlink(left)
         except OSError:
             pass  # not there, or not ours to remove
-    sys.stdout.write(f"{farewell}\n")
+    say(1, farewell)
 
 
 if __name__ == "__main__":
