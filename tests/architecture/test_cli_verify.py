@@ -3664,6 +3664,16 @@ def test_the_manifest_states_what_is_not_checked_here() -> None:
         assert entry.get("delegated_to") or entry.get("instead"), entry
 
 
+def test_what_is_said_of_test_efficacy_names_the_check_that_asks_it_and_its_edges() -> None:
+    """The full profile asks whether a test would fail, of the lines a change writes. The entry
+    said nothing did, which sent its reader to do by hand what one command does."""
+    stated = {entry["id"]: entry for entry in verify_manifest("full")["not_checked_here"]}
+    entry = stated["test-efficacy"]
+    assert "terp verify --profile full" in entry["instead"]
+    for edge in ("lines a change writes", "older code", "route handler", "wording of a text"):
+        assert edge in entry["reason"], edge
+
+
 def test_a_non_goal_is_never_also_a_check() -> None:
     """The two halves must not contradict each other: a profile that quietly grew a
     formatting check while the manifest still says formatting is ungated is worse than

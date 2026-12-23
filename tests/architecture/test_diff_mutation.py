@@ -127,9 +127,7 @@ def test_a_test_root_that_does_not_exist_yet_is_not_handed_to_pytest(
     assert "each detected by a test" in report
 
 
-def test_a_mutant_on_a_changed_line_no_test_notices_is_red_and_shown(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_mutant_on_a_changed_line_no_test_notices_is_red_and_shown(tmp_path: pathlib.Path) -> None:
     root = _project(tmp_path)
     _write(root, {
         # An equivalent mutant: at value == ceiling both return the same number.
@@ -139,19 +137,20 @@ def test_a_mutant_on_a_changed_line_no_test_notices_is_red_and_shown(
         # A file Git does not track yet is written whole, and nothing tests it.
         "app/fresh.py": "def double(a):\n    return a + a\n",
     })
-    monkeypatch.setattr(diff_mutation, "_SHOWN", 1)
     code, report, extra = run_diff_mutation(root)
     assert (code, extra) == (1, {}), report
     assert report.startswith("2 of 2 mutant(s) on the lines this change writes went unnoticed")
     assert "app/calc.py:10: app.calc.x_capped__mutmut_1 survived every test that runs it" in report
     assert "-    if value > ceiling:\n      +    if value >= ceiling:" in report
-    assert "... and 1 more" in report
+    assert "app/fresh.py:2: app.fresh.x_double__mutmut_1 no test runs it" in report
+    # Every place once more, at the end, where the JSON envelope keeps it.
+    assert (
+        "All places no test notices (line, and how many when more than one):\n"
+        "  app/calc.py: 10\n  app/fresh.py: 2\nEach is a change to a line"
+    ) in report
+    assert "Ran out of time" not in report
     assert "`# arch-allow-no-mutation-pragmas: <why the two are equivalent>`" in report
     assert "never an agent's" in report
-    # Run one at a time, the untested file names its own finding.
-    monkeypatch.setattr(diff_mutation, "_SHOWN", 10)
-    code, report, _extra = run_diff_mutation(root)
-    assert "app/fresh.py:2: app.fresh.x_double__mutmut_1 no test runs it" in report
 
 
 def test_a_project_below_its_repository_root_judges_its_own_change(tmp_path: pathlib.Path) -> None:
@@ -508,33 +507,298 @@ def test_the_functions_mutated_are_mutmut_s_own_by_its_own_names(
     assert unmutated == [(10, "handler", "decorated")]
 
 
+def _record(where: pathlib.Path, codes: dict[int, int | None]) -> None:
+    """mutmut's record of ``app/calc.py`` with one mutant on each line, ended with that code."""
+    meta = where / "mutants" / "app" / "calc.py.meta"
+    meta.parent.mkdir(parents=True, exist_ok=True)
+    meta.write_text(json.dumps({
+        "exit_code_by_key": {f"app.calc.x_f__mutmut_{line}": code for line, code in codes.items()},
+        "source_span_by_key": {f"app.calc.x_f__mutmut_{line}": [line, 4, line, 9] for line in codes},
+    }), encoding="utf-8")
+
+
 def test_judge_reads_every_mutant_on_a_changed_line(tmp_path: pathlib.Path) -> None:
     """A mutant the run never named is judged too: a missing verdict is not a pass."""
-    meta = tmp_path / "mutants" / "app" / "calc.py.meta"
-    meta.parent.mkdir(parents=True)
-    keys = {
-        "app.calc.x_f__mutmut_1": (1, [2, 4, 2, 9]),
-        "app.calc.x_f__mutmut_2": (0, [3, 4, 3, 9]),
-        "app.calc.x_f__mutmut_3": (36, [3, 10, 4, 2]),
-        "app.calc.x_g__mutmut_1": (None, [6, 4, 6, 9]),
-        "app.calc.x_g__mutmut_2": (99, [6, 10, 6, 12]),
-        "app.calc.x_h__mutmut_1": (0, [12, 4, 12, 9]),
-    }
-    meta.write_text(json.dumps({
-        "exit_code_by_key": {key: code for key, (code, _span) in keys.items()},
-        "source_span_by_key": {key: span for key, (_code, span) in keys.items()},
-    }), encoding="utf-8")
-    judged, unmutated, findings, made = judge(tmp_path, {"app/calc.py": {2, 3, 4, 6, 7}})
-    assert (judged, unmutated) == (5, 1)
-    assert made == {"app.calc.x_f", "app.calc.x_g", "app.calc.x_h"}
-    assert findings == [
-        ("app/calc.py", 3, "app.calc.x_f__mutmut_2", "survived every test that runs it"),
-        ("app/calc.py", 6, "app.calc.x_g__mutmut_1", "was not run"),
-        ("app/calc.py", 6, "app.calc.x_g__mutmut_2", "ended with exit code 99"),
+    _record(tmp_path, {2: 1, 3: 0, 4: 5, 5: 33, 6: None, 7: 34, 8: 99, 12: 0})
+    judged, unmutated, findings, _unfinished = judge(tmp_path, {"app/calc.py": {2, 3, 4, 5, 6, 7, 8, 9}})
+    assert (judged, unmutated) == (7, 1)
+    assert [(line, status) for _path, line, _key, status in findings] == [
+        (3, "survived every test that runs it"),
+        (4, "no test runs it"),
+        (5, "no test runs it"),
+        (6, "was not run"),
+        (7, "was skipped"),
+        (8, "ended with exit code 99"),
     ]
-    meta.write_text("{}", encoding="utf-8")
+    assert findings[0][:3] == ("app/calc.py", 3, "app.calc.x_f__mutmut_3")
+    (tmp_path / "mutants" / "app" / "calc.py.meta").write_text("{}", encoding="utf-8")
     with pytest.raises(MutationError, match="mutmut left no readable record of app/calc.py's mutants"):
         judge(tmp_path, {"app/calc.py": {2}})
+
+
+def test_a_mutant_a_test_failed_on_crashed_or_never_ends_is_caught(tmp_path: pathlib.Path) -> None:
+    """-27 is SIGPROF, which ends a test that used far more processor time than it ever took."""
+    _record(tmp_path, {1: 1, 2: 3, 3: -11, 4: -27})
+    judged, _unmutated, findings, unfinished = judge(tmp_path, {"app/calc.py": {1, 2, 3, 4}})
+    assert (judged, findings, list(unfinished)) == (4, [], [])
+
+
+@pytest.mark.parametrize("code", [24, 36, 152, 255, -24, -9])
+def test_a_mutant_the_machine_stopped_has_no_verdict(tmp_path: pathlib.Path, code: int) -> None:
+    """The clock ran out, or the system ended the process for its memory: neither is a test's doing."""
+    _record(tmp_path, {1: 1, 2: code, 3: 0})
+    judged, _unmutated, findings, unfinished = judge(tmp_path, {"app/calc.py": {1, 2, 3}})
+    assert judged == 3
+    assert [line for _path, line, _key, _status in findings] == [3]
+    assert unfinished == [("app/calc.py", 2)]
+
+
+class _Runs:
+    """Every ``mutmut run`` the check started: what it was handed, and each mutant's exit code."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.args: list[tuple[str, ...]] = []
+        self.codes: dict[str, int | None] = {}
+        real = diff_mutation._mutmut
+
+        def mutmut(where: pathlib.Path, *args: str, **more: object) -> subprocess.CompletedProcess[str]:
+            done = real(where, *args, **more)
+            if args[0] == "run":
+                self.args.append(args)
+                for meta in (where / "mutants").rglob("*.meta"):
+                    self.codes.update(json.loads(meta.read_text(encoding="utf-8"))["exit_code_by_key"])
+            return done
+
+        monkeypatch.setattr(diff_mutation, "_mutmut", mutmut)
+
+
+@pytest.fixture
+def runs(monkeypatch: pytest.MonkeyPatch) -> _Runs:
+    return _Runs(monkeypatch)
+
+
+#: A scratch project's own ``conftest.py``: the limits a mutant's test gets, short enough to wait
+#: for. mutmut imports it before the first mutant's process, which inherits what it sets. The
+#: memory limit here is a net for the machine these tests run on, whatever the check itself does.
+SHORT_LIMITS = """\
+import resource
+import sys
+
+resource.setrlimit(resource.RLIMIT_DATA, (1024 * 1024 * 1024, resource.getrlimit(resource.RLIMIT_DATA)[1]))
+clock = sys.modules.get("terp.core._testing_clock")
+if clock is not None:
+    clock.LEAST = 0.5
+    clock.ROOM = 64 * 1024 * 1024
+"""
+
+LOOPS = """\
+def pages(total, size):
+    count = 0
+    at = 0
+    while at < total:
+        count += 1
+        at += size
+    return count
+
+
+def filled(total, size):
+    rows = []
+    at = 0
+    while at < total:
+        rows.append(at)
+        at += size
+    return rows
+"""
+
+
+def test_a_loop_that_never_ends_is_caught_however_long_the_clock_allows(
+    tmp_path: pathlib.Path, runs: _Runs
+) -> None:
+    """The mutants of ``at += size`` never leave the loop, and one of them fills a list as well."""
+    root = _project(tmp_path, {
+        "app/loops.py": LOOPS.replace("at += size", "at = at + size + 0"),
+        "tests/conftest.py": SHORT_LIMITS,
+        "tests/test_loops.py": (
+            "from app.loops import filled, pages\n\n\ndef test_pages():\n    assert pages(5, 2) == 3\n"
+            "\n\ndef test_filled():\n    assert filled(5, 2) == [0, 2, 4]\n"
+        ),
+    })
+    _write(root, {"app/loops.py": LOOPS})
+    code, report, _extra = run_diff_mutation(root)
+    assert code == 0, report
+    assert "each detected by a test" in report
+    ended = {key: status for key, status in runs.codes.items() if status is not None}
+    # The processor time ended the one, and a MemoryError failed the test of the other.
+    assert sorted(set(ended.values())) == [-27, 1], ended
+    assert {key.rpartition(".")[2].partition("__")[0] for key, status in ended.items() if status == -27} == {"x_pages"}
+
+
+def test_a_wait_that_never_ends_has_no_verdict_and_says_what_to_do(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, runs: _Runs
+) -> None:
+    """It uses no processor time, so only the clock stops it, as it stops a test on a busy machine."""
+    assert hasattr(diff_mutation, "_CLOCK_S"), "mutmut's own limit is not set by the check"
+    monkeypatch.setattr(diff_mutation, "_CLOCK_S", 0.2)
+    root = _project(tmp_path, {"tests/conftest.py": SHORT_LIMITS})
+    _write(root, {
+        "app/calc.py": CALC + "\n\ndef wait_for(event):\n    return event.wait(timeout=0.01)\n",
+        "tests/test_wait.py": (
+            "import threading\n\nfrom app.calc import wait_for\n\n\ndef test_wait():\n"
+            "    assert wait_for(threading.Event()) is False\n"
+        ),
+    })
+    code, report, extra = run_diff_mutation(root)
+    assert (code, extra) == (1, {}), report
+    assert -24 in runs.codes.values(), runs.codes
+    first, _, rest = report.partition("\n")
+    assert "ran out of time or memory" in first
+    assert "Ran out of time or memory, so nobody knows whether a test notices them:\n  app/calc.py: 10" in rest
+    assert "`terp verify --profile full --only diff-mutation` again when less is running" in rest
+    assert rest.endswith("give\nthat wait or that loop a limit, so that the test fails.")
+    # Never called unnoticed: whatever else is on the line, this one is not in that list.
+    unnoticed = sum(status == 0 for status in runs.codes.values())
+    assert (f"{unnoticed} of" in first and "went unnoticed" in first) == bool(unnoticed)
+
+
+def test_a_slow_test_on_the_untouched_code_turns_nothing_red(tmp_path: pathlib.Path) -> None:
+    """mutmut runs the suite twice before the first mutant; the second run is slow here."""
+    root = _project(tmp_path, {
+        "tests/conftest.py": SHORT_LIMITS + (
+            "\nimport os\nimport time\n\nimport pytest\n\n\n@pytest.fixture\ndef slow():\n"
+            "    os.environ['RUNS'] = str(int(os.environ.get('RUNS', '0')) + 1)\n"
+            "    until = time.process_time() + (1.5 if os.environ['RUNS'] == '2' else 0)\n"
+            "    while time.process_time() < until:\n        pass\n"
+        ),
+    })
+    _write(root, {
+        "app/calc.py": CALC + "\n\ndef over(value, limit):\n    return value > limit\n",
+        "tests/test_over.py": (
+            "from app.calc import over\n\n\ndef test_over(slow):\n"
+            "    assert over(6, 5) and not over(5, 5) and not over(4, 5)\n"
+        ),
+    })
+    code, report, _extra = run_diff_mutation(root)
+    assert code == 0, report
+
+
+STEPS = """\
+def steps(value, limit):
+    first = value + 1
+    return first > limit
+"""
+STEPS_TEST = (
+    "from app.steps import steps\n\n\ndef test_steps():\n"
+    "    assert steps(5, 5) and not steps(4, 5) and not steps(3, 5)\n"
+)
+
+
+def test_only_the_mutants_of_the_changed_lines_run_on_the_cpus_there_are(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, runs: _Runs
+) -> None:
+    monkeypatch.setattr(diff_mutation, "usable_cpus", lambda: 3, raising=False)
+    root = _project(tmp_path, {
+        "app/steps.py": STEPS.replace("first > limit", "limit < first"), "tests/test_steps.py": STEPS_TEST,
+    })
+    _write(root, {
+        "app/steps.py": STEPS,
+        # Every mutant of this one is asked about, so its function is named, not each mutant.
+        "app/calc.py": CALC + "\n\ndef over(value, limit):\n    return value > limit\n",
+        "tests/test_over.py": (
+            "from app.calc import over\n\n\ndef test_over():\n"
+            "    assert over(6, 5) and not over(5, 5) and not over(4, 5)\n"
+        ),
+    })
+    code, report, _extra = run_diff_mutation(root)
+    assert code == 0, report
+    (args,) = runs.args
+    ran = {key for key, status in runs.codes.items() if status is not None}
+    assert {key.partition("__mutmut_")[0] for key in ran} == {"app.steps.x_steps", "app.calc.x_over"}
+    # `value + 1` has mutants of its own, on a line the change did not write.
+    left = {key for key in set(runs.codes) - ran if key.startswith("app.steps.")}
+    assert left, runs.codes
+    assert args[:3] == ("run", "--max-children", "3")
+    assert set(args[3:]) == {"app.calc.x_over__mutmut_*", *(key for key in ran if key.startswith("app.steps."))}
+
+
+def test_a_change_no_mutant_touches_starts_no_test(tmp_path: pathlib.Path, runs: _Runs) -> None:
+    root = _project(tmp_path, {
+        "app/steps.py": STEPS.replace("return first > limit", "ok = first > limit\n    return ok"),
+        "tests/test_steps.py": STEPS_TEST,
+    })
+    _write(root, {"app/steps.py": STEPS.replace("return first > limit", "ok = first > limit\n    return (ok)")})
+    code, report, extra = run_diff_mutation(root)
+    assert (code, extra) == (0, {"applicable": False}), report
+    assert "no mutant mutmut makes touches the 1 changed line(s)" in report
+    assert runs.args == []
+
+
+def test_the_wording_of_a_text_is_not_asked_about(tmp_path: pathlib.Path, runs: _Runs) -> None:
+    root = _project(tmp_path, {"app/words.py": "def word():\n    return 'Not found'\n"})
+    _write(root, {"app/words.py": "def word():\n    return 'Nothing found'\n"})
+    code, report, extra = run_diff_mutation(root)
+    assert (code, extra) == (0, {"applicable": False}), report
+    assert "the wording of a text aside" in report
+    assert runs.args == []
+
+
+def test_a_text_in_a_condition_is_still_asked_about(tmp_path: pathlib.Path) -> None:
+    """``==`` against ``!=`` is a question about behaviour, whatever the text says."""
+    root = _project(tmp_path)
+    _write(root, {
+        "app/calc.py": CALC + "\n\ndef paid(status, total):\n    if status == 'paid':\n"
+        "        return 0\n    return total\n",
+        "tests/test_paid.py": (
+            "from app.calc import paid\n\n\ndef test_paid():\n    paid('paid', 5)\n    assert paid('open', 0) == 0\n"
+        ),
+    })
+    code, report, _extra = run_diff_mutation(root)
+    assert code == 1, report
+    assert "-    if status == 'paid':\n      +    if status != 'paid':" in report
+    assert "'XXpaidXX'" not in report and "'PAID'" not in report
+
+
+def test_every_place_is_listed_at_the_end_however_many_there_are(tmp_path: pathlib.Path) -> None:
+    from terp.cli.verify import _OUTPUT_TAIL_CHARS
+
+    root = _project(tmp_path)
+    _write(root, {"app/many.py": "".join(f"def f{n}(a):\n    return a > {n}\n\n\n" for n in range(30))})
+    code, report, _extra = run_diff_mutation(root)
+    assert code == 1
+    kept = report[-_OUTPUT_TAIL_CHARS:]
+    places = kept.partition("All places no test notices")[2]
+    listed = places.partition("app/many.py: ")[2].partition("\n")[0]
+    assert listed == ", ".join(str(2 + 4 * n) for n in range(30))
+    assert report.count(" no test runs it\n") == 10
+    assert "more, in the list below" in report
+    assert "Write the test that tells the two apart" in places
+
+
+@pytest.mark.parametrize(
+    ("program", "said"),
+    [
+        ("raise SystemExit('no such module')", "mutmut could not list the mutants of the changed files"),
+        ("{list}\nmade['app/calc.py']['app.calc.x_over__mutmut_99'] = [10, 10]\nprint(json.dumps(made))",
+         "so some have no verdict"),
+    ],
+)
+def test_a_list_mutmut_cannot_give_or_does_not_run_is_red(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, program: str, said: str
+) -> None:
+    listing = getattr(diff_mutation, "_LIST", None)
+    assert listing is not None, "the check does not ask mutmut which mutants it makes"
+    monkeypatch.setattr(diff_mutation, "_LIST", program.replace("{list}", listing.replace("print(json.dumps(made))", "")))
+    root = _project(tmp_path)
+    _write(root, {
+        "app/calc.py": CALC + "\n\ndef over(value, limit):\n    return value > limit\n",
+        "tests/test_over.py": (
+            "from app.calc import over\n\n\ndef test_over():\n"
+            "    assert over(6, 5) and not over(5, 5) and not over(4, 5)\n"
+        ),
+    })
+    code, report, _extra = run_diff_mutation(root)
+    assert code == 1, report
+    assert report.startswith("diff-mutation cannot judge this change: ")
+    assert said in report
 
 
 def test_the_copy_holds_what_git_would_track_and_terp_s_configuration(tmp_path: pathlib.Path) -> None:
@@ -559,8 +823,11 @@ def test_the_copy_holds_what_git_would_track_and_terp_s_configuration(tmp_path: 
     assert 'source_paths = ["app/new.py"]' in written
     assert 'also_copy = [".gitignore", "app", "tests"]' in written
     assert 'pytest_add_cli_args_test_selection = ["tests"]' in written
-    assert ('pytest_add_cli_args = ["-p", "no:cacheprovider", "--ignore=tests/deep/test_rules.py", '
+    assert ('pytest_add_cli_args = ["-p", "no:cacheprovider", "-p", "terp.core._testing_clock", "--ignore=tests/deep/test_rules.py", '
             '"--ignore=tests/test_architecture.py"]') in written
+    # No mutant that only changes a text, and a limit on the clock far beyond a healthy test.
+    assert 'disable_mutation_types = ["string.wrap", "string.lower", "string.upper"]' in written
+    assert "timeout_constant = 10.0" in written
 
 
 def test_terp_verify_runs_it_in_the_full_profile(

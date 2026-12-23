@@ -15,6 +15,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+from typing import Any
 
 import pytest
 
@@ -80,6 +81,13 @@ def _empty_report(tmp_path: pathlib.Path) -> pathlib.Path:
     empty = tmp_path / "empty.json"
     empty.write_text('{"schemaVersion": "1.0", "files": {}}', encoding="utf-8")  # as Stryker writes it
     return empty
+
+
+def _judged(report: dict, written: dict[str, set[int]]) -> Any:
+    """What :func:`judge` read, by name; a bare tuple holds nothing a new question can be read from."""
+    found = judge(report, written)
+    assert hasattr(found, "refused"), "judge() does not count what the type check answers"
+    return found
 
 
 def _project(root: pathlib.Path, *, core: str = "10.1.1", runner: str = "10.1.1") -> pathlib.Path:
@@ -159,8 +167,18 @@ def test_a_change_whose_every_mutant_a_test_notices_is_green(tmp_path: pathlib.P
     assert seen["script"] == str(root / "frontend/node_modules/@stryker-mutator/core/bin/stryker.js")
     config = seen["config"]
     assert config["mutate"] == [_at(root, "src/modules/pricing/limits.ts", "1-3")]
-    assert config["testRunner"] == "vitest"
-    assert config["plugins"] == ["@stryker-mutator/vitest-runner"]
+    # Terp's plugin, by its path in the installed command line tool: an app installs nothing for
+    # it. It holds the runner that limits processor time, and the type check.
+    assert config["plugins"][0] == "@stryker-mutator/vitest-runner"
+    plugin = config["plugins"][-1]
+    assert pathlib.Path(plugin).is_absolute() and pathlib.Path(plugin).is_file()
+    assert (config["testRunner"], config["checkers"]) == ("terp", ["terp"])
+    # Stryker's own limit is on the clock, so far away that only a test that waits meets it.
+    assert config["timeoutMS"] == 300_000
+    # The wording of a text is not asked about; how many workers is Stryker's to say, as Node
+    # follows a container's quota by itself.
+    assert config["mutator"] == {"excludedMutations": ["StringLiteral"]}
+    assert "concurrency" not in config
     # The whole suite runs, so a file no test imports is asked about too.
     assert config["vitest"] == {"configFile": "vitest.config.ts", "related": False}
     # Each mutant's own tests, a fresh run every time, and the verdict read from the report.
@@ -398,10 +416,10 @@ def test_judge_reads_only_the_mutants_wholly_on_written_lines() -> None:
     data["files"]["src/elsewhere.ts"] = {"source": "", "mutants": [{"id": "x", "status": "Survived"}]}
     record = data["files"]["src/modules/pricing/limits.ts"]
     record["mutants"].append({**record["mutants"][0], "id": "late", "status": "Unheard"})
-    judged, excused, touched, findings = judge(data, {LIMITS: {1, 2, 3, 4, 5, 6, 8, 9, 10}})
-    assert (judged, excused) == (9, 0)
-    assert (LIMITS, 7) not in touched and (LIMITS, 9) in touched
-    statuses = [name for _path, _line, name, _shown in findings]
+    found = _judged(data, {LIMITS: {1, 2, 3, 4, 5, 6, 8, 9, 10}})
+    assert (found.judged, found.excused) == (9, 0)
+    assert (LIMITS, 7) not in found.touched and (LIMITS, 9) in found.touched
+    statuses = [name for _path, _line, name, _shown in found.findings]
     assert statuses == [
         "EqualityOperator survived every test that covers it",
         "BlockStatement no test covers it",
@@ -409,8 +427,8 @@ def test_judge_reads_only_the_mutants_wholly_on_written_lines() -> None:
         "MethodExpression no test covers it",
     ]
     # A mutant spanning a line the change did not write is not this change's.
-    judged, _excused, _touched, findings = judge(data, {LIMITS: {2, 9}})
-    assert judged == 5 and len(findings) == 2
+    found = _judged(data, {LIMITS: {2, 9}})
+    assert found.judged == 5 and len(found.findings) == 2
 
 
 @pytest.mark.parametrize(
@@ -446,27 +464,170 @@ def test_a_line_is_only_comment_when_nothing_else_can_be_on_it(line: str, commen
     assert _comment(line) is comment
 
 
-def test_judge_reads_every_status_stryker_gives() -> None:
-    def mutant(ident: str, status: str, **more: object) -> dict:
-        return {"id": ident, "mutatorName": "EqualityOperator", "replacement": "a >= b", "status": status,
-                "location": {"start": {"line": 1, "column": 8}, "end": {"line": 1, "column": 13}}, **more}
+CRASHED = (
+    "Test runner crashed. Tried twice to restart it without any luck. Last time the error message was: "
+    "ChildProcessCrashedError: Child process [pid 62] exited unexpectedly with exit code {}. "
+    "Last part of stdout and stderr was:\n\tthe end"
+)
 
-    mutants = [
-        mutant("1", "Killed"), mutant("2", "Timeout"), mutant("3", "RuntimeError"),
-        mutant("4", "Survived", coveredBy=["t1"]), mutant("5", "Survived"), mutant("6", "Survived", static=True),
-        mutant("7", "NoCoverage"), mutant("8", "CompileError"), mutant("9", "Pending"), mutant("10", "Ignored"),
-    ]
-    report = {"files": {"src/a.ts": {"source": "return a > b;\n", "mutants": mutants}}}
-    judged, excused, touched, findings = judge(report, {"frontend/src/a.ts": {1}})
-    assert (judged, excused, touched) == (9, 1, {("frontend/src/a.ts", 1)})
-    assert [name.removeprefix("EqualityOperator ") for _path, _line, name, _shown in findings] == [
+
+def _mutant(ident: str, status: str, reason: str | None = None, *, line: int = 1, **more: object) -> dict:
+    given = {} if reason is None else {"statusReason": reason}
+    return {"id": ident, "mutatorName": "EqualityOperator", "replacement": "a >= b", "status": status,
+            "location": {"start": {"line": line, "column": 8}, "end": {"line": line, "column": 13}}, **given, **more}
+
+
+def _report(*mutants: dict, lines: int = 1) -> dict:
+    return {"files": {"src/a.ts": {"source": "return a > b;\n" * lines, "mutants": list(mutants)}}}
+
+
+def test_judge_reads_every_status_stryker_gives() -> None:
+    found = _judged(_report(
+        _mutant("1", "Killed"), _mutant("3", "RuntimeError"), _mutant("4", "Survived", coveredBy=["t1"]),
+        _mutant("5", "Survived"), _mutant("6", "Survived", static=True), _mutant("7", "NoCoverage"),
+        _mutant("9", "Pending"),
+    ), {"frontend/src/a.ts": {1}})
+    assert (found.judged, found.excused, found.touched) == (7, 0, {("frontend/src/a.ts", 1)})
+    assert [name.removeprefix("EqualityOperator ") for _path, _line, name, _shown in found.findings] == [
         "survived every test that covers it",
         "no test covers it",  # every test ran and none reached it: a file no test loads
         "survived every test that covers it",  # module-level code every test loads
         "no test covers it",
-        "was caught only by a type check",
         "was not run",
     ]
+
+
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        ("Timeout", "Hit limit reached (301/300)"),  # Stryker counted how often it was reached
+        ("Timeout", "used 30s of processor time without ending"),  # Terp's own limit
+        ("RuntimeError", "An error occurred outside of a test run: boom"),
+        # The process ended itself, as it does at its own memory limit, and did so again.
+        ("RuntimeError", CRASHED.format("1 (without signal)")),
+        ("RuntimeError", CRASHED.format("null (SIGSEGV)")),
+        ("RuntimeError", CRASHED.format("1 (without signal)") + " (SIGKILL)"),
+    ],
+)
+def test_a_mutant_that_never_ends_or_crashes_its_tests_is_caught(status: str, reason: str) -> None:
+    found = _judged(_report(_mutant("1", status, reason, coveredBy=["t1"])), {"frontend/src/a.ts": {1}})
+    assert (found.judged, found.findings, found.unfinished) == (1, [], [])
+
+
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        ("Timeout", None),  # Stryker's clock ran out, which it says nothing about
+        ("RuntimeError", CRASHED.format("null (SIGKILL)")),  # the system out of memory
+    ],
+)
+def test_a_mutant_the_machine_stopped_has_no_verdict(status: str, reason: str | None) -> None:
+    found = _judged(
+        _report(_mutant("1", status, reason, coveredBy=["t1"]), _mutant("2", "Killed")), {"frontend/src/a.ts": {1}}
+    )
+    assert (found.judged, found.findings, found.unfinished) == (2, [], [("frontend/src/a.ts", 1)])
+
+
+def test_a_mutant_the_type_check_refuses_is_answered_only_where_a_test_covers_it() -> None:
+    """Stryker asks the type check before it looks at who covers what: with neither ``coveredBy``
+    nor ``static`` no test loads the file, and that stays the finding."""
+    refused = "refused by the type check"
+    found = _judged(_report(
+        _mutant("1", "CompileError", refused, coveredBy=["t1"]), _mutant("2", "CompileError", refused, static=True),
+        _mutant("3", "CompileError", refused), _mutant("4", "CompileError", refused, coveredBy=[]),
+    ), {"frontend/src/a.ts": {1}})
+    assert (found.judged, found.refused) == (2, 2)
+    assert [name for _path, _line, name, _shown in found.findings] == ["EqualityOperator no test covers it"] * 2
+
+
+def test_a_text_left_out_is_never_called_excused_by_a_comment() -> None:
+    found = _judged(_report(
+        _mutant("1", "Ignored", 'Ignored because of excluded mutation "StringLiteral"'),
+        _mutant("2", "Ignored", "the two are one: a counted reason"), _mutant("3", "Ignored"),
+    ), {"frontend/src/a.ts": {1}})
+    assert (found.judged, found.texts, found.excused) == (0, 1, 2)
+
+
+def _run(tmp_path: pathlib.Path, stryker: _Stryker, data: dict, lines: int = 1) -> tuple[int, str, dict[str, object]]:
+    """The check over ``src/a.ts`` with *data* as Stryker's report of it."""
+    root = _project(tmp_path / "app")
+    _write(root, {"frontend/src/a.ts": "return a > b;\n" * lines})
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    stryker(path)
+    return run_frontend_diff_mutation(root)
+
+
+def test_a_green_report_says_what_was_not_asked_of_the_tests(tmp_path: pathlib.Path, stryker: _Stryker) -> None:
+    code, report, extra = _run(tmp_path, stryker, _report(
+        _mutant("1", "Killed"), _mutant("2", "CompileError", static=True), _mutant("3", "CompileError", static=True),
+        _mutant("4", "Ignored", 'Ignored because of excluded mutation "StringLiteral"'),
+    ))
+    assert (code, extra) == (0, {}), report
+    assert report.startswith("1 mutant(s) on the lines this change writes in 1 frontend file(s), each detected by a test")
+    assert report.endswith("; 2 refused by the type check; 1 text(s) not asked)")
+
+
+def test_lines_only_the_type_check_answers_are_a_pass_that_says_so(tmp_path: pathlib.Path, stryker: _Stryker) -> None:
+    code, report, extra = _run(tmp_path, stryker, _report(_mutant("1", "CompileError", coveredBy=["t1"])))
+    assert (code, extra) == (0, {}), report  # answered, so never "not applicable"
+    assert "is refused by the type check, so none is left for a test" in report
+
+
+def test_a_change_of_texts_alone_gives_no_verdict(tmp_path: pathlib.Path, stryker: _Stryker) -> None:
+    code, report, extra = _run(tmp_path, stryker, _report(
+        _mutant("1", "Ignored", 'Ignored because of excluded mutation "StringLiteral"')
+    ))
+    assert (code, extra) == (0, {"applicable": False}), report
+    assert "1 text(s) not asked" in report and "excused" not in report
+
+
+def test_a_change_that_ran_out_of_time_is_red_and_says_what_to_do(tmp_path: pathlib.Path, stryker: _Stryker) -> None:
+    code, report, extra = _run(tmp_path, stryker, _report(
+        _mutant("1", "Killed"), _mutant("2", "Timeout"), _mutant("3", "Timeout"), _mutant("4", "Timeout", line=2), lines=2,
+    ), lines=2)
+    assert (code, extra) == (1, {}), report
+    assert report.startswith(
+        "3 of 4 mutant(s) on the frontend lines this change writes ran out of time or memory, so there is no "
+        "verdict on them (change base "
+    )
+    assert "unnoticed" not in report
+    assert "nobody knows whether a test notices them:\n  frontend/src/a.ts: 1 (2), 2\nNot finished is" in report
+    assert "`terp verify --profile full --only frontend-diff-mutation` again when less is running" in report
+
+
+def test_every_place_is_listed_at_the_end_however_many_there_are(tmp_path: pathlib.Path, stryker: _Stryker) -> None:
+    from terp.cli.verify import _OUTPUT_TAIL_CHARS
+
+    code, report, _extra = _run(tmp_path, stryker, _report(
+        *(_mutant(f"{n:02}", "Survived", coveredBy=["t1"], line=n + 1) for n in range(30)),
+        _mutant("98", "Survived", coveredBy=["t1"]), _mutant("99", "Timeout", line=3), lines=30,
+    ), lines=30)
+    assert code == 1
+    assert report.startswith(
+        "31 of 32 mutant(s) on the frontend lines this change writes went unnoticed by every test, and 1 ran "
+        "out of time or memory (change base "
+    )
+    assert report.count("EqualityOperator survived every test that covers it") == 10
+    assert "  ... and 21 more, in the list below\n" in report
+    kept = report[-_OUTPUT_TAIL_CHARS:]
+    listed = ", ".join(["1 (2)", *(str(n) for n in range(2, 31))])
+    assert f"All places no test notices (line, and how many when more than one):\n  frontend/src/a.ts: {listed}\n" in kept
+    assert kept.index("All places") < kept.index("Write the test that tells") < kept.index("Ran out of time")
+    assert kept.endswith("so that the test fails.")
+
+
+def test_the_wheel_carries_terp_s_stryker_plugin() -> None:
+    """The check names it by its path beside this module's own, wherever the wheel is installed."""
+    import tomllib
+
+    package = pathlib.Path(__file__).resolve().parents[2] / "packages/backend/cli"
+    plugin = package / "src/terp/cli/terp_stryker.mjs"
+    assert plugin.is_file(), "the plugin is not in the command line tool's own directory"
+    wheel = tomllib.loads((package / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["hatch"]["build"]["targets"]["wheel"]
+    # The build takes the whole directory, less what Git ignores.
+    assert (wheel["only-include"], wheel.get("exclude")) == (["src/terp/cli"], None)
+    assert subprocess.run(["git", "check-ignore", "-q", str(plugin)], cwd=package, check=False).returncode == 1
 
 
 def test_terp_verify_runs_it_in_the_full_profile(tmp_path: pathlib.Path) -> None:
