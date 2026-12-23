@@ -126,10 +126,10 @@ def test_a_reference_waits_for_its_row_and_then_does_without():
     for name in ("tool_id", "customer_id"):
         with pytest.raises(waiting, match=name):
             example({name: REFERENCE})
-    assert example({"tool_id": REFERENCE}, settled=True) == {}
-    with pytest.raises(waiting, match="tool_id"):
-        example({"tool_id": REFERENCE}, settled=True, required=("tool_id",))
-    assert example({"customer_id": REFERENCE}, settled=True) == {"customer_id": ME}
+        # An id of no row would make a read fail over the example, and not over the app.
+        assert example({name: REFERENCE}, settled=True) == {}
+        with pytest.raises(waiting, match=name):
+            example({name: REFERENCE}, settled=True, required=(name,))
 
 
 def test_a_reference_nothing_explains_is_the_person_who_asks():

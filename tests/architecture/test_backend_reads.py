@@ -9,9 +9,12 @@ operation for each way a read can fail or be left alone.
 from __future__ import annotations
 
 import contextlib
+import datetime
+import decimal
 import functools
 import importlib
 import importlib.util
+import inspect
 import json
 import pathlib
 import socket
@@ -23,7 +26,9 @@ import time
 import types
 from typing import Any
 
+import pydantic
 import pytest
+import sqlalchemy as sa
 
 from terp.cli.verify import PROFILES
 
@@ -591,6 +596,40 @@ def words(session: SessionDep):
     return Figure(value=len(session.exec(select(sa.cast(Ticket.title, vector))).all()))
 
 
+@router.get("/series", response_model=Figure)
+def series(session: SessionDep):
+    return Figure(value=len(session.exec(select(func.generate_series(1, 3).table_valued("day"))).all()))
+
+
+@router.get("/search", response_model=Figure)
+def search(session: SessionDep):
+    return Figure(value=session.exec(select(func.count()).select_from(sa.table("ticket_search"))).one())
+
+
+@router.get("/length", response_model=Figure)
+def length(session: SessionDep):
+    mean = session.exec(select(func.coalesce(func.avg(func.length(Ticket.title)), 0))).one()
+    return Figure(value=mean * decimal.Decimal("1.5"))
+
+
+@router.get("/age", response_model=Figure)
+def age(session: SessionDep):
+    latest = session.exec(select(func.max(sa.type_coerce(Ticket.created_at, sa.DateTime(timezone=True))))).one()
+    return Figure(value=(datetime.datetime.now(datetime.UTC) - latest).days if latest else 0)
+
+
+@router.get("/licence", response_model=Figure)
+def licence():
+    import os
+
+    return Figure(value=len(os.environ["EXAMPLE_LICENCE"]))
+
+
+@router.get("/months/{month}", response_model=Figure)
+def in_month(month: str):
+    return Figure(value=datetime.datetime.strptime(month, "%Y-%m").month)
+
+
 @router.get("/forgotten", response_model=Figure)
 def forgotten(session: SessionDep):
     return Figure(value=session.exec(select(func.count()).select_from(sa.table("never_migrated"))).one())
@@ -652,6 +691,19 @@ def visit(data: Visit):
     return Figure(value=1)
 
 
+class Month(BaseSchema):
+    name: str = Field(max_length=20)
+
+
+class Saved(Month):
+    id: uuid.UUID
+
+
+@router.post("/months", response_model=Saved)
+def month(data: Month):
+    return Saved(id=uuid.uuid4(), name=data.name)
+
+
 class Membership(BaseSchema):
     group_id: uuid.UUID
 
@@ -711,6 +763,13 @@ def desk() -> tuple[int, str, list[Any], float]:
             code = DESK.replace("@PORT@", str(listener.getsockname()[1]))
             columns = 'sa.Column("title", sa.String(80), nullable=False),\n        sa.Column("due_on", sa.Date()),'
             root = project(pathlib.Path(folder), {"desk": ("ticket", code, columns)})
+            made = root / "app/modules/desk/migrations/versions/desk0001_create.py"
+            made.write_text(made.read_text(encoding="utf-8").replace("def downgrade", """
+    if op.get_bind().dialect.name == "postgresql":
+        op.execute("CREATE MATERIALIZED VIEW ticket_search AS SELECT id, title FROM ticket")
+
+
+def downgrade"""), encoding="utf-8")
             started = time.monotonic()
             result, output = reads(root, answer=3)
             return result, output, arrived, time.monotonic() - started
@@ -748,6 +807,12 @@ def test_what_fails_whoever_asks_is_red_with_the_apps_own_line(operation, when, 
     ("GET /api/v1/desk/buckets", "no such function: date_trunc"),
     ("GET /api/v1/desk/days", "SQLite, the database this check runs on, cannot do this: "),
     ("GET /api/v1/desk/words", "SQLite, the database this check runs on, cannot do this: "),
+    ("GET /api/v1/desk/series", "cannot do this: no such table: generate_series"),
+    ("GET /api/v1/desk/search", "cannot do this: no such table: ticket_search"),
+    ("GET /api/v1/desk/length", "cannot do this: unsupported operand type(s) for *: 'float' and 'decimal.Decimal'"),
+    ("GET /api/v1/desk/age", "cannot do this: can't subtract offset-naive and offset-aware datetimes"),
+    ("GET /api/v1/desk/licence", "this machine lacks what it uses: the variable EXAMPLE_LICENCE is not set"),
+    ("GET /api/v1/desk/months/{month}", "it needs month"),
     ("GET /api/v1/desk/{ticket_id}/attachment", "it answers 404 Ticket Example "),
     ("GET /api/v1/desk/{ticket_id}/notes/{note_id}", "no example row to open it with"),
     ("POST /api/v1/desk/coupons", "it answers 400 No such coupon. (give the field an example it accepts: "
@@ -772,7 +837,7 @@ def test_what_opens_is_not_named():
     for path in ("GET /api/v1/desk/:", "GET /api/v1/desk/{ticket_id}:", "GET /api/v1/desk/export",
                  "GET /api/v1/desk/cached-rates", "POST /api/v1/desk/:", "POST /api/v1/desk/seasons", "POST /api/v1/desk/visits", "POST /api/v1/desk/refresh"):
         assert path not in output, output
-    assert "with 2 example row(s)" in output, output
+    assert "with 4 example row(s)" in output, output
 
 
 def test_no_connection_leaves_the_process():
@@ -1008,11 +1073,106 @@ def test_a_refusal_is_told_in_the_apps_own_words():
         assert said(502, body) == "502"
 
 
-def test_a_change_sqlite_cannot_make_is_no_fault_of_the_app():
-    beyond_sqlite = part("backend_reads_errors").beyond_sqlite
-    assert beyond_sqlite(NotImplementedError("No support for ALTER of constraints in SQLite dialect."))
-    for fault in (NotImplementedError("not built yet"), ValueError("a wrong date"), None):
-        assert beyond_sqlite(fault) == ""
+def beyond_sqlite(error: BaseException | None, root: pathlib.Path) -> str:
+    """What the check says SQLite cannot do, for the app at *root*."""
+    check = part("backend_reads_errors").beyond_sqlite
+    assert "root" in inspect.signature(check).parameters, "the app's own migrations are not read"
+    return check(error, root)
+
+
+@pytest.mark.parametrize("excused", [
+    NotImplementedError("No support for ALTER of constraints in SQLite dialect."),
+    RuntimeError("This app runs on PostgreSQL only."),
+    TypeError("Invalid argument(s) 'pool_timeout' sent to create_engine(), using configuration SQLiteDialect"),
+    AttributeError("'str' object has no attribute 'isoformat'"),
+    AttributeError("'float' object has no attribute 'quantize'"),
+    TypeError("'<' not supported between instances of 'str' and 'datetime.date'"),
+])
+def test_what_only_sqlite_cannot_do_is_no_fault_of_the_app(tmp_path, excused):
+    assert beyond_sqlite(excused, tmp_path) == str(excused)
+
+
+@pytest.mark.parametrize("fault", [
+    None,
+    NotImplementedError("not built yet"),
+    ValueError("a wrong date"),
+    ImportError("cannot import name 'JSONC' from 'sqlalchemy.dialects.postgresql'"),
+    AttributeError("'str' object has no attribute 'name'"),
+    TypeError("unsupported operand type(s) for *: 'decimal.Decimal' and 'float'"),
+])
+def test_a_fault_of_the_app_is_not_put_down_to_sqlite(tmp_path, fault):
+    assert beyond_sqlite(fault, tmp_path) == ""
+
+
+def _refused(statement: str, *values: Any) -> Exception:
+    """What SQLAlchemy raises when SQLite refuses *statement*."""
+    engine = sa.create_engine("sqlite://", poolclass=sa.StaticPool)
+    with engine.connect() as connection, pytest.raises(sa.exc.DBAPIError) as refused:
+        connection.exec_driver_sql("CREATE TABLE ticket (id INTEGER, title TEXT)")
+        connection.exec_driver_sql(statement, values)
+    engine.dispose()
+    return refused.value
+
+
+@pytest.mark.parametrize(("statement", "values"), [
+    ("SELECT ?", (decimal.Decimal(1),)),
+    ("SELECT string_agg(DISTINCT title, ',') FROM ticket", ()),
+    ("SELECT count(DISTINCT (id, title)) FROM ticket", ()),
+    ("SELECT * FROM information_schema.tables", ()),
+    ("SELECT day FROM generate_series(1, 3) AS day", ()),
+    ("SELECT current_user", ()),
+    ("SELECT id::text FROM ticket", ()),
+])
+def test_a_statement_only_postgresql_runs_is_no_fault_of_the_app(tmp_path, statement, values):
+    assert beyond_sqlite(_refused(statement, *values), tmp_path)
+
+
+@pytest.mark.parametrize("statement", [
+    "SELECT * FROM never_migrated",
+    "INSERT INTO never_migrated (id) VALUES (1)",
+    "SELECT ticket.never_added FROM ticket",
+])
+def test_a_forgotten_migration_stays_a_fault_of_the_app(tmp_path, statement):
+    """Also where another migration names it, unless that one asks which database it runs on."""
+    write(tmp_path, {"app/modules/a/migrations/versions/1.py": "# never_migrated and never_added are made later"})
+    assert beyond_sqlite(_refused(statement), tmp_path) == ""
+    write(tmp_path, {"app/modules/a/migrations/versions/1.py": "op.get_bind().dialect; never_migrated, never_added"})
+    assert beyond_sqlite(_refused(statement), tmp_path)
+
+
+def test_a_moment_without_its_zone_is_no_fault_of_the_app(tmp_path):
+    class Seen(pydantic.BaseModel):
+        at: pydantic.AwareDatetime
+        by: str = ""
+
+    naive = datetime.datetime(2026, 1, 1)
+    with pytest.raises(pydantic.ValidationError) as zone:
+        Seen(at=naive)
+    with pytest.raises(pydantic.ValidationError) as more:
+        Seen(at=naive, by=1)
+    assert "at: Input should have timezone info" in beyond_sqlite(zone.value, tmp_path)
+    assert beyond_sqlite(more.value, tmp_path) == ""
+
+
+def _raised(code: str, file: str = "<string>") -> BaseException:
+    try:
+        exec(compile(code, file, "exec"), {})
+    except Exception as error:
+        return error
+    raise AssertionError(f"nothing was raised by {code}")
+
+
+def test_what_this_machine_lacks_is_no_fault_of_the_app(tmp_path):
+    missing_here = getattr(part("backend_reads_errors"), "missing_here", None)
+    assert missing_here, "what this machine lacks is held against the app"
+    assert missing_here(_raised("import os; os.environ['EXAMPLE_KEY']")) == "the variable EXAMPLE_KEY is not set"
+    assert missing_here(_raised("import subprocess; subprocess.run(['example-tool'])")) == (
+        "there is no program example-tool")
+    assert "example-library" in missing_here(_raised("import ctypes; ctypes.CDLL('example-library')"))
+    settings = "import pydantic_settings as p\nclass S(p.BaseSettings):\n    example_key: str\nS()"
+    assert "example_key" in missing_here(_raised(settings))
+    for code in ("{}['EXAMPLE_KEY']", "open('example.txt')", "import pydantic\nclass S(pydantic.BaseModel):\n    a: str\nS()"):
+        assert missing_here(_raised(code)) == "", code
 
 
 def test_an_app_without_the_accounts_capabilities_gets_no_token(monkeypatch):
