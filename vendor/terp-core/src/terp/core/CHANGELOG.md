@@ -21,7 +21,7 @@ decision, 0001 onwards.
 - **A refused write is logged by its rule.** The log of a 409 names the constraint, the table and the
   column, with the database's error code and its message. An unexpected database error, a failed
   job's reason and a synchronisation's record give the same message. The traceback and the request
-  id stay. An error about the schema keeps its detail and its hint (ADR 0253).
+  id stay. An error about the schema, a lock or a limit keeps its detail and its hint (ADR 0253).
 
 - The updates of users, groups, webhooks and files refuse `null` for a field the row requires, and
   their API contract no longer offers it. A field that is left out keeps its value, as before.
@@ -36,8 +36,11 @@ decision, 0001 onwards.
   that caught `ConflictError` for it catches `ValidationFailedError`.
 - **A required column that a database trigger fills** needs `server_default=FetchedValue()` on the
   model. Without it the row is refused before the trigger runs.
-- **Code that reads the key or the row out of a PostgreSQL error's text** finds the database's
-  message only. The driver's fields are on `exc.orig.diag`, for example `constraint_name`.
+- **A model hook that is registered while the app runs**, after it has used a model, runs after the
+  check for empty fields. Register it with `insert=True` so that a value it fills still counts. A
+  hook that a module registers as the app starts needs no change.
+- **Code that reads the key or the row out of a PostgreSQL error's text** no longer finds it there.
+  The driver's fields are on `exc.orig.diag`, for example `constraint_name`.
 
 ## 0.54.0 — 2026-12-23
 
