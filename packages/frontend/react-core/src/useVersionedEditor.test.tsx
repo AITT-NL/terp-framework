@@ -129,8 +129,11 @@ it("clears a reverted edit and adopts the confirmed version for edits made durin
   act(() => {
     result.current.setDraft("submitted");
     void result.current.save(() => pending.promise);
-    result.current.setDraft("next");
+    result.current.setDraft(first.title);
   });
+  // The save on its way still writes "submitted", so the original text is an edit again.
+  expect(result.current).toMatchObject({ draft: first.title, dirty: true, saving: true });
+  act(() => result.current.setDraft("next"));
   await act(async () => { pending.resolve(second); });
   expect(result.current).toMatchObject({ draft: "next", base: second, dirty: true, issue: null });
   const save = vi.fn(async () => third);

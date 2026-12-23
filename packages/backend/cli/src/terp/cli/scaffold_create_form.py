@@ -93,4 +93,14 @@ it("retains a failed draft, then clears it after a successful retry", async () =
   await waitFor(() => expect(input).toHaveValue(""));
   expect(save.mock.calls).toEqual([[{ name: "Retry me" }], [{ name: "Retry me" }]]);
 });
+
+it("sends nothing for a blank name, and never reloads the page", () => {
+  const save = vi.fn(async () => {});
+  render(<__PASCAL__CreateForm nameLabel="Name" onCreate={save} />);
+  const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Name" });
+  fireEvent.change(input, { target: { value: "   " } });
+  // fireEvent answers false once the form has prevented the browser's own submission.
+  expect(fireEvent.submit(input.form!)).toBe(false);
+  expect(save).not.toHaveBeenCalled();
+});
 """
