@@ -59,7 +59,8 @@ class FileUpdate(BaseUpdateSchema):
     upload, never an edit.
     """
 
-    filename: str | None = Field(default=None, min_length=1, max_length=_FILENAME_MAX)
+    # Left out, a field is ``None`` here and keeps its value; an explicit null is refused.
+    filename: str = Field(default_factory=lambda: None, min_length=1, max_length=_FILENAME_MAX)
     # `version: int` is inherited from BaseUpdateSchema and required (optimistic concurrency).
 
 
