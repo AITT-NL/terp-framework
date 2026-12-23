@@ -200,6 +200,13 @@ def workspace(
     return static
 
 
+def _python(where: pathlib.Path, *args: str, env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 - the venv's own interpreter running mutmut
+        [sys.executable, *args],
+        cwd=where, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+    )
+
+
 def _mutmut(where: pathlib.Path, *args: str, source_root: pathlib.Path | None = None) -> subprocess.CompletedProcess[str]:
     env = None if source_root is None else {
         **os.environ,
@@ -208,10 +215,7 @@ def _mutmut(where: pathlib.Path, *args: str, source_root: pathlib.Path | None = 
         # run's peak, and with it the memory a mutant may take, far larger than what was used.
         "MALLOC_ARENA_MAX": "1",
     }
-    return subprocess.run(  # noqa: S603 - the venv's own interpreter running mutmut
-        [sys.executable, "-m", "mutmut", *args],
-        cwd=where, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-    )
+    return _python(where, "-m", "mutmut", *args, env=env)
 
 
 def _listed(where: pathlib.Path, changed: Mapping[str, set[int]]) -> tuple[list[str], int, set[str]]:
@@ -221,10 +225,7 @@ def _listed(where: pathlib.Path, changed: Mapping[str, set[int]]) -> tuple[list[
     A function whose every mutant is asked about is named once, with a pattern: a new app's
     mutants, each by its own name, do not fit on a command line.
     """
-    ran = subprocess.run(  # noqa: S603 - the venv's own interpreter, a fixed program and the changed files
-        [sys.executable, "-c", _LIST, *sorted(changed)],
-        cwd=where, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-    )
+    ran = _python(where, "-c", _LIST, *sorted(changed))
     if ran.returncode != 0:
         raise MutationError(
             f"mutmut could not list the mutants of the changed files. mutmut said:\n{ran.stderr[-2000:]}"
