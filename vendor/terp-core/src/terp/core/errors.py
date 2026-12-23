@@ -76,11 +76,15 @@ class AppError(Exception):
     an error that has more than one and whose caller is expected to act on each
     (see :class:`ErrorDetail`). It stays empty for the ordinary single-reason
     error, and the envelope then carries exactly the three documented keys.
+
+    A refusal that passes by itself may set ``retry_after``, the seconds to wait
+    before another try. It is sent as the ``Retry-After`` header.
     """
 
     status_code: ClassVar[int] = 400
     code: ClassVar[str] = "bad_request"
     default_message: ClassVar[str] = "The request could not be processed."
+    retry_after: ClassVar[int | None] = None
 
     def __init__(
         self,

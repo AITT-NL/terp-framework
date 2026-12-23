@@ -330,6 +330,7 @@ jobs:
           tests/architecture/test_schema_window.py
           tests/architecture/test_seed_checksum.py
           tests/architecture/test_refresh_concurrency_postgres.py
+          tests/architecture/test_password_turns.py
           tests/architecture/test_sync_custody.py
           tests/architecture/test_cli_reseal_json.py
           tests/architecture/test_cli_reseal_batches.py

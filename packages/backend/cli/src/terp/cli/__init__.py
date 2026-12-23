@@ -1180,9 +1180,9 @@ Idempotency (the Idempotency-Key header, terp.core.idempotency)
   replay. Success carries idempotency-replayed: true. A denial retains the key.
 - Errors include 422 idempotency_key_mismatch, 409 idempotency_in_flight
   (Retry-After: 1), 400 invalid_idempotency_key and 503 idempotency_unavailable.
-  An incomplete, oversized or 5xx response releases the claim. Expired and
-  evicted keys can execute again. Use a durable uniqueness rule where duplicate
-  effects would be unsafe. Document the retry contract for callers.
+  An incomplete, oversized or 5xx response releases the claim, and so does a 499 (the
+  client left first). Expired and evicted keys can execute again. Use a durable uniqueness
+  rule where duplicate effects would be unsafe. Document the retry contract for callers.
 - The default InMemoryIdempotencyStore is PER PROCESS - correct for dev and a single
   replica, useless across replicas. A multi-replica deployment needs a shared store, and
   should refuse to boot without one:

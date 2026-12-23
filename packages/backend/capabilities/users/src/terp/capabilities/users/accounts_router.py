@@ -34,6 +34,7 @@ from terp.core import (
 )
 
 from terp.capabilities.auth import LoginThrottle
+from terp.capabilities.auth.turns import MAX_BODY_BYTES, PasswordRoute, takes_a_turn
 from terp.capabilities.identity import User
 from terp.capabilities.mail import MAIL_SEND, mail_is_configured, parse_address
 from terp.capabilities.users.accounts import AccountsService, PasswordNotConfirmedError, SecondFactorNotConfirmedError
@@ -146,7 +147,7 @@ def _counted(throttle: LoginThrottle, identifier: str, request: Request) -> None
 
 def build_accounts_router(declaration: SelfService) -> APIRouter:
     """The five self-service routes over *declaration*."""
-    router = APIRouter(tags=["accounts"])
+    router = APIRouter(tags=["accounts"], route_class=PasswordRoute)
     throttle = LoginThrottle(store=declaration.throttle_store)
     accounts = AccountsService(declaration)
 
@@ -161,6 +162,7 @@ def build_accounts_router(declaration: SelfService) -> APIRouter:
     @router.post("/verify", status_code=201, response_model=AccountOpened)
     @route_policy(Policy.public_write(reason="the token mailed to the address is the credential"))
     @operation(ACCOUNTS_VERIFY)
+    @takes_a_turn
     def verify(request: Request, body: SignUpConfirmation, session: SessionDep) -> AccountOpened:
         key = _redemption_key(request)
         throttle.check(key)
@@ -184,6 +186,7 @@ def build_accounts_router(declaration: SelfService) -> APIRouter:
     @router.post("/password-reset/confirm", status_code=204)
     @route_policy(Policy.public_write(reason="the token mailed to the address is the credential"))
     @operation(ACCOUNTS_RESET_PASSWORD)
+    @takes_a_turn
     def reset_password(request: Request, body: PasswordResetConfirmation, session: SessionDep) -> Response:
         key = _redemption_key(request)
         throttle.check(key)
@@ -197,6 +200,7 @@ def build_accounts_router(declaration: SelfService) -> APIRouter:
     @router.post("/me/close", status_code=204)
     @route_policy(Policy.tiers(read=Roles.VIEWER, write=Roles.VIEWER))
     @operation(ACCOUNTS_CLOSE)
+    @takes_a_turn
     def close(
         request: Request,
         body: CloseAccountRequest,
@@ -285,6 +289,7 @@ def build_accounts_module(declaration: SelfService, *, name: str = "accounts") -
             reason="self-service account routes must be reachable by someone with no account"
         ),
         jobs=(MAIL_SEND,),
+        max_request_bytes=MAX_BODY_BYTES,
         # Every route hashes a password or sends mail, so all of them are the credential
         # cost class.
         rate_limit=tuple(
