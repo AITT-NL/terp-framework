@@ -402,6 +402,26 @@ def test_where_a_process_cannot_be_replaced_it_idles_in_place(
     assert [r for r in caplog.records if r.name.startswith("terp.cli")] == []
 
 
+def test_a_command_started_without_outputs_hands_over_as_well(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Python has no stream for an output that is closed when it starts."""
+
+    def execv(_program: str, _argv: list[str]) -> None:
+        raise _Replaced
+
+    monkeypatch.setattr(os, "execv", execv)
+    arguments = _write_app(tmp_path, monkeypatch, "without_outputs")
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    ended = None
+    try:
+        _handing_over(run_worker_command, **arguments, stop=_StopAfter(1))
+    except (_Replaced, AttributeError) as exc:
+        ended = exc
+    assert isinstance(ended, _Replaced), "a missing output ended the command"
+
+
 def test_a_refused_hand_over_is_said_once_and_it_idles_in_place(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
