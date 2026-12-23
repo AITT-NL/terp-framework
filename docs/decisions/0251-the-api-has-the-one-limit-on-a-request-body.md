@@ -61,6 +61,14 @@ database connection for the whole of the second, and wrote the third as an error
 6. **A client that goes away in the middle of its body is not an error of the app.** If the app
    has no answer to the half body, the access line says 499, the word it already had for a client
    that leaves before the answer starts.
+7. **Many uploads that start together take turns for the guard.** The guard now comes before the
+   body, so an app that sends a whole selection of files at once has all of them at the guard in
+   the same moment. In an API process five of them are with it at a time, in the order they came.
+   That is a third of the database connections a process has by default, so the others, and the
+   threads, are there for other requests. An upload that waits for its turn holds neither, and
+   nothing of its body is read. The turn ends when the app first asks for the body, so a slow
+   client never keeps one. A request without a body takes no turn. This holds for every module
+   that asks for decision 4.
 
 ## Consequences
 

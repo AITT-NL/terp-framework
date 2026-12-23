@@ -94,8 +94,10 @@ decision, 0001 onwards.
   the limit, also when the request does not say how long its body is (ADR 0251).
 
   An upload holds no database connection while it arrives, and other requests are answered while
-  a file is stored. An API process still stores one file at a time. A client that goes away in
-  the middle of its upload is a 499 on the access line.
+  a file is stored. An API process still stores one file at a time. Many files that an app sends
+  at once take turns for the check of who sends them, so they leave threads and connections for
+  other requests. A client that goes away in the middle of its upload is a 499 on the access
+  line.
 
 - `ModuleSpec` has a new field, `large_body_after_guard`. With it a module's own
   `max_request_bytes` starts when the guard lets the caller through, and until then the app's
@@ -149,6 +151,9 @@ decision, 0001 onwards.
   bodies of any size too. Set a `client_max_body_size` in that location.
 - A module of your own that declares `max_request_bytes` now gets that allowance in production
   too. If its routes read the body themselves, set `large_body_after_guard=True` beside it.
+- A route of your own that reads its body itself, in the handler, now holds its database
+  connection while the body arrives. Call `session.rollback()` before the read, as the files
+  module does.
 - An upload over the general limit is refused with a 413 when it carries an `Idempotency-Key`.
   Send it without one. Terp's own `FileUpload` and `uploadFile` send none.
 - If you registered a file scanner or a storage adapter of your own, an upload now calls it from
