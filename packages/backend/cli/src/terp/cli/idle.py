@@ -83,8 +83,9 @@ def _become_the_small_process(
     try:
         heartbeat.beat()
         logging.shutdown()
-        sys.stdout.flush()
-        sys.stderr.flush()
+        for output in (sys.stdout, sys.stderr):
+            if output is not None:  # it was closed when Python started
+                output.flush()
         if not stopping.is_set():
             os.execv(sys.executable, argv)  # noqa: S606 - this interpreter and this package's own file, no shell
     except OSError as exc:

@@ -39,7 +39,8 @@ small process measured 9.0 MiB at every start, so take it as 8 to 9 MiB.
    nothing of Terp or of the app.
 2. **The heartbeat does not change.** The old process beats once just before it hands over, and
    the small one counts on from there, so the healthcheck of an older profile reads it as before.
-   A heartbeat that cannot be written is said once on stderr, and the process goes on.
+   A heartbeat that cannot be written is said once on stderr, and the process goes on. It also
+   goes on where stderr cannot be written.
 3. **A stop in the hand-over is not lost.** SIGTERM and SIGINT are blocked just before that last
    beat. A blocked signal waits, also through the `exec`, until the small process asks for it. It
    asks between two beats, so a stop never interrupts a write. It then removes the heartbeat,
@@ -49,13 +50,25 @@ small process measured 9.0 MiB at every start, so take it as 8 to 9 MiB.
    stop, so the command looks once more right before the `exec`. Only a stop that such a thread
    takes during the `exec` call itself, less than a millisecond, is missed. The container then
    ends when its stop grace runs out, and an idle process has nothing to lose.
+
+   `exec` also takes the app's own signal handlers away, and keeps a running interval timer. A
+   signal without a handler ends a process. So the signals that have a Python handler, those of the
+   interval timers, SIGUSR1 and SIGUSR2 are blocked in the same way, and the small process never
+   takes them.
 4. **Only the command line hands its process over.** `run_worker_command` and
    `run_scheduler_command` have a keyword `hand_over`, off by default, which `terp jobs` sets.
    Python code that calls them keeps its process.
-5. **Where it cannot be done, the command idles as before.** Windows starts a second process
-   instead of replacing the first, and neither Windows nor macOS can wait for a signal with a time
-   limit. If the system refuses the `exec`, one warning says so. The production profile runs on
-   Linux.
+5. **Where it cannot be done, the command idles as before.**
+   - Windows starts a second process instead of replacing the first, and neither Windows nor macOS
+     can wait for a signal with a time limit. The production profile runs on Linux.
+   - Python may not know its own program.
+   - The small process's file may not be there or not be readable, as in an image that ships only
+     compiled files.
+   - `PYTHONHOME` may be set. The small process ignores it, and might not find Python's library.
+   - The system may refuse the `exec`. One warning says so.
+
+   The third and the fourth are checked beforehand, because there the `exec` itself succeeds. The
+   small process would then end at once, and the container would be started again for ever.
 6. **The scheduler also idles where an engine is installed and no schedule is declared.** This
    changes ADR 0227, decision 2, where an installed engine always ran. The schedules are fixed
    once the app is built, so that engine could never fire anything. It ran for its own heartbeat.
@@ -76,6 +89,10 @@ small process measured 9.0 MiB at every start, so take it as 8 to 9 MiB.
   lifespan, so nothing that starts there is lost. What logging and the output streams still hold is
   written out first. Something an app starts while it is imported, and relies on `atexit` to
   finish, is not finished.
+- A signal the app handles does nothing once its worker or scheduler idles, because the handler is
+  gone with the app. One case still ends the small process: a signal other than SIGUSR1 and SIGUSR2
+  that the app gave to `faulthandler.register`. Python does not list that handler. The container is
+  then started again.
 - The small process writes its two messages about a failed heartbeat as plain text, not as the
   JSON records of the app's log. Those records need the app's logging.
 - `ruff` reports every `os.execv` (`S606`). The one call carries a marker with its reason: it runs

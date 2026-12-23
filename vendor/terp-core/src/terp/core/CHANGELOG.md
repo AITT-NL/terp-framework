@@ -55,6 +55,10 @@ decision, 0001 onwards.
   again. Leave the memory limit of the two containers as it is: each still builds the app when it
   starts. An app that adds a job, an outbox or a schedule runs the full worker or scheduler from
   its next deploy, as before.
+- **An image that ships only compiled files, or sets `PYTHONHOME`,** keeps working and does not get
+  smaller. The small process cannot run there, so an idle worker or scheduler waits as before.
+- **An app that handles a signal of its own**, such as SIGUSR1 or SIGHUP, no longer reacts to it in
+  an idle worker or scheduler. The signal does nothing there.
 - **A check of your own that reads the list of processes** finds an idle worker as
   `python -I -S .../_idle_process.py worker`, and no longer as `terp jobs worker --forever`. The
   scheduler is the same. Read the heartbeat instead, as the production profile's health check does.
