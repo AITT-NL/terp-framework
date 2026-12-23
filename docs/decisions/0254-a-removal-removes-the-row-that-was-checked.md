@@ -50,6 +50,9 @@ has the same problem as a removal.
    read, and a write looks in a few arrays. A row that the unit saved itself stands in a dict,
    which is little next to what the framework keeps for each write already (see *Measured*). All of
    it goes when the transaction ends, by a commit or a rollback. Nothing is dropped before that.
+   A row is found again by a 64-bit hash of its identity. In a transaction that reads a million
+   rows, the chance that two of them share one is less than one in four million. The second would
+   then be compared with the version of the first.
 5. **Only `get` and `find` count,** and what calls them. A row from `list`, from a query on
    `base_query()` or from `session.get` is not noted. An app that keeps such a row in a variable
    until the write is safe already, because the session then does not read it again.
