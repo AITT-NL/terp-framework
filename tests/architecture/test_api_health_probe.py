@@ -149,7 +149,7 @@ def test_an_answer_whose_body_does_not_end_is_an_answer() -> None:
         ({"*": _answer("304 Not Modified")}, "Not Modified"),
         ({"*": b""}, ""),
         ({"*": b"hello\r\n"}, "hello"),
-        ({"*": b"hello, 200 OK\r\n"}, "hello"),
+        ({"*": b"RTSP/1.0 200 OK\r\n"}, "RTSP"),
         ({"*": b"SSH-2.0-OpenSSH_9.6\r\n"}, "SSH"),
     ],
     ids=[
