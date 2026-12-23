@@ -12,6 +12,20 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- **An empty required field is refused at the field.** A client that sent `null` for a field the row
+  requires got a 409 about "a unique or referential constraint". It now gets a 422 with the code
+  `required_value`, and `details` names each empty field, so a form shows it there. The row is
+  judged just before it is written. A default, a model hook or a value your service sets itself
+  still counts. Nothing is saved, and there is no audit row (ADR 0253).
+
+- **A refused write is logged by its rule.** The log of a 409 names the constraint, the table and the
+  column, with the database's error code and its message. An unexpected database error, a failed
+  job's reason and a synchronisation's record give the same message. The traceback and the request
+  id stay. An error about the schema, a lock or a limit keeps its detail and its hint (ADR 0253).
+
+- The updates of users, groups, webhooks and files refuse `null` for a field the row requires, and
+  their API contract no longer offers it. A field that is left out keeps its value, as before.
+
 - **A worker and a scheduler with nothing to do give their memory back.** The production profile
   runs both in every app. In an app without background work each kept the whole app in memory,
   about 100 MiB, only to wait. Each now replaces its process by a small one that only writes the
@@ -24,6 +38,19 @@ decision, 0001 onwards.
 
 ### Upgrade notes
 
+- **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
+  `terp openapi` and regenerate the client typed from it. The tool calls these lines breaking. A
+  request with such a `null` was already refused, with a 409. Python code that builds one of these
+  update schemas leaves a field out instead of passing `None`.
+- **A test that expects a 409 for an empty required field** now expects a 422 `required_value`. Code
+  that caught `ConflictError` for it catches `ValidationFailedError`.
+- **A required column that a database trigger fills** needs `server_default=FetchedValue()` on the
+  model. Without it the row is refused before the trigger runs.
+- **A model hook that is registered while the app runs**, after it has used a model, runs after the
+  check for empty fields. Register it with `insert=True` so that a value it fills still counts. A
+  hook that a module registers as the app starts needs no change.
+- **Code that reads the key or the row out of a PostgreSQL error's text** no longer finds it there.
+  The driver's fields are on `exc.orig.diag`, for example `constraint_name`.
 - **An app without jobs or schedules** has nothing to change. Update `terp-cli` and build the image
   again. Leave the memory limit of the two containers as it is: each still builds the app when it
   starts. An app that adds a job, an outbox or a schedule runs the full worker or scheduler from

@@ -12,6 +12,10 @@ For fields that nobody may change in some states, such as after approval, see te
   Use `find` when absence is one input among several — a validator collecting every
   finding, a pre-flight report — instead of try/except around `get`:
       snapshot = self._snapshots.find(session, snapshot_id)   # None is an answer
+- A save that leaves a required column empty is a 422 required_value that names the field,
+  before the database sees the row. Defaults and values your service sets first count, so
+  write no check of your own for it. A column that a database trigger fills declares
+  server_default=FetchedValue().
 - A bespoke mutation must route through self._save(...) / self._remove(...) (never a
   raw session write), so it stays audited.
 - A standalone service write commits once. To make several writes atomic, pass
@@ -128,7 +132,7 @@ def create_batch(service, session, items):
       except IntegrityError as exc:
           raise ConflictError(
               "This code is already in use.",                  # what the caller reads
-              log_context={"cause": str(exc)},                 # never serialised
+              log_context={"cause": str(exc)},                 # the rule; never serialised
           ) from exc                                           # keeps the traceback
   `from exc` and `log_context=` are both untouched by the rule, on purpose: they are
   where the diagnosis is supposed to go.

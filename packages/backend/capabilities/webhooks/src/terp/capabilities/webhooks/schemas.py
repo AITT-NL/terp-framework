@@ -35,10 +35,13 @@ class WebhookSubscriptionCreate(BaseSchema):
 class WebhookSubscriptionUpdate(BaseUpdateSchema):
     """Patch a webhook (optimistic concurrency via the inherited required ``version``)."""
 
-    target_url: str | None = Field(default=None, max_length=_URL_MAX)
-    secret: str | None = Field(default=None, min_length=_SECRET_MIN, max_length=_SECRET_MAX)
-    event: str | None = Field(default=None, max_length=_EVENT_MAX)
-    active: bool | None = None
+    # Left out, a field is ``None`` here and keeps its value; an explicit null is refused.
+    target_url: str = Field(default_factory=lambda: None, max_length=_URL_MAX)
+    secret: str = Field(
+        default_factory=lambda: None, min_length=_SECRET_MIN, max_length=_SECRET_MAX
+    )
+    event: str = Field(default_factory=lambda: None, max_length=_EVENT_MAX)
+    active: bool = Field(default_factory=lambda: None)
     # `version: int` is inherited from BaseUpdateSchema and required (optimistic concurrency).
 
 

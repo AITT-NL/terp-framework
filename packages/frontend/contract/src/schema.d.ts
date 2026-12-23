@@ -779,9 +779,9 @@ export interface components {
         /** GroupUpdate */
         GroupUpdate: {
             /** Description */
-            description?: string | null;
+            description?: string;
             /** Name */
-            name?: string | null;
+            name?: string;
             /**
              * Version
              * @description Version from the most recent read response, used for optimistic concurrency control. A stale value is rejected with HTTP 409.
@@ -1000,9 +1000,9 @@ export interface components {
          */
         UserAdminUpdate: {
             /** Email */
-            email?: string | null;
+            email?: string;
             /** Role */
-            role?: number | null;
+            role?: number;
             /**
              * Version
              * @description Version from the most recent read response, used for optimistic concurrency control. A stale value is rejected with HTTP 409.

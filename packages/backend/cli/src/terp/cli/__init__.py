@@ -954,7 +954,7 @@ Personal data (Personal, ADR 0190)
                      it is rendered (an argument, extra=, log_context, an f-string, an
                      exception, a traceback), and a value under a declared field's name
                      ({"email": ...}) is replaced; a database refusal (a duplicate email)
-                     loses the row's personal values before it reaches log_context
+                     is logged by its rule: the constraint, the table and the column
     the audit trail  a payload keeps each declared field's key and loses its value: the
                      trail says the field was there, the row holds the value
     events and jobs  a PUBLIC event or job may not declare a personal field in its payload
