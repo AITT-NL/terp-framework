@@ -88,7 +88,7 @@ def _run_small(
 
 
 def test_the_small_process_writes_the_record_a_heartbeat_writes(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "terp-worker.heartbeat"
     heartbeat = Heartbeat("worker", stale_after=60.0, path=path)
@@ -123,11 +123,11 @@ def test_the_small_process_writes_the_record_a_heartbeat_writes(
     assert probed[0].returncode == 0, probed[0].stderr
     assert waits.pauses == [(_STOPS, 2.5)] * 3, "it waits first: its predecessor has just beaten"
     assert not path.exists(), "the heartbeat goes with the process"
-    assert capsys.readouterr().out == "goodbye\n"
+    assert capfd.readouterr().out == "goodbye\n"
 
 
 def test_the_small_process_says_once_that_it_cannot_write(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     """As ``Heartbeat.beat`` does: once per failure, and once when it can write again."""
     home, away = tmp_path / "home", tmp_path / "away"
@@ -137,7 +137,7 @@ def test_the_small_process_says_once_that_it_cannot_write(
     said: list[str] = []
 
     def note() -> None:
-        said.append(capsys.readouterr().err)
+        said.append(capfd.readouterr().err)
 
     def leave() -> None:
         note()
@@ -158,12 +158,38 @@ def test_the_small_process_says_once_that_it_cannot_write(
 
 
 def test_the_small_process_does_not_repeat_what_the_process_before_it_said(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     """No heartbeat on disk means the beat before the hand-over failed, and said so."""
     path = tmp_path / "missing" / "terp-worker.heartbeat"
     _run_small(monkeypatch, _Waits(beats=2, at={2: path.parent.mkdir}), path)
-    assert capsys.readouterr().err == f"the worker heartbeat is written to {path} again\n"
+    assert capfd.readouterr().err == f"the worker heartbeat is written to {path} again\n"
+
+
+def test_the_small_process_goes_on_when_nobody_can_read_what_it_says(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both outputs are closed, so Python has no stream for them and the system refuses a write."""
+
+    def refuse(_descriptor: int, _text: bytes) -> int:
+        raise OSError(9, "Bad file descriptor")
+
+    home, away = tmp_path / "home", tmp_path / "away"
+    home.mkdir()
+    path = home / "terp-worker.heartbeat"
+    Heartbeat("worker", stale_after=60.0, path=path).beat()
+    monkeypatch.setattr(os, "write", refuse)
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    at = {1: lambda: home.rename(away), 2: lambda: away.rename(home)}
+    waits, ended = _Waits(beats=2, at=at), None
+    try:
+        _run_small(monkeypatch, waits, path)
+    except AttributeError as exc:
+        ended = exc
+    assert ended is None, "a message nobody can read ended the process"
+    assert len(waits.pauses) == 3
+    assert not path.exists()
 
 
 def test_a_stop_takes_a_partial_file_along(
@@ -348,7 +374,7 @@ def test_the_command_line_hands_its_process_over(
     assert given.get("hand_over") is True
 
 
-@pytest.mark.parametrize("missing", ["sigtimedwait", "executable"])
+@pytest.mark.parametrize("missing", ["sigtimedwait", "executable", "file", "library"])
 def test_where_a_process_cannot_be_replaced_it_idles_in_place(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -356,12 +382,18 @@ def test_where_a_process_cannot_be_replaced_it_idles_in_place(
     missing: str,
 ) -> None:
     """Windows starts a second process instead, and neither it nor macOS can wait for a signal
-    with a time limit; and an embedded Python may not know its own program."""
+    with a time limit; and an embedded Python may not know its own program. An image can ship only
+    compiled files, or a Python that finds its library through PYTHONHOME, which the small process
+    does not read. There the ``exec`` succeeds and the small process ends at once, for ever."""
     monkeypatch.setattr(os, "execv", _never)
     if missing == "sigtimedwait":
         monkeypatch.delattr(signal, "sigtimedwait", raising=False)
-    else:
+    elif missing == "executable":
         monkeypatch.setattr(sys, "executable", None)
+    elif missing == "file":
+        monkeypatch.setattr("terp.cli.idle.__file__", str(tmp_path / "idle.pyc"))
+    else:
+        monkeypatch.setenv("PYTHONHOME", sys.base_prefix)
     stop = _StopAfter(2)
     with caplog.at_level(logging.WARNING, logger="terp.cli"):
         arguments = _write_app(tmp_path, monkeypatch, f"in_place_{missing}")
@@ -689,3 +721,75 @@ def build():
     assert beat["pid"] == running.process.pid
     assert err.count("could not be written") == 1, err
     assert err.splitlines()[-1] == f"the worker heartbeat is written to {running.path} again"
+
+
+#: Code an app adds that has a signal sent to it, or expects one: a name, the code, and the signal
+#: that somebody else sends.
+_SIGNALS: dict[str, tuple[str, str | None]] = {
+    # What a sampling profiler does. ``exec`` keeps the timer and takes the handler away.
+    "a-timer": (
+        """
+
+import signal
+
+signal.signal(signal.SIGALRM, lambda *_: None)
+signal.setitimer(signal.ITIMER_REAL, 0.1, 0.1)
+""",
+        None,
+    ),
+    # Python's own list of handlers does not show this one.
+    "a-stack-dump": (
+        """
+
+import faulthandler
+import signal
+import sys
+
+faulthandler.register(signal.SIGUSR1, file=sys.stderr)
+""",
+        "SIGUSR1",
+    ),
+    "a-handler-of-the-app": (
+        """
+
+import signal
+
+signal.signal(signal.SIGHUP, lambda *_: None)
+""",
+        "SIGHUP",
+    ),
+}
+
+
+@pytest.mark.parametrize(("app", "sent"), _SIGNALS.values(), ids=_SIGNALS)
+def test_a_signal_the_app_handled_does_not_end_the_small_process(
+    tmp_path: pathlib.Path, app: str, sent: str | None
+) -> None:
+    running = _Running(tmp_path, "worker", app=app)
+    beats = running.beat(after=2)["beats"]
+    if sent is not None:
+        running.process.send_signal(getattr(signal, sent))
+    running.beat(after=beats + 5)
+    code, out, err = running.stopped(by=signal.SIGTERM)
+    assert code == 0, err
+    assert out.splitlines()[-1] == _WORKER_FAREWELL
+    assert list(running.home.iterdir()) == []
+
+
+def test_an_idle_command_whose_stderr_nobody_reads_lives_and_recovers(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A heartbeat that cannot be written, and nobody there to be told."""
+    running = _Running(tmp_path, "worker")
+    beats = running.beat(after=2)["beats"]
+    running.process.stderr.close()
+    away = tmp_path / "away"
+    running.home.rename(away)
+    time.sleep(1.5)  # some beats that fail
+    assert running.process.poll() is None, "it lives without a heartbeat"
+    away.rename(running.home)
+    running.beat(after=beats + 2)
+    code, out, _err = running.stopped(by=signal.SIGTERM)
+    assert code == 0, "and what could not be said does not change how it ends"
+    assert out.splitlines()[-1] == _WORKER_FAREWELL
+    assert list(running.home.iterdir()) == []
