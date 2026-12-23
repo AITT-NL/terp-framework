@@ -260,6 +260,18 @@ def test_a_save_by_somebody_else_after_a_rolled_back_savepoint_is_seen(postgres)
     assert _stored(postgres, key) == "paid"
 
 
+def test_a_held_row_that_the_removal_itself_loads_again_was_not_checked(engine) -> None:
+    key, bills = _new(engine), _Bills()
+    with Session(engine) as session:
+        row = bills.get(session, key)
+        assert row.status == "open"
+        session.expire(row)
+        _save(engine, key, "paid")
+        with pytest.raises(StaleDataError):
+            BaseService.delete(bills, session, key)
+    assert _stored(engine, key) == "paid"
+
+
 @pytest.mark.parametrize("again", ["refresh", "expire", "populate_existing"])
 def test_a_row_the_app_holds_and_asks_for_again_counts_as_read_again(engine, again) -> None:
     key, bills = _new(engine), _Bills()

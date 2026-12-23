@@ -38,6 +38,7 @@ from sqlalchemy.orm.exc import StaleDataError as ORMStaleDataError
 from sqlmodel import Session, SQLModel, select
 from sqlmodel.sql.expression import SelectOfScalar
 
+from terp.core._checked_versions import note_read, refuse_other_version, version_read
 from terp.core._commit_validation import commit_validation
 from terp.core._orm_values import _json_column_fields, _preserve_json_types
 from terp.core._service_declarations import _CONSUMED_DECLARATIONS
@@ -268,10 +269,17 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
 
         Reach for :meth:`get` when absence means the request is over, and for
         ``find`` when the answer is one input among several.
+
+        A row read by id here or through :meth:`get` counts as checked: a later
+        :meth:`update` or :meth:`delete` of it in the same transaction is refused when
+        somebody else saved the row in between (ADR 0254).
         """
-        return session.exec(
+        entity = session.exec(
             self.base_query().where(self.model.id == entity_id)
         ).first()
+        if entity is not None:
+            note_read(session, entity)
+        return entity
 
     def get(self, session: Session, entity_id: uuid.UUID) -> ModelT:
         """The row *entity_id* names, through the caller's row scope; else NotFoundError (404)."""
@@ -671,11 +679,13 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
     def update(self, session: Session, entity_id: uuid.UUID, data: UpdateT) -> ModelT:
         """Apply the fields *data* sets to the row, after the owner check and its ``version``.
 
-        A stale ``version`` is a 409 ``stale_data``. A refusal that depends on the stored
+        A stale ``version`` is a 409 ``stale_data``, and so is a row that was saved since this
+        transaction first read it by id (ADR 0254). A refusal that depends on the stored
         row or on other rows overrides this method: read the row with :meth:`get`, raise a
         typed ``AppError``, else ``return super().update(session, entity_id, data)``.
         """
         self._refuse_if_append_only(AuditAction.UPDATED)
+        read = version_read(session, self.model, entity_id)
         entity = self.get(session, entity_id)
         # Check rights before disclosing a version conflict (ADR 0029).
         self._authorize_object_write(entity, AuditAction.UPDATED)
@@ -683,6 +693,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         # Optimistic concurrency: reject a stale write; never assign the client version.
         if entity.version != data.version:
             raise StaleDataError()
+        refuse_other_version(session, entity, read)
         patch = self._dump(data, exclude_unset=True)
         for key, value in patch.items():
             setattr(entity, key, value)
@@ -697,13 +708,19 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         through the same audited ``_save`` chokepoint; any other model is hard-deleted
         through ``_remove``. Either way the mutation is audited and the module writes
         no soft-delete code of its own.
+
+        A rule about what may go overrides this method: read the row with :meth:`get`, raise a
+        typed ``AppError``, else ``super().delete(session, entity_id)``. A row that somebody
+        saved after that check is not removed: 409 ``stale_data`` (ADR 0254).
         """
         self._refuse_if_append_only(AuditAction.DELETED)
+        read = version_read(session, self.model, entity_id)
         entity = self.get(session, entity_id)
         # A denied delete must leave no dirty state for a later authorized write to
         # flush. In particular a batch may catch the denial and keep this session.
         self._authorize_object_write(entity, AuditAction.DELETED)
         require_relation(session, entity, deleting=True, retain=False)
+        refuse_other_version(session, entity, read)
         if issubclass(self.model, SoftDeleteMixin):
             entity.deleted_at = _utc_now()  # type: ignore[attr-defined]
             self._save(session, entity, AuditAction.DELETED)
