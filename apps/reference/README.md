@@ -105,9 +105,10 @@ direct way, which a deployment without one takes, is held by the framework's egr
 driven by `--api`.
 
 When the check has passed, the worker is back as `docker compose up` made it and the stand-in
-is gone, so the next hourly snapshot asks the real host. After a failure both are still there:
-`docker compose -f docker-compose.yml -f scripts/check_stack.compose.yml logs` shows them, and
-`docker compose down --remove-orphans` takes the stand-in down with the rest.
+is gone, so the next hourly snapshot asks the real host. After a failure both are still there,
+until the next check: `docker compose -f docker-compose.yml -f scripts/check_stack.compose.yml
+logs` shows them. `docker compose down --remove-orphans` takes the stand-in down with the rest
+and leaves its volume, which holds one certificate.
 
 ## Known gaps
 

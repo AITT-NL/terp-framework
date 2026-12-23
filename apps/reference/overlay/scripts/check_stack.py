@@ -67,10 +67,16 @@ SEED_PASSWORD = "correct horse battery staple"  # noqa: S105 - the published dev
 #: reference app adds. `web` is not needed to drive the backend and is left out.
 WORKBENCH_SERVICES = ("api", "worker", "scheduler", "monitor", "mailcatcher")
 
-#: This checkout's compose file with what the check adds to it: the upstream, and a worker that
-#: reaches it. Every other command here names no file, so it reads what a developer's own
-#: ``docker compose`` reads, a ``docker-compose.override.yml`` included.
-WITH_UPSTREAM = ("-f", "docker-compose.yml", "-f", "scripts/check_stack.compose.yml")
+#: What the check adds to the stack: the upstream, and a worker that reaches it.
+UPSTREAM_FILE = "scripts/check_stack.compose.yml"
+
+#: What Compose reads beside ``docker-compose.yml`` without being asked: the first of these it finds.
+OVERRIDE_FILES = (
+    "compose.override.yml",
+    "compose.override.yaml",
+    "docker-compose.override.yml",
+    "docker-compose.override.yaml",
+)
 
 #: What the stand-in's log says once it has served its page.
 UPSTREAM_LINE = '"GET / HTTP/1.1" 200'
@@ -233,23 +239,38 @@ def _api_port(root: pathlib.Path) -> str:
     raise StackCheckFailed("no API_PORT in .env: run `uv run terp ports assign` first")
 
 
+def _with_upstream(root: pathlib.Path) -> tuple[str, ...]:
+    """This checkout's compose files with the check's own after them, as ``-f`` options.
+
+    Every other command here names no file, so it reads what a developer's own ``docker
+    compose`` reads. Once one is named Compose looks for no other, so a developer's override
+    is named as well: without it the check's worker would run beside an API, a database and a
+    network that do have it. (Files named by ``COMPOSE_FILE`` are not looked for.)
+    """
+    override = [name for name in OVERRIDE_FILES if (root / name).is_file()][:1]
+    return tuple(
+        part for name in ("docker-compose.yml", *override, UPSTREAM_FILE) for part in ("-f", name)
+    )
+
+
 def check_workbench(root: pathlib.Path, *, timeout: float) -> list[str]:
     """Start this checkout's development stack, drive it, and hold its background processes."""
     # Bounded: a service that never turns healthy fails the check rather than holding it.
     up = ("up", "-d", "--wait", "--wait-timeout", "600")
-    remove_stand_in = (*WITH_UPSTREAM, "rm", "--stop", "--force", "--volumes", "upstream")
+    with_upstream = _with_upstream(root)
+    remove_stand_in = (*with_upstream, "rm", "--stop", "--force", "--volumes", "upstream")
     _compose(*up, "--build", *WORKBENCH_SERVICES)
     # What an earlier, failed check left. Its volume is free only now: the worker, which held
     # it too, has just gone back to the ordinary file.
     _compose(*remove_stand_in)
     _compose("run", "--rm", "--no-deps", "seed")
-    _compose(*WITH_UPSTREAM, *up, "--no-deps", "upstream", "worker")
+    _compose(*with_upstream, *up, "--no-deps", "upstream", "worker")
     api = f"http://127.0.0.1:{_api_port(root)}"
     mailpit = f"http://{_compose('port', 'mailcatcher', '8025', capture=True).strip()}"
     proven = check(api, mailpit, timeout=timeout)
 
     def _logged(service: str, needle: str) -> Callable[[], bool]:
-        return lambda: needle in _compose(*WITH_UPSTREAM, "logs", service, capture=True)
+        return lambda: needle in _compose(*with_upstream, "logs", service, capture=True)
 
     # Read from its log, because a worker that took another way out would have reached the
     # real host, and the check would depend on it again without saying so.

@@ -427,8 +427,7 @@ def test_the_stack_check_s_upstream_answers_the_app_s_own_client_under_its_own_p
 
 def test_the_stack_check_adds_its_upstream_beside_the_compose_file_an_app_ships() -> None:
     stand_in = _overlay_module("scripts/upstream_stand_in.py")
-    _, shipped, _, added = _stack_check().WITH_UPSTREAM
-    services, own = _compose_services(added), _compose_services(shipped)
+    services, own = _compose_services(_stack_check().UPSTREAM_FILE), _compose_services("docker-compose.yml")
 
     assert set(services) == {"upstream", "worker"} and "upstream" not in own
     # The image the check has just built, so the stand-in is this checkout's file.
@@ -448,15 +447,21 @@ def test_the_stack_check_adds_its_upstream_beside_the_compose_file_an_app_ships(
     assert not (reference.OVERLAY / "docker-compose.override.yml").exists()
 
 
-def test_the_stack_check_leaves_the_stack_as_its_compose_file_describes_it(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("override", [(), ("docker-compose.override.yml",), ("compose.override.yaml",)])
+def test_the_stack_check_leaves_the_stack_as_its_compose_files_describe_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, override: tuple[str, ...]
 ) -> None:
-    """Only the worker is ever started from the check's own file, so a developer's override
-    keeps its say over the rest. Passed, the worker is the ordinary one again and the stand-in
-    is gone: `--rebuilds` and a person's `docker compose down` then meet no service the compose
-    file does not name. Failed, both stay, because their logs are the evidence, and the next
-    check clears them."""
+    """Only the worker is ever started from the check's own file, and beside it Compose reads what
+    it reads for the rest: a developer's override keeps its say over the whole stack. Passed, the
+    worker is the ordinary one again and the stand-in is gone: `--rebuilds` and a person's
+    `docker compose down` then meet no service the compose files do not name. Failed, both stay,
+    because their logs are the evidence, and the next check clears them."""
     check = _stack_check()
+    # Of two, Compose reads the first in its own order; the last one here is never it.
+    for name in (*override, *(("docker-compose.override.yaml",) if override else ())):
+        (tmp_path / name).write_text("services: {}\n", encoding="utf-8")
+    files = ("docker-compose.yml", *override, check.UPSTREAM_FILE)
+    with_upstream = tuple(part for name in files for part in ("-f", name))
     ran: list[tuple[str, ...]] = []
 
     def compose(*args: str, capture: bool = False) -> str:
@@ -470,13 +475,13 @@ def test_the_stack_check_leaves_the_stack_as_its_compose_file_describes_it(
     monkeypatch.setattr(check, "check", lambda *args, **kwargs: [])
     check.check_workbench(tmp_path, timeout=1)
     up = ("up", "-d", "--wait", "--wait-timeout", "600")
-    cleared = (*check.WITH_UPSTREAM, "rm", "--stop", "--force", "--volumes", "upstream")
+    cleared = (*with_upstream, "rm", "--stop", "--force", "--volumes", "upstream")
     changes = [command for command in ran if {"up", "rm", "run"} & set(command)]
     assert changes == [
         (*up, "--build", *check.WORKBENCH_SERVICES),
         cleared,
         ("run", "--rm", "--no-deps", "seed"),
-        (*check.WITH_UPSTREAM, *up, "--no-deps", "upstream", "worker"),
+        (*with_upstream, *up, "--no-deps", "upstream", "worker"),
         (*up, "--no-deps", "worker"),
         cleared,
     ]
