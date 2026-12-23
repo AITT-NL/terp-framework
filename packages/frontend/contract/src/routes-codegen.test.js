@@ -1,7 +1,9 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -339,6 +341,20 @@ describe("the CLI's write and --check modes", () => {
     const refused = spawnSync(process.execPath, [bin], { cwd: root, encoding: "utf8" });
     expect(refused.status).toBe(2);
     expect(refused.stderr).toContain("refused to emit a partial route table");
+  });
+
+  it("the shipped bin names every route it cannot read however late its output is read", async () => {
+    // Node drops what a pipe has not taken yet when a program calls process.exit. Atomics.wait
+    // stops this process, the reader, so the program finds a full pipe.
+    const bin = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..", "bin", "terp-routes.js");
+    const count = 5000;
+    const root = appWithModules({ home: manifest('{ path: ROUTES.home, view: "Home" }, '.repeat(count)) });
+    const refused = spawn(process.execPath, [bin], { cwd: root });
+    const ended = Promise.all([text(refused.stderr), once(refused, "close")]);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+    const [stderr, [code]] = await ended;
+    expect(code).toBe(2);
+    expect(stderr.match(/src\/modules\/home\/module\.tsx/g)).toHaveLength(count);
   });
 
   it("honours --out and --modules-dir, and refuses an unknown argument", () => {
