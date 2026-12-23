@@ -16,7 +16,8 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import String, event, inspect, text
+from sqlalchemy import Column, Integer, MetaData, String, event, inspect, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import relationship
 from sqlalchemy.schema import CreateTable
 from sqlalchemy.types import TypeDecorator
@@ -65,7 +66,7 @@ class _BlankText(TypeDecorator[str]):
 class _Line(BaseTable, table=True):
     __tablename__ = "required_line"
     order_id: uuid.UUID = Ref("required_order.id", on_delete=OnDelete.NO_ACTION)
-    label: str = Field(max_length=40)
+    label: str = Field(max_length=40, sa_column_kwargs={"name": "label_text"})
     order: _Order | None = Relationship(
         sa_relationship=relationship(lambda: _Order, back_populates="lines")
     )
@@ -100,6 +101,23 @@ def _fill_the_slug(mapper: object, connection: object, row: _Hooked) -> None:
 class _TenantRow(BaseTable, table=True):
     __tablename__ = "required_tenant_row"
     tenant_id: uuid.UUID = Field(nullable=False)
+
+
+class _Counted(BaseTable, table=True):
+    """A row whose second key PostgreSQL counts; SQLite has no such table, so it is kept apart."""
+
+    metadata = MetaData()
+    __tablename__ = "required_counted"
+    nr: int = Field(default=None, sa_column=Column(Integer, primary_key=True, autoincrement=True))
+    label: str = Field(max_length=40)
+
+
+class _Plain(SQLModel, table=True):
+    """A table that is not built on the framework's, as a library of the app's may bring."""
+
+    __tablename__ = "required_plain"
+    id: int | None = Field(default=None, primary_key=True)
+    label: str = Field(max_length=40)
 
 
 class _OrderCreate(BaseSchema):
@@ -155,9 +173,13 @@ class _TenantRows(BaseService[_TenantRow, BaseSchema, BaseUpdateSchema]):
     model = _TenantRow
 
 
+class _CountedRows(BaseService[_Counted, BaseSchema, BaseUpdateSchema]):
+    model = _Counted
+
+
 _TABLES = [
     model.__table__
-    for model in (_Order, _Line, _Hooked, _TenantRow, AuditEvent)
+    for model in (_Order, _Line, _Hooked, _TenantRow, _Plain, AuditEvent)
 ]
 
 
@@ -201,6 +223,10 @@ def _order(session: Session, **values: Any) -> _Order:
 
 def _change(session: Session, row: _Order, **values: Any) -> _Order:
     return _Orders().update(session, row.id, _OrderUpdate(version=row.version, **values))
+
+
+def _line(session: Session, order: _Order) -> _Line:
+    return _Lines()._save(session, _Line(label="chair", order_id=order.id), AuditAction.CREATED)
 
 
 # --------------------------------------------------------------------------- #
@@ -294,6 +320,32 @@ def test_a_default_does_not_fill_a_value_an_update_empties(session: Session, fie
     assert _fields(_refusal(lambda: _change(session, row, **{field: None}))) == [field]
 
 
+def test_the_fields_are_named_in_the_order_of_the_model(session: Session) -> None:
+    row = _order(session)
+    named = ["number", "amount", "channel", "priority", "region"]
+    emptied = dict.fromkeys(reversed(named))
+    assert _fields(_refusal(lambda: _change(session, row, **emptied))) == named
+
+
+def test_an_emptied_reference_is_refused_at_the_field(session: Session) -> None:
+    line = _line(session, _order(session))
+    line.order_id = None
+    refusal = _refusal(lambda: _Lines()._save(session, line, AuditAction.UPDATED))
+    assert _fields(refusal) == ["order_id"]
+
+
+def test_beside_a_delete_only_a_reference_is_left_to_the_database(session: Session) -> None:
+    gone, kept = _order(session), _order(session, number="A-2")
+    line = _line(session, kept)
+    session.refresh(gone)
+    line.order_id = line.label = None
+    session.delete(gone)
+    refusal = _refusal(session.flush)
+    assert _fields(refusal) == ["label"]
+    # The answer names the field, and the log the column it is stored in.
+    assert refusal.log_context == {"table": "required_line", "columns": ["label_text"]}
+
+
 def test_a_change_the_session_flushes_early_is_refused_the_same_way(session: Session) -> None:
     row = _order(session)
     data = _OrderUpdate(number=None, version=row.version)
@@ -331,6 +383,28 @@ def test_a_model_hook_can_fill_the_value(session: Session) -> None:
     assert _fields(refusal) == ["slug"]
 
 
+def _name_the_line(mapper: object, connection: object, row: _Line) -> None:
+    row.label = "chair"
+
+
+@pytest.mark.usefixtures("deployed")
+@pytest.mark.parametrize(
+    ("options", "fields"), [({}, ["label"]), ({"insert": True}, [])], ids=["last", "first"]
+)
+def test_a_hook_added_after_the_first_use_counts_when_it_goes_first(
+    session: Session, options: dict[str, bool], fields: list[str]
+) -> None:
+    order = _order(session)  # The first use of any model settles every model's hooks.
+    event.listen(_Line, "before_insert", _name_the_line, **options)
+    try:
+        line = _Line(order_id=order.id)
+        refusal = _refusal(lambda: _Lines()._save(session, line, AuditAction.CREATED))
+    finally:
+        event.remove(_Line, "before_insert", _name_the_line)
+    assert _fields(refusal) == fields
+    assert session.exec(select(_Line.label)).all() == ([] if fields else ["chair"])
+
+
 def test_a_default_fills_an_empty_value_on_create(session: Session) -> None:
     row = _order(session, priority=None, region=None)
     assert (row.priority, row.region) == ("normal", "nl")
@@ -356,11 +430,28 @@ def test_a_relationship_hands_over_the_key(session: Session) -> None:
 
 def test_a_delete_that_would_empty_a_reference_stays_a_conflict(session: Session) -> None:
     row = _order(session)
-    _Lines()._save(session, _Line(label="chair", order_id=row.id), AuditAction.CREATED)
+    _line(session, row)
     session.refresh(row)
     assert len(row.lines) == 1  # loaded, so the ORM empties its key when the order goes
     refusal = _refusal(lambda: _Orders().delete(session, row.id))
     assert isinstance(refusal, ConflictError)
+
+
+def test_a_number_the_database_counts_is_never_asked_of_the_caller(terp_pg_url: str) -> None:
+    engine = create_engine(terp_pg_url)
+    _Counted.metadata.create_all(engine)
+    with Session(engine) as session:
+        rows = [
+            _CountedRows()._save(session, _Counted(label="desk"), AuditAction.CREATED)
+            for _ in range(2)
+        ]
+        assert [row.nr for row in rows] == [1, 2]
+    engine.dispose()
+
+
+def test_a_table_outside_the_framework_keeps_the_databases_own_answer(session: Session) -> None:
+    session.add(_Plain())
+    assert isinstance(_refusal(session.flush), IntegrityError)
 
 
 def test_a_column_the_framework_fills_is_never_asked_of_the_caller(session: Session) -> None:

@@ -14,11 +14,13 @@ import io
 import json
 import logging
 import secrets
+import sqlite3
 import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from typing import Any
 
+import psycopg
 import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
@@ -131,9 +133,14 @@ def _captured() -> Iterator[list[dict[str, Any]]]:
 
 
 def _refused(call: Callable[[], object]) -> ConflictError:
-    with pytest.raises(ConflictError) as refused:
+    """The conflict *call* ends in. Any other end fails an assertion, and is shown."""
+    raised: Exception | None = None
+    try:
         call()
-    return refused.value
+    except Exception as exc:
+        raised = exc
+    assert isinstance(raised, ConflictError), repr(raised)
+    return raised
 
 
 def _is_postgres(engine: Any) -> bool:
@@ -220,9 +227,76 @@ def test_an_index_on_an_expression_is_named(engine: Any) -> None:
     assert _MARK not in json.dumps(refusal.log_context)
 
 
-def test_a_driver_with_no_known_form_is_recorded_by_its_kind() -> None:
-    error = IntegrityError("INSERT", {"code": _MARK}, LookupError(f"code {_MARK} is taken"))
-    assert refusal_record(error, ()) == {"integrity_error": "LookupError"}
+def test_a_rule_over_two_columns_is_recorded_whole(engine: Any) -> None:
+    with engine.begin() as connection:
+        connection.execute(text("CREATE UNIQUE INDEX refused_doc_pair ON refused_doc (title, amount)"))
+    with Session(engine) as session:
+        _Docs()._save(session, _doc(), AuditAction.CREATED)
+        refusal = _refused(
+            lambda: _Docs()._save(session, _doc(f"{_MARK}-2"), AuditAction.CREATED)
+        )
+    record = {key: refusal.log_context.get(key) for key in ("constraint", "table", "column")}
+    assert record == (
+        {"constraint": "refused_doc_pair", "table": _DOC, "column": None}
+        if _is_postgres(engine)
+        else {"constraint": None, "table": _DOC, "column": "title, amount"}
+    )
+
+
+@pytest.mark.parametrize("change", ["INSERT", "DELETE"])
+def test_a_refusal_without_a_message_is_a_conflict_and_the_session_goes_on(
+    engine: Any, change: str
+) -> None:
+    with Session(engine) as session:
+        kept = _Docs()._save(session, _doc(), AuditAction.CREATED).id
+    with engine.begin() as connection:
+        if _is_postgres(engine):
+            connection.exec_driver_sql(
+                "CREATE FUNCTION say_nothing() RETURNS trigger LANGUAGE plpgsql AS "
+                "$$ BEGIN RAISE EXCEPTION '' USING ERRCODE = '23514'; END $$"
+            )
+            run = "FOR EACH ROW EXECUTE FUNCTION say_nothing()"
+        else:
+            run = "BEGIN SELECT RAISE(ABORT, ''); END"
+        connection.exec_driver_sql(f"CREATE TRIGGER say_nothing BEFORE {change} ON refused_doc {run}")
+    with Session(engine) as session:
+        if change == "INSERT":
+            refusal = _refused(
+                lambda: _Docs()._save(session, _doc(f"{_MARK}-2"), AuditAction.CREATED)
+            )
+        else:
+            refusal = _refused(lambda: _Docs().delete(session, kept))
+        assert session.exec(select(_Doc.id)).all() == [kept]
+    assert refusal.status_code == 409
+    assert refusal.log_context == (
+        {"integrity_error": "CheckViolation", "error_code": "23514"}
+        if _is_postgres(engine)
+        else {"integrity_error": "IntegrityError", "error_code": "SQLITE_CONSTRAINT_TRIGGER"}
+    )
+
+
+@pytest.mark.parametrize(
+    ("error", "record"),
+    [
+        (LookupError(f"code {_MARK} is taken"), {"integrity_error": "LookupError"}),
+        (psycopg.errors.UniqueViolation(_MARK), {"integrity_error": "UniqueViolation"}),
+        (sqlite3.IntegrityError(), {"integrity_error": "IntegrityError"}),
+        (
+            sqlite3.IntegrityError("UNIQUE constraint failed: doc.code"),
+            {"integrity_error": "UNIQUE constraint failed: doc.code", "table": "doc", "column": "code"},
+        ),
+    ],
+    ids=["another-driver", "postgresql-no-fields", "sqlite-no-words", "sqlite-no-code"],
+)
+def test_an_error_that_lacks_what_a_database_reports_is_recorded_too(
+    error: Exception, record: dict[str, str]
+) -> None:
+    made: object
+    try:
+        made = refusal_record(IntegrityError("INSERT", {"code": _MARK}, error), ())
+    except Exception as exc:
+        made = exc
+    assert made == record
 
 
 # --------------------------------------------------------------------------- #
@@ -326,30 +400,189 @@ def test_an_engine_of_the_apps_own_is_held_the_same_way(terp_pg_url: str) -> Non
         assert _MARK not in str(error)
 
 
-def test_a_value_that_does_not_parse_is_not_repeated(terp_pg_url: str) -> None:
-    own = create_engine(terp_pg_url, hide_parameters=True)
-    quoted = f'{_MARK}" and "more'
-    try:
-        with own.connect() as connection, pytest.raises(DBAPIError) as refused:
-            connection.execute(text("SELECT CAST(CAST(:v AS text) AS integer)"), {"v": quoted})
-    finally:
-        own.dispose()
-    assert "invalid input syntax for type integer" in str(refused.value)
-    assert _MARK not in str(refused.value) and "more" not in str(refused.value)
+@pytest.fixture
+def said(terp_pg_url: str) -> Iterator[Callable[..., str]]:
+    """What the error of a statement says, on a PostgreSQL engine of the app's own."""
+    engines = []
 
-
-def test_an_error_about_the_schema_keeps_its_detail_and_its_hint(terp_pg_url: str) -> None:
-    own = create_engine(terp_pg_url, hide_parameters=True)
-    try:
+    def say(
+        statement: str,
+        values: dict[str, Any] | None = None,
+        *,
+        before: tuple[str, ...] = (),
+        **options: Any,
+    ) -> str:
+        own = create_engine(terp_pg_url, hide_parameters=True, **options)
+        engines.append(own)
         with own.connect() as connection:
-            connection.execute(text("CREATE TABLE base (id int PRIMARY KEY)"))
-            connection.execute(text("CREATE VIEW reader AS SELECT id FROM base"))
+            for step in before:
+                connection.exec_driver_sql(step)
             with pytest.raises(DBAPIError) as refused:
-                connection.execute(text("DROP TABLE base"))
-    finally:
+                connection.execute(text(statement), values or {})
+        words = str(refused.value.orig)
+        assert words in str(refused.value)
+        return words
+
+    yield say
+    for own in engines:
         own.dispose()
-    assert "view reader depends on table base" in str(refused.value)
-    assert "CASCADE" in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("statement", "value", "words"),
+    [
+        (
+            "SELECT CAST(CAST(:v AS text) AS integer)",
+            f'{_MARK}" and "more',
+            "invalid input syntax for type integer: [REDACTED]",
+        ),
+        (
+            "SELECT CAST(CAST(:v AS text) AS tsvector)",
+            f"a:{_MARK} b",
+            "syntax error in tsvector: [REDACTED]",
+        ),
+        ("SELECT make_date(:v, 13, 45)", 2026, "date field value out of range: [REDACTED]"),
+        (
+            "SELECT convert_from(:v, 'UTF8')",
+            b"\xff",
+            "invalid byte sequence for encoding [REDACTED]",
+        ),
+        (
+            "SELECT CAST(:v AS numeric(5, 2))",
+            12345,
+            "numeric field overflow\nDETAIL:  A field with precision 5, scale 2 must round to an "
+            "absolute value less than 10^3.",
+        ),
+        ("INSERT INTO short VALUES (:v)", _MARK, "value too long for type character varying(5)"),
+    ],
+    ids=["number", "search-text", "date", "encoding", "precision", "length"],
+)
+def test_a_value_that_does_not_fit_its_type_is_not_repeated(
+    said: Callable[..., str], statement: str, value: Any, words: str
+) -> None:
+    before = ("CREATE TABLE short (code varchar(5))",)
+    assert said(statement, {"v": value}, before=before) == words
+
+
+@pytest.mark.parametrize(
+    ("sentence", "words"),
+    [
+        (
+            "ungültige Eingabesyntax für Typ integer: »{}«",
+            "ungültige Eingabesyntax für Typ integer: [REDACTED]",
+        ),
+        (
+            "Wert »{}« ist außerhalb des gültigen Bereichs für Typ integer",
+            "Wert [REDACTED] ist außerhalb des gültigen Bereichs für Typ integer",
+        ),
+        (
+            "syntaxe en entrée invalide pour le type integer : « {} »",
+            "syntaxe en entrée invalide pour le type integer [REDACTED]",
+        ),
+        (
+            'неверное значение для перечисления sales.order_state: "{}"',
+            "неверное значение для перечисления sales.order_state: [REDACTED]",
+        ),
+        (
+            "valeur trop longue pour le type character varying(5)",
+            "valeur trop longue pour le type character varying(5)",
+        ),
+    ],
+    ids=["german", "german-middle", "french", "russian", "french-no-value"],
+)
+def test_the_language_of_the_server_makes_no_difference(
+    said: Callable[..., str], sentence: str, words: str
+) -> None:
+    speak = (
+        "CREATE FUNCTION speak(words text) RETURNS void LANGUAGE plpgsql AS "
+        "$$ BEGIN RAISE EXCEPTION USING MESSAGE = words, ERRCODE = '22P02'; END $$"
+    )
+    value = {"words": sentence.format(f"{_MARK} and more")}
+    assert said("SELECT speak(:words)", value, before=(speak,)) == words
+
+
+#: What stays beside the message, by SQLSTATE. A detail or a hint stays where PostgreSQL never
+#: takes it from a row; what an app's own code or an extension reports is not known, so there
+#: only the message stays.
+_BESIDE: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(
+        (
+            "0A000", "20000", "27000", "2BP01", "40001", "42501",
+            "53200", "54000", "55006", "57014", "58030",
+        ),
+        ("DETAIL", "HINT"),
+    ),
+    "21000": ("HINT",),
+    "22003": ("DETAIL",),
+    **dict.fromkeys(("22P02", "23505", "38000", "44000", "P0001", "XX000", "APP01"), ()),
+}
+
+
+def test_a_detail_and_a_hint_stay_where_they_are_never_a_rows(said: Callable[..., str]) -> None:
+    report = (
+        "DO $$ BEGIN RAISE EXCEPTION 'the words' USING ERRCODE = '{}', "
+        "DETAIL = 'about it', HINT = 'about it'; END $$"
+    )
+    assert {state: said(report.format(state)) for state in _BESIDE} == {
+        state: "\n".join(["the words", *(f"{part}:  about it" for part in kept)])
+        for state, kept in _BESIDE.items()
+    }
+
+
+@pytest.mark.parametrize(
+    ("statement", "words"),
+    [
+        ("DROP TABLE base", ("view reader depends on table base", "CASCADE")),
+        ("ALTER TABLE base ALTER COLUMN id TYPE bigint", ('view reader depends on column "id"',)),
+        ("SELECT id,\n  nothing\nFROM base", ('column "nothing" does not exist', "LINE 2:   nothing")),
+    ],
+    ids=["a-table-in-use", "a-column-in-use", "a-wrong-statement"],
+)
+def test_an_error_about_the_schema_says_all_it_has_to_say(
+    said: Callable[..., str], statement: str, words: tuple[str, ...]
+) -> None:
+    before = ("CREATE TABLE base (id int PRIMARY KEY)", "CREATE VIEW reader AS SELECT id FROM base")
+    report = said(statement, before=before)
+    assert [part for part in words if part not in report] == []
+
+
+@pytest.mark.parametrize(
+    ("statement", "options", "before", "words"),
+    [
+        (
+            "SELECT add_to_archive(code) FROM source",
+            {},
+            (
+                "CREATE TABLE source AS SELECT 'desk' AS code",
+                "CREATE FUNCTION add_to_archive(code text) RETURNS void LANGUAGE plpgsql AS "
+                "$$ BEGIN EXECUTE format('INSERT INTO archive VALUES (%%L)', code); END $$",
+            ),
+            'relation "archive" does not exist',
+        ),
+        (
+            "SELECT * FROM archive WHERE code = :v",
+            {"connect_args": {"cursor_factory": psycopg.ClientCursor}},
+            (),
+            'relation "archive" does not exist',
+        ),
+        (
+            "SELECT CAST(CAST('NaN' AS numeric) AS integer), CAST(:v AS text)",
+            {},
+            ("SET log_parameter_max_length_on_error = -1",),
+            "cannot convert NaN to integer",
+        ),
+    ],
+    ids=["built-in-a-function", "filled-in-by-the-driver", "reported-by-the-server"],
+)
+def test_the_values_of_a_statement_are_not_repeated(
+    said: Callable[..., str],
+    statement: str,
+    options: dict[str, Any],
+    before: tuple[str, ...],
+    words: str,
+) -> None:
+    values = {"v": "desk"} if ":v" in statement else None
+    assert said(statement, values, before=before, **options) == words
 
 
 def test_a_connection_that_fails_keeps_its_text() -> None:
