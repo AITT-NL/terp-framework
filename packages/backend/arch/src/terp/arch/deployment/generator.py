@@ -76,8 +76,10 @@ from terp.arch.deployment._generator_text import (
     WEB_PORT,
     heartbeat_role,
 )
-from terp.arch.deployment._refusals import refusals
+from terp.arch.deployment._refusals import RUNTIME_PACKAGES, refusals
 from terp.arch.deployment._conformance_suite import (
+    HTTPS_COMMAND,
+    HTTPS_MARKER,
     SUITE_COMMAND,
     SUITE_READS,
     suite_dockerfile,
@@ -104,6 +106,26 @@ def _dockerfile(template: str, tables: Tables, names: tuple[str, ...]) -> str:
     return text
 
 
+_NATIVE = r"""RUN --mount=type=tmpfs,target=/var/lib/apt/lists \
+    printf '%s\n' 'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian/20261212T000000Z/ trixie main' > /tmp/terp.list \
+    && export APT_CONFIG=/tmp/terp.conf \
+    && printf '%s\n' 'Dir::Etc::sourcelist "/tmp/terp.list";' 'Dir::Etc::sourceparts "-";' > "$APT_CONFIG" \
+    && apt-get update --error-on=any \
+    && apt-get install -y --no-install-recommends @@LIBRARIES@@ \
+    && rm -f /tmp/terp.list /tmp/terp.conf
+"""
+
+
+def _backend_dockerfile(packages: tuple[str, ...], tables: Tables) -> str:
+    python = "python313" if "python3.13" in packages else "python"
+    template = _BACKEND_DOCKERFILE.replace("@@PYTHON", "@@" + python.upper())
+    libraries = [p for p in RUNTIME_PACKAGES if p != "python3.13" and p in packages]
+    if libraries:
+        install = _NATIVE.replace("@@LIBRARIES@@", " ".join(libraries))
+        template = template.replace("WORKDIR /srv\n", "WORKDIR /srv\n\n" + install)
+    return _dockerfile(template, tables, ("uv", python))
+
+
 def generate(
     declaration: Declaration,
     project: str,
@@ -112,6 +134,7 @@ def generate(
     frontend_lock: bool,
     site_lock: bool = False,
     conformance_lock: bool = False,
+    conformance_https: bool = False,
 ) -> tuple[dict[str, bytes], list[Finding]]:
     """The generator-owned files *declaration* renders to, or every reason it cannot.
 
@@ -119,7 +142,8 @@ def generate(
     *site_lock* and *conformance_lock* say whether the checkout holds
     ``frontend/package-lock.json``, ``site/package-lock.json`` and
     ``conformance/package-lock.json`` (a caller that does not say is answered as for one
-    without). The last renders the conformance suite's image (ADR 0219);
+    without). The last renders the conformance suite's image (ADR 0219).
+    *conformance_https* selects its isolated HTTPS launcher (ADR 0249).
     *tables* are the framework release's
     (:func:`terp.arch.deployment.tables.published_tables`). Returns ``(files, [])`` - a path
     the declaration renders nothing for is absent from *files* - or ``({}, findings)``. Two
@@ -133,7 +157,7 @@ def generate(
     plan = _plan(declaration, project, tables, frontend_lock)
     files = {PROFILE: _profile(plan)}
     if plan.backend:
-        files[BACKEND_DOCKERFILE] = _dockerfile(_BACKEND_DOCKERFILE, tables, ("uv", "python"))
+        files[BACKEND_DOCKERFILE] = _backend_dockerfile(declaration.system_packages, tables)
     if plan.upstream is not None:
         files[FRONTEND_DOCKERFILE] = _dockerfile(_FRONTEND_DOCKERFILE, tables, ("node", "nginx"))
     if any(plan.kind_of(unit.id) == "site" for unit in declaration.units):
@@ -141,7 +165,7 @@ def generate(
     if conformance_lock:
         base = tables.base_images.get("playwright")
         version = tables.base_images.playwright_version
-        files[SUITE_DOCKERFILE] = suite_dockerfile(base.image, base.tag, version)
+        files[SUITE_DOCKERFILE] = suite_dockerfile(base.image, base.tag, version, https=conformance_https)
     return {path: files[path].encode("ascii") for path in OWNED_PATHS if path in files}, []
 
 
@@ -285,6 +309,8 @@ __all__ = [
     "SITE_DOCKERFILE",
     "SITE_LOCK",
     "STATIC_SITE",
+    "HTTPS_COMMAND",
+    "HTTPS_MARKER",
     "SUITE_COMMAND",
     "SUITE_DOCKERFILE",
     "SUITE_LOCK",

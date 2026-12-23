@@ -28,6 +28,8 @@ The directory doubles as two thin distributions over one data set:
 - **`@terpjs/spec`** (npm, `package.json`): data only; consumers resolve the root
   via `require.resolve("@terpjs/spec/package.json")`.
 
+Both carry the pages in `docs/`, which say what a schema cannot.
+
 Both are **published by their own tag** (ADR 0086, framework ADR 0235): a
 `spec-vX.Y.Z` tag runs the framework's `spec-release.yml`, which publishes
 `terp-spec` on PyPI and `@terpjs/spec` on npm via Trusted Publishing (OIDC), so a

@@ -17,6 +17,7 @@ import re
 _TEMPLATE = pathlib.Path(__file__).resolve().parents[2] / "template"
 _PROJECT = _TEMPLATE / "project"
 
+from terp.cli.diff_mutation import _reads_the_source
 from terp.core import RateLimit
 _CODEGEN = (
     pathlib.Path(__file__).resolve().parents[2]
@@ -756,9 +757,12 @@ def test_project_gate_refuses_unmounted_modules() -> None:
     # never gets added to the `modules` list serves zero routes while every other
     # check stays green (seen live: an agent-built module 404'd and was absent
     # from the exported contract). The generated suite must fail closed on it.
-    gate = (_PROJECT / "tests" / "test_architecture.py.jinja").read_text()
-    assert "def test_every_module_is_mounted" in gate
-    assert "add it to the `modules` list" in gate
+    composed = _PROJECT / "tests" / "test_composition.py"
+    assert "def test_every_module_is_mounted" in composed.read_text()
+    assert "add it to the `modules` list" in composed.read_text()
+    # diff-mutation leaves out a module that runs the architecture gate. This test has to be in the
+    # run: nothing else a fresh app has notices a change to the line that mounts a module.
+    assert not _reads_the_source(composed)
 
 
 def test_project_ships_frontend_boundary_lint() -> None:

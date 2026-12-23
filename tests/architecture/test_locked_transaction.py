@@ -498,3 +498,99 @@ def test_scoped_origin_and_tenant_are_preserved_on_reload(engine):
             row.tenant_id = other
             service._save(session, row, AuditAction.UPDATED)
         assert service.get(session, key).summary == "Initial"
+
+
+def archiving(engine, *locks, tenant=False):
+    """A service on a table that keeps its archived rows, with *locks* beside its flow."""
+    from typing import ClassVar
+
+    from sqlalchemy.orm import registry
+    from terp.capabilities.tenancy import TenantScopedMixin, TenantScopedService
+    from terp.core import BaseService, BaseTable, Rules, SoftDeleteMixin
+    from tests.architecture.test_locked_fields import FLOW
+
+    traits, base = ((TenantScopedMixin,), TenantScopedService) if tenant else ((), BaseService)
+
+    class KeptBase(BaseTable, registry=registry()):
+        pass
+
+    class Kept(KeptBase, SoftDeleteMixin, *traits, table=True):
+        __tablename__ = "test_lock_archived"
+        phase: str = "open"
+        summary: str = "Initial"
+        remark: str = ""
+        rules: ClassVar[Rules] = Rules(FLOW, *locks)
+
+    class Archive(base[Kept, Create, Patch]):
+        model = Kept
+
+    Kept.__table__.create(engine)
+    return Archive(), ticket_app(Archive)
+
+
+def summary_lock():
+    from tests.architecture.test_locked_fields import lock
+
+    return lock(fields=("summary",))
+
+
+def kept_value(engine, service, key, name):
+    with Session(engine) as read:
+        return getattr(read.get(service.model, key), name)
+
+
+@pytest.mark.parametrize("locks", [0, 1], ids=["without a lock", "with a lock"])
+def test_a_lock_changes_nothing_else_about_an_archived_row(engine, locks):
+    """The table answers the same as before it had a lock: the archived row is there, and a row
+    that somebody else archived in the meantime is out of date."""
+    from terp.core import StaleDataError
+
+    service, app = archiving(engine, *[summary_lock()] * locks)
+    with writer(engine, app=app, expire_on_commit=False) as session:
+        row = service.create(session, Create())
+        key = row.id
+        service.delete(session, key)
+        row.remark = "Called back"
+        service._save(session, row, AuditAction.UPDATED)
+        late = service.create(session, Create())
+        with writer(engine, app=app) as colleague:
+            service.delete(colleague, late.id)
+        late.remark = "Too late"
+        with pytest.raises(StaleDataError):
+            service._save(session, late, AuditAction.UPDATED)
+    assert kept_value(engine, service, key, "remark") == "Called back"
+
+
+@pytest.mark.parametrize("phase", ["open", "fixed"])
+def test_a_lock_still_judges_an_archived_row(engine, phase):
+    service, app = archiving(engine, summary_lock())
+    with writer(engine, app=app, expire_on_commit=False) as session:
+        row = service.create(session, Create())
+        key = row.id
+        row.phase = phase
+        service._save(session, row, AuditAction.UPDATED)
+        service.delete(session, key)
+        row.summary = "Revised"
+        if phase == "open":
+            service._save(session, row, AuditAction.UPDATED)
+        else:
+            with pytest.raises(ConflictError) as err:
+                service._save(session, row, AuditAction.UPDATED)
+            check_refusal(err)
+    assert kept_value(engine, service, key, "summary") == ("Revised" if phase == "open" else "Initial")
+
+
+def test_an_archived_row_of_another_tenant_stays_hidden_from_a_lock(engine):
+    from uuid import uuid4
+
+    from terp.capabilities.tenancy import tenant_context
+    from terp.core import NotFoundError
+
+    service, app = archiving(engine, summary_lock(), tenant=True)
+    with tenant_context(uuid4()), writer(engine, app=app, expire_on_commit=False) as session:
+        row = service.create(session, Create())
+        service.delete(session, row.id)
+        session.expunge(row)
+    with tenant_context(uuid4()), writer(engine, app=app) as session, pytest.raises(NotFoundError):
+        row.remark = "Invisible"
+        service._save(session, row, AuditAction.UPDATED)

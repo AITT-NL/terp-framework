@@ -96,7 +96,8 @@ class Quote(BaseTable, SoftDeleteMixin, table=True):
 The helper builds an expression from symbolic columns when the model is loaded.
 Give each rule a stable ID and an owner-readable sentence. Declare precision
 and scale on decimal fields. If the result needs rounding, use an explicit
-mode such as .rounded(mode="half_even") on the expression.
+mode such as .rounded(mode="half_even") on the expression. Map the table with one
+class: a second one would skip the rules, so the app refuses to start.
 
 What a condition can say: <, <=, > and >= bound a decimal, integer, date or
 datetime column, as in col("discount_pct") <= 25, col("capacity") >= 1 and

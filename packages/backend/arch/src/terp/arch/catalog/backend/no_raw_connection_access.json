@@ -2,7 +2,7 @@
   "id": "backend/no_raw_connection_access",
   "surface": "backend",
   "title": "Modules never reach the raw DB connection / engine behind the session",
-  "intent": "The runtime write guard covers the request session's own persistence methods, but the bound engine / connection the session exposes can issue data-modification statements directly, bypassing the audited chokepoint. A module must never reach for the session's underlying bind or connection; persist through the model's service so every write is audited. The escape is caught at the reach itself, and raw session / engine construction is separately banned by no_raw_session_construction — so an unrelated connect call on a domain object (a websocket / cache / search client) is deliberately not flagged.",
+  "intent": "The runtime write guard covers the request session's own persistence methods, but the engine behind it, and the connection the session exposes, can issue data-modification statements directly, bypassing the audited chokepoint. A module must never reach for the session's underlying bind or connection, nor for the framework's own functions that hand out or replace the engine; persist through the model's service so every write is audited. The escape is caught at the reach itself, and raw session / engine construction is separately banned by no_raw_session_construction — so an unrelated connect call on a domain object (a websocket / cache / search client), the bind of an object that is not named as a session is (a logger, a socket), or an app's own function of the same name, is deliberately not flagged.",
   "layer": "static-portable",
   "enforcement": [
     {
@@ -16,11 +16,11 @@
       "ref": "WriteGuardedSession"
     }
   ],
-  "reference": "session.get_bind() / session.connection() calls are refused (ADR 0015, F3); BaseService is the audited write path, and WriteGuardedSession gates session.connection() at runtime.",
+  "reference": "session.get_bind() / session.connection() calls are refused (ADR 0015, F3), and so are a read of session.bind and a reach for an engine function of the framework, whichever of its modules it is taken from (terp.core.db.get_engine, maintenance_engine); BaseService is the audited write path, and WriteGuardedSession gates session.connection() at runtime.",
   "opt_out": "# arch-allow-no-raw-connection-access: <reason>",
   "runtime": {
     "applicability": "required",
-    "rationale": "The write-guarded request session gates session.connection() itself (WriteGuardedSession), closing the primary in-request escape to unaudited DML; the get_bind()/engine remainder has no construction hook, which is exactly the residual the build-time half covers."
+    "rationale": "The write-guarded request session gates session.connection() itself (WriteGuardedSession), closing the primary in-request escape to unaudited DML. session.get_bind(), session.bind and the framework's engine functions have no hook to gate (SQLAlchemy reads the first two itself for every statement), so the build-time half refuses them by name; the forms it does not see are recorded with the rule's corpus."
   },
   "guide_topic": "service",
   "corpus": true

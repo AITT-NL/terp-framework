@@ -119,7 +119,7 @@ def test_a_system_package_resolves_against_the_table_it_is_given(tmp_path) -> No
     _declared, findings = read(raw, published_table())
     assert [finding.message for finding in findings] == [
         'generator.systemPackages[0] "libpq5" is not in the system-package table (allowed: a '
-        "package of the system-package table: none - this table carries no package)"
+        "package of the system-package table: libgl1, libice6, libsm6, libx11-6, libxext6, libxfixes3, libxi6, libxkbcommon0, libxrender1, python3.13)"
     ]
     offered = SystemPackageTable(("libpq5", "zlib1g"))
     declared, findings = read(raw, published_table(), offered)
@@ -127,7 +127,7 @@ def test_a_system_package_resolves_against_the_table_it_is_given(tmp_path) -> No
     table = tmp_path / "system-package-table.json"
     table.write_text(json.dumps({"packages": {"libpq5": {}}}), encoding="utf-8")
     assert load_system_packages(table).packages == ("libpq5",)
-    assert load_system_packages(tmp_path / "absent.json").packages == ()
+    assert load_system_packages(tmp_path / "absent.json") == load_system_packages()
     root = _project(tmp_path, raw, render=False)
     assert arch.check_deployment_declaration_is_readable(root, system_package_table=table) == []
     assert arch.check_deployment_declaration_is_readable(root, system_package_table=offered) == []

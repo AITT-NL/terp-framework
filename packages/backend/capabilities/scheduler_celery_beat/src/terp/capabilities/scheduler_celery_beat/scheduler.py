@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from typing import Any
 
 from datetime import UTC, datetime
@@ -136,7 +137,7 @@ class CeleryBeatScheduler(Scheduler):
     def __init__(
         self,
         celery_app: Celery,
-        session_factory: Callable[[], Session],
+        session_factory: Callable[[], AbstractContextManager[Session]],
         *,
         task_prefix: str = _TASK_PREFIX,
         ledger: ScheduleLedger | None = None,

@@ -22,9 +22,11 @@ holds what neither shows:
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import importlib
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -283,14 +285,12 @@ _PASSES = {
 }
 
 
-def _run_check(
-    tmp_path: pathlib.Path,
-    pages: dict[str, str] | None,
-    links: dict[str, str] | None = None,
-    timeout: float | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """The check the image runs, over *pages* written under ``dist/`` (none: no ``dist/``) and
-    *links*, each a symbolic link under ``dist/`` to its target."""
+def _check_command(
+    tmp_path: pathlib.Path, pages: dict[str, str] | None, links: dict[str, str] | None = None
+) -> list[str]:
+    """The check the image runs, as a command for *tmp_path*, over *pages* written under
+    ``dist/`` (none: no ``dist/``) and *links*, each a symbolic link under ``dist/`` to its
+    target."""
     node = shutil.which("node")
     assert node is not None, "the recipe's refusal is a Node script; run this suite where node is"
     (tmp_path / "check.mjs").write_text(_heredoc(_site_dockerfile(), "TERP_SITE_CHECK"), "ascii")
@@ -300,10 +300,44 @@ def _run_check(
     for name, target in (links or {}).items():
         (tmp_path / "dist" / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / "dist" / name).symlink_to(target)
+    return [node, "check.mjs", "dist"]
+
+
+def _run_check(
+    tmp_path: pathlib.Path,
+    pages: dict[str, str] | None,
+    links: dict[str, str] | None = None,
+    timeout: float | None = None,
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [node, "check.mjs", "dist"], cwd=tmp_path, capture_output=True, text=True, check=False,
-        timeout=timeout,
+        _check_command(tmp_path, pages, links), cwd=tmp_path, capture_output=True, text=True,
+        check=False, timeout=timeout,
     )
+
+
+def _run_check_into_a_full_pipe(
+    tmp_path: pathlib.Path, pages: dict[str, str] | None
+) -> tuple[int, str]:
+    """The check's exit code and what it writes to a stderr that takes nothing at first.
+
+    The pipe is full before the check starts, whatever its size on this platform, and is read
+    once the check has ended or has had a second to write everything it has to say.
+    """
+    command = _check_command(tmp_path, pages)
+    reader_end, writer_end = os.pipe()
+    with open(reader_end, "rb") as stderr:
+        filled = 0
+        os.set_blocking(writer_end, False)
+        with contextlib.suppress(BlockingIOError):
+            while True:
+                filled += os.write(writer_end, b"." * 512)
+        os.set_blocking(writer_end, True)
+        with subprocess.Popen(command, cwd=tmp_path, stderr=writer_end) as check:
+            os.close(writer_end)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                check.wait(timeout=1)
+            written = stderr.read()
+        return check.returncode, written[filled:].decode("utf-8")
 
 
 def test_the_build_refuses_each_page_the_policy_would_break_naming_its_first_tag(
@@ -316,6 +350,22 @@ def test_the_build_refuses_each_page_the_policy_would_break_naming_its_first_tag
         f"site/dist/{name}" for name in _REFUSED
     ), "each refused page once, and no page that passes"
     assert run.stderr.rstrip().endswith('or build the site under "build": "own".')
+
+
+@pytest.mark.parametrize(
+    ("pages", "named"),
+    [(_REFUSED, sorted(f"site/dist/{name}" for name in _REFUSED)), (None, ["site/dist/ does not exist"])],
+    ids=["refused-pages", "no-dist"],
+)
+def test_the_build_log_gets_every_line_however_late_it_is_read(
+    tmp_path: pathlib.Path, pages: dict[str, str] | None, named: list[str]
+) -> None:
+    """Node drops what a pipe has not taken yet when a script calls ``process.exit``, so the
+    build named fewer pages than it refused, without the text that says what to do."""
+    code, log = _run_check_into_a_full_pipe(tmp_path, pages)
+    assert code == 1
+    assert sorted(line.split(":", 1)[0] for line in log.splitlines() if line.startswith("site/dist/")) == named
+    assert log.endswith('or build the site under "build": "own".\n')
 
 
 @pytest.mark.parametrize(

@@ -20,7 +20,8 @@ one before it.
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -37,7 +38,10 @@ from terp.core import (
     Misfire,
     ScheduleCatalog,
     ScheduleDefinition,
+    Scheduler,
+    get_session,
 )
+from terp.core.db import _isolated_test_engine
 from terp.core.jobs import configure_jobs
 
 from terp.capabilities.outbox import (
@@ -140,6 +144,41 @@ def _records(engine) -> dict[str, tuple[datetime, str, int]]:  # type: ignore[no
 
 def _outcomes(engine) -> dict[str, str]:  # type: ignore[no-untyped-def]
     return {name: outcome for name, (_slot, outcome, _fires) in _records(engine).items()}
+
+
+# --------------------------------------------------------------------------- #
+# the session both adapters document
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    "adapter",
+    [
+        lambda sessions, clock: ApschedulerScheduler(
+            sessions, scheduler=_FakeAps(), ledger=DatabaseScheduleLedger(), clock=clock
+        ),
+        lambda sessions, clock: CeleryBeatScheduler(
+            Celery("documented"), sessions, ledger=DatabaseScheduleLedger(), clock=clock
+        ),
+    ],
+    ids=["apscheduler", "celery-beat"],
+)
+def test_a_tick_is_settled_on_the_session_app_code_may_use(
+    outbox_db, tmp_path: pathlib.Path, adapter: Callable[..., Scheduler]
+) -> None:
+    """App code has no engine to build a session from (``no_raw_connection_access``). The
+    guarded session of ``terp.core.get_session`` carries a tick's job and its record."""
+    job = _job()
+    configure_jobs(JobCatalog([job]), queue=OutboxJobQueue())
+    # A name of its own: Celery shares a task by name with every later app of the process.
+    schedule = _schedule(job, name="documented.session", cron="0 * * * *")
+    clock = _Clock(_at(8, 50))
+    with _isolated_test_engine(f"sqlite:///{tmp_path / 'scheduler.db'}"):
+        scheduler = adapter(contextmanager(get_session), clock)
+        scheduler.register_all(ScheduleCatalog([schedule]))
+        scheduler.catch_up()
+        assert (_queued(outbox_db), _outcomes(outbox_db)) == (0, {schedule.name: "baseline"})
+        clock.now = _at(9, 0, 5)
+        scheduler.catch_up()
+    assert (_queued(outbox_db), _outcomes(outbox_db)) == (1, {schedule.name: "fired"})
 
 
 # --------------------------------------------------------------------------- #

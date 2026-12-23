@@ -159,14 +159,31 @@ with no SPA in front of them (which one callers reach would be a guess; a site p
 nothing, so it fronts none); an api without both health paths; a start-order cycle
 or a unit it names that is not declared; a volume without its mount, mounted anywhere but
 var/files, on a unit not on the backend image, or on a unit that already mounts another
-volume there (Compose would mount only the last of them, without a word); any system
-package (the table is empty in this release); a unit id that is not a lower-case compose
-name. Any of them: declare "build": "own" and keep the files yourself.
+volume there (Compose would mount only the last of them, without a word); a system
+package the table does not carry (NATIVE WHEELS AND HTTPS VERIFICATION, below); a unit id
+that is not a lower-case compose name. Any of them: declare "build": "own" and keep the
+files yourself.
 
 The generator's words: "generator": {"systemPackages": [...]} and "generator": {"recipes":
 {...}}, valid only beside "build": "generated", and "mount": {"path": "var/files", "units":
 [...]} on a volume, required under generated and a restatement the truth rule holds to the
 profile under own.
+
+NATIVE WHEELS AND HTTPS VERIFICATION (ADR 0249)
+
+A generated backend can select "python3.13" in generator.systemPackages for
+both stages of a build. Libraries are individual entries in the same list.
+Choose only what the locked wheels require. The entries are libgl1, libice6,
+libsm6, libx11-6, libxext6, libxfixes3, libxi6, libxkbcommon0 and libxrender1.
+Render again and check an offline import as the runtime user.
+
+For an isolated Chromium suite that needs secure cookies, upgrade the runner
+and pin this release of @terpjs/conformance or later. Commit an empty
+conformance/terp-https and the suite lock. Keep all test fixtures inside
+conformance/. Run terp deployment render, build the suite and check its
+offline test listing. The runner must support the signed HTTPS command.
+The temporary CA is only for verification. Check the real public route
+and certificate independently after deployment.
 
 A STATIC SITE (ADR 0198)
 

@@ -1,0 +1,39 @@
+# What `scripts/check_stack.py --workbench` adds to the stack while it drives it, and takes
+# away again once it has passed: the upstream, served by the stack itself.
+#
+# The app and its egress policy do not change. The worker is told of a proxy and of the
+# authority to trust, which is how a client network lets an app out; the proxy answers for
+# https://example.com/ (scripts/upstream_stand_in.py says why). Never name this file
+# docker-compose.override.yml: `docker compose` would then read it for every developer.
+services:
+  upstream:
+    image: reference-app-backend
+    pull_policy: never
+    command: ["python", "scripts/upstream_stand_in.py", "/run/upstream"]
+    # Forwards the stop signal, which a process that is PID 1 otherwise ignores.
+    init: true
+    # The volume below is at a path the image does not have, so it belongs to root.
+    user: root
+    # Without a name: the check removes it with the container, before it starts one as well.
+    volumes:
+      - /run/upstream
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 3128), 3).close()"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  worker:
+    environment:
+      HTTPS_PROXY: http://upstream:3128
+      SSL_CERT_FILE: /run/upstream/authority.pem
+    # The app looks the name up before it calls, and its policy refuses a private address. So
+    # this is a public one, and nothing connects to it: the proxy takes the name, not this.
+    # Without it the check would need a name server's answer about a host nobody here runs.
+    extra_hosts:
+      - "example.com:93.184.215.14"
+    volumes_from:
+      - upstream:ro
+    depends_on:
+      upstream:
+        condition: service_healthy

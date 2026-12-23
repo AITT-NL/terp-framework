@@ -113,9 +113,11 @@ even when the release leaves their files as they were; copy over any file it cha
 re-lock (`uv lock`, and `npm install` for `package-lock.json`, which links `@terpjs/spec` to the
 workspace). `test_repo_split_readiness.py`, `test_check_json.py` and the three mirror tests fail
 the build if any of them skew. The `SPEC_RELEASE` an app's release records is the one a runner
-keys on, so the runner must carry a contracts release before an app pinning a framework that
-names it is deployed. Studio must read a new kind of rule before a framework release can write
-it, because an owner approves rules there.
+keys on, so the runner must read a contracts release before an app pinning a framework that
+names it is deployed. It reads the ones it carries and, from runner 0.7.0, a newer one that
+leaves the deployment schema as it was. Studio must read a new kind of rule before a framework
+release can write it, because an owner approves rules there. It also takes the contracts over
+from their tag before it pins a framework release that names them.
 
 **Releasing the contracts** comes before the framework release that pins them: `terp-cli`
 depends on `terp-spec` at run time, and the platform release's `verify` job refuses a tag whose
@@ -201,10 +203,11 @@ create packages.
 `build-signer` publishes the **signer image**, `ghcr.io/aitt-nl/terp-signer:v<version>`, the
 same way (ADR 0228 decision 6). It is pushed by digest; `attest-signer` attests its build
 provenance, and only then does `tag-signer` give it the release's tag. An app's release
-workflow, in the app's own repository, pulls it by the version its framework pin names. So the
-package must be **public**. GitHub creates a package private and offers no API to change that.
-After the first release that publishes it, open the package's settings once and change its
-visibility to public. Until then, an app's release workflow cannot pull it.
+workflow, in the app's own repository, runs the signer of the newest framework release,
+whatever version the app pins. So the package must be **public**. GitHub creates a package
+private and offers no API to change that. After the first release that publishes it, open the
+package's settings once and change its visibility to public. Until then, an app's release
+workflow cannot pull it.
 
 **Who may make a `v*` tag is who may make a signer.** An app trusts a signer image because its
 attestation says this repository's `release.yml` built it at a `v*` tag. Anyone who can create,

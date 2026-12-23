@@ -12,6 +12,11 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- Generated backends can choose Python 3.13 and the graphics libraries listed
+  in the system package table. Both Python stages use the same pinned image.
+  Generated Chromium suites can opt into a temporary trusted HTTPS origin.
+  Update the runner before opting in. See the deployment guide and ADR 0249.
+
 - **A table can lock fields by status.** `LockedFields` in a table's `Rules` says in which
   states some fields can change, such as the amounts of a quote while it is a draft. Any other
   change is a 409 with the owner's sentence at the field, whichever service, import or job the
@@ -23,6 +28,19 @@ decision, 0001 onwards.
   field became easier or harder to change, also when only the status flow changed.
   `terp verify` lists the examples a lock still needs, and names a calculated column that can
   still change through an unlocked input.
+
+- **A second model class can no longer get around a table's business rules.** A save is held to
+  the rules of the class it saves. A second class on the same table, for example with
+  `extend_existing`, declared none and saved anything. An app with such a pair no longer
+  starts, and the error names both classes (ADR 0230).
+
+- **`terp check` refuses the framework's own database engine in app code.** A module could take
+  `get_engine` from `terp.core.db` and write with it, without an audit row or a write guard, and
+  the check passed it. `no_raw_connection_access` now refuses `get_engine`,
+  `maintenance_engine` and the other functions that return the engine, from whichever module of
+  the framework they are taken. It also refuses `session.bind`, which is the same engine. An
+  app's own function with such a name is left alone, and so is the `bind` of an object that is
+  not named as a session is (`session`, `sess`, `db`, `db_session`).
 
 - A value that does not fit a column of a declared rule is refused with what the column needs,
   such as its maximum length or its type. A locked field also names its range of whole
@@ -36,6 +54,28 @@ decision, 0001 onwards.
 - The request session accepts `UNION`, `INTERSECT` and `EXCEPT` of ordinary selects as
   reads, without a write scope. Every branch keeps its row scope. A branch that writes is
   still refused.
+
+- `terp deployment adopt` declares how many copies of a job process may run: `"many"` for a
+  service that runs `terp jobs worker`, `"one"` for `terp jobs scheduler`. It used to leave the
+  count out, which allows a worker one copy only. In a declaration adopted earlier, add
+  `"instances": "many"` to the worker yourself.
+
+- `terp verify --only production-readiness` reads every Celery command a shell string starts.
+  With `sh -c "celery … beat & celery … worker"` it saw the first one only, and asked for a
+  service that was already there.
+
+- The build of a static site names every page it refuses, and then says what to do. When the
+  build log was read slowly, its check ended before all its lines were written, so some pages
+  were missing from the list. `terp-boundaries-budget` and `terp-routes` lost lines the same
+  way, and now write them all.
+
+- On Windows, where an event loop needs loopback, the egress guard's refusal of a new event loop
+  now says in the traceback how to declare it. The message a client receives has not changed.
+
+- A module made by `terp new module` passes `frontend-diff-mutation` on the change that adds
+  it. Its tests missed 25 of the 45 mutants on its own frontend, so the generated workflow
+  was red before anyone had written a line. The module now also tests its route, navigation
+  entry and title, a row in the list, a blank name in the form and the editor's transitions.
 
 - Generated projects can request `terp_app` and `terp_db_engine` from the
   `terp.core.testing` plugin. Each pytest worker reuses the app and migrates a
@@ -62,11 +102,35 @@ decision, 0001 onwards.
   general limit holds. The files module sets it. Set it in a module of your own when its routes
   read the body themselves, in the handler (ADR 0251).
 
+- Scoped verification now reruns the frontend type check when the API contract
+  or control plane changes. Regenerating the typed client can introduce or fix
+  a type error even when no frontend source file changed.
+
 ### Upgrade notes
 
+- **A release made with this version names contracts 0.57.0**, also when the app has no lock.
+  An older signer image, an older `terp promote` and terp-runner before 0.7.0 refuse it. Update
+  them before the first app upgrades.
 - **Check your Terp Studio before you declare a lock.** A lock is a new kind in
   `rules-surface.json` (contracts 0.56.0), and a Studio that does not read those contracts
   refuses the record. An app without a lock keeps the record it has.
+- If two model classes map one table that has business rules, keep the class that declares
+  them. Move the other class's fields to a read DTO, and its writes to the first class's service.
+- `terp rules exact-filter` and `terp rules order-number` refuse a module generated by 0.53.0 as
+  `custom`, because its frontend tests are not the ones this version writes. Make a new project,
+  copy your app's `frontend/i18n.json` into it, make a module of the same name there and copy its
+  `*.test.tsx` files into your app first. If your module already has the filter, add it there as
+  well before you copy.
+
+- **A module that uses `get_engine`, `maintenance_engine` or `session.bind` no longer passes
+  `terp check`.** Read through `SessionDep`, or `ctx.session` in a job, and write through the
+  model's service. A scheduler process of your own passes `contextmanager(get_session)` as
+  `session_factory`. Code that must hold the engine, for example to create a database, or that
+  only asks which kind of database it runs on, keeps the read with
+  `# arch-allow-no-raw-connection-access: <reason>` and its place in the budget. Tests are not
+  read.
+- **A generated app with a static site takes the new `site/Dockerfile.prod` with
+  `terp deployment render`.** `terp verify --only generated` is red until it does.
 - On a table with a lock, a statement that writes many rows at once is refused in every session,
   so also in a script that opens its own. Save each row through its service. Raw SQL is not
   checked.
@@ -1765,7 +1829,6 @@ decision, 0001 onwards.
 - Strict release gates require a unique verdict for every built-in release check
   and every check declared by the committed application. The scaffold requires
   the pytest plugin that enforces runtime isolation.
-
 
 - **`terp migrate grant-runtime` takes `EXECUTE` from `PUBLIC` on the app's routines (ADR
   0071).** PostgreSQL lets `PUBLIC` execute every function, procedure, aggregate and window

@@ -429,9 +429,16 @@ def _volume_findings(declaration: Declaration) -> list[Finding]:
     return found
 
 
+# Fixed words of the Dockerfile. A caller-supplied table can never supply shell text.
+RUNTIME_PACKAGES = (
+    "libgl1", "libice6", "libsm6", "libx11-6", "libxext6", "libxfixes3",
+    "libxi6", "libxkbcommon0", "libxrender1", "python3.13",
+)
+
+
 def _package_findings(declaration: Declaration, tables: Tables) -> list[Finding]:
     offered = tables.system_packages.packages
-    return [
+    found = [
         _finding(
             f'generator.systemPackages[{index}] "{name}" is not in the system-package table '
             "(allowed: a package of the system-package table: "
@@ -440,6 +447,12 @@ def _package_findings(declaration: Declaration, tables: Tables) -> list[Finding]
         for index, name in enumerate(declaration.system_packages)
         if name not in offered
     ]
+    if not found and declaration.system_packages:
+        if not _backend_ids(declaration):
+            return [_finding("generator.systemPackages requires a backend image")]
+        if not set(declaration.system_packages) <= set(RUNTIME_PACKAGES):
+            return [_finding("generator.systemPackages names a package with no runtime recipe")]
+    return found
 
 
 def refusals(
