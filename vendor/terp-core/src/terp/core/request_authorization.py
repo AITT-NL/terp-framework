@@ -87,7 +87,10 @@ def bind_credential_check(
 
 
 def on_admitted(scope: MutableMapping[str, Any], call: Callable[[], None]) -> None:
-    """Have *call* run once the guard lets this request's caller through (ADR 0251)."""
+    """Have *call* run once the guard lets this request's caller through (ADR 0251).
+
+    It runs before the route does, and what it raises ends the request there.
+    """
     scope[_ON_ADMITTED] = call
 
 

@@ -145,6 +145,8 @@ class RequestSizeLimitMiddleware:
     and cut off once it passes the cap, so an unbounded upload cannot exhaust the
     worker. The app then sees a client that went away, and whatever it answers, the
     client gets the same 413 (ADR 0251); only an answer already under way is left alone.
+    A route that takes no body does not notice, so the guard ends the request before it:
+    a client that reads the 413 may send it again.
 
     A client that does go away halfway is no error of the app: it is written on the
     access line as a 499, whether the app let the disconnect out or ended without an
@@ -191,6 +193,8 @@ class RequestSizeLimitMiddleware:
 
         def allow_the_whole_cap() -> None:
             nonlocal limit
+            if passed is not None:
+                raise ClientDisconnect  # cut off before the guard ran, so the route does not
             limit = cap
 
         on_admitted(scope, allow_the_whole_cap)
