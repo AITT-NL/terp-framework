@@ -36,6 +36,14 @@ decision, 0001 onwards.
   the whole engine, which had nothing to fire. The log now says that no schedule is declared (ADR
   0262).
 
+- **`terp verify` opens every read of the app once.** The new check `backend-reads` runs in `quick`,
+  `full` and `release`. It starts the app on an empty scratch database, asks each GET operation as an
+  administrator, saves two example rows through each POST operation of the app's modules, and asks
+  again. Red are an error nobody handled, a 500, a page that refuses its own sort or filter, and no
+  answer within 20 seconds, each with the line of the app's code. A read that cannot be opened here,
+  such as one that calls another system, is named and is not red. No connection leaves the process,
+  and nothing is written in the project (ADR 0257).
+
 ### Upgrade notes
 
 - **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
@@ -65,6 +73,15 @@ decision, 0001 onwards.
 - **Python code that calls `run_worker_command` or `run_scheduler_command`** keeps its own process.
   `run_scheduler_command` without a schedule now returns "scheduler idled until stopped" where an
   installed engine used to run.
+- **A list that does not open turns `terp verify` red**, in `quick` as well. There is nothing to
+  install and nothing to edit first: update `terp-cli` and run `terp verify --only backend-reads`.
+  The text names the operation, the error and the line to repair.
+- **An app that only starts with certain variables set** is now red in `quick` where they are missing.
+  In `full` it already was. The text names the variable.
+- **A create whose limits do not say what a field takes** saves no example row, and the check says so.
+  Give the field an example: `Field(schema_extra={"examples": ["NL-2024"]})`.
+- **A read that cannot answer without another system** answers with a declared error when that system
+  is away or not configured, not with an unhandled one. The unhandled one is a 500 in production too.
 
 ## 0.54.0 — 2026-12-23
 
