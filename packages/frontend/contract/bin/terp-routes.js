@@ -10,9 +10,10 @@
  */
 import { run } from "../src/routes-codegen.js";
 
+// Not process.exit, which drops what a pipe has not taken yet.
 try {
-  process.exit(run(process.argv.slice(2)));
+  process.exitCode = run(process.argv.slice(2));
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
-  process.exit(2);
+  process.exitCode = 2;
 }

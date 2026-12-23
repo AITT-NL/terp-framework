@@ -865,11 +865,13 @@ jobs:
           rm src/confirm-dialog.acceptance.test.tsx
 
       # frontend-diff-mutation (ADR 0232) as a generated app's CI runs it: Stryker and its vitest
-      # runner from the template's own devDependencies, Terp's configuration, over a change
-      # planted here. A function its test pins is green, in a file whose name Stryker would read
-      # as a glob and on a line a comment opens; a new file no test imports is red, and its
-      # mutant is named. Like the step above, it makes its own Git history and removes it.
-      - name: Run frontend-diff-mutation over a planted change
+      # runner from the template's own devDependencies, Terp's configuration, over changes made
+      # here. A module `terp new module` writes is green as it stands, or every pull request that
+      # adds one would be red before anybody wrote a line of it. A function its test pins is
+      # green, in a file whose name Stryker would read as a glob and on a line a comment opens; a
+      # new file no test imports is red, and its mutant is named. Like the step above, it makes
+      # its own Git history and removes it.
+      - name: Run frontend-diff-mutation over a new module and a planted change
         if: matrix.variant != 'api-only'
         working-directory: /tmp/acceptance-app
         env:
@@ -881,6 +883,14 @@ jobs:
           git init -q -b main
           git add -A
           git -c user.name=acceptance -c user.email=acceptance@example.invalid commit -qm grown
+          uv run terp new module shipments
+          uv run terp verify --profile full --only frontend-diff-mutation --format json \
+            > /tmp/frontend-diff-mutation-new-module.json \
+            || { cat /tmp/frontend-diff-mutation-new-module.json; exit 1; }
+          # All five files the module writes there were judged: manifest, title, list, form, editor.
+          grep -F "in 5 frontend file(s), each detected" /tmp/frontend-diff-mutation-new-module.json
+          git checkout -q -- .
+          git clean -fdq
           mkdir -p frontend/src/modules/limits
           printf '%s\n' 'export function capped(value: number, ceiling: number): number {' \
             '  /* the lower of the two */ return Math.min(value, ceiling);' '}' \

@@ -5,7 +5,7 @@
     "arch/src/terp/arch/rules/_support.py": 742,
     "arch/src/terp/arch/rules/http.py": 943,
     "arch/src/terp/arch/rules/migrations.py": 556,
-    "arch/src/terp/arch/rules/persistence.py": 966,
+    "arch/src/terp/arch/rules/persistence.py": 922,
     "arch/src/terp/arch/rules/traits.py": 671,
     "cli/src/terp/cli/__init__.py": 3917,
     "cli/src/terp/cli/envfile.py": 581,
