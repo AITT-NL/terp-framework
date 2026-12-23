@@ -26,13 +26,25 @@ decision, 0001 onwards.
 - The updates of users, groups, webhooks and files refuse `null` for a field the row requires, and
   their API contract no longer offers it. A field that is left out keeps its value, as before.
 
+- **A worker and a scheduler with nothing to do give their memory back.** The production profile
+  runs both in every app. In an app without background work each kept the whole app in memory,
+  about 100 MiB, only to wait. Each now replaces its process by a small one that only writes the
+  heartbeat, and holds 8 to 9 MiB. The log line, the heartbeat file, the health check and the way
+  it stops are the same (ADR 0262).
+
+- **The scheduler also waits when an engine is installed and no schedule is declared.** It started
+  the whole engine, which had nothing to fire. The log now says that no schedule is declared (ADR
+  0262).
+
 - **A removal removes the row that was checked.** A service that reads a row, refuses if it may
   not go and then calls `super().delete` could remove a version it had never checked, when
   somebody saved the row in that moment. Such a removal now gets a 409 `stale_data`, for a row
   that is removed and for one that is stamped as deleted. The same holds for an `update` with a
   version that was read after the check. `get` and `find` note the version of the row they hand
-  out until the transaction ends, so no app has to change its code. `terp guide service` has the
-  rule for a removal, and what a rule needs that counts other rows (ADR 0254).
+  out until the transaction ends, so no app has to change its code. A service with an `update` of
+  its own that does not call `super().update` compares only what it compares itself, and the users
+  service is one. `terp guide service` has the rule for a removal, and what a rule needs that
+  counts other rows (ADR 0254).
 
 - **Closing an account no longer blames a reference that did not refuse.** An app with
   `AccountDeletion.REMOVE` deletes the account's row. When the account was saved in that moment, by
@@ -55,10 +67,29 @@ decision, 0001 onwards.
   hook that a module registers as the app starts needs no change.
 - **Code that reads the key or the row out of a PostgreSQL error's text** no longer finds it there.
   The driver's fields are on `exc.orig.diag`, for example `constraint_name`.
-- **A removal or a change can be refused where it went through before.** This only happens when
+- **An app without jobs or schedules** has nothing to change. Update `terp-cli` and build the image
+  again. Leave the memory limit of the two containers as it is: each still builds the app when it
+  starts. An app that adds a job, an outbox or a schedule runs the full worker or scheduler from
+  its next deploy, as before.
+- **An image that ships only compiled files, or sets `PYTHONHOME`,** keeps working and does not get
+  smaller. The small process cannot run there, so an idle worker or scheduler waits as before.
+- **An app that handles a signal of its own**, such as SIGUSR1 or SIGHUP, no longer reacts to it in
+  an idle worker or scheduler. The signal does nothing there.
+- **A check of your own that reads the list of processes** finds an idle worker as
+  `python -I -S .../_idle_process.py worker`, and no longer as `terp jobs worker --forever`. The
+  scheduler is the same. Read the heartbeat instead, as the production profile's health check does.
+- **Python code that calls `run_worker_command` or `run_scheduler_command`** keeps its own process.
+  `run_scheduler_command` without a schedule now returns "scheduler idled until stopped" where an
+  installed engine used to run.
+- **A removal or a change can be refused where it went through before.** This happens when
   somebody else saved the row after the same transaction first read it by id. The same request
-  again reads the new row. A job that reads a row, works for a long time and then writes it in one
-  transaction can meet this more often: end the transaction after each row, or handle the 409.
+  again reads the new row. A row that is read again under a lock (`with_for_update()`) counts as
+  checked again, so code that locks and then decides keeps working. A job that reads a row, works
+  for a long time and then writes it in one transaction can meet the refusal more often: end the
+  transaction after each row, or handle the 409.
+- **A script that raises `version` with its own UPDATE statement**, or that updates in bulk with
+  `version` in the rows, can be refused as well, although nobody else saved the row. Run that
+  statement before the rows are read by id, or end the transaction in between.
 - **A test that changes a row through one session and removes it through another** gets the 409
   if the second session read the row first. End its transaction, or call `session.refresh(row)`.
 - **Code that catches `ConflictError` around a removal** also catches this 409, because
