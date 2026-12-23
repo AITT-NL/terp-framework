@@ -23,10 +23,11 @@ the memory each container holds for itself (`anon` in `memory.stat`):
 | | before | after |
 |---|---|---|
 | API | 93.6 MiB | 93.6 MiB |
-| worker | 100.3 MiB | 8.9 MiB |
-| scheduler | 98.0 MiB | 8.9 MiB |
+| worker | 100.3 MiB | 8.0 MiB |
+| scheduler | 98.5 MiB | 8.0 MiB |
 
-Two thirds of what an unused app held was two processes that wait.
+Two thirds of what an unused app held was two processes that wait. An earlier build of the same
+small process measured 9.0 MiB at every start, so take it as 8 to 9 MiB.
 
 ## Decision
 
@@ -69,8 +70,8 @@ Two thirds of what an unused app held was two processes that wait.
 - Memory at the start does not change. The app is built to decide, so each of the two needs about
   100 MiB for some seconds, and a memory limit has to leave room for that.
 - `docker top` shows `python -I -S .../_idle_process.py worker` for an idle worker. A check that
-  looks for `terp jobs worker` in a list of processes no longer finds it. The profile's own check
-  reads the heartbeat.
+  looks for the process `terp jobs worker` finds at most the line of Docker's init. The profile's
+  own check reads the heartbeat.
 - `exec` ends every thread and runs no `atexit` handler. The two commands never start the app's
   lifespan, so nothing that starts there is lost. What logging and the output streams still hold is
   written out first. Something an app starts while it is imported, and relies on `atexit` to
@@ -87,8 +88,8 @@ There is no setting to turn it off, and no migration.
 - **A shell loop** that writes the heartbeat. It holds 3 to 5 MiB less for each of the two. It is
   also a second language that writes the heartbeat, a new process at each beat, and an assumption
   about what the image contains. The Python file is tested and measured by the coverage gate.
-- **Not running the two containers.** It saves the last 9 MiB of each, and brings back what ADR
-  0227 rejected: a job added later that nobody runs.
+- **Not running the two containers.** It saves the last 8 to 9 MiB of each, and brings back what
+  ADR 0227 rejected: a job added later that nobody runs.
 - **One process for the API, the worker and the scheduler.** In a trial, reading a list took 492 ms
   instead of 13 while a job was computing, and one crash takes all three down.
 - **A small waiting process for apps that do have jobs**, which looks in the outbox and starts the
