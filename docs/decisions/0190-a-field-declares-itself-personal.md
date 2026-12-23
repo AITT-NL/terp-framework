@@ -9,6 +9,10 @@
   (`tests/architecture/test_arch_harness.py`). The rule's catalog entry is in the
   unreleased terp-spec 0.40.0, so it waits in `_AWAITING_SPEC_RELEASE` until the pin moves.
 - **Date:** 2026-10-23. 0182 and 0183 are reserved for other records; 0184 to 0189 are taken.
+- **Amended by:**
+  [ADR 0253](0253-an-empty-required-value-is-refused-at-its-field-and-a-refusal-names-its-rule.md)
+  (2026-12-23): decision 4's log context is the rule, the table and the column the database names,
+  and an error outside the service has the same words as its text.
 - **Relates:** completes [ADR 0188](0188-every-log-line-is-a-record-of-one-versioned-schema.md)
   decision 6, which left personal data to "a separate, later decision"; amends
   [ADR 0005](0005-security-middleware-and-structured-logging.md) and
