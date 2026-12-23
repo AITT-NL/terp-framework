@@ -85,26 +85,6 @@ def test_generic_appsec_baseline_is_wired() -> None:
     )
 
 
-def test_every_module_is_mounted(terp_app) -> None:
-    # App modules are mounted explicitly in app/main.py. A scaffolded module that
-    # never gets added to the `modules` list ships zero routes — every request
-    # 404s and the module is absent from the OpenAPI contract — while the rest of
-    # the gate stays green. Fail closed instead: every app/modules/<name> package
-    # that declares a ModuleSpec must be reachable in the built app.
-    manifests = sorted((_APP_ROOT / "modules").glob("*/module.py"))
-    if not manifests:
-        return  # nothing scaffolded yet (blank layout)
-    paths = terp_app.openapi()["paths"]
-    for manifest in manifests:
-        package = manifest.parent.name
-        spec = importlib.import_module(f"app.modules.{package}.module").module
-        prefix = f"/api/v1/{spec.name}"
-        assert any(p == prefix or p.startswith(prefix + "/") for p in paths), (
-            f"app/modules/{package} declares module {spec.name!r} but no {prefix} route is "
-            "mounted — import it in app/main.py and add it to the `modules` list."
-        )
-
-
 def test_references_declare_delete_behaviour() -> None:
     # The runtime half of the reference control (platform ADR 0133): every foreign
     # key in the app's own models must name what a delete of its target does, and

@@ -79,19 +79,19 @@ dev = [
     # The gate spreads the suite over one worker per CPU (`pytest -n auto`, ADR 0247).
     "pytest-xdist>=3.9.0",
     # `terp dev` launches uvicorn; the standard extra supplies WebSocket + reload support.
-    "uvicorn[standard]>=0.56.0",
+    "uvicorn[standard]>=0.58.0",
     # The PostgreSQL conformance lane (ADR 0069): tests skip without a server, so the
     # driver is harmless locally and required in CI.
     "psycopg[binary]>=3.3.10",
     # Parses the Compose workbench file in test_compose_workbench.py (structure guard).
-    "pyyaml>=6.0.4",
+    "pyyaml>=6.0.5",
     # Exercises the terp-core[secrets] sealing cipher (terp.core.secrets, design §5.4).
     "cryptography>=51.0.1",
     # The two object-store adapters of terp-cap-files (ADR 0201) are tested against the
     # SDKs' own offline surface: botocore's stubber and the real presigner for S3, the
     # real SAS signer and exception types for Azure Blob. An app installs either through
     # the capability's extra; the suite needs both.
-    "boto3>=1.44.23",
+    "boto3>=1.45.5",
     "azure-storage-blob>=12.31.1",
     # Validates every log line a production app writes against the terp-log/1 schema
     # (terp.core's log-record.schema.json, ADR 0188) with a full draft 2020-12 validator.
@@ -101,7 +101,7 @@ dev = [
     # profile through terp_spec.spec_dir(), never a repo path. It is the workspace
     # member at packages/spec, pinned to its VERSION so the Python and npm pins can be
     # compared, and released by its own tag before a framework release ships on it.
-    "terp-spec==0.56.0",
+    "terp-spec==0.57.0",
     # The diff-mutation check (ADR 0232) drives mutmut and reads its per-mutant record;
     # its tests run the real mutmut on scratch projects. 3.10 is what it is tested against.
     "mutmut>=3.10.0,<4",
@@ -109,10 +109,10 @@ dev = [
 # CI-only generic backstops (NOT part of the `pytest --cov=terp` gate; they
 # complement terp-arch, never replace it). Installed in CI; optional locally.
 lint = [
-    "ruff>=0.17.7",
+    "ruff>=0.17.8",
     "pip-audit>=2.10.1",
     "deptry>=0.25.1",
-    "import-linter>=2.17",
+    "import-linter>=2.18",
     # Pinned exactly, unlike the others: this one blocks, so a new audit must
     # arrive by a deliberate bump (Dependabot opens it) rather than by surprise
     # on an unrelated pull request.

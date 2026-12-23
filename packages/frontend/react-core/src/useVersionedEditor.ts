@@ -97,7 +97,8 @@ function editor<R extends RecordVersion, D>(record: R, project: (row: R) => D) {
 /**
  * Mount with a loaded record. Include the account and tenant in scope when a
  * component survives switching either. Project only editable fields and replace
- * drafts immutably. A save returns true on confirmation. After a conflict or an
+ * drafts immutably. A draft stays dirty while a save runs and until an issue is
+ * resolved. A save returns true on confirmation. After a conflict or an
  * interrupted response, fetch a fresh row and let the user explicitly resolve it.
  * Any other refusal leaves issue null: show the reason in error and let the user
  * change the draft and save again.

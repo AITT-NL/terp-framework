@@ -302,7 +302,10 @@
       "command": "npm --prefix frontend run typecheck",
       "scope": [
         "frontend/**",
-        "app/**"
+        "app/**",
+        "control_plane/**",
+        "frontend/package.json",
+        "openapi.json"
       ]
     },
     {

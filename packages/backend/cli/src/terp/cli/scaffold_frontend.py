@@ -18,6 +18,30 @@ export const manifest = defineModuleManifest({
 export const views = { __PASCAL__List };
 """
 
+_MODULE_TEST_TSX = """\
+// What the rest of the app sees of this module: its address, its navigation entry, the view that
+// opens there and its title. A route or an entry you add to ./module belongs here too.
+import { expect, it } from "vitest";
+
+import { __PASCAL__List } from "./__PASCAL__List";
+import { manifest, views } from "./module";
+import { moduleTitle } from "./title";
+
+it("opens its list at /__NAME__, from an entry in the navigation", () => {
+  expect(manifest).toMatchObject({
+    name: "__NAME__",
+    routes: [{ path: "/__NAME__", view: "__PASCAL__List" }],
+    nav: [{ label: moduleTitle, to: "/__NAME__" }],
+  });
+  expect(views).toMatchObject({ __PASCAL__List });
+});
+
+it("has a title, under the key its translations use", () => {
+  expect(moduleTitle.id).toBe("__NAME__.title");
+  expect(moduleTitle.message).toMatch(/\\S/);
+});
+"""
+
 _VIEW_TSX = """\
 // The `__NAME__` module view — a starting point you own (real React, no hidden DSL). It composes
 // the shared <ResourceList> so every module lists + creates the same way, with the write-gate
@@ -80,7 +104,9 @@ export function use__PASCAL__Editor<R extends {
   row: R, scope: string,
 ) {
   const editor = useVersionedEditor(row, (value) => value.name, scope);
-  const actions = editor.dirty || editor.saving || editor.issue || row.version !== editor.base.version
+  // A draft stays dirty while a save runs and until an issue is resolved. After a save the row is
+  // older than the editor's base until it is fetched again, and so are its transitions.
+  const actions = editor.dirty || row.version !== editor.base.version
     ? [] : row.available_transitions ?? [];
   return { ...editor, actions };
 }
@@ -103,6 +129,25 @@ it("keeps a dirty draft pinned during refresh", () => {
   expect(result.current.issue).toBe("conflict");
   expect(result.current.actions).toEqual([]);
 });
+
+it("offers the transitions of a saved, current row only", async () => {
+  type Loaded = { id: string; version: number; name: string; available_transitions?: string[] };
+  const row: Loaded = { id: "one", version: 1, name: "Original", available_transitions: ["reviewed"] };
+  const { result, rerender } = renderHook(
+    (current: Loaded) => use__PASCAL__Editor(current, "scope"), { initialProps: row },
+  );
+  expect(result.current.draft).toBe("Original");
+  act(() => result.current.setDraft("Edit"));
+  expect(result.current.actions).toEqual([]);
+  const saved: Loaded = { id: "one", version: 2, name: "Edit", available_transitions: ["sent"] };
+  await act(async () => { await result.current.save(async () => saved); });
+  // The page still holds the row from before the save.
+  expect(result.current.actions).toEqual([]);
+  rerender(saved);
+  expect(result.current.actions).toEqual(["sent"]);
+  rerender({ id: "one", version: 3, name: "Edit" });
+  expect(result.current.actions).toEqual([]);
+});
 """
 
 _VIEW_TEST_TSX = (
@@ -116,16 +161,34 @@ _VIEW_TEST_TSX = (
 // conformance/ still owns "does the whole app work against a real backend".
 import { DEFAULT_STRINGS } from "@terpjs/react-core";
 import { act, render, renderHook, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __PASCAL__List } from "./__PASCAL__List";
 import { use__PASCAL__Editor } from "./use__PASCAL__Editor";
 import { moduleTitle } from "./title";
 
+type Row = { id: string; name: string };
+
+// The starter list has no data yet, so a test adds rows to what it returns. Once the typed
+// client is wired, mock useTerpClient here instead and let it answer with the rows.
+const added = vi.hoisted(() => ({ rows: [] as Row[] }));
+vi.mock("@terpjs/react-core", async (load) => {
+  const core = await load<typeof import("@terpjs/react-core")>();
+  return {
+    ...core,
+    useResource: (source: { list: () => Promise<Row[]> }) =>
+      core.useResource<Row>({ list: async () => [...(await source.list()), ...added.rows] }),
+  };
+});
+
 """
     + EDITOR_TEST_TSX
     + """
 describe("__PASCAL__List", () => {
+  beforeEach(() => {
+    added.rows = [];
+  });
+
   it("renders its page title", () => {
     const { container } = render(<__PASCAL__List />);
     expect(within(container).getByRole("heading", { name: moduleTitle.message })).toBeInTheDocument();
@@ -139,6 +202,13 @@ describe("__PASCAL__List", () => {
     expect(view.queryByRole("alert")).not.toBeInTheDocument();
     expect(container.querySelector('[data-terp="resource-list-items"]')).toBeNull();
   });
+
+  it("shows each row by its name", async () => {
+    added.rows = [{ id: "1", name: "First" }, { id: "2", name: "Second" }];
+    const view = within(render(<__PASCAL__List />).container);
+    expect(await view.findByText("First")).toBeInTheDocument();
+    expect(view.getByText("Second")).toBeInTheDocument();
+  });
 });
 """
 )
@@ -150,6 +220,9 @@ def frontend_files(name: str, pascal: str, model: str) -> dict[str, str]:
     return {
         "title.ts": f'export const moduleTitle = {{ id: "{name}.title", message: "{title}" }};\n',
         "module.tsx": _MODULE_TSX.replace("__PASCAL__", pascal).replace("__NAME__", name),
+        "module.test.tsx": _MODULE_TEST_TSX.replace("__PASCAL__", pascal).replace(
+            "__NAME__", name
+        ),
         f"{pascal}CreateForm.tsx": CREATE_FORM_TSX.replace("__PASCAL__", pascal),
         f"{pascal}CreateForm.test.tsx": CREATE_FORM_TEST_TSX.replace("__PASCAL__", pascal),
         f"use{pascal}Editor.ts": _EDITOR_TS.replace("__PASCAL__", pascal),

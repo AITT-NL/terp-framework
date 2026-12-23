@@ -212,7 +212,8 @@ function main() {
     for (const problem of problems) {
       console.error(`escape-hatch-budget: ${problem}`);
     }
-    process.exit(1);
+    // Not process.exit, which drops what a pipe has not taken yet.
+    process.exitCode = 1;
   }
 }
 

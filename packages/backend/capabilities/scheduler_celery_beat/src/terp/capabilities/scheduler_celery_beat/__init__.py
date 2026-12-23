@@ -3,10 +3,12 @@
 The Celery-beat :class:`~terp.core.Scheduler` adapter (the working design's §11), for a
 deployment already running the Celery stack. Wiring is composition-root only::
 
-    scheduler = CeleryBeatScheduler(celery_app, session_factory=lambda: Session(get_engine()))
+    scheduler = CeleryBeatScheduler(celery_app, session_factory=contextmanager(get_session))
     scheduler.register_all(active_schedule_catalog())   # after create_app configured it
     scheduler.install()                                 # -> celery_app.conf.beat_schedule
     # then run:  celery -A your.celery_app beat   (plus a worker to run the enqueued jobs)
+
+``get_session`` is ``terp.core``'s, so a tick runs on the same guarded session a request gets.
 
 ``install()`` also has beat keep its schedule in memory (``celery.beat:Scheduler``) where the
 app chose neither a scheduler nor a schedule file, so beat writes no file and unpickles

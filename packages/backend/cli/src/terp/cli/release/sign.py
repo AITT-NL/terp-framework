@@ -54,7 +54,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from terp.arch.deployment.datastores import DatastoreTable, read_table
-from terp.arch.deployment.generator import SUITE_COMMAND, SUITE_READS
+from terp.arch.deployment.generator import HTTPS_COMMAND, HTTPS_MARKER, SUITE_COMMAND, SUITE_READS
 from terp.arch.deployment.reader import SPEC_RELEASE
 from terp.arch.deployment.resolved_check import against_manifest, mountable, refusals_for
 from terp.cli.release import dsse
@@ -222,12 +222,12 @@ def _running(plan: Plan, images: dict[str, dict[str, Any]]) -> dict[str, dict[st
     return {"services": services, "units": units}
 
 
-def _suite(plan: Plan) -> dict[str, Any]:
+def _suite(plan: Plan, tree: Tree) -> dict[str, Any]:
     """The conformance suite's record (ADR 0219): what a runner runs, and what it gives it."""
     assert plan.suite is not None and plan.suite_target is not None
     return {
         "image": plan.suite.name,
-        "command": list(SUITE_COMMAND),
+        "command": list(HTTPS_COMMAND if tree.has(HTTPS_MARKER) else SUITE_COMMAND),
         "target": plan.suite_target,
         "reads": dict(SUITE_READS),
     }
@@ -428,7 +428,7 @@ def sign(
                 "vulnerabilityDatabase": scan["database"],
                 **_running(plan, images),
                 **({"deployment": deployment} if deployment is not None else {}),
-                **({"suite": _suite(plan)} if plan.suite is not None else {}),
+                **({"suite": _suite(plan, tree)} if plan.suite is not None else {}),
             },
             {
                 "schedules": gate["schedules"],

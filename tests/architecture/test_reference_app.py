@@ -16,14 +16,19 @@ Docker, so it fails at the commit that breaks it:
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import pathlib
 import re
 import shutil
+import socket
 import sys
+import threading
 
 import pytest
 import yaml
+
+from terp.capabilities.egress import EgressClient, EgressFailedError, EgressPolicy
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
@@ -363,16 +368,132 @@ def test_template_acceptance_runs_the_reference_app_generated() -> None:
     ), "the web unit renders only beside frontend/package-lock.json, which that step writes"
 
 
-def _stack_check():
-    """The overlay's stack check as a module: standard library only, and nothing at import."""
+def _overlay_module(relative: str):
+    """One of the overlay's files as a module; the ones read here do nothing at import."""
     import importlib.util
 
-    path = reference.OVERLAY / "scripts" / "check_stack.py"
-    spec = importlib.util.spec_from_file_location("reference_check_stack", path)
+    path = reference.OVERLAY / relative
+    spec = importlib.util.spec_from_file_location(f"reference_{path.stem}", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _stack_check():
+    return _overlay_module("scripts/check_stack.py")
+
+
+def _compose_services(relative: str) -> dict:
+    return yaml.safe_load((reference.OVERLAY / relative).read_text(encoding="utf-8"))["services"]
+
+
+def test_the_stack_check_s_upstream_answers_the_app_s_own_client_under_its_own_policy(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    """The one outbound call of the app, answered inside the stack with nothing of the app changed.
+
+    The check requires a stored 200, and took it from the real example.com: a 403 to one CI
+    runner made the lane red with nothing wrong in Terp (#438). The stand-in is an operator's
+    proxy (ADR 0242), so the URL, the policy and the client here are the ones that ship.
+    """
+    stand_in = _overlay_module("scripts/upstream_stand_in.py")
+    app = _overlay_module("app/modules/notices/upstream.py")
+    assert app.UPSTREAM_POLICY.allowed_hosts == (stand_in.HOST,)
+
+    def no_dns(host: str) -> list[str]:
+        raise socket.gaierror(socket.EAI_NONAME, f"{host}: this test asks no name server")
+
+    with stand_in.StandIn(("127.0.0.1", 0), tmp_path) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{server.server_port}")
+            monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / stand_in.AUTHORITY))
+            answer = EgressClient(app.UPSTREAM_POLICY, resolve=no_dns).get(app.UPSTREAM_URL)
+            assert (answer.status_code, answer.content) == (200, stand_in.PAGE)
+            assert _stack_check().UPSTREAM_LINE in capsys.readouterr().err
+
+            # It plays that one host. Asked for any other it refuses, and connects nowhere.
+            other = EgressClient(EgressPolicy(allowed_hosts=("other.example.test",)), resolve=no_dns)
+            with pytest.raises(EgressFailedError) as refused:
+                other.get("https://other.example.test/")
+            assert "403" in str(refused.value.__cause__)
+        finally:
+            server.shutdown()
+    # What the worker is given is a certificate: no key outlives the start.
+    assert [path.name for path in tmp_path.iterdir()] == [stand_in.AUTHORITY]
+    assert "PRIVATE KEY" not in (tmp_path / stand_in.AUTHORITY).read_text(encoding="ascii")
+
+
+def test_the_stack_check_adds_its_upstream_beside_the_compose_file_an_app_ships() -> None:
+    stand_in = _overlay_module("scripts/upstream_stand_in.py")
+    services, own = _compose_services(_stack_check().UPSTREAM_FILE), _compose_services("docker-compose.yml")
+
+    assert set(services) == {"upstream", "worker"} and "upstream" not in own
+    # The image the check has just built, so the stand-in is this checkout's file.
+    assert services["upstream"]["image"] == own["api"]["image"]
+    (directory,) = services["upstream"]["volumes"]
+    assert services["upstream"]["command"] == ["python", "scripts/upstream_stand_in.py", directory]
+    assert services["worker"]["environment"] == {
+        "HTTPS_PROXY": f"http://upstream:{stand_in.PORT}",
+        "SSL_CERT_FILE": f"{directory}/{stand_in.AUTHORITY}",
+    }
+    # The name is looked up before the proxy is asked, so the worker is told an address the
+    # policy lets through. No name server has a part in the check.
+    (host,) = services["worker"]["extra_hosts"]
+    name, _, address = host.partition(":")
+    assert name == stand_in.HOST and ipaddress.ip_address(address).is_global
+    # Compose reads this name without being asked, so a developer's worker would lose its way out.
+    assert not (reference.OVERLAY / "docker-compose.override.yml").exists()
+
+
+@pytest.mark.parametrize("override", [(), ("docker-compose.override.yml",), ("compose.override.yaml",)])
+def test_the_stack_check_leaves_the_stack_as_its_compose_files_describe_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, override: tuple[str, ...]
+) -> None:
+    """Only the worker is ever started from the check's own file, and beside it Compose reads what
+    it reads for the rest: a developer's override keeps its say over the whole stack. Passed, the
+    worker is the ordinary one again and the stand-in is gone: `--rebuilds` and a person's
+    `docker compose down` then meet no service the compose files do not name. Failed, both stay,
+    because their logs are the evidence, and the next check clears them."""
+    check = _stack_check()
+    # Of two, Compose reads the first in its own order; the last one here is never it.
+    for name in (*override, *(("docker-compose.override.yaml",) if override else ())):
+        (tmp_path / name).write_text("services: {}\n", encoding="utf-8")
+    files = ("docker-compose.yml", *override, check.UPSTREAM_FILE)
+    with_upstream = tuple(part for name in files for part in ("-f", name))
+    ran: list[tuple[str, ...]] = []
+
+    def compose(*args: str, capture: bool = False) -> str:
+        ran.append(args)
+        if "ps" in args:
+            return " ".join(check.WORKBENCH_SERVICES)
+        return f"{check.UPSTREAM_LINE} {check.SCHEDULE_NAME} {check.MONITOR_LINE}"
+
+    (tmp_path / ".env").write_text("API_PORT=1\n", encoding="utf-8")
+    monkeypatch.setattr(check, "_compose", compose)
+    monkeypatch.setattr(check, "check", lambda *args, **kwargs: [])
+    check.check_workbench(tmp_path, timeout=1)
+    up = ("up", "-d", "--wait", "--wait-timeout", "600")
+    cleared = (*with_upstream, "rm", "--stop", "--force", "--volumes", "upstream")
+    changes = [command for command in ran if {"up", "rm", "run"} & set(command)]
+    assert changes == [
+        (*up, "--build", *check.WORKBENCH_SERVICES),
+        cleared,
+        ("run", "--rm", "--no-deps", "seed"),
+        (*with_upstream, *up, "--no-deps", "upstream", "worker"),
+        (*up, "--no-deps", "worker"),
+        cleared,
+    ]
+
+    def fails(*args: object, **kwargs: object) -> list[str]:
+        raise check.StackCheckFailed("the requested snapshot being stored did not happen")
+
+    ran.clear()
+    monkeypatch.setattr(check, "check", fails)
+    with pytest.raises(check.StackCheckFailed):
+        check.check_workbench(tmp_path, timeout=1)
+    assert [command for command in ran if {"up", "rm", "run"} & set(command)] == changes[:4]
 
 
 def test_the_rebuild_check_waits_through_a_stack_being_recreated() -> None:

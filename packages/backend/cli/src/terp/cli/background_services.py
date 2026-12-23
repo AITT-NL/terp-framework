@@ -26,7 +26,8 @@ Compose reads them), which is a single drain. A shell string is read only for th
 that names ``terp jobs worker`` counts, as older profiles wrapped a single drain in a shell
 loop, and what that shell really runs is a residual this check cannot read. A ``celery``
 command is read by its subcommand, past its options and their values (``-A worker.app beat``
-runs beat alone).
+runs beat alone). A shell string may start several: ``celery … beat & celery … worker`` runs
+both, and after one left in the foreground the shell starts nothing more.
 
 Independent of declared work, ``compose.runtime-role.yml`` must not name a service the
 profile does not define: Compose refuses that stack. It is how a generated build meets a
@@ -73,6 +74,13 @@ _SHELL_WORDS = {
 _CELERY_VALUED = frozenset(
     {"-A", "--app", "-b", "--broker", "--result-backend", "--loader", "--config", "--workdir"}
 )
+#: A daemon of its own: the shell goes on to the next command.
+_CELERY_DETACHED = frozenset({"-D", "--detach"})
+#: What a shell string holds besides its commands: a comment, a continued line, and a
+#: redirection whose ``&`` ends no command.
+_SHELL_ASIDES = re.compile(r"(?:^|(?<=\s))#[^\n]*|\\\n|[0-9]*[<>]&[0-9-]*|&>>?")
+#: One command of a shell string, and what ends it.
+_SHELL_COMMAND = re.compile(r"([^;&|\n]+)(&&|\|\||[;&|\n]|$)")
 _LOOPING_RESTARTS = ("always", "unless-stopped")
 _SHOWN = 5
 _CELERY = "`celery -A <your celery app> {}`"
@@ -127,6 +135,22 @@ def _celery(words: Sequence[str]) -> set[str]:
     return set()
 
 
+def _shell_celery(text: str) -> set[str]:
+    """What the ``celery`` commands in the shell string *text* keep running.
+
+    Neither a worker nor beat ends, so after the first one that stays in the foreground the
+    shell starts nothing more.
+    """
+    found: set[str] = set()
+    for command, end in _SHELL_COMMAND.findall(_SHELL_ASIDES.sub(" ", text)):
+        words = command.split()
+        runs = _celery(words)
+        found |= runs
+        if runs and end not in ("&", "|") and _CELERY_DETACHED.isdisjoint(words):
+            break
+    return found
+
+
 def _runs(service: dict[str, Any]) -> set[str]:
     """The processes *service* keeps running under a plain ``docker compose up``."""
     deploy = service.get("deploy")
@@ -145,7 +169,7 @@ def _runs(service: dict[str, Any]) -> set[str]:
                 return set()
     found = {name for name, words in _SHELL_WORDS.items() if words.search(" ".join(argv))}
     # The argument list first; failing that, a shell string inside it (`sh -c "celery …"`).
-    found |= _celery(argv) or set().union(*(_celery(word.split()) for word in argv if " " in word))
+    found |= _celery(argv) or set().union(*(_shell_celery(word) for word in argv if " " in word))
     at = next(
         (
             index

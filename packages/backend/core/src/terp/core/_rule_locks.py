@@ -25,7 +25,7 @@ from terp.core.errors import (
     StaleDataError,
     ValidationFailedError,
 )
-from terp.core.scoping import apply_row_scope
+from terp.core.scoping import apply_row_scope, including_archived_rows  # arch-allow-no-internal-imports: a lock compares a save of an archived row with its stored values and shows no row; no app module may open that read
 
 
 def _reject_float(value):
@@ -238,13 +238,15 @@ class BoundLockedFields:
 def _stored(session, state):
     """The locked columns as the database holds them now, at the version this row was read.
 
-    An instance that was reattached or marked clean by hand is no proof of the old values."""
+    An instance that was reattached or marked clean by hand is no proof of the old values. An
+    archived row counts: a lock judges the fields it names, not whether the row can be saved."""
     model = state.class_
     keys = tuple(dict.fromkeys(key for lock in locked_models[model] for key in lock.tracked_fields))
-    statement = apply_row_scope(
-        model, select(*(getattr(model, key) for key in keys), model.version)
-    ).where(model.id == state.identity[0])
-    stored = session.exec(statement).one_or_none()
+    with including_archived_rows(model):
+        statement = apply_row_scope(
+            model, select(*(getattr(model, key) for key in keys), model.version)
+        ).where(model.id == state.identity[0])
+        stored = session.exec(statement).one_or_none()
     if stored is None:
         raise NotFoundError()
     if stored[-1] != state.object.version:

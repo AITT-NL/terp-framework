@@ -27,7 +27,7 @@ dependencies = [
     # stays off the `terp inspect` / `terp guide` path.
     "pyyaml>=6.0",
     # Validate rule review records against the published declaration contract.
-    "terp-spec==0.56.0",
+    "terp-spec==0.57.0",
     "jsonschema>=4.26.0",
     "packaging>=24",  # Evaluate active application dependency markers and pins.
 ]

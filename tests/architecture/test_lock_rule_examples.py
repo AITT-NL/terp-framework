@@ -226,9 +226,11 @@ def test_an_outcome_the_lock_does_not_give_is_a_disagreement():
 
 
 def one_save(case):
-    """A published case an example can show: one update of a stored row, as a request sends it."""
-    texts = [v for step in case["steps"] for v in step.get("update", {}).values() if isinstance(v, str)]
-    return len(case["steps"]) == 1 and "update" in case["steps"][0] and all(v == v.strip() for v in texts)
+    """A published case an example can show: one update of a stored row, as a request sends it.
+    The examples' schema has no whole number beyond 2**53 - 1."""
+    values = [v for step in case["steps"] for v in step.get("update", {}).values()]
+    fits = all(v == v.strip() if isinstance(v, str) else v is None or abs(v) < 2**53 for v in values)
+    return len(case["steps"]) == 1 and "update" in case["steps"][0] and fits
 
 
 @pytest.mark.parametrize("case", [pytest.param(c, id=c["name"]) for c in filter(one_save, CASES["decisions"])])
@@ -237,12 +239,19 @@ def test_one_save_is_decided_as_the_contract_says(case):
     rules = {rule["id"]: rule for rule in declared_rules(model)}
     columns, editable = _example_columns(model.__table__, {})
     shown = example("case", case["steps"][0]["update"], before=case["stored"])
-    ((_, rows),) = _checked_examples([shown], editable, columns, False)
-    refusing = {
-        lock["id"]
-        for lock in locks_of(rules.values())
-        if lock_decision(lock, graph_of(lock, rules), shown, rows).outcome == "conflict"
-    }
+    checked = _checked_examples([shown], editable, columns, False)
+    if case["outcome"] == "invalid":  # Its column cannot hold the value, so no lock is asked.
+        assert checked == []
+        return
+    ((_, rows),) = checked
+    refusing = set()
+    for lock in locks_of(rules.values()):
+        graph = graph_of(lock, rules)
+        decision = lock_decision(lock, graph, shown, rows)
+        if decision is None:  # The graph refuses the move before a lock is asked.
+            refusing.add(graph["id"])
+        elif decision.outcome == "conflict":
+            refusing.add(lock["id"])
     assert bool(refusing) is (case["outcome"] == "refused")
     assert case.get("refusedBy") in {None, *refusing}
 

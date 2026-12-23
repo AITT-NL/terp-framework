@@ -11,7 +11,7 @@ real services of a running stack, which is what a lane that deploys the app has 
 2. post a notice, and wait for its mail to reach the catcher -- the API enqueued it in the
    notice's own transaction, the worker drained the outbox, the relay delivered it;
 3. ask for a snapshot, and wait for the worker to store it -- one egress call to the
-   declared host, its bytes in the files volume, a row that points at them;
+   declared host, its 200 in the files volume, a row that points at it;
 4. read those bytes back through the link the snapshot's file reference mints, and compare
    them with the row.
 
@@ -21,6 +21,13 @@ starts the development stack (``docker compose up`` of :data:`WORKBENCH_SERVICES
 steps above, and then holds the processes no request reaches: the scheduler registered its
 cron, the companion read the backlog, and every long-running service is still running. Run
 ``terp ports assign`` and ``terp env init`` first, as the README says.
+
+For those steps the stack serves the declared host itself (``check_stack.compose.yml``,
+``upstream_stand_in.py``), so the 200 of step 3 does not depend on what a host of somebody
+else's answers today. Only the worker is started again for it, with a proxy to go out through.
+Once everything has passed, the worker is back as ``docker compose up`` made it and the
+stand-in is gone; after a failure both are left to be looked at. A deployment checked with
+``--api`` makes the real call, over whatever way out it has.
 
 ``--rebuilds`` holds the development loop's dependency change against a running stack
 (run it after ``--workbench``): under ``docker compose watch --no-up``, given the services
@@ -59,6 +66,20 @@ SEED_PASSWORD = "correct horse battery staple"  # noqa: S105 - the published dev
 #: The long-running services of the development stack: the template's API, and the four the
 #: reference app adds. `web` is not needed to drive the backend and is left out.
 WORKBENCH_SERVICES = ("api", "worker", "scheduler", "monitor", "mailcatcher")
+
+#: What the check adds to the stack: the upstream, and a worker that reaches it.
+UPSTREAM_FILE = "scripts/check_stack.compose.yml"
+
+#: What Compose reads beside ``docker-compose.yml`` without being asked: the first of these it finds.
+OVERRIDE_FILES = (
+    "compose.override.yml",
+    "compose.override.yaml",
+    "docker-compose.override.yml",
+    "docker-compose.override.yaml",
+)
+
+#: What the stand-in's log says once it has served its page.
+UPSTREAM_LINE = '"GET / HTTP/1.1" 200'
 
 #: What the scheduler's log names once its cron is registered, and what the companion's
 #: says once it has read the backlog.
@@ -218,18 +239,43 @@ def _api_port(root: pathlib.Path) -> str:
     raise StackCheckFailed("no API_PORT in .env: run `uv run terp ports assign` first")
 
 
+def _with_upstream(root: pathlib.Path) -> tuple[str, ...]:
+    """This checkout's compose files with the check's own after them, as ``-f`` options.
+
+    Every other command here names no file, so it reads what a developer's own ``docker
+    compose`` reads. Once one is named Compose looks for no other, so a developer's override
+    is named as well: without it the check's worker would run beside an API, a database and a
+    network that do have it. (Files named by ``COMPOSE_FILE`` are not looked for.)
+    """
+    override = [name for name in OVERRIDE_FILES if (root / name).is_file()][:1]
+    return tuple(
+        part for name in ("docker-compose.yml", *override, UPSTREAM_FILE) for part in ("-f", name)
+    )
+
+
 def check_workbench(root: pathlib.Path, *, timeout: float) -> list[str]:
     """Start this checkout's development stack, drive it, and hold its background processes."""
     # Bounded: a service that never turns healthy fails the check rather than holding it.
-    _compose("up", "-d", "--wait", "--wait-timeout", "600", "--build", *WORKBENCH_SERVICES)
+    up = ("up", "-d", "--wait", "--wait-timeout", "600")
+    with_upstream = _with_upstream(root)
+    remove_stand_in = (*with_upstream, "rm", "--stop", "--force", "--volumes", "upstream")
+    _compose(*up, "--build", *WORKBENCH_SERVICES)
+    # What an earlier, failed check left. Its volume is free only now: the worker, which held
+    # it too, has just gone back to the ordinary file.
+    _compose(*remove_stand_in)
     _compose("run", "--rm", "--no-deps", "seed")
+    _compose(*with_upstream, *up, "--no-deps", "upstream", "worker")
     api = f"http://127.0.0.1:{_api_port(root)}"
     mailpit = f"http://{_compose('port', 'mailcatcher', '8025', capture=True).strip()}"
     proven = check(api, mailpit, timeout=timeout)
 
     def _logged(service: str, needle: str) -> Callable[[], bool]:
-        return lambda: needle in _compose("logs", service, capture=True)
+        return lambda: needle in _compose(*with_upstream, "logs", service, capture=True)
 
+    # Read from its log, because a worker that took another way out would have reached the
+    # real host, and the check would depend on it again without saying so.
+    _wait_for("the stand-in serving the snapshot", _logged("upstream", UPSTREAM_LINE), timeout=timeout)
+    proven.append("the snapshot came from the stack's own upstream, through HTTPS_PROXY")
     _wait_for("the scheduler registering its cron", _logged("scheduler", SCHEDULE_NAME), timeout=timeout)
     proven.append(f"the scheduler registered {SCHEDULE_NAME}")
     _wait_for("the companion reading the backlog", _logged("monitor", MONITOR_LINE), timeout=timeout)
@@ -239,6 +285,9 @@ def check_workbench(root: pathlib.Path, *, timeout: float) -> list[str]:
     if stopped:
         raise StackCheckFailed(f"no longer running: {', '.join(stopped)}")
     proven.append(f"still running: {', '.join(WORKBENCH_SERVICES)}")
+    # The worker first: the stand-in's volume is in use for as long as it is.
+    _compose(*up, "--no-deps", "worker")
+    _compose(*remove_stand_in)
     return proven
 
 

@@ -313,8 +313,10 @@ jobs:
           tests/architecture/test_lock_rule_tools.py::test_a_scan_checks_the_other_rules_and_lists_each_lock
           tests/architecture/test_locked_contract.py
           tests/architecture/test_locked_fields.py
+          tests/architecture/test_locked_fields_concurrency_postgres.py
           tests/architecture/test_locked_history.py
           tests/architecture/test_locked_inputs.py
+          tests/architecture/test_locked_refusals.py
           tests/architecture/test_locked_transaction.py
           tests/architecture/test_transition_permissions.py
           tests/architecture/test_related_rows.py
@@ -703,6 +705,11 @@ jobs:
           DATABASE_URL: sqlite:///./acceptance.db
         run: |
           set -eux
+          # The app before the module, kept aside for the last command of this step.
+          git init -q -b main
+          git add -A
+          git -c user.name=acceptance -c user.email=acceptance@example.invalid commit -qm render
+          mv .git /tmp/before-the-module.git
           uv run terp new module switch
           # The project records no level, so its first module is declaration-first (ADR 0233
           # decision 9): it names its business decisions, none yet, and the check holds the set.
@@ -745,6 +752,14 @@ jobs:
           # credential), and naming the budget makes this step run the ratchet that
           # holds it to zero.
           uv run terp check --budget escape-hatch-budget.json
+          # The change as the app's own CI measures it (ADR 0232): green before anybody has
+          # written a test, the line in app/main.py that mounts the module included.
+          mv /tmp/before-the-module.git .git
+          uv run terp verify --profile full --only diff-mutation --format json \
+            > /tmp/diff-mutation-new-module.json \
+            || { cat /tmp/diff-mutation-new-module.json; exit 1; }
+          grep -E "[1-9][0-9]* mutant\(s\) on the lines this change writes" /tmp/diff-mutation-new-module.json
+          rm -rf .git
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -864,11 +879,13 @@ jobs:
           rm src/confirm-dialog.acceptance.test.tsx
 
       # frontend-diff-mutation (ADR 0232) as a generated app's CI runs it: Stryker and its vitest
-      # runner from the template's own devDependencies, Terp's configuration, over a change
-      # planted here. A function its test pins is green, in a file whose name Stryker would read
-      # as a glob and on a line a comment opens; a new file no test imports is red, and its
-      # mutant is named. Like the step above, it makes its own Git history and removes it.
-      - name: Run frontend-diff-mutation over a planted change
+      # runner from the template's own devDependencies, Terp's configuration, over changes made
+      # here. A module `terp new module` writes is green as it stands, or every pull request that
+      # adds one would be red before anybody wrote a line of it. A function its test pins is
+      # green, in a file whose name Stryker would read as a glob and on a line a comment opens; a
+      # new file no test imports is red, and its mutant is named. Like the step above, it makes
+      # its own Git history and removes it.
+      - name: Run frontend-diff-mutation over a new module and a planted change
         if: matrix.variant != 'api-only'
         working-directory: /tmp/acceptance-app
         env:
@@ -880,6 +897,14 @@ jobs:
           git init -q -b main
           git add -A
           git -c user.name=acceptance -c user.email=acceptance@example.invalid commit -qm grown
+          uv run terp new module shipments
+          uv run terp verify --profile full --only frontend-diff-mutation --format json \
+            > /tmp/frontend-diff-mutation-new-module.json \
+            || { cat /tmp/frontend-diff-mutation-new-module.json; exit 1; }
+          # All five files the module writes there were judged: manifest, title, list, form, editor.
+          grep -F "in 5 frontend file(s), each detected" /tmp/frontend-diff-mutation-new-module.json
+          git checkout -q -- .
+          git clean -fdq
           mkdir -p frontend/src/modules/limits
           printf '%s\n' 'export function capped(value: number, ceiling: number): number {' \
             '  /* the lower of the two */ return Math.min(value, ceiling);' '}' \
@@ -1058,7 +1083,8 @@ jobs:
       # in the catcher (API -> outbox -> worker -> relay), asks for a snapshot and waits for
       # the worker to fetch it through the egress policy and store it, reads the stored bytes
       # back, and then holds what no request reaches: the scheduler registered its cron, the
-      # companion read the backlog, every long-running service is still up.
+      # companion read the backlog, every long-running service is still up. The fetch is
+      # answered inside the stack, so no other party's host can turn this lane red.
       - name: Run the reference app's stack check (reference)
         if: matrix.variant == 'reference'
         working-directory: /tmp/acceptance-app
@@ -1087,7 +1113,7 @@ jobs:
       - name: Why the reference stack failed (reference)
         if: failure() && matrix.variant == 'reference'
         working-directory: /tmp/acceptance-app
-        run: docker compose logs --no-color --tail=150
+        run: docker compose -f docker-compose.yml -f scripts/check_stack.compose.yml logs --no-color --tail=150
 
       # The reference app adopting "build": "generated" (ADR 0187), the way a client app
       # does it: committed first, so the adoption's own diff is what git shows. Its profile
