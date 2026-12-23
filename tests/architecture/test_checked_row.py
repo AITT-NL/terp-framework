@@ -321,23 +321,29 @@ def test_a_save_by_somebody_else_after_a_rolled_back_savepoint_is_seen(postgres)
     assert _stored(postgres, key) == "paid"
 
 
-def test_a_held_row_that_the_removal_itself_loads_again_was_not_checked(engine) -> None:
+@pytest.mark.parametrize("change", [False, True], ids=["removal", "change"])
+def test_a_held_row_that_the_write_itself_loads_again_was_not_checked(engine, change) -> None:
     key, bills = _new(engine), _Bills()
     with Session(engine) as session:
         row = bills.get(session, key)
-        assert row.status == "open"
+        newer = _Update(version=row.version + 1, status="void")  # from a client that saw the later save
         session.expire(row)
         _save(engine, key, "paid")
         with pytest.raises(StaleDataError):
-            BaseService.delete(bills, session, key)
+            if change:
+                bills.update(session, key, newer)
+            else:
+                BaseService.delete(bills, session, key)
     assert _stored(engine, key) == "paid"
 
 
 @pytest.mark.parametrize("again", ["refresh", "expire", "expire and get", "populate_existing"])
 def test_a_row_the_app_holds_and_asks_for_again_counts_as_read_again(engine, again) -> None:
-    key, bills = _new(engine), _Bills()
+    key, other, bills = _new(engine), _new(engine), _Bills()
     with Session(engine) as session:
         row = bills.get(session, key)
+        with pytest.raises(StaleDataError):
+            bills.update(session, other, _Update(version=0))  # what a write loads itself ends with that write
         _save(engine, key, "sent")
         if again == "refresh":
             session.refresh(row)
@@ -386,10 +392,17 @@ def test_a_bulk_statement_of_the_unit_itself_is_no_reason_to_refuse(engine) -> N
 # -- the reads that do not count, and what is kept of the ones that do ------------------------
 
 
-def test_a_row_read_in_a_list_does_not_count(engine) -> None:
-    key, bills = _new(engine), _Bills()
+@pytest.mark.parametrize("again", [False, True], ids=["read once", "loaded again"])
+def test_a_row_read_in_a_list_does_not_count(engine, again) -> None:
+    key, other, bills = _new(engine), _new(engine), _Bills()
     with Session(engine) as session:
-        assert [row.id for row in bills.list(session, skip=0, limit=10)[0]] == [key]
+        bills.check(session, other)
+        rows, total = bills.list(session, skip=0, limit=10)
+        assert total == 2
+        for row in rows if again else ():
+            session.refresh(row)
+            del row
+        del rows
         _save(engine, key, "sent")
         BaseService.delete(bills, session, key)
     assert _stored(engine, key) is None
@@ -410,6 +423,15 @@ def test_a_row_read_by_id_is_not_kept_in_memory(engine) -> None:
     with Session(engine) as session:
         row = weakref.ref(_Bills().get(session, key))
         assert session.in_transaction() and row() is None
+
+
+def test_the_first_version_counts_wherever_the_reads_are_kept() -> None:
+    """Every row is read once in 6,000 reads, each time with a newer version."""
+    versions = _Versions()
+    for read in range(30_000):
+        key = read * 7919 % 6_000
+        versions.read(key, read)
+        assert versions.get(key) == read % 6_000
 
 
 @pytest.mark.parametrize("rows", [100_000, 2_000], ids=["another row each time", "the same rows over and over"])
