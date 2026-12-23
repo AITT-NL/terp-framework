@@ -27,8 +27,7 @@ _STOPS = (signal.SIGTERM, signal.SIGINT)
 def on_stop(handler: Callable[[], None]) -> Iterator[None]:
     """Run *handler* on SIGTERM or SIGINT for the block; the previous handlers come back after."""
     previous = {
-        number: signal.signal(number, lambda _signum, _frame: handler())
-        for number in _STOPS
+        number: signal.signal(number, lambda _signum, _frame: handler()) for number in _STOPS
     }
     try:
         yield

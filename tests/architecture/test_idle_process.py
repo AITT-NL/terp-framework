@@ -33,6 +33,7 @@ import terp.cli
 from terp.arch.deployment.generator import HEARTBEAT_PROBE
 from terp.cli import main, run_scheduler_command, run_worker_command
 from terp.cli.heartbeat import SCHEDULER_BEAT_SECONDS, SCHEDULER_STALE_AFTER, Heartbeat
+from terp.core import ScheduleCatalog
 
 _SMALL = pathlib.Path(terp.cli.__file__).with_name("_idle_process.py")
 _STOPS = {signal.SIGTERM, signal.SIGINT}
@@ -102,7 +103,10 @@ def test_the_small_process_writes_the_record_a_heartbeat_writes(
         probed.append(
             subprocess.run(
                 [sys.executable, "-c", HEARTBEAT_PROBE, "worker"],
-                env=env, capture_output=True, text=True, timeout=60,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=60,
             )
         )
         assert [entry.name for entry in tmp_path.iterdir()] == [path.name], "no partial file"
@@ -213,14 +217,16 @@ class _Engine:
 
     names: tuple[str, ...] = ()
 
-    def register_all(self, catalog: object) -> None:
-        self.names = catalog.names()  # type: ignore[attr-defined]
+    def register_all(self, catalog: ScheduleCatalog) -> None:
+        self.names = catalog.names()
 
     def start(self) -> None:
         return None
 
 
-def _write_app(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) -> dict[str, object]:
+def _write_app(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> dict[str, object]:
     """An app without work under *name*, and the arguments both commands take for it."""
     monkeypatch.setitem(sys.modules, "terp.capabilities.outbox", None)
     monkeypatch.setattr("terp.cli.jobs._default_scheduler", _Engine)  # a real one would block
@@ -290,8 +296,15 @@ def test_the_hand_over_leaves_a_fresh_heartbeat_and_holds_a_stop_back(
     ((program, argv, beat, held),) = seen
     assert program == sys.executable
     assert argv == [
-        sys.executable, "-I", "-S", str(_SMALL),
-        role, str(path), str(stale_after), str(every), farewell,
+        sys.executable,
+        "-I",
+        "-S",
+        str(_SMALL),
+        role,
+        str(path),
+        str(stale_after),
+        str(every),
+        farewell,
     ]
     assert beat["beats"] == 1 and beat["role"] == role and beat["stale_after"] == stale_after
     assert _STOPS <= held, "a stop that arrives now waits for the small process"
@@ -458,12 +471,22 @@ class _Running:
         home = str(self.home)
         self.process = subprocess.Popen(
             [
-                sys.executable, "-c", "from terp.cli import main; main()", "jobs", role,
-                "--app", "idle_app:build", "--app-root", str(tmp_path),
+                sys.executable,
+                "-c",
+                "from terp.cli import main; main()",
+                "jobs",
+                role,
+                "--app",
+                "idle_app:build",
+                "--app-root",
+                str(tmp_path),
                 *(["--forever", "--poll-seconds", "0.2"] if role == "worker" else []),
             ],
             env={
-                **os.environ, "TMPDIR": home, "TEMP": home, "TMP": home,
+                **os.environ,
+                "TMPDIR": home,
+                "TEMP": home,
+                "TMP": home,
                 "DATABASE_URL": "postgresql+psycopg://nobody:nothing@127.0.0.1:9/none",
             },
             cwd=tmp_path,
