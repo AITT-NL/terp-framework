@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Any
 
 from sqlmodel import Session
 from starlette.requests import HTTPConnection
@@ -66,6 +67,7 @@ def declared_rank_only(rank: int, model: PermissionModel | None) -> int:
 
 _WRITE_CHECKS = object()
 _CREDENTIAL = "terp.write_credential"
+_ON_ADMITTED = "terp.on_admitted"
 
 
 @dataclass(frozen=True)
@@ -82,6 +84,20 @@ def bind_credential_check(
 ) -> None:
     """Supply the live credential check for authenticated mutations on this request."""
     connection.scope[_CREDENTIAL] = _CredentialCheck(subject, check)
+
+
+def on_admitted(scope: MutableMapping[str, Any], call: Callable[[], None]) -> None:
+    """Have *call* run once the guard lets this request's caller through (ADR 0251).
+
+    It runs before the route does, and what it raises ends the request there.
+    """
+    scope[_ON_ADMITTED] = call
+
+
+def admit(scope: Mapping[str, Any]) -> None:
+    """The guard let the caller through: run what waited for it."""
+    if (call := scope.get(_ON_ADMITTED)) is not None:
+        call()
 
 
 def retain_authorization(scope: dict, session: Session, check: Callable[[Session], bool]) -> None:

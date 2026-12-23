@@ -243,6 +243,33 @@ jobs:
           echo "the probe enqueued by hand ($job_id) was not dispatched within two minutes" >&2
           exit 1
 
+      # nginx passes a body of any size on while it arrives, and the api has the one limit on
+      # it (ADR 0251). There is no nginx in development, so only this step sees what it does to
+      # a large body: without its settings, everything over 1 MiB gets a page nginx wrote.
+      - name: Send a file over 1 MiB through nginx, and a body over the API's limit
+        run: |
+          payload=$(python3 -c 'import json,os; print(json.dumps({"email": "smoke-admin@example.test", "password": os.environ["SMOKE_ADMIN_PASSWORD"]}))')
+          token=$(curl -fsS -X POST http://localhost:23100/api/v1/auth/login \
+            -H 'Content-Type: application/json' -d "$payload" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+          head -c 3145728 /dev/urandom > "$RUNNER_TEMP/large.bin"
+          file_id=$(curl -fsS -X POST http://localhost:23100/api/v1/files/ \
+            -H "Authorization: Bearer $token" \
+            -F "file=@$RUNNER_TEMP/large.bin;type=application/octet-stream" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          curl -fsS "http://localhost:23100/api/v1/files/$file_id/content" \
+            -H "Authorization: Bearer $token" -o "$RUNNER_TEMP/large-back.bin"
+          cmp "$RUNNER_TEMP/large.bin" "$RUNNER_TEMP/large-back.bin"
+          # The notes module keeps the general limit, 1 MiB. The api's own answer comes back
+          # for a body that names its length and for one that does not.
+          for framing in "Expect:" "Transfer-Encoding: chunked"; do
+            answer=$(curl -sS -X POST http://localhost:23100/api/v1/notes/ \
+              -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+              -H "$framing" --data-binary "@$RUNNER_TEMP/large.bin" -w '\n%{http_code}' \
+              | python3 -c 'import json,sys; body, status = sys.stdin.read().rsplit("\n", 1); print(status, json.loads(body)["code"])')
+            test "$answer" = "413 request_too_large"
+          done
+
       # Stores a real file through the API and reads it back, then again from a new api
       # container: an image whose user cannot write the storage root, or a profile that keeps
       # the files in the container, turns this red. Health and login never touch the disk.

@@ -54,9 +54,11 @@ File objects (files capability, ADR 0056/0057)
   before any byte lands; load/remove always resolve the store the ROW itself names.
 - Uploads stream (never fully buffered) under a 25 MiB default cap; the files spec
   declares its own request-body allowance so the kernel's global max_request_bytes
-  (1 MiB default) is lifted for /api/v1/files ONLY (ADR 0067). Retune per deployment
-  with two composition-root lines (the request allowance must exceed the stored cap
-  by multipart framing headroom):
+  (1 MiB default) is lifted for /api/v1/files ONLY (ADR 0067), for an upload the guard
+  let through (ADR 0251). An Idempotency-Key keeps the global cap: send a large file
+  without one. nginx in the production profile has no limit of its own, so a
+  deployment retunes this with two composition-root lines (the request allowance must
+  exceed the stored cap by multipart framing headroom):
       configure_upload_limit(100 * 1024 * 1024)
       create_app(..., request_size_overrides={"files": 100 * 1024 * 1024 + 65536})
 - Content types are allowed by default (descriptive metadata); a deployment narrows

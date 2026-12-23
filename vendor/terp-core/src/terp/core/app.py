@@ -85,7 +85,7 @@ from terp.core._internal.session_guard import read_only_request
 from terp.core._internal.row_reader import bind_request_reader  # arch-allow-no-internal-imports: the kernel composition root binds each request's reader for the owner read filter; app modules must not bind a reader or its role
 from terp.core.row_access import row_access_refusal
 from terp.core.module_spec import ModuleSpec, Policy, decide
-from terp.core.request_authorization import retain_authorization
+from terp.core.request_authorization import admit, retain_authorization
 from terp.core.request_authorization import _AUTHORIZATION_SCOPE_KEY, RequestAuthorization, declared_rank_only
 from terp.core.decisions import decision_set_refusal
 from terp.core.passwords import configure_password_policy
@@ -94,6 +94,7 @@ from terp.core.route_timestamps import module_timestamps_refusal, request_timest
 from terp.core._transition_authority import TransitionAuthority, transition_owners, transition_binder
 from terp.core._boot_refusals import BootError, Refusals
 from terp.core._declared_operations import _apply_declared_operations, _iter_api_routes, _validate_hand_written_summaries
+from terp.core._request_size import _mounts_after_guard, _request_size_override_map
 from terp.core._requires_graph import _find_requires_cycle
 from terp.core.authz_surface import startup_refusal
 from terp.core.rules_surface import startup_rules_refusal
@@ -280,6 +281,7 @@ def build_guard(
             actor_id=None if principal is None else principal.id,
         )
         if decision.allowed:
+            admit(scope)
             if method in MUTATING_METHODS and not applied.is_public:
                 retain_authorization(scope, session, lambda active: evaluate(active).allowed)
             return
@@ -499,45 +501,12 @@ def _validate_subscriptions_have_handlers(specs: Sequence[ModuleSpec]) -> None:
                 )
 
 
-def _request_size_override_map(
-    specs: Sequence[ModuleSpec], explicit: Mapping[str, int] | None
-) -> dict[str, int]:
-    """The mount-prefix→byte-cap map for the request-size middleware (ADR 0067).
-
-    Each **mounted** spec's declared ``max_request_bytes`` contributes its own
-    ``/api/v1/<name>`` prefix (a router-less spec is skipped — an unrouted prefix
-    must never accept a bigger body). *explicit* is the composition root's
-    per-deployment retuning, keyed by **module name** so a typo cannot silently
-    create an unrouted allowance: an unknown name or a non-positive cap raises
-    :class:`BootError` (fail closed), and an explicit entry wins over the spec's
-    declared default — the same root-overrides-package precedence as every other
-    composition seam.
-    """
-    overrides: dict[str, int] = {}
-    routed = {spec.name for spec in specs if spec.router is not None}
-    for spec in specs:
-        if spec.max_request_bytes is not None and spec.router is not None:
-            overrides[f"/api/v1/{spec.name}"] = spec.max_request_bytes
-    for name, cap in (explicit or {}).items():
-        if name not in routed:
-            raise BootError(
-                f"request_size_overrides names {name!r}, which is not a mounted "
-                "module/capability; overrides are keyed by module name"
-            )
-        if cap <= 0:
-            raise BootError(
-                f"request_size_overrides[{name!r}] must be a positive byte count, got {cap!r}"
-            )
-        overrides[f"/api/v1/{name}"] = cap
-    return overrides
-
-
 def _rate_limit_override_map(
     specs: Sequence[ModuleSpec], config: SecurityConfig
 ) -> dict[str, tuple[int, int]]:
     """The path-prefix→(limit, window) map for the rate limiter (ADR 0138).
 
-    The rate-rate twin of :func:`_request_size_override_map`, and deliberately built
+    The rate-rate twin of ``_request_size_override_map``, and deliberately built
     the same way: each **mounted** spec's declared ``rate_limit`` contributes prefixes
     under its own ``/api/v1/<name>``, and a router-less spec is skipped because an
     unrouted prefix has nothing to limit.
@@ -2035,6 +2004,7 @@ def create_app(
             idempotency_store if idempotency_store is not None else InMemoryIdempotencyStore()
         ),
         request_size_overrides=_request_size_override_map(collected, request_size_overrides),
+        request_sizes_after_guard=_mounts_after_guard(collected),
         rate_limit_overrides=_rate_limit_override_map(collected, resolved_plane.security),
     )
     if principal_provider is not get_principal:

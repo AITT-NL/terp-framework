@@ -105,6 +105,24 @@ decision, 0001 onwards.
   app imports fail during inspection or export. The remaining checks still run. A checkout
   without an app entry module retains its explicit skip note.
 
+- **Files over 1 MiB reach the API in production.** The web container refused every request body
+  over 1 MiB with an HTML page of nginx, while the files capability takes 25 MiB. Development
+  has no nginx, so it only showed in production. nginx now has no limit of its own for the API,
+  and passes a body on while it arrives instead of writing it to its disk first. The API has the
+  one limit: 1 MiB, or what a module asks for. A body over it gets the API's 413, which names
+  the limit, also when the request does not say how long its body is (ADR 0251).
+
+  An upload holds no database connection while it arrives, and other requests are answered while
+  a file is stored. An API process still stores one file at a time. Many files that an app sends
+  at once take turns for the check of who sends them, so they leave threads and connections for
+  other requests. A client that goes away in the middle of its upload is a 499 on the access
+  line.
+
+- `ModuleSpec` has a new field, `large_body_after_guard`. With it a module's own
+  `max_request_bytes` starts when the guard lets the caller through, and until then the app's
+  general limit holds. The files module sets it. Set it in a module of your own when its routes
+  read the body themselves, in the handler (ADR 0251).
+
 - **The request limit leaves room for an office.** The general limit counts requests per client
   address, and everybody in an office has the same one. It allowed 240 a minute, which 25 people
   at work went over. It is 1,200 a minute now. An app for a larger office sets a higher number:
@@ -143,6 +161,34 @@ decision, 0001 onwards.
 - On a table with a lock, a statement that writes many rows at once is refused in every session,
   so also in a script that opens its own. Save each row through its service. Raw SQL is not
   checked.
+- **Build your web image again to take files over 1 MiB in production.** On `"build":
+  "generated"`, run `terp deployment render`: it writes the new `frontend/Dockerfile.prod`, and
+  `terp verify --only generated` is red until you do. On `"build": "own"`, `copier update`
+  brings the change into `frontend/Dockerfile.prod`. Your `frontend/nginx.conf` can stay as it
+  is. Only a web image that you wrote yourself needs `client_max_body_size 0;` and
+  `proxy_request_buffering off;` in the `location /api/` block of its nginx.
+- **A `client_max_body_size` of your own in `frontend/nginx.conf` still holds,** in the `server`
+  block and in `location /api/`, as a second limit beside the API's. Remove it to leave the
+  limit to the API. Outside the `server` block nginx no longer starts with it
+  (`"client_max_body_size" directive is duplicate`): move it into the block, or remove it.
+  `proxy_request_buffering` is the same.
+- If your `nginx.conf` passes requests on to something else beside the API, nginx now sends it
+  bodies of any size too. Set a `client_max_body_size` in that location.
+- A module of your own that declares `max_request_bytes` now gets that allowance in production
+  too. If its routes read the body themselves, set `large_body_after_guard=True` beside it.
+- A route of your own that reads its body itself, in the handler, now holds its database
+  connection while the body arrives. Call `session.rollback()` before the read, as the files
+  module does.
+- An upload over the general limit is refused with a 413 when it carries an `Idempotency-Key`.
+  Send it without one. Terp's own `FileUpload` and `uploadFile` send none.
+- If you registered a file scanner or a storage adapter of your own, an upload now calls it from
+  a worker thread and no longer from the main thread. An object of yours that is bound to the
+  thread that made it, such as an `sqlite3` connection, has to be made inside the call. Uploads
+  are still stored one at a time in each API process. The next upload waits while a scan runs,
+  so give the scanner's client a timeout.
+- If you run the API with a read-only root, give it a writable `/tmp`. An upload over 1 MiB is
+  kept there while it arrives.
+
 - `PASSWORD_HASH_CONCURRENCY` is a new setting, and you do not have to set it. It is how many
   passwords one API process checks at once, 2 by default. Each takes 64 MiB, so set it higher
   only where the API has the CPU and the memory for more. An API that runs two worker processes

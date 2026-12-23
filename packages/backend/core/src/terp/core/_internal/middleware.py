@@ -20,7 +20,7 @@ import logging
 import math
 import re
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from typing import NoReturn
 
 from fastapi import FastAPI
@@ -32,6 +32,12 @@ from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from terp.core._request_log import AccessLogMiddleware
+from terp.core._request_size import (
+    RequestSizeLimitMiddleware,
+    _envelope,
+    _RequestSizeCaps,
+    _send_json_error,
+)
 from terp.core.idempotency import IdempotencyStore, StoredResponse
 from terp.core._internal.idempotency_replay import replay_response  # arch-allow-no-internal-imports: kernel middleware alone binds a stored response for guarded replay; exposing this context writer would let app modules forge replay state
 from terp.core._internal.session_guard import read_only_request  # arch-allow-no-internal-imports: kernel middleware must prohibit persistence throughout replay authentication and dependencies before the route binder runs
@@ -43,11 +49,6 @@ from terp.core.throttling import InMemoryThrottleStore, ThrottleStore
 _CallNext = Callable[[Request], Awaitable[Response]]
 
 _logger = logging.getLogger("terp.core")
-
-
-def _envelope(code: str, detail: str) -> dict[str, str]:
-    """A middleware-level error body matching the app's ``{code, detail, request_id}``."""
-    return {"code": code, "detail": detail, "request_id": request_id_ctx.get() or "-"}
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -317,127 +318,6 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return response
 
 
-def _declared_length(scope: Scope) -> int | None:
-    """The request's declared ``Content-Length`` as an int, or ``None`` if absent/malformed."""
-    for key, value in scope.get("headers", []):
-        if key == b"content-length":
-            try:
-                return int(value.decode("latin-1"))
-            except ValueError:
-                return None
-    return None
-
-
-async def _send_too_large(send: Send, max_bytes: int) -> None:
-    await _send_json_error(
-        send, 413, "request_too_large", f"Request body exceeds the {max_bytes}-byte limit."
-    )
-
-
-async def _send_json_error(
-    send: Send,
-    status: int,
-    code: str,
-    detail: str,
-    *,
-    extra_headers: tuple[tuple[bytes, bytes], ...] = (),
-) -> None:
-    """Send the uniform ``{code, detail, request_id}`` envelope from an ASGI middleware."""
-    body = json.dumps(_envelope(code, detail)).encode("utf-8")
-    await send(
-        {
-            "type": "http.response.start",
-            "status": status,
-            "headers": [
-                (b"content-type", b"application/json"),
-                (b"content-length", str(len(body)).encode("latin-1")),
-                *extra_headers,
-            ],
-        }
-    )
-    await send({"type": "http.response.body", "body": body})
-
-
-class _RequestSizeCaps:
-    """The effective request-body cap for a path: a global cap plus per-mount overrides.
-
-    *overrides* maps a path prefix (a module mount, e.g. ``/api/v1/files``) to its
-    own cap (ADR 0067): a request whose path equals the prefix or lives under it
-    is bounded by that cap instead of the global one — the longest matching prefix
-    wins, and every unmatched path keeps the global cap (deny-by-default).
-
-    Shared by the two middlewares that bound a body, so the documented per-mount
-    allowance means the same thing to both. It used to live only on the size limiter,
-    which is how the idempotency buffer came to enforce a second, fixed cap that no
-    declaration could raise.
-    """
-
-    def __init__(self, max_bytes: int, overrides: Mapping[str, int] | None = None) -> None:
-        self.max_bytes = max_bytes
-        # Longest prefix first, so the most specific mount decides.
-        self._overrides = tuple(
-            sorted((overrides or {}).items(), key=lambda item: len(item[0]), reverse=True)
-        )
-
-    def for_path(self, path: str) -> int:
-        """The effective byte cap for *path*: its longest override prefix, else the global cap."""
-        for prefix, cap in self._overrides:
-            if path == prefix or path.startswith(prefix + "/"):
-                return cap
-        return self.max_bytes
-
-
-class RequestSizeLimitMiddleware:
-    """Reject over-large request bodies before they tie up a worker.
-
-    A declared ``Content-Length`` over the cap is refused up front with a clean
-    413. A body with no declared length (chunked/streaming) is counted on the fly
-    and the connection is dropped once the cap is exceeded, so an unbounded upload
-    cannot exhaust the worker.
-
-    The cap for a given path comes from :class:`_RequestSizeCaps` — the global
-    ``max_bytes`` unless a longer mount prefix declares its own (ADR 0067).
-    """
-
-    def __init__(
-        self,
-        app: ASGIApp,
-        *,
-        max_bytes: int,
-        overrides: Mapping[str, int] | None = None,
-    ) -> None:
-        self.app = app
-        self._caps = _RequestSizeCaps(max_bytes, overrides)
-
-    def _cap_for(self, path: str) -> int:
-        """The effective byte cap for *path*: its longest override prefix, else the global cap."""
-        return self._caps.for_path(path)
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-
-        cap = self._cap_for(scope.get("path", ""))
-        declared = _declared_length(scope)
-        if declared is not None and declared > cap:
-            await _send_too_large(send, cap)
-            return
-
-        seen = 0
-
-        async def counting_receive() -> Message:
-            nonlocal seen
-            message = await receive()
-            if message["type"] == "http.request":
-                seen += len(message.get("body", b"") or b"")
-                if seen > cap:
-                    return {"type": "http.disconnect"}
-            return message
-
-        await self.app(scope, counting_receive, send)
-
-
 class NonFiniteJsonMiddleware:
     """Refuse a JSON request body carrying a number that does not decode to a finite float.
 
@@ -615,7 +495,9 @@ class IdempotencyMiddleware:
     whose declared allowance was larger accepted the body at the outer layer and then
     refused it here — the documented lever appeared to work and the request still failed.
     A body over the effective cap is refused with a typed 413 naming that cap, so an
-    over-sized upload never buffers in memory.
+    over-sized upload never buffers in memory. A mount whose allowance starts after the
+    guard keeps the global cap here, since this buffer comes before the guard: the size
+    limiter outside cuts the body off (ADR 0251).
     """
 
     _VALID_KEY = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")
@@ -877,6 +759,7 @@ def install_security_middleware(
     throttle_store: ThrottleStore,
     idempotency_store: IdempotencyStore,
     request_size_overrides: Mapping[str, int] | None = None,
+    request_sizes_after_guard: Collection[str] = (),
     rate_limit_overrides: Mapping[str, tuple[int, int]] | None = None,
 ) -> None:
     """Attach the full security stack to *app* from its central ``SecurityConfig``.
@@ -903,7 +786,8 @@ def install_security_middleware(
     ``max_request_bytes`` (ADR 0067); unmatched paths keep the global cap. **Both**
     body-bounding middlewares receive it: the idempotency buffer used to carry its own
     fixed 1 MiB default that nothing here passed, so a mount raising its declared
-    allowance was still refused one layer in.
+    allowance was still refused one layer in. *request_sizes_after_guard* names the
+    mounts whose cap starts once the guard let the caller through (ADR 0251).
     """
     # One declared list, installed through one call. ``add_middleware`` wraps whatever is
     # already there, so the first entry ends up nearest the app and the last outermost;
@@ -922,6 +806,7 @@ def install_security_middleware(
             RequestSizeLimitMiddleware,
             max_bytes=config.max_request_bytes,
             overrides=request_size_overrides,
+            after_guard=request_sizes_after_guard,
         ),
     ]
     if config.rate_limit.enabled:

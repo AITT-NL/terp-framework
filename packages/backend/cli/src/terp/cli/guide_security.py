@@ -70,9 +70,13 @@ The security declaration (SecurityConfig, refused at production boot)
   app or a site in another repository pins, and `terp verify --only api-contract` holds
   it to the API the app serves, naming every change to its shape, the ones that break a
   client first (ADR 0194). Who may call a route is not in it: authz-surface pins that.
-- headers ships a safe SecurityHeaders set; max_request_bytes (1 MiB) is the body cap and
-  is per-mount overridable (ADR 0067); request_id_header names the correlation header
+- headers ships a safe SecurityHeaders set; request_id_header names the correlation header
   ("X-Request-ID") echoed on every response.
+- max_request_bytes (1 MiB) is the ONE cap on a request body: nginx in the production
+  profile has none of its own (ADR 0251). A module raises it for its own mount with
+  ModuleSpec(max_request_bytes=...) (ADR 0067), and adds large_body_after_guard=True when
+  its routes read the body themselves, in the handler: the allowance then starts once the
+  guard let the caller through.
 - A NATIVE MOBILE CLIENT stays signed in through its own routes, opt-in with a reason
   (ADR 0195): build_login_module(..., native_clients=NativeClients(reason="...")) mounts
   POST /api/v1/auth/native/login, /native/refresh and /native/logout. The first two answer

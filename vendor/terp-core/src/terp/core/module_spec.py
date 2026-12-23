@@ -348,7 +348,7 @@ class ModuleAccess:
 
 @dataclass(frozen=True)
 class ModuleSpec:
-    """The single manifest a module exposes — the entire public extension API.
+    """The single manifest a module exposes: the entire extension API.
 
     Only ``name`` is required. ``policy`` is intentionally optional here so the
     composition root can **fail closed** on a missing policy (deny-by-default)
@@ -360,6 +360,14 @@ class ModuleSpec:
     requests under that prefix — and only there, so a body-carrying surface (a
     file upload) can accept more than the global cap without widening it for
     every other endpoint (ADR 0067). ``None`` (the default) keeps the global cap.
+
+    ``large_body_after_guard`` makes that ceiling one for a caller the guard let through,
+    as ADR 0067 meant it (ADR 0251); until then a body is held to the global cap. Set it
+    when the routes that need the ceiling read the body themselves, in the handler, as the
+    files upload does. Leave it off for a module whose large body is JSON or a body
+    parameter, an ``UploadFile`` among them: the framework reads those before the guard.
+    The body comes at the client's pace, so such a route gives its database connection back
+    before it reads (``session.rollback()``).
 
     ``rate_limit`` is the same declaration for request *rate* (ADR 0138), and is
     the half that was missing. An app's general limit is sized for its ordinary
@@ -433,6 +441,7 @@ class ModuleSpec:
     tenant_scoped: bool = False
     read_only: bool = False
     max_request_bytes: int | None = None
+    large_body_after_guard: bool = False
     #: Declared as a mapping and normalised to a tuple of pairs, for the reason
     #: ``SecurityConfig.rate_limit_overrides`` is: every other field on this frozen
     #: dataclass is hashable and a dict field would quietly take that away.

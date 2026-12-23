@@ -103,6 +103,12 @@ class StorageBackend(abc.ABC):
     ``delete`` is **idempotent** (removing an unknown key is a no-op, so a compensation /
     retry can never fail on an already-gone blob). ``open_range`` has a default that works
     for every adapter; one that can read a part of a blob from its store overrides it.
+
+    Threads: the upload route calls ``put`` from a worker thread, for one file at a time in
+    each API process (ADR 0251). Everything else can come from several threads at once, also
+    while that route stores a file: downloads, deletes, and a route of an app's own that calls
+    ``FileService.store``. An object that is bound to the thread that made it, such as an
+    ``sqlite3`` connection, has to be made inside the call.
     """
 
     @abc.abstractmethod

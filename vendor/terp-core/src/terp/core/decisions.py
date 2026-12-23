@@ -126,11 +126,12 @@ class Custom:
 
 @dataclass(frozen=True, init=False)
 class Decisions:
-    """A module's decision set and its level; see the module docstring.
+    """A module's decision set and its level.
 
-    ``Decisions(*entries)`` is declaration-first. Each entry is a declared rule's id or a
-    :class:`Custom` entry, each id once. ``Decisions()`` is a declaration-first module that
-    makes no business decision yet, which says so rather than leaving it unsaid.
+    The module docstring says what each level asks. ``Decisions(*entries)`` is
+    declaration-first. Each entry is a declared rule's id or a :class:`Custom` entry, each id
+    once. ``Decisions()`` is a declaration-first module that makes no business decision yet,
+    which says so rather than leaving it unsaid.
     """
 
     level: DecisionLevel

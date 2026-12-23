@@ -12,14 +12,21 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextvars import Context
 from pathlib import Path
 
+import httpx
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine
+from sqlmodel import Session, select
 
 from terp.core import Principal, Roles
 
 from terp.capabilities.files import (
+    File,
     FileStorageError,
     LocalFilesystemStorage,
     configure_allowed_content_types,
@@ -29,6 +36,8 @@ from terp.capabilities.files import (
     reset_upload_limit,
     set_storage_backend,
 )
+from terp.capabilities.identity import User
+from terp.capabilities.users import UserAdminUpdate, UsersService
 
 _CONTENT = b"terp example file body"
 _PNG = b"\x89PNG\r\n\x1a\n" + _CONTENT  # bytes carrying the PNG signature (ADR 0076)
@@ -305,6 +314,57 @@ def test_unauthenticated_malformed_upload_is_refused_before_multipart_parse(
     )
     assert response.status_code == 401
     assert response.json()["code"] == "authentication_required"
+
+
+@pytest.mark.parametrize("change", ["deactivated", "demoted", "password_reset", "signed_out"])
+def test_an_upload_is_refused_when_its_caller_loses_access_while_it_arrives(
+    app_db: FastAPI, db_engine: Engine, make_user, _isolated_storage: Path, change: str
+) -> None:
+    """The guard decides before the body is read, and a large file takes a while to arrive. So
+    what it decided is asked again when the file is committed (ADR 0251): the upload is refused,
+    and leaves no row and no stored bytes."""
+    password = "correct horse battery"
+    make_user("other-admin@example.test", password, Roles.ADMIN)
+    caller = make_user("uploader@example.test", password, Roles.ADMIN)
+    client = TestClient(app_db)
+    signed_in = client.post(
+        "/api/v1/auth/login", json={"email": "uploader@example.test", "password": password}
+    )
+    bearer = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
+
+    def withdraw() -> None:
+        if change == "signed_out":
+            assert TestClient(app_db).post("/api/v1/auth/logout", headers=bearer).status_code == 204
+            return
+        with Session(db_engine) as session:
+            if change == "deactivated":
+                UsersService().set_active(session, caller, active=False)
+            elif change == "password_reset":
+                UsersService().reset_password(session, caller, "replacement correct passphrase")
+            else:
+                version = session.get(User, caller).version
+                UsersService().update(
+                    session, caller, UserAdminUpdate(role=int(Roles.VIEWER), version=version)
+                )
+
+    def upload(meanwhile: Callable[[], None]) -> httpx.Response:
+        def body() -> Iterator[bytes]:
+            yield b'--part\r\nContent-Disposition: form-data; name="file"; filename="a.bin"\r\n\r\n'
+            Context().run(meanwhile)  # somebody else's request, so not in the context of this one
+            yield _CONTENT + b"\r\n--part--\r\n"
+
+        sent = {**bearer, "Content-Type": "multipart/form-data; boundary=part"}
+        return client.post("/api/v1/files/", content=body(), headers=sent)
+
+    def kept() -> tuple[int, int]:
+        with Session(db_engine) as session:
+            rows = len(session.exec(select(File)).all())
+        return rows, sum(path.is_file() for path in _isolated_storage.rglob("*"))
+
+    assert (upload(lambda: None).status_code, kept()) == (201, (1, 1))
+    refused = upload(withdraw)
+    assert (refused.status_code, refused.json()["code"]) == (403, "permission_denied")
+    assert kept() == (1, 1), "only the first file is there"
 
 
 def test_an_upload_into_a_root_that_cannot_be_written_is_a_typed_502(

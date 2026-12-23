@@ -290,6 +290,14 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
   fix; a writable root that is not on a volume is a warning. An app rendered before template
   0.35 has neither the directory nor the volume, so it refuses until it re-renders or adds
   both (`terp guide files`, and `terp maintenance` names the case).
+- **Large files:** the API has the one limit on a request body: 1 MiB, or what a module asks
+  for, which is 25 MiB for the files capability (`terp guide files` says how to raise it). nginx
+  has no limit of its own for the API, and passes a body on while it arrives, so a body over the
+  limit gets the API's 413, which names it (ADR 0251). A load balancer or a proxy in front of the
+  profile has its own limit: set it no lower than the largest upload you take. The API keeps an
+  upload over 1 MiB in its `/tmp` until it is stored, on the container's own disk. If you run it
+  with a read-only root, give it a writable `/tmp` with room for the uploads that arrive at one
+  time; a `tmpfs` there counts as the container's memory.
 - **Single sign-on:** a production boot with SSO configured refuses an empty
   `OIDC_ALLOWED_EMAIL_DOMAINS`, the email domains whose verified users get an account. Set it
   with the other `OIDC_*` values wherever the app runs as production; with SSO not configured,
@@ -712,8 +720,8 @@ initialised with until you change the role's password (`ALTER ROLE`) to match.
 
 The production profile is itself CI-verified: `.github/workflows/prod-smoke.yml` builds
 the prod images, boots the profile, bootstraps an admin with `terp user create`, logs in
-through the nginx `/api` proxy, exercises an authenticated round-trip, and asserts that
-`terp seed` refuses production. The structure tests in
+through the nginx `/api` proxy, exercises an authenticated round-trip, sends a file over 1 MiB
+there and back, and asserts that `terp seed` refuses production. The structure tests in
 `tests/architecture/test_prod_profile.py` hold the profile's hardening invariants (no
 seed service, no dev secret fallback, no `--reload`, multi-stage wheel images, non-root,
 template parity) at every gate run, and `tests/architecture/test_template_build_inputs.py`
