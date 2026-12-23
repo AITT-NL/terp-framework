@@ -400,6 +400,24 @@ def test_a_process_already_told_to_stop_is_not_replaced(
     assert not arguments["heartbeat_path"].exists()
 
 
+def test_a_pause_below_zero_is_no_pause(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An idle worker takes ``--poll-seconds -1`` for no pause. The small process cannot wait for
+    less than nothing: it would end, and be started again, for ever."""
+    given: list[str] = []
+
+    def execv(_program: str, argv: list[str]) -> None:
+        given.extend(argv)
+        raise _Replaced
+
+    monkeypatch.setattr(os, "execv", execv)
+    arguments = _write_app(tmp_path, monkeypatch, "no_pause") | {"poll_seconds": -1.0}
+    with pytest.raises(_Replaced):
+        _handing_over(run_worker_command, **arguments, stop=_StopAfter(1))
+    assert float(given[-2]) == 0.0
+
+
 _WORKING_APP = """\
 from sqlmodel import Field, SQLModel
 
@@ -542,6 +560,34 @@ def test_an_idle_command_becomes_the_small_process_and_stops_cleanly(
     assert out.splitlines()[-1] == farewell
     assert f"terp jobs {role} idles: " in out + err
     assert list(running.home.iterdir()) == [], "the heartbeat goes with the process"
+
+
+def test_what_was_written_before_the_hand_over_is_not_lost(tmp_path: pathlib.Path) -> None:
+    """``exec`` drops what the two output streams and a log handler still hold."""
+    writing = """
+
+import logging
+import logging.handlers
+
+records = None
+
+
+def build():
+    global records
+    app = create_app([])
+    print("printed while the app was built")
+    sys.stderr.write("written without the end of a line")
+    records = logging.handlers.MemoryHandler(100, target=logging.StreamHandler())
+    records.handle(logging.makeLogRecord({"levelno": 20, "msg": "logged while the app was built"}))
+    return app
+"""
+    running = _Running(tmp_path, "worker", app=writing)
+    running.beat(after=2)
+    code, out, err = running.stopped(by=signal.SIGTERM)
+    assert code == 0, err
+    assert out.splitlines() == ["printed while the app was built", _WORKER_FAREWELL]
+    assert "written without the end of a line" in err
+    assert "logged while the app was built" in err
 
 
 #: Code an app adds so that a stop arrives in the middle of the hand-over.
