@@ -38,11 +38,11 @@ from sqlalchemy.orm.exc import StaleDataError as ORMStaleDataError
 from sqlmodel import Session, SQLModel, select
 from sqlmodel.sql.expression import SelectOfScalar
 
-from terp.core._checked_versions import note_read, refuse_other_version, version_read
 from terp.core._commit_validation import commit_validation
 from terp.core._orm_values import _json_column_fields, _preserve_json_types
 from terp.core._service_declarations import _CONSUMED_DECLARATIONS
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
+from terp.core._checked_versions import note_read, own_read, refuse_other_version
 from terp.core.audit import AuditAction, audit_actor_ctx, emit_audit
 from terp.core.base_models import (
     ActorStampedMixin,
@@ -73,8 +73,7 @@ from terp.core.pagination import (
     CursorPaginationParams,
     Page,
     PaginationParams,
-    decode_cursor,
-    encode_cursor,
+    _keyset_page,
 )
 from terp.core.personal import _integrity_detail, _personal_in_flight
 from terp.core.rules import validate_row_rules, validate_rule_inputs, validate_service_inputs
@@ -274,12 +273,8 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         :meth:`update` or :meth:`delete` of it in the same transaction is refused when
         somebody else saved the row in between (ADR 0254).
         """
-        entity = session.exec(
-            self.base_query().where(self.model.id == entity_id)
-        ).first()
-        if entity is not None:
-            note_read(session, entity)
-        return entity
+        query = self.base_query().where(self.model.id == entity_id)
+        return note_read(session, session.exec(query).first())
 
     def get(self, session: Session, entity_id: uuid.UUID) -> ModelT:
         """The row *entity_id* names, through the caller's row scope; else NotFoundError (404)."""
@@ -343,24 +338,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
             total = session.exec(
                 select(func.count()).select_from(query.subquery())
             ).one()
-        if pagination.cursor is not None:
-            after_at, after_id = decode_cursor(pagination.cursor)
-            query = query.where(
-                (self.model.created_at > after_at)
-                | ((self.model.created_at == after_at) & (self.model.id > after_id))
-            )
-        rows = list(
-            session.exec(
-                query.order_by(self.model.created_at, self.model.id).limit(
-                    pagination.limit + 1
-                )
-            ).all()
-        )
-        next_cursor: str | None = None
-        if len(rows) > pagination.limit:
-            rows = rows[: pagination.limit]
-            last = rows[-1]
-            next_cursor = encode_cursor(last.created_at, last.id)
+        rows, next_cursor = _keyset_page(session, query, self.model, pagination)
         return rows, next_cursor, total
 
     @classmethod
@@ -685,15 +663,13 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         typed ``AppError``, else ``return super().update(session, entity_id, data)``.
         """
         self._refuse_if_append_only(AuditAction.UPDATED)
-        read = version_read(session, self.model, entity_id)
-        entity = self.get(session, entity_id)
+        with own_read(session):
+            entity = self.get(session, entity_id)
         # Check rights before disclosing a version conflict (ADR 0029).
         self._authorize_object_write(entity, AuditAction.UPDATED)
         require_relation(session, entity, retain=False)
         # Optimistic concurrency: reject a stale write; never assign the client version.
-        if entity.version != data.version:
-            raise StaleDataError()
-        refuse_other_version(session, entity, read)
+        refuse_other_version(session, entity, data.version)
         patch = self._dump(data, exclude_unset=True)
         for key, value in patch.items():
             setattr(entity, key, value)
@@ -714,13 +690,13 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         saved after that check is not removed: 409 ``stale_data`` (ADR 0254).
         """
         self._refuse_if_append_only(AuditAction.DELETED)
-        read = version_read(session, self.model, entity_id)
-        entity = self.get(session, entity_id)
+        with own_read(session):
+            entity = self.get(session, entity_id)
         # A denied delete must leave no dirty state for a later authorized write to
         # flush. In particular a batch may catch the denial and keep this session.
         self._authorize_object_write(entity, AuditAction.DELETED)
         require_relation(session, entity, deleting=True, retain=False)
-        refuse_other_version(session, entity, read)
+        refuse_other_version(session, entity)
         if issubclass(self.model, SoftDeleteMixin):
             entity.deleted_at = _utc_now()  # type: ignore[attr-defined]
             self._save(session, entity, AuditAction.DELETED)
