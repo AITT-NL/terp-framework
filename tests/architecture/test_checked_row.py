@@ -603,7 +603,8 @@ def test_a_row_that_is_read_without_its_version_is_not_noted(engine) -> None:
     key, bills = _new(engine), _WithoutVersion()
     with Session(engine) as session:
         assert bills.get(session, key).status == "open"
-        BaseService.delete(bills, session, key)
+        _save(engine, key, "sent")
+        BaseService.delete(_Bills(), session, key)
     assert _stored(engine, key) is None
 
 

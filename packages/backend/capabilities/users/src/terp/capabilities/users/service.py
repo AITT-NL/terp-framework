@@ -282,8 +282,9 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
           back, so nothing has changed, and the account is closed the first way instead, with
           a warning that names the cause. The person's data goes either way.
 
-        An account that somebody else saved since this transaction read it is not removed and
-        not scrubbed: 409 ``stale_data``, and the same call again closes it (ADR 0254).
+        With ``remove=True``, an account that somebody else saved since this transaction read
+        it is neither removed nor scrubbed: 409 ``stale_data``, and the same call again closes
+        it (ADR 0254). With ``remove=False`` it is closed as it is found.
         """
         def lock_subject() -> None:
             session.exec(select(User.id).where(User.id == user_id).with_for_update()).first()
