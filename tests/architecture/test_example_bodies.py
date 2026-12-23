@@ -52,7 +52,8 @@ def test_the_first_example_fills_what_is_required_and_the_second_everything():
     ({"$ref": "#/components/schemas/Status"}, "open"),
     ({"allOf": [{"$ref": "#/components/schemas/Status"}]}, "open"),
     ({"type": "boolean"}, False),
-    ({"type": "object"}, {}),
+    ({"type": "object", "additionalProperties": {"type": "integer"}}, {}),
+    ({"type": "object", "additionalProperties": True, "examples": [{"colour": "red"}]}, {"colour": "red"}),
     ({"type": "string", "format": "email"}, "example2@example.com"),
     ({"type": "string", "format": "uri"}, "https://example.com/2"),
     ({"type": "string", "format": "duration"}, "PT1H"),
@@ -107,6 +108,18 @@ def test_a_list_holds_one_and_a_schema_that_holds_itself_ends():
     assert example({"lines": lines}) == {"lines": [{"count": 1}]}
     assert example({"lines": {**lines, "minItems": 1}}, 1, required=("lines",)) == {"lines": [{"count": 1}]}
     assert "children" in example({"tree": {"$ref": "#/components/schemas/Node"}}, schemas={"Node": node})["tree"]
+
+
+@pytest.mark.parametrize("schema", [{}, {"type": "object"}, {"type": "object", "additionalProperties": True}])
+def test_a_field_that_takes_anything_gets_no_made_up_value(schema):
+    """Nothing says what the app reads from it, so an error over it would be the example's."""
+    unknown = getattr(_module(), "NoExample", None)
+    assert unknown, "a value is made up for a field that takes anything"
+    rows = {"type": "array", "items": schema}
+    assert example({"settings": schema, "rows": rows}, required=("rows",)) == {"rows": []}
+    for field in (schema, {**rows, "minItems": 1}):
+        with pytest.raises(unknown, match="settings"):
+            example({"settings": field}, required=("settings",))
 
 
 REFERENCE = {"type": "string", "format": "uuid"}

@@ -713,6 +713,15 @@ def membership(data: Membership):
     return Figure(value=1)
 
 
+class Import(BaseSchema):
+    rows: list[dict] = Field(min_length=1)
+
+
+@router.post("/imports", response_model=Figure)
+def bring_in(data: Import):
+    return Figure(value=len([row["name"] for row in data.rows]))
+
+
 @router.post("/scans", response_model=Figure)
 def scan(paper: UploadFile):
     return Figure(value=1)
@@ -818,6 +827,7 @@ def test_what_fails_whoever_asks_is_red_with_the_apps_own_line(operation, when, 
     ("POST /api/v1/desk/coupons", "it answers 400 No such coupon. (give the field an example it accepts: "
      'Field(schema_extra={"examples": [...]}))'),
     ("POST /api/v1/desk/memberships", "group_id needs a row that no operation here saves"),
+    ("POST /api/v1/desk/imports", "rows takes any value, so no example row was saved (give the field an example"),
     ("POST /api/v1/desk/scans", "it takes a file or a form, so no example row was saved"),
     ("POST /api/v1/desk/exports", "it needs kind"),
 ])
@@ -1131,6 +1141,7 @@ def test_a_statement_only_postgresql_runs_is_no_fault_of_the_app(tmp_path, state
     "SELECT * FROM never_migrated",
     "INSERT INTO never_migrated (id) VALUES (1)",
     "SELECT ticket.never_added FROM ticket",
+    "INSERT INTO ticket (never_added) VALUES (1)",
 ])
 def test_a_forgotten_migration_stays_a_fault_of_the_app(tmp_path, statement):
     """Also where another migration names it, unless that one asks which database it runs on."""
