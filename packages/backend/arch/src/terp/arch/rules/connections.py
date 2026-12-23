@@ -21,9 +21,10 @@ from collections.abc import Iterator
 from terp.arch._ast import iter_python_files, parse
 from terp.arch.rules._reach import INTERNAL, _static_text, _strings, is_internal
 from terp.arch.rules._support import (
+    _SESSION_TYPES,
     _SESSION_VAR_NAMES,
     ArchViolation,
-    _annotated_session_params_for_function,
+    _annotation_type_name,
     _rel,
 )
 from terp.arch.rules.patching import _dotted, _File
@@ -44,31 +45,50 @@ ENGINE_FUNCTIONS: frozenset[str] = frozenset(
         "reset_engine",
     }
 )
+#: The classes whose objects keep an engine as ``bind``.
+_SESSION_CLASSES: frozenset[str] = _SESSION_TYPES | {"AsyncSession", "scoped_session"}
 _REMEDY = (
     "which can issue a write outside the audited BaseService chokepoint (the write guard "
     "only covers the request Session); persist through BaseService instead"
 )
 
 
+def _usual(name: str) -> bool:
+    return name.lstrip("_") in _SESSION_VAR_NAMES
+
+
+def _parameters(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> dict[str, bool]:
+    """Whether each parameter of *function* is a session: by its annotation, else by its name."""
+    arguments = function.args
+    said: dict[str, bool] = {}
+    for parameter in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs):
+        kind = _annotation_type_name(parameter.annotation)
+        said[parameter.arg] = _usual(parameter.arg) if kind is None else kind in _SESSION_CLASSES
+    return said
+
+
 def _sessions(tree: ast.Module) -> set[int]:
     """The ``id`` of each expression in *tree* that the source shows to be a session.
 
-    One of the usual names, also as an attribute (a job's ``ctx.session``), or a parameter
-    annotated as a session, whatever its name.
+    A parameter annotated as one, whatever its name, or one of the usual names, also as an
+    attribute (a job's ``ctx.session``). A parameter annotated as something else is none, and an
+    inner function's own parameter hides the outer one.
     """
     found: set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Name | ast.Attribute):
-            name = node.id if isinstance(node, ast.Name) else node.attr
-            if name.lstrip("_") in _SESSION_VAR_NAMES:
-                found.add(id(node))
-        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            annotated = _annotated_session_params_for_function(node)
-            found.update(
-                id(inner)
-                for inner in ast.walk(node)
-                if isinstance(inner, ast.Name) and inner.id in annotated
-            )
+    todo: list[tuple[ast.AST, dict[str, bool]]] = [(tree, {})]
+    while todo:
+        node, said = todo.pop()
+        if isinstance(node, ast.Name) and said.get(node.id, _usual(node.id)):
+            found.add(id(node))
+        elif isinstance(node, ast.Attribute) and _usual(node.attr):
+            found.add(id(node))
+        inside: list[ast.AST] = []
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            inside = node.body if isinstance(node.body, list) else [node.body]
+            own = said | _parameters(node)
+            todo.extend((child, own) for child in inside)
+        # The defaults, annotations and decorators of a function are read outside it.
+        todo.extend((child, said) for child in ast.iter_child_nodes(node) if child not in inside)
     return found
 
 

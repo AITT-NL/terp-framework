@@ -8,7 +8,7 @@
 
 ## Why this rule exists
 
-The runtime write guard covers the request session's own persistence methods, but the engine behind it, and the connection the session exposes, can issue data-modification statements directly, bypassing the audited chokepoint. A module must never reach for the session's underlying bind or connection, nor for the framework's own functions that hand out or replace the engine; persist through the model's service so every write is audited. The escape is caught at the reach itself, and raw session / engine construction is separately banned by no_raw_session_construction — so an unrelated connect call on a domain object (a websocket / cache / search client), another object's own bind (a logger, a socket), or an app's own function of the same name, is deliberately not flagged.
+The runtime write guard covers the request session's own persistence methods, but the engine behind it, and the connection the session exposes, can issue data-modification statements directly, bypassing the audited chokepoint. A module must never reach for the session's underlying bind or connection, nor for the framework's own functions that hand out or replace the engine; persist through the model's service so every write is audited. The escape is caught at the reach itself, and raw session / engine construction is separately banned by no_raw_session_construction — so an unrelated connect call on a domain object (a websocket / cache / search client), the bind of an object that is not named as a session is (a logger, a socket), or an app's own function of the same name, is deliberately not flagged.
 
 ## How Terp realises this
 
@@ -34,7 +34,8 @@ where detection ends is a statement rather than a guess:
 
 - a name bound in another file (`from app.wiring import kernel_db`, where `kernel_db` is `terp.core.db`) or by a star import is not required to be followed to an engine function: the rule reads one file at a time, and follows a name only through plain assignments
 - an engine function is not required to be seen when it is named by a string that is no path into the framework (`operator.attrgetter('get_engine')(db)`), when its module is imported by a relative name (`import_module('.db', 'terp.core')`), or when the source does not spell it out
-- a session's `bind` is not required to be seen on a name the source does not show to be a session (`s = session`, then `s.bind`): it counts on the usual names (`session`, `db`, `sess`, `db_session`), also as an attribute such as `ctx.session`, and on a parameter annotated as a session, because other objects have a `bind` of their own
+- a session's `bind`, or its `get_bind` through `getattr`, is not required to be seen on a name the source does not show to be a session (`s = session`, then `s.bind`), because other objects have a `bind` of their own: it counts on a parameter annotated as a session, unless that annotation is in quotes, and on the usual names (`session`, `db`, `sess`, `db_session`), also as an attribute such as `ctx.session`
+- `session.connection` is not required to be seen when it is named without a call (`c = session.connection`) or spelled through `getattr`: the request session refuses it outside the write scope when it runs
 - a file under a `tests` or `migrations` directory is not read, so an engine taken there and imported by app code is not required to be seen
 
 **These are not exemptions.** The rule governs those forms exactly as it
