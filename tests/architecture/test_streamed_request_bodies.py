@@ -617,6 +617,39 @@ def test_a_scanner_has_one_file_at_a_time(engine: Engine, stored: Path, scanned:
     assert got == [(201, SCAN_REJECTED if data == b"infected" else SCAN_CLEAN) for data in files]
 
 
+async def _upload(app: FastAPI, **request: Any) -> int | None:
+    """The status of one small upload, or ``None`` when its turn to be stored does not come."""
+    sent = {**_FORM, **_SIGNED_IN}
+    with anyio.move_on_after(10):
+        return (await _ask(app, _form(b"x"), path="/api/v1/files/", headers=sent, **request)).status
+    return None
+
+
+def test_a_storage_adapter_is_given_one_file_at_a_time(engine: Engine, stored: Path) -> None:
+    """A storage adapter of an app's own may write over one connection, so it is given the files
+    that arrive together one after the other."""
+    connection, crossed = threading.Lock(), threading.Event()
+
+    class OneConnection(LocalFilesystemStorage):
+        def put(self, key: str, source: BinaryIO) -> None:
+            if not connection.acquire(blocking=False):
+                crossed.set()
+                raise ConnectionError("the connection has another file on it")
+            try:
+                crossed.wait(timeout=0.2)  # long enough for another file to get here
+                super().put(key, source)
+            finally:
+                connection.release()
+
+    set_storage_backend(OneConnection(stored))
+    app = _files_app(engine)
+
+    async def together() -> list[int | None]:
+        return await asyncio.gather(*(_upload(app) for _ in range(4)))
+
+    assert asyncio.run(together()) == [201] * 4
+
+
 def test_files_that_wait_for_their_turn_take_no_thread_from_other_requests(
     engine: Engine, stored: Path, scanned: None
 ) -> None:
@@ -650,3 +683,54 @@ def test_files_that_wait_for_their_turn_take_no_thread_from_other_requests(
     listed, uploads = asyncio.run(asyncio.wait_for(a_list_beside_four_uploads(), timeout=20))
     assert in_time[0], "nothing else was answered while the first file was scanned"
     assert (listed.status, [each.status for each in uploads]) == (200, [201] * 4)
+
+
+def test_an_upload_that_could_not_be_stored_leaves_its_turn_to_the_next(
+    engine: Engine, stored: Path, scanned: None
+) -> None:
+    """A scanner whose engine is away for a moment costs one upload, not every one after it."""
+    away = iter([True, False])
+
+    def scanner(subject: ScanSubject) -> str:
+        if next(away):
+            raise ConnectionError("the engine is away")
+        return SCAN_CLEAN
+
+    register_file_scanner(scanner)
+    app = _files_app(engine)
+
+    async def one_after_the_other() -> list[int | None]:
+        return [await _upload(app), await _upload(app)]
+
+    assert asyncio.run(one_after_the_other()) == [500, 201]
+
+
+def test_an_upload_that_is_cancelled_while_it_waits_leaves_its_turn_to_the_next(
+    engine: Engine, stored: Path, scanned: None
+) -> None:
+    """An app may put a time limit on its requests, and one can end while its file waits. Nobody
+    is there to take the turn it waited for, so it goes to the next file."""
+    scanning, go_on = threading.Event(), threading.Event()
+
+    def slow(subject: ScanSubject) -> str:
+        scanning.set()
+        go_on.wait(timeout=5)
+        return SCAN_CLEAN
+
+    register_file_scanner(slow)
+    app = _files_app(engine)
+
+    async def the_second_of_three_is_cancelled() -> list[int | None]:
+        first = asyncio.create_task(_upload(app))
+        while not scanning.is_set():
+            await asyncio.sleep(0.01)
+        let_in = asyncio.Event()
+        second = asyncio.create_task(_upload(app, on_receive=let_in.set))
+        await let_in.wait()
+        await asyncio.sleep(0.1)  # its one small file is there, and it waits for its turn
+        second.cancel()
+        await asyncio.wait([second])
+        go_on.set()
+        return [await first, await _upload(app)]
+
+    assert asyncio.run(the_second_of_three_is_cancelled()) == [201, 201]
