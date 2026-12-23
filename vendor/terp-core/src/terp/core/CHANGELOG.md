@@ -32,10 +32,11 @@ decision, 0001 onwards.
   in the processor time and the memory it uses. A loop that never ends is still caught. What the
   clock or the system stopped has no verdict: the check is red and says what to do (ADR 0258).
 
-- **The mutation checks take less time.** `diff-mutation` runs only the mutants on the changed
-  lines, on no more workers than the CPUs its container may use. In the frontend, the app's own type
-  check answers the mutants it refuses, unless no test covers them. Neither check asks about the
-  wording of a text any more.
+- **The mutation checks ask less.** `diff-mutation` runs only the mutants on the changed lines, on no
+  more workers than the CPUs its container may use. A small change to a large function takes less
+  time. In the frontend, the app's own type check answers the mutants it refuses, unless no test
+  covers them, and the check takes about a third of the time. Neither check asks about the wording
+  of a text any more.
 
 - **A red mutation report lists every place**, by file and line, at its end. It showed ten findings
   and counted the rest. `terp verify --list` now says which part of "would a test fail" is asked.
