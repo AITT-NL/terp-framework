@@ -37,9 +37,17 @@ decision, 0001 onwards.
   and nothing limited how many were checked at once. Eight people who signed in at the same
   moment ended an API with 512 MiB. A process now checks two at a time and the others wait for
   their turn, without a database connection or a worker thread, so every other request goes on.
-  With half a CPU, 25 people who sign in at the same moment are all served within 13 seconds. At
-  most 64 requests wait, and none longer than 30 seconds. Past that the answer is a 503
-  `password_checks_busy` with a `Retry-After` header (ADR 0250).
+  With half a CPU, 25 people who sign in at the same moment are all served within about 15
+  seconds. Nobody waits in the line for longer than 30 seconds, and at most 512 requests wait.
+  Past that the answer is a 503 `password_checks_busy` with a `Retry-After` header (ADR 0250).
+
+- The auth and accounts modules take a body of at most 64 KiB. It was the app's general limit,
+  which is 1 MiB unless the app says otherwise. The longest request to any of their routes is
+  smaller than 64 KiB (ADR 0250).
+
+- A client that hangs up while it waits for its password check can try again with the same
+  `Idempotency-Key`. Its first request ended with status 499, and nothing was done for it. An
+  answer with status 499 no longer completes a key, whichever route gave it (ADR 0250).
 
 - An `AppError` class can set `retry_after`, the seconds to wait before another try. The answer
   then has them as its `Retry-After` header.
@@ -72,6 +80,11 @@ decision, 0001 onwards.
   memory*).
 - A client of your own that signs in, a mobile app or a script, can now get a 503
   `password_checks_busy`. Let it wait for the seconds in `Retry-After` and try again.
+- A body over 64 KiB to a route of the auth or accounts module is now refused with a 413
+  `request_too_large`. No route of theirs needs that much. To set another size, name the module
+  in the composition root: `create_app(request_size_overrides={"auth": 256 * 1024})`. The size of
+  a module takes the place of `SecurityConfig.max_request_bytes`. An app that set that one below
+  64 KiB, and wants its own number on these routes too, names both modules there.
 
 ## 0.53.0 — 2026-12-21
 
