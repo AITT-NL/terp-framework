@@ -105,6 +105,12 @@ decision, 0001 onwards.
   app imports fail during inspection or export. The remaining checks still run. A checkout
   without an app entry module retains its explicit skip note.
 
+- **The request limit leaves room for an office.** The general limit counts requests per client
+  address, and everybody in an office has the same one. It allowed 240 a minute, which 25 people
+  at work went over. It is 1,200 a minute now. An app for a larger office sets a higher number:
+  `SecurityConfig(rate_limit=RateLimit(requests=...))`. Signing in and the other routes that
+  check a credential keep their own thirty a minute (ADR 0252).
+
 - Scoped verification now reruns the frontend type check when the API contract
   or control plane changes. Regenerating the typed client can introduce or fix
   a type error even when no frontend source file changed.
@@ -151,6 +157,14 @@ decision, 0001 onwards.
   size of a module takes the place of `SecurityConfig.max_request_bytes`. An app that set that one
   below 64 KiB, and wants its own number on these routes too, names there whichever of `auth` and
   `accounts` it mounts.
+
+- An app that sets no `rate_limit` allows 1,200 requests a minute from one address after the
+  upgrade, where it allowed 240. To keep the old number, set
+  `SecurityConfig(rate_limit=RateLimit(requests=240))`. An app that gives its own number of
+  requests keeps it. `RateLimit()` without a number, or with only a window, gets the new one. Give
+  a public route of your own that does heavy work a limit of its own, with
+  `ModuleSpec.rate_limit`. Give `/health/detail` one too if you switched it on:
+  `SecurityConfig(rate_limit_overrides={"/health/detail": RateLimit(requests=60)})`.
 
 ## 0.53.0 — 2026-12-21
 
