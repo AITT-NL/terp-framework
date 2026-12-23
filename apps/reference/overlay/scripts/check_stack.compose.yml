@@ -1,5 +1,5 @@
-# What `scripts/check_stack.py --workbench` adds to docker-compose.yml while it runs, and
-# takes away again once it has passed: the upstream, served by the stack itself.
+# What `scripts/check_stack.py --workbench` adds to the stack while it drives it, and takes
+# away again once it has passed: the upstream, served by the stack itself.
 #
 # The app and its egress policy do not change. The worker is told of a proxy and of the
 # authority to trust, which is how a client network lets an app out; the proxy answers for
@@ -14,7 +14,7 @@ services:
     init: true
     # The volume below is at a path the image does not have, so it belongs to root.
     user: root
-    # Without a name, so it goes when the container does.
+    # Without a name: the check removes it with the container, before it starts one as well.
     volumes:
       - /run/upstream
     healthcheck:
@@ -27,6 +27,11 @@ services:
     environment:
       HTTPS_PROXY: http://upstream:3128
       SSL_CERT_FILE: /run/upstream/authority.pem
+    # The app looks the name up before it calls, and its policy refuses a private address. So
+    # this is a public one, and nothing connects to it: the proxy takes the name, not this.
+    # Without it the check would need a name server's answer about a host nobody here runs.
+    extra_hosts:
+      - "example.com:93.184.215.14"
     volumes_from:
       - upstream:ro
     depends_on:

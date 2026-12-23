@@ -22,11 +22,12 @@ steps above, and then holds the processes no request reaches: the scheduler regi
 cron, the companion read the backlog, and every long-running service is still running. Run
 ``terp ports assign`` and ``terp env init`` first, as the README says.
 
-While it runs, the stack serves the declared host itself (``check_stack.compose.yml``,
+For those steps the stack serves the declared host itself (``check_stack.compose.yml``,
 ``upstream_stand_in.py``), so the 200 of step 3 does not depend on what a host of somebody
-else's answers today. Once everything has passed, the worker goes back to what
-``docker-compose.yml`` says and the stand-in is gone; after a failure both are left to be
-looked at. A deployment checked with ``--api`` makes the real call.
+else's answers today. Only the worker is started again for it, with a proxy to go out through.
+Once everything has passed, the worker is back as ``docker compose up`` made it and the
+stand-in is gone; after a failure both are left to be looked at. A deployment checked with
+``--api`` makes the real call, over whatever way out it has.
 
 ``--rebuilds`` holds the development loop's dependency change against a running stack
 (run it after ``--workbench``): under ``docker compose watch --no-up``, given the services
@@ -67,7 +68,8 @@ SEED_PASSWORD = "correct horse battery staple"  # noqa: S105 - the published dev
 WORKBENCH_SERVICES = ("api", "worker", "scheduler", "monitor", "mailcatcher")
 
 #: This checkout's compose file with what the check adds to it: the upstream, and a worker that
-#: reaches it. Every other command here reads ``docker-compose.yml`` alone.
+#: reaches it. Every other command here names no file, so it reads what a developer's own
+#: ``docker compose`` reads, a ``docker-compose.override.yml`` included.
 WITH_UPSTREAM = ("-f", "docker-compose.yml", "-f", "scripts/check_stack.compose.yml")
 
 #: What the stand-in's log says once it has served its page.
@@ -235,8 +237,13 @@ def check_workbench(root: pathlib.Path, *, timeout: float) -> list[str]:
     """Start this checkout's development stack, drive it, and hold its background processes."""
     # Bounded: a service that never turns healthy fails the check rather than holding it.
     up = ("up", "-d", "--wait", "--wait-timeout", "600")
-    _compose(*WITH_UPSTREAM, *up, "--build", *WORKBENCH_SERVICES)
+    remove_stand_in = (*WITH_UPSTREAM, "rm", "--stop", "--force", "--volumes", "upstream")
+    _compose(*up, "--build", *WORKBENCH_SERVICES)
+    # What an earlier, failed check left. Its volume is free only now: the worker, which held
+    # it too, has just gone back to the ordinary file.
+    _compose(*remove_stand_in)
     _compose("run", "--rm", "--no-deps", "seed")
+    _compose(*WITH_UPSTREAM, *up, "--no-deps", "upstream", "worker")
     api = f"http://127.0.0.1:{_api_port(root)}"
     mailpit = f"http://{_compose('port', 'mailcatcher', '8025', capture=True).strip()}"
     proven = check(api, mailpit, timeout=timeout)
@@ -259,7 +266,7 @@ def check_workbench(root: pathlib.Path, *, timeout: float) -> list[str]:
     proven.append(f"still running: {', '.join(WORKBENCH_SERVICES)}")
     # The worker first: the stand-in's volume is in use for as long as it is.
     _compose(*up, "--no-deps", "worker")
-    _compose(*WITH_UPSTREAM, "rm", "--stop", "--force", "--volumes", "upstream")
+    _compose(*remove_stand_in)
     return proven
 
 

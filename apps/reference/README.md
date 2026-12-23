@@ -97,13 +97,17 @@ some other way, `--api URL --mailpit URL` runs the HTTP steps alone. Caught mail
 the inbox at the address `docker compose port mailcatcher 8025` prints.
 
 The snapshot needs a 200 from `https://example.com/`, and the check does not leave that to a
-host somebody else runs. While it runs, the worker's way out is a proxy inside the stack
+host somebody else runs. While it drives the stack, the worker's way out is a proxy inside it
 (`HTTPS_PROXY`, `SSL_CERT_FILE`) that serves that one page itself:
 `scripts/upstream_stand_in.py`, added by `scripts/check_stack.compose.yml`. The app and its
-egress policy are the ones that ship. When the check has passed, the worker is back on the
-ordinary compose file and the stand-in is gone, so the next hourly snapshot asks the real
-host. After a failure both are still there, and
-`docker compose -f docker-compose.yml -f scripts/check_stack.compose.yml logs` shows them.
+egress policy are the ones that ship. So the check drives the way out through a proxy. The
+direct way, which a deployment without one takes, is held by the framework's egress tests and
+driven by `--api`.
+
+When the check has passed, the worker is back as `docker compose up` made it and the stand-in
+is gone, so the next hourly snapshot asks the real host. After a failure both are still there:
+`docker compose -f docker-compose.yml -f scripts/check_stack.compose.yml logs` shows them, and
+`docker compose down --remove-orphans` takes the stand-in down with the rest.
 
 ## Known gaps
 

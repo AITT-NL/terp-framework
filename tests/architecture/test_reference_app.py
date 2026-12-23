@@ -16,6 +16,7 @@ Docker, so it fails at the commit that breaks it:
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import pathlib
 import re
@@ -438,6 +439,11 @@ def test_the_stack_check_adds_its_upstream_beside_the_compose_file_an_app_ships(
         "HTTPS_PROXY": f"http://upstream:{stand_in.PORT}",
         "SSL_CERT_FILE": f"{directory}/{stand_in.AUTHORITY}",
     }
+    # The name is looked up before the proxy is asked, so the worker is told an address the
+    # policy lets through. No name server has a part in the check.
+    (host,) = services["worker"]["extra_hosts"]
+    name, _, address = host.partition(":")
+    assert name == stand_in.HOST and ipaddress.ip_address(address).is_global
     # Compose reads this name without being asked, so a developer's worker would lose its way out.
     assert not (reference.OVERLAY / "docker-compose.override.yml").exists()
 
@@ -445,9 +451,11 @@ def test_the_stack_check_adds_its_upstream_beside_the_compose_file_an_app_ships(
 def test_the_stack_check_leaves_the_stack_as_its_compose_file_describes_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Passed, the worker is the shipped one again and the stand-in is gone: `--rebuilds` and a
-    person's `docker compose down` then meet no service the compose file does not name. Failed,
-    both stay, because their logs are the evidence."""
+    """Only the worker is ever started from the check's own file, so a developer's override
+    keeps its say over the rest. Passed, the worker is the ordinary one again and the stand-in
+    is gone: `--rebuilds` and a person's `docker compose down` then meet no service the compose
+    file does not name. Failed, both stay, because their logs are the evidence, and the next
+    check clears them."""
     check = _stack_check()
     ran: list[tuple[str, ...]] = []
 
@@ -461,11 +469,17 @@ def test_the_stack_check_leaves_the_stack_as_its_compose_file_describes_it(
     monkeypatch.setattr(check, "_compose", compose)
     monkeypatch.setattr(check, "check", lambda *args, **kwargs: [])
     check.check_workbench(tmp_path, timeout=1)
-    assert ran[0][:5] == (*check.WITH_UPSTREAM, "up")
-    assert [command for command in ran if "worker" in command and "up" in command] == [
-        ran[0], ("up", "-d", "--wait", "--wait-timeout", "600", "--no-deps", "worker"),
+    up = ("up", "-d", "--wait", "--wait-timeout", "600")
+    cleared = (*check.WITH_UPSTREAM, "rm", "--stop", "--force", "--volumes", "upstream")
+    changes = [command for command in ran if {"up", "rm", "run"} & set(command)]
+    assert changes == [
+        (*up, "--build", *check.WORKBENCH_SERVICES),
+        cleared,
+        ("run", "--rm", "--no-deps", "seed"),
+        (*check.WITH_UPSTREAM, *up, "--no-deps", "upstream", "worker"),
+        (*up, "--no-deps", "worker"),
+        cleared,
     ]
-    assert ran[-1] == (*check.WITH_UPSTREAM, "rm", "--stop", "--force", "--volumes", "upstream")
 
     def fails(*args: object, **kwargs: object) -> list[str]:
         raise check.StackCheckFailed("the requested snapshot being stored did not happen")
@@ -474,7 +488,7 @@ def test_the_stack_check_leaves_the_stack_as_its_compose_file_describes_it(
     monkeypatch.setattr(check, "check", fails)
     with pytest.raises(check.StackCheckFailed):
         check.check_workbench(tmp_path, timeout=1)
-    assert not [command for command in ran[1:] if "up" in command or "rm" in command]
+    assert [command for command in ran if {"up", "rm", "run"} & set(command)] == changes[:4]
 
 
 def test_the_rebuild_check_waits_through_a_stack_being_recreated() -> None:
