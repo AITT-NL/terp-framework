@@ -563,22 +563,33 @@ def test_an_idle_command_becomes_the_small_process_and_stops_cleanly(
 
 
 def test_what_was_written_before_the_hand_over_is_not_lost(tmp_path: pathlib.Path) -> None:
-    """``exec`` drops what the two output streams and a log handler still hold."""
+    """``exec`` drops what a log handler and the two output streams still hold. This app logs to a
+    file, through a handler that keeps its records together, and to nothing else."""
     writing = """
 
-import logging
-import logging.handlers
+import logging.config
 
-records = None
+logging.config.dictConfig(
+    {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "handlers": {
+            "file": {"class": "logging.FileHandler", "filename": "app.log"},
+            "together": {
+                "class": "logging.handlers.MemoryHandler",
+                "capacity": 100,
+                "target": "file",
+            },
+        },
+        "root": {"handlers": ["together"]},
+    }
+)
 
 
 def build():
-    global records
     app = create_app([])
     print("printed while the app was built")
     sys.stderr.write("written without the end of a line")
-    records = logging.handlers.MemoryHandler(100, target=logging.StreamHandler())
-    records.handle(logging.makeLogRecord({"levelno": 20, "msg": "logged while the app was built"}))
     return app
 """
     running = _Running(tmp_path, "worker", app=writing)
@@ -587,7 +598,7 @@ def build():
     assert code == 0, err
     assert out.splitlines() == ["printed while the app was built", _WORKER_FAREWELL]
     assert "written without the end of a line" in err
-    assert "logged while the app was built" in err
+    assert "terp jobs worker idles: " in (tmp_path / "app.log").read_text(encoding="utf-8")
 
 
 #: Code an app adds so that a stop arrives in the middle of the hand-over.

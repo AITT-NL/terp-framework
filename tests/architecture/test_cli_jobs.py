@@ -757,11 +757,14 @@ def test_run_scheduler_command_runs_the_scheduler_it_is_given(tmp_path: pathlib.
     (tmp_path / "jobs_sched_given.py").write_text(_NO_JOBS_APP_MODULE, encoding="utf-8")
     sys.modules.pop("jobs_sched_given", None)
     fake = _FakeScheduler()
+    stop = threading.Event()
+    stop.set()  # one that idled instead would end at once, and say so
     message = run_scheduler_command(
         app_ref="jobs_sched_given:build",
         app_root=tmp_path,
         scheduler=fake,
         heartbeat_path=tmp_path / "terp-scheduler.heartbeat",
+        stop=stop,
     )
     assert fake.started
     assert message == "scheduler stopped; 0 schedule(s) registered: <none>"
