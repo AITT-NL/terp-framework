@@ -76,6 +76,7 @@ from terp.arch.deployment.tables import (
     read_system_packages,
 )
 from terp.cli.deploy_safety import audit
+from terp_spec import spec_dir
 from tests.architecture.deployment_fixtures import answer_files
 from tests.architecture.deployment_fixtures import seed as template_seed
 
@@ -525,8 +526,9 @@ def test_every_value_reaches_compose_as_a_literal(name: str) -> None:
     for unit in declaration.units:
         if unit.kind is None and unit.role == "api":
             probe = services[unit.id]["healthcheck"]["test"]
-            assert probe[:3] == ["CMD", "python", "-c"] and compose_literal(probe[4]) == unit.liveness_path
-            assert len(probe) == 5, "the path is the probe's one argument, never its code"
+            assert probe[:5] == ["CMD", "python", "-I", "-S", "-c"]
+            assert compose_literal(probe[6]) == unit.liveness_path
+            assert len(probe) == 7, "the path is the probe's one argument, never its code"
     for volume in declaration.volumes:
         for ident in volume.mount.units:
             assert f"{volume.id}:/srv/var/files" in [
@@ -632,7 +634,7 @@ def test_the_production_profile_s_invariants_hold(name: str) -> None:
                 assert "healthcheck" not in service, "ready once it runs; see the next test"
             else:
                 assert service["healthcheck"]["test"] == [
-                    "CMD", "python", "-c", generator.HEARTBEAT_PROBE, role
+                    "CMD", "python", "-I", "-S", "-c", generator.HEARTBEAT_PROBE, role
                 ], "the heartbeat the unit's own command writes (ADR 0191)"
 
 
@@ -702,12 +704,41 @@ def test_a_unit_that_waits_for_a_worker_waits_for_it_to_be_healthy() -> None:
     assert waits["db"] == {"condition": "service_healthy"}
 
 
-def test_the_heartbeat_probe_reads_its_role_s_file_and_is_pure_text() -> None:
-    """The probe is framework text with the role as its one argument: no `$` for compose to
-    interpolate, ASCII, and the file name the CLI writes (`terp.cli.heartbeat`)."""
+@pytest.mark.parametrize("text", [generator.HEALTH_PROBE, generator.HEARTBEAT_PROBE], ids=["api", "heartbeat"])
+def test_a_probe_is_text_every_reader_of_a_deployment_takes_as_it_is(text: str) -> None:
+    """A probe is framework text (ADR 0263): no `$` for compose to interpolate, printable ASCII
+    on one line, and no longer than one argument of the resolved deployment may be."""
+    schema = json.loads((spec_dir() / "resolved-deployment.schema.json").read_text(encoding="utf-8"))
+    argument = schema["properties"]["services"]["items"]["properties"]["healthcheck"]["properties"]["argv"]["items"]
+    assert argument["maxLength"] == 1024
+    assert "$" not in text and text.isascii() and text.isprintable()
+    assert len(text) <= argument["maxLength"] and re.search(argument["pattern"], text)
+
+
+@pytest.mark.parametrize("name", _SAMPLES)
+def test_a_python_probe_starts_without_the_app_s_packages_and_settings(name: str) -> None:
+    """ADR 0263: `-I -S` is most of what a check costs, and it keeps the app's `PYTHONPATH`
+    and its packages out of the answer. The api keeps its timing; a heartbeat has its own."""
+    _meta, declaration, _tables_ = _sample(name)
+    services = _services(_render(name))
+    for unit in declaration.units:
+        check = services[unit.id].get("healthcheck", {"test": []})
+        if check["test"][:2] != ["CMD", "python"]:
+            continue
+        assert check["test"][2:5] == ["-I", "-S", "-c"], unit.id
+        timing = {key: value for key, value in check.items() if key != "test"}
+        assert timing == (
+            {"interval": "30s", "timeout": "5s", "retries": 3, "start_period": "30s"}
+            if unit.role == "api"
+            else {"interval": "15s", "timeout": "5s", "retries": 2, "start_period": "30s"}
+        ), unit.id
+
+
+def test_the_heartbeat_probe_reads_its_role_s_file() -> None:
+    """The role is the probe's one argument, and the file name is the one the CLI writes
+    (`terp.cli.heartbeat`)."""
     from terp.cli.heartbeat import heartbeat_path
 
-    assert "$" not in generator.HEARTBEAT_PROBE and generator.HEARTBEAT_PROBE.isascii()
     assert "'terp-' + sys.argv[1] + '.heartbeat'" in generator.HEARTBEAT_PROBE
     assert heartbeat_path("worker").name == "terp-worker.heartbeat"
 

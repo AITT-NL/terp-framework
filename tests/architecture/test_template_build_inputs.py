@@ -32,14 +32,21 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+import subprocess
 
 import pytest
 import yaml
+
+from tests.architecture.nginx_config import parse
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _PROJECT = _REPO_ROOT / "template" / "project"
 _BACKEND = _PROJECT / "Dockerfile.prod"
 _WEB = _PROJECT / "frontend" / "Dockerfile.prod"
+_SITE = (
+    _REPO_ROOT / "tests" / "architecture" / "generator_goldens" / "static-site" / "expected" / "site" / "Dockerfile.prod"
+)
+_EXAMPLE_WEB = _REPO_ROOT / "apps" / "example" / "frontend" / "Dockerfile.prod"
 _PYPROJECT = _PROJECT / "pyproject.toml.jinja"
 _CI = _PROJECT / ".github" / "workflows" / "ci.yml.jinja"
 _GITIGNORE = _PROJECT / ".gitignore"
@@ -112,7 +119,7 @@ def test_the_backend_image_ships_its_bytecode_compiled_and_deterministic() -> No
         "RUN /srv/.venv/bin/python -m compileall -q -j 0 --invalidation-mode checked-hash "
         "/srv/.venv/lib"
     )
-    compile_app = _index(runtime, "compileall")
+    compile_app = _index(runtime, "checked-hash app control_plane")
     assert runtime[compile_app] == (
         "RUN python -m compileall -q -j 0 --invalidation-mode checked-hash app control_plane"
     )
@@ -120,6 +127,77 @@ def test_the_backend_image_ships_its_bytecode_compiled_and_deterministic() -> No
     assert "PYTHONDONTWRITEBYTECODE=1" in runtime[_index(runtime, "PYTHONDONTWRITEBYTECODE")], (
         "nothing is written at run time: what is not compiled at build is compiled in memory"
     )
+
+
+def test_the_backend_image_ships_python_s_own_library_compiled_below_the_app() -> None:
+    # ADR 0263: the official image carries the standard library as source alone, so every
+    # process, and every health check, compiled what it imports again. The directory is asked of
+    # Python, because `compileall` on one that does not exist does nothing and exits 0, and an
+    # app chooses between two versions of Python (ADR 0249). It is the first step that takes
+    # time in the last stage, so nothing an app changes builds it again.
+    runtime = _stages(_instructions(_BACKEND))["runtime"]
+    compiled = [line for line in runtime if "compileall" in line]
+    assert len(compiled) == 2, compiled
+    assert compiled[0] == (
+        "RUN python -m compileall -q -j 0 --invalidation-mode checked-hash "
+        "-x '/(site-packages|idlelib|tkinter|turtledemo)/' "
+        "\"$(python -c 'import sysconfig; print(sysconfig.get_path(\"stdlib\"))')\""
+    )
+    library = runtime.index(compiled[0])
+    assert library < min(index for index, line in enumerate(runtime) if line.startswith("COPY "))
+    assert library < _index(runtime, "useradd")
+
+
+#: ``nginx.conf`` as the pinned base image has it, in the lines that matter here.
+_BASE_NGINX_CONF = """
+worker_processes  auto;
+
+error_log  /var/log/nginx/error.log notice;
+pid        /tmp/nginx.pid;
+
+
+events {
+    worker_connections  1024;
+}
+
+
+http {
+    include /etc/nginx/conf.d/*.conf;
+}
+"""
+
+
+@pytest.mark.parametrize("dockerfile", [_WEB, _SITE, _EXAMPLE_WEB], ids=["web", "site", "example"])
+def test_a_web_image_runs_two_nginx_workers_whatever_the_server_has(
+    dockerfile: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """ADR 0263. The base image starts a worker for every processor of the server it runs on. The
+    step is run here on the base's own file: it sets two, with room for the connections, and it
+    stops the build on a base that words its file otherwise, where it would change nothing."""
+    text = dockerfile.read_text(encoding="utf-8")
+    runtime = re.sub(r"\\\n\s*", " ", text[text.rindex("\nFROM ") :]).splitlines()
+    steps = [line for line in runtime if line.startswith("RUN ") and "/etc/nginx/nginx.conf" in line]
+    assert len(steps) == 1, "one step sets the workers in the base's nginx.conf"
+    config = tmp_path / "nginx.conf"
+
+    def run_on(base: str) -> int:
+        config.write_text(base, encoding="utf-8")
+        script = steps[0].removeprefix("RUN ").replace("/etc/nginx/nginx.conf", str(config))
+        return subprocess.run(["sh", "-c", script], timeout=60).returncode
+
+    assert run_on(_BASE_NGINX_CONF) == 0
+    directives = parse(config.read_text(encoding="utf-8"))
+    main = {directive.name: directive.args for directive in directives if directive.block is None}
+    assert main["worker_processes"] == ["2"] and main["worker_rlimit_nofile"] == ["4096"]
+    assert set(main) == {"worker_processes", "worker_rlimit_nofile", "error_log", "pid"}, "the rest stands"
+    (events,) = [directive for directive in directives if directive.name == "events"]
+    assert events.block is not None
+    assert [(line.name, line.args) for line in events.block] == [("worker_connections", ["2048"])]
+    for line in ("worker_processes  auto;", "    worker_connections  1024;"):
+        assert run_on(_BASE_NGINX_CONF.replace(line, "")) != 0, f"a base without {line!r}"
+    # Asked as root in a build, nginx leaves its pid file behind, owned by root, and then the
+    # container's own nginx does not start.
+    assert not re.search(r"nginx -[tT]", "\n".join(runtime))
 
 
 def test_the_backend_image_carries_no_healthcheck_a_worker_could_inherit() -> None:

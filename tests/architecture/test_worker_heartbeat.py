@@ -8,7 +8,7 @@ it vouches for, and the generated profile checks it with a fixed probe that read
   grow, survives a write it cannot make, and is removed when the process starts and stops;
 * **the probe** the generator renders (``terp.arch.deployment``) passes on a fresh heartbeat,
   fails on a stale one, a missing one and a broken one, and prints the age a deploy tool
-  reads back: run here as the container runs it, ``python -c`` in a process of its own;
+  reads back: run here as the container runs it, the rendered command in a process of its own;
 * **a loop that hangs stops beating**: a worker stuck in one job writes nothing more, while
   an idle one beats every poll, and the probe then fails it;
 * **the two processes write it**: ``terp jobs worker --forever`` and ``terp jobs scheduler``,
@@ -27,11 +27,12 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from collections.abc import Iterator
 
 import pytest
 
-from terp.arch.deployment.generator import HEARTBEAT_PROBE
+from terp.arch.deployment._compose import heartbeat_probe
 
 from terp.cli.heartbeat import (
     HEARTBEAT_GRACE_SECONDS,
@@ -44,16 +45,40 @@ from terp.cli.heartbeat import (
 from terp.cli.jobs import run_scheduler_command, run_worker_command
 
 
-def _probe(directory: pathlib.Path, role: str) -> subprocess.CompletedProcess[str]:
-    """The generated healthcheck, run as Docker runs it: its own process, the role its argument."""
-    env = {**os.environ, "TMPDIR": str(directory), "TEMP": str(directory), "TMP": str(directory)}
+#: The variables that move Python's temporary directory, in the order it reads them.
+_PLACES = ("TMPDIR", "TEMP", "TMP")
+
+
+def _places(variables: dict[str, str], cwd: pathlib.Path) -> list[pathlib.Path]:
+    """The directories Python tries for its temporary files, in its order: what the writer uses."""
+    inherited = {name: value for name, value in os.environ.items() if name not in _PLACES}
+    listed = subprocess.run(
+        [sys.executable, "-c", "import tempfile; print(*tempfile._candidate_tempdir_list(), sep='\\n')"],
+        env={**inherited, **variables}, cwd=cwd, capture_output=True, text=True, check=True, timeout=60,
+    )
+    return [pathlib.Path(place) for place in listed.stdout.splitlines()]
+
+
+def _run_probe(
+    role: str, variables: dict[str, str], *, cwd: pathlib.Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    """The generated healthcheck, run as Docker runs it: its own process, the role its argument,
+    in the environment of the process whose heartbeat it reads."""
+    test, _timing = heartbeat_probe(role)
+    assert test[:2] == ("CMD", "python")
+    inherited = {name: value for name, value in os.environ.items() if name not in _PLACES}
     return subprocess.run(
-        [sys.executable, "-c", HEARTBEAT_PROBE, role],
-        env=env,
+        [sys.executable, *test[2:]],
+        env={**inherited, **variables},
+        cwd=cwd,
         capture_output=True,
         text=True,
         timeout=60,
     )
+
+
+def _probe(directory: pathlib.Path, role: str) -> subprocess.CompletedProcess[str]:
+    return _run_probe(role, {"TMPDIR": str(directory), "TEMP": str(directory), "TMP": str(directory)})
 
 
 def _beat_file(directory: pathlib.Path, role: str, *, age: float, stale_after: float) -> None:
@@ -142,6 +167,89 @@ def test_the_probe_fails_with_no_heartbeat_or_a_broken_one(tmp_path: pathlib.Pat
     assert _probe(tmp_path, "worker").returncode == 1
     _beat_file(tmp_path, "scheduler", age=1.0, stale_after=60.0)
     assert _probe(tmp_path, "worker").returncode == 1, "a scheduler's heartbeat is not a worker's"
+
+
+def test_the_probe_prints_exactly_the_line_a_deploy_tool_reads(tmp_path: pathlib.Path) -> None:
+    _beat_file(tmp_path, "scheduler", age=12.0, stale_after=60.0)
+    printed = _probe(tmp_path, "scheduler").stdout
+    assert printed.count("\n") == 1 and printed.endswith("}\n")
+    reading = json.loads(printed)
+    assert list(reading) == ["heartbeat", "age_seconds", "stale_after_seconds"]
+    assert reading["heartbeat"] == "scheduler" and reading["stale_after_seconds"] == 60.0
+    assert isinstance(reading["age_seconds"], float) and 12 <= reading["age_seconds"] < 42
+
+
+@pytest.mark.parametrize("variable", ["TMPDIR", "TEMP", "TMP"])
+def test_the_probe_looks_where_the_process_s_temporary_directory_is(
+    tmp_path: pathlib.Path, variable: str
+) -> None:
+    _beat_file(tmp_path, "worker", age=1.0, stale_after=60.0)
+    found = _run_probe("worker", {variable: str(tmp_path)})
+    assert found.returncode == 0, found.stderr
+
+
+def test_the_probe_finds_the_heartbeat_of_a_process_with_no_temporary_directory_set(
+    tmp_path: pathlib.Path,
+) -> None:
+    """What a container without ``TMPDIR`` has: ``/tmp``. Also where ``TMPDIR`` names a directory
+    that is not there, which Python passes over for the writer and the probe for the reader."""
+    role, usual = f"lane-{uuid.uuid4().hex}", _places({}, tmp_path)[0]
+    _beat_file(usual, role, age=1.0, stale_after=60.0)
+    try:
+        for variables in ({}, {"TMPDIR": str(tmp_path / "missing")}):
+            found = _run_probe(role, variables)
+            assert found.returncode == 0, found.stderr
+            assert json.loads(found.stdout)["heartbeat"] == role
+    finally:
+        (usual / f"terp-{role}.heartbeat").unlink()
+
+
+def test_the_probe_looks_in_python_s_own_order(tmp_path: pathlib.Path) -> None:
+    """Where two directories hold a heartbeat, the probe reads the one the process writes: the
+    first of the directories Python itself tries, whose list this compares with the probe's."""
+    role = f"lane-{uuid.uuid4().hex}"
+    set_to, here = {name: tmp_path / name.lower() for name in _PLACES}, tmp_path / "here"
+    for directory in (*set_to.values(), here):
+        directory.mkdir()
+    variables = {name: str(directory) for name, directory in set_to.items()}
+    listed = _places(variables, here)
+    assert listed[:3] == list(set_to.values()) and len(listed) > 4 and listed[-1].samefile(here)
+    held = [place for place in listed if os.access(place, os.W_OK)]
+    for index, directory in enumerate(held):
+        _beat_file(directory, role, age=1000.0 * (index + 1), stale_after=1e6)
+    try:
+        for index, directory in enumerate(held):
+            found = _run_probe(role, variables, cwd=here)
+            assert found.returncode == 0, found.stderr
+            age = json.loads(found.stdout)["age_seconds"]
+            assert 1000 * (index + 1) <= age < 1000 * (index + 1) + 500, (str(directory), age)
+            (directory / f"terp-{role}.heartbeat").unlink()
+        gone = _run_probe(role, variables, cwd=here)
+        assert gone.returncode == 1 and f"terp-{role}.heartbeat" in gone.stderr
+    finally:
+        for directory in held:
+            (directory / f"terp-{role}.heartbeat").unlink(missing_ok=True)
+
+
+def test_the_probe_reads_no_python_setting_of_the_app(tmp_path: pathlib.Path) -> None:
+    """An app may set ``PYTHONPATH``, and a module there may have the name of one of Python's own.
+    The check starts as it would without either."""
+    _beat_file(tmp_path, "worker", age=1.0, stale_after=60.0)
+    (tmp_path / "json.py").write_text("raise SystemExit('the app has a json of its own')\n", encoding="utf-8")
+    for settings in ({"PYTHONPATH": str(tmp_path)}, {"PYTHONHOME": "/nowhere"}):
+        found = _run_probe("worker", {"TMPDIR": str(tmp_path), **settings}, cwd=tmp_path)
+        assert found.returncode == 0, (settings, found.stderr[-300:])
+
+
+def test_a_stuck_loop_is_reported_as_soon_as_before_and_never_on_one_slow_check() -> None:
+    """ADR 0263: a stuck unit turns unhealthy after its own bound and then every retry in a
+    row, so the interval times the retries is what the check itself adds: 30 seconds."""
+    _test, timing = heartbeat_probe("worker")
+    said = dict(line.split(": ") for line in timing)
+    interval, retries = int(said["interval"].removesuffix("s")), int(said["retries"])
+    assert retries >= 2, "one failed check is never enough"
+    assert interval * retries <= 30
+    assert said == {"interval": "15s", "timeout": "5s", "retries": "2", "start_period": "30s"}
 
 
 # --------------------------------------------------------------------------- #

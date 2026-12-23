@@ -149,6 +149,13 @@ def test_the_site_image_runs_as_nginx_and_answers_its_health_path(site: tuple[st
     assert status == "healthy", "the image's own HEALTHCHECK is what `docker compose up --wait` reads"
 
 
+def test_the_site_image_runs_two_nginx_workers(site: tuple[str, int]) -> None:
+    """Two, whatever the server has (ADR 0263): the base image starts one for every processor."""
+    name, _port = site
+    listed = rl.run(["docker", "exec", name, "ps", "-o", "args"]).stdout.splitlines()
+    assert len([line for line in listed if line.startswith("nginx: worker process")]) == 2, listed
+
+
 def test_a_page_is_served_with_the_recipe_s_policy(site: tuple[str, int]) -> None:
     _name, port = site
     status, headers, body = _get(port, "/")
