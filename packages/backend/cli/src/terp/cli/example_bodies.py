@@ -68,7 +68,7 @@ class ExampleBodies:
         self._person = person
         self._moment = 0
         #: Set once waiting for another row stops helping: a reference nothing here can fill is
-        #: then left out, and one that is only a guess from its name takes the person's id.
+        #: then left out where the field allows it.
         self.settled = False
 
     def body(self, schema: Mapping[str, Any], number: int) -> Any:
@@ -152,12 +152,14 @@ class ExampleBodies:
         return f"Example {number}".ljust(shortest, "x")[:longest]
 
     def _reference(self, name: str) -> str:
-        """The id of an example row for *name*, or the person's where nothing says what it is."""
+        """The id of an example row for *name*, or the person's where nothing says what it is.
+
+        Never the id of no row where a table is known: a read would fail over the example.
+        """
         if name == "id":
             return str(uuid.uuid4())
         column = name.removesuffix("s") if name.endswith("_ids") else name
         targets = self._points.get(column)
-        certain = targets is not None
         if targets is None:
             # No foreign key says it, as between two modules. The name may: customer_id.
             stem = column.removesuffix("_id")
@@ -165,7 +167,7 @@ class ExampleBodies:
         for table in reversed(self._rows):
             if table in targets:
                 return self._rows[table]
-        if certain or (targets and not self.settled):
+        if targets:
             raise NoRowYet(name)
         return self._person
 

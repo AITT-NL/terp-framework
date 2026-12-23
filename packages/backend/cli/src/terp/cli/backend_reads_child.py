@@ -32,7 +32,7 @@ from fastapi import FastAPI
 
 from terp.cli._engine import cli_engine, cli_session
 from terp.cli._appref import load_app, push_app_root
-from terp.cli.backend_reads_errors import beyond_sqlite, described, own_file, own_line, said, short
+from terp.cli.backend_reads_errors import beyond_sqlite, described, missing_here, own_file, own_line, said, short
 from terp.cli.backend_reads_request import (
     Answer,
     RefusalWitness,
@@ -232,8 +232,10 @@ class Round:
             self._leave(operation, f"it calls {answer.hosts[0]}, and this check opens no connection")
         elif answer.unhandled is None and answer.status is None:
             self._fail(operation, when, f"no answer within {self._seconds:g} seconds")
-        elif reason := beyond_sqlite(error):
+        elif reason := beyond_sqlite(error, self._root):
             self._leave(operation, f"SQLite, the database this check runs on, cannot do this: {reason}")
+        elif lacks := missing_here(error):
+            self._leave(operation, f"this machine lacks what it uses: {lacks}")
         elif answer.unhandled is not None:
             line = own_line(answer.unhandled, self._root) or self._handler(operation)
             self._fail(operation, when, described(answer.unhandled), line)
@@ -338,12 +340,17 @@ class Round:
 
 
 def _needs(described_as: Mapping[str, Any]) -> list[str]:
-    """The values, beside those in the path, that a caller must choose."""
+    """The values a caller must choose: all that are required but the id of a row."""
     return [
         parameter["name"]
         for parameter in described_as.get("parameters", ())
-        if parameter.get("required") and parameter["in"] != "path" and parameter["name"].lower() != "idempotency-key"
+        if parameter.get("required") and parameter["name"].lower() != "idempotency-key"
+        and not (parameter["in"] == "path" and _is_an_id(parameter))
     ]
+
+
+def _is_an_id(parameter: Mapping[str, Any]) -> bool:
+    return parameter.get("schema", {}).get("format") == "uuid" or parameter["name"].lower().endswith("id")
 
 
 def _declared_wrongly(answer: Answer) -> bool:
@@ -413,7 +420,7 @@ def _prepare(root: pathlib.Path, report: Report) -> tuple[FastAPI, Administrator
             return app, sign_in(app)
         except (Exception, SystemExit) as error:
             # An administrator this check cannot make is its own limit, not a fault in the app.
-            excused = beyond_sqlite(error) or (described(error) if "sign in" in step else "")
+            excused = beyond_sqlite(error, root) or (described(error) if "sign in" in step else "")
             if outside.hosts:
                 excused = f"the app calls {outside.hosts[0]} before it serves, and this check opens no connection"
             said_in_full = described(error, most=2000)
