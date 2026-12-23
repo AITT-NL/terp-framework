@@ -88,9 +88,10 @@ decision, 0001 onwards.
 - An upload over the general limit is refused with a 413 when it carries an `Idempotency-Key`.
   Send it without one. Terp's own `FileUpload` and `uploadFile` send none.
 - If you registered a file scanner or a storage adapter of your own, an upload now calls it from
-  a worker thread and no longer from the main thread. It is still called for one upload at a
-  time in each API process. The next upload waits while a scan runs, so give the scanner's client
-  a timeout.
+  a worker thread and no longer from the main thread. An object of yours that is bound to the
+  thread that made it, such as an `sqlite3` connection, has to be made inside the call. Uploads
+  are still stored one at a time in each API process. The next upload waits while a scan runs,
+  so give the scanner's client a timeout.
 - If you run the API with a read-only root, give it a writable `/tmp`. An upload over 1 MiB is
   kept there while it arrives.
 

@@ -147,6 +147,10 @@ def register_file_scanner(scanner: FileScanner) -> None:
     has something to refuse. Registering a second scanner replaces the first — the same
     semantics as the storage registry, and for the same reason: two answers to *is this
     file safe* is not a question anybody wants to resolve at the call site.
+
+    The upload route calls *scanner* from a worker thread, for one file at a time in each API
+    process (:data:`FileScanner` says more). An object that is bound to the thread that made
+    it, such as an ``sqlite3`` connection, has to be made inside the call.
     """
     global _scanner
     _scanner = scanner
