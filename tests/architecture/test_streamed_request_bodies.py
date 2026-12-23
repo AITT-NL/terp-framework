@@ -899,9 +899,10 @@ def test_an_upload_that_ends_leaves_its_turn_to_the_next(end: Any) -> None:
 
 @pytest.mark.parametrize("moment", ["while-it-waits", "as-its-turn-comes"])
 def test_an_upload_that_is_cancelled_before_its_guard_leaves_its_turn_to_the_next(moment: str) -> None:
-    """An app may put a time limit on its requests, and one can end while it waits in line."""
+    """An app may put a time limit on its requests, and one can end while it waits in line. It gives
+    back no turn that it never had: five uploads are with the guard after it, not six."""
 
-    async def the_sixth_is_cancelled() -> tuple[list[str], list[int | None]]:
+    async def the_sixth_is_cancelled() -> tuple[list[str], list[int | None], list[str]]:
         guard = _Guard()
 
         async def the_first() -> None:
@@ -918,11 +919,19 @@ def test_an_upload_that_is_cancelled_before_its_guard_leaves_its_turn_to_the_nex
             sixth.cancel()
         guard.let_go.set()
         await asyncio.wait([first, *held])
-        return entered, [await _in_time(each) for each in following]
+        answers = [await _in_time(each) for each in following]
+        later = _Guard()
+        six = [asyncio.create_task(later.upload("held")) for _ in range(6)]
+        await asyncio.sleep(0.05)
+        entered_later = list(later.entered)
+        later.let_go.set()
+        await asyncio.wait(six)
+        return entered, answers, entered_later
 
-    entered, answers = asyncio.run(the_sixth_is_cancelled())
+    entered, answers, entered_later = asyncio.run(the_sixth_is_cancelled())
     assert entered == ["held"] * 5, "the sixth waits for its turn"
     assert answers == [200] * 5
+    assert entered_later == ["held"] * 5, "there are five turns, as before"
 
 
 @pytest.mark.parametrize(
