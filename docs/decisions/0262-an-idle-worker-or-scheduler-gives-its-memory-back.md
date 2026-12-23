@@ -23,11 +23,11 @@ the memory each container holds for itself (`anon` in `memory.stat`):
 | | before | after |
 |---|---|---|
 | API | 93.6 MiB | 93.6 MiB |
-| worker | 100.3 MiB | 8.0 MiB |
-| scheduler | 98.5 MiB | 8.0 MiB |
+| worker | 100.3 MiB | 7.8 MiB |
+| scheduler | 100.3 MiB | 7.8 MiB |
 
-Two thirds of what an unused app held was two processes that wait. An earlier build of the same
-small process measured 9.0 MiB at every start, so take it as 8 to 9 MiB.
+Two thirds of what an unused app held was two processes that wait. Earlier builds of the same
+small process measured 8.0 and 9.0 MiB at every start, so take it as 8 to 9 MiB.
 
 ## Decision
 
