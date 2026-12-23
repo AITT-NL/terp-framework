@@ -567,6 +567,25 @@ def test_a_client_that_hangs_up_gives_up_its_place(stack: _Stack, hasher: _Hashe
     assert asyncio.run(main()) == (499, 0, 1), "its place is free at once, and no password is checked for nobody"
 
 
+def test_a_request_that_has_its_turn_no_longer_listens_for_its_client(line: Callable[..., Any]) -> None:
+    """The listener is a task of its own. Left alone, one would stay for everybody who ever waited."""
+    queue = line()
+
+    async def tasks_in_a_turn() -> int:
+        async with queue.turn(_quiet_request()):
+            await asyncio.sleep(0.01)
+            return len(asyncio.all_tasks())
+
+    async def main() -> tuple[int, int]:
+        async with queue.turn(_quiet_request()):
+            waiting = asyncio.create_task(tasks_in_a_turn())
+            await _until(lambda: len(queue._waiting) == 1)
+            while_it_waits = len(asyncio.all_tasks())
+        return while_it_waits, await waiting
+
+    assert asyncio.run(main()) == (3, 2), "this one, the request, and its listener only while it waits"
+
+
 @pytest.mark.parametrize(("route", "done"), [("/verify", 201), ("/password-reset/confirm", 204), ("/me/close", 204)])
 def test_a_client_that_hung_up_in_the_line_can_retry_with_the_same_key(
     stack: _Stack, hasher: _Hasher, line: Callable[..., Any], route: str, done: int
