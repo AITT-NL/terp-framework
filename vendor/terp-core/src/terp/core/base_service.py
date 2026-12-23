@@ -544,12 +544,12 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
             except IntegrityError as exc:
                 # A constraint violation becomes a uniform 409 instead of a leaked 500, in a
                 # nested flush or the outer commit; the rule that refused rides log_context.
-                refusal = refusal_record(exc, held | _personal_in_flight(session, entity))
+                held |= _personal_in_flight(session, entity)
                 if outermost:
                     session.rollback()
                 raise ConflictError(
                     "This write conflicts with a unique or referential constraint.",
-                    log_context=refusal,
+                    log_context=refusal_record(exc, held),
                 ) from exc
             except ORMStaleDataError as exc:
                 # A concurrent UPDATE/DELETE changed the row since it was read, so the
@@ -607,12 +607,12 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                 # A referential constraint (e.g. a row still referenced by an FK) becomes a
                 # uniform 409 instead of a leaked 500, in a nested flush or the outer commit;
                 # the rule that refused rides log_context.
-                refusal = refusal_record(exc, held | _personal_in_flight(session, entity))
+                held |= _personal_in_flight(session, entity)
                 if outermost:
                     session.rollback()
                 raise ConflictError(
                     "This delete conflicts with a referential constraint.",
-                    log_context=refusal,
+                    log_context=refusal_record(exc, held),
                 ) from exc
             except ORMStaleDataError as exc:
                 # A concurrent UPDATE/DELETE changed the row since it was read, so the

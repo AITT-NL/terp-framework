@@ -64,7 +64,11 @@ def _stores_nothing(column: Column, connection: Connection) -> bool:
 
 @event.listens_for(Mapper, "mapper_configured")
 def _judge_rows(mapper: Mapper, model: type) -> None:
-    """Judge every row of *model*, after the hooks the app registered on it at import."""
+    """Judge every row of *model*, after the hooks it has when the app first uses a model.
+
+    Those are the hooks that the app's modules add as they are imported. One that is added later
+    runs after this check, unless it is added with ``insert=True``.
+    """
     if not issubclass(model, BaseTable):
         return
     required = _required_columns(mapper)
