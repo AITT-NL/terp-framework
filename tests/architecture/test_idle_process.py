@@ -544,10 +544,11 @@ def test_an_idle_command_becomes_the_small_process_and_stops_cleanly(
     assert list(running.home.iterdir()) == [], "the heartbeat goes with the process"
 
 
-def test_a_stop_in_the_middle_of_the_hand_over_is_not_lost(tmp_path: pathlib.Path) -> None:
-    """The small process needs a moment to start. A stop that arrives before it listens would
-    end it with the signal's own exit code, and leave the heartbeat behind."""
-    stopping = """
+#: Code an app adds so that a stop arrives in the middle of the hand-over.
+_STOPPED_DURING = {
+    # The small process needs a moment to start. A stop that arrives before it listens would
+    # end it with the signal's own exit code, and leave the heartbeat behind.
+    "the-exec": """
 
 import os
 import signal
@@ -561,12 +562,45 @@ def execv(program, argv):
 
 
 os.execv = execv
-"""
-    running = _Running(tmp_path, "worker", app=stopping)
+""",
+    # A signal is blocked for one thread. Where the app started another, the system gives the
+    # stop to that one, and the process has to notice before it is replaced.
+    "the-last-beat-beside-another-thread": """
+
+import os
+import signal
+import threading
+import time
+
+from terp.cli.heartbeat import Heartbeat
+
+threading.Thread(target=time.sleep, args=(600,), daemon=True).start()
+taken, wake = os.pipe()
+os.set_blocking(wake, False)
+signal.set_wakeup_fd(wake)
+beat = Heartbeat.beat
+
+
+def beat_and_be_stopped(heartbeat):
+    beat(heartbeat)
+    os.kill(os.getpid(), signal.SIGTERM)
+    os.read(taken, 1)  # returns once the other thread has taken the stop
+
+
+Heartbeat.beat = beat_and_be_stopped
+""",
+}
+
+
+@pytest.mark.parametrize("app", _STOPPED_DURING.values(), ids=_STOPPED_DURING)
+def test_a_stop_in_the_middle_of_the_hand_over_is_not_lost(
+    tmp_path: pathlib.Path, app: str
+) -> None:
+    running = _Running(tmp_path, "worker", app=app)
     try:
         code, out, err = running.stopped(by=None)
     except subprocess.TimeoutExpired:
-        code, out, err = None, "", "it was never replaced"
+        code, out, err = None, "", "it is still running: the stop was lost"
     assert code == 0, err
     assert out.splitlines()[-1] == _WORKER_FAREWELL
     assert list(running.home.iterdir()) == []
