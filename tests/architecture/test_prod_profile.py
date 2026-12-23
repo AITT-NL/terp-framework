@@ -262,7 +262,7 @@ def test_the_example_s_image_ships_its_bytecode_compiled_too() -> None:
     compiles both, and a second one the app (ADR 0263). What is measured on it is then what a
     generated app gets."""
     text = _PROD_DOCKERFILE.read_text(encoding="utf-8")
-    runtime = re.sub(r"\\\n\s*", " ", text.rsplit("\nFROM ", 1)[1])
+    runtime = re.sub(r"\s*\\\n\s*", " ", text.rsplit("\nFROM ", 1)[1])
     lines = [line for line in runtime.splitlines() if not line.startswith("#")]
     compiled = [line for line in lines if "compileall" in line]
     assert compiled == [

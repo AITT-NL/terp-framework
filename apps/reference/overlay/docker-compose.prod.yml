@@ -112,7 +112,7 @@ services:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "python", "-c", "import sys, urllib.request; urllib.request.urlopen('http://127.0.0.1:8000' + sys.argv[1])", "/health/live"]
+      test: ["CMD", "python", "-I", "-S", "-c", "import socket, sys; api = socket.create_connection(('127.0.0.1', 8000), 4); api.sendall(('GET ' + sys.argv[1] + ' HTTP/1.1\\r\\nHost: 127.0.0.1:8000\\r\\nConnection: close\\r\\n\\r\\n').encode()); line = api.makefile('rb').readline(200).decode('latin-1').strip(); status = line[9:12] if line.startswith('HTTP/1.') else ''; status[:1] == '3' and __import__('urllib.request').request.urlopen('http://127.0.0.1:8000' + sys.argv[1]); sys.exit(None if status[:1] in ('2', '3') else line or 'no answer')", "/health/live"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -166,10 +166,10 @@ services:
     # Healthy while the heartbeat its loop writes is fresh (ADR 0191). The probe
     # reads a file in the container, so it needs no HTTP, no database and no app.
     healthcheck:
-      test: ["CMD", "python", "-c", "import json, os, sys, tempfile, time; beat = json.load(open(os.path.join(tempfile.gettempdir(), 'terp-' + sys.argv[1] + '.heartbeat'))); age = time.time() - beat['at']; print(json.dumps({'heartbeat': sys.argv[1], 'age_seconds': round(age, 1), 'stale_after_seconds': beat['stale_after']})); sys.exit(age > beat['stale_after'])", "worker"]
-      interval: 10s
+      test: ["CMD", "python", "-I", "-S", "-c", "import json, os, sys, time; name = 'terp-' + sys.argv[1] + '.heartbeat'; homes = [os.environ.get(key) for key in ('TMPDIR', 'TEMP', 'TMP')] + ['/tmp', '/var/tmp', '/usr/tmp', '.']; paths = [os.path.join(home, name) for home in homes if home]; beat = json.load(open(next(filter(os.path.exists, paths), name))); age = time.time() - beat['at']; print(json.dumps({'heartbeat': sys.argv[1], 'age_seconds': round(age, 1), 'stale_after_seconds': beat['stale_after']})); sys.exit(age > beat['stale_after'])", "worker"]
+      interval: 15s
       timeout: 5s
-      retries: 3
+      retries: 2
       start_period: 30s
     logging: *container-logging
 
@@ -192,10 +192,10 @@ services:
     # Healthy while the heartbeat its loop writes is fresh (ADR 0191). The probe
     # reads a file in the container, so it needs no HTTP, no database and no app.
     healthcheck:
-      test: ["CMD", "python", "-c", "import json, os, sys, tempfile, time; beat = json.load(open(os.path.join(tempfile.gettempdir(), 'terp-' + sys.argv[1] + '.heartbeat'))); age = time.time() - beat['at']; print(json.dumps({'heartbeat': sys.argv[1], 'age_seconds': round(age, 1), 'stale_after_seconds': beat['stale_after']})); sys.exit(age > beat['stale_after'])", "scheduler"]
-      interval: 10s
+      test: ["CMD", "python", "-I", "-S", "-c", "import json, os, sys, time; name = 'terp-' + sys.argv[1] + '.heartbeat'; homes = [os.environ.get(key) for key in ('TMPDIR', 'TEMP', 'TMP')] + ['/tmp', '/var/tmp', '/usr/tmp', '.']; paths = [os.path.join(home, name) for home in homes if home]; beat = json.load(open(next(filter(os.path.exists, paths), name))); age = time.time() - beat['at']; print(json.dumps({'heartbeat': sys.argv[1], 'age_seconds': round(age, 1), 'stale_after_seconds': beat['stale_after']})); sys.exit(age > beat['stale_after'])", "scheduler"]
+      interval: 15s
       timeout: 5s
-      retries: 3
+      retries: 2
       start_period: 30s
     logging: *container-logging
 

@@ -138,7 +138,7 @@ def test_the_backend_image_ships_python_s_own_library_compiled_below_the_app() -
     runtime = _stages(_instructions(_BACKEND))["runtime"]
     compiled = [line for line in runtime if "compileall" in line]
     assert len(compiled) == 2, compiled
-    assert compiled[0] == (
+    assert " ".join(compiled[0].split()) == (
         "RUN python -m compileall -q -j 0 --invalidation-mode checked-hash "
         "-x '/(site-packages|idlelib|tkinter|turtledemo)/' "
         "\"$(python -c 'import sysconfig; print(sysconfig.get_path(\"stdlib\"))')\""
@@ -197,7 +197,8 @@ def test_a_web_image_runs_two_nginx_workers_whatever_the_server_has(
         assert run_on(_BASE_NGINX_CONF.replace(line, "")) != 0, f"a base without {line!r}"
     # Asked as root in a build, nginx leaves its pid file behind, owned by root, and then the
     # container's own nginx does not start.
-    assert not re.search(r"nginx -[tT]", "\n".join(runtime))
+    commands = [line for line in runtime if not line.startswith("#")]
+    assert not re.search(r"nginx -[tT]", "\n".join(commands))
 
 
 def test_the_backend_image_carries_no_healthcheck_a_worker_could_inherit() -> None:

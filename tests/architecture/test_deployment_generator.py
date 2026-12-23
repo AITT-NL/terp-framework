@@ -456,7 +456,7 @@ _YAML_12 = re.compile(
 #: The keys whose plain value is meant as a boolean or an integer: fixed structure, never
 #: built from a declaration value or an id.
 _TYPED_KEYS = {"required": ("true", "false"), "disable": ("true",), "init": ("true",),
-               "retries": ("3",)}
+               "retries": ("2", "3")}
 
 
 def _plain_scalars(node: yaml.Node, key: str | None = None):

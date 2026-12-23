@@ -61,12 +61,28 @@ DEFAULT_COMMANDS = {
     "scheduler": ("terp", "jobs", "scheduler"),
 }
 
+#: How a probe's Python starts (ADR 0263): ``-I`` reads no Python setting from the environment
+#: and imports nothing from the working directory, ``-S`` skips the installed packages. Both
+#: probes need the standard library alone, and starting is most of what a check costs.
+PROBE_PYTHON = ("python", "-I", "-S", "-c")
+
 #: The fixed probe an ``api`` unit's healthcheck runs, with its liveness path as the one
 #: argument: the path is data, never code, and the leading ``/`` the schema requires keeps
-#: it from moving the host.
+#: it from moving the host. It sends one request over a plain socket, because importing an HTTP
+#: client costs more than the rest of the check (ADR 0263), and reads the status line: healthy
+#: on a 2xx. A redirect goes to ``urllib``, which follows it. Anything else is the reason in the
+#: container's health log, as is an API that does not answer: the socket gives up after four
+#: seconds, one before Docker would end the check without a reason.
 HEALTH_PROBE = (
-    "import sys, urllib.request; "
-    "urllib.request.urlopen('http://127.0.0.1:8000' + sys.argv[1])"
+    "import socket, sys; "
+    "api = socket.create_connection(('127.0.0.1', 8000), 4); "
+    "api.sendall(('GET ' + sys.argv[1] + ' HTTP/1.1\\r\\nHost: 127.0.0.1:8000\\r\\n"
+    "Connection: close\\r\\n\\r\\n').encode()); "
+    "line = api.makefile('rb').readline(200).decode('latin-1').strip(); "
+    "status = line[9:12] if line.startswith('HTTP/1.') else ''; "
+    "status[:1] == '3' and __import__('urllib.request').request.urlopen("
+    "'http://127.0.0.1:8000' + sys.argv[1]); "
+    "sys.exit(None if status[:1] in ('2', '3') else line or 'no answer')"
 )
 
 #: The fixed probe a unit whose command writes a heartbeat runs (ADR 0191), with the role
@@ -75,11 +91,16 @@ HEALTH_PROBE = (
 #: (``terp.cli.heartbeat``), prints the heartbeat's age and its bound as one JSON line,
 #: which a deploy tool reads back from the container's health log, and fails when the age
 #: is past the bound the writer declared or there is no heartbeat to read. Standard library
-#: only: no HTTP, no database, no import of the app.
+#: only: no HTTP, no database, no import of the app. The writer asks ``tempfile`` for its
+#: directory; importing that costs as much as the rest of this check, so the directories it
+#: tries are written out here, in its order (ADR 0263).
 HEARTBEAT_PROBE = (
-    "import json, os, sys, tempfile, time; "
-    "beat = json.load(open(os.path.join(tempfile.gettempdir(), "
-    "'terp-' + sys.argv[1] + '.heartbeat'))); "
+    "import json, os, sys, time; "
+    "name = 'terp-' + sys.argv[1] + '.heartbeat'; "
+    "homes = [os.environ.get(key) for key in ('TMPDIR', 'TEMP', 'TMP')] "
+    "+ ['/tmp', '/var/tmp', '/usr/tmp', '.']; "
+    "paths = [os.path.join(home, name) for home in homes if home]; "
+    "beat = json.load(open(next(filter(os.path.exists, paths), name))); "
     "age = time.time() - beat['at']; "
     "print(json.dumps({'heartbeat': sys.argv[1], 'age_seconds': round(age, 1), "
     "'stale_after_seconds': beat['stale_after']})); "
@@ -207,6 +228,14 @@ ENV ENVIRONMENT=production \\
 
 WORKDIR /srv
 
+# Python's own library, compiled like the rest: the official image carries it as source
+# alone, so every process and every health check compiled what it imports of it again (ADR
+# 0263). Python says where it is, because compileall on a directory that is not there does
+# nothing and succeeds. The app imports none of the four directories left out.
+RUN python -m compileall -q -j 0 --invalidation-mode checked-hash \\
+    -x '/(site-packages|idlelib|tkinter|turtledemo)/' \\
+    "$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')"
+
 # The user the process runs as, created before anything the app changes, so this layer is
 # reused as well. The runtime never writes to the image filesystem (read-only-FS safe).
 # `var/files`, the files capability's default storage root, is a mount point and not image
@@ -258,6 +287,19 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--loop",
 """
 )
 
+#: Two nginx workers in every web image, the SPA's and a static site's (ADR 0263).
+NGINX_WORKERS = """# Two workers, whatever the server has: the base image starts one for every processor of the
+# server, so on one with sixteen a web tier that nobody uses held sixteen processes. Two and
+# not one, so that a slow read from disk does not hold up everybody. Each may hold 2,048
+# connections, and a request passed on to the API counts twice. A base image that words these
+# two lines otherwise stops the build here. Never ask nginx itself (`nginx -t`) in a build: as
+# root it leaves a pid file behind that the container's own nginx cannot replace.
+RUN sed -i -e 's/^worker_processes .*/worker_processes 2;\\nworker_rlimit_nofile 4096;/' \\
+        -e 's/^\\( *worker_connections\\) .*/\\1 2048;/' /etc/nginx/nginx.conf \\
+    && grep -qx 'worker_processes 2;' /etc/nginx/nginx.conf \\
+    && grep -qx ' *worker_connections 2048;' /etc/nginx/nginx.conf
+"""
+
 _FRONTEND_DOCKERFILE = (
     HEADER
     + """#
@@ -307,6 +349,9 @@ RUN --network=none npm run build --ignore-scripts
 # @@NGINX_TAG@@
 FROM @@NGINX@@
 
+"""
+    + NGINX_WORKERS
+    + """
 # The config is a TEMPLATE: the nginx entrypoint runs envsubst over /etc/nginx/templates
 # at start-up. NGINX_ENVSUBST_FILTER limits substitution to API_UPSTREAM so nginx's own
 # $uri / $host / $http_upgrade variables are not blanked out. The default keeps compose
@@ -370,9 +415,10 @@ x-logging: &container-logging
 #: The healthcheck timing every probed service carries.
 _TIMING = ("interval: 30s", "timeout: 5s", "retries: 3", "start_period: 30s")
 
-#: The timing of a heartbeat check: every ten seconds, because the probe only reads a file
-#: and a stuck loop should be reported soon after its own bound, not a minute and a half on.
-_HEARTBEAT_TIMING = ("interval: 10s", "timeout: 5s", "retries: 3", "start_period: 30s")
+#: The timing of a heartbeat check: a stuck loop is reported at most thirty seconds after its
+#: own bound, and never on one failed check. Every fifteen seconds with two failures in a row
+#: does that with a third fewer checks than every ten with three (ADR 0263).
+_HEARTBEAT_TIMING = ("interval: 15s", "timeout: 5s", "retries: 2", "start_period: 30s")
 
 #: The database seam when no unit of this deployment runs the database.
 EXTERNAL_DATABASE_URL = "${DATABASE_URL:?DATABASE_URL is required (externalDatabase)}"
