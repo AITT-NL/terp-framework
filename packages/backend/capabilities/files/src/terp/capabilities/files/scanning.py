@@ -94,6 +94,11 @@ class FileQuarantinedError(AppError):
 #: file can read it and one that only needs a head can stop early — and neither choice
 #: should be this capability's to make on its behalf, on a path that has spent real care
 #: never holding an upload in memory whole.
+#:
+#: The upload route calls it in a worker thread, for one file at a time in each API process, so
+#: one client with one connection to its engine is enough (ADR 0251). The next upload waits
+#: while a scan runs, so give that client a timeout. A route of an app's own that calls
+#: :meth:`FileService.store` calls the scanner itself, whatever the upload route is doing.
 FileScanner = Callable[["ScanSubject"], str]
 
 

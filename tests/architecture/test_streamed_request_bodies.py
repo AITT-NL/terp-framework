@@ -635,11 +635,14 @@ def test_files_that_wait_for_their_turn_take_no_thread_from_other_requests(
 
     async def a_list_beside_four_uploads() -> tuple[Exchange, list[Exchange]]:
         anyio.to_thread.current_default_thread_limiter().total_tokens = 2
-        sent = {**_FORM, **_SIGNED_IN}
-        uploads = [asyncio.create_task(_ask(app, _form(b"x"), path="/api/v1/files/", headers=sent)) for _ in range(4)]
+        sent, uploads = {**_FORM, **_SIGNED_IN}, []
+        for _ in range(4):
+            let_in = asyncio.Event()
+            upload = _ask(app, _form(b"x"), path="/api/v1/files/", headers=sent, on_receive=let_in.set)
+            uploads.append(asyncio.create_task(upload))
+            await let_in.wait()
         while not scanning.is_set():
             await asyncio.sleep(0.01)
-        await asyncio.sleep(0.1)  # the other three have arrived by now
         listed = await _ask(app, [b""], method="GET", path="/api/v1/files/", headers=_SIGNED_IN)
         answered.set()
         return listed, await asyncio.gather(*uploads)

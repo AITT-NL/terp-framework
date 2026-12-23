@@ -38,12 +38,13 @@ import re
 import uuid
 from collections.abc import Iterator
 from datetime import timedelta
+from functools import partial
 from typing import Annotated, BinaryIO, Final
 
 from anyio import CapacityLimiter, to_thread
+from anyio.lowlevel import RunVar
 from fastapi import APIRouter, Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from terp.core import (
@@ -231,6 +232,23 @@ def _serve(row: File, request: Request, *, inline: bool = False) -> Response:
 router = APIRouter(tags=["files"])
 _service = FileService()
 
+# The one turn to store an upload. It belongs to the event loop, and an API process has one.
+_store_turn: Final[RunVar[CapacityLimiter]] = RunVar("terp_files_store_turn")
+
+
+def _one_at_a_time() -> CapacityLimiter:
+    """The turn that uploads take to be stored (ADR 0251).
+
+    A scanner is usually one client with one connection to its engine, and takes one file at a
+    time (:mod:`~terp.capabilities.files.scanning`). An upload that waits for its turn waits on
+    the event loop: it holds no thread and no database connection.
+    """
+    turn = _store_turn.get(None)
+    if turn is None:
+        turn = CapacityLimiter(1)
+        _store_turn.set(turn)
+    return turn
+
 
 def _content_disposition(filename: str) -> str:
     """The attachment disposition a download carries; the one definition is in ``links``."""
@@ -264,10 +282,10 @@ async def upload_file(request: Request, session: WriteSessionDep) -> FileRead:
         )
     # Stream the parsed part's spooled file straight into the backend: the service hashes
     # and size-caps the bytes in flight (refusing + compensating past the active limit), so
-    # the write path never holds the whole upload in memory. In the threadpool, because the
-    # copy, a scanner and a remote store all block, and this handler is on the event loop.
+    # the write path never holds the whole upload in memory. In a thread, because the copy, a
+    # scanner and a remote store all block, and this handler is on the event loop.
     file.file.seek(0)
-    row = await run_in_threadpool(
+    store = partial(
         _service.store,
         session,
         filename=filename,
@@ -275,6 +293,7 @@ async def upload_file(request: Request, session: WriteSessionDep) -> FileRead:
         source=file.file,
         max_bytes=active_upload_limit(),
     )
+    row = await to_thread.run_sync(store, limiter=_one_at_a_time())
     return FileRead.model_validate(row)
 
 
