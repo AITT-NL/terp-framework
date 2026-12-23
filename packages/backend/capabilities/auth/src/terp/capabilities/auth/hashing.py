@@ -14,8 +14,8 @@ _password_hash = PasswordHash.recommended()
 
 #: How many of these runs go at once in this process, whoever asks (ADR 0250). One needs 64 MiB,
 #: so without a limit a rush of sign-ins takes as much memory as there are callers, and ends the
-#: process where that is more than it has. A request waits for its turn in ``turns.py`` before it
-#: comes here: one that waits here does so with a database connection in hand.
+#: process where that is more than it has. A request waits for its turn before it comes here:
+#: ``turns.py`` has the line, and says why.
 _running = BoundedSemaphore(get_settings().PASSWORD_HASH_CONCURRENCY)
 
 # Lazily-built fixed hash that `verify_password_dummy` burns a verification
