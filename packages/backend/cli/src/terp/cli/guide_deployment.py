@@ -159,9 +159,10 @@ with no SPA in front of them (which one callers reach would be a guess; a site p
 nothing, so it fronts none); an api without both health paths; a start-order cycle
 or a unit it names that is not declared; a volume without its mount, mounted anywhere but
 var/files, on a unit not on the backend image, or on a unit that already mounts another
-volume there (Compose would mount only the last of them, without a word); any system
-package (the table is empty in this release); a unit id that is not a lower-case compose
-name. Any of them: declare "build": "own" and keep the files yourself.
+volume there (Compose would mount only the last of them, without a word); a system
+package the table does not carry (NATIVE WHEELS AND HTTPS VERIFICATION, below); a unit id
+that is not a lower-case compose name. Any of them: declare "build": "own" and keep the
+files yourself.
 
 The generator's words: "generator": {"systemPackages": [...]} and "generator": {"recipes":
 {...}}, valid only beside "build": "generated", and "mount": {"path": "var/files", "units":

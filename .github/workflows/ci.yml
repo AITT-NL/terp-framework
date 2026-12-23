@@ -704,6 +704,11 @@ jobs:
           DATABASE_URL: sqlite:///./acceptance.db
         run: |
           set -eux
+          # The app before the module, kept aside for the last command of this step.
+          git init -q -b main
+          git add -A
+          git -c user.name=acceptance -c user.email=acceptance@example.invalid commit -qm render
+          mv .git /tmp/before-the-module.git
           uv run terp new module switch
           # The project records no level, so its first module is declaration-first (ADR 0233
           # decision 9): it names its business decisions, none yet, and the check holds the set.
@@ -746,6 +751,14 @@ jobs:
           # credential), and naming the budget makes this step run the ratchet that
           # holds it to zero.
           uv run terp check --budget escape-hatch-budget.json
+          # The change as the app's own CI measures it (ADR 0232): green before anybody has
+          # written a test, the line in app/main.py that mounts the module included.
+          mv /tmp/before-the-module.git .git
+          uv run terp verify --profile full --only diff-mutation --format json \
+            > /tmp/diff-mutation-new-module.json \
+            || { cat /tmp/diff-mutation-new-module.json; exit 1; }
+          grep -E "[1-9][0-9]* mutant\(s\) on the lines this change writes" /tmp/diff-mutation-new-module.json
+          rm -rf .git
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
