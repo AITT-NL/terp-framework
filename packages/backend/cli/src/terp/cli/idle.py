@@ -53,7 +53,8 @@ def _become_the_small_process(
     ``exec`` ends every thread and runs no ``atexit`` handler, so what logging and the two output
     streams still hold is written out first. An application's lifespan is not started in these
     commands, so nothing it would have started is lost. Database connections close with the
-    process: Python opens its file descriptors so that a new program does not inherit them.
+    process: Python and the PostgreSQL driver open their files so that a new program does not
+    inherit them.
     """
     if not sys.executable or not hasattr(signal, "sigtimedwait"):
         return
