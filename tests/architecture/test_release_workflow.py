@@ -402,6 +402,8 @@ def test_the_attested_digest_is_the_one_built_and_run_and_only_it_is_tagged() ->
         "DIGEST": "${{ needs.build-signer.outputs.digest }}",
     }
     assert 'imagetools create --tag "$IMAGE:$GITHUB_REF_NAME" "$IMAGE@$DIGEST"' in tagging["run"]
+    # 0.54.0's job tagged the image and then failed here: a reader that stops early ends docker.
+    assert "exit}" not in tagging["run"], "the check of the tag reads all of docker's answer"
     assert '[ "$tagged" != "$DIGEST" ]' in tagging["run"] and "exit 1" in tagging["run"], "the tag is checked"
     assert "tag-signer" in jobs["github-release"]["needs"], "no release is found before its signer is tagged"
 
