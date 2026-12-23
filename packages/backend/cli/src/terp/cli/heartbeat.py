@@ -77,6 +77,9 @@ class Heartbeat:
     that cannot be written is logged once and does not stop the process: the work goes on,
     and the healthcheck, finding no fresh heartbeat, reports what is true, that nothing
     vouches for it. *clock* is injectable for tests.
+
+    An idle worker or scheduler writes the same record from ``_idle_process.py``, which cannot
+    import this module (ADR 0262): a key that changes here changes there.
     """
 
     def __init__(

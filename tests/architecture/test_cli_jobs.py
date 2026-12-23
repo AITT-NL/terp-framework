@@ -723,18 +723,48 @@ def test_run_scheduler_command_with_a_schedule_and_no_engine_still_refuses(
     assert not heartbeat.exists(), "nothing vouches for a scheduler that did not start"
 
 
-def test_run_scheduler_command_with_no_schedule_and_the_engine_runs_the_engine(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+def test_run_scheduler_command_with_no_schedule_and_the_engine_idles_as_well(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The idle is only for an app with no engine: an installed one runs as before."""
+    """ADR 0262: the catalog is fixed when the app is built, so an engine over an empty one
+    never has anything to fire. It is not started, and the log says the true reason: not
+    that the engine is missing."""
     (tmp_path / "jobs_sched_engine.py").write_text(_NO_JOBS_APP_MODULE, encoding="utf-8")
     sys.modules.pop("jobs_sched_engine", None)
     fake = _FakeScheduler()
     monkeypatch.setattr("terp.cli.jobs._default_scheduler", lambda: fake)
+    heartbeat = tmp_path / "terp-scheduler.heartbeat"
+    stop = threading.Event()
+    stop.set()
+    with caplog.at_level(logging.INFO, logger="terp.cli.jobs"):
+        message = run_scheduler_command(
+            app_ref="jobs_sched_engine:build",
+            app_root=tmp_path,
+            heartbeat_path=heartbeat,
+            stop=stop,
+        )
+    assert not fake.started, "an engine with nothing to fire was started"
+    assert message == "scheduler idled until stopped: no schedule declared"
+    assert not heartbeat.exists()
+    (said,) = [record.getMessage() for record in caplog.records if record.name == "terp.cli.jobs"]
+    assert said.startswith("terp jobs scheduler idles: "), said
+    assert "declares no schedule" in said
+    assert "not installed" not in said and "install terp-cap" not in said, said
+
+
+def test_run_scheduler_command_runs_the_scheduler_it_is_given(tmp_path: pathlib.Path) -> None:
+    """Whoever passes a scheduler asked for it to run, with a schedule or without one."""
+    (tmp_path / "jobs_sched_given.py").write_text(_NO_JOBS_APP_MODULE, encoding="utf-8")
+    sys.modules.pop("jobs_sched_given", None)
+    fake = _FakeScheduler()
+    stop = threading.Event()
+    stop.set()  # one that idled instead would end at once, and say so
     message = run_scheduler_command(
-        app_ref="jobs_sched_engine:build",
+        app_ref="jobs_sched_given:build",
         app_root=tmp_path,
+        scheduler=fake,
         heartbeat_path=tmp_path / "terp-scheduler.heartbeat",
+        stop=stop,
     )
     assert fake.started
     assert message == "scheduler stopped; 0 schedule(s) registered: <none>"
