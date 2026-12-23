@@ -55,7 +55,8 @@ the ordinary reads was about 5 seconds while 25 people signed in, and the slowes
    64 KiB. The longest request to any of their routes is smaller. When 600 people signed in at
    the same moment and the line was full, the API with 512 MiB came to 310 MiB. Whoever comes
    when the line is full is refused at once, on a large server too. The two bounds of the line
-   are constants, and an app can declare another size for a body.
+   are constants. An app can declare another size for a body, and with a larger one a full line
+   takes more memory.
 6. **Past either bound the answer is a 503 `password_checks_busy` with `Retry-After`.** It is not
    a 429, because this caller did nothing too often. It is given before the account is read, so
    it says nothing about the account.

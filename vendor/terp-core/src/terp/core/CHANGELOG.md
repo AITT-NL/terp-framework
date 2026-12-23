@@ -82,9 +82,10 @@ decision, 0001 onwards.
   `password_checks_busy`. Let it wait for the seconds in `Retry-After` and try again.
 - A body over 64 KiB to a route of the auth or accounts module is now refused with a 413
   `request_too_large`. No route of theirs needs that much. To set another size, name the module
-  in the composition root: `create_app(request_size_overrides={"auth": 256 * 1024})`. The size of
-  a module takes the place of `SecurityConfig.max_request_bytes`. An app that set that one below
-  64 KiB, and wants its own number on these routes too, names both modules there.
+  in the composition root: `create_app(request_size_overrides={"auth": 128 * 1024})`. A request
+  keeps its body while it waits, so with a larger size a rush of sign-ins takes more memory. The
+  size of a module takes the place of `SecurityConfig.max_request_bytes`. An app that set that one
+  below 64 KiB, and wants its own number on these routes too, names both modules there.
 
 ## 0.53.0 — 2026-12-21
 
