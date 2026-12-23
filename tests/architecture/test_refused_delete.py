@@ -59,7 +59,7 @@ def test_a_hard_delete_a_reference_refuses_is_the_uniform_409(engine: Any) -> No
         UsersService().delete(session, user_id)
     assert refused.value.status_code == 409
     if engine.dialect.name == "postgresql":
-        reported = refused.value.__cause__.orig.diag.message_detail  # type: ignore[union-attr]
+        reported = refused.value.__cause__.orig.diag.message_detail
         assert "kept@example.test" in reported, "control: the database's own detail names it"
         assert "kept@example.test" not in str(refused.value.__cause__), "the error's text does not"
     assert "kept@example.test" not in str(refused.value.log_context), "the detail withholds the address"

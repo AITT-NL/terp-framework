@@ -138,7 +138,7 @@ class _Checking(_Orders):
 
     def update(self, session: Session, entity_id: uuid.UUID, data: _OrderUpdate) -> _Order:
         row = self.get(session, entity_id)
-        row.number = data.number  # type: ignore[assignment]
+        row.number = data.number
         session.exec(select(_Order.id)).all()
         return self._save(session, row, AuditAction.UPDATED)
 
@@ -156,7 +156,7 @@ class _TenantRows(BaseService[_TenantRow, BaseSchema, BaseUpdateSchema]):
 
 
 _TABLES = [
-    model.__table__  # type: ignore[attr-defined]
+    model.__table__
     for model in (_Order, _Line, _Hooked, _TenantRow, AuditEvent)
 ]
 
@@ -326,7 +326,7 @@ def test_a_service_can_fill_the_value_itself(session: Session) -> None:
 def test_a_model_hook_can_fill_the_value(session: Session) -> None:
     row = _HookedRows()._save(session, _Hooked(label="Desk"), AuditAction.CREATED)
     assert row.slug == "desk"
-    row.slug = None  # type: ignore[assignment]
+    row.slug = None
     refusal = _refusal(lambda: _HookedRows()._save(session, row, AuditAction.UPDATED))
     assert _fields(refusal) == ["slug"]
 
@@ -351,7 +351,7 @@ def test_a_relationship_hands_over_the_key(session: Session) -> None:
     line = _Line(label="chair", order=_Order(number="A-9", amount=1))
     assert inspect(line).dict.get("order_id") is None
     saved = _Lines()._save(session, line, AuditAction.CREATED)
-    assert saved.order_id == saved.order.id  # type: ignore[union-attr]
+    assert saved.order_id == saved.order.id
 
 
 def test_a_delete_that_would_empty_a_reference_stays_a_conflict(session: Session) -> None:
@@ -371,7 +371,7 @@ def test_a_column_the_framework_fills_is_never_asked_of_the_caller(session: Sess
 @pytest.mark.usefixtures("deployed")
 def test_a_row_stored_empty_before_the_field_was_required_can_still_change(tmp_path: Any) -> None:
     engine = create_engine(f"sqlite:///{tmp_path / 'older.db'}")
-    ddl = str(CreateTable(_Hooked.__table__).compile(engine))  # type: ignore[attr-defined]
+    ddl = str(CreateTable(_Hooked.__table__).compile(engine))
     with engine.begin() as connection:
         connection.execute(text(ddl.replace("slug VARCHAR(40) NOT NULL", "slug VARCHAR(40)")))
     with Session(engine) as session:
@@ -382,7 +382,7 @@ def test_a_row_stored_empty_before_the_field_was_required_can_still_change(tmp_p
     with Session(engine) as session:
         row = _HookedRows().get(session, row_id)
         assert row.slug is None
-        row.label, row.slug = "Chair", None  # type: ignore[assignment]
+        row.label, row.slug = "Chair", None
         saved = _HookedRows()._save(session, row, AuditAction.UPDATED)
         assert (saved.label, saved.slug) == ("Chair", None)
     engine.dispose()

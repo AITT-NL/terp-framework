@@ -102,12 +102,12 @@ def engine(terp_db_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     monkeypatch.setattr(settings, "DATABASE_URL", terp_db_url)
     reset_engine()
     built = get_engine()
-    ddl = str(CreateTable(_Doc.__table__).compile(built))  # type: ignore[attr-defined]
+    ddl = str(CreateTable(_Doc.__table__).compile(built))
     required = ddl.replace("owner_name VARCHAR(80)", "owner_name VARCHAR(80) NOT NULL")
     assert required != ddl
     with built.begin() as connection:
         connection.execute(text(required))
-    SQLModel.metadata.create_all(built, tables=[OutboxMessage.__table__])  # type: ignore[attr-defined]
+    SQLModel.metadata.create_all(built, tables=[OutboxMessage.__table__])
     try:
         yield built
     finally:
@@ -239,7 +239,7 @@ def _add_rows(session: Session) -> None:
 
 def _bulk_rows(session: Session) -> None:
     session.bulk_insert_mappings(
-        _Doc, [_doc().model_dump() for _ in range(2)]  # type: ignore[arg-type]
+        _Doc, [_doc().model_dump() for _ in range(2)]
     )
     session.commit()
 

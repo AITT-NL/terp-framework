@@ -535,7 +535,7 @@ def test_a_refused_duplicate_does_not_log_the_address(lane_session: Session) -> 
     assert "unique" in record["integrity_error"].lower()
     assert record["table"] == "pii_probe_customer"
     _no_personal_value_in(json.dumps(record))
-    _no_personal_value_in(str(refused.value.__cause__.orig))  # type: ignore[union-attr]
+    _no_personal_value_in(str(refused.value.__cause__.orig))
 
 
 def test_a_refused_change_to_a_stored_row_does_not_log_the_address(lane_session: Session) -> None:
@@ -554,7 +554,7 @@ def test_a_trigger_that_repeats_the_address_has_it_withheld(terp_pg_url: str) ->
     # A trigger writes its own message, the one refusal whose words can hold a row's value. The
     # refused flush expires the row, so the chokepoint reads the values before it flushes.
     engine = create_engine(terp_pg_url)
-    SQLModel.metadata.create_all(engine, tables=[_Customer.__table__])  # type: ignore[attr-defined]
+    SQLModel.metadata.create_all(engine, tables=[_Customer.__table__])
     with engine.begin() as connection:
         connection.exec_driver_sql(
             "CREATE FUNCTION refuse_customer() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
