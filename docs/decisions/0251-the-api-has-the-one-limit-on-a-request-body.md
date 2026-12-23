@@ -7,6 +7,8 @@
   [ADR 0066](0066-files-streaming-storage-port.md) (an upload is streamed into its store),
   [ADR 0067](0067-per-module-request-size-allowances.md) (a module's own allowance; decision 4
   makes it start where that record meant it to),
+  [ADR 0146](0146-the-deployment-brings-the-scanner-the-platform-keeps-the-verdict.md) (an app
+  registers its own scanner, which decision 5 calls for one file at a time),
   [ADR 0187](0187-in-the-generated-state-the-framework-renders-the-build-files.md) (the web
   image is generated).
 
@@ -36,19 +38,26 @@ database connection for the whole of the second, and wrote the third as an error
    There is no number in nginx to keep equal to the API's.
 2. **The generated web image sets both, however old the app's `frontend/nginx.conf` is.** They
    are in the `conf.d` file at http level that already holds `server_tokens`. What the app says
-   in its own `server` block wins there. The template's and the example's `nginx.conf` say the
-   same in the `/api/` location, where people look for it.
+   in its own `nginx.conf` wins there, in the `server` block and in `/api/`. So the template's
+   `nginx.conf` does not name the two: it says in a comment where they are. The example's image
+   does not write that `conf.d` file, and names them in the `/api/` location of its `nginx.conf`.
 3. **A body over the limit gets the same answer, whether or not it names its length:** the typed
    413 that names the limit. The API stops reading at the limit. Whatever the app answers to the
    body that was cut off, the client reads the 413. Only an answer that had already started is
-   left alone.
+   left alone. A route that takes no body would not notice the cut, and would do its work for a
+   client that reads a 413. So when a body was cut off before the guard ran, the guard ends the
+   request, and the route does not run.
 4. **A module's own allowance starts when its guard lets the caller through,** if the module
    asks for that with `ModuleSpec.large_body_after_guard`. Until then the app's general limit
    holds. ADR 0067 meant the allowance for a caller who may use it. The files module asks for
    it, because its upload route reads the body itself, after the guard.
 5. **An upload holds no database connection while it arrives, and is stored off the event
-   loop.** The guard's connection goes back to the pool before the body is read. What the guard
-   decided stays with the request, and is checked again when the upload is committed.
+   loop, one file at a time.** The guard's connection goes back to the pool before the body is
+   read. What the guard decided stays with the request, and is checked again when the upload is
+   committed: a caller who lost access in the meantime gets a 403, and nothing is kept. An API
+   process stores one file at a time, as it did on the event loop, because a scanner is usually
+   one client with one connection to its engine. An upload that waits for its turn holds no
+   thread and no database connection.
 6. **A client that goes away in the middle of its body is not an error of the app.** If the app
    has no answer to the half body, the access line says 499, the word it already had for a client
    that leaves before the answer starts.
@@ -58,38 +67,46 @@ database connection for the whole of the second, and wrote the third as an error
 - Files up to 25 MiB arrive in production, and an app that raises the limit does so in its own
   code alone. An app on the generated build takes this with the upgrade: it renders its build
   files again and builds its web image.
-- An app that wrote its own number in the `server` block of its `nginx.conf` keeps that number.
+- An app that wrote its own number in its `nginx.conf`, in the `server` block or in `/api/`,
+  keeps that number, also after `copier update`.
 - The settings hold for every location that nginx passes on to another server. An app that
   passes something else on beside the API sets a number in that location if it wants one.
 - A proxy in front of nginx has its own limit, and is outside the profile.
 - An upload over the general limit cannot carry an `Idempotency-Key`: replaying it would mean
-  keeping the whole file in memory. It gets the 413. Terp's upload hook sends no such key.
+  keeping the whole file in memory. It gets the 413. Terp's own `FileUpload` and `uploadFile`
+  send no such key.
 - Decision 4 is a choice for each module, because the framework reads JSON and body parameters
   before the guard. A module that imports large JSON, or declares its file as an `UploadFile`
   parameter, leaves it off.
+- An upload calls an app's scanner and its storage adapter from a worker thread, no longer from
+  the event loop's. A slow scan holds up the next upload and nothing else. The one turn is the
+  upload route's: a route of an app's own that calls `FileService.store` does not wait for it.
 - The API writes an upload over 1 MiB to its `/tmp` while it arrives. A container with a
   read-only root needs a writable `/tmp` with room for the uploads that arrive at one time.
 
 ## What is built
 
 - **nginx.** `_generator_text.py` writes the three http-level lines into the generated
-  `frontend/Dockerfile.prod`; the template's and the example's `nginx.conf` name the two in
-  `/api/`. Held by `tests/architecture/test_prod_profile.py` and
+  `frontend/Dockerfile.prod`, and the template's own `Dockerfile.prod` has the same; the
+  example's `nginx.conf` names the two in `/api/`. Held by
+  `tests/architecture/test_prod_profile.py` and
   `tests/architecture/test_template_build_inputs.py`.
 - **The real images.** `tests/release_lane/test_spa_image.py` puts the image in front of a real
   API, once with the template's `nginx.conf` and once with one from before this decision. A file
   of 25 MiB arrives byte for byte through an nginx with 1 MiB of disk. The API's own 413 arrives
   50 times out of 50, just over the limit and 2 MiB over it, with and without a length. Twenty
-  uploads that stand still hold up nobody. An app's own number still wins.
+  uploads that stand still hold up nobody. An app's own number still wins, in the `server` block
+  and in `/api/`.
 - **The API.** `RequestSizeLimitMiddleware`, `ModuleSpec.large_body_after_guard` and the files
-  router, held by `tests/architecture/test_streamed_request_bodies.py`.
+  router, held by `tests/architecture/test_streamed_request_bodies.py`. That an upload is
+  checked again when it is committed is held by `apps/example/tests/test_files_api.py`.
 - **Every pull request.** `prod-smoke.yml` sends a file of 3 MiB up and back through nginx, and
   a body over the limit with and without a length.
 
 ## Not done
 
-- **A web image an app writes itself** (`"build": "own"`). The app adds the two lines to its
-  own `/api/` location.
+- **A web image an app writes itself.** Its nginx needs the two lines in the `/api/` location.
+  On `"build": "own"` with the template's `Dockerfile.prod`, `copier update` brings them.
 - **The static site's web server.** It passes nothing on to an API, so no body of a user goes
   through it.
 - **A progress bar or a resumable upload.**
@@ -101,6 +118,12 @@ database connection for the whole of the second, and wrote the third as an error
 - **nginx keeps the body until it has all of it.** It hides slow clients from the API, but every
   body then goes to nginx's disk first, and without a limit there is no telling how large that
   disk has to be.
+- **The two lines in the template's `nginx.conf` as well,** where people look for them. The next
+  `copier update` would put them over a number the app had set in its `server` block. Beside one
+  it had set in `/api/` they would be there twice, and nginx does not start then.
+- **Several files stored at the same time.** Quicker when many people upload at once. Every
+  registered scanner would have to be safe to call from several threads, and an ordinary client
+  with one connection is not.
 - **Every module's allowance starts after the guard.** One rule instead of a choice. It would
   refuse what apps take today: a JSON import over 1 MiB, and an upload route that declares its
   file as a parameter.
