@@ -34,6 +34,7 @@ from fastapi.testclient import TestClient
 
 from terp.core import (
     Principal,
+    RateLimit,
     Roles,
     encrypt_config,
     get_session,
@@ -980,6 +981,12 @@ def test_a_proxy_setting_the_egress_client_cannot_read_is_the_uniform_502_on_the
     assert response.json()["code"] == ProviderUnavailableError.code
     for detail in ("exa mple", "intranet", "proxy.example", "NO_PROXY", "HTTPS_PROXY"):
         assert detail not in response.text
+
+
+def test_a_sign_in_through_a_provider_is_limited_as_one_with_a_password() -> None:
+    """Both routes are steps of one sign-in, so the whole mount has its limit (ADR 0140)."""
+    module = build_oidc_module([], lambda session, claims: None, allow_no_provider=True)
+    assert dict(module.rate_limit) == {"/": RateLimit.credentials()}
 
 
 def test_no_provider_is_refused_unless_the_app_says_it_may_have_none() -> None:

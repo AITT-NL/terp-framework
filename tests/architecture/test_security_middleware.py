@@ -15,14 +15,14 @@ import io
 import json
 import logging
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse
+from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 
 from terp.capabilities.audit import persist_audit
@@ -739,6 +739,68 @@ def test_rate_limit_headers_name_the_limit_that_applied() -> None:
     assert client.get("/").headers["X-RateLimit-Limit"] == "240"
 
 
+# --------------------------------------------------------------------------- #
+# The general limit is one address's, and an office is one address (ADR 0252)
+# --------------------------------------------------------------------------- #
+def _answers(
+    requests: Sequence[tuple[float, str]], config: SecurityConfig, address: str = "203.0.113.7"
+) -> list[Response]:
+    """What the limiter of *config* answers one address for *requests*, each at its second."""
+    now = [0.0]
+    limiter = RateLimitMiddleware(
+        _starlette_app(),
+        limit=config.rate_limit.requests,
+        window=config.rate_limit.window_seconds,
+        overrides=_rate_limit_override_map([], config),
+        store=InMemoryThrottleStore(clock=lambda: now[0]),
+    )
+
+    async def answered(_request: Request) -> Response:
+        return PlainTextResponse("ok")
+
+    async def in_turn() -> list[Response]:
+        answers = []
+        for at, path in requests:
+            now[0] = at
+            scope = {"type": "http", "path": path, "headers": [], "client": (address, 5)}
+            answers.append(await limiter.dispatch(Request(scope), answered))
+        return answers
+
+    return asyncio.run(in_turn())
+
+
+def test_one_address_has_twenty_requests_a_second_and_is_told_when_to_return() -> None:
+    answers = _answers(
+        [*[(0.0, "/api/v1/notes")] * 1_201, (60.0, "/api/v1/notes")], SecurityConfig.default()
+    )
+    assert [answer.status_code for answer in answers[:1_200]] == [200] * 1_200
+    assert answers[1_199].headers["X-RateLimit-Limit"] == "1200"
+    assert answers[1_199].headers["X-RateLimit-Remaining"] == "0"
+    refused = answers[1_200]
+    assert refused.status_code == 429
+    assert refused.headers["X-RateLimit-Limit"] == "1200"
+    assert refused.headers["Retry-After"] == refused.headers["X-RateLimit-Reset"] == "60"
+    # The next minute is a new one.
+    assert answers[1_201].status_code == 200
+
+
+def test_an_office_behind_one_address_works_on_and_guesses_no_password_faster() -> None:
+    """In a load test, 25 people who each open a page every six seconds made 887 requests a minute.
+
+    All of them go to the limiter here. That is more than it counted in the test, because a web
+    server answered 204 of them and 25 were sign-ins. A sign-in keeps the thirty a minute it had.
+    It is counted by itself, so neither spends what the other has.
+    """
+    login = "/api/v1/auth/login"
+    config = SecurityConfig(rate_limit_overrides={login: RateLimit.credentials()})
+    pages = [(number * 60 / 887, "/api/v1/notes") for number in range(887)]
+    sign_ins = [(59.0 + number / 100, login) for number in range(31)]
+    answers = _answers(sorted([*pages, *sign_ins]), config)
+    refused = [answer for answer in answers if answer.status_code == 429]
+    assert len(answers) == 918
+    assert [answer.headers["X-RateLimit-Limit"] for answer in refused] == ["30"]
+
+
 def test_an_override_may_declare_a_path_family_unlimited() -> None:
     app = _scoped_app()
     app.add_middleware(
@@ -875,7 +937,7 @@ def test_create_app_installs_the_security_stack() -> None:
     assert response.headers["X-Frame-Options"] == "DENY"
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["X-Request-ID"]
-    assert response.headers["X-RateLimit-Limit"] == "240"
+    assert response.headers["X-RateLimit-Limit"] == "1200"
 
 
 def test_create_app_installs_the_stack_in_its_documented_order() -> None:
@@ -1216,10 +1278,10 @@ def test_a_mounted_spec_declares_the_limit_for_its_own_prefix() -> None:
     # The sibling route on the SAME mount keeps the general allowance: the declaration
     # is keyed by route, not by mount (ADR 0140). This is the assertion that fails if
     # the cap is ever widened back to the whole prefix.
-    assert client.get("/api/v1/creds/cheap").headers["X-RateLimit-Limit"] == "240"
+    assert client.get("/api/v1/creds/cheap").headers["X-RateLimit-Limit"] == "1200"
     # An undeclared mount keeps the global allowance — the scoped cap is a bucket of
     # its own, not a second ceiling on everyone.
-    assert client.get("/api/v1/open/ping").headers["X-RateLimit-Limit"] == "240"
+    assert client.get("/api/v1/open/ping").headers["X-RateLimit-Limit"] == "1200"
 
 
 def test_a_mount_may_still_cap_itself_whole() -> None:
@@ -1356,15 +1418,15 @@ def test_an_application_override_outranks_a_capability_route_declaration() -> No
 def test_a_route_declared_at_the_general_limit_follows_the_application_s_own() -> None:
     """``RateLimit.general()`` is the application's general limit, in a bucket of its own.
 
-    A capability that wanted that for a route wrote ``RateLimit()``: the framework's default
-    of 240 a minute, which stayed 240 where the application set its general limit to 60, so
+    A capability that wanted that for a route wrote ``RateLimit()``: the framework's default,
+    which stayed what it was where the application set its general limit to 60 a minute, so
     the one public route of the files capability ignored the application's tighter cap
     while the comment beside it said it followed it.
     """
     spec = _spec_declaring("media", {"/link": RateLimit.general()})
     tight = SecurityConfig(rate_limit=RateLimit(requests=60, window_seconds=60))
     assert _rate_limit_override_map([spec], tight) == {"/api/v1/media/link": (60, 60)}
-    assert _rate_limit_override_map([spec], SecurityConfig()) == {"/api/v1/media/link": (240, 60)}
+    assert _rate_limit_override_map([spec], SecurityConfig()) == {"/api/v1/media/link": (1_200, 60)}
     # An application override may name the general limit too, and the notice reads both
     # sides as the numbers they resolve to: following the general limit raises nothing.
     loose = SecurityConfig(

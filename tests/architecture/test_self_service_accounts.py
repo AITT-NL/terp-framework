@@ -27,6 +27,7 @@ from terp.core import (
     InProcessJobQueue,
     JobCatalog,
     Principal,
+    RateLimit,
     Roles,
     get_principal,
     mark_shared_throttle_store,
@@ -620,9 +621,10 @@ def test_the_module_is_refused_without_a_relay(mail: CapturingMailTransport) -> 
     configure_mail(MailSettings(sender="a@example.test", host="smtp.example.test"), transport=mail)
     module = build_accounts_module(_declaration())
     assert tuple(module.jobs) == (MAIL_SEND,), "a boot whose catalog lacks MAIL_SEND is refused"
-    assert {path for path, _ in module.rate_limit} == {
-        "/sign-up", "/verify", "/password-reset", "/password-reset/confirm", "/me/close"
-    }
+    assert dict(module.rate_limit) == dict.fromkeys(
+        ("/sign-up", "/verify", "/password-reset", "/password-reset/confirm", "/me/close"),
+        RateLimit.credentials(),
+    )
 
 
 def test_a_store_each_worker_keeps_is_accepted_and_said_out_loud(
