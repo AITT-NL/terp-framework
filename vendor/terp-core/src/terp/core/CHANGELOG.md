@@ -10,7 +10,7 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
-## Unreleased
+## 0.54.0 — 2026-12-23
 
 - Generated backends can choose Python 3.13 and the graphics libraries listed
   in the system package table. Both Python stages use the same pinned image.
