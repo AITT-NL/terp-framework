@@ -98,10 +98,11 @@ An app installs nothing for this and edits nothing. Its counted markers keep wor
 
 - A check that was green because tests ran out of time can now be red. The gaps were there before.
 - The frontend check takes less time: 228 seconds where it took 695, on an app with 1,094 mutants on
-  the written lines and with four CPUs. `diff-mutation` takes less time where a change writes a few lines of a large
-  function. Where every line is new it takes about as long as before, and it can take somewhat
-  longer: it asks about fewer mutants, but starts one test process for each CPU it may use, where it
-  started one for each CPU of the host.
+  the written lines and with four CPUs.
+- `diff-mutation` takes less time where a change writes a few lines of a large function. Where every
+  line is new it takes about as long as before, and it can take somewhat longer: it asks about
+  fewer mutants, but starts one test process for each CPU it may use, where it started one for each
+  CPU of the host.
 - `tools/framework_mutation.py`, the framework's weekly run, counts as it did: its record is a
   number that both kinds of ending are part of.
 - `terp verify` no longer says that nothing checks whether a test would fail (`test-efficacy` in its
