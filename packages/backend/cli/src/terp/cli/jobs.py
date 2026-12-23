@@ -16,9 +16,9 @@ The jobs seam (ADR 0043) is driven from the CLI two ways:
   (:mod:`terp.cli.heartbeat`, ADR 0191), and each stops cleanly on SIGTERM or SIGINT: the
   worker finishes the job it is running and releases the rest of its batch, the
   scheduler lets the ticks in flight finish. Where there is provably nothing to do (no
-  outbox installed for the worker; for the scheduler, no APScheduler engine installed and
-  no schedule declared, or the schedules firing on Celery beat) each idles instead of
-  exiting, beating until it is stopped (ADR 0227).
+  outbox installed for the worker; for the scheduler, no schedule declared, or the
+  schedules firing on Celery beat) each idles instead of exiting, beating until it is
+  stopped (ADR 0227), in a process that no longer holds the app (ADR 0262).
 """
 
 from __future__ import annotations
@@ -28,10 +28,8 @@ import importlib
 import json
 import logging
 import pathlib
-import signal
 import sys
 import textwrap
-from collections.abc import Callable, Iterator
 from threading import Event
 
 from fastapi import FastAPI
@@ -47,39 +45,9 @@ from terp.cli.heartbeat import (
     Heartbeat,
     worker_stale_after,
 )
+from terp.cli.idle import idle, on_stop
 
 _logger = logging.getLogger("terp.cli.jobs")
-
-
-@contextlib.contextmanager
-def _on_stop(handler: Callable[[], None]) -> Iterator[None]:
-    """Run *handler* on SIGTERM or SIGINT for the block; the previous handlers come back after."""
-    previous = {
-        number: signal.signal(number, lambda _signum, _frame: handler())
-        for number in (signal.SIGTERM, signal.SIGINT)
-    }
-    try:
-        yield
-    finally:
-        for number, restored in previous.items():
-            signal.signal(number, restored)
-
-
-def _idle(heartbeat: Heartbeat, stopping: Event, *, every: float) -> None:
-    """Beat every *every* seconds until SIGTERM or SIGINT sets *stopping* (ADR 0227).
-
-    The process has provably nothing to do. Exiting instead would be a restart loop under
-    ``restart: unless-stopped``, which ``docker compose up --wait`` reads as a failed deploy,
-    so it waits as a healthy idle process waits: its heartbeat fresh, its healthcheck green.
-    The heartbeat goes with the process.
-    """
-    try:
-        with _on_stop(stopping.set):
-            while not stopping.is_set():
-                heartbeat.beat()
-                stopping.wait(every)
-    finally:
-        heartbeat.clear()
 
 
 def _absent(exc: ImportError, *modules: str) -> bool:
@@ -216,6 +184,7 @@ def run_worker_command(
     poll_seconds: float = 5.0,
     stop: Event | None = None,
     heartbeat_path: pathlib.Path | None = None,
+    hand_over: bool = False,
 ) -> str:
     """Build *app_ref*, then drain the durable outbox until empty (or *max_cycles*).
 
@@ -248,7 +217,8 @@ def run_worker_command(
     It says so in one log line, beats every *poll_seconds* and waits for the stop signal,
     because the production profile runs a worker in every app and an exit there is a restart
     loop. The single drain keeps refusing without the capability: whoever runs it by hand
-    wants to know.
+    wants to know. *hand_over* lets an idle worker replace the calling process by a small one
+    (:mod:`terp.cli.idle`, ADR 0262). Only the command line passes it: the process is its own.
     """
     heartbeat = (
         Heartbeat(
@@ -282,10 +252,13 @@ def run_worker_command(
                 if declared
                 else "",
             )
-            _idle(heartbeat, stop if stop is not None else Event(), every=poll_seconds)
-            return (
-                "outbox worker idled until stopped: terp-cap-outbox is not installed, "
-                "so there was no outbox to drain"
+            return idle(
+                heartbeat,
+                stop if stop is not None else Event(),
+                every=poll_seconds,
+                farewell="outbox worker idled until stopped: terp-cap-outbox is not installed, "
+                "so there was no outbox to drain",
+                hand_over=hand_over,
             )
         raise SystemExit(
             "terp jobs worker requires the terp-cap-outbox capability, which is not "
@@ -307,7 +280,7 @@ def run_worker_command(
     stopping = stop if stop is not None else Event()
     results: list[object] = []
     try:
-        with _on_stop(stopping.set):
+        with on_stop(stopping.set):
             while not stopping.is_set():
                 # The drain beats before each claim and after each job, so an idle worker
                 # beats once per pass and a worker stuck in one job not at all.
@@ -386,6 +359,7 @@ def run_scheduler_command(
     scheduler: object | None = None,
     heartbeat_path: pathlib.Path | None = None,
     stop: Event | None = None,
+    hand_over: bool = False,
 ) -> str:
     """Build *app_ref*, then run the in-process scheduler until stopped (the scheduler entrypoint).
 
@@ -408,11 +382,13 @@ def run_scheduler_command(
     once the ticks in flight have finished. *stop* is the event the signals set, injectable
     for tests.
 
-    Without the APScheduler engine, an app that declares no schedule has provably nothing to
-    fire here, and one that installs the Celery beat capability fires its schedules on beat,
-    so the scheduler idles instead of exiting (ADR 0227): one log line, a heartbeat every
-    ``SCHEDULER_BEAT_SECONDS`` against the same bound, and a wait for the stop signal, because
-    the production profile runs a scheduler in every app and an exit there is a restart loop.
+    An app that declares no schedule has provably nothing to fire: the catalog is fixed once
+    the app is built, so an installed engine is not started for it (ADR 0262). Without the
+    APScheduler engine, an app that installs the Celery beat capability fires its schedules on
+    beat. In both the scheduler idles instead of exiting (ADR 0227): one log line, a heartbeat
+    every ``SCHEDULER_BEAT_SECONDS`` against the same bound, and a wait for the stop signal,
+    because the production profile runs a scheduler in every app and an exit there is a restart
+    loop. *hand_over* is :func:`run_worker_command`'s. An injected *scheduler* always runs.
     A declared schedule with neither engine still refuses, naming the package: there is
     work, and nothing would do it.
     """
@@ -430,30 +406,43 @@ def run_scheduler_command(
     no_engine = scheduler is None and not _scheduler_engine_installed()
     beat = no_engine and installed(CELERY_BEAT)
     on_beat = beat and bool(catalog.schedules)
-    if beat or (no_engine and not catalog.schedules):
-        _logger.info(
-            "terp jobs scheduler idles: %s (ADR 0227).",
-            "terp-cap-scheduler-apscheduler is not installed and "
-            "terp-cap-scheduler-celery-beat is, so the schedules this app declares fire on "
-            "Celery beat, not here: run `celery -A <your celery app> beat` and a Celery "
-            "worker for its ticks, `celery -A <your celery app> worker`, as services (or "
-            "both in one, `celery -A <your celery app> worker -B`)"
-            if on_beat
-            else "this app declares no schedule and terp-cap-scheduler-apscheduler is not "
-            "installed, so there is nothing to fire here. "
-            + (
+    if on_beat or (scheduler is None and not catalog.schedules):
+        if on_beat:
+            why = (
+                "terp-cap-scheduler-apscheduler is not installed and "
+                "terp-cap-scheduler-celery-beat is, so the schedules this app declares fire on "
+                "Celery beat, not here: run `celery -A <your celery app> beat` and a Celery "
+                "worker for its ticks, `celery -A <your celery app> worker`, as services (or "
+                "both in one, `celery -A <your celery app> worker -B`)"
+            )
+            idled = (
+                "terp-cap-scheduler-apscheduler is not installed, and schedules fire on Celery beat"
+            )
+        elif no_engine:
+            why = (
+                "this app declares no schedule and terp-cap-scheduler-apscheduler is not "
+                "installed, so there is nothing to fire here. "
+            ) + (
                 "Celery beat would fire any it declares (terp-cap-scheduler-celery-beat is "
                 "installed)"
                 if beat
                 else "Declare a schedule on the control plane and install "
                 "terp-cap-scheduler-apscheduler to give it work"
-            ),
-        )
-        _idle(heartbeat, stopping, every=SCHEDULER_BEAT_SECONDS)
-        return "scheduler idled until stopped: " + (
-            "terp-cap-scheduler-apscheduler is not installed, and schedules fire on Celery beat"
-            if on_beat
-            else "no schedule declared and terp-cap-scheduler-apscheduler is not installed"
+            )
+            idled = "no schedule declared and terp-cap-scheduler-apscheduler is not installed"
+        else:
+            why = (
+                "this app declares no schedule, so terp-cap-scheduler-apscheduler has nothing "
+                "to fire. Declare a schedule on the control plane to give it work"
+            )
+            idled = "no schedule declared"
+        _logger.info("terp jobs scheduler idles: %s (ADR 0227).", why)
+        return idle(
+            heartbeat,
+            stopping,
+            every=SCHEDULER_BEAT_SECONDS,
+            farewell=f"scheduler idled until stopped: {idled}",
+            hand_over=hand_over,
         )
     if catalog.schedules and not is_durable_schedule_ledger(active_schedule_ledger()):
         _logger.warning(
@@ -476,7 +465,7 @@ def run_scheduler_command(
             scheduler.shutdown(wait=True)
 
     try:
-        with _on_stop(_stop):
+        with on_stop(_stop):
             scheduler.start()  # blocks until the process is stopped (a long-running daemon)
     finally:
         heartbeat.clear()

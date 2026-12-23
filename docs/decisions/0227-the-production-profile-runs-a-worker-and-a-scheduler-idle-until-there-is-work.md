@@ -6,7 +6,10 @@
   template's profile byte for byte), by `test_cli_jobs.py` (the two commands idle where there is
   nothing to do and refuse where there is), by `test_cli_verify.py` (production-readiness names
   a missing service), and by the `prod-smoke` lane, which runs a scheduled job and an enqueued
-  durable job in the example's production stack.
+  durable job in the example's production stack. Amended on 2026-12-23 by
+  [ADR 0262](0262-an-idle-worker-or-scheduler-gives-its-memory-back.md): an idle one no longer
+  keeps the app in memory, and the scheduler also idles where an engine is installed and no
+  schedule is declared (decision 2 and the third consequence).
 - **Date:** 2026-11-26.
 - **Relates:** builds on [ADR 0181](0181-terp-supplies-the-inside-of-a-deployable.md) decision 1,
   which names the worker and the scheduler as processes of the shape Terp supplies, and on

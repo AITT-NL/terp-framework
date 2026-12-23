@@ -3,7 +3,9 @@
 - Status: Accepted. Amended by [ADR 0227](0227-the-production-profile-runs-a-worker-and-a-scheduler-idle-until-there-is-work.md): the template's production profile runs this
   command as its `scheduler`, which idles where the app declares no schedule and installs no
   engine (or fires on Celery beat); enforcement item 1's external-trigger default now means
-  `terp jobs run` from a cron for work that declares no schedule.
+  `terp jobs run` from a cron for work that declares no schedule. Amended by
+  [ADR 0262](0262-an-idle-worker-or-scheduler-gives-its-memory-back.md): it also idles where an
+  engine is installed and no schedule is declared.
 - Date: 2026-07-01
 - Phase: async/jobs design Phase 4 (the working design doc's §11, §13)
 - Relates to: ADR 0048 (the scheduler engine adapters — this is the deferred CLI wrapper they
