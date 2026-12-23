@@ -107,6 +107,8 @@ def test_a_list_holds_one_and_a_schema_that_holds_itself_ends():
     lines = {"type": "array", "items": line, "default": []}
     assert example({"lines": lines}) == {"lines": [{"count": 1}]}
     assert example({"lines": {**lines, "minItems": 1}}, 1, required=("lines",)) == {"lines": [{"count": 1}]}
+    assert len(example({"lines": {**lines, "minItems": 2}})["lines"]) == 2
+    assert example({"lines": {**lines, "maxItems": 0}}) == {"lines": []}
     assert "children" in example({"tree": {"$ref": "#/components/schemas/Node"}}, schemas={"Node": node})["tree"]
 
 

@@ -453,7 +453,7 @@ import http.client
 import time
 import types
 
-from fastapi import UploadFile
+from fastapi import BackgroundTasks, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 
 
@@ -722,6 +722,22 @@ def bring_in(data: Import):
     return Figure(value=len([row["name"] for row in data.rows]))
 
 
+@router.post("/letters", response_model=TicketRead, status_code=201)
+def write_to(session: WriteSessionDep, data: Season, after: BackgroundTasks):
+    after.add_task(http.client.HTTPConnection("127.0.0.1", @PORT@, timeout=5).request, "GET", "/")
+    return Tickets().create(session, TicketCreate(title=data.code))
+
+
+@router.get("/letters/{letter_id}", response_model=TicketRead)
+def letter(session: SessionDep, letter_id: uuid.UUID):
+    return Tickets().get(session, letter_id)
+
+
+@router.post("/hooks", response_model=Figure)
+def hook(data: dict):
+    return Figure(value=data["event"])
+
+
 @router.post("/scans", response_model=Figure)
 def scan(paper: UploadFile):
     return Figure(value=1)
@@ -828,6 +844,8 @@ def test_what_fails_whoever_asks_is_red_with_the_apps_own_line(operation, when, 
      'Field(schema_extra={"examples": [...]}))'),
     ("POST /api/v1/desk/memberships", "group_id needs a row that no operation here saves"),
     ("POST /api/v1/desk/imports", "rows takes any value, so no example row was saved (give the field an example"),
+    ("POST /api/v1/desk/letters", "it calls 127.0.0.1:"),
+    ("POST /api/v1/desk/hooks", "the body takes any value, so no example row was saved"),
     ("POST /api/v1/desk/scans", "it takes a file or a form, so no example row was saved"),
     ("POST /api/v1/desk/exports", "it needs kind"),
 ])
@@ -839,15 +857,15 @@ def test_what_can_be_right_is_named_and_not_red(operation, reason):
 
 
 def test_what_opens_is_not_named():
-    """The list, the detail of a saved row, an answer that has no end, a read that does without
+    """The list, the detail of a saved row, also one whose create then calls out, an answer that has no end, a read that does without
     the host it could not reach, a field that brings its own example, an operation that takes one
     of the two examples, and an action, which is never pressed."""
     code, output, _, _ = desk()
     assert code == 1, output
-    for path in ("GET /api/v1/desk/:", "GET /api/v1/desk/{ticket_id}:", "GET /api/v1/desk/export",
+    for path in ("GET /api/v1/desk/:", "GET /api/v1/desk/{ticket_id}:", "GET /api/v1/desk/export", "GET /api/v1/desk/letters/{letter_id}",
                  "GET /api/v1/desk/cached-rates", "POST /api/v1/desk/:", "POST /api/v1/desk/seasons", "POST /api/v1/desk/visits", "POST /api/v1/desk/refresh"):
         assert path not in output, output
-    assert "with 4 example row(s)" in output, output
+    assert "with 5 example row(s)" in output, output
 
 
 def test_no_connection_leaves_the_process():
