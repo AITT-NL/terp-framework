@@ -26,6 +26,16 @@ decision, 0001 onwards.
 - The updates of users, groups, webhooks and files refuse `null` for a field the row requires, and
   their API contract no longer offers it. A field that is left out keeps its value, as before.
 
+- **A worker and a scheduler with nothing to do give their memory back.** The production profile
+  runs both in every app. In an app without background work each kept the whole app in memory,
+  about 100 MiB, only to wait. Each now replaces its process by a small one that only writes the
+  heartbeat, and holds 8 to 9 MiB. The log line, the heartbeat file, the health check and the way
+  it stops are the same (ADR 0262).
+
+- **The scheduler also waits when an engine is installed and no schedule is declared.** It started
+  the whole engine, which had nothing to fire. The log now says that no schedule is declared (ADR
+  0262).
+
 ### Upgrade notes
 
 - **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
@@ -41,6 +51,20 @@ decision, 0001 onwards.
   hook that a module registers as the app starts needs no change.
 - **Code that reads the key or the row out of a PostgreSQL error's text** no longer finds it there.
   The driver's fields are on `exc.orig.diag`, for example `constraint_name`.
+- **An app without jobs or schedules** has nothing to change. Update `terp-cli` and build the image
+  again. Leave the memory limit of the two containers as it is: each still builds the app when it
+  starts. An app that adds a job, an outbox or a schedule runs the full worker or scheduler from
+  its next deploy, as before.
+- **An image that ships only compiled files, or sets `PYTHONHOME`,** keeps working and does not get
+  smaller. The small process cannot run there, so an idle worker or scheduler waits as before.
+- **An app that handles a signal of its own**, such as SIGUSR1 or SIGHUP, no longer reacts to it in
+  an idle worker or scheduler. The signal does nothing there.
+- **A check of your own that reads the list of processes** finds an idle worker as
+  `python -I -S .../_idle_process.py worker`, and no longer as `terp jobs worker --forever`. The
+  scheduler is the same. Read the heartbeat instead, as the production profile's health check does.
+- **Python code that calls `run_worker_command` or `run_scheduler_command`** keeps its own process.
+  `run_scheduler_command` without a schedule now returns "scheduler idled until stopped" where an
+  installed engine used to run.
 
 ## 0.54.0 — 2026-12-23
 
