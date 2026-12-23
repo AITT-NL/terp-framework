@@ -81,7 +81,7 @@ is the control *by nature of the invariant*.
 | `backend/safe_methods_are_read_only` | `build_read_only_request_binder` — safe-method requests bound read-only; chokepoint refuses writes |
 | `backend/mutations_emit_audit` | `WriteGuardedSession` — raw session writes fail closed |
 | `backend/no_raw_app_routes` | `_freeze_app_route_registration` — post-composition registration refused |
-| `backend/no_raw_connection_access` | `WriteGuardedSession` — `session.connection()` gated (`get_bind()` and the framework's engine functions are the build-time half's job) |
+| `backend/no_raw_connection_access` | `WriteGuardedSession` — `session.connection()` gated (`get_bind()`, `bind` and the framework's engine functions are the build-time half's job) |
 | `backend/reads_use_base_query` | `apply_row_scope` — request session re-scopes raw ORM reads idempotently |
 | `backend/base_query_not_overridden` | `apply_row_scope` — same backstop; an override cannot drop scope |
 | `backend/no_manual_scope_filtering` | `apply_row_scope` + managed-column strip + delete-chokepoint stamping |

@@ -1,8 +1,9 @@
-"""``no_raw_connection_access`` refuses the framework's own functions that return the engine.
+"""``no_raw_connection_access`` refuses each way a module can take the engine.
 
-The session half of the rule (``get_bind`` / ``connection``) is in ``test_arch_harness.py``.
-Here is the other half: each way a module can take the engine from the framework, what is not
-such a reach, and a check that the refused names are the names the framework has.
+Calls of a session's ``get_bind`` and ``connection`` are in ``test_arch_harness.py``. Here are
+the ways without such a call: the engine a session keeps, and the framework's own functions
+that return it. With each, what is not such a reach, and a check that the refused names are
+the names the framework has.
 """
 
 from __future__ import annotations
@@ -11,6 +12,8 @@ import ast
 import pathlib
 
 import pytest
+from sqlalchemy import create_engine
+from sqlmodel import Session
 
 from terp.arch import RootKind, ScanRoot, check_app, check_no_raw_connection_access
 from terp.arch._ast import iter_python_files, parse
@@ -26,6 +29,51 @@ def _module(tmp_path: pathlib.Path, source: str) -> pathlib.Path:
     (app / "modules" / "notes").mkdir(parents=True)
     (app / "modules" / "notes" / "service.py").write_text(source, encoding="utf-8")
     return app
+
+
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("def purge(session):\n    session.bind.begin()\n", "bind"),
+        ("def purge(ctx):\n    ctx.session.bind.begin()\n", "bind"),
+        ("def purge(self):\n    run(self._session.bind)\n", "bind"),
+        ("def purge(s: SessionDep):\n    s.bind.begin()\n", "bind"),
+        ("async def purge(*, s: Session):\n    s.bind.begin()\n", "bind"),
+        ("def purge(session):\n    getattr(session, 'bi' + 'nd').begin()\n", "bind"),
+        ("def purge(session):\n    getattr(session, 'get_bind')().begin()\n", "get_bind"),
+        ("def purge(source):\n    engine_of = source.get_bind\n", "get_bind"),
+    ],
+)
+def test_the_engine_a_session_keeps_is_refused(
+    tmp_path: pathlib.Path, source: str, name: str
+) -> None:
+    (finding,) = check_no_raw_connection_access(_module(tmp_path, source))
+    assert finding.rule == "no_raw_connection_access"
+    assert finding.line == 2
+    assert f"reads {name!r} of a session" in finding.message
+    assert "persist through BaseService instead" in finding.message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "logger.bind(order=1).info('sent')\nserver.bind(address)\n",
+        "log_of = logger.bind\ngetattr(logger, 'bind')(order=1)\n",
+        "def sign_in(session):\n    session.bind('cn=reader', secret)\n",
+        "def one(s: SessionDep): ...\ndef other(s):\n    s.bind.address\n",
+        "def read(session, name):\n    getattr(session, 'info')\n    getattr(session, name)\n",
+    ],
+)
+def test_a_bind_that_is_no_session_s_engine_passes(tmp_path: pathlib.Path, source: str) -> None:
+    assert check_no_raw_connection_access(_module(tmp_path, source)) == []
+
+
+def test_a_session_s_bind_is_the_engine_the_rule_refuses() -> None:
+    """The rule reads the names off the source, so it holds only while SQLAlchemy keeps them."""
+    engine = create_engine("sqlite://")
+    with Session(engine) as session:
+        assert session.bind is session.get_bind() is engine
+    assert not callable(engine)
 
 
 @pytest.mark.parametrize(
