@@ -647,6 +647,6 @@ def test_files_that_wait_for_their_turn_take_no_thread_from_other_requests(
         answered.set()
         return listed, await asyncio.gather(*uploads)
 
-    listed, uploads = asyncio.run(a_list_beside_four_uploads())
+    listed, uploads = asyncio.run(asyncio.wait_for(a_list_beside_four_uploads(), timeout=20))
     assert in_time[0], "nothing else was answered while the first file was scanned"
     assert (listed.status, [each.status for each in uploads]) == (200, [201] * 4)
