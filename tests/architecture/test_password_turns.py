@@ -43,7 +43,6 @@ from terp.capabilities.mail import MAIL_SEND, CapturingMailTransport, MailSettin
 from terp.capabilities.users import USERS_OPERATIONS, SelfService, UsersService, build_accounts_module
 from terp.capabilities.users import module as users_module
 from terp.core import (
-    AppError,
     ControlPlane,
     InMemoryThrottleStore,
     InProcessJobQueue,
