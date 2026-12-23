@@ -482,7 +482,8 @@ jobs:
         run: |
           set -euo pipefail
           docker buildx imagetools create --tag "$IMAGE:$GITHUB_REF_NAME" "$IMAGE@$DIGEST"
-          tagged="$(docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" | awk '$1 == "Digest:" {print $2; exit}')"
+          # awk reads to the end: docker ends with an error when its reader stops before it is done.
+          tagged="$(docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" | awk '$1 == "Digest:" && !seen++ {print $2}')"
           if [ "$tagged" != "$DIGEST" ]; then
             echo "::error::$IMAGE:$GITHUB_REF_NAME names $tagged, not the attested $DIGEST"
             exit 1
