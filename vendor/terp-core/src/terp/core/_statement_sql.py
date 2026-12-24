@@ -116,10 +116,11 @@ def _literal_sql(element: Any) -> bool:
     return isinstance(element, ColumnClause) and element.is_literal and not _PLAIN_LITERAL.fullmatch(element.name)
 
 
-def _key_says_everything(statement: Any, mapped_sql: Iterable[Any] = ()) -> bool:
-    """Whether SQLAlchemy's cache key of *statement* holds all that this walk finds in it.
+def _key_says_everything(statement: Any, elements: Iterable[Any]) -> bool:
+    """Whether SQLAlchemy's cache key of *statement* holds all that is found in *elements*.
 
-    Not when it, or the SQL its models write, holds:
+    They are what this walk finds in the statement and in the SQL its models write. The key can
+    leave something out when one of them is:
 
     * an element or option of another package's class, which says itself what its key holds;
     * a lambda, which can leave out what it takes from around it;
@@ -128,11 +129,13 @@ def _key_says_everything(statement: Any, mapped_sql: Iterable[Any] = ()) -> bool
     The key names the class of each, and says where options stand, so a statement that passes
     never shares its key with one that does not (ADR 0266).
     """
-    parts = [element for source in (statement, *mapped_sql) for element, _place in _elements(source)]
-    if any(getattr(part, "_with_options", ()) for part in parts if part is not statement):
-        return False
+    classes = {type(option) for option in statement._with_options}
+    for element in elements:
+        if element is not statement and getattr(element, "_with_options", ()):
+            return False
+        classes.add(type(element))
     return not any(
         issubclass(class_, LambdaElement) or base.__module__.partition(".")[0] not in _KEYED_PACKAGES
-        for class_ in {type(part) for part in (*parts, *statement._with_options)}
+        for class_ in classes
         for base in class_.__mro__
     )

@@ -385,30 +385,30 @@ def _reads_past_entities(statement: Any, mappers: Collection[Any]) -> frozenset[
         shape = key.key, mapped_sql, related
     past = shapes.get(shape)
     if past is None:
-        past = _judge(statement, mapped_sql)
-        if shape is not None and _key_says_everything(statement, [sql for sql, _place in mapped_sql]):
+        sources = [(statement, None), *mapped_sql]
+        elements = [found for source, place in sources for found in _elements(source, place)]
+        past = _judge(elements)
+        if shape is not None and _key_says_everything(statement, [element for element, _at in elements]):
             if len(shapes) >= _MOST_SHAPES:
                 shapes.clear()
             shapes[shape] = past
     return past
 
 
-def _judge(statement: Any, mapped_sql: Iterable[tuple[Any, str]]) -> frozenset[_Past]:
-    """What *statement* and the SQL its models write read past their entities, whoever asks."""
+def _judge(elements: Iterable[tuple[Any, str | None]]) -> frozenset[_Past]:
+    """What *elements*, all that a read writes and where it stands, read past its entities."""
     found: set[_Past] = set()
-    sources: list[tuple[Any, str | None]] = [(statement, None), *mapped_sql]
-    for source, place in sources:
-        for element, at in _elements(source, place):
-            if _literal_sql(element):
-                found.add(_at("literal SQL", at))
-                continue
-            if not isinstance(element, Select):
-                continue
-            named: set[Any] | None = None
-            for from_ in element.get_final_froms():
-                for leaf in _from_leaves(from_):
-                    named = _orm_named_tables(element) if named is None else named
-                    found.update(_unscoped_from(leaf, named, at))
+    for element, at in elements:
+        if _literal_sql(element):
+            found.add(_at("literal SQL", at))
+            continue
+        if not isinstance(element, Select):
+            continue
+        named: set[Any] | None = None
+        for from_ in element.get_final_froms():
+            for leaf in _from_leaves(from_):
+                named = _orm_named_tables(element) if named is None else named
+                found.update(_unscoped_from(leaf, named, at))
     return frozenset(found)
 
 
