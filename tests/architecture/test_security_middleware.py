@@ -51,6 +51,7 @@ from terp.core.app import (
     register_error_handlers,
 )
 from terp.core._redaction import REDACTED as _REDACTED
+from terp.core._request_rate import _rate_limit_key, _RateLimits
 from terp.core._request_size import _declared_length
 from terp.core.logging import (
     RedactingFilter,
@@ -61,12 +62,10 @@ from terp.core.logging import (
 from terp.core._internal.middleware import (
     ClientIpMiddleware,
     RateLimitMiddleware,
-    _RateLimits,
     RequestIdMiddleware,
     RequestSizeLimitMiddleware,
     SecurityHeadersMiddleware,
     _forwarded_client_ip,
-    _rate_limit_key,
 )
 
 
