@@ -244,7 +244,7 @@ def test_a_column_that_is_no_column_expression_is_refused(declared, sentence) ->
         ),
         (
             {"sortable": (SortField("loan", aliased(_Reminder).loan),)},
-            "sortable gives 'loan' the column _Reminder.loan, which is no column expression: "
+            "sortable gives 'loan' the column aliased(_Reminder).loan, which is no column expression: "
             "write one such as _Reminder.created_at in its place",
         ),
     ],
@@ -253,6 +253,32 @@ def test_a_column_that_is_no_column_expression_is_refused(declared, sentence) ->
 def test_no_list_can_be_ordered_by_a_relationship(declared, sentence) -> None:
     """The line to write is never the relationship either: whoever follows it gets a list that opens."""
     assert _refusal(model=_Reminder, **declared) == _says(sentence)
+
+
+_HALF_LOADED = """
+from sqlmodel import Relationship
+
+from terp.core import BaseService, BaseTable, SortField
+
+
+class Loan(BaseTable, table=True):
+    reader: "Reader" = Relationship()
+
+
+class LoanService(BaseService):
+    model = Loan
+    sortable = (SortField("reader", Loan.reader),)
+"""
+
+
+def test_a_relationship_is_judged_before_its_other_model_is_imported() -> None:
+    """In a process of its own, because a model that is never complete stops every other one."""
+    ran = subprocess.run([sys.executable, "-c", _HALF_LOADED], capture_output=True, text=True)
+    assert ran.stderr.endswith(
+        "__main__.LoanService cannot work as it is declared:\n"
+        "- sortable gives 'reader' the column Loan.reader, which is no column expression: "
+        "write one such as Loan.created_at in its place\n"
+    )
 
 
 @pytest.mark.parametrize(

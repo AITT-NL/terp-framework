@@ -7,8 +7,9 @@ from collections.abc import Collection, Iterator, Mapping
 from difflib import get_close_matches
 from functools import cached_property
 
+from sqlalchemy.orm import RelationshipProperty
 from sqlalchemy.orm.attributes import InstrumentedAttribute
-from sqlalchemy.sql.operators import ColumnOperators
+from sqlalchemy.sql.operators import ColumnOperators, is_ordering_modifier
 
 from terp.core import aggregation
 from terp.core.filtering import FilterField, SortField
@@ -127,13 +128,21 @@ def _field_refusals(
             continue
         # A filter with a condition of its own may read no single column.
         reads_column = kind is SortField or type(item).condition is FilterField.condition
-        if reads_column and not isinstance(item.column, ColumnOperators):
+        # A service's own code may filter by the related row, but no list is ordered by one.
+        ordered_by_row = kind is SortField and _is_relationship(item.column)
+        if ordered_by_row or (reads_column and not isinstance(item.column, ColumnOperators)):
             column = _column(model, item.column) or _column(model, item.name)
             yield (
                 f"{declaration} gives {_shown(item.name)} the column {_shown(item.column)}, which is no "
                 f"column expression: write {column or f'one such as {_sample(model)}'} in its place"
             )
         if kind is SortField:
+            if is_ordering_modifier(getattr(item.column, "modifier", None)):
+                yield (
+                    f"{declaration} gives {_shown(item.name)} a column with an order of its own: write "
+                    "the column without .asc(), .desc(), .nulls_first() or .nulls_last(), because the "
+                    "request or default_sort says the order"
+                )
             yield from _unreachable(item.name, names)
     for name, times in Counter(_names([item for item in declared if isinstance(item, kind)])).items():
         if times > 1:
@@ -227,8 +236,20 @@ def _column(model: type | None, name: object) -> str | None:
     """The column *name* of *model* as a service writes it, when the model has one."""
     if not isinstance(model, type) or not isinstance(name, str):
         return None
-    found = isinstance(getattr(model, name, None), ColumnOperators)
-    return f"{model.__name__}.{name}" if found else None
+    found = getattr(model, name, None)
+    if not isinstance(found, ColumnOperators) or _is_relationship(found):
+        return None
+    return f"{model.__name__}.{name}"
+
+
+def _is_relationship(column: object) -> bool:
+    """Whether *column* stands for a related row, which SQLAlchemy also calls column operators.
+
+    ``column.property`` would say it too, but it needs every related model to be imported already.
+    """
+    return isinstance(column, InstrumentedAttribute) and isinstance(
+        column.comparator, RelationshipProperty.Comparator
+    )
 
 
 def _sample(model: type | None) -> str:

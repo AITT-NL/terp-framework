@@ -27,8 +27,11 @@ and the route passes typed values through::
         rows, total = service.list(session, skip=..., limit=..., filters={"connection_id": connection_id})
 
 Every name in ``default_sort`` must be in ``sortable``, ``created_at`` too. Without a
-``default_sort`` the order is oldest first. A declaration that cannot work is refused when the
-class is defined, with a :class:`~terp.core.ServiceDeclarationError` that says what to write.
+``default_sort`` the order is oldest first. A wrong shape, a name used twice, a sort by a
+relationship or by a column that carries an order of its own, and a default order that
+``sortable`` does not declare are refused when the class is defined, with a
+:class:`~terp.core.ServiceDeclarationError` that says what to write. That the database can
+order by the column is not checked: only a request shows it.
 
 Three properties follow, and they are the point:
 

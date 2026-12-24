@@ -181,11 +181,12 @@ decision, 0001 onwards.
 - **A filter or sort declaration that cannot work is refused when the app starts.** `filterable`,
   `sortable` and `default_sort` took anything. Words where a `SortField` belongs made every request
   that sorts the list fail with a 500. A default order that `sortable` does not declare gave a 400
-  on every request that named no order. Of two filters with one name only the last one applied, and
-  nothing said so. Such a service is now refused when Python reads its class, as a wrong statistic
-  already was. One message names the class, every mistake in it and the line to write. It is a
-  `ServiceDeclarationError`, which is a `TypeError`. `terp verify` shows the whole message, also in
-  `deployment` and `api-client`. `terp guide service` says how a default order is declared.
+  on every request that named no order. A sort by a relationship, or by a column that carries
+  `.desc()`, failed on every request that asked for it. Of two filters with one name only the last
+  one applied, and nothing said so. Such a service is now refused when Python reads its class, as a
+  wrong statistic already was. One message names the class, every mistake in it and what to write.
+  It is a `ServiceDeclarationError`, which is a `TypeError`. `terp verify` shows the whole message,
+  also in `deployment` and `api-client`. `terp guide service` says how a default order is declared.
 
 ### Upgrade notes
 
@@ -376,9 +377,13 @@ decision, 0001 onwards.
   remove the earlier one to keep what the app does. To let a caller use both, give each a name of
   its own. A service that adds to its parent's list, as in `filterable = (*Parent.filterable, ...)`,
   cannot replace a field that way. Write the whole list there.
-- **A service that sets `sortable` in its `__init__`** and `default_sort` on the class is refused,
-  because the class itself declares no such field. Declare both on the class, or make `sortable` a
-  `property`.
+- **A sort by a relationship is refused, and so is a sort by a column that carries `.asc()`,
+  `.desc()`, `.nulls_first()` or `.nulls_last()`.** Every request that asked for one failed. Write a
+  plain column in the `SortField`, and `"-due_on"` in `default_sort` for the descending order.
+- **A class with a `model` that names a `default_sort` is refused when its `sortable` comes later:**
+  in `__init__`, in a subclass, or by an assignment after the class. Such a list worked, but the
+  class itself declares no such field. Declare both in the body of the same class, or make `sortable`
+  a `property`. A shared base that only names the order can leave `model` to its subclasses.
 
 ## 0.54.0 — 2026-12-23
 
