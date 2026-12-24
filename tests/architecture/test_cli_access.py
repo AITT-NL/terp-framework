@@ -882,14 +882,20 @@ _NOTHING_DECLARED = {
 }
 
 
-def _listed_graph(**declared: object) -> dict:
-    """The graph of one module whose service declares *declared* over the users table."""
+def _listed_graph(*, set_later: dict[str, object] | None = None, **declared: object) -> dict:
+    """The graph of one module whose service declares *declared* over the users table.
+
+    A class with a wrong filter or sort is refused where it is defined. *set_later* is set on
+    the finished class: nothing looks at that, so a wrong declaration can still get here.
+    """
     from fastapi import APIRouter
 
     from terp.capabilities.identity import User
     from terp.core import BaseService, ControlPlane, ModuleSpec, Policy
 
     service = type("ListedService", (BaseService,), {"model": User, **declared})
+    for name, value in (set_later or {}).items():
+        setattr(service, name, value)
     spec = ModuleSpec(
         name="people", router=APIRouter(), policy=Policy.default(), services=(service,)
     )
@@ -987,9 +993,9 @@ def test_a_declaration_code_works_out_is_null_and_the_text_says_so(
 
 @pytest.mark.parametrize("declared", [("email",), "email", None], ids=["item", "text", "none"])
 def test_a_wrong_declaration_does_not_break_the_command(declared: object) -> None:
-    entry = _listed(sortable=declared)
+    entry = _listed(set_later={"sortable": declared})
     assert entry["list"]["sort"] == [{"name": None, "column": None}]
-    text = render_access_graph(_listed_graph(sortable=declared))
+    text = render_access_graph(_listed_graph(set_later={"sortable": declared}))
     assert "    sorts: <not readable>\n" in text
 
 
@@ -1010,7 +1016,7 @@ def test_a_model_column_where_a_declaration_belongs_does_not_break_the_command(
     """
     from terp.capabilities.identity import User
 
-    graph = _listed_graph(**{declaration: (User.created_at,)})
+    graph = _listed_graph(set_later={declaration: (User.created_at,)})
     ((entry,),) = [module["models"] for module in graph["modules"]]
     assert entry["list"][key] == [{"name": None, "column": None, **more}]
     assert json.loads(render_access_graph(graph, "json"))["modules"][0]["models"] == [entry]
@@ -1024,7 +1030,7 @@ def test_a_name_a_column_and_a_step_that_are_no_text_do_not_break_the_command() 
 
     keyed = type("Keyed", (), {"key": User.email, "__str__": lambda self: "keyed"})()
     graph = _listed_graph(
-        sortable=(SortField(5, User.email), SortField("a", keyed)),
+        set_later={"sortable": (SortField(5, User.email), SortField("a", keyed))},
         time_buckets=(TimeBucket("joined", User.created_at, steps=(5,)),),
     )
     offers = json.loads(render_access_graph(graph, "json"))["modules"][0]["models"][0]["list"]
