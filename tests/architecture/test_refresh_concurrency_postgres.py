@@ -23,7 +23,15 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from terp.capabilities.auth import RefreshRotation, refresh_token_digest
-from terp.capabilities.identity import RefreshToken, RefreshTokenService, User
+from terp.capabilities.identity import (
+    AccountToken,
+    RefreshToken,
+    RefreshTokenService,
+    User,
+    remove_expired,
+)
+from terp.capabilities.users.account_tokens import AccountTokenService
+from terp.core import AuditAction
 from terp.core._internal.session_guard import WriteGuardedSession
 from terp.core.db import _isolated_test_engine
 from terp.core.logging import RedactingFilter
@@ -199,6 +207,37 @@ def test_purge_expired_waits_for_an_ended_row_another_transaction_holds(terp_pg_
                 refresh.purge_expired(session)
         with Session(engine) as session:
             assert refresh.purge_expired(session) == 2
+    finally:
+        engine.dispose()
+
+
+def test_a_token_that_is_being_spent_is_not_removed_in_that_moment(terp_pg_url: str) -> None:
+    """Its link expired while the password was hashed. The row is held until it is marked as
+    used, so somebody else's request for a mail leaves it alone (ADR 0267)."""
+    engine = create_engine(terp_pg_url, connect_args={"options": "-c lock_timeout=2000"})
+    SQLModel.metadata.create_all(engine, tables=[AccountToken.__table__])
+    removed: list[int] = []
+
+    class Spending(AccountTokenService):
+        def _save(self, session: Session, entity: AccountToken, action: AuditAction) -> AccountToken:
+            with Session(engine) as other:
+                removed.append(remove_expired(other, AccountToken))
+                other.commit()
+            return super()._save(session, entity, action)
+
+    try:
+        with Session(engine) as session:
+            seed_row(session, AccountToken(
+                purpose="reset", token_hash="expired just now",
+                expires_at=datetime.now(UTC) - timedelta(seconds=1),
+            ))
+            session.commit()
+            row = session.exec(select(AccountToken)).one()
+            Spending().consume(session, row)
+        assert removed == [0]
+        with Session(engine) as session:
+            assert session.exec(select(AccountToken)).one().used_at is not None
+            assert remove_expired(session, AccountToken) == 1
     finally:
         engine.dispose()
 

@@ -29,6 +29,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from sqlalchemy.exc import InvalidRequestError
 from sqlmodel import Session
 
 from terp.core import AuditAction, BaseSchema, BaseService, BaseUpdateSchema, SealingDomain, settings
@@ -169,7 +170,15 @@ class AccountTokenService(BaseService[AccountToken, _NoInput, _NoUpdate]):
         return row
 
     def consume(self, session: Session, row: AccountToken) -> None:
-        """Spend *row*: the token it belongs to never redeems again."""
+        """Spend *row*: the token it belongs to never redeems again.
+
+        The account is written before this. If the link expired in the meantime, another request
+        may have removed its row (ADR 0267), and then nothing is left to spend.
+        """
+        try:
+            session.refresh(row, with_for_update=True)
+        except InvalidRequestError:
+            return
         row.used_at = _utc_now()
         self._save(session, row, AuditAction.UPDATED)
 

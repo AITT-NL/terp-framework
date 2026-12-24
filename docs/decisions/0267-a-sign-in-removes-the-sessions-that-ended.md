@@ -46,6 +46,9 @@ there, and nothing removes it.
    constraint. It holds no value of a row.
 5. **A request for an account mail does the same** for account tokens whose `expires_at` has
    passed, whatever the address.
+   A link can expire while it is being redeemed, because hashing the password takes a moment. Then
+   its row may be gone before it is marked as used. The account is written by then and nothing is
+   left to mark, so the answer is the same.
 6. **`purge_expired` stays**, with its name, its result and its meaning: every ended row, without a
    limit. It now sends one `DELETE` instead of loading each row. When the database refuses that, it
    raises, as before: somebody asked for it. No app has to call it.
