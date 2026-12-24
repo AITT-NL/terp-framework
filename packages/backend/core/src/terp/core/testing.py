@@ -137,9 +137,11 @@ from terp.core._decision_examples import DecisionExample, add_decision_options, 
 from terp.core._decision_examples import decision_examples, run_decision_example  # ADR 0236
 from terp.core._query_count import QueryLog, assert_max_queries, count_queries
 
-from terp.core._seed_checksum import _before_stored, seed_checksum
+from terp.core._seed_checksum import seed_checksum
 from terp.core._testing_permissions import assert_permission_matrix
 from terp.core._testing_module import terp_module_db
+from terp.core._testing_passwords import _terp_password_hashes_of_a_test as _terp_password_hashes_of_a_test
+from terp.core._testing_passwords import terp_passwords_hashed_once
 from terp.core._testing_source import terp_source_root
 
 class InstallLeases(Protocol):
@@ -326,26 +328,6 @@ def terp_signing_key() -> Iterator[None]:
         yield
     finally:
         settings.SECRET_KEY = original  # arch-allow-no-framework-patching: the same fixture putting the key back when the session ends
-
-
-@pytest.fixture(autouse=True, scope="session")
-def terp_passwords_hashed_once() -> Iterator[None]:
-    """Ask the real password hasher once for each password (autouse, ADR 0261).
-
-    Argon2 is slow on purpose, and tests use the same few passwords all the time. The auth
-    capability supplies the block that keeps the hasher's answers; without it nothing happens.
-    ``seed_checksum(generated=True)`` makes it forget the hashes, so that a second seed run is
-    seen to hash again. A suite that wants a new hash every time defines a fixture of this name.
-    """
-    from contextlib import ExitStack
-    from importlib.metadata import entry_points
-
-    with ExitStack() as session:
-        for provider in entry_points(group="terp.testing", name="terp_passwords_hashed_once"):
-            forget = session.enter_context(provider.load()())
-            _before_stored.append(forget)
-            session.callback(_before_stored.remove, forget)
-        yield
 
 
 @pytest.fixture

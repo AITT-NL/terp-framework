@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from functools import cache
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from types import SimpleNamespace
 
 from pwdlib import PasswordHash
@@ -68,23 +69,45 @@ def verify_password_dummy() -> None:
 
 
 @contextmanager
-def asked_once_for_tests() -> Iterator[Callable[[], None]]:
+def asked_once_for_tests() -> Iterator[Callable[[], AbstractContextManager[None]]]:
     """For a test session (ADR 0261): keep the real hasher's answers, and in production do nothing.
 
-    Every hash is still Argon2's own, so what a test stores is what a deployment stores. Two
-    threads that ask the same thing at the same moment may both run it. Only the pytest plugin
-    enters this, through the ``terp.testing`` entry point: it keeps plain passwords in memory,
-    which is right for the passwords of tests and nowhere else.
+    Every hash is still Argon2's own, so what a test stores is what a deployment stores. Only the
+    pytest plugin enters this, through the ``terp.testing`` entry point: it keeps plain passwords
+    in memory, which is right for the passwords of tests and nowhere else.
 
-    It hands out what forgets the hashes, so that the next one has a salt of its own again.
+    It hands out a block for one test. Each hash of a password is a new one, as in a deployment:
+    the second time a test asks, it gets the second hash. When its block ends the turns are put
+    back, so the next test gets the same ones. Turns that were taken before a test, by a fixture
+    of a module or a session, stay taken: no test gets a hash that such a fixture stored.
     """
     global _password_hash
     real = _password_hash
-    hashes = cache(real.hash)
+    nth = cache(lambda password, turn: real.hash(password))
+    turns: Counter[str] = Counter()
+    counting = Lock()
+
+    def next_hash(password: str) -> str:
+        with counting:
+            turns[password] += 1
+            turn = turns[password]
+        return nth(password, turn)
+
+    @contextmanager
+    def one_test() -> Iterator[None]:
+        with counting:
+            before = turns.copy()
+        try:
+            yield
+        finally:
+            with counting:
+                turns.clear()
+                turns.update(before)
+
     if not get_settings().is_production:
-        _password_hash = SimpleNamespace(hash=hashes, verify=cache(real.verify))
+        _password_hash = SimpleNamespace(hash=next_hash, verify=cache(real.verify))
     try:
-        yield hashes.cache_clear
+        yield one_test
     finally:
         _password_hash = real
 
