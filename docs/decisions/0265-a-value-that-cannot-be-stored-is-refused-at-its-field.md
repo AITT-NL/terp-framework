@@ -62,6 +62,8 @@ person who sent them could have put them right, had the answer said what to chan
      scale.
    - An update is judged on the fields it changes. A row that is stored keeps its other values.
    - A column type of the app's own is not judged. It changes the value on its way to the database.
+   - A class that an app maps to a query, an alias or a join is judged on the columns the ORM writes
+     for it. A value of another table that it only shows is not judged.
 3. **A declared filter never refuses a number for its size.** No row holds that number, and that is
    the answer: "equal to" finds nothing and "smaller than" finds every row. An ordinary number keeps
    its statement.

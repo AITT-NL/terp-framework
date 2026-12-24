@@ -14,9 +14,9 @@ from decimal import Decimal
 from typing import Any, Final
 
 from sqlalchemy import BigInteger, Column, Dialect, Float, Integer, Numeric, SmallInteger, String
-from sqlalchemy.orm import Mapper
 from sqlmodel.sql.sqltypes import AutoString
 
+from terp.core._written_columns import places
 from terp.core.errors import ErrorDetail, ValidationFailedError
 
 #: What is wrong with a value, as the sentence for whoever sent it, or ``None``.
@@ -113,18 +113,20 @@ def _check_of(field: str, column: Column, dialect: Dialect) -> Check | None:
     return None
 
 
-def checks_of(mapper: Mapper, dialect: Dialect) -> dict[str, Check]:
-    """The check of each field of *mapper* whose column has a limit on *dialect*."""
+def checks_of(columns: Mapping[str, Column], dialect: Dialect) -> dict[str, Check]:
+    """The check of each field in *columns* whose column has a limit on *dialect*."""
     return {
-        prop.key: check
-        for prop in mapper.column_attrs
-        if isinstance(column := prop.columns[0], Column)
-        and (check := _check_of(prop.key, column, dialect)) is not None
+        field: check
+        for field, column in columns.items()
+        if (check := _check_of(field, column, dialect)) is not None
     }
 
 
 def refuse_unstorable(
-    mapper: Mapper, checks: Mapping[str, Check], values: Mapping[str, object], written: Container[str]
+    columns: Mapping[str, Column],
+    checks: Mapping[str, Check],
+    values: Mapping[str, object],
+    written: Container[str],
 ) -> None:
     """Refuse the row when one of the fields in *written* holds what its column cannot."""
     wrong = {
@@ -133,10 +135,7 @@ def refuse_unstorable(
         if field in written and (why := check(values.get(field))) is not None
     }
     if wrong:
-        columns = [mapper.column_attrs[field].columns[0].name for field in wrong]
-        raise UnstorableValueError(
-            wrong, log_context={"table": mapper.local_table.name, "columns": columns}
-        )
+        raise UnstorableValueError(wrong, log_context=places(columns[field] for field in wrong))
 
 
 __all__ = [
