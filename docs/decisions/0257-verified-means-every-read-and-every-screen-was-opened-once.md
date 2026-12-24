@@ -17,8 +17,9 @@
 and the app's own tests ask for what somebody thought of. Nothing composed the app and asked it for
 its lists. Two ordinary mistakes got through:
 
-- A service sorts by a field that it does not declare as sortable. The list answers 400 to every
-  plain request.
+- A route asks its service for an order that the service does not declare. The list answers 400 to
+  every plain request. An order that the service itself names in `default_sort` is refused earlier,
+  when the app starts, and this check then shows that refusal.
 - A read schema requires a field that the table does not have. The list answers 200 while the table
   is empty, and 500 from the first row on. The types, the rules and the app's own tests are green.
 
