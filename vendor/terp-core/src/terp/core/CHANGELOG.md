@@ -204,6 +204,35 @@ decision, 0001 onwards.
   files module now declare their 206, a part of the file, and their 416. No answer of the app
   changes (ADR 0278).
 
+- **`terp inspect access` shows what a list offers.** Beside each service a module declares stands
+  `list`: the filters, sort orders and figures a caller may ask for, each with its column, and the
+  order when nobody asks for one. `append_only` says whether a row can still change. A declaration
+  that code works out is `null`. The record `authz-surface.json` stays the same.
+
+- **`terp inspect schema` shows what a column gets when nobody gives a value.** Each column has
+  `default`: `{"value": ...}`, `{"computed": ...}` with the name of the function,
+  `{"database": ...}` for what the database fills in, or `null`. The record `rules-surface.json`
+  stays the same.
+
+- **`terp inspect control-plane --app app.main:build` reads the composed app.** It shows every module
+  the app mounts, those of installed capabilities included, without a `--module` for each. It also
+  shows the request limit and the body size of each path that has its own, such as sign-in, read
+  from the layers that enforce them. Without `--app` the command works as before.
+
+- **`terp inspect control-plane` shows the response headers, the session cookie, how long a session
+  lasts and the size of a page.** They are the values of the process that runs the command, so
+  `environment` stands beside them. With `--app` it also names the file types an upload may be.
+  Every key that was there keeps its name and its meaning.
+
+- **`terp verify` opens every read of the app once.** The new check `backend-reads` runs in `quick`,
+  `full` and `release`. It starts the app on an empty scratch database, asks each GET operation as an
+  administrator, saves two example rows through each POST operation of the app's modules, and asks
+  again. Red are an error nobody handled, a 500, a page that refuses its own sort or filter, and no
+  answer within 20 seconds, with a line of the app's code. A read that cannot be opened here, such as
+  one that calls another system, is named and is not red. Connections to other systems are refused.
+  The check itself writes nothing in the project; a file that the app's own code writes there stays
+  (ADR 0257).
+
 - For people who work on the framework: what the example app answers over HTTP is now recorded in
   `tests/outside/`, with the rows each request changes. A change that alters an answer has that
   difference in its own diff (ADR 0273). No package changes.
@@ -430,6 +459,19 @@ decision, 0001 onwards.
   in `__init__`, in a subclass, or by an assignment after the class. Such a list worked, but the
   class itself declares no such field. Declare both in the body of the same class, or make `sortable`
   a `property`. A shared base that only names the order can leave `model` to its subclasses.
+- **`terp verify` turns red in the new check `backend-reads` when a read does not open**, or when a
+  create fails on an example that fits its fields. That is an unhandled error, a 500, a list that
+  refuses its own sort or filter, or no answer within 20 seconds. It is red in `quick`, `full` and
+  `release`, from the update of `terp-cli` on. Run `terp verify --only backend-reads` and repair the
+  line it names. A create that cannot use a value refuses it with a declared error, not with an
+  unhandled one.
+- **An app that only starts with certain variables set** is red in the same check where they are
+  missing, so now in `quick` too. In `full` it already was. The text names the variable: set it, or
+  give it a default for `ENVIRONMENT=local`.
+- **A create whose limits do not say what a field takes** saves no example row, and the check says so.
+  Give the field an example: `Field(schema_extra={"examples": ["NL-2024"]})`.
+- **A read that cannot answer without another system** answers with a declared error when that system
+  is away or not configured, not with an unhandled one. The unhandled one is a 500 in production too.
 
 ## 0.54.0 — 2026-12-23
 
