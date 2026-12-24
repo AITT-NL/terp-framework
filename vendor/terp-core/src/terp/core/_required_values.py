@@ -1,5 +1,7 @@
 """Refuse a row that leaves a required column empty, at the field, before it is sent (ADR 0253).
 
+A value its column cannot hold is refused here as well (:mod:`terp.core._storable_values`).
+
 The row is judged where the ORM is about to write it: after the service, the declared rules,
 the model's own hooks and its relationships have filled what they fill, and also when a query
 makes the session flush early. What a row may still leave open is asked of the model, once per
@@ -9,12 +11,13 @@ something for ``None``.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 
 from sqlalchemy import Column, Connection, event
 from sqlalchemy.orm import InstanceState, Mapper
 
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
+from terp.core._storable_values import Check, checks_of, refuse_unstorable
 from terp.core.base_models import BaseTable
 from terp.core.errors import ErrorDetail, ValidationFailedError
 
@@ -75,6 +78,14 @@ def _judge_rows(mapper: Mapper, model: type) -> None:
     without_default = [
         field for field, column in required.items() if not _has_default(column)
     ]
+    # What a column can hold differs from one database to the other.
+    checks_on: dict[str, dict[str, Check]] = {}
+
+    def refuse_unfit(values: dict, written: Container[str], connection: Connection) -> None:
+        dialect = connection.dialect
+        if (checks := checks_on.get(dialect.name)) is None:
+            checks = checks_on[dialect.name] = checks_of(mapper, dialect)
+        refuse_unstorable(mapper, checks, values, written)
 
     def refuse_empty(fields: Iterable[str], connection: Connection) -> None:
         empty = {field: required[field] for field in fields if _stores_nothing(required[field], connection)}
@@ -85,11 +96,13 @@ def _judge_rows(mapper: Mapper, model: type) -> None:
         values = state.dict
         if empty := [field for field in without_default if values.get(field) is None]:
             refuse_empty(empty, connection)
+        refuse_unfit(values, values, connection)
 
     def updating(_mapper: Mapper, connection: Connection, state: InstanceState) -> None:
         values = state.dict
         # Only what this write changes: a row stored empty before the field was required
         # can still change its other fields.
+        refuse_unfit(values, state.committed_state, connection)
         empty = {
             field
             for field, stored in state.committed_state.items()

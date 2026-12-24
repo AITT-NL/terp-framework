@@ -28,7 +28,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
 from terp.core import BaseSchema, ControlPlane, ModuleSpec, Policy, create_app, route_policy
-from terp.core._request_values import RequestValuesMiddleware, _non_finite_number
+from terp.core._request_values import RequestValuesMiddleware, _NonFiniteNumber, _place_in_json
 
 _URL = "/api/v1/measure/"
 _JSON = {"content-type": "application/json"}
@@ -273,6 +273,15 @@ def test_a_non_http_scope_passes_straight_through() -> None:
 
     asyncio.run(drive())
     assert seen == ["lifespan"]
+
+
+def _non_finite_number(body: bytes) -> str | None:
+    """What the parse of *body* finds that is not a finite number, or ``None``."""
+    try:
+        assert _place_in_json(body) is None
+    except _NonFiniteNumber as found:
+        return str(found)
+    return None
 
 
 def test_only_non_finite_numbers_are_reported() -> None:

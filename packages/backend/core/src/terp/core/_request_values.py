@@ -1,4 +1,4 @@
-"""What a request may carry, judged before a route sees it.
+"""What a request may carry, judged before a route sees it (ADR 0152, ADR 0265).
 
 The innermost layer of the security stack: it is nearest the decode it guards, and inside the
 size cap that bounds what it reads.
@@ -8,17 +8,28 @@ from __future__ import annotations
 
 import json
 import math
-from typing import NoReturn
+import re
+from collections.abc import Iterable
+from typing import Final, NoReturn
+from urllib.parse import parse_qsl
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from terp.core._request_size import _send_json_error
+from terp.core._storable_values import is_storable, unstorable_text
+
+_FORM: Final = "application/x-www-form-urlencoded"
+#: A JSON escape for the zero character, or for one half of a pair. Two halves are a character,
+#: and the walk tells them apart.
+_ESCAPED: Final = re.compile(rb"\\u(?:0000|[dD][89a-fA-F])")
+#: The place is made of the caller's own names, and one can be as long as the body.
+_PLACE_MAX: Final = 200
 
 
 class RequestValuesMiddleware:
-    """Refuse a JSON request body carrying a number that does not decode to a finite float.
+    """Refuse what no route can use: a number that is not finite, a text that cannot be stored.
 
-    There are two ways a body gets one. It can spell ``NaN``, ``Infinity`` or
+    **A number.** There are two ways a body gets one. It can spell ``NaN``, ``Infinity`` or
     ``-Infinity``, which JSON does not have (RFC 8259 §6) and Python's decoder accepts
     anyway. Or it can write a legal JSON number too large for a double — ``1e400`` — which
     the decoder reads as infinity without a constant ever appearing. Either way everything
@@ -46,16 +57,33 @@ class RequestValuesMiddleware:
     parse needs no prefilter to get wrong — a byte scan for ``NaN`` misses a UTF-16 body,
     which the decoder accepts all the same.
 
-    Nothing else about the body is judged here. Malformed JSON is FastAPI's to report, in the
-    shape it already reports it; a body that is not declared as JSON is not read at all; and
-    a request whose client went away mid-body is handed on as it arrived.
+    **A text no database here can keep** is refused as well (ADR 0265), wherever it stands: in a
+    JSON body, a URL-encoded form, the query or the path. The body has been parsed by then, so a
+    look at its bytes is enough to know that there is none, and only a body that may hold one is
+    walked to find the place. A multipart form is not read here: it can be a large upload, which
+    comes after the guard. Its texts are judged where the row is written.
+
+    Nothing else about the request is judged here. Malformed JSON is FastAPI's to report, in the
+    shape it already reports it; a body that is declared as something else is not read at all;
+    and a request whose client went away mid-body is handed on as it arrived.
     """
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not _declares_json(scope):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        if (place := _place_in_target(scope)) is not None:
+            await _refuse_text(send, place)
+            return
+        media_type = _media_type(scope)
+        if media_type == _FORM:
+            place_in = _place_in_pairs
+        elif _is_json(media_type):
+            place_in = _place_in_json
+        else:
             await self.app(scope, receive, send)
             return
         buffered: list[Message] = []
@@ -68,8 +96,9 @@ class RequestValuesMiddleware:
                 break
             body.extend(message.get("body", b"") or b"")
             complete = not message.get("more_body", False)
-        found = _non_finite_number(bytes(body)) if complete else None
-        if found is not None:
+        try:
+            place = place_in(bytes(body)) if complete else None
+        except _NonFiniteNumber as found:
             await _send_json_error(
                 send,
                 422,
@@ -78,22 +107,36 @@ class RequestValuesMiddleware:
                 "Send a finite number, or null where there is no value.",
             )
             return
+        if place is not None:
+            await _refuse_text(send, place)
+            return
         await self.app(scope, _replay_receive(buffered, receive), send)
 
 
-def _declares_json(scope: Scope) -> bool:
-    """Whether the request declares a body FastAPI would decode as JSON.
+async def _refuse_text(send: Send, place: str) -> None:
+    refusal = unstorable_text(place)
+    await _send_json_error(
+        send, 422, "value_not_storable", refusal.message, details=refusal.details
+    )
+
+
+def _media_type(scope: Scope) -> str:
+    """The media type the request declares for its body, without its parameters."""
+    for key, value in scope.get("headers", []):
+        if key == b"content-type":
+            return value.decode("latin-1").split(";", 1)[0].strip().lower()
+    return ""
+
+
+def _is_json(media_type: str) -> bool:
+    """Whether FastAPI would decode a body of this type as JSON.
 
     The same test FastAPI applies before it calls the decoder: an ``application`` media type
     whose subtype is ``json`` or ends in ``+json``. FastAPI's strict content-type default
     (which ``create_app`` keeps) decodes nothing else as JSON, so nothing else needs refusing.
     """
-    for key, value in scope.get("headers", []):
-        if key == b"content-type":
-            media_type = value.decode("latin-1").split(";", 1)[0].strip().lower()
-            main, _, subtype = media_type.partition("/")
-            return main == "application" and (subtype == "json" or subtype.endswith("+json"))
-    return False
+    main, _, subtype = media_type.partition("/")
+    return main == "application" and (subtype == "json" or subtype.endswith("+json"))
 
 
 class _NonFiniteNumber(Exception):
@@ -134,22 +177,88 @@ def _refuse_overflow(literal: str) -> float:
     return value
 
 
-def _non_finite_number(body: bytes) -> str | None:
-    """What *body* carries that is not a finite number, or ``None``.
+def _place_in_json(body: bytes) -> str | None:
+    """Where the JSON in *body* holds a text that cannot be stored, or ``None``.
 
-    ``parse_constant`` is the decoder's hook for exactly ``NaN``, ``Infinity`` and
-    ``-Infinity``, and ``parse_float`` sees every other number that could overflow. A body
-    that fails to parse for any other reason — malformed, undecodable, nested past the
-    recursion limit — is not this middleware's to answer, so it reports nothing and
-    FastAPI answers as it always has.
+    It raises at the first number that is not finite. ``parse_constant`` is the decoder's hook
+    for exactly ``NaN``, ``Infinity`` and ``-Infinity``, and ``parse_float`` sees every other
+    number that could overflow. A body that fails to parse for any other reason — malformed,
+    undecodable, nested past the recursion limit — is not this middleware's to answer, so it
+    reports nothing and FastAPI answers as it always has.
     """
     try:
-        json.loads(body, parse_constant=_refuse_constant, parse_float=_refuse_overflow)
-    except _NonFiniteNumber as refused:
-        return str(refused)
+        document = json.loads(body, parse_constant=_refuse_constant, parse_float=_refuse_overflow)
     except (ValueError, RecursionError):
         return None
+    return _place_in(document) if _may_hold_one(body) else None
+
+
+def _may_hold_one(body: bytes) -> bool:
+    """Whether the bytes of a JSON body leave room for a text that cannot be stored.
+
+    It is written as an escape or, for half a pair, as bytes that are no UTF-8. A body in UTF-16
+    or UTF-32 is no UTF-8 either, or has zero bytes, and its escapes are spread over them.
+    """
+    if b"\x00" in body or _ESCAPED.search(body) is not None:
+        return True
+    try:
+        body.decode()
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
+def _place_in(document: object) -> str | None:
+    """The place of the first text in *document* that cannot be stored, or ``None``.
+
+    A name that cannot be stored has no place to show, so its parent is named.
+    """
+    if isinstance(document, str):
+        return None if is_storable(document) else ""
+    waiting = [("", document)]
+    # The list grows while it is read, so the depth of the body costs no recursion.
+    for place, value in waiting:
+        for key, inner in _entries(value):
+            if isinstance(key, str) and not is_storable(key):
+                return place
+            if isinstance(inner, dict | list):
+                waiting.append((_below(place, key), inner))
+            elif isinstance(inner, str) and not is_storable(inner):
+                return _below(place, key)
     return None
+
+
+def _entries(value: object) -> Iterable[tuple[object, object]]:
+    if isinstance(value, dict):
+        return value.items()
+    return enumerate(value) if isinstance(value, list) else ()
+
+
+def _below(place: str, key: object) -> str:
+    # Cut at every step: a long name stands in the place of all that is below it.
+    return (f"{place}.{key}" if place else str(key))[:_PLACE_MAX]
+
+
+def _place_in_pairs(encoded: bytes) -> str | None:
+    """The name in URL-encoded *encoded* whose text cannot be stored, or ``None``.
+
+    Only the zero character arrives this way: the decoder replaces what is no UTF-8.
+    """
+    if b"%00" not in encoded and b"\x00" not in encoded:
+        return None
+    for name, value in parse_qsl(encoded.decode("latin-1"), keep_blank_values=True):
+        if not is_storable(name):
+            return ""
+        if not is_storable(value):
+            return name[:_PLACE_MAX]
+    return None
+
+
+def _place_in_target(scope: Scope) -> str | None:
+    """The same for the path, which has no names, and for the query."""
+    if "\x00" in scope.get("path", ""):
+        return ""
+    return _place_in_pairs(scope.get("query_string", b""))
 
 
 def _replay_receive(buffered: list[Message], receive: Receive) -> Receive:

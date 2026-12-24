@@ -578,7 +578,7 @@ def install_security_middleware(
     supplies one; the default is per-process). The idempotency dedup sits innermost —
     inside the request-size cap (so its body fingerprinting is bounded) and inside the
     per-request headers (so a replayed response gets fresh ones) — keeping its state in
-    *idempotency_store*. The request-values refusal is innermost of all, nearest the
+    *idempotency_store*. The look at a request's values is innermost of all, nearest the
     decode it guards and, like the idempotency buffer, inside the size cap that bounds
     what it reads. *request_size_overrides* is the
     prefix→cap map the composition root derives from each mounted spec's declared

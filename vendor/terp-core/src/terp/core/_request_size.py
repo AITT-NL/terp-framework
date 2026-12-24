@@ -23,6 +23,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from terp.core._boot_refusals import BootError
 from terp.core._request_log import CLIENT_CLOSED
+from terp.core.errors import ErrorDetail
 from terp.core.logging import request_id_ctx
 from terp.core.module_spec import ModuleSpec
 from terp.core.request_authorization import on_admitted
@@ -112,10 +113,14 @@ async def _send_json_error(
     code: str,
     detail: str,
     *,
+    details: Sequence[ErrorDetail] = (),
     extra_headers: tuple[tuple[bytes, bytes], ...] = (),
 ) -> None:
     """Send the uniform ``{code, detail, request_id}`` envelope from an ASGI middleware."""
-    body = json.dumps(_envelope(code, detail)).encode("utf-8")
+    envelope: dict[str, object] = {**_envelope(code, detail)}
+    if details:
+        envelope["details"] = [reason.as_dict() for reason in details]
+    body = json.dumps(envelope).encode("utf-8")
     await send(
         {
             "type": "http.response.start",
