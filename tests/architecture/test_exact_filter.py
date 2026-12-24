@@ -158,7 +158,8 @@ def test_a_module_of_another_decision_level_is_recognised(tmp_path, monkeypatch,
     assert proposal(preview["revision"])["status"] == "applied"
     assert proposal()["diff"] == ""
     # A table of one level with the manifest the scaffold writes for another is no scaffold's.
-    other = {"selective": DecisionLevel.CODE_ONLY, "code-only": DecisionLevel.SELECTIVE}[level]
+    # Code-only files with a selective manifest would be: that is what 0.54.0 wrote as selective.
+    other = {"selective": DecisionLevel.CODE_ONLY, "code-only": DecisionLevel.DECLARATION_FIRST}[level]
     Path("app/modules/tickets/module.py").write_text(
         scaffold._module_py("tickets", "app", PROFILES["tenant-private"], other)
     )

@@ -54,8 +54,8 @@ Frontend module screens (@terpjs/react-core)
 - Data always flows through the generated client: useTerpClient() (typed from the backend
   OpenAPI export) and unwrap(...) which throws a typed ApiError carrying code/status.
   A parameter goes in params:
-      client.GET("/api/v1/invoices/{item_id}",
-                 { params: { path: { item_id: id }, query: { status: "open" } } })
+      client.GET("/api/v1/invoices/", { params: { query: { skip: 0, limit: 20 } } })
+      client.GET("/api/v1/invoices/{item_id}", { params: { path: { item_id: id } } })
   Never write `as any` on a client call: if the type check refuses the call, its address or
   its parameter is wrong.
 - The one governed opt-out is a justified `// terp-allow-<rule>: <reason>` marker whose
@@ -86,8 +86,12 @@ ends in a refusal.
   In a condition:
       const mayWrite = useCan("write", "invoices");
 - action is what the module's Policy asks: "write" for EDITOR, "admin" for ADMIN.
-- Link and Button do not hide themselves. ResourceList hides its create form and row actions,
-  and the menu hides an entry that names a role. A route and an entry also take permission:.
+- Link and Button do not hide themselves. The menu hides an entry that names a role. A route and
+  an entry also take permission:.
+- ResourceList shows its create form and row actions to everyone whose app-wide role may write.
+  Where the Policy asks ADMIN or a permission, put Authorized around what renderCreate and
+  renderActions return. Where people have a role in the module itself, leave both out: put the
+  form beside ResourceList and the actions in renderItem, each in Authorized with module=.
 - The role of a route or an entry is the app-wide one. Where people have a role in the module
   itself (terp guide permissions), leave it out there and keep Authorized.
 """

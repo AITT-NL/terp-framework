@@ -213,11 +213,12 @@ decision, 0001 onwards.
 - **A new module says where a rule goes, in the file where it is written.** `models.py` shows a rule as
   a comment, which works once its marks are gone and its names are imported. `service.py` says which rule belongs on the
   table and which one there. `module.py` has one line about naming them. A module made with
-  `--decisions code-only` shows no rule.
+  `--decisions code-only` shows no rule. `terp rules exact-filter` and `order-number` take a module that
+  0.54.0 wrote as before, and leave its comments as they are.
 
 - **`terp guide frontend` says how a screen leaves out what a person may not do**: the role of a
-  route, `Authorized` around a button or a link, and `useCan` in a condition. It also shows where a
-  parameter of a typed client call goes.
+  route, `Authorized` around a button or a link, and `useCan` in a condition. It says for whom
+  `ResourceList` shows its create form and row actions, and shows where a parameter of a typed client call goes.
 
 - `terp guide module` prints an update that refuses `null` for a required column, beside a field that
   may be emptied. `terp guide service` prints `self._save` with all its arguments and its import. The
@@ -445,10 +446,6 @@ decision, 0001 onwards.
   in `__init__`, in a subclass, or by an assignment after the class. Such a list worked, but the
   class itself declares no such field. Declare both in the body of the same class, or make `sortable`
   a `property`. A shared base that only names the order can leave `model` to its subclasses.
-- **`terp rules exact-filter` and `terp rules order-number` answer `custom` for a module that an earlier
-  release wrote.** They compare its files with what `terp new module` writes today, and the comments
-  in there changed. Such a module keeps working. Declare the filter yourself (`terp guide service`),
-  or add the field with its migration (`terp guide migrations`). `terp rules date-order` works as before.
 - **The part about examples moved** from `terp guide business-rules` to `terp guide rule-examples`. Change
   the name where a text of your own sends somebody there.
 

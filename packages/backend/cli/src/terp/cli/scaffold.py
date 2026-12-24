@@ -26,7 +26,7 @@ from terp.cli.profiles import DEFAULT_PROFILE, ModuleProfile, get_profile
 from terp.cli.scaffold_access_test import access_test
 from terp.cli.scaffold_authority import plan_authority
 from terp.cli.scaffold_frontend import frontend_files
-from terp.cli.scaffold_rules import DECISIONS, service_rules, table_rule
+from terp.cli.scaffold_rules import RuleComments, manifest_rules, service_rules, table_rule
 from terp.core.decisions import DecisionLevel
 
 
@@ -90,7 +90,8 @@ def _table_name(name: str, registered: bool = False) -> str:
 
 
 def _models_py(
-    model: str, name: str, profile: ModuleProfile, level: DecisionLevel, registered: bool = False
+    model: str, name: str, profile: ModuleProfile, level: DecisionLevel, registered: bool = False,
+    comments: RuleComments = RuleComments.TODAY,
 ) -> str:
     core_imports = ", ".join(("BaseTable", *sorted((*profile.core_model_mixins, "RowAccess"))))
     extra_imports = "".join(f"{line}\n" for line in profile.model_import_lines)
@@ -118,7 +119,7 @@ class {model}({bases}, table=True):
     # in `terp guide ownership`. Test link mutations and cross-tenant denials too.
 {_row_access_py(profile)}
     name: str = Field(max_length=200, index=True)
-{table_rule(name, level)}'''
+{table_rule(name, level, comments)}'''
 
 
 def _schemas_py(model: str) -> str:
@@ -161,7 +162,10 @@ class {model}Read(BaseSchema):
 '''
 
 
-def _service_py(model: str, name: str, package: str, profile: ModuleProfile, level: DecisionLevel) -> str:
+def _service_py(
+    model: str, name: str, package: str, profile: ModuleProfile, level: DecisionLevel,
+    comments: RuleComments = RuleComments.TODAY,
+) -> str:
     base = profile.service_base
     return f'''\
 """``{name}`` service — CRUD is inherited from ``{base}`` (audited, OCC, scoped).
@@ -179,7 +183,7 @@ from {package}.modules.{name}.schemas import {model}Create, {model}Update
 
 class {model}Service({base}[{model}, {model}Create, {model}Update]):
     model = {model}
-{service_rules(level)}'''
+{service_rules(level, comments)}'''
 
 
 def _router_py(model: str, name: str, package: str, registered: bool) -> str:
@@ -250,10 +254,13 @@ _service = {model}Service()
 '''
 
 
-def _module_py(name: str, package: str, profile: ModuleProfile, level: DecisionLevel, registered: bool = False) -> str:
+def _module_py(
+    name: str, package: str, profile: ModuleProfile, level: DecisionLevel, registered: bool = False,
+    comments: RuleComments = RuleComments.TODAY,
+) -> str:
     model = _model_name(name)
     core_imports = ", ".join(sorted((*profile.policy_imports, "Decisions")))
-    expression, comment = DECISIONS[level]
+    expression, comment = manifest_rules(level, comments)
     imports = (
         f"from terp.core.module_names import ModuleOwnership\nfrom control_plane.modules import {name} as registry\n"
         if registered else ""
