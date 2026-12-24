@@ -26,6 +26,8 @@ describe("useErrorMessage", () => {
 
   it.each([
     ["rate_limited", 429, "Te veel verzoeken tegelijk. Wacht even en probeer het opnieuw."],
+    ["too_many_attempts", 429, "Te veel verzoeken tegelijk. Wacht even en probeer het opnieuw."],
+    ["password_checks_busy", 503, "Te veel verzoeken tegelijk. Wacht even en probeer het opnieuw."],
     ["request_too_large", 413, "Dit is te groot om te versturen. Maak het kleiner en probeer het opnieuw."],
     ["internal_error", 500, "Er ging iets mis op de server. Probeer het zo opnieuw."],
     ["idempotency_in_flight", 409, "Dit wordt nog verwerkt. Wacht even en kijk dan opnieuw."],

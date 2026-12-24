@@ -41,6 +41,9 @@ function builtInErrorMessages(strings: TerpStrings): ErrorMessages {
     conflict: strings.errorCodeConflict,
     stale_data: strings.errorCodeStaleData,
     rate_limited: strings.errorCodeRateLimited,
+    // The sign-in's own two: too many wrong passwords, and too many passwords to check at once.
+    too_many_attempts: strings.errorCodeRateLimited,
+    password_checks_busy: strings.errorCodeRateLimited,
     request_too_large: strings.errorCodeRequestTooLarge,
     internal_error: strings.errorCodeInternalError,
     // The middleware's own refusals. A malformed or reused idempotency key and a NaN in a body

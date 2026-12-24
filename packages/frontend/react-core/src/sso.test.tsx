@@ -128,4 +128,49 @@ describe("SSO login (ADR 0058)", () => {
     expect(failure).toHaveTextContent("Single sign-on failed. Try again.");
     expect(window.location.pathname).toBe("/");
   });
+
+  const FAILED = "Single sign-on failed. Try again.";
+
+  it.each([
+    ["internal_error", 500, "Something went wrong on the server. Try again in a moment."],
+    ["rate_limited", 429, "Too many requests at once. Wait a moment and try again."],
+    // The platform's words for this one ("Sign in to continue.") are for a session that ended.
+    ["authentication_required", 401, FAILED],
+    ["oidc_provider_unavailable", 502, FAILED],
+  ])("says why a provider button or a callback failed with %s", async (code, status, words) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) =>
+        (input as Request).url.includes("/api/v1/oidc/dex/")
+          ? json({ code, detail: "The server's sentence." }, status)
+          : json({}, 401),
+      ),
+    );
+    const screenOf = () =>
+      render(
+        <TerpProvider baseUrl="https://api.test">
+          <LoginView ssoProviders={[{ name: "dex" }]} />
+        </TerpProvider>,
+      );
+
+    window.history.replaceState({}, "", "/auth/callback/dex?code=c1&state=s1");
+    screenOf();
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+    cleanup();
+
+    screenOf();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with dex" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+  });
+
+  it("reads as before when the provider sends the visitor back without a code", async () => {
+    window.history.replaceState({}, "", "/auth/callback/dex?error=access_denied");
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => json({}, 401)));
+    render(
+      <TerpProvider baseUrl="https://api.test">
+        <LoginView ssoProviders={[{ name: "dex" }]} />
+      </TerpProvider>,
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(FAILED);
+  });
 });
