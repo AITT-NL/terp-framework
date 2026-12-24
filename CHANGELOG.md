@@ -204,6 +204,26 @@ decision, 0001 onwards.
   files module now declare their 206, a part of the file, and their 416. No answer of the app
   changes (ADR 0278).
 
+- **`terp inspect access` shows what a list offers.** Beside each service a module declares stands
+  `list`: the filters, sort orders and figures a caller may ask for, each with its column, and the
+  order when nobody asks for one. `append_only` says whether a row can still change. A declaration
+  that code works out is `null`. The record `authz-surface.json` stays the same.
+
+- **`terp inspect schema` shows what a column gets when nobody gives a value.** Each column has
+  `default`: `{"value": ...}`, `{"computed": ...}` with the name of the function,
+  `{"database": ...}` for what the database fills in, or `null`. The record `rules-surface.json`
+  stays the same.
+
+- **`terp inspect control-plane --app app.main:build` reads the composed app.** It shows every module
+  the app mounts, those of installed capabilities included, without a `--module` for each. It also
+  shows the request limit and the body size of each path that has its own, such as sign-in, read
+  from the layers that enforce them. Without `--app` the command works as before.
+
+- **`terp inspect control-plane` shows the response headers, the session cookie, how long a session
+  lasts and the size of a page.** They are the values of the process that runs the command, so
+  `environment` stands beside them. With `--app` it also names the file types an upload may be.
+  Every key that was there keeps its name and its meaning.
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
