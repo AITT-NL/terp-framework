@@ -68,6 +68,7 @@ from terp.cli import (
     guide_business_rules,
     guide_capability,
     guide_dataview,
+    guide_rule_examples,
     guide_rules,
     guide_deployment,
     guide_design,
@@ -108,6 +109,7 @@ from terp.cli.verify import (
 
 _GUIDE_TOPICS: dict[str, str] = {
     "business-rules": guide_business_rules.TOPIC,
+    "rule-examples": guide_rule_examples.TOPIC,
     "field-locks": guide_field_locks.TOPIC,
     "module": """\
 Add a module (the "10-minute module")
@@ -119,8 +121,9 @@ Add a module (the "10-minute module")
      class Invoice(BaseTable, table=True):
          number: str = Field(max_length=50, index=True, unique=True)
          amount_cents: int
+         note: str | None = Field(default=None, max_length=80)
          issued_at: datetime = Field(sa_type=UtcDateTime())   # an instant, stored as UTC
-   For decisions on a stored row, bind Rules on the model (terp guide business-rules).
+   A rule about a row goes on the model: terp guide business-rules starts with a table of them.
    Every timestamp column is UtcDateTime from terp.core: DateTime(timezone=True) stores the
    wall time on SQLite and is refused, and swapping it in needs no migration.
 
@@ -129,11 +132,15 @@ Add a module (the "10-minute module")
      class InvoiceCreate(BaseSchema):
          number: str = Field(max_length=50)
          amount_cents: int
+         note: str | None = Field(default=None, max_length=80)
          issued_at: datetime
      class InvoiceUpdate(BaseUpdateSchema):   # `version` is required (optimistic concurrency)
-         amount_cents: int | None = None
+         amount_cents: int = Field(default_factory=lambda: None)
+         note: str | None = Field(default=None, max_length=80)
      class InvoiceRead(BaseSchema):           # NOT the table model
-         id: uuid.UUID; number: str; amount_cents: int; issued_at: datetime; version: int
+         id: uuid.UUID; number: str; amount_cents: int; note: str | None
+         issued_at: datetime; version: int
+   An update may leave out either field; only note, whose column may be empty, takes null.
    A timestamp a client sends must carry its UTC offset: "2026-11-06T10:00:00" is a 422 at
    the field, "2026-11-06T10:00:00Z" is taken (ADR 0206). For the wall time of a place the
    app knows, type it Annotated[datetime, LocalTimeIn("Europe/Amsterdam")]: it arrives as
@@ -547,6 +554,11 @@ THE FAILURE MODE THIS EXISTS TO PREVENT
   makes it an admin "for now". Least privilege loses to a ten-second workaround. If
   you catch yourself widening a role to unblock one call, that call wants a
   permission - and the grant is one command (ADR 0089).
+
+IN THE FRONTEND
+
+  Show a button only to who may use it: "What a person may not do is not offered" in
+  `terp guide frontend`.
 
 LET THE FRONTEND'S COPIES STOP TYPE-CHECKING WHEN YOU RENAME ONE
 
@@ -1399,6 +1411,7 @@ Forms (react-core primitives)
       </Stack>
 - Field wraps label + control + hint/error for one field; Stack (vertical by default)
   lays out fields. A custom layout can use a sibling CSS Module.
+- Who may send it: "What a person may not do is not offered" in terp guide frontend.
 - Submit through the typed client: const client = useTerpClient();
   await unwrap(client.POST("/api/v1/invoices/", { body })); a failure throws ApiError
   ({code, status, requestId, fields}) — map codes to copy with useErrorMessage, show

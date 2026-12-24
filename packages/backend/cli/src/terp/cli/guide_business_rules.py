@@ -1,16 +1,41 @@
-"""The installed authoring recipe for declared business rules."""
+"""The installed authoring recipe for declared business rules.
 
-from terp.cli.guide_rule_examples import EXAMPLES, MEASURE
+Its first screen is a table: a reader has a rule in mind and needs the form it takes. The examples
+a rule needs are a topic of their own, ``rule-examples``.
+"""
 
 _DECLARE = """\
 Declared business rules
+
+Find your rule, and copy its line into Rules(...) on the table in models.py. Every write then keeps
+it. Import the names from terp.core. Name the rule's id in Decisions(...) in module.py.
+
+A number within limits
+    Invariant("stays.hours", (col("hours") >= 1) & (col("hours") <= 12), says="A stay is 1 to 12 hours.")
+Two dates in order, or days apart
+    Invariant("stays.length", col("ends_on") >= col("starts_on") + timedelta(days=2), says="A stay is at least two days.")
+  If ends_on may be empty: col("ends_on").is_null() | (the comparison), with the brackets.
+A field that is needed in some states
+    Invariant("stays.paid-on", ~col("status").equals("paid") | ~col("paid_on").is_null(), says="A paid stay has its date.")
+Which status may follow which, and who may do it
+    Transitions("stays.flow", "status", initial="open", moves={("open", "approved"): APPROVE, ("approved", "paid"): None}, says="Open, approved, paid.")
+  APPROVE is a Permission (terp guide permissions). None is everyone who may change the row.
+A calculated column
+    Derived("stays.to-pay", "to_pay", col("price") - col("discount"), says="To pay is the price less the discount.")
+  A formula subtracts and rounds. Any other calculation goes in the service.
+Fields nobody changes any more after approval
+    LockedFields(...): terp guide field-locks
+Who may do it, or whose row it is
+    No rule. Policy, Permission and row_access say it: terp guide access
+Other rows, other tables, today's date, a file
+    Code in the service (terp guide service), named with Custom(...) in Decisions(...).
+    uv run terp inspect decisions names the code that no entry describes.
 
 Start in the app root. Run `uv run terp inspect schema --format surface` to see
 the existing rule IDs, sentences, columns, formulas, moves and revision hashes.
 Prefer a declaration for a decision about one stored row. Custom service methods
 remain available for cross-row queries, external calls and other orchestration.
 Save their changes through BaseService so the table's declarations still run.
-Fields that stay fixed in some states, such as after approval: terp guide field-locks.
 
 The path, in order. Each step's check names what the next one needs:
 
@@ -19,10 +44,10 @@ The path, in order. Each step's check names what the next one needs:
 2. Generate the migration for any new column (`terp guide migrations`).
 3. Run `uv run pytest tests/<module> -q`. A declaration the runtime refuses fails
    here with its fix. Add a request test per move or limit, accepted and refused
-   (Exercise the decision, below).
+   (terp guide rule-examples).
 4. Run `uv run terp verify --profile quick`. Its notes list the examples each rule
    still needs, by move or limit, with the expected outcome. Prepare them in
-   rules-examples.json (Keep the cases, below).
+   rules-examples.json (terp guide rule-examples).
 The pin (rules-surface.json) and the confirmations (rules-approvals.json) are the
 owner's to record. Run verify to learn what it wants rather than reading how it works.
 
@@ -277,6 +302,8 @@ For a change affecting existing rows, scan a migrated database with approved
 cross-tenant read access. Exit 0 means the scan completed cleanly, 1 means row
 findings, and 2 means an incomplete scan. This reads stored values including
 archived rows. Exercise transition history and grants through write requests.
+
+Which cases a rule needs, how a Custom decision is verified and how to measure them: terp guide rule-examples
 """
 
-TOPIC = _DECLARE + EXAMPLES + _REVIEW + MEASURE + _DATA
+TOPIC = _DECLARE + _REVIEW + _DATA

@@ -16,7 +16,7 @@ Frontend module screens (@terpjs/react-core)
     raw fetch / XMLHttpRequest                 ->  useTerpClient() + unwrap (typed client)
     WebSocket / EventSource / sendBeacon       ->  the generated client (one egress path)
     inline style / global classes              ->  primitives or a sibling CSS Module
-    <a href="/...">                            ->  the router's Link (role-aware, no reload)
+    <a href="/...">                            ->  the router's Link (no reload)
     deep imports (@terpjs/*/src, @terpjs/*/dist)   ->  import from the package root only
     data-terp / data-terp-* anywhere in src    ->  compose the component that renders it
   The data-terp markers are react-core's own: its stylesheet and the runtime layout check
@@ -53,6 +53,11 @@ Frontend module screens (@terpjs/react-core)
 - User-facing text props are UiText (a plain string, or {id, message} for localization).
 - Data always flows through the generated client: useTerpClient() (typed from the backend
   OpenAPI export) and unwrap(...) which throws a typed ApiError carrying code/status.
+  A parameter goes in params:
+      client.GET("/api/v1/invoices/{item_id}",
+                 { params: { path: { item_id: id }, query: { status: "open" } } })
+  Never write `as any` on a client call: if the type check refuses the call, its address or
+  its parameter is wrong.
 - The one governed opt-out is a justified `// terp-allow-<rule>: <reason>` marker whose
   counts must exactly match the app's checked-in escape-hatch-budget.json (a ratchet).
 - Unit tests sit beside the code as src/**/*.test.tsx and run with
@@ -62,4 +67,27 @@ Frontend module screens (@terpjs/react-core)
   press Escape. Focus and the inert page behind a modal are not emulated there; they
   belong to the browser suite in conformance/.
 - Run the lint locally: npm --prefix frontend run lint (part of the gate).
+
+What a person may not do is not offered
+
+The server refuses it in any case. The screen asks first, so that nobody meets a button that
+ends in a refusal.
+
+- The route of a form, in module.tsx, names the role:
+      { path: "/invoices/new", view: "InvoiceForm", role: "editor" },
+- Every button that writes, and every link to such a route, stands in Authorized:
+      <Authorized action="write" module="invoices">
+        <Link to="/invoices/new">New invoice</Link>
+      </Authorized>
+  Where the server asks for a permission, name it too:
+      <Authorized action="write" module="invoices" permission="invoices.approve">
+        <Button onClick={approve}>Approve</Button>
+      </Authorized>
+  In a condition:
+      const mayWrite = useCan("write", "invoices");
+- action is what the module's Policy asks: "write" for EDITOR, "admin" for ADMIN.
+- Link and Button do not hide themselves. ResourceList hides its create form and row actions,
+  and the menu hides an entry that names a role. A route and an entry also take permission:.
+- The role of a route or an entry is the app-wide one. Where people have a role in the module
+  itself (terp guide permissions), leave it out there and keep Authorized.
 """

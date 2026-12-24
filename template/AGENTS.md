@@ -14,8 +14,8 @@ fails closed with precise, fixable messages.
   recipe (`module`, `service`, `policy`, `ownership`, `tenancy`, `events`,
   `business-rules`, `capability`, `migrations`, `rules`).
   Run `uv run terp guide --list --format json` for the installed topic index.
-- For a stored row decision, start with `uv run terp guide business-rules`. Bind the
-  rule on the model and compare its revision with the pin before owner review.
+- A rule about a row goes on its table, not in the service: look it up in the table at the
+  top of `uv run terp guide business-rules`. Compare its revision with the pin before owner review.
   Never replace the pin or record a decision to clear a failing check.
   Only the business owner records acceptance or retirement in `rules-approvals.json`.
 - **`uv run pytest`** — the architecture gate is the source of truth. **Green means

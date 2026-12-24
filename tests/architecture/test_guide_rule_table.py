@@ -43,9 +43,9 @@ class Stay(Base, table=True):
     ends_on: date
     status: str = Field(default="open", max_length=16)
     paid_on: date | None = None
-    nights: int
     price: Decimal = Field(max_digits=12, decimal_places=2)
-    total: Decimal = Field(default=Decimal(0), max_digits=12, decimal_places=2)
+    discount: Decimal = Field(max_digits=12, decimal_places=2)
+    to_pay: Decimal = Field(default=Decimal(0), max_digits=12, decimal_places=2)
     rules: ClassVar[Rules] = Rules(
         {rules}
     )
@@ -95,12 +95,12 @@ def test_the_first_screen_says_where_the_rest_belongs():
 
 
 def test_the_printed_rules_load_on_one_table_and_their_record_is_valid(tmp_path):
-    records = [rule.record() for rule in declared_rules(stay(tmp_path, "Invariant", "Transitions", "Derived"))]
+    records = declared_rules(stay(tmp_path, "Invariant", "Transitions", "Derived"))
     assert len(records) == len(printed())
     schema = json.loads((spec_dir() / "rules-declaration.schema.json").read_text(encoding="utf-8"))
     Draft202012Validator(schema).validate({"schemaVersion": 1, "rules": records})
     (flow,) = [record for record in records if record["kind"] == "transitions"]
-    assert {(move["from"], move["to"]): move["permission"] for move in flow["body"]["moves"]} == {
+    assert {(move["from"], move["to"]): move.get("permission") for move in flow["body"]["moves"]} == {
         ("open", "approved"): "stays.approve",
         ("approved", "paid"): None,
     }
@@ -126,8 +126,8 @@ def test_each_condition_means_what_its_line_says(tmp_path, values, refused):
         ends_on: date = MONDAY + timedelta(days=7)
         status: str = Field(default="open", max_length=16)
         paid_on: date | None = None
-        nights: int = 7
         price: Decimal = Decimal("80.50")
+        discount: Decimal = Decimal("5.25")
 
     class Stays(BaseService[table, Create, BaseUpdateSchema]):
         model = table
@@ -136,7 +136,7 @@ def test_each_condition_means_what_its_line_says(tmp_path, values, refused):
     Stays.model.__table__.create(engine)
     with Session(engine) as session:
         if refused is None:
-            assert Stays().create(session, Create(**values)).total == Decimal("563.50")
+            assert Stays().create(session, Create(**values)).to_pay == Decimal("75.25")
         else:
             with pytest.raises(ValidationFailedError) as answer:
                 Stays().create(session, Create(**values))
