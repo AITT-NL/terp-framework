@@ -986,6 +986,53 @@ export interface components {
             name: string | null;
         };
         /**
+         * TerpErrorAnswer
+         * @description How the app answers a request that it refuses or that fails.
+         */
+        TerpErrorAnswer: {
+            /**
+             * Code
+             * @description Which error this is. It is stable: let a program decide by it.
+             */
+            code: string;
+            /**
+             * Detail
+             * @description A sentence for a person. Its words can change.
+             */
+            detail: string;
+            /**
+             * Details
+             * @description Each reason, where the error has reasons of its own.
+             */
+            details?: components["schemas"]["TerpErrorReason"][];
+            /**
+             * Request Id
+             * @description Finds this request in the app's log.
+             */
+            request_id: string;
+        };
+        /**
+         * TerpErrorReason
+         * @description One reason for an error.
+         */
+        TerpErrorReason: {
+            /**
+             * Code
+             * @description Which reason this is. It is stable, as the error's code is.
+             */
+            code: string;
+            /**
+             * Loc
+             * @description The field it is about. Empty when it is about the whole request.
+             */
+            loc: string;
+            /**
+             * Msg
+             * @description A sentence for a person. Its words can change.
+             */
+            msg: string;
+        };
+        /**
          * TerpRole
          * @description Every role name this app's modules declare, for the same reason.
          * @enum {string}
@@ -1115,7 +1162,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1148,7 +1204,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1177,7 +1242,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1198,6 +1272,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessModelRead"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1228,7 +1311,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1264,7 +1356,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1294,7 +1395,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1332,7 +1442,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1366,7 +1485,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1399,7 +1527,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1420,6 +1557,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
+                };
+            };
         };
     };
     "auth.refresh": {
@@ -1438,6 +1584,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessToken"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1471,7 +1626,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1504,7 +1668,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1535,7 +1708,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1564,7 +1746,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1599,7 +1790,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1635,7 +1835,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1670,7 +1879,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1700,7 +1918,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1721,6 +1948,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CurrentUser"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1758,7 +1994,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1791,7 +2036,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1822,7 +2076,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1857,7 +2120,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1888,7 +2160,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1919,7 +2200,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };
@@ -1954,7 +2244,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["HTTPValidationError"] | components["schemas"]["TerpErrorAnswer"];
+                };
+            };
+            /** @description Any other answer is an error. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerpErrorAnswer"];
                 };
             };
         };

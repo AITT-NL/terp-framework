@@ -1,6 +1,7 @@
 # ADR 0041 — Frontend contract: the `terp openapi` export seam (Phase 4 kickoff)
 
-- Status: Accepted
+- Status: Accepted. Amended by [ADR 0278](0278-the-api-contract-says-what-an-error-looks-like.md):
+  the document also names the platform's error answers
 - Date: 2026-06-29
 - Phase: 4 (Frontend contract + Stack A), design §7 / §13
 - Relates to: ADR 0020 (`response_model` is never a table model), ADR 0030
