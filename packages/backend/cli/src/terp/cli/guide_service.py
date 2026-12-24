@@ -81,6 +81,13 @@ def create_batch(service, session, items):
       # route: status: str | None = None  ->  typed, and it shows up in OpenAPI
       rows, total = service.list(session, skip=..., limit=..., filters={"status": status},
                                  sort=sort)
+  Every name in default_sort must be in sortable, created_at too: for newest first, add
+  SortField("created_at", Invoice.created_at) and write default_sort = ("-created_at",).
+  Without default_sort the order is oldest first. The minus sign belongs in default_sort,
+  never in the name of a SortField, and its column carries no .desc() or .nulls_last().
+  A wrong shape, a name used twice, a sort by a relationship and a default order that
+  sortable does not declare are refused when the class is defined, and the message says
+  what to write. An accepted class is no proof that its list opens: request it in a test.
   None values are dropped, so an absent optional parameter needs no branching. Filters
   compose ON TOP of base_query(), so row scope and business_filters() still apply —
   they cannot widen a read. Don't write a list() override to do this by hand. A
