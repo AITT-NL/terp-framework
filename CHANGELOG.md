@@ -180,8 +180,8 @@ decision, 0001 onwards.
 
 - **A filter or sort declaration that cannot work is refused when the app starts.** `filterable`,
   `sortable` and `default_sort` took anything. Words where a `SortField` belongs made every request
-  of that list fail with a 500. A default order that `sortable` does not declare gave a 400 on
-  every request that named no order. Of two filters with one name only the last one applied, and
+  that sorts the list fail with a 500. A default order that `sortable` does not declare gave a 400
+  on every request that named no order. Of two filters with one name only the last one applied, and
   nothing said so. Such a service is now refused when Python reads its class, as a wrong statistic
   already was. One message names the class, every mistake in it and the line to write. It is a
   `ServiceDeclarationError`, which is a `TypeError`. `terp verify` shows the whole message, also in

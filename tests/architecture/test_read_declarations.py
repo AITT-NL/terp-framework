@@ -1,8 +1,8 @@
 """A filter or sort declaration that cannot work is refused when the service is defined.
 
 ``filterable``, ``sortable`` and ``default_sort`` say what a caller may ask of a list. A wrong one
-used to be found by the first request: words where ``SortField`` belongs were a 500 on every list,
-and a default order that ``sortable`` does not declare was a 400 on every list that named no
+used to be found by the first request: words where ``SortField`` belongs were a 500 on every list that
+sorts, and a default order that ``sortable`` does not declare was a 400 on every list that named no
 order. Of two filters with one name only the last applied, and nothing said so. The class is now
 refused when it is defined, in one message that names every mistake and what to write. A
 declaration that works stays accepted, in each form that worked before.
