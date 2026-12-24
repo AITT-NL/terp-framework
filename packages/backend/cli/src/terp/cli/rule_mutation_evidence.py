@@ -6,7 +6,7 @@ from itertools import islice, product
 from math import prod
 
 from terp.cli.rule_condition_examples import _candidate, _condition
-from terp.cli.rule_consistency import _domain
+from terp.cli.rule_consistency import _domain, paired_columns
 from terp.cli.rule_decimal_examples import decimal_column
 from terp.cli.rule_kinds import unhandled_kind
 from terp.cli.rule_mutants import formula_value
@@ -145,7 +145,7 @@ def _json_values(row):
     return {k: rendered(v) if isinstance(v, (Decimal, date)) else v for k, v in row.items()}
 
 
-def _partition(column, literals, paired=False):
+def _partition(column, literals, paired=()):
     values = _domain(column, literals, paired)
     if column["type"] == "decimal":
         return sorted(
@@ -185,20 +185,18 @@ def condition_witness(rule, edited, peers, editable):
             guards.append(_condition(peer["body"]["condition"]))
             fields.update(peer["columns"])
     literals = {name: set() for name in fields}
-    paired = set()
+    paired = paired_columns((original, variant, *guards))
     size = 0
     for cond in (original, variant, *guards):
         for leaf in leaves(cond):
             size += 1
-            if isinstance(leaf, Comparison) and isinstance(leaf.limit, ColumnRef):
-                paired.update(leaf.fields)
-            elif isinstance(leaf, Comparison):
+            if isinstance(leaf, Comparison) and not isinstance(leaf.limit, ColumnRef):
                 literals[leaf.field].add(leaf.limit)
     if any(
         fields[k]["type"] == "text" and vals == {""} for k, vals in literals.items()
     ):
         return "unresolved", None
-    domains = [_partition(col, literals[k], k in paired) for k, col in fields.items()]
+    domains = [_partition(col, literals[k], paired.get(k, ())) for k, col in fields.items()]
     if prod(map(len, domains)) * size > 100_000:
         return "unresolved", None
     masked = False
