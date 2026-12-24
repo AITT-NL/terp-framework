@@ -181,7 +181,7 @@ services:
     # Healthy while the heartbeat its loop writes is fresh (ADR 0191). The probe
     # reads a file in the container, so it needs no HTTP, no database and no app.
     healthcheck:
-      test: ["CMD", "python", "-I", "-S", "-c", "import json, os, sys, time; name = 'terp-' + sys.argv[1] + '.heartbeat'; homes = [os.environ.get(key) for key in ('TMPDIR', 'TEMP', 'TMP')] + ['/tmp', '/var/tmp', '/usr/tmp', '.']; paths = [os.path.join(home, name) for home in homes if home]; beat = json.load(open(next(filter(os.path.exists, paths), name))); age = time.time() - beat['at']; print(json.dumps({'heartbeat': sys.argv[1], 'age_seconds': round(age, 1), 'stale_after_seconds': beat['stale_after']})); sys.exit(age > beat['stale_after'])", "worker"]
+      test: ["CMD", "python", "-I", "-S", "-c", "import json, os, sys, time; name = 'terp-' + sys.argv[1] + '.heartbeat'; homes = [os.environ.get(key) for key in ('TMPDIR', 'TEMP', 'TMP')] + ['/tmp', '/var/tmp', '/usr/tmp', '.']; paths = [os.path.join(home, name) for home in homes if home]; beat = json.load(open(next(filter(os.path.exists, paths), paths[0]))); age = time.time() - beat['at']; print(json.dumps({'heartbeat': sys.argv[1], 'age_seconds': round(age, 1), 'stale_after_seconds': beat['stale_after']})); sys.exit(age > beat['stale_after'])", "worker"]
       interval: 15s
       timeout: 5s
       retries: 2
@@ -214,7 +214,7 @@ services:
     # Healthy while the heartbeat its loop writes is fresh (ADR 0191). The probe
     # reads a file in the container, so it needs no HTTP, no database and no app.
     healthcheck:
-      test: ["CMD", "python", "-I", "-S", "-c", "import json, os, sys, time; name = 'terp-' + sys.argv[1] + '.heartbeat'; homes = [os.environ.get(key) for key in ('TMPDIR', 'TEMP', 'TMP')] + ['/tmp', '/var/tmp', '/usr/tmp', '.']; paths = [os.path.join(home, name) for home in homes if home]; beat = json.load(open(next(filter(os.path.exists, paths), name))); age = time.time() - beat['at']; print(json.dumps({'heartbeat': sys.argv[1], 'age_seconds': round(age, 1), 'stale_after_seconds': beat['stale_after']})); sys.exit(age > beat['stale_after'])", "scheduler"]
+      test: ["CMD", "python", "-I", "-S", "-c", "import json, os, sys, time; name = 'terp-' + sys.argv[1] + '.heartbeat'; homes = [os.environ.get(key) for key in ('TMPDIR', 'TEMP', 'TMP')] + ['/tmp', '/var/tmp', '/usr/tmp', '.']; paths = [os.path.join(home, name) for home in homes if home]; beat = json.load(open(next(filter(os.path.exists, paths), paths[0]))); age = time.time() - beat['at']; print(json.dumps({'heartbeat': sys.argv[1], 'age_seconds': round(age, 1), 'stale_after_seconds': beat['stale_after']})); sys.exit(age > beat['stale_after'])", "scheduler"]
       interval: 15s
       timeout: 5s
       retries: 2

@@ -63,7 +63,7 @@ DEFAULT_COMMANDS = {
 
 #: How a probe's Python starts (ADR 0263): ``-I`` reads no Python setting from the environment
 #: and imports nothing from the working directory, ``-S`` skips the installed packages. Both
-#: probes need the standard library alone, and starting is most of what a check costs.
+#: probes need the standard library alone, so a check does not pay for finding the packages.
 PROBE_PYTHON = ("python", "-I", "-S", "-c")
 
 #: The fixed probe an ``api`` unit's healthcheck runs, with its liveness path as the one
@@ -93,14 +93,15 @@ HEALTH_PROBE = (
 #: is past the bound the writer declared or there is no heartbeat to read. Standard library
 #: only: no HTTP, no database, no import of the app. The writer asks ``tempfile`` for its
 #: directory; importing that costs as much as the rest of this check, so the directories it
-#: tries are written out here, in its order (ADR 0263).
+#: tries are written out here, in its order (ADR 0263). Where none has the file, the check opens
+#: the first of them, so that the reason in the health log says where the heartbeat should be.
 HEARTBEAT_PROBE = (
     "import json, os, sys, time; "
     "name = 'terp-' + sys.argv[1] + '.heartbeat'; "
     "homes = [os.environ.get(key) for key in ('TMPDIR', 'TEMP', 'TMP')] "
     "+ ['/tmp', '/var/tmp', '/usr/tmp', '.']; "
     "paths = [os.path.join(home, name) for home in homes if home]; "
-    "beat = json.load(open(next(filter(os.path.exists, paths), name))); "
+    "beat = json.load(open(next(filter(os.path.exists, paths), paths[0]))); "
     "age = time.time() - beat['at']; "
     "print(json.dumps({'heartbeat': sys.argv[1], 'age_seconds': round(age, 1), "
     "'stale_after_seconds': beat['stale_after']})); "
