@@ -85,8 +85,9 @@ class AccessTokenClaims:
     #: when a second factor was also proved. Empty for a token minted before this
     #: claim existed, which is the honest answer rather than a guessed one.
     amr: tuple[str, ...] = ()
-    #: The token's ``exp``, in seconds since 1970. It says how long the claims may be used
-    #: and nothing about the subject, so it takes no part in comparing two of them.
+    #: When the claims stop counting, in seconds since 1970: the token's ``exp``, or under a
+    #: retired key the end of :data:`FALLBACK_VERIFY_WINDOW` where that comes first. It says
+    #: nothing about the subject, so it takes no part in comparing two of them.
     expires_at: int = field(default=0, compare=False)
 
 
@@ -192,7 +193,8 @@ def _verify(token: str) -> dict:
     The current derivation verifies first; a **signature** mismatch (and only that)
     moves on to the next key, so an access token issued just before an upgrade or a
     key rotation stays valid (ADR 0076, ADR 0189). A token that verifies under a
-    retired key is honoured only inside :data:`FALLBACK_VERIFY_WINDOW` of its ``iat``.
+    retired key is honoured only inside :data:`FALLBACK_VERIFY_WINDOW` of its ``iat``, and
+    the ``exp`` returned for it is never later than the end of that window.
     Any other verification failure — expired, wrong ``aud``/``iss``, a missing
     required claim — is final and never retried against another key.
     """
@@ -212,8 +214,11 @@ def _verify(token: str) -> dict:
             continue
         except jwt.PyJWTError as exc:
             raise AuthenticationError() from exc
-        if retired and not _within_fallback_window(payload):
-            raise AuthenticationError()
+        if retired:
+            if not _within_fallback_window(payload):
+                raise AuthenticationError()
+            window_end = int(payload["iat"]) + int(FALLBACK_VERIFY_WINDOW.total_seconds())
+            payload["exp"] = min(int(payload["exp"]), window_end)
         return payload
     raise AuthenticationError() from rejected
 

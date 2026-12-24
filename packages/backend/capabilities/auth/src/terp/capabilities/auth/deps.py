@@ -61,7 +61,7 @@ def _claims(connection: HTTPConnection, token: str) -> AccessTokenClaims:
     """The claims of *token*, checked once per request (ADR 0276).
 
     The tenant middleware and the provider both need them. A checked token's claims stay on
-    the request's scope, for that same token and until it expires, and go with the request.
+    the request's scope, for that same token and until ``expires_at``, and go with the request.
     A refused token raises :class:`AuthenticationError` and leaves nothing behind.
     """
     known = connection.scope.get(_CLAIMS_SCOPE_KEY)
