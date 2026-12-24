@@ -41,6 +41,10 @@ decision, 0001 onwards.
   that kept the template's. That page had no test, so the update itself turned the check red.
   `frontend/src/modules/home/Home.test.tsx` now comes with the page of the blank layout.
 
+- **`terp verify --only <check>` no longer calls the whole profile green.** Its last line said
+  "profile full is green" after a run of one check. It now names the checks that ran. The exit code
+  and the JSON output are the same.
+
 - The comment in `frontend/src/main.tsx` said that replacing `public/favicon.svg` also changes the
   logo in the shell and on the sign-in screen. That is so only while `shell.brand.logo` in
   `layout-contract.json` names the file. A new app does. An app from before 0.53.0 adds it itself.
