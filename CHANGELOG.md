@@ -101,6 +101,12 @@ decision, 0001 onwards.
 - **The web tier and a static site run two nginx workers.** The base image started one for every
   processor of the server, so on a server with 16 processors one app ran 16 (ADR 0263).
 
+- **Every read costs less processor time.** The request session judges each shape of a statement
+  once, where it had SQLAlchemy compile the statement again at every read only to see which tables
+  it reads. In the example app a list or a single row takes 26 to 30% less processor time, and a
+  create or a change 15 to 23% less. The same reads are refused as before, and whether a table is
+  row-scoped is still asked at every read (ADR 0266).
+
 - **`terp inspect decisions` names the code a module has of its own.** A module that names no
   decision was shown as "no business decision", also when its service refused a booking shorter
   than two days. The view now names each function, method and lambda in the module's folder, with
