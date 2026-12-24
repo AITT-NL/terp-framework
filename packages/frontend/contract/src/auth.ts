@@ -28,7 +28,13 @@ export type CurrentUser = components["schemas"]["CurrentUser"];
 export type Action = "read" | "write" | "admin";
 
 export interface AuthSession {
-  /** Exchange credentials for a session; resolves to the signed-in user. */
+  /**
+   * Exchange credentials for a session; resolves to the signed-in user.
+   *
+   * Rejects with an `Error` when it did not work. In the React stack that is an `ApiError`
+   * when the server answered with a refusal: its `code` says which (`too_many_attempts`,
+   * `internal_error`), for a sign-in screen of an app's own.
+   */
   login(credentials: Credentials): Promise<CurrentUser>;
   /** End the session (revokes the token at the backend, ADR 0031). */
   logout(): Promise<void>;

@@ -1074,9 +1074,10 @@ jobs:
         run: uv run python tools/copier_round_trip.py --copier "uvx copier"
 
       # The reference app is held to `terp verify` itself, not to a list restated here: the
-      # quick profile is every static check (env seams, the workbench declaration, deploy
-      # safety, production readiness, the gate over all three source roots, the declared
-      # package boundaries, the frontend's). The steps above already ran the rest of `full`.
+      # quick profile is every read of the app opened once and every static check (env seams, the
+      # workbench declaration, deploy safety, production readiness, the gate over all three source
+      # roots, the declared package boundaries, the frontend's). The steps above already ran the
+      # rest of `full`.
       - name: Hold the reference app to its own verify profile (reference)  # zizmor: ignore[adhoc-packages]
         if: matrix.variant == 'reference'
         working-directory: /tmp/acceptance-app
