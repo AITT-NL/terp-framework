@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from terp.core import (
+    ErrorDetail,
     WriteSessionDep,
     ModuleAccess,
     ModuleSpec,
@@ -23,6 +24,7 @@ from terp.core import (
     Principal,
     Roles,
     SessionDep,
+    ValidationFailedError,
     get_principal,
     operation,
 )
@@ -51,6 +53,29 @@ router = APIRouter(tags=["users"])
 # too — not just the short-lived access token. For an app that issues no refresh tokens this
 # is a harmless no-op (the family query returns nothing).
 _service = UsersService(refresh_revoker=RefreshTokenService().revoke_all_for_user)
+
+
+def _refuse_undeclared_role(request: Request, rank: int) -> None:
+    """Refuse *rank* unless the app declares a role with it, and say which ones it declares.
+
+    An account with another rank could not sign in (ADR 0265). The declared roles come back in
+    ``details``, as the access API answers an undeclared permission, so a user editor can offer
+    them. ``create_app`` records the control plane on ``app.state``; an app put together
+    without it has declared no roles to ask.
+    """
+    plane = getattr(request.app.state, "terp_control_plane", None)
+    if plane is None or plane.permissions.has_rank(rank):
+        return
+    raise ValidationFailedError(
+        f"This app declares no role with rank {rank}. The roles it declares are listed in the details.",
+        details=(
+            ErrorDetail(code="undeclared_role", loc="role", msg=f"no role has rank {rank}"),
+            *(
+                ErrorDetail(code="declared_role", loc=str(role.rank), msg=role.name)
+                for role in sorted(plane.permissions.roles, key=lambda role: role.rank)
+            ),
+        ),
+    )
 
 
 @router.get("/", response_model=Page[UserRead])
@@ -82,7 +107,8 @@ def list_users(
 
 @router.post("/", response_model=UserRead, status_code=201)
 @operation(USERS_PROVISION)
-def provision_user(payload: UserProvision, session: WriteSessionDep) -> UserRead:
+def provision_user(request: Request, payload: UserProvision, session: WriteSessionDep) -> UserRead:
+    _refuse_undeclared_role(request, payload.role)
     return UserRead.model_validate(_service.create(session, payload))
 
 
@@ -95,11 +121,14 @@ def get_user(user_id: uuid.UUID, session: SessionDep) -> UserRead:
 @router.patch("/{user_id}", response_model=UserRead)
 @operation(USERS_UPDATE)
 def update_user(
+    request: Request,
     user_id: uuid.UUID,
     payload: UserAdminUpdate,
     session: WriteSessionDep,
     principal: Principal | None = Depends(get_principal),
 ) -> UserRead:
+    if payload.role is not None:
+        _refuse_undeclared_role(request, payload.role)
     return UserRead.model_validate(
         _service.update(
             session,

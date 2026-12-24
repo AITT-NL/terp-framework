@@ -5,7 +5,8 @@ user's stored rank to a :class:`~terp.core.Role` **through the app's
 ``PermissionModel``** — so a consumer-defined role (any rank the model registers)
 authenticates without being coerced to the fixed three-tier ``Roles`` enum. The
 model defaults to the compatibility ladder, so a 3-tier app needs no wiring; a
-richer app passes its own ``PermissionModel`` (e.g. the control plane's).
+richer app passes its own ``PermissionModel`` (e.g. the control plane's). A rank the model
+does not register is refused with ``undeclared_role`` (ADR 0265).
 
 It also backs **session revocation** (ADR 0031): :meth:`token_is_current` is the
 ``TokenValidator`` a revocable principal provider runs every request (the user must
@@ -38,6 +39,7 @@ from terp.core import (
     project_permissions,
 )
 
+from terp.capabilities.identity.declared_role import declared_role
 from terp.capabilities.identity.models import FederatedIdentity, User
 from terp.capabilities.identity.service_accounts import ServiceAccountService
 
@@ -142,7 +144,7 @@ class IdentityService:
         """Build the typed principal for *user*, resolving its stored rank to a role."""
         return AuthenticatedPrincipal(
             id=user.id,
-            role=self._permission_model.role_for_rank(user.role),
+            role=declared_role(self._permission_model, user.id, user.role),
             token_version=user.token_version,
         )
 
@@ -162,7 +164,7 @@ class IdentityService:
         user = self.get_by_id(session, principal.id)
         if user is None:
             raise AuthenticationError()
-        role = self._permission_model.role_for_rank(user.role)
+        role = declared_role(self._permission_model, user.id, user.role)
         return CurrentUser(
             id=user.id,
             email=user.email,

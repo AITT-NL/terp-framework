@@ -65,9 +65,10 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal, cast, get_args
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import ColumnElement, and_, or_
+from sqlalchemy import BigInteger, ColumnElement, Integer, Numeric, and_, literal, or_
 from sqlalchemy.orm.attributes import InstrumentedAttribute
 
+from terp.core._storable_values import bits_of
 from terp.core.errors import ValidationFailedError
 from terp.core.timestamps import require_offset
 
@@ -100,6 +101,8 @@ def _in_range(name: str, value: object, column: InstrumentedAttribute) -> object
     Found here, it is a 400 that names the filter. A bound that is a date and time is
     otherwise left as it is: a ``UtcDateTime`` column converts it, and a plain one compares
     it as it always did.
+
+    A whole number is never refused for its size: no row holds it, and that is the answer.
     """
     if (_is_day(value) or isinstance(value, str | bytes | bytearray)) and _holds_timestamps(column):
         value = require_offset(name, value)
@@ -111,7 +114,24 @@ def _in_range(name: str, value: object, column: InstrumentedAttribute) -> object
             raise ValidationFailedError(
                 f"Filter {name!r} is outside the range of a timestamp."
             ) from exc
+    if type(value) is int and isinstance(column.type, Integer):
+        return _comparable(value, bits_of(column.type))
     return value
+
+
+def _comparable(value: int, bits: int) -> object:
+    """*value*, for a comparison with a whole-number column of *bits* bits.
+
+    The statement gives a number the type of the column it is compared with, and the server
+    refuses one that the type cannot hold. Such a number brings a wider type of its own. Past 64
+    bits every number compares the same with every row, so one that each database can read stands
+    for them all.
+    """
+    if -(1 << (bits - 1)) <= value < 1 << (bits - 1):
+        return value
+    if -(2**63) <= value < 2**63:
+        return literal(value, BigInteger())
+    return literal(2**64 if value > 0 else -(2**64), Numeric())
 
 
 def _escape_like(value: str) -> str:

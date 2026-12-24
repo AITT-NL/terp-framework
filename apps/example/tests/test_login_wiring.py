@@ -31,6 +31,7 @@ from terp.capabilities.identity import IdentityService
 from terp.core import (
     ControlPlane,
     OperationCatalog,
+    PermissionDeniedError,
     PermissionModel,
     Principal,
     RateLimit,
@@ -77,8 +78,11 @@ def test_default_model_fails_closed_on_a_rank_it_does_not_define(engine: Engine)
     with Session(engine) as session:
         _make_user(session, email="lead@example.com", password="pw", rank=25)
         # The default 3-tier model has no rank 25 → no token is minted for an unmodeled role.
-        with pytest.raises(ValueError):
+        # It is a refusal the caller can read, not an error of the server (ADR 0265).
+        with pytest.raises(Exception) as refused:
             IdentityService().authenticate(session, "lead@example.com", "pw")
+    assert isinstance(refused.value, PermissionDeniedError)
+    assert refused.value.code == "undeclared_role"
 
 
 def test_authenticate_still_rejects_a_bad_password(engine: Engine) -> None:

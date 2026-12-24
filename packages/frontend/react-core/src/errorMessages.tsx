@@ -33,6 +33,7 @@ function builtInErrorMessages(strings: TerpStrings): ErrorMessages {
     validation_failed: strings.errorCodeValidationFailed,
     // The field says what it needs; this is the sentence for a form without that field.
     required_value: strings.errorCodeValidationFailed,
+    value_not_storable: strings.errorCodeValidationFailed,
     invalid_token: strings.errorCodeInvalidToken,
     authentication_required: strings.errorCodeAuthenticationRequired,
     permission_denied: strings.errorCodePermissionDenied,
