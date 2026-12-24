@@ -12,6 +12,7 @@ import decimal
 import operator
 import uuid
 from collections.abc import Callable, Iterator
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -19,8 +20,11 @@ import pytest
 from fastapi import APIRouter, Form, Query
 from fastapi.testclient import TestClient
 from sqlalchemy import (
+    ARRAY,
+    JSON,
     BigInteger,
     Column,
+    Date,
     Float,
     FromClause,
     Integer,
@@ -34,6 +38,7 @@ from sqlalchemy.orm import configure_mappers, registry
 from sqlalchemy.orm.attributes import set_attribute
 from sqlalchemy.types import TypeDecorator
 from sqlmodel import Field, Session, SQLModel, create_engine, select
+from sqlmodel.sql.sqltypes import AutoString
 from starlette.requests import HTTPConnection
 
 from terp.capabilities.audit import AuditEvent, persist_audit
@@ -98,6 +103,20 @@ class _Label(BaseTable, table=True):
     sample_id: uuid.UUID = Ref("storable_sample.id", on_delete=OnDelete.NO_ACTION)
     words: str | None = Field(default=None, max_length=80, sa_column_kwargs={"name": "label_text"})
     copies: int = Field(default=1, sa_type=BigInteger)
+
+
+def _list_of(item: Any, **options: Any) -> Any:
+    """A column that holds a list. Only PostgreSQL has one, so SQLite keeps the list as JSON."""
+    return ARRAY(item, **options).with_variant(JSON(), "sqlite")
+
+
+class _Shelf(BaseTable, table=True):
+    __tablename__ = "storable_shelf"
+
+    words: list[str] = Field(default_factory=list, sa_type=_list_of(AutoString()))
+    pages: list[list[int]] = Field(default_factory=list, sa_type=_list_of(Integer, dimensions=2))
+    prices: list[Decimal] = Field(default_factory=list, sa_type=_list_of(Numeric(4, 2)))
+    days: list[date] | None = Field(default=None, sa_type=_list_of(Date))
 
 
 class _SampleCreate(BaseSchema):
@@ -194,6 +213,13 @@ def test_a_column_is_as_wide_as_it_is_on_the_database_in_use(session: Session) -
     }
 
 
+@pytest.fixture
+def deployed() -> Iterator[None]:
+    """Commit as a deployment does: a value the check of a save cannot compare is not refused."""
+    with commit_validation.pytest_mode("report"):
+        yield
+
+
 @pytest.mark.parametrize(
     ("field", "kept", "refused", "ends"),
     [
@@ -203,12 +229,16 @@ def test_a_column_is_as_wide_as_it_is_on_the_database_in_use(session: Session) -
         ("amount", Decimal("0E+20"), Decimal("1E+8"), "99999999.99"),
         ("amount", Decimal(1), Decimal("Infinity"), "99999999.99"),
         ("whole", Decimal("999.4"), Decimal("999.5"), "999"),
+        ("amount", 99999999.994, 99999999.995, "99999999.99"),
+        ("amount", -99999999.99, -1e8, "99999999.99"),
+        ("amount", 0.5, float("inf"), "99999999.99"),
     ],
 )
 def test_an_amount_is_kept_as_long_as_it_rounds_to_its_digits(
-    session: Session, field: str, kept: Any, refused: Any, ends: str
+    session: Session, field: str, kept: Any, refused: Any, ends: str, deployed: None
 ) -> None:
-    """An app may calculate under a context that forbids rounding, so the check never rounds."""
+    """An app may calculate under a context that forbids rounding, so the check never rounds. The
+    server reads a floating point number in 15 digits, and the check reads the same number."""
     with decimal.localcontext(decimal.Context(prec=3, traps=[decimal.Inexact, decimal.Rounded])):
         good = _refusal(lambda: _saved(session, **{field: kept}))
         refusal = _refusal(lambda: _saved(session, **{field: refused}))
@@ -217,13 +247,6 @@ def test_an_amount_is_kept_as_long_as_it_rounds_to_its_digits(
         assert _reasons(refusal) == {field: f"{field} is a number outside -{ends} to {ends}."}
     else:
         assert _reasons(refusal) == {}
-
-
-@pytest.fixture
-def deployed() -> Iterator[None]:
-    """Commit as a deployment does: a value the check of a save cannot compare is not refused."""
-    with commit_validation.pytest_mode("report"):
-        yield
 
 
 def test_a_number_without_a_limit_has_none(session: Session, deployed: None) -> None:
@@ -243,6 +266,7 @@ def test_not_a_number_is_what_the_server_keeps(terp_pg_url: str, deployed: None)
     SQLModel.metadata.create_all(engine, tables=[_Sample.__table__])
     with Session(engine) as session:
         assert _saved(session, amount=Decimal("NaN")).amount.is_nan()
+        assert _saved(session, amount=float("nan")).amount.is_nan()
     engine.dispose()
 
 
@@ -264,6 +288,32 @@ def test_an_ordinary_text_is_kept(session: Session) -> None:
 
 def test_a_column_type_of_the_apps_own_judges_for_itself(session: Session) -> None:
     assert _saved(session, own="a\x00b").own == "ab"
+
+
+def test_each_item_of_a_list_is_judged_as_a_column_of_its_type(terp_pg_url: str) -> None:
+    engine = create_engine(terp_pg_url)
+    SQLModel.metadata.create_all(engine, tables=[_Shelf.__table__])
+
+    def shelf(**values: Any) -> _Shelf:
+        row = _Shelf(**values)
+        session.add(row)
+        session.flush()
+        return row
+
+    with Session(engine) as session:
+        full = shelf(
+            words=["a", "\N{GRINNING FACE}"], pages=[[1, 2**31 - 1]], prices=[Decimal("99.99")], days=[date(2026, 1, 1)]
+        )
+        session.refresh(full)
+        assert (full.words[1], full.pages) == ("\N{GRINNING FACE}", [[1, 2**31 - 1]])
+        assert _refusal(shelf) is None, "an empty list has nothing to judge"
+        refusal = _refusal(lambda: shelf(words=["a", "b\x00"], pages=[[1], [2**31]], prices=[Decimal(1), 100]))
+    engine.dispose()
+    assert _reasons(refusal) == {
+        "words": _SENTENCE,
+        "pages": "pages is a number outside -2147483648 to 2147483647.",
+        "prices": "prices is a number outside -99.99 to 99.99.",
+    }
 
 
 # --------------------------------------------------------------------------- #
