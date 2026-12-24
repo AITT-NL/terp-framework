@@ -1,6 +1,8 @@
 """``terp inspect control-plane``: the authority map, as text, JSON or a Mermaid diagram.
 
 A view of the control plane an app declares, never a second source of truth (ADR 0011).
+With ``--app`` it reads the composed app: every module it mounts, and the limits of each path
+from the layers ``create_app`` installed, so the document says what a request meets.
 """
 
 from __future__ import annotations
@@ -8,16 +10,61 @@ from __future__ import annotations
 import importlib
 import json
 import re
+import sys
 from collections.abc import Sequence
+from typing import Any
 
+from fastapi import FastAPI
+
+from terp.cli._appref import load_app, push_app_root
 from terp.cli._cors_view import cors_json, cors_label
-from terp.core import ControlPlane, ModuleSpec
+from terp.core import BootError, ControlPlane, ModuleSpec, get_settings
+from terp.core._request_rate import RateLimitMiddleware
+from terp.core._request_size import RequestSizeLimitMiddleware
+
+#: The plane a scaffolded app declares, read when neither ``--object`` nor ``--app`` is given.
+_DECLARED = "control_plane:control_plane"
+
+
+def add_control_plane_parser(inspect_subcommands: Any) -> None:
+    parser = inspect_subcommands.add_parser(
+        "control-plane",
+        help="Roles, permissions and which module each one has authority over; with --app "
+        "every module of the composed app and the limits of each path",
+    )
+    parser.add_argument(
+        "--object",
+        default=None,
+        help="Dotted object to inspect (default: control_plane:control_plane)",
+    )
+    parser.add_argument(
+        "--module",
+        action="append",
+        default=[],
+        help="Dotted ModuleSpec to include (may be repeated)",
+    )
+    parser.add_argument(
+        "--app",
+        default=None,
+        help="Composed FastAPI app or factory (e.g. app.main:build): read its control plane, "
+        "every module it mounts and the limits of each path (without --object and --module)",
+    )
+    parser.add_argument(
+        "--app-root",
+        default=".",
+        help="Directory placed first on sys.path so --app imports (default: .)",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("text", "mermaid", "json"),
+        default="text",
+        help="Output format (default: text)",
+    )
 
 
 def _mermaid_id(prefix: str, name: str) -> str:
     """A Mermaid-safe node id (``prefix_`` + non-alphanumerics collapsed to ``_``)."""
     return f"{prefix}_{re.sub(r'[^0-9A-Za-z_]', '_', name)}"
-
 
 
 def _load_control_plane(dotted: str) -> ControlPlane:
@@ -40,23 +87,123 @@ def _load_module_spec(dotted: str) -> ModuleSpec:
     return candidate
 
 
+def _load_composed_app(dotted: str, app_root: str) -> FastAPI:
+    """The app *dotted* names, or a sentence that says why there is none to read."""
+    push_app_root(app_root)
+    try:
+        app = load_app(dotted)
+    except BootError as exc:
+        raise SystemExit(f"the app does not start: {exc}") from exc
+    if getattr(app.state, "terp_module_specs", None) is None:
+        raise SystemExit(
+            f"{dotted!r} was not composed by terp.core.create_app; "
+            "name the app's own factory, for example --app app.main:build"
+        )
+    return app
+
+
 def inspect_control_plane(
-    dotted: str = "control_plane:control_plane",
+    dotted: str | None = None,
     *,
     modules: Sequence[str] = (),
+    app: str | None = None,
+    app_root: str = ".",
     fmt: str = "text",
 ) -> str:
-    """Return an authority map for *dotted* control plane (text or mermaid)."""
-    plane = _load_control_plane(dotted)
-    specs = [_load_module_spec(module) for module in modules]
+    """Return the authority map of a declared control plane, or of the composed *app*."""
+    composed: FastAPI | None = None
+    if app is None:
+        plane = _load_control_plane(dotted or _DECLARED)
+        specs = [_load_module_spec(module) for module in modules]
+    elif dotted is not None or modules:
+        raise SystemExit(
+            "--app reads the control plane and every module from the composed app; "
+            "leave out --module and --object"
+        )
+    else:
+        composed = _load_composed_app(app, app_root)
+        plane = composed.state.terp_control_plane
+        specs = list(composed.state.terp_module_specs)
     if fmt == "mermaid":
         return _render_mermaid(plane, specs)
     if fmt == "json":
-        return _render_json(plane, specs)
-    return _render_text(plane, specs)
+        return _render_json(plane, specs, composed)
+    return _render_text(plane, specs, composed)
 
 
-def _render_json(plane: ControlPlane, specs: Sequence[ModuleSpec]) -> str:
+def _installed_by_path(app: FastAPI, layer: type) -> dict[str, Any] | None:
+    """The limits by path *layer* was installed with, or ``None`` when *app* has no such layer."""
+    for installed in app.user_middleware:
+        if installed.cls is layer:
+            return dict(sorted((installed.kwargs.get("overrides") or {}).items()))
+    return None
+
+
+def _rate_limit_json(requests: int, window_seconds: int) -> dict[str, Any]:
+    return {"enabled": requests > 0, "requests": requests, "window_seconds": window_seconds}
+
+
+def _security_json(plane: ControlPlane, app: FastAPI | None) -> dict[str, Any]:
+    """The security policy; with *app*, also the limits by path its layers were given."""
+    security = plane.security
+    general = security.rate_limit
+    shown: dict[str, Any] = {
+        "cors": cors_json(security.cors),
+        "rate_limit": _rate_limit_json(general.requests, general.window_seconds),
+        "max_request_bytes": security.max_request_bytes,
+        "trusted_proxy_hops": security.trusted_proxy_hops,
+        "request_id_header": security.request_id_header,
+        # As sent outside `local`, where the line that asks for HTTPS is added.
+        "headers": security.headers.as_headers(include_hsts=True),
+        "expose_api_docs": security.expose_api_docs,
+    }
+    if app is not None:
+        rates = _installed_by_path(app, RateLimitMiddleware)
+        shown["rate_limit"]["by_path"] = (
+            None
+            if rates is None
+            else {path: _rate_limit_json(*limit) for path, limit in rates.items()}
+        )
+        shown["max_request_bytes_by_path"] = _installed_by_path(app, RequestSizeLimitMiddleware)
+    return shown
+
+
+def _settings_json(app: FastAPI | None) -> dict[str, Any]:
+    """What a caller meets of this process's settings, each picked by name, never dumped.
+
+    A name is added here only after a look at whether every reader of the document may see
+    its value: settings also hold keys and the address of the database.
+    """
+    current = get_settings()
+    shown: dict[str, Any] = {
+        "environment": current.ENVIRONMENT,
+        "sessions": {
+            "cookie": {
+                "name": current.REFRESH_COOKIE_NAME,
+                "path": current.REFRESH_COOKIE_PATH,
+                "same_site": current.REFRESH_COOKIE_SAMESITE,
+                "secure": current.refresh_cookie_secure,
+            },
+            "idle_seconds": current.REFRESH_TOKEN_TTL_SECONDS,
+            "absolute_seconds": current.REFRESH_FAMILY_TTL_SECONDS,
+            "reuse_grace_seconds": current.REFRESH_ROTATION_GRACE_SECONDS,
+        },
+        "pages": {
+            "default": current.PAGINATION_DEFAULT_LIMIT,
+            "max": current.PAGINATION_MAX_LIMIT,
+        },
+    }
+    # Read only when the app loaded it: this command does not need the capability.
+    files = sys.modules.get("terp.capabilities.files")
+    if app is not None and files is not None:
+        allowed = files.active_allowed_content_types()
+        shown["files"] = {"allowed_content_types": None if allowed is None else list(allowed)}
+    return shown
+
+
+def _render_json(
+    plane: ControlPlane, specs: Sequence[ModuleSpec], app: FastAPI | None = None
+) -> str:
     """Render the authority map as JSON — the structured introspection seam for
     external tooling (e.g. Terp Studio) that must not import ``terp.*``."""
     payload = {
@@ -103,17 +250,7 @@ def _render_json(plane: ControlPlane, specs: Sequence[ModuleSpec]) -> str:
             "denylist_size": len(plane.passwords.denylist),
             "relaxed_reason": plane.passwords.relaxed_reason,
         },
-        "security": {
-            "cors": cors_json(plane.security.cors),
-            "rate_limit": {
-                "enabled": plane.security.rate_limit.enabled,
-                "requests": plane.security.rate_limit.requests,
-                "window_seconds": plane.security.rate_limit.window_seconds,
-            },
-            "max_request_bytes": plane.security.max_request_bytes,
-            "trusted_proxy_hops": plane.security.trusted_proxy_hops,
-            "request_id_header": plane.security.request_id_header,
-        },
+        "security": _security_json(plane, app),
         "schedules": [
             {
                 "name": schedule.name,
@@ -126,6 +263,7 @@ def _render_json(plane: ControlPlane, specs: Sequence[ModuleSpec]) -> str:
             )
         ],
         "job_system_actor": plane.job_system_actor_id is not None,
+        **_settings_json(app),
     }
     return json.dumps(payload, indent=2)
 
@@ -151,7 +289,9 @@ def _module_json(spec: ModuleSpec) -> dict[str, object]:
     }
 
 
-def _render_text(plane: ControlPlane, specs: Sequence[ModuleSpec]) -> str:
+def _render_text(
+    plane: ControlPlane, specs: Sequence[ModuleSpec], app: FastAPI | None = None
+) -> str:
     lines = ["Roles"]
     for role in sorted(plane.permissions.roles, key=lambda item: item.rank):
         lines.append(f"  {role.name} ({role.rank})")
@@ -196,19 +336,7 @@ def _render_text(plane: ControlPlane, specs: Sequence[ModuleSpec]) -> str:
     lines.append("")
     lines.append("Security")
     lines.append(f"  cors {cors_label(plane.security.cors)}")
-    rate_limit = plane.security.rate_limit
-    lines.append(
-        "  rate_limit "
-        + (
-            f"{rate_limit.requests}/{rate_limit.window_seconds}s"
-            if rate_limit.enabled
-            else "DISABLED"
-        )
-    )
-    lines.append(
-        f"  max_request_bytes={plane.security.max_request_bytes}  "
-        f"trusted_proxy_hops={plane.security.trusted_proxy_hops}"
-    )
+    lines.extend(_security_lines(_security_json(plane, app)))
     lines.append("")
     lines.append("Schedules")
     if not plane.schedules.schedules:
@@ -218,7 +346,51 @@ def _render_text(plane: ControlPlane, specs: Sequence[ModuleSpec]) -> str:
             f"  {schedule.name}  {schedule.cron}  -> {schedule.job.name}  "
             f"misfire={schedule.misfire.value}"
         )
+    lines.append("")
+    lines.extend(_settings_lines(_settings_json(app)))
     return "\n".join(lines)
+
+
+def _rate_label(limit: dict[str, Any]) -> str:
+    return f"{limit['requests']}/{limit['window_seconds']}s" if limit["enabled"] else "DISABLED"
+
+
+def _security_lines(security: dict[str, Any]) -> list[str]:
+    rate_limit = security["rate_limit"]
+    lines = [f"  rate_limit {_rate_label(rate_limit)}"]
+    for path, limit in (rate_limit.get("by_path") or {}).items():
+        lines.append(f"    {path} {_rate_label(limit)}")
+    lines.append(
+        f"  max_request_bytes={security['max_request_bytes']}  "
+        f"trusted_proxy_hops={security['trusted_proxy_hops']}"
+    )
+    for path, size in (security.get("max_request_bytes_by_path") or {}).items():
+        lines.append(f"    {path} {size} bytes")
+    if "max_request_bytes_by_path" not in security:
+        lines.append("  a module may have limits of its own: --app app.main:build shows them")
+    lines.append("  headers, outside local")
+    lines.extend(f"    {name}: {value}" for name, value in security["headers"].items())
+    docs = "served" if security["expose_api_docs"] else "not served"
+    lines.append(f"  API docs in production: {docs}")
+    return lines
+
+
+def _settings_lines(settings: dict[str, Any]) -> list[str]:
+    sessions, pages = settings["sessions"], settings["pages"]
+    cookie = sessions["cookie"]
+    lines = [
+        f"Settings, as this process runs, in environment {settings['environment']}",
+        f"  refresh cookie {cookie['name']}  path={cookie['path']}  "
+        f"same_site={cookie['same_site']}  secure={cookie['secure']}",
+        f"  a session ends after {sessions['idle_seconds']}s without use and "
+        f"{sessions['absolute_seconds']}s in any case; "
+        f"a refresh token just replaced is accepted {sessions['reuse_grace_seconds']}s longer",
+        f"  a page holds {pages['default']} rows, at most {pages['max']}",
+    ]
+    if "files" in settings:
+        allowed = settings["files"]["allowed_content_types"]
+        lines.append(f"  an upload may be: {'every type' if allowed is None else ', '.join(allowed)}")
+    return lines
 
 
 def _policy_label(spec: ModuleSpec) -> str:

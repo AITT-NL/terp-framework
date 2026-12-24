@@ -973,9 +973,12 @@ def test_a_declaration_code_works_out_is_null_and_the_text_says_so(
     assert text.count("worked out in code") == 1
 
 
-def test_a_wrong_item_in_a_declaration_does_not_break_the_command() -> None:
-    entry = _listed(sortable=("email",))
+@pytest.mark.parametrize("declared", [("email",), "email", None], ids=["item", "text", "none"])
+def test_a_wrong_declaration_does_not_break_the_command(declared: object) -> None:
+    entry = _listed(sortable=declared)
     assert entry["list"]["sort"] == [{"name": None, "column": None}]
+    text = render_access_graph(_listed_graph(sortable=declared))
+    assert "    sorts: <not readable>\n" in text
 
 
 def test_a_service_of_another_kind_claims_no_list() -> None:

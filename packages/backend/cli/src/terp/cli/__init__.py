@@ -22,6 +22,7 @@ from terp.cli.access import (
 from terp.cli.apidocs import api_docs
 from terp.cli.capabilities import render_capabilities
 from terp.cli.control_plane_view import (
+    add_control_plane_parser,
     _load_control_plane as _load_control_plane,
     _load_module_spec as _load_module_spec,
     _render_json as _render_json,
@@ -2278,27 +2279,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "(add --format json for a machine-readable answer)",
     )
     inspect_subcommands = inspect_parser.add_subparsers(dest="inspect_command", required=True)
-    control_plane_parser = inspect_subcommands.add_parser(
-        "control-plane",
-        help="Roles, permissions and which module each one has authority over",
-    )
-    control_plane_parser.add_argument(
-        "--object",
-        default="control_plane:control_plane",
-        help="Dotted object to inspect (default: control_plane:control_plane)",
-    )
-    control_plane_parser.add_argument(
-        "--module",
-        action="append",
-        default=[],
-        help="Dotted ModuleSpec to include (may be repeated)",
-    )
-    control_plane_parser.add_argument(
-        "--format",
-        choices=("text", "mermaid", "json"),
-        default="text",
-        help="Output format (default: text)",
-    )
+    add_control_plane_parser(inspect_subcommands)
     jobs_inspect_parser = inspect_subcommands.add_parser(
         "jobs",
         help="Every declared background job, its schedule and its owning module",
@@ -3237,7 +3218,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = _build_parser()
     args = parser.parse_args(argv)
     if args.command == "inspect" and args.inspect_command == "control-plane":
-        emit(inspect_control_plane(args.object, modules=args.module, fmt=args.format))
+        emit(
+            inspect_control_plane(
+                args.object,
+                modules=args.module,
+                app=args.app,
+                app_root=args.app_root,
+                fmt=args.format,
+            )
+        )
         return
     if args.command == "inspect" and args.inspect_command == "jobs":
         emit(render_jobs(args.object))

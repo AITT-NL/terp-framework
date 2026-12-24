@@ -8,7 +8,7 @@ external tooling can visualize the data model without importing
 ``terp.*`` — and reconciles it fail-visibly, mirroring the access graph:
 
 * **``tables``** — every mapped table, attributed to its owning migration tree
-  (``module`` + ``kind``) with its column/foreign-key detail and the enforced
+  (``module`` + ``kind``) with its column/foreign-key detail, each column's default and the enforced
   kernel traits (``BaseTable`` lineage, soft-delete / owned / tenant-scoped /
   actor-stamped).
 * **``unowned_tables``** — mapped tables whose model module NO migration tree
@@ -43,6 +43,7 @@ from collections.abc import Iterable, Sequence
 
 from sqlmodel import SQLModel
 
+from terp.cli.column_defaults import default_json, default_lines
 from terp.cli.rule_text import rule_lines
 from terp.core import ActorStampedMixin, BaseTable, OwnedMixin, SoftDeleteMixin, declared_rules
 from terp.core._rule_records import require_supported_rule
@@ -134,6 +135,7 @@ def _column_json(column: object) -> dict[str, object]:
         "nullable": bool(column.nullable),  # type: ignore[attr-defined]
         "primary_key": bool(column.primary_key),  # type: ignore[attr-defined]
         "unique": bool(column.unique),  # type: ignore[attr-defined]
+        "default": default_json(column),
     }
 
 
@@ -356,6 +358,7 @@ def _render_schema_text(graph: dict[str, object]) -> str:
             f"  {table['name']:24} {owner:12} {table['kind'] or '!':10} "
             f"{table['model']:20} {flags or '-'}"
         )
+        lines.extend(default_lines(table["columns"]))
         rules = {rule["id"]: rule for rule in table.get("rules", ())}
         for rule in rules.values():
             lines.append(f"    {rule['id']} [{', '.join(rule['reads'])}]  {rule['says']}")

@@ -126,6 +126,7 @@ class _FakeColumn:
         self.nullable = False
         self.primary_key = primary_key
         self.unique = False
+        self.default = self.server_default = self.identity = self.computed = None
 
 
 class _FakeTable:
