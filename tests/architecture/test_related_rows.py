@@ -114,6 +114,22 @@ def test_visibility_and_mutation_paths(engine):
             assert not session.exec(apply_row_scope(RelationalEntry, select(RelationalEntry))).all()
 
 
+def test_a_missing_relation_is_named_before_a_later_save(engine):
+    """Bob may see the row and not remove it, whatever version he saw (ADR 0029, ADR 0254)."""
+    alice, bob, project = uuid4(), uuid4(), uuid4()
+    service = RelationalAssignments()
+    with Session(engine) as session, bind_audit_actor(alice):
+        key = service.create(session, Create(assignee_id=alice, project_id=project)).id
+    with engine.begin() as conn:
+        conn.execute(sa.insert(RelationalMembership).values(id=uuid4(), project_id=project, member_id=bob))
+    with WriteGuardedSession(engine) as session, bind_request_reader(bob, Roles.EDITOR):
+        assert service.get(session, key).status == "open"
+        with engine.begin() as conn:
+            conn.execute(sa.update(RelationalAssignment.__table__).values(version=2))
+        with pytest.raises(PermissionDeniedError):
+            service.delete(session, key)
+
+
 def test_incomplete_or_invalid_paths_refuse():
     with pytest.raises(ValueError, match="read relation"):
         RowAccess.related(read=[])
