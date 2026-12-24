@@ -64,6 +64,12 @@ class OwnError(BaseSchema):
     reason: str = Field(max_length=100)
 
 
+class TerpErrorAnswer(BaseSchema):
+    """A schema of an app that has the name of the platform's."""
+
+    amount: float
+
+
 class WeakThingError(ValidationFailedError):
     status_code = 422
     code = "weak_thing"
@@ -277,6 +283,18 @@ def test_a_422_that_is_made_right_brings_its_schemas() -> None:
     assert answers["default"] == own
     assert _schema(answers["422"]) == {"anyOf": [_FIELD_LIST, _ERROR]}
     assert _ADDED_SCHEMAS <= document["components"]["schemas"].keys()
+
+
+def test_an_apps_own_schema_of_that_name_is_not_replaced() -> None:
+    """Its success answers are described by it, and they have to stay right."""
+    router = APIRouter()
+
+    @router.get("/")
+    def one() -> TerpErrorAnswer:
+        return TerpErrorAnswer(amount=1)
+
+    document = create_app([ModuleSpec(name="own", router=router, policy=Policy.default())]).openapi()
+    assert document["components"]["schemas"]["TerpErrorAnswer"]["properties"].keys() == {"amount"}
 
 
 def test_everything_else_in_the_document_is_what_fastapi_writes() -> None:
