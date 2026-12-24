@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import runpy
 import shlex
@@ -297,7 +298,8 @@ SENTENCE = 'answers[].body.detail "Not here." became "Gone."'
 
 
 def test_a_kind_is_reported_once_with_its_cases_and_its_command(folder: pathlib.Path) -> None:
-    before = texts(folder)
+    for path in folder.glob("*.json"):
+        os.utime(path, ns=(0, 0))
     found = Book(folder).compare(Recited(CHANGED))
     assert found == {
         SENTENCE: ["a: one", "b: three"],
@@ -310,7 +312,7 @@ def test_a_kind_is_reported_once_with_its_cases_and_its_command(folder: pathlib.
     assert "in 2 case(s): a: one; b: three" in text
     assert f"{COMMAND} --accept {shlex.quote(SENTENCE)}" in text
     assert f"{COMMAND} --record" in text
-    assert texts(folder) == before, "a comparison writes nothing"
+    assert {path.stat().st_mtime_ns for path in folder.glob("*.json")} == {0}, "a comparison writes nothing"
 
 
 def test_a_long_list_of_cases_is_shown_by_three_names() -> None:
