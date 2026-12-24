@@ -22,8 +22,14 @@ from control_plane import control_plane
 from terp.capabilities.audit import AuditEvent
 from terp.capabilities.identity import RefreshToken, RefreshTokenService, User
 from terp.capabilities.mail import MAIL_SEND, CapturingMailTransport, MailSettings, configure_mail, reset_mail
-from terp.capabilities.users import AccountDeletion, SelfService, UsersService, build_accounts_module
-from terp.core import InMemoryThrottleStore, InProcessJobQueue, JobCatalog
+from terp.capabilities.users import (
+    AccountDeletion,
+    SelfService,
+    UserProvision,
+    UsersService,
+    build_accounts_module,
+)
+from terp.core import InMemoryThrottleStore, InProcessJobQueue, JobCatalog, Roles
 from terp.core._internal.session_guard import WriteGuardedSession
 from terp.core.jobs import reset_jobs_runtime
 
@@ -192,3 +198,13 @@ def test_sessions_that_cannot_be_ended_keep_the_account(
     assert raised == ["the store of the sessions is not there"]
     assert before == (_account(db_engine, leaving), _sessions(db_engine, leaving), _audited(db_engine, leaving))
     assert device.get("/api/v1/me/").status_code == 200
+
+
+def test_a_new_account_has_no_sessions_to_end(db_session: Session) -> None:
+    ended: list[uuid.UUID] = []
+    users = UsersService(refresh_revoker=lambda session, user_id: ended.append(user_id))
+
+    created = users.create(db_session, UserProvision(email=_STAYING, password=_PASSWORD, role=Roles.VIEWER)).id
+    assert ended == []
+    users.delete(db_session, created)
+    assert ended == [created]
