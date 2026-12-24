@@ -111,6 +111,23 @@ decision, 0001 onwards.
 - **The web tier and a static site run two nginx workers.** The base image started one for every
   processor of the server, so on a server with 16 processors one app ran 16 (ADR 0263).
 
+- **Every read costs less processor time.** The request session judges each shape of a statement
+  once, where it had SQLAlchemy compile the statement again at every read only to see which tables
+  it reads. In the example app a list or a single row takes 26 to 30% less processor time, and a
+  create or a change 15 to 23% less. The same reads are refused as before, and whether a table is
+  row-scoped is still asked at every read (ADR 0266).
+
+- **An app that was not told where it runs does not start on a database server.** `ENVIRONMENT` is
+  `local` when nobody sets it, so an app without its settings used development defaults on a real
+  database. It now says what is missing and does not start. An `ENVIRONMENT` that is empty in the
+  process, and not given in `.env`, is refused on any database. A checkout without settings, or
+  with SQLite, starts as before (ADR 0270).
+
+- **`staging` and `production` name the settings that are missing.** `staging` now refuses a
+  `SECRET_KEY` or `DATABASE_URL` it was not given, and an example value as key. `production`
+  already refused, and now says "DATABASE_URL is not set" where it said that SQLite is not allowed
+  (ADR 0270).
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
@@ -229,6 +246,45 @@ decision, 0001 onwards.
 - **A check or a tool of your own that reads the profile** finds `python -I -S -c` where it said
   `python -c`, and a heartbeat's interval of 15 seconds with 2 retries. The line the check prints
   is the same.
+- **An app that you host yourself, without our image or our production profile,** needs two lines
+  in its environment or its `.env`:
+
+  ```bash
+  ENVIRONMENT=production
+  SECRET_KEY=<at least 32 characters, for example from: openssl rand -hex 32>
+  ```
+
+  Without the first it no longer starts on a database server. An app that Terp Studio or our
+  production profile deploys has both already. So has our image, unless you give it another
+  `ENVIRONMENT`.
+  - With `production` people reach the app over HTTPS. Over plain http they are signed out when
+    they load a page again (`docs/DEPLOYMENT.md`).
+  - A new `SECRET_KEY` ends every session. People sign in again.
+  - If the app gets a new `SECRET_KEY` and keeps sealed values (two-factor sign-in, webhook
+    secrets, sealed configuration), seal them again first. The app cannot read them otherwise.
+    Stop the app. Before you add the two lines, run this where the app runs, with the settings it
+    has now:
+
+    ```bash
+    ENVIRONMENT=local python -c "from terp.core import settings; print(settings.SECRET_KEY)"
+    ENVIRONMENT=local SECRET_KEY=<new> SECRET_KEY_DECRYPT_FALLBACKS=<old> terp secrets reseal
+    ```
+
+    The first command shows the key the app used until now. That is `<old>` in the second. They
+    say `local` for these two commands only, because production refuses a short key, also in this
+    list.
+- **An app that runs with `ENVIRONMENT=staging`** needs a `SECRET_KEY` and a `DATABASE_URL` of its
+  own. The two points above about a new `SECRET_KEY` hold there too.
+- **A checkout with a database server of your own** needs `ENVIRONMENT=local` in `.env`. The
+  Compose workbench, and a checkout without a database or with SQLite, need nothing.
+- **An empty `ENVIRONMENT`**, such as a field left blank in a form, has to get a value, or go.
+- **A test or a script that starts the app** with only `ENVIRONMENT=staging` also gives it a
+  `SECRET_KEY` and a `DATABASE_URL`. One that gives the address of a database server also says
+  `ENVIRONMENT`.
+- **A test that sets `settings.DATABASE_URL` to a database server** also says where the app runs:
+  `monkeypatch.setattr(settings, "ENVIRONMENT", "local")`. Without it the check `backend-tests` of
+  `terp verify` is red with "ENVIRONMENT is not set" where `TERP_TEST_POSTGRES_URL` is set, so
+  usually in CI and not on a developer's machine.
 
 ## 0.54.0 — 2026-12-23
 

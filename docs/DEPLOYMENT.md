@@ -121,11 +121,24 @@ can route these clients privately while keeping the browser allowlist in place.
 Production is **fail-fast**: with `ENVIRONMENT=production` the app refuses to boot on a
 weak `SECRET_KEY`, `DEBUG=true`, SQLite, CORS `*`, or an insecure refresh cookie
 (`terp.core.config`, mirrored by the structure tests in
-`tests/architecture/test_prod_profile.py`).
+`tests/architecture/test_prod_profile.py`). A `SECRET_KEY` or `DATABASE_URL` it was not given
+is named first, as "not set".
+
+The profile and the generated image set `ENVIRONMENT` themselves. An app you host another way,
+such as a service on a server or an image of your own, has to be told where it runs (ADR 0270):
+
+- Without `ENVIRONMENT` it does not start on a database server. The refusal names
+  `ENVIRONMENT=production`, for where people use the app, and `ENVIRONMENT=local`, for where it
+  is developed.
+- With an `ENVIRONMENT` that is empty in the process, such as a form field left blank, and not
+  given in `.env`, it does not start on any database. The empty value would also hide the one an
+  image sets.
+- With `ENVIRONMENT=staging` it refuses a missing `SECRET_KEY` or `DATABASE_URL`, and an example
+  value as key. The other demands of production do not hold there.
 
 | Variable | Required | Notes |
 |---|---|---|
-| `ENVIRONMENT` | yes | `production` (set by the profile) |
+| `ENVIRONMENT` | yes | `production` (set by the profile and by the generated image); `staging` and `local` are the other two (ADR 0270) |
 | `SECRET_KEY` | yes | ≥ 32 chars; signs access tokens and seals values at rest, each through a key derived for that use (ADR 0055, 0189) |
 | `SECRET_KEY_FALLBACKS` | no | Previous keys, comma-separated, that only **verify** signatures, each for its own lifetime (ADR 0076, 0189); each ≥ 32 chars, never `SECRET_KEY` itself — see [Rotating `SECRET_KEY`](#rotating-secret_key) |
 | `SECRET_KEY_DECRYPT_FALLBACKS` | no | Previous keys, comma-separated, that only **decrypt** values sealed at rest, until `terp secrets reseal` has moved them (ADR 0189); same rules |

@@ -18,6 +18,10 @@
   2026-10-21. 0182 and 0183 are reserved for other records.
 - **Amended 2026-12-12:** decisions 7 and 8 no longer reach a bind mount; see the amendment after
   decision 8.
+- **Amended 2026-12-24** by
+  [ADR 0270](0270-an-app-that-was-not-told-where-it-runs-does-not-start-on-a-database-server.md):
+  `staging` refuses a missing `SECRET_KEY` or `DATABASE_URL` and an example key. What else it
+  guarantees stays open.
 - **Relates:** amends [ADR 0110](0110-an-app-declares-which-parts-of-its-dev-topology-are-load-bearing.md)
   decision 5 (dev stays dev, now held from both files) and, for this file only, decision 3's
   never-red list (an unknown key is refused here) and
@@ -574,6 +578,7 @@ left is the reverse of a generated adoption, back to `own`. `terp inspect` stays
   seed refusal. A tool that wants to run a
   seeded copy of the production image as `staging` needs a framework ADR that first says what
   `staging` guarantees, with `requiredIn` kept in step. Seed policy is never a field of this file.
+  (Since 2026-12-24 `staging` has two guardrails of its own, ADR 0270.)
 
 ## How it was built
 
