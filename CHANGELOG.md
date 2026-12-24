@@ -185,6 +185,15 @@ decision, 0001 onwards.
   the review work as for every rule. The examples and the review print the days. A rule about today
   or about hours stays in the service (ADR 0271).
 
+- **The sign-in screen says why it did not work.** It told everybody to check their credentials,
+  also after too many attempts, when the server failed and when no answer came. It now says to wait
+  a moment, that something went wrong on the server, or that the server cannot be reached, in the
+  language of the app. A wrong address or password reads as before. The app's own words for a code
+  (`errorMessages`) are used here too. Single sign-on does the same for a code that has a wording.
+
+- `auth.login` rejects with an `ApiError` when the server refused, so a sign-in screen of your own
+  can read its `code`. It was an `Error` that only said "login failed".
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
@@ -364,6 +373,11 @@ decision, 0001 onwards.
   `terp rules check-data` lists the stored rows the new rule would refuse. The owner's sentence then
   comes in `details[0].msg` of the refusal, as for every declared rule, and no longer in `detail`. A
   test that reads it there turns the check `backend-tests` red until it reads the new place.
+- **A frontend test of your own that expects "Sign-in failed. Check your credentials."** after
+  another answer than a wrong address or password now finds the sentence for that answer. After a
+  429 it is "Too many requests at once. Wait a moment and try again."
+- **A sign-in screen of your own** needs no change. If it shows the `message` of the error, it now
+  shows the server's sentence where it showed "login failed".
 
 ## 0.54.0 — 2026-12-23
 
