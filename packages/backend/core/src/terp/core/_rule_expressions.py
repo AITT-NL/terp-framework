@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import (
     ROUND_CEILING,
     ROUND_DOWN,
@@ -49,14 +49,15 @@ def plain_text_type(sql_type) -> String | None:
 VOCABULARY = (
     "A declared condition compares a decimal, integer, date or datetime column with a "
     'constant or with another column of its type, through <, <=, > and >=: col("capacity") '
-    '>= 1, col("ends_at") > col("starts_at"). col("status").equals("draft") or '
-    '.not_equals("void") tests a text column, and col("closed_at").is_null() a nullable '
-    "one. Join them with &, | and ~."
+    '>= 1, col("ends_at") > col("starts_at"). A date can stand a number of days from '
+    'another: col("ends_on") >= col("starts_on") + timedelta(days=2). '
+    'col("status").equals("draft") or .not_equals("void") tests a text column, and '
+    'col("closed_at").is_null() a nullable one. Join them with &, | and ~.'
 )
 
 #: Where a rule the vocabulary cannot say goes instead.
 ELSEWHERE = (
-    "A rule it cannot say, such as arithmetic on dates, a rule relative to now or one "
+    "A rule it cannot say, such as one relative to today, one that counts hours or one "
     "over other rows, is checked in the service: override create or update, raise "
     "ValidationFailedError, then return the super() call (terp guide business-rules)."
 )
@@ -105,11 +106,13 @@ ORDERINGS = ("<", "<=", ">", ">=")
 
 @dataclass(frozen=True)
 class Comparison(Condition):
-    """*field* against *limit*: a constant, or another column (a :class:`ColumnRef`)."""
+    """*field* against *limit*: a constant, or another column (a :class:`ColumnRef`). Of two
+    date columns, the other one can be moved by a number of *days* (ADR 0271)."""
 
     field: str
     operator: str
     limit: Decimal | int | str | date | ColumnRef
+    days: int = 0
 
     def __post_init__(self):
         if self.operator not in (*ORDERINGS, "==", "!="):
@@ -183,26 +186,103 @@ class _Operand:
         return Rounded(self, mode)
 
     def __sub__(self, other: Formula) -> Subtraction:
+        if _is_distance(other):
+            raise TypeError(f"Only a date column moves by days. {_DISTANCE}")
         if not isinstance(other, (ColumnRef, Subtraction, Rounded)):
             raise TypeError("A declared subtraction needs two column expressions")
         return Subtraction(self, other)
+
+
+#: The form each refusal of another spelling of a distance ends with.
+_DISTANCE = (
+    'Write a distance between two dates as col("ends_on") >= col("starts_on") + '
+    "timedelta(days=2)."
+)
+#: The most days two dates can be apart.
+_FARTHEST = (date.max - date.min).days
+
+
+def _is_distance(value: object) -> bool:
+    """Whether an author means *value* as a distance. A bare number does not say its unit, so
+    it is refused, with the form that does."""
+    return isinstance(value, timedelta) or type(value) is int
+
+
+def _whole_days(value: object) -> int:
+    if (
+        not isinstance(value, timedelta)
+        or value != timedelta(days=value.days)
+        or abs(value.days) > _FARTHEST
+    ):
+        raise TypeError(
+            f"A date moves by whole days, at most {_FARTHEST} of them; got {value!r}. {_DISTANCE}"
+        )
+    return value.days
+
+
+@dataclass(frozen=True)
+class ShiftedDate:
+    """A date column moved by whole days. It is one side of a comparison and nothing else
+    (ADR 0271)."""
+
+    field: str
+    days: int
+
+    def __bool__(self) -> bool:
+        raise TypeError("A declared expression cannot run as a Python truth test.")
+
+    def _turned(self, operator: str, value: object) -> Comparison:
+        # The moved column stands right however the author writes it, so one rule has one record.
+        if not isinstance(value, ColumnRef):
+            raise TypeError(f"A moved date is compared with another date column. {_DISTANCE}")
+        return Comparison(value.field, operator, ColumnRef(self.field), self.days)
+
+    def __le__(self, value: ColumnRef) -> Comparison:
+        return self._turned(">=", value)
+
+    def __ge__(self, value: ColumnRef) -> Comparison:
+        return self._turned("<=", value)
+
+    def __lt__(self, value: ColumnRef) -> Comparison:
+        return self._turned(">", value)
+
+    def __gt__(self, value: ColumnRef) -> Comparison:
+        return self._turned("<", value)
 
 
 @dataclass(frozen=True)
 class ColumnRef(_Operand):
     field: str
 
-    def __le__(self, value: Decimal | int | date | ColumnRef) -> Comparison:
-        return Comparison(self.field, "<=", self._limit("<=", value))
+    def __add__(self, value: timedelta) -> ColumnRef | ShiftedDate:
+        if not _is_distance(value):
+            return NotImplemented
+        days = _whole_days(value)
+        return ShiftedDate(self.field, days) if days else self
 
-    def __ge__(self, value: Decimal | int | date | ColumnRef) -> Comparison:
-        return Comparison(self.field, ">=", self._limit(">=", value))
+    __radd__ = __add__
 
-    def __lt__(self, value: Decimal | int | date | ColumnRef) -> Comparison:
-        return Comparison(self.field, "<", self._limit("<", value))
+    def __sub__(self, other: Formula | timedelta) -> Subtraction | ColumnRef | ShiftedDate:
+        if _is_distance(other):
+            return self + timedelta(days=-_whole_days(other))
+        return super().__sub__(other)
 
-    def __gt__(self, value: Decimal | int | date | ColumnRef) -> Comparison:
-        return Comparison(self.field, ">", self._limit(">", value))
+    def __le__(self, value: Decimal | int | date | ColumnRef | ShiftedDate) -> Comparison:
+        return self._compare("<=", value)
+
+    def __ge__(self, value: Decimal | int | date | ColumnRef | ShiftedDate) -> Comparison:
+        return self._compare(">=", value)
+
+    def __lt__(self, value: Decimal | int | date | ColumnRef | ShiftedDate) -> Comparison:
+        return self._compare("<", value)
+
+    def __gt__(self, value: Decimal | int | date | ColumnRef | ShiftedDate) -> Comparison:
+        return self._compare(">", value)
+
+    def _compare(self, operator: str, value: object) -> Comparison:
+        if isinstance(value, ShiftedDate):
+            return Comparison(self.field, operator, ColumnRef(value.field), value.days)
+        return Comparison(self.field, operator, self._limit(operator, value))
 
     def _limit(self, operator: str, value: object) -> Decimal | int | date | ColumnRef:
         # A float is let through to binding, which names the exact decimal it needs; so is a
@@ -225,6 +305,11 @@ class ColumnRef(_Operand):
 class Subtraction(_Operand):
     left: Formula
     right: Formula
+
+    def _ordered(self, value: object) -> Comparison:
+        raise TypeError(f"A condition compares two columns, not a difference. {_DISTANCE}")
+
+    __lt__ = __le__ = __gt__ = __ge__ = _ordered
 
 
 @dataclass(frozen=True)
