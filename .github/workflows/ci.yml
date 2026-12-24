@@ -982,6 +982,39 @@ jobs:
           done
           rm -rf frontend/src/modules/limits .git
 
+      # frontend-screens (ADR 0257): every screen of the rendered app, on the app's own API. Only
+      # here do the packed package, whose test opens the screens from node_modules, the template
+      # and the check meet. Every route of every variant opens. In the hub variant, which has a
+      # module of its own by now, a request without its id is red, with the file and the line.
+      - name: Run frontend-screens over the rendered app
+        if: matrix.variant != 'api-only'
+        working-directory: /tmp/acceptance-app
+        env:
+          UV_FIND_LINKS: /tmp/terp-wheels
+        run: |
+          set -euo pipefail
+          uv run terp verify --profile full --only frontend-screens --format json \
+            > /tmp/frontend-screens.json || { cat /tmp/frontend-screens.json; exit 1; }
+          # As many opened as there are, and at least one.
+          grep -E '"([1-9][0-9]*) of the app.s \1 routes and [1-9][0-9]* of the framework.s opened' \
+            /tmp/frontend-screens.json || { cat /tmp/frontend-screens.json; exit 1; }
+          if [ "${{ matrix.variant }}" = hub-all-capabilities ]; then
+            list=frontend/src/modules/switch/SwitchList.tsx
+            cp "$list" /tmp/SwitchList.tsx
+            sed -i -e 's/ResourceList, useResource }/ResourceList, unwrap, useResource, useTerpClient }/' \
+              -e 's#^  const resource = .*#  const client = useTerpClient<never>() as any;\n  const resource = useResource<{ id: string; name: string }, string>({\n    list: async () => unwrap<any>(await client.GET("/api/v1/switch/{item_id}", {})),\n  });#' \
+              "$list"
+            # `terp verify` writes a check's report to stderr.
+            if uv run terp verify --profile full --only frontend-screens > /tmp/frontend-screens-red.txt 2>&1; then
+              cat /tmp/frontend-screens-red.txt
+              echo "a request without its id passed frontend-screens" >&2
+              exit 1
+            fi
+            grep -F "GET /api/v1/switch/{item_id} still holds a name in braces" /tmp/frontend-screens-red.txt
+            grep -E "frontend/src/modules/switch/SwitchList.tsx:[0-9]+$" /tmp/frontend-screens-red.txt
+            mv /tmp/SwitchList.tsx "$list"
+          fi
+
       # The generated workbench publishes its host ports through REQUIRED variables
       # (ADR 0134), and the generated CI's conformance job had never assigned them, so
       # `docker compose up` refused before anything ran. Nothing here started that stack,
