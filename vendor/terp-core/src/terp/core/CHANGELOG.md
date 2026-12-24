@@ -204,6 +204,15 @@ decision, 0001 onwards.
   files module now declare their 206, a part of the file, and their 416. No answer of the app
   changes (ADR 0278).
 
+- **A test run hashes each password once.** A password hash is slow on purpose, and tests use the same
+  few passwords all the time. The pytest plugin now keeps what the real hasher answered until the
+  run ends. Each hash or check that is not repeated saves 0.1 to 0.2 second of processor time. A
+  suite that hashes no password gains nothing. A hash that a test stores is a normal one. An app
+  that is served makes a new hash every time, as before (ADR 0261).
+
+- `terp guide testing` shows how a suite that builds its app for every test builds it once: two
+  fixtures change, and no test.
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
@@ -426,6 +435,18 @@ decision, 0001 onwards.
   in `__init__`, in a subclass, or by an assignment after the class. Such a list worked, but the
   class itself declares no such field. Declare both in the body of the same class, or make `sortable`
   a `property`. A shared base that only names the order can leave `model` to its subclasses.
+- **A test that expects two different hashes of one password** fails, because within a test run they
+  are equal now, and `terp verify` is red in `backend-tests`. Turn it off for the suite in
+  `tests/conftest.py`:
+
+  ```python
+  @pytest.fixture(autouse=True, scope="session")
+  def terp_passwords_hashed_once():
+      pass  # this suite wants a new hash every time
+  ```
+
+  A hash that is made while the test files are collected, such as one in a constant, is made before
+  this starts. It works as before, and its first check takes as long as it did.
 
 ## 0.54.0 — 2026-12-23
 
