@@ -100,8 +100,8 @@ def client(terp_db_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestCl
     def while_somebody_saves(seat_id: uuid.UUID, session: WriteSessionDep) -> None:
         seat = _Seats().get(session, seat_id)
         # What another request does in this moment.
-        table = _Seat.__table__
-        session.connection().execute(table.update().values(version=table.c.version + 1))
+        with get_engine().begin() as other:
+            other.execute(text("UPDATE late_seat SET version = version + 1"))
         seat.number = "2"
         _Seats().find(session, uuid.uuid4())
 

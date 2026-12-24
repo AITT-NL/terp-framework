@@ -36,6 +36,7 @@ from starlette.responses import FileResponse, PlainTextResponse, Response, Strea
 from terp.core import (
     ControlPlane,
     CorsPolicy,
+    InMemoryIdempotencyStore,
     InMemoryThrottleStore,
     ModuleSpec,
     Policy,
@@ -371,35 +372,46 @@ def test_an_unexpected_error_is_answered_through_the_layers(answers: FastAPI) ->
     assert "a bug of the app" in error["exc_info"]
 
 
-class _BrokenStore(InMemoryThrottleStore):
+class _StoreThatFails(InMemoryIdempotencyStore):
+    """A store that is away when the layer gives a key back."""
+
     def __init__(self, error: Exception) -> None:
         super().__init__()
         self._error = error
 
-    def hit(self, key: str, window_seconds: int) -> tuple[int, int]:
+    def release(self, key: str, lease: str) -> None:
         raise self._error
 
 
 @pytest.mark.parametrize("cors", [CorsPolicy.allow([_ORIGIN]), CorsPolicy.disabled(reason="api only")])
 def test_an_error_of_a_layer_is_answered_the_same_way(cors: CorsPolicy) -> None:
-    """The rate limit counts in a store that can fail. An error object can be raised more than
-    once, and each request it ends has a record of its own."""
+    """An error object can be raised more than once. Each request it ends has a record of its own,
+    and only one."""
+    router = APIRouter()
+
+    @router.post("/boom")
+    @_anybody
+    def boom() -> Response:
+        raise RuntimeError("a bug of the app")
+
     app = create_app(
-        [ModuleSpec(name="probe", router=APIRouter(), policy=Policy.default())],
+        [ModuleSpec(name="probe", router=router, policy=Policy.default())],
         control_plane=ControlPlane(security=SecurityConfig(cors=cors)),
-        throttle_store=_BrokenStore(RuntimeError("the store is away")),
+        idempotency_store=_StoreThatFails(ConnectionError("the store is away")),
     )
+    sent = {"x-request-id": "probe-1", "origin": _ORIGIN}
     with captured() as lines:
-        first, second = (
-            _ask(app, f"{_PROBE}/any", headers={"x-request-id": "probe-1", "origin": _ORIGIN})
-            for _ in range(2)
-        )
-    for got in (first, second):
-        assert isinstance(got.raised, RuntimeError)
+        answered = [
+            _ask(app, f"{_PROBE}/boom", method="POST", headers={**sent, "idempotency-key": key})
+            for key in ("one", "two")
+        ]
+    for got in answered:
+        assert isinstance(got.raised, ConnectionError), repr(got.raised)
         headers = _checked(got, 500, _UNEXPECTED)
         assert headers[-len(_SECURITY) - 1 :] == [*_SECURITY, _ID]
         assert ("access-control-allow-origin" in dict(headers)) is bool(cors.allow_origins)
-    assert len(_events(lines, "error.unhandled")) == 2
+    errors = _events(lines, "error.unhandled")
+    assert [error["error"]["type"] for error in errors] == ["ConnectionError", "ConnectionError"]
     assert [line["http"]["status"] for line in _events(lines, "http.access")] == [500, 500]
 
 
