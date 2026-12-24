@@ -37,7 +37,8 @@ On a managed database the migration role is no superuser.
 3. **A role that may not set it migrates as before.** The migration asks PostgreSQL first, so the
    server logs no refusal. It says once what an administrator can run. That note is kept as the
    comment of the table `terp_migration_window`, and a later migration that would say the same is
-   silent. A role that does not own that table is told nothing: it cannot apply a revision either.
+   silent. A role that does not own that table cannot keep the note. It is told nothing, rather than
+   the same at every migration, also where it has the rights to apply a revision.
 4. **No migration fails because of it.** If the server refuses the statement all the same, the
    migration logs one line and goes on. The next one tries again.
 
@@ -59,7 +60,8 @@ it.
   `pg_restore --create`. A role that may not set it then gets one error for that statement, and with
   `--exit-on-error` the restore stops there. Restore as an administrator, or make the database first
   and leave `--create` out.
-- One more connection and one query at each migration on PostgreSQL. SQLite has no such log.
+- One more connection and one or two short queries at each migration on PostgreSQL. SQLite has no
+  such log.
 
 ## Alternatives considered
 

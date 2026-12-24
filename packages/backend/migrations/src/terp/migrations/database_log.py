@@ -35,6 +35,9 @@ _FOUND = text(
 _MAY_SET = text("SELECT has_parameter_privilege('log_error_verbosity', 'SET')")
 _MAY_SET_BEFORE_15 = text("SELECT current_setting('is_superuser') = 'on'")
 
+#: The driver gets a finished statement as it is, so a percent sign in a name is only that.
+_FINISHED = {"no_parameters": True}
+
 
 def shorten_database_log(database_url: str) -> None:
     """Set ``log_error_verbosity`` of the app's database to ``terse``, if nobody chose a value.
@@ -45,8 +48,9 @@ def shorten_database_log(database_url: str) -> None:
 
     A role that may not set it is told once what an administrator can run. The note is kept as
     the comment of the migration record's table, and is said again only when it changes. A role
-    that does not own that table cannot apply a revision either, and is told nothing. An error is
-    logged and the migration goes on: nothing else depends on this setting.
+    that does not own that table cannot keep the note, so it is told nothing, rather than the same
+    at every migration. An error is logged and the migration goes on: nothing else depends on this
+    setting.
     """
     if make_url(database_url).get_backend_name() != "postgresql":
         return
@@ -75,7 +79,7 @@ def _shorten(connection: Any) -> None:
         return
     asked = _MAY_SET if connection.dialect.server_version_info >= (15,) else _MAY_SET_BEFORE_15
     if owns and connection.execute(asked).scalar():
-        connection.exec_driver_sql(statement)
+        connection.exec_driver_sql(statement, execution_options=_FINISHED)
         return
     note = (
         "The role that runs terp migrate may not set log_error_verbosity for this database, so "
@@ -86,7 +90,9 @@ def _shorten(connection: Any) -> None:
     if may_note and note != said:
         _logger.warning(note)
         quoted = note.replace("'", "''")
-        connection.exec_driver_sql(f"COMMENT ON TABLE {record} IS '{quoted}'")
+        connection.exec_driver_sql(
+            f"COMMENT ON TABLE {record} IS '{quoted}'", execution_options=_FINISHED
+        )
 
 
 __all__ = ["shorten_database_log"]
