@@ -170,7 +170,8 @@ or `python` will not resolve.
   decision made in code as `Custom(...)`, while `Decisions.selective()` and
   `Decisions.code_only()` claim less. `uv run terp new module` writes `Decisions()`, unless
   `[tool.terp] decisions` in `pyproject.toml` records another level: when you declare a rule
-  or make a business decision in Python, name it there in the same change. `uv run terp inspect decisions` shows them. Taking a decision out of a
+  or make a business decision in Python, name it there in the same change. `uv run terp inspect decisions` shows them,
+  with the functions each module has beside them. Taking a decision out of a
   set, or lowering a module's level, takes it out of the owner's review: that is the owner's
   call, never a way to clear a refusal.
 
@@ -284,11 +285,13 @@ reddens for a reason no test failure will explain:
   that disagrees. `uv run terp deployment adopt --build generated` (or `--build own`, back)
   moves the app between the two states and writes both files. Silent for any other state.
 - `diff-mutation` — would a test notice each line this change writes going wrong? It
-  runs mutmut on the functions the change writes and is red for every mutant on a
-  changed line that no test fails on, naming the line and showing the mutant. Write the
-  test that tells the two apart. `# pragma: no mutate` is a person's decision, never
-  yours: it stands only beside a counted `# arch-allow-no-mutation-pragmas` marker, and
-  its `block`, `start` and `end` forms not at all (`uv run terp guide testing`).{% if frontend %}
+  runs mutmut on the changed lines and is red for every mutant there that no test fails
+  on; the end of the report lists every place. Write the test that tells the two apart.
+  "Ran out of time or memory" is no verdict on your tests: run the check again when less
+  is running, and if the same line comes back, give the wait in its test a limit.
+  `# pragma: no mutate` is a person's decision, never yours: it stands only beside a
+  counted `# arch-allow-no-mutation-pragmas` marker, and its `block`, `start` and `end`
+  forms not at all (`uv run terp guide testing`).{% if frontend %}
   `frontend-diff-mutation` asks the same of the lines a change writes under `frontend/src`,
   with Stryker, and Stryker's `// Stryker disable next-line` comment stands only beside a
   counted `// terp-allow-no-mutation-pragmas` marker, and a wider disable not at all.{% endif %}

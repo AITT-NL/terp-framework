@@ -436,12 +436,19 @@ the live store on each move, including a second save in the same transaction.
 
 A CHANGE'S TESTS NOTICE ITS LINES BREAKING (`diff-mutation`, ADR 0232). Coverage says a line
 ran, not that any test would fail if it were wrong. `terp verify --profile full` (and the
-release profile) runs mutmut on the functions a change writes: it makes one small fault at a
-time (`>` for `>=`, `-` for `+`, a constant moved by one), runs the tests that reach that
-function, and is red for every fault on a line the change wrote that no test failed on:
+release profile) runs mutmut on the lines a change writes: it makes one small fault at a time
+(`>` for `>=`, `-` for `+`, a constant moved by one), runs the tests that reach that
+function, and is red for every fault on those lines that no test failed on:
       app/prices.py:12: app.prices.x_capped__mutmut_1 survived every test that runs it
           -    if value > ceiling:
           +    if value >= ceiling:
+  The report shows the first ten and lists every place at its end.
+  RAN OUT OF TIME OR MEMORY is red as well, and says nothing about your tests: the machine was
+  too busy or too small to finish. Run the check again when less is running. If the same line
+  comes back, its test waits for something that no longer comes, or a program the test starts
+  does not end: give that wait a limit in the test, so that it fails. A loop that never ends is
+  caught without that: a test may use 20 times the processor time it took on your code, and at
+  least 10 seconds (ADR 0258).
   The change is the one the business-rule checks read: TERP_RULES_BASE_REF in CI, else the
   merge base with the default branch. A file Git does not track yet is new in full. Only the
   lines the change writes are judged, so a weak spot it did not write is not its debt. A
@@ -458,7 +465,8 @@ function, and is red for every fault on a line the change wrote that no test fai
   one (a route handler), a method of a nested class, one defined under an `if`, `try`, `with`
   or loop. Test what it calls, where the logic belongs anyway. A changed line no mutant
   touches (a declaration, a docstring) is counted. A change with nothing else to ask about
-  is "not applicable".
+  is "not applicable". The wording of a text is not asked about either: assert a text that
+  matters. A text in a condition still is (`==` for `!=`).
   mutmut is a dev dependency (`uv add --dev "mutmut>=3.10.0,<4"`). Terp writes the one
   configuration into a scratch copy of the working tree and runs the suite there, so an
   app's own [tool.mutmut] is refused, and a test that reads a file Git ignores fails in
@@ -475,8 +483,10 @@ function, and is red for every fault on a line the change wrote that no test fai
   app). Stryker makes the mutants that lie wholly within the written lines, so one that spans
   a line the change did not write is not asked about. It runs the whole vitest suite, so a
   written file no test imports is red ("no test covers it"), and a frontend with no test at
-  all is red. Terp writes its configuration, so a Stryker configuration file of the app's own
-  (frontend/stryker.config.* or stryker.conf.*, with or without a leading dot) is refused.
+  all is red. A fault your own type check refuses needs no test where a test covers the line;
+  the report counts those. Terp writes its configuration, so a Stryker configuration file of
+  the app's own (frontend/stryker.config.* or stryker.conf.*, with or without a leading dot)
+  is refused.
   The answer is the same: the test first, then the line written once. Only a person may add
   `// Stryker disable next-line <mutator>: <why>`, with `// terp-allow-no-mutation-pragmas:
   <why the two are equivalent>` on the line above it, counted in

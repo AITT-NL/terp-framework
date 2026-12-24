@@ -5,7 +5,9 @@ many. For each of the app's own modules it gives the level, where the level come
 (the module, the project's default in ``[tool.terp] decisions``, or neither), and each
 decision with how far it can be trusted: a declared rule is *enforced*, because the
 framework evaluates the expression the owner reads; a custom entry is *described*, its
-sentence its author's account of code the view does not read.
+sentence its author's account of code the view does not read. It also names the functions the
+module's files define (:mod:`terp.cli.own_code`, ADR 0269): a module that names no decision can
+still make one in code.
 
 ``terp verify --profile full --only decisions`` asks the same question in a fresh interpreter, and is red
 for every problem: the runtime's own (``create_app`` refuses a set that disagrees with its
@@ -47,21 +49,24 @@ def project_level(root: pathlib.Path) -> DecisionLevel | None:
         raise ValueError(f"{LEVEL_KEY} is {value!r}; it takes one of {choices}") from None
 
 
-def app_module_names(root: pathlib.Path) -> set[str]:
+def app_module_folders(root: pathlib.Path) -> dict[str, pathlib.Path]:
     """The app's own modules: each ``ModuleSpec`` a loaded ``<package>/modules/<name>/module.py`` holds.
 
-    By the spec's name, which its directory need not share. A file the composed app never
-    imported names no module it mounts.
+    The folder of each, by the spec's name, which its directory need not share. A file the
+    composed app never imported names no module it mounts.
     """
     from terp.core.module_spec import ModuleSpec
 
-    manifests = {path.resolve() for path in root.glob("*/modules/*/module.py")}
-    names: set[str] = set()
+    manifests = {path.resolve(): path.parent for path in root.glob("*/modules/*/module.py")}
+    folders: dict[str, pathlib.Path] = {}
     for loaded in list(sys.modules.values()):
         source = getattr(loaded, "__file__", None)
-        if source and pathlib.Path(source).resolve() in manifests:
-            names.update(value.name for value in vars(loaded).values() if isinstance(value, ModuleSpec))
-    return names
+        folder = manifests.get(pathlib.Path(source).resolve()) if source else None
+        for value in vars(loaded).values() if folder is not None else ():
+            if isinstance(value, ModuleSpec):
+                # `sys.modules` lists a manifest before one that imports its spec: the first is its own.
+                folders.setdefault(value.name, folder)
+    return folders
 
 
 def _relative(source: str, root: pathlib.Path) -> str:
@@ -74,11 +79,16 @@ def _relative(source: str, root: pathlib.Path) -> str:
 
 def decisions_view(specs: list[Any], root: pathlib.Path) -> dict[str, Any]:
     """The view of *specs*, the composed app's modules, as JSON-ready data."""
+    from terp.cli.own_code import own_code  # lazy: it reads the source with terp-arch
     from terp.core._transition_authority import _model_modules
     from terp.core.rules import declared_rules
 
     default = project_level(root)
-    own = app_module_names(root)
+    own = app_module_folders(root)
+    described: dict[str, list[str]] = {}
+    for spec in specs:
+        for custom in spec.decisions.custom if spec.decisions is not None else ():
+            described.setdefault(custom.record()["implementation"], []).append(custom.id)
     tables: dict[str, list[dict[str, Any]]] = {}
     for model, modules in _model_modules(specs).items():
         for name in modules:
@@ -110,6 +120,7 @@ def decisions_view(specs: list[Any], root: pathlib.Path) -> dict[str, Any]:
             "decisions": entries,
             "rules": [{"id": key, "table": rule["table"], "says": rule["says"], "named": key in named}
                       for key, rule in sorted(rules.items())],
+            **(own_code(own[spec.name], root, described) if spec.name in own else {}),
         })
     return {"default": default.value if default else None, "modules": modules,
             "problems": decision_problems(specs, inherited)}
@@ -125,7 +136,9 @@ _FROM = {
 def render_decisions(view: dict[str, Any]) -> str:
     lines: list[str] = []
     for module in view["modules"]:
-        lines.append(f"{module['name']}: {module['level']} ({_FROM[module['levelFrom']]})")
+        code = module.get("code", ())
+        level = f"{module['level']}, with code of its own" if code else module["level"]
+        lines.append(f"{module['name']}: {level} ({_FROM[module['levelFrom']]})")
         for entry in module["decisions"]:
             if entry["kind"] == "rule":
                 lines.append(f"  {entry['id']}  enforced, a rule on {entry['table']}: {entry['says']}")
@@ -139,7 +152,16 @@ def render_decisions(view: dict[str, Any]) -> str:
             if module["rules"] and module["level"] == DecisionLevel.SELECTIVE.value:
                 lines.append("  (selective: no claim that these rules are the module's whole logic)")
         if not module["decisions"] and not module["rules"]:
-            lines.append("  no business decision")
+            lines.append("  names no business decision")
+        if code:
+            lines.append("  in code, which the declarations do not show:")
+        for place in code:
+            entries = f" (described by {', '.join(place['describedBy'])})" if place["describedBy"] else ""
+            lines.append(f"    {place['name']}  {place['source']}{entries}")
+        if module.get("uses"):
+            lines.append(f"  imports from the rest of the app: {', '.join(module['uses'])}")
+        for path in module.get("unread", ()):
+            lines.append(f"  could not be read: {path}")
     if not view["modules"]:
         lines.append("No module declares a decision set, and the project records no level.")
     if view["problems"]:
@@ -176,8 +198,8 @@ def composed_decisions(root: pathlib.Path, app_ref: str) -> dict[str, Any]:
 def add_decisions_parser(inspect_subcommands) -> None:
     parser = inspect_subcommands.add_parser(
         "decisions",
-        help="Each module's level and the business decisions its owner reviews, "
-        "declared rules (enforced) and custom code (described)",
+        help="Each module's level, the business decisions its owner reviews, declared rules "
+        "(enforced) and custom code (described), and the functions its files define",
     )
     parser.add_argument("--app", default="app.main:build",
                         help="The app or its factory, module:attribute (default: app.main:build)")
@@ -243,23 +265,27 @@ def verify_decisions(root: pathlib.Path, note_prefix: str, app_ref: str = "app.m
     if view["problems"]:
         listed = "\n".join(f"  - {problem}" for problem in view["problems"])
         return 1, f"{len(view['problems'])} problem(s) with the app's decision sets:\n{listed}", {}
+    unnamed = [m["name"] for m in view["modules"]
+               if any(not place["describedBy"] for place in m.get("code", ()))]
+    beside = (f". {len(unnamed)} module(s) have code of their own that no decision names "
+              f"({', '.join(unnamed)}): terp inspect decisions lists the places" if unnamed else "")
     stated = [m for m in view["modules"] if m["levelFrom"] != "unrecorded"]
     if not stated:
         recorded = (f"pyproject.toml records {view['default']} in {LEVEL_KEY} and the app has no "
                     "module of its own yet" if view["default"] else
                     f"no module declares a decision set and pyproject.toml records no {LEVEL_KEY}")
-        return 0, f"{note_prefix}{recorded}, so there is nothing to hold (terp guide business-rules)", {}
+        return 0, f"{note_prefix}{recorded}, so there is nothing to hold (terp guide business-rules){beside}", {}
     counts = ", ".join(f"{sum(m['level'] == level.value for m in stated)} {level.value}"
                        for level in DecisionLevel)
     named = sum(len(m["decisions"]) for m in stated)
     return 0, (f"{len(stated)} module(s) state their level ({counts}), and the {named} decision(s) "
-               "they name match the rules their tables declare"), {}
+               f"they name match the rules their tables declare{beside}"), {}
 
 
 __all__ = [
     "add_decisions_parser",
     "add_level_argument",
-    "app_module_names",
+    "app_module_folders",
     "composed_decisions",
     "decisions_view",
     "inspect_in_fresh_interpreter",

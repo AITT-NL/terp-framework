@@ -4,6 +4,10 @@
   and 10 added on 2026-12-06. *What is built* names the tests that hold each part. *Not done*
   names what this decision leaves for later.
 - **Date:** 2026-12-05.
+- **Amended by:** [ADR 0258](0258-a-mutant-that-ran-out-of-time-is-not-a-caught-one-and-the-mutation-checks-ask-less.md)
+  (2026-12-23), decisions 1, 3 and 8: a mutant whose tests ran out of time has no verdict and is
+  red, only the judged mutants run, the wording of a text is not asked about, and the frontend's
+  own type check answers the mutants it refuses.
 - **Relates:** [ADR 0230](0230-a-declared-business-rule-holds-every-write-that-touches-it-and-its-owner-accepts-each-revision.md),
   whose change base this check reads; [ADR 0119](0119-a-module-owes-tests-and-the-standard-recognises-two-places-to-keep-them.md), which asks
   that tests exist, where this asks what they notice; [ADR 0059](0059-strict-frontend-boundary-and-escape-hatch-budget.md),
