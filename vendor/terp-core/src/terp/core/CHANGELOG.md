@@ -144,8 +144,9 @@ decision, 0001 onwards.
   saved the row. This is about a script with its own UPDATE statement, or a bulk update with
   `version` in the rows. Run that statement before the rows are read by id, or end the transaction
   in between.
-- **A test that changes a row through one session and removes it through another** gets the 409
-  if the second session read the row first. End its transaction, or call `session.refresh(row)`.
+- **A backend test of your own can turn red**, in the check `backend-tests` of `terp verify`. It is
+  a test that changes a row through one session and removes it through another, when the second
+  session read the row first. End the transaction of that session, or call `session.refresh(row)`.
 - **Code that catches `ConflictError` around a removal** also catches this 409, because
   `StaleDataError` is a kind of `ConflictError`. If it is there for a reference that refuses, let
   `StaleDataError` pass before it.

@@ -21,7 +21,7 @@ A session keeps a row only as long as somebody holds it. So `super().delete` rea
 and removed the version it found then. If somebody saved the row between the two reads, that
 version was never checked. A bill that was marked as paid in that moment was removed, although
 the service refuses to remove a paid bill. In a small app on PostgreSQL, with one request that
-pays a bill and one that removes it at the same moment, that happened in one of ten rounds (see
+pays a bill and one that removes it at the same moment, that happened in one of twenty rounds (see
 *Measured*).
 
 A change does not have this problem. It sends the version that the caller saw, and `update` refuses
@@ -133,26 +133,31 @@ any other. A removal sends none.
 
 ## Measured
 
-On one server with PostgreSQL 17 and Python 3.15, against the commit before this change. Times are
-CPU, the median of seven rounds that take turns, and of fourteen for the list.
+On one busy server with PostgreSQL 17 and Python 3.15: commit `853dfb5c` of this change against
+`c01b3d8a`, the commit of `main` it stood on. What `main` got since then does not touch this code.
+Times are CPU, the median of 21 rounds that take turns, and of 14 for the list.
 
 | | Before | After |
 |---|---|---|
-| A bill paid and removed at the same moment, over HTTP: paid, and gone all the same | 585 of 6,000 | 0 of 6,000 |
-| A read by id in an open session | 719 µs | 751 µs |
-| A request with a session of its own and one read by id | 1,136 µs | 1,046 µs |
-| A change by id | 3,475 µs | 3,779 µs |
-| A check and a removal | 2,271 µs | 2,366 µs |
-| A list of 100 rows | 3,303 µs | 2,956 µs |
-| Memory for 98,000 rows read by id in one transaction | +0.3 MiB | +10.6 MiB |
-| Memory for 98,000 reads of the same 5,000 rows | +0.4 MiB | +0.7 MiB |
+| A bill paid and removed at the same moment, over HTTP: paid, and gone all the same | 295 of 6,000 | 0 of 6,000 |
+| A read by id in an open session | 985 µs | 967 µs |
+| A request with a session of its own and one read by id | 1,303 µs | 1,396 µs |
+| A change by id | 4,298 µs | 4,171 µs |
+| A check and a removal | 3,076 µs | 3,007 µs |
+| A list of 100 rows | 6,410 µs | 6,453 µs |
+| Memory for 98,000 rows read by id in one transaction | +0.4 MiB | +10.6 MiB |
+| Memory for 98,000 reads of the same 5,000 rows | +0.4 MiB | +0.6 MiB |
 | Memory for 10,000 rows changed by id in one transaction | +31.5 MiB | +32.0 MiB |
 
-The differences in time are smaller than the spread between rounds. Timed alone, the added code
-takes 1.0 to 1.7 µs for a read, 4 to 5 µs for a check and a removal, and 7 to 8 µs for a change.
+The differences in time are smaller than the spread between rounds. The one for a request did not come
+back in a second measurement, in which both versions take turns every 50 ms and each step is timed
+alone. There the fastest tenth of the requests took at most 1,190 µs before and 1,172 after. For a
+read that was 809 and 816, for a change 3,587 and 3,527, for a removal 2,299 and 2,340, and for a list
+5,471 and 5,626. Timed alone, the added code takes 1.6 µs for a read, 6 µs for a check and a removal,
+and 11 µs for a change.
 
 The versions take 67 bytes a row for 10,000 rows, 91 for 98,000 and 79 for a million, which is 85 MiB
-then. If the session kept the 98,000 rows themselves, that would take 154 MiB.
+then. If the session kept the 98,000 rows themselves, that would take 155 MiB.
 
 ## What is built
 
