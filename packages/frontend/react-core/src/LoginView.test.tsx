@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ErrorMessagesProvider } from "./errorMessages";
+import type { ErrorMessages } from "./errorMessages";
+import { LOCALE_EN, LOCALE_NL, LocaleProvider } from "./locale";
 import { LoginView } from "./LoginView";
-import { TerpProvider } from "./TerpProvider";
+import { TerpProvider, useAuth } from "./TerpProvider";
+import { ApiError } from "./unwrap";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -118,5 +122,210 @@ describe("LoginView named parts", () => {
     expect(only('[data-terp="login-submit"] [data-terp="button"]')).toBe(
       screen.getByRole("button", { name: "Sign in" }),
     );
+  });
+});
+
+/** The platform's error envelope, as the sign-in answers it. */
+function refusal(code: string, detail: string, status: number): () => Promise<Response> {
+  return async () => json({ code, detail, request_id: "req-1" }, status);
+}
+
+const WRONG_PAIR = refusal("authentication_required", "Authentication is required.", 401);
+const TOO_MANY = refusal(
+  "too_many_attempts",
+  "Too many failed attempts. Please wait a moment and try again.",
+  429,
+);
+const NO_ANSWER = async (): Promise<Response> => {
+  throw new TypeError("Failed to fetch");
+};
+const SIGNED_IN = async () => json({ access_token: "token", token_type: "bearer" });
+
+/** Nobody is signed in at boot; `login` and `me` answer the sign-in and the read after it. */
+function answerSignIn(
+  login: () => Promise<Response>,
+  me: () => Promise<Response> = refusal("not_found", "Not found.", 404),
+) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (input) => {
+      const { url } = input as Request;
+      if (url.endsWith("/api/v1/auth/login")) return login();
+      if (url.endsWith("/api/v1/me/")) return me();
+      return json({}, 401);
+    }),
+  );
+}
+
+function renderLogin(locale = "en", messages: ErrorMessages = {}) {
+  render(
+    <LocaleProvider locales={{ en: LOCALE_EN, nl: LOCALE_NL }} defaultLocale={locale}>
+      <TerpProvider baseUrl="https://api.test">
+        <ErrorMessagesProvider messages={messages}>
+          <LoginView />
+        </ErrorMessagesProvider>
+      </TerpProvider>
+    </LocaleProvider>,
+  );
+}
+
+function submit() {
+  const form = document.querySelector('[data-terp="login-form"]');
+  expect(form).not.toBeNull();
+  fireEvent.submit(form as Element);
+}
+
+/** The whole text of the alert, so a sentence that is only part of it does not pass. */
+async function signInAlert(): Promise<string | null> {
+  submit();
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveAttribute("data-terp", "login-error");
+  return alert.textContent;
+}
+
+describe("LoginView says why the sign-in did not work", () => {
+  const FAILED = "Sign-in failed. Check your credentials.";
+  const FAILED_NL = "Inloggen mislukt. Controleer je gegevens.";
+  const WAIT = "Too many requests at once. Wait a moment and try again.";
+  const WAIT_NL = "Te veel verzoeken tegelijk. Wacht even en probeer het opnieuw.";
+  const SERVER = "Something went wrong on the server. Try again in a moment.";
+  const SERVER_NL = "Er ging iets mis op de server. Probeer het zo opnieuw.";
+  const UNKNOWN_ROLE = "This account has a role that this app does not have.";
+
+  it.each([
+    ["a wrong address or password", WRONG_PAIR, FAILED, FAILED_NL],
+    // The screen has no field for a code, so it does not ask for one.
+    [
+      "an account with a second factor",
+      refusal("mfa_required", "Enter the code and try again.", 401),
+      FAILED,
+      FAILED_NL,
+    ],
+    ["too many attempts", TOO_MANY, WAIT, WAIT_NL],
+    ["too many requests", refusal("rate_limited", "Too many requests.", 429), WAIT, WAIT_NL],
+    ["a full line", refusal("password_checks_busy", "Too many passwords.", 503), WAIT, WAIT_NL],
+    [
+      "a failing server",
+      refusal("internal_error", "An unexpected error occurred.", 500),
+      SERVER,
+      SERVER_NL,
+    ],
+    [
+      "no answer",
+      NO_ANSWER,
+      "The application cannot reach its server.",
+      "De applicatie kan de server niet bereiken.",
+    ],
+    [
+      "a code without a wording",
+      refusal("undeclared_role", UNKNOWN_ROLE, 403),
+      UNKNOWN_ROLE,
+      UNKNOWN_ROLE,
+    ],
+    [
+      "a refusal without a code",
+      async () => new Response("<p>Bad gateway</p>", { status: 502 }),
+      FAILED,
+      FAILED_NL,
+    ],
+    [
+      "an answer that is not one of the API",
+      async () => new Response("<!doctype html>", { status: 200 }),
+      FAILED,
+      FAILED_NL,
+    ],
+    ["an empty answer", async () => new Response(null, { status: 204 }), FAILED, FAILED_NL],
+  ])("%s", async (_case, login, english, dutch) => {
+    answerSignIn(login);
+    renderLogin("en");
+    expect(await signInAlert()).toBe(english);
+    cleanup();
+    renderLogin("nl");
+    expect(await signInAlert()).toBe(dutch);
+  });
+
+  it.each([
+    [
+      "a failing server",
+      refusal("internal_error", "An unexpected error occurred.", 500),
+      "Something went wrong on the server. Try again in a moment.",
+    ],
+    [
+      "no answer in time",
+      async (): Promise<Response> => {
+        throw new DOMException("signal timed out", "TimeoutError");
+      },
+      "The application cannot reach its server.",
+    ],
+    ["an empty answer", async () => new Response(null, { status: 204 }), FAILED],
+  ])("when the read of the account after it meets %s", async (_case, me, words) => {
+    answerSignIn(SIGNED_IN, me);
+    renderLogin();
+    expect(await signInAlert()).toBe(words);
+  });
+
+  it("lets an app's own words win", async () => {
+    answerSignIn(TOO_MANY);
+    renderLogin("en", {
+      too_many_attempts: { id: "errors.wait", message: "Have a coffee first." },
+    });
+    expect(await signInAlert()).toBe("Have a coffee first.");
+    cleanup();
+    answerSignIn(refusal("mfa_required", "Enter the code and try again.", 401));
+    renderLogin("en", { mfa_required: "Sign in on the page with the code." });
+    expect(await signInAlert()).toBe("Sign in on the page with the code.");
+  });
+
+  it("keeps an app's words for an ended session away from a wrong password", async () => {
+    answerSignIn(WRONG_PAIR);
+    renderLogin("en", { authentication_required: "Your session ended." });
+    expect(await signInAlert()).toBe(FAILED);
+  });
+
+  it("clears the message when the next try starts", async () => {
+    answerSignIn(TOO_MANY);
+    renderLogin();
+    expect(await signInAlert()).toBe(WAIT);
+
+    let answer: (response: Response) => void = () => {};
+    answerSignIn(() => new Promise<Response>((resolve) => (answer = resolve)));
+    submit();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    answer(await WRONG_PAIR());
+    expect((await screen.findByRole("alert")).textContent).toBe(FAILED);
+  });
+});
+
+describe("auth.login for a sign-in screen of an app's own", () => {
+  function OwnLogin({ onRefused }: { onRefused: (error: unknown) => void }) {
+    const auth = useAuth();
+    return (
+      <button
+        type="button"
+        onClick={() => void auth.login({ email: "a@example.test", password: "pw" }).catch(onRefused)}
+      >
+        Go
+      </button>
+    );
+  }
+
+  it.each([
+    ["a refusal", TOO_MANY, { name: "ApiError", code: "too_many_attempts", status: 429 }],
+    ["no answer", NO_ANSWER, { name: "TypeError" }],
+  ])("rejects with an Error that says why after %s", async (_case, login, expected) => {
+    answerSignIn(login);
+    const onRefused = vi.fn<(error: unknown) => void>();
+    render(
+      <TerpProvider baseUrl="https://api.test">
+        <OwnLogin onRefused={onRefused} />
+      </TerpProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Go" }));
+    await waitFor(() => expect(onRefused).toHaveBeenCalledOnce());
+    const error = onRefused.mock.calls[0]?.[0];
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject(expected);
+    expect(error instanceof ApiError).toBe(expected.name === "ApiError");
   });
 });
