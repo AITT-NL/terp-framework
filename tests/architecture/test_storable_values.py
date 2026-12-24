@@ -229,7 +229,7 @@ def deployed() -> Iterator[None]:
         ("amount", Decimal("0E+20"), Decimal("1E+8"), "99999999.99"),
         ("amount", Decimal(1), Decimal("Infinity"), "99999999.99"),
         ("whole", Decimal("999.4"), Decimal("999.5"), "999"),
-        ("amount", 99999999.994, 99999999.995, "99999999.99"),
+        ("amount", 99999999.994, 99999999.99499998, "99999999.99"),
         ("amount", -99999999.99, -1e8, "99999999.99"),
         ("amount", 0.5, float("inf"), "99999999.99"),
     ],
