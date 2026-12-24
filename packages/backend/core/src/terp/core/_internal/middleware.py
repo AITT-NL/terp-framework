@@ -17,6 +17,7 @@ reaches the client as a complete one, and a route never sees that its client has
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import ipaddress
 import json
@@ -25,6 +26,7 @@ import math
 import re
 import uuid
 from collections.abc import Collection, Mapping
+from contextvars import Context, ContextVar
 from typing import NoReturn
 
 from fastapi import FastAPI
@@ -50,6 +52,27 @@ from terp.core.security import SecurityConfig, SecurityHeaders
 from terp.core.throttling import ThrottleStore
 
 _logger = logging.getLogger("terp.core")
+
+#: Set in the context of a request and never set back, so whatever is started from inside a
+#: request finds it. The request id cannot say this: it is given back before the answer to an
+#: unexpected error goes out, and a request can be started from inside that answer too.
+_in_a_request: ContextVar[bool] = ContextVar("terp_in_a_request", default=False)
+
+
+def _with_a_turn_for_others(send: Send) -> Send:
+    """*send*, and after each part that is not the last one turn of the event loop.
+
+    The server's own ``send`` returns at once while its buffer has room. An ``async`` generator
+    that works and never waits would otherwise hold the loop until its answer is over: nobody
+    else is answered, and it is not stopped when its client leaves.
+    """
+
+    async def sent(message: Message) -> None:
+        await send(message)
+        if message.get("more_body", False):
+            await asyncio.sleep(0)
+
+    return sent
 
 
 class SecurityHeadersMiddleware:
@@ -81,6 +104,11 @@ class RequestIdMiddleware:
     shape — an arbitrary attacker-supplied value would otherwise flow verbatim
     into every structured log line and response header (log injection); a
     malformed id is replaced, never echoed.
+
+    As the outermost layer it does two more things for a whole request. A request begins with an
+    empty context: a server starts one that waited on the same connection from inside the last
+    ``send`` of the one before it, where the caller, the tenant and every other variable of that
+    one are still set. And a streamed answer lets others have a turn after each part.
     """
 
     _VALID_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
@@ -90,9 +118,13 @@ class RequestIdMiddleware:
         self._header_name = header_name
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if _in_a_request.get():
+            await asyncio.create_task(self(scope, receive, send), context=Context())
+            return
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        _in_a_request.set(True)
         request = Request(scope)
         inbound = request.headers.get(self._header_name)
         if inbound is None or not self._VALID_ID.fullmatch(inbound):
@@ -106,7 +138,7 @@ class RequestIdMiddleware:
 
         token = request_id_ctx.set(request_id)
         try:
-            await self.app(scope, receive, _on_start(send, echo))
+            await self.app(scope, receive, _on_start(_with_a_turn_for_others(send), echo))
         finally:
             request_id_ctx.reset(token)
 
