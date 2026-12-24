@@ -58,7 +58,7 @@ class PaginationParams:
     limit: int
 
 
-def _pagination_dep(
+async def _pagination_dep(
     skip: int = Query(0, ge=0, description="Rows to skip."),
     limit: int = Query(
         settings.PAGINATION_DEFAULT_LIMIT,
@@ -159,7 +159,7 @@ class CursorPaginationParams:
     include_total: bool
 
 
-def _cursor_pagination_dep(
+async def _cursor_pagination_dep(
     cursor: str | None = Query(
         None, description="Opaque cursor: return rows after this position."
     ),

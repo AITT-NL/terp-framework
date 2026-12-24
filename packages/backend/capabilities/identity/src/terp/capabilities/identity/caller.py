@@ -20,8 +20,8 @@ the token's claims is stale the moment it changes. So the platform answers the q
         service.pause(session, name, decided_by=caller.name)
 
 It reads the live row, so a renamed account is named as it is now, and it needs no wiring:
-it resolves through the kernel's ``get_principal`` seam, which ``create_app`` points at the
-configured provider, and the request's own session.
+it resolves through the kernel's ``get_principal`` seam, which gives the caller the
+policy guard decided on, and the request's own session.
 """
 
 from __future__ import annotations
