@@ -57,6 +57,34 @@ decision, 0001 onwards.
   logo in the shell and on the sign-in screen. That is so only while `shell.brand.logo` in
   `layout-contract.json` names the file. A new app does. An app from before 0.53.0 adds it itself.
 
+- **A removal removes the row that was checked.** A service that reads a row, refuses if it may
+  not go and then calls `super().delete` could remove a version it had never checked, when
+  somebody saved the row in that moment. Such a removal now gets a 409 `stale_data`, for a row
+  that is removed and for one that is stamped as deleted. `get` and `find` note the version of the
+  row they hand out until the transaction ends. A service with a `get`, `find` or `delete` of its
+  own that does not call `super()` is not covered. A change is judged by the version it sends, as
+  before. `terp guide service` has the rule for a removal, and what a rule needs that counts other
+  rows (ADR 0254).
+
+- **Closing an account no longer blames a reference that did not refuse.** This is about an app
+  with `AccountDeletion.REMOVE` and a sign-in of its own that does not look at the account again.
+  When the account was saved in the moment it was closed, the row stayed without its address and
+  password, and the log said that a reference refused. The answer is now a 409 `stale_data`, and
+  the same request again closes the account. With the framework's own sign-in nothing changes: the
+  answer is a 403 `permission_denied`, the account is as it was, and the person signs in again
+  (ADR 0254).
+
+- **A sign-in removes the sessions that ended.** Every sign-in and every renewal stores a row, and
+  nothing removed them, so the table grew for as long as the app lived. A sign-in now deletes up to
+  1,000 rows of sessions that ended, the oldest first, in its own transaction. The rows of a running
+  session stay, also the used and revoked ones, because they show that a used token came back. A
+  request for a sign-up or reset mail does the same for account tokens that expired. When a table of
+  the app refers to such a row and the database therefore refuses to delete it, the sign-in or the
+  request succeeds all the same, and the log says so. There is nothing to configure (ADR 0267).
+
+- `RefreshTokenService.purge_expired` sends one `DELETE` instead of loading every row. Its name and
+  its result are the same.
+
 - **`terp verify` opens every read of the app once.** The new check `backend-reads` runs in `quick`,
   `full` and `release`. It starts the app on an empty scratch database, asks each GET operation as an
   administrator, saves two example rows through each POST operation of the app's modules, and asks
@@ -71,6 +99,21 @@ decision, 0001 onwards.
   `copier update` too. It tests the template's page, so delete it or write it for yours. Where the
   update leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page
   can stand in it without a marker.
+- **A migration adds an index** to `identity_refresh_token`. It runs with `terp migrate upgrade` and
+  took 0.1 second on 500,000 rows. Sign-ins and renewals wait while it runs.
+- **An old table of sessions empties by itself**, 1,000 rows with each sign-in. PostgreSQL uses the
+  space again for new rows. The file on the disk does not get smaller by itself. `VACUUM FULL` does
+  that, and it locks the table while it runs.
+- **A job of your own that calls `purge_expired`** can stay or go. It finds little to do. A test of
+  that job fails when it signs somebody in after the session ended, because the sign-in removes the
+  row. Let the test store the ended row after its last sign-in.
+- **A table of your own that refers to `identity_refresh_token` or `identity_account_token`** needs
+  `ON DELETE CASCADE` or `SET NULL` on that reference. Without it the ended rows stay, and each
+  sign-in or request for a mail logs the warning `expired_rows_kept`. A reference that is checked
+  only at the commit (`DEFERRABLE INITIALLY DEFERRED`) makes the sign-in or the request itself fail.
+- **A search in the log for `refresh_token_reuse_detected`** finds fewer lines. A used token that
+  comes back after its session ended is still refused with a 401, but it is not logged as such once
+  its row is gone.
 - **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
   `terp openapi` and regenerate the client typed from it. The tool calls these lines breaking. A
   request with such a `null` was already refused, with a 409. Python code that builds one of these
@@ -116,6 +159,32 @@ decision, 0001 onwards.
   with `None`. One that refuses an unknown caller now gives its own answer, such as a 401, where it
   was a 422. The endpoint runs in neither case. Check that such a dependency treats `None` as "nobody is
   signed in" and as nothing else.
+- **A removal can be refused where it went through before.** This happens when somebody else saved
+  the row after the same transaction first read it by id with `get` or `find`. The same request
+  again reads the new row.
+- **A job or a script that waits, in one transaction, until somebody else has changed a row, and
+  then removes that row, is refused every time.** Code that reads the row again just before it
+  removes it is refused when somebody saved the row in between, also when it looked at the new row.
+  Do one of these before the removal: call `session.refresh(row)` on the row in hand; or, when no
+  variable holds the row any more, lock it with `with_for_update()` and read it by id after that, or
+  catch the 409 and look again. A second `get`, a `list`, or `session.expire_all()` and a `get` are
+  not enough. The worker starts a failed job again, so what the job did outside the database is done
+  twice.
+- **Which locks are seen.** `with_for_update()` on the outermost `select()` that the session runs,
+  and `session.get(..., with_for_update=True)`. A lock in a subquery or a CTE, in
+  `from_statement()`, on `session.connection()`, in SQL written as text, with `LOCK TABLE` or an
+  advisory lock is not seen. The removal then gets the 409 if somebody saved the row since it was
+  first read, and the same call again works.
+- **A removal after a statement that raises `version`** can be refused as well, although nobody else
+  saved the row. This is about a script with its own UPDATE statement, or a bulk update with
+  `version` in the rows. Run that statement before the rows are read by id, or end the transaction
+  in between.
+- **A backend test of your own can turn red**, in the check `backend-tests` of `terp verify`. It is
+  a test that changes a row through one session and removes it through another, when the second
+  session read the row first. End the transaction of that session, or call `session.refresh(row)`.
+- **Code that catches `ConflictError` around a removal** also catches this 409, because
+  `StaleDataError` is a kind of `ConflictError`. If it is there for a reference that refuses, let
+  `StaleDataError` pass before it.
 - **A list that does not open turns `terp verify` red**, in `quick` as well. There is nothing to
   install and nothing to edit first: update `terp-cli` and run `terp verify --only backend-reads`.
   The text names the operation, the error and the line to repair.
