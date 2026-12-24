@@ -224,9 +224,9 @@ decision, 0001 onwards.
   `SECRET_KEY` and a `DATABASE_URL`. One that gives the address of a database server also says
   `ENVIRONMENT`.
 - **A test that sets `settings.DATABASE_URL` to a database server** also says where the app runs:
-  `monkeypatch.setattr(settings, "ENVIRONMENT", "local")`. Without it the app's tests are red with
-  "ENVIRONMENT is not set" where `TERP_TEST_POSTGRES_URL` is set, so usually in CI and not on a
-  developer's machine.
+  `monkeypatch.setattr(settings, "ENVIRONMENT", "local")`. Without it the check `backend-tests` of
+  `terp verify` is red with "ENVIRONMENT is not set" where `TERP_TEST_POSTGRES_URL` is set, so
+  usually in CI and not on a developer's machine.
 
 ## 0.54.0 — 2026-12-23
 
