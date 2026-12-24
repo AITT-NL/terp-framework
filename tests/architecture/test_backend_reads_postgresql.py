@@ -117,11 +117,13 @@ def by_month(session: SessionDep):
 def each_function(session: SessionDep):
     amount, line = Meter.amount, {"order_by": Meter.id}
     found = session.exec(select(
-        func.abs(amount), func.ceil(amount), func.floor(amount), func.round(amount), func.nullif(amount, 0),
+        func.abs(amount), func.ceil(amount), func.floor(amount), func.round(amount), func.nullif(amount, -1),
         func.first_value(amount).over(**line), func.last_value(amount).over(**line),
         func.lag(amount).over(**line), func.lead(amount).over(**line),
     )).all()
-    return Figure(value=sum((each * VAT for row in found for each in row if each is not None), decimal.Decimal(0)))
+    # Only an exact number has quantize: a whole number, which SQLite gives for 1.00, has not.
+    exact = [each.quantize(VAT) for row in found for each in row if each is not None]
+    return Figure(value=sum(exact, decimal.Decimal(0)))
 
 
 @router.get("/total", response_model=Figure)
