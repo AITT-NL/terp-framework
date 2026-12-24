@@ -37,14 +37,21 @@ there, and nothing removes it.
 2. **The rows of a running session stay**, also the used and the revoked ones. They are how a used
    token that is presented again is noticed (ADR 0054, section 4).
 3. **Nobody waits.** The rows are chosen with `FOR UPDATE SKIP LOCKED`. A row another transaction
-   holds is left for the next sign-in.
-4. **A request for an account mail does the same** for account tokens whose `expires_at` has
+   holds is left for the next sign-in. A renewal reads what its answer needs before its commit, so
+   the answer is the same when a sign-in removes its row right after that.
+4. **A reference from a table of the app does not stop a sign-in.** Such a table can refer to one of
+   these rows without `ON DELETE CASCADE` or `SET NULL`, and then the database refuses to delete the
+   row. The removal runs inside a savepoint, so only the removal is undone: the ended rows stay and
+   the sign-in succeeds. One warning, `expired_rows_kept`, names the table and, on PostgreSQL, the
+   constraint. It holds no value of a row.
+5. **A request for an account mail does the same** for account tokens whose `expires_at` has
    passed, whatever the address.
-5. **`purge_expired` stays**, with its name, its result and its meaning: every ended row, without a
-   limit. It now sends one `DELETE` instead of loading each row. No app has to call it.
-6. **`family_expires_at` has an index.** One migration makes it. The release before this one runs on
+6. **`purge_expired` stays**, with its name, its result and its meaning: every ended row, without a
+   limit. It now sends one `DELETE` instead of loading each row. When the database refuses that, it
+   raises, as before: somebody asked for it. No app has to call it.
+7. **`family_expires_at` has an index.** One migration makes it. The release before this one runs on
    the migrated database as well. The account tokens are few and get none.
-7. **The function that deletes, `remove_expired`, takes one of these two tables and no moment.** It
+8. **The function that deletes, `remove_expired`, takes one of these two tables and no moment.** It
    is exported by the identity package because the users package needs it. It writes no audit
    record, so it must not be a way to delete anything else.
 
@@ -56,15 +63,16 @@ instead of 1,350. It can call `purge_expired`.
 
 ## Consequences
 
-- A sign-in takes a little longer. Measured on PostgreSQL 17, medians of 100 calls of `issue`:
+- A sign-in takes a little longer. Measured on PostgreSQL 17, the middle of three runs, each the
+  median of 100 calls of `issue`:
 
   | Rows in the table | before | after | after, without the index |
   |---|---|---|---|
-  | 9,000, none ended | 0.8 ms | 1.5 ms | 2.4 ms |
-  | 500,000, most of them ended, 1,000 go each time | 0.8 ms | 7.2 ms | 91 ms |
+  | 9,000, none ended | 0.9 ms | 2.3 ms | 3.5 ms |
+  | 500,000, most of them ended, 1,000 go each time | 0.9 ms | 9.0 ms | 109 ms |
 
-  The index was made in 0.1 s on 500,000 rows. The password check of the same request takes much
-  longer than any of these.
+  A password check took about 120 ms on the same machine. The index was made in 0.1 s on 500,000
+  rows.
 - An old table empties by itself: 500 sign-ins for 500,000 rows. The space is used again for new
   rows. The file on the disk does not get smaller by itself. `VACUUM FULL` does that, and it locks
   the table while it runs.
@@ -72,6 +80,11 @@ instead of 1,350. It can call `purge_expired`.
   answered with a 401 and logged as `refresh_token_reuse_detected`. Once the row is gone, the token
   is unknown: the answer is the same 401, without that line. A renewal is refused after the end of
   the session in both cases, so there are no days of grace.
+- **A table of an app that refers to one of these rows** needs `ON DELETE CASCADE` or `SET NULL` on
+  that reference. Without it the ended rows stay, because every sign-in starts with the same oldest
+  ones, and every sign-in writes the warning. A reference that the database checks only at the
+  commit (`DEFERRABLE INITIALLY DEFERRED`) is not covered: there the commit fails, and the sign-in
+  with it. `Ref` does not make such a reference.
 - In an app where nobody signs in any more, the last rows stay. Nothing is added there either.
 
 ### Which tables only grow
@@ -97,9 +110,7 @@ time.
   the whole app in memory, about 100 MiB (ADR 0262), for one statement.
 - **Once at the start, or in `terp migrate`.** An app that runs for months would not clean up.
 - **A thread or a timer in the API.** It is a second thing that can stop without anybody noticing.
-- **At most once an hour.** It needs a clock in each process, to save about one millisecond on a
+- **At most once an hour.** It needs a clock in each process, to save one or two milliseconds on a
   request that checks a password.
 - **At a renewal as well.** A session lasts at most 14 days, so everybody who uses the app signs in
   at least that often.
-- **A savepoint around the deletion**, so that a failed one does not fail the sign-in. The rights
-  and the table are those of the insert beside it, which would fail as well.

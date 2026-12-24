@@ -77,10 +77,9 @@ def remove_expired(
     it has expired.
 
     At most *limit* rows go, the ones that ended first. A row another transaction holds is
-    left for the next call, so two sign-ins never wait for each other. When the database
-    refuses the statement, as for a reference from a table of the app that has no ``ON DELETE
-    CASCADE`` or ``SET NULL``, they all stay and the log says so: the caller's own write does
-    not depend on it.
+    left for the next call, so two sign-ins never wait for each other. When a table of the app
+    refers to one of them without ``ON DELETE CASCADE`` or ``SET NULL``, the database refuses to
+    delete it. Then they all stay and the log says so: the caller's own write goes on.
 
     With ``None`` every ended row goes, one that is held is waited for, and a refusal is raised.
 
