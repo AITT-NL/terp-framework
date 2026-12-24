@@ -1,4 +1,4 @@
-"""What `terp guide testing` says about the check `backend-reads`."""
+"""What `terp guide testing` says about the checks `backend-reads` and `frontend-screens`."""
 
 PARAGRAPH = """\
 EVERY READ IS OPENED ONCE FOR YOU. `terp verify --only backend-reads` starts the app on a
@@ -10,4 +10,11 @@ limits do not say what it takes needs an example, or its table stays empty:
   A read of another system is named, not opened: test it with a stand-in. When that system
   is away, answer with a declared error; an unhandled one is a 500 in production too.
   The check asks if a read opens, never if it is right. That stays your test's work.
+
+EVERY SCREEN IS OPENED ONCE FOR YOU. `terp verify --profile full --only frontend-screens`
+starts your frontend in its own Vitest, on that same app with its example rows, and opens
+every route, the first row of each list and every tab. Red are a screen that throws, stays
+loading or shows an error, a request the API refuses as wrong, and a link or menu entry to
+an address no route opens. If a browser has what a screen misses here, give it a stand-in
+in frontend/vitest.setup.ts.
 """

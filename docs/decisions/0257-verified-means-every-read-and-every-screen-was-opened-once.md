@@ -2,7 +2,9 @@
 
 - **Status:** Proposed. The half for the reads is built and held by
   `tests/architecture/test_backend_reads*.py` and `tests/architecture/test_example_bodies.py`. The
-  half for the screens is not built (see *Not done*).
+  half for the screens is built and held by `tests/architecture/test_frontend_screens.py`,
+  `tests/architecture/test_served_app.py`, the tests in `packages/frontend/react-core/src/screens/`
+  and a step of the CI job `template-acceptance`.
 - **Date:** 2026-12-23
 - **Relates:** [ADR 0069](0069-verified-database-dialects-and-schema-direction.md)
   (an app's migrations also run on SQLite),
@@ -23,12 +25,22 @@ its lists. Two ordinary mistakes got through:
 - A read schema requires a field that the table does not have. The list answers 200 while the table
   is empty, and 500 from the first row on. The types, the rules and the app's own tests are green.
 
+The front end had the same gap. An app's own tests show single components, with answers the tests
+make up. Three ordinary mistakes got through the type check, the lint and those tests:
+
+- The start page asks for 1,000 rows where the API allows 200. The answer is 422, and the page shows
+  that it is loading, for ever.
+- A detail screen hands its id over in the wrong place, with a cast that hides it from the type
+  check. The request goes out with `{item_id}` in its address, so the screen never opens.
+- A setting has a value the framework refuses when the app starts. The browser shows nothing at all.
+
 An agent that builds an app reads "verified" as "it works". So does the person who asked for it.
 
 ## Decision
 
 **"Verified" means that every read of the app and every screen was opened once, with nothing saved
-and with example rows.** The reads are opened by a check of `terp verify`; the screens will be.
+and with example rows.** Two checks of `terp verify` do it: one opens the reads, one the screens. The
+screens are opened with the example rows only: a list without rows shows nothing to open.
 
 ### The reads: the check `backend-reads`
 
@@ -100,6 +112,60 @@ process has a session of its own. What the app started and left running ends wit
 clock of its own from its first line, so it ends within the time of the round when `terp verify`
 itself was killed.
 
+### The screens: the check `frontend-screens`
+
+It runs in `full` and `release`, after `frontend-tests` and before the build. Not in `quick`: that
+runs after every turn of an agent, often with a screen half finished.
+
+1. **The app serves itself.** A process of its own makes the app ready as `backend-reads` does, with the
+   same administrator and the same example rows. Then it serves the app on a free port of this
+   machine. It still refuses every connection to the outside. An answer that failed over such a
+   refusal, or over something SQLite cannot do, carries the reason in the header `x-terp-excuse`.
+2. **The app starts once, as its `index.html` starts it**, in the frontend's own Vitest with jsdom. The
+   test that does it ships in `@terpjs/react-core`. So it finds the React and the router the app
+   uses, and it is of the release of the screens it opens. The build's settings come from the app's
+   `vite.config.ts`, and the setup files from the configuration of its tests.
+3. **The app's own router is taken to every route.** A route without a value in its path opens by its
+   address. A route with one opens by a link or a row on another screen, or else with the ids of the
+   example rows. On each screen also the first row of the first list and every tab are pressed, and
+   an address that stands in the source is opened as well: `/orders/lat` would pass for
+   `/orders/:id`.
+4. **Red is what is wrong whoever opens the screen.** The app does not start, or nothing opens `/`. A
+   screen throws, shows an error, shows no page, never finishes loading or never stops asking. A
+   request answers 400, 422 or 500, or still has a `{name}` in its address. Nobody may open the
+   screen, because its role or its permission does not exist. A menu, a link, a row or a tab leads to
+   an address no route opens, or two tabs of one strip have one address. A promise fails and nothing
+   else explains it. Each thing is said once, with the screens it is on and a line of the app's own.
+5. **What was not opened is named, and is not red**, one line for each.
+
+| What happened | Why it says nothing about the app |
+|---|---|
+| No example row fits a route, or no link leads to a route with two values | The check found no address for it |
+| An id was tried without a link, and the API or the screen refuses it | It is the id of something else |
+| The screen needs another host, or another database | No connection leaves the machine |
+| A request answers 501 to 504 | A declared error of a system that is not there, as for the reads |
+| The screen needs a feature of a browser that jsdom lacks | The note says where a stand-in goes |
+| A route that declares `search` values fails without them | The app may only link to it with them |
+| The app has no `index.html`, or does without the framework's router | Its screens are not known here |
+
+**Waiting is counted in turns of the event loop, not on the clock.** A screen is at rest when no request
+is open and nothing changed for ten turns. It is stuck when nothing at all happened for 1,500 turns.
+That is at least three seconds, and longer on a busy machine. So a busy machine makes the check
+slower and never red.
+
+**An app that has no Vitest gets a note.** The check runs only where the `test` script of
+`frontend/package.json` runs vitest. An upgrade must not turn red for a tool the app never took. Where
+the script does run it and `vitest` or `jsdom` is not installed, the check is red with the command
+that installs them.
+
+**This check, and not mutation, answers whether a tab leads somewhere.** `frontend-diff-mutation` asks
+whether a test notices a changed line. No test needs to name a wrong address in a menu to have it found
+here.
+
+**It leaves nothing behind.** The served app ends when the check closes its standard input, so it never
+outlives the check, also after an interrupt. The whole check has ten minutes. Vite's cache and the
+report go to the scratch folder.
+
 ## What was considered
 
 - **Only an empty database.** It is simpler, and misses the read schema that fails from the first row.
@@ -112,12 +178,21 @@ itself was killed.
 - **Every sort order, filter and documented value of a parameter.** Tried, and it found nothing that
   the plain request had not found.
 - **FastAPI's `TestClient`.** It waits for ever on an event stream, and has no limit on time.
-- **A list of operations to leave out.** An app would grow it instead of being repaired. An operation
-  that cannot be opened here is already named and not red.
+- **A list of operations or screens to leave out.** An app would grow it instead of being repaired.
+  What cannot be opened here is already named and not red.
+- **A browser for the screens.** It takes minutes, and `full` runs where none is installed.
+- **An API for the screens that is made up from `openapi.json`.** It does not refuse 1,000 rows, and its
+  rows do not belong together.
+- **A new start of the app for each screen.** It costs a sign-in and a start each time, and found
+  nothing more.
+- **The whole test configuration of the app for the screens.** Its coverage limits, projects and
+  reporters come along, and they judge the app's tests.
+- **The screens once more as the lowest role.** Tried, and it found nothing new.
 
 ## Consequences
 
 - An app with a read that fails turns red in `quick`, `full` and `release` until it is repaired.
+- An app with a screen that does not open turns red in `full` and `release` until it is repaired.
 - An app that only composes with certain variables set is red in `quick` as well. It already was in
   `full`, where `decisions` composes it.
 - A read that needs another system answers with a declared error when that system is away, not with
@@ -148,8 +223,18 @@ itself was killed.
   in a later read. That is red: the same happens when the other system is away for a moment.
 - One read that waits longer than 20 seconds for news on purpose is red.
 
+- The screens are opened in jsdom, which has no layout. What only shows in a browser, such as a button
+  outside the window, is not seen.
+- A wrong address behind a button, in a menu that opens or after a form is not seen: only links, rows
+  and tabs are pressed.
+- A screen that never gives the machine back, as an endless loop does, holds Vitest too. The check then
+  ends after its ten minutes and cannot name the screen.
+- Without a socket or an event stream, a screen that waits for its first message stays loading. A
+  stand-in in the setup file of the tests answers it.
+- While Vitest reads the configuration files, Vite writes a copy in `node_modules/.vite-temp` and
+  removes it.
+
 ## Not done
 
-- **The screens.** Opening every screen of the app in a browser, against this same composed app, its
-  rows and its administrator. The process ends in one place where that half can go on instead.
-- Changes, deletes and actions are not pressed, and no other role is tried.
+- Changes, deletes and actions are not pressed, no form is filled in, and no other role or language is
+  tried.
