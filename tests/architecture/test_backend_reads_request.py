@@ -37,12 +37,15 @@ def test_what_an_app_does_after_its_answer_has_the_whole_time():
 
 
 def test_an_answer_that_never_waits_does_not_hold_the_loop():
+    stop = time.monotonic() + 20  # so that this test fails, and does not hang, where the loop is held
+
     async def app(_scope, _receive, send):
         await _start(send)
-        while True:
+        while time.monotonic() < stop:
             await send({"type": "http.response.body", "body": b"x", "more_body": True})
 
     assert asked(app).status == 200
+    assert time.monotonic() < stop
 
 
 def test_an_app_hears_that_the_caller_left():
