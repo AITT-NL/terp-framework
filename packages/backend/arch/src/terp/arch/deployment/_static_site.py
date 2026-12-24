@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 
-from terp.arch.deployment._generator_text import _BASE_COMMENT, HEADER, PUBLISH_ADDRESS
+from terp.arch.deployment._generator_text import _BASE_COMMENT, HEADER, NGINX_WORKERS, PUBLISH_ADDRESS
 from terp.arch.deployment._site_check import SITE_CHECK
 from terp.arch.deployment.reader import RECIPE_HEALTH_PATHS
 
@@ -165,6 +165,9 @@ RUN --network=none node /usr/local/lib/terp-site-check.mjs dist
 # @@NGINX_TAG@@
 FROM @@NGINX@@
 
+"""
+    + NGINX_WORKERS
+    + """
 COPY <<"TERP_SITE_NGINX" /etc/nginx/conf.d/default.conf
 """
     + SITE_NGINX

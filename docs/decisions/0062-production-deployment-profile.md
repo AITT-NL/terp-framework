@@ -1,6 +1,8 @@
 # 0062 - Production deployment profile (Phase G completion)
 
-- **Status:** Accepted; amended 2026-10-21 (the template's images install the committed locks, in layers)
+- **Status:** Accepted; amended 2026-10-21 (the template's images install the committed locks, in layers);
+  amended 2026-12-23 by [ADR 0263](0263-a-health-check-costs-little-and-an-image-ships-pythons-library-compiled.md)
+  (the images ship Python's library compiled and run two nginx workers)
 - **Date:** 2026-07-03
 - **Context phase:** Phase G (deployment to containers) — the prod-profile half left
   open by [ADR 0053](0053-dev-workbench-and-seed-seam.md) (the dev-workbench slice)

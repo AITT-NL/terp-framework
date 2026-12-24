@@ -86,13 +86,15 @@
       "healthcheck": {
         "argv": [
           "python",
+          "-I",
+          "-S",
           "-c",
-          "import json, os, sys, tempfile, time; beat = json.load(open(os.path.join(tempfile.gettempdir(), 'terp-' + sys.argv[1] + '.heartbeat'))); age = time.time() - beat['at']; print(json.dumps({'heartbeat': sys.argv[1], 'age_seconds': round(age, 1), 'stale_after_seconds': beat['stale_after']})); sys.exit(age > beat['stale_after'])",
+          "import json, os, sys, time; name = 'terp-' + sys.argv[1] + '.heartbeat'; homes = [os.environ.get(key) for key in ('TMPDIR', 'TEMP', 'TMP')] + ['/tmp', '/var/tmp', '/usr/tmp', '.']; paths = [os.path.join(home, name) for home in homes if home]; beat = json.load(open(next(filter(os.path.exists, paths), paths[0]))); age = time.time() - beat['at']; print(json.dumps({'heartbeat': sys.argv[1], 'age_seconds': round(age, 1), 'stale_after_seconds': beat['stale_after']})); sys.exit(age > beat['stale_after'])",
           "worker"
         ],
         "form": "exec",
-        "intervalSeconds": 10,
-        "retries": 3,
+        "intervalSeconds": 15,
+        "retries": 2,
         "startPeriodSeconds": 30,
         "timeoutSeconds": 5
       },
