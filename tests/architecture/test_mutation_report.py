@@ -219,7 +219,7 @@ def test_the_commands_need_nothing_but_python(tmp_path: pathlib.Path) -> None:
 
 
 def test_the_command_writes_the_question(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    report = _report()
+    _report()
     hub = _GitHub(runs=[{"databaseId": 1, "headSha": "abc"}], left={"open": [_place()], "noVerdict": []})
     monkeypatch.setattr(subprocess, "run", hub)
     monkeypatch.setattr(sys, "argv", ["mutation_report.py", "since", "--question", str(tmp_path / "new/question.json")])
@@ -228,9 +228,20 @@ def test_the_command_writes_the_question(tmp_path: pathlib.Path, monkeypatch: py
     assert exited.value.code == 0
     assert json.loads((tmp_path / "new/question.json").read_text()) == {"since": "abc", "places": [_place()]}
     assert capsys.readouterr().out == "asks what main gained since abc, and about 1 open place\n"
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
-    question = _parts(tmp_path / "found")
-    assert report.main(["tell", "--question", str(question), "--results", str(tmp_path / "found"), "--packages", json.dumps(PACKAGES)]) == 0
+
+
+def test_the_outcome_is_printed_and_added_to_the_summary_of_the_job(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    question, summary = _parts(tmp_path / "found"), tmp_path / "summary.md"
+    summary.write_text("before\n", encoding="utf-8")
+    command = ["tell", "--question", str(question), "--results", str(tmp_path / "found"), "--packages", json.dumps(PACKAGES)]
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    assert _report().main(command) == 0
+    said = capsys.readouterr().out
+    assert "| core | 20 |" in said and summary.read_text(encoding="utf-8") == "before\n" + said.removesuffix("\n")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY")
+    assert _report().main(command) == 0
 
 
 # --- the workflow ----------------------------------------------------------------------------
