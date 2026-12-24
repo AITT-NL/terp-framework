@@ -20,6 +20,7 @@ import pathlib
 import secrets
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import entry_points
 from types import SimpleNamespace
@@ -140,27 +141,43 @@ def test_the_second_run_is_a_no_op(tmp_path):
     pathlib.Path("seen.txt").write_text(str(seen), encoding="utf-8")
 '''
 
-# A kiosk of the module keeps the first hash of its code, and each test hashes that code twice.
+# Accounts that all tests share, one of the session and one of the module, and two of each test.
 _TWO_IN_EACH_TEST = '''\
 import json
 import pathlib
 
 import pytest
 
-from terp.capabilities.auth import hash_password
+from terp.capabilities.auth import hash_password, verify_password
 
 
-@pytest.fixture(scope="module", autouse=True)
-def made():
-    made = [[hash_password("one password")]]
+@pytest.fixture(scope="session")
+def shared():
+    stored = hash_password("one password")
+    assert verify_password("one password", stored)
+    return stored
+
+
+@pytest.fixture(scope="module")
+def made(shared):
+    made = [[shared, hash_password("one password")]]
     yield made
     pathlib.Path("made.json").write_text(json.dumps(made), encoding="utf-8")
 
 
 @pytest.mark.parametrize("nth", range(3))
-def test_two_accounts_with_one_password(nth, made):
+def test_two_accounts_with_one_password(nth, made, shared):
+    assert verify_password("one password", shared)
     made.append([hash_password("one password") for _ in range(2)])
 '''
+
+
+class _Contended(str):
+    """A password whose look-up in a dictionary lets another thread go first."""
+
+    def __hash__(self) -> int:
+        time.sleep(0)
+        return super().__hash__()
 
 
 def _python(*arguments: str, cwd: pathlib.Path, **env: str) -> str:
@@ -228,12 +245,12 @@ def test_each_hash_in_a_test_is_a_new_one_and_the_next_test_gets_the_same(
     fixture would find its own hash there.
     """
     _suite(tmp_path, _TWO_IN_EACH_TEST)
-    (kept,), first, second, third = json.loads(
+    kept, first, second, third = json.loads(
         tmp_path.joinpath("made.json").read_text(encoding="utf-8")
     )
-    assert len({kept, *first}) == 3
+    assert len({*kept, *first}) == 4
     assert first == second == third
-    assert _asked(tmp_path) == {"hashes": 3, "checks": 0, "the real hasher is back": True}
+    assert _asked(tmp_path) == {"hashes": 4, "checks": 1, "the real hasher is back": True}
 
 
 def test_a_seed_that_hashes_again_on_every_run_is_still_seen(tmp_path: pathlib.Path) -> None:
@@ -253,25 +270,20 @@ def test_threads_that_ask_at_once_get_a_hash_each(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(hashing, "_password_hash", real)
 
     def ask(_: int) -> list[str]:
-        return [hashing.hash_password("one password") for _ in range(500)]
+        return [hashing.hash_password(_Contended("one password")) for _ in range(50)]
 
     def ask_at_once() -> set[str]:
         return {answer for answers in threads.map(ask, range(6)) for answer in answers}
 
-    interval = sys.getswitchinterval()
-    sys.setswitchinterval(1e-6)
-    try:
-        with getattr(hashing, _CONTEXT)() as one_test, ThreadPoolExecutor(6) as threads:
-            before = ask_at_once()
-            assert len(before) == 3000
-            with pytest.raises(RuntimeError, match="the test broke"), one_test():
-                first = ask_at_once()
-                raise RuntimeError("the test broke")
-            with one_test():
-                assert ask_at_once() == first
-    finally:
-        sys.setswitchinterval(interval)
-    assert len(before | first) == next(turns) == 6000
+    with getattr(hashing, _CONTEXT)() as one_test, ThreadPoolExecutor(6) as threads:
+        before = ask_at_once()
+        assert len(before) == 300
+        with pytest.raises(RuntimeError, match="the test broke"), one_test():
+            first = ask_at_once()
+            raise RuntimeError("the test broke")
+        with one_test():
+            assert ask_at_once() == first
+    assert len(before | first) == next(turns) == 600
 
 
 def test_a_suite_turns_it_off_with_a_fixture_of_the_same_name(tmp_path: pathlib.Path) -> None:
