@@ -16,9 +16,10 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import Column, Integer, MetaData, String, event, inspect, text
+from sqlalchemy import Column, FromClause, Integer, MetaData, String, event, inspect, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import configure_mappers, registry, relationship
+from sqlalchemy.orm.attributes import set_attribute
 from sqlalchemy.schema import CreateTable
 from sqlalchemy.types import TypeDecorator
 from sqlmodel import JSON, Field, Relationship, Session, SQLModel, create_engine, select
@@ -463,6 +464,60 @@ def test_a_table_outside_the_framework_keeps_the_databases_own_answer(session: S
 def test_a_column_the_framework_fills_is_never_asked_of_the_caller(session: Session) -> None:
     refusal = _refusal(lambda: _TenantRows()._save(session, _TenantRow(), AuditAction.CREATED))
     assert isinstance(refusal, ConflictError)
+
+
+# --------------------------------------------------------------------------- #
+# a class that an app maps itself
+# --------------------------------------------------------------------------- #
+_LARGE = select(_Order.__table__).where(_Order.__table__.c.amount > 10)
+
+
+@pytest.fixture
+def mappings() -> Iterator[registry]:
+    own = registry()
+    yield own
+    own.dispose()
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [_LARGE.subquery(), _LARGE.cte(), _Order.__table__.alias()],
+    ids=["query", "cte", "alias"],
+)
+def test_a_class_can_be_mapped_to_a_query(
+    session: Session, mappings: registry, rows: FromClause
+) -> None:
+    class Large(BaseTable):
+        number: str
+
+    _order(session, amount=20)
+    mappings.map_imperatively(Large, rows)
+    assert _refusal(configure_mappers) is None
+    assert [row.number for row in session.exec(select(Large))] == ["A-1"]
+
+
+def test_a_row_of_a_join_is_refused_by_the_table_of_the_field(
+    session: Session, mappings: registry
+) -> None:
+    class OrderedLine(BaseTable):
+        """An order and its only line."""
+
+    order, line = _Order.__table__, _Line.__table__
+    of_both = [name for name in line.c.keys() if name in order.c]
+    mappings.map_imperatively(
+        OrderedLine,
+        order.join(line),
+        properties={name: order.c[name] for name in of_both}
+        | {f"line_{name}": line.c[name] for name in of_both},
+    )
+    configure_mappers()
+    row = inspect(OrderedLine).class_manager.new_instance()
+    set_attribute(row, "number", "A-1")
+    set_attribute(row, "amount", 1)
+    session.add(row)
+    refusal = _refusal(session.flush)
+    assert _fields(refusal) == ["label"]
+    assert refusal.log_context == {"table": "required_line", "columns": ["label"]}
 
 
 @pytest.mark.usefixtures("deployed")
