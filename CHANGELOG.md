@@ -101,6 +101,12 @@ decision, 0001 onwards.
 - **The web tier and a static site run two nginx workers.** The base image started one for every
   processor of the server, so on a server with 16 processors one app ran 16 (ADR 0263).
 
+- **Every read costs less processor time.** The request session judges each shape of a statement
+  once, where it had SQLAlchemy compile the statement again at every read only to see which tables
+  it reads. In the example app a list or a single row takes 26 to 30% less processor time, and a
+  create or a change 15 to 23% less. The same reads are refused as before, and whether a table is
+  row-scoped is still asked at every read (ADR 0266).
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from

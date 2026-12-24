@@ -12,25 +12,21 @@ override silently drops soft-delete / tenant scoping" footgun (ADR 0017).
 
 from __future__ import annotations
 
-import re
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from sqlalchemy import Column, Select, Table, event, literal_column
+from sqlalchemy import Select, Table, event
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Mapper
-from sqlalchemy.sql.dml import UpdateBase
-from sqlalchemy.sql.elements import ClauseElement, ColumnClause, TextClause
+from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.sql.expression import FunctionElement, TableClause
 from sqlalchemy.sql.selectable import (
     CTE,
     AliasedReturnsRows,
     CompoundSelect,
     Exists,
-    FromGrouping,
-    Join,
     ScalarSelect,
     SelectBase,
     Subquery,
@@ -41,6 +37,7 @@ from sqlmodel import Session, SQLModel, select
 from sqlmodel.main import default_registry
 from sqlmodel.sql.expression import SelectOfScalar
 
+from terp.core._statement_sql import _elements, _from_leaves, _key_says_everything, _literal_sql, _mapping_sql
 from terp.core.base_models import SoftDeleteMixin
 from terp.core.errors import ConflictError
 from terp.core.row_access import _reading_through, owner_read_scope
@@ -235,29 +232,36 @@ def _reset_scope_predicates() -> None:
 # only through Core offers no entity to attach it to, so the hook asks for those SELECTs
 # here and refuses the read before it runs (UnscopedReadError in the session guard).
 
-# Every mapped table, by Table and by (schema, name): static facts about the schema, so the
-# lookup is rebuilt only when a mapper is constructed. Whether a table carries row scope is
-# NOT cached here: a predicate can depend on the context (the owner scope needs an actor),
-# so that is asked of the table at the moment a read reaches it through Core.
+# What follows from the mapped classes: every mapped table, by Table and by name ("tables"), the
+# mappers and their relationships ("mappers", "relationships"), and what each shape of a
+# statement reads past its entities ("shapes", ADR 0266). A new mapper starts another dict, so
+# an answer that is being worked out at that moment ends up in the old one. Whether a table
+# carries row scope is NOT kept here: a predicate can depend on the context (the owner scope
+# needs an actor), so that is asked of the table at every read.
 _mapped: dict[str, Any] = {}
+
+#: How many shapes are remembered. At the limit all are forgotten, and each is judged again.
+_MOST_SHAPES = 500
 
 
 @event.listens_for(Mapper, "after_mapper_constructed")
 def _forget_mapped_tables(mapper: Mapper[Any], class_: type) -> None:
-    _mapped.clear()
+    global _mapped
+    _mapped = {}
 
 
 def _mapped_tables() -> tuple[dict[Any, list[type]], dict[str, list[type]]]:
     """Each mapped table's models, by the Table itself and by its name, case folded."""
-    if not _mapped:
+    mapped = _mapped
+    if "tables" not in mapped:
         by_table: dict[Any, list[type]] = {}
         by_name: dict[str, list[type]] = {}
         for mapper in default_registry.mappers:
             for table in mapper.tables:
                 by_table.setdefault(table, []).append(mapper.class_)
                 by_name.setdefault(table.name.casefold(), []).append(mapper.class_)
-        _mapped.update(by_table=by_table, by_name=by_name)
-    return _mapped["by_table"], _mapped["by_name"]
+        mapped["tables"] = by_table, by_name
+    return mapped["tables"]
 
 
 def _models_of(table: Any) -> list[type]:
@@ -274,7 +278,7 @@ def _models_of(table: Any) -> list[type]:
     return by_name.get(str(getattr(table, "name", "")).casefold(), [])
 
 
-def _row_scoped(models: list[type]) -> list[type]:
+def _row_scoped(models: Iterable[type]) -> list[type]:
     """The ones of *models* that carry row scope in the current context."""
     return [model for model in models if apply_row_scope(model, select(model)).whereclause is not None]
 
@@ -295,105 +299,15 @@ def _orm_named_tables(select_: Any) -> set[Any]:
     return named
 
 
-#: Literal SQL the session can read: a bare name, a dotted one, a number or ``*`` (what
-#: ``func.count()`` and ``exists()`` write). Anything longer can hold a SELECT of its own.
-_PLAIN_LITERAL = re.compile(r"[\w.]+|\*")
-
-
-def _option_sql(option: Any) -> Iterator[Any]:
-    """The SQL a loader option writes into a read: its criteria, and an expression it loads."""
-    criteria = getattr(option, "where_criteria", None)  # with_loader_criteria
-    if isinstance(criteria, ClauseElement):
-        yield criteria
-    for load in getattr(option, "context", ()):  # a relationship's .and_(), with_expression()
-        yield from getattr(load, "_extra_criteria", ())
-
-
-def _elements(statement: Any, place: str | None = None) -> Iterator[tuple[Any, str | None]]:
-    """Every element *statement* writes into its SQL, with where it stands.
-
-    SQLAlchemy's own walk (``get_children``) leaves out a statement's prefixes, suffixes and
-    hints, the rows of a ``VALUES`` list and the SQL its loader options carry, though each is
-    written into the SQL; they are walked here too, a hint (plain text) as a literal column.
-    An element reached through a ``VALUES`` row or a loader option comes with that place, and
-    every other one with *place*, so that a refusal can say where it stands.
-    """
-    pending = [(statement, place)]
-    while pending:
-        element, at = pending.pop()
-        yield element, at
-        pending.extend((child, at) for child in element.get_children())
-        texts = [*getattr(element, "_prefixes", ()), *getattr(element, "_suffixes", ())]
-        pending.extend((part, at) for part, _dialect in texts)
-        hints = [*getattr(element, "_hints", {}).values()]
-        hints.extend(hint for _dialect, hint in getattr(element, "_statement_hints", ()))
-        pending.extend((literal_column(hint), at) for hint in hints)
-        if isinstance(element, Values):
-            rows = (value for data in element._data for row in data for value in row)
-            pending.extend((value, at or "a VALUES list") for value in rows if isinstance(value, ClauseElement))
-        for option in getattr(element, "_with_options", ()):
-            pending.extend((sql, at or "a loader option") for sql in _option_sql(option))
-
-
-def _mapping_sql(mapper: Any) -> list[tuple[Any, str]]:
-    """The SQL *mapper* writes into every load of its model beyond its columns, and where.
-
-    A column property that is more than a column, a count of a model's children say, is a
-    query of its own in every SELECT that loads the model, though the statement never shows it.
-    """
-    return [
-        (prop.expression, f"the column property {mapper.class_.__name__}.{prop.key}")
-        for prop in mapper.column_attrs
-        if not all(isinstance(column, Column) for column in prop.columns)
-    ]
-
-
-def _entities_in(statement: Any) -> Iterator[Any]:
-    """Each mapper or ORM alias *statement* names, wherever it writes SQL.
-
-    The request session attaches the row scope to each of them (the session guard's
-    execution hook), so an entity named only in a loader option, a ``VALUES`` row or a
-    column property is scoped as one in the statement's own clauses is.
-    """
-    for element, _place in _elements(statement):
-        inspected = sa_inspect(getattr(element, "entity_namespace", None), raiseerr=False)
-        if getattr(inspected, "is_aliased_class", False) or getattr(inspected, "is_mapper", False):
-            yield inspected
-
-
-def _writes(statement: Any) -> bool:
-    """Whether *statement* holds an ``INSERT``, ``UPDATE`` or ``DELETE`` anywhere (a CTE's)."""
-    return any(isinstance(element, UpdateBase) for element, _place in _elements(statement))
-
-
-def _from_leaves(from_: Any) -> Iterator[Any]:
-    """The FROM elements *from_* reads, through every join and parenthesised group of joins."""
-    pending = [from_]
-    while pending:
-        element = pending.pop()
-        if isinstance(element, Join):
-            pending.extend((element.left, element.right))
-        elif isinstance(element, FromGrouping):
-            pending.append(element.element)
-        else:
-            yield element
-
-
-def _literal_sql(element: Any) -> bool:
-    """Whether *element* is SQL written as text that is more than a name.
-
-    A ``text().columns()`` select is judged by its text, which the walk reaches beneath it.
-    """
-    if isinstance(element, TextClause):
-        return not _PLAIN_LITERAL.fullmatch(element.text)
-    return isinstance(element, ColumnClause) and element.is_literal and not _PLAIN_LITERAL.fullmatch(element.name)
-
-
 def _at(item: str, place: str | None) -> str:
     return item if place is None else f"{item}, in {place}"
 
 
-def _unscoped_from(leaf: Any, named: set[Any], place: str | None) -> list[str]:
+#: What a read reaches past its entities: a refusal's text, or a table's models and the place.
+_Past = str | tuple[tuple[type, ...], str | None]
+
+
+def _unscoped_from(leaf: Any, named: set[Any], place: str | None) -> list[_Past]:
     """What *leaf*, one FROM element of a SELECT, reads that no row scope reaches.
 
     *named* holds the tables a mapped entity of that SELECT names, and *place* where the
@@ -414,10 +328,10 @@ def _unscoped_from(leaf: Any, named: set[Any], place: str | None) -> list[str]:
         return [_at(f"a FROM element it does not know ({type(leaf).__name__})", place)]
     if leaf in named:
         return []
-    return [_at(f"{model.__name__} through Core", place) for model in _row_scoped(_models_of(base))]
+    return [(tuple(_models_of(base)), place)]
 
 
-def _core_only_reads(statement: Any, mappers: Iterable[Any] = ()) -> list[str]:
+def _core_only_reads(statement: Any, mappers: Collection[Any] = ()) -> list[str]:
     """What *statement* reads that the row scope cannot reach, each by what it is.
 
     Only the shapes the session can scope pass; anything else is refused, so a shape nobody
@@ -440,24 +354,97 @@ def _core_only_reads(statement: Any, mappers: Iterable[Any] = ()) -> list[str]:
     The same holds wherever the read writes SQL: in a loader option, a ``VALUES`` row, and
     each column property of *mappers* (the mappers the read reaches), whose SQL every load of
     its model carries. The session attaches the criteria to an entity named in any of them.
+
+    Which tables those are follows from the statement's shape and is remembered by it. Whether
+    one is row-scoped is asked here, at every read, in the read's own context.
     """
     found: set[str] = set()
-    sources: list[tuple[Any, str | None]] = [(statement, None)]
-    for mapper in mappers:
-        sources.extend(_mapping_sql(mapper))
-    for source, place in sources:
-        for element, at in _elements(source, place):
-            if _literal_sql(element):
-                found.add(_at("literal SQL", at))
-                continue
-            if not isinstance(element, Select):
-                continue
-            named: set[Any] | None = None
-            for from_ in element.get_final_froms():
-                for leaf in _from_leaves(from_):
-                    named = _orm_named_tables(element) if named is None else named
-                    found.update(_unscoped_from(leaf, named, at))
+    for past in _reads_past_entities(statement, mappers):
+        if isinstance(past, str):
+            found.add(past)
+        else:
+            models, place = past
+            found.update(_at(f"{model.__name__} through Core", place) for model in _row_scoped(models))
     return sorted(found)
+
+
+def _relationships() -> tuple[frozenset[Any], Collection[Any]]:
+    """The relationships that all mapped classes have now, and the mappers they are enough for.
+
+    A joined relationship brings its tables into a read that names only another model. Which
+    models a read reaches that way hangs on the relationships of other models too, so all of
+    them count, as one object while they stay the same. SQLAlchemy makes a model's collection
+    anew when the model or a subclass gets another property. Asking for it sets up every mapped
+    class, as a read of a model does and a read through Core does not.
+
+    They are those of the classes in SQLModel's registry. That is not enough for a model from
+    which a relationship or a subclass leads, in one step or more, to a class of another one.
+    """
+    mapped = _mapped
+    if "mappers" not in mapped:
+        mapped["mappers"] = tuple(default_registry.mappers)
+    now = frozenset(mapper.relationships for mapper in mapped["mappers"])
+    kept, enough_for = mapped.get("relationships", (None, ()))
+    if now != kept:
+        leads_to = {
+            mapper: {*mapper.self_and_descendants, *(relation.mapper for relation in mapper.relationships)}
+            for mapper in mapped["mappers"]
+        }
+        kept, enough_for = now, set(leads_to)
+        while outside := {mapper for mapper in enough_for if not leads_to[mapper] <= enough_for}:
+            enough_for -= outside
+        mapped["relationships"] = kept, enough_for
+    return kept, enough_for
+
+
+def _reads_past_entities(statement: Any, mappers: Collection[Any]) -> frozenset[_Past]:
+    """What *statement* reads past its entities, judged once for each shape (ADR 0266).
+
+    The shape is SQLAlchemy's cache key, by which it sends SQL it compiled for an earlier
+    statement: same key, same tables. The key names a model and not what the model writes into
+    a read, so the SQL of the reached models' column properties and the relationships of all
+    models stand beside it.
+    A statement whose key is missing, cannot be looked up or can leave something out, or that
+    can reach a model of another registry, is judged at every read.
+    """
+    shapes = _mapped.setdefault("shapes", {})  # taken first: see _mapped
+    mapped_sql = frozenset(sql for mapper in mappers for sql in _mapping_sql(mapper))
+    key = statement._generate_cache_key()
+    shape = None
+    if key is not None and all(option._is_has_cache_key for option in statement._with_options):
+        relationships, enough_for = _relationships() if mappers else (None, ())
+        if all(mapper in enough_for for mapper in mappers):
+            shape = key.key, mapped_sql, relationships
+    try:
+        past = shapes.get(shape)
+    except TypeError:  # a type of the app's own can put a list into the key
+        shape = past = None
+    if past is None:
+        sources = [(statement, None), *mapped_sql]
+        elements = [found for source, place in sources for found in _elements(source, place)]
+        past = _judge(elements)
+        if shape is not None and _key_says_everything(statement, [element for element, _at in elements]):
+            if len(shapes) >= _MOST_SHAPES:
+                shapes.clear()
+            shapes[shape] = past
+    return past
+
+
+def _judge(elements: Iterable[tuple[Any, str | None]]) -> frozenset[_Past]:
+    """What *elements*, all that a read writes and where it stands, read past its entities."""
+    found: set[_Past] = set()
+    for element, at in elements:
+        if _literal_sql(element):
+            found.add(_at("literal SQL", at))
+            continue
+        if not isinstance(element, Select):
+            continue
+        named: set[Any] | None = None
+        for from_ in element.get_final_froms():
+            for leaf in _from_leaves(from_):
+                named = _orm_named_tables(element) if named is None else named
+                found.update(_unscoped_from(leaf, named, at))
+    return frozenset(found)
 
 
 __all__ = [
