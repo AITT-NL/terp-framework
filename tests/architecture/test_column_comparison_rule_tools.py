@@ -340,7 +340,7 @@ def test_partitions_hold_typed_values_and_render_as_the_record_writes_them():
     ]
     assert _partition({**day, "nullable": False}, set()) == [date(2000, 1, 1)]
     integer = {"type": "integer", "nullable": False, "personal": False}
-    assert _partition(integer, set(), paired=True) == [-1, 0, 1]
+    assert _partition(integer, set(), paired=(0,)) == [-1, 0, 1]
     assert _json_values(
         {
             "on": date(2026, 1, 1),
