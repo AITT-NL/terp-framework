@@ -11,6 +11,9 @@ Writes ride the audited write unit (``enter_write_unit``), exactly like the dura
 outbox / webhooks delivery infra: refresh tokens are session infrastructure, not an
 audited domain aggregate, so they persist through the guarded chokepoint without a
 ``BaseService`` audit record of their own.
+
+A sign-in also removes the rows of sessions that ended, a bounded number each time, so the
+table holds what the running sessions need and no job has to clean it (ADR 0267).
 """
 
 from __future__ import annotations
@@ -20,7 +23,8 @@ import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
-from sqlmodel import Session, select
+from sqlalchemy import delete
+from sqlmodel import Session, col, select
 
 from terp.capabilities.auth import (
     RefreshRotation,
@@ -31,9 +35,15 @@ from terp.capabilities.auth import (
 from terp.core import AuthenticationError, settings
 from terp.core._internal.session_guard import enter_write_unit, record_write  # arch-allow-no-internal-imports: rotating refresh-token session infra must ride the audited write unit; the scope primitive is _internal so app modules cannot open it
 
-from terp.capabilities.identity.models import RefreshToken, User
+from terp.capabilities.identity.models import AccountToken, RefreshToken, User
 
 _logger = logging.getLogger("terp.capabilities.identity.refresh")
+
+#: How many ended rows one sign-in, or one request for an account mail, removes at most.
+_REMOVED_AT_ONCE = 1000
+
+#: The tables :func:`remove_expired` may delete from, and the column that says when a row ended.
+_ENDS_AT = {RefreshToken: RefreshToken.family_expires_at, AccountToken: AccountToken.expires_at}
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -45,19 +55,51 @@ def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
+def remove_expired(
+    session: Session,
+    model: type[RefreshToken] | type[AccountToken],
+    *,
+    limit: int | None = _REMOVED_AT_ONCE,
+) -> int:
+    """Delete rows of *model* that can never be used again; return how many (ADR 0267).
+
+    A refresh token's row goes when its whole session has ended, never when only the token was
+    used or revoked: those rows are how a replay is noticed. An account token's row goes when
+    it has expired.
+
+    At most *limit* rows go, the ones that ended first. A row another transaction holds is
+    left for the next call, so two sign-ins never wait for each other. With ``None`` every
+    ended row goes, and one that is held is waited for.
+
+    It joins the caller's write and never commits: a caller that rolls back keeps the rows.
+    """
+    ends_at = col(_ENDS_AT[model])
+    ended = ends_at <= datetime.now(UTC)
+    if limit is not None:
+        oldest = select(model.id).where(ended).order_by(ends_at).limit(limit)
+        ended = col(model.id).in_(oldest.with_for_update(skip_locked=True))
+    with enter_write_unit():
+        result = session.execute(delete(model).where(ended), execution_options={"synchronize_session": False})  # arch-allow-mutations-emit-audit: removes token rows that ended, session infra without an audit record of its own; rides enter_write_unit, not BaseService
+    return int(result.rowcount)
+
+
 class RefreshTokenService:
     """Issue / rotate / revoke rotating refresh tokens (ADR 0054)."""
 
     def issue(
         self, session: Session, user_id: uuid.UUID, *, token_version: int | None = None
     ) -> str:
-        """Open a new refresh-token family for *user_id*; return the raw token to cookie."""
+        """Open a new refresh-token family for *user_id*; return the raw token to cookie.
+
+        In the same transaction it removes up to 1,000 rows of sessions that ended (ADR 0267).
+        """
         now = datetime.now(UTC)
         family_expires_at = now + timedelta(seconds=settings.REFRESH_FAMILY_TTL_SECONDS)
         with enter_write_unit() as outermost:
             if token_version is not None and not self._epoch_is_current(session, user_id, token_version):
                 raise AuthenticationError()
             raw = self._mint(session, user_id, uuid.uuid4(), family_expires_at, now, token_version)
+            remove_expired(session, RefreshToken)
             self._commit_if_outermost(session, outermost)
         return raw
 
@@ -178,18 +220,13 @@ class RefreshTokenService:
         it can never rotate again, and reuse-detection no longer needs it (a replay past the
         family cap is refused as expired before the spent-token check matters). Spent and
         revoked rows *inside* a live family are deliberately kept — they are the tripwire
-        reuse-detection fires on. Run this from a scheduled job to bound table growth.
+        reuse-detection fires on. Nothing has to call this: every sign-in removes up to 1,000
+        of these rows (ADR 0267). It empties an old table in one go.
         """
-        now = datetime.now(UTC)
         with enter_write_unit() as outermost:
-            rows = session.exec(
-                select(RefreshToken).where(RefreshToken.family_expires_at <= now)
-            ).all()
-            for row in rows:
-                session.delete(row)  # arch-allow-mutations-emit-audit: retention purge of dead refresh-token session infra rows; rides enter_write_unit, not BaseService
-                record_write(session, row, "remove")
+            removed = remove_expired(session, RefreshToken, limit=None)
             self._commit_if_outermost(session, outermost)
-        return len(rows)
+        return removed
 
     @staticmethod
     def _within_reuse_grace(row: RefreshToken, now: datetime) -> bool:
@@ -259,4 +296,4 @@ class RefreshTokenService:
             session.commit()  # arch-allow-mutations-emit-audit: a standalone refresh-token write is its own committed unit; a nested one defers to the outer BaseService commit
 
 
-__all__ = ["RefreshTokenService"]
+__all__ = ["RefreshTokenService", "remove_expired"]

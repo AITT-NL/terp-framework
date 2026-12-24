@@ -53,7 +53,7 @@ class RefreshToken(BaseTable, table=True):
     digest (``token_hash``). Rotation consumes a token (``used_at``) and mints a successor
     in the same ``family_id``; a logout / deactivate / reuse-detection sets ``revoked_at``.
     ``expires_at`` is the per-token idle window; ``family_expires_at`` the absolute cap the
-    whole family shares.
+    whole family shares; once it has passed, a later sign-in removes the row (ADR 0267).
     """
 
     __tablename__ = "identity_refresh_token"
@@ -68,7 +68,7 @@ class RefreshToken(BaseTable, table=True):
     family_id: uuid.UUID = Field(index=True, nullable=False)
     token_hash: str = Field(max_length=128, index=True, unique=True, nullable=False)
     expires_at: datetime = Field(sa_type=UtcDateTime(), nullable=False)  # type: ignore[call-overload]
-    family_expires_at: datetime = Field(sa_type=UtcDateTime(), nullable=False)  # type: ignore[call-overload]
+    family_expires_at: datetime = Field(sa_type=UtcDateTime(), nullable=False, index=True)  # type: ignore[call-overload]
     used_at: datetime | None = Field(default=None, sa_type=UtcDateTime(), nullable=True)  # type: ignore[call-overload]
     revoked_at: datetime | None = Field(default=None, sa_type=UtcDateTime(), nullable=True)  # type: ignore[call-overload]
 

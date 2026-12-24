@@ -16,7 +16,7 @@ stamps ``used_at``. Writing that row is the audited write the mail is queued on:
 queued from inside the row's own write unit, so with the durable outbox the two commit, or
 roll back, together (ADR 0150). Queued before the row's write, the mail would be a
 standalone enqueue, its own commit, and a row that then failed to write would leave a mail
-whose link nothing redeems.
+whose link nothing redeems. The same write removes rows whose links have expired (ADR 0267).
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from sqlmodel import Session
 
 from terp.core import AuditAction, BaseSchema, BaseService, BaseUpdateSchema, SealingDomain, settings
 
-from terp.capabilities.identity import AccountToken
+from terp.capabilities.identity import AccountToken, remove_expired
 from terp.capabilities.mail import MailMessage, send_mail
 
 #: The purposes a token is sealed for; one never opens as another.
@@ -148,10 +148,12 @@ class AccountTokenService(BaseService[AccountToken, _NoInput, _NoUpdate]):
             _QUEUED_WITH.reset(queued)
 
     def _after_write(self, session: Session, entity: AccountToken, action: AuditAction) -> None:
-        """Queue the recorded row's mail, inside the row's own write unit."""
+        """Queue the recorded row's mail and remove rows that expired, inside the row's own
+        write unit. The clean-up does not depend on the address, as nothing here does."""
         mail = _QUEUED_WITH.get()
         if action is AuditAction.CREATED and mail is not None:
             send_mail(session, mail)
+            remove_expired(session, AccountToken)
 
     def live(self, session: Session, token: str, *, purpose: str) -> AccountToken | None:
         """The unused, unexpired row for *token* and *purpose*, or ``None``."""
