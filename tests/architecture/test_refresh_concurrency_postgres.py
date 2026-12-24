@@ -30,8 +30,9 @@ from terp.capabilities.identity import (
     User,
     remove_expired,
 )
+from terp.capabilities.users import UsersService
 from terp.capabilities.users.account_tokens import AccountTokenService
-from terp.core import AuditAction
+from terp.core import AuditAction, StaleDataError
 from terp.core._internal.session_guard import WriteGuardedSession
 from terp.core.db import _isolated_test_engine
 from terp.core.logging import RedactingFilter
@@ -408,3 +409,65 @@ def test_purge_expired_is_refused_while_a_table_of_the_app_refers_to_an_ended_se
 
         assert _stored(engine) == {row.token_hash for row in ended}
     assert caplog.records == []
+
+
+def test_an_account_that_is_deleted_while_its_sessions_are_ended_elsewhere_is_deleted(
+    terp_pg_url: str,
+) -> None:
+    """Both writes hold the account's row before its sessions, so neither waits for the other
+    in turn: the deletion goes through, and the sign-out finds that the account changed."""
+    engine = create_engine(terp_pg_url, connect_args={"options": "-c lock_timeout=10000"})
+    SQLModel.metadata.create_all(engine, tables=[User.__table__, RefreshToken.__table__])
+    refresh = RefreshTokenService()
+    signed_out: list[BaseException | None] = []
+    waited: list[bool] = []
+
+    def sign_out() -> None:
+        try:
+            with Session(engine) as session:
+                UsersService(refresh.revoke_all_for_user).revoke_sessions(session, user_id)
+        except BaseException as exc:
+            signed_out.append(exc)
+        else:
+            signed_out.append(None)
+
+    other = threading.Thread(target=sign_out, daemon=True)
+
+    def ends_them_while_somebody_signs_out(session: Session, subject: uuid.UUID) -> None:
+        refresh.revoke_all_for_user(session, subject)
+        session.flush()
+        other.start()
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as observer:
+            deadline = time.monotonic() + 10
+            waiting = text(
+                "SELECT count(*) FROM pg_stat_activity"
+                " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            )
+            while not observer.execute(waiting).scalar_one() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            waited.append(bool(observer.execute(waiting).scalar_one()))
+
+    failure: Exception | None = None
+    try:
+        with Session(engine) as session:
+            user = User(email="deleted@example.test")
+            seed_row(session, user)
+            session.commit()
+            user_id = user.id
+            refresh.issue(session, user_id, token_version=0)
+        with Session(engine) as session:
+            try:
+                UsersService(ends_them_while_somebody_signs_out).delete(session, user_id)
+            except Exception as exc:
+                failure = exc
+        assert waited == [True], "the sign-out waited for the deletion"
+        other.join(15)
+        assert failure is None
+        assert [type(outcome) for outcome in signed_out] == [StaleDataError]
+        with Session(engine) as session:
+            assert session.exec(select(User)).all() == []
+            assert [row.revoked_at is None for row in session.exec(select(RefreshToken))] == [False]
+    finally:
+        if other.ident is not None:
+            other.join(15)
+        engine.dispose()
