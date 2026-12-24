@@ -40,7 +40,8 @@ from terp.core import (
     SortField,
 )
 from tests.architecture.deployment_fixtures import project, seed
-from tests.architecture.quote_rules.quote_app.modules.quotes.models import RuleQuote
+
+from .quote_rules.quote_app.modules.quotes.models import RuleQuote
 
 
 class _Loan(BaseTable, table=True):
@@ -127,7 +128,7 @@ def _says(*sentences: str) -> str:
         (
             {"filterable": _Loan.status},
             "filterable is _Loan.status, not a tuple of FilterField: "
-            'write filterable = (FilterField("created_at", _Loan.created_at),)',
+            'write filterable = (FilterField("status", _Loan.status),)',
         ),
     ],
     ids=["text", "dictionary", "one sort", "one filter", "generator", "map", "none", "column"],
@@ -199,6 +200,14 @@ def test_an_item_that_is_no_field_is_refused(declared, sentence) -> None:
 )
 def test_a_column_that_is_no_column_expression_is_refused(declared, sentence) -> None:
     assert _refusal(**declared) == _says(sentence)
+
+
+def test_a_name_and_a_column_that_changed_places_are_both_named() -> None:
+    assert _refusal(sortable=(SortField(_Loan.due_on, "due_on"),)) == _says(
+        "sortable gives _Loan.due_on the column 'due_on', which is no column expression: "
+        "write _Loan.due_on in its place",
+        "sortable names a field _Loan.due_on, which is not a text: write the name a request asks for",
+    )
 
 
 def test_raw_sql_is_no_column_expression() -> None:

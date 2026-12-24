@@ -26,6 +26,10 @@ and the route passes typed values through::
     ) -> Page[SnapshotRead]:
         rows, total = service.list(session, skip=..., limit=..., filters={"connection_id": connection_id})
 
+Every name in ``default_sort`` must be in ``sortable``, ``created_at`` too. Without a
+``default_sort`` the order is oldest first. A declaration that cannot work is refused when the
+class is defined, with a :class:`~terp.core.ServiceDeclarationError` that says what to write.
+
 Three properties follow, and they are the point:
 
 * **Fail closed.** An undeclared field or sort key raises

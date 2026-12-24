@@ -178,6 +178,15 @@ decision, 0001 onwards.
   gives its key back at the same moment. An error in the work behind the answer still gives the key
   back.
 
+- **A filter or sort declaration that cannot work is refused when the app starts.** `filterable`,
+  `sortable` and `default_sort` took anything. Words where a `SortField` belongs made every request
+  of that list fail with a 500. A default order that `sortable` does not declare gave a 400 on
+  every request that named no order. Of two filters with one name only the last one applied, and
+  nothing said so. Such a service is now refused when Python reads its class, as a wrong statistic
+  already was. One message names the class, every mistake in it and the line to write. It is a
+  `ServiceDeclarationError`, which is a `TypeError`. `terp verify` shows the whole message, also in
+  `deployment` and `api-client`. `terp guide service` says how a default order is declared.
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
@@ -353,6 +362,23 @@ decision, 0001 onwards.
 - **An `IdempotencyStore` of your own** gets `complete` just before the last part of the answer is
   sent, so the client waits for it. An error in the work behind the answer calls `release` for a key
   that is already completed. Drop the entry then, as the in-memory and the Redis store do.
+- **A service with a wrong filter or sort declaration stops the app from starting.** `terp verify`
+  is red after the upgrade, in every check that loads the app, such as `rule-bounds`, `deployment`
+  and `api-client`. An app whose lists all open, with and without an order, can still have a filter
+  that never worked. The message says what to write. These three are the ones to expect:
+  - Words or dictionaries in `sortable` or `filterable`, such as `sortable = ("due_on",)` or
+    `sortable = ({"field": "due_on"},)`. Write `sortable = (SortField("due_on", Invoice.due_on),)`.
+  - `default_sort = ("-created_at",)` while `sortable` has no `created_at`. Add
+    `SortField("created_at", Invoice.created_at)` to `sortable`.
+  - A minus sign in the name of a sort, such as `SortField("-due_on", Invoice.due_on)`. Write
+    `SortField("due_on", Invoice.due_on)`, and keep `"-due_on"` in `default_sort`.
+- **Two filters or two sorts with one name are refused too.** Until now the last one applied, so
+  remove the earlier one to keep what the app does. To let a caller use both, give each a name of
+  its own. A service that adds to its parent's list, as in `filterable = (*Parent.filterable, ...)`,
+  cannot replace a field that way. Write the whole list there.
+- **A service that sets `sortable` in its `__init__`** and `default_sort` on the class is refused,
+  because the class itself declares no such field. Declare both on the class, or make `sortable` a
+  `property`.
 
 ## 0.54.0 — 2026-12-23
 
