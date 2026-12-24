@@ -158,5 +158,4 @@ authenticated its principal can use the same check around a custom service call:
 
 An actor ID on a queued job alone cannot establish its role. Grant checks read
 the live store on each move, including a second save in the same transaction.
-
 """

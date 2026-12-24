@@ -2,7 +2,7 @@
 
 from terp.cli.guide_testing_rules import RULES
 
-TOPIC = """\
+TOPIC = "\n".join(("""\
 Testing a Terp app (process-global runtime isolation)
 
 START HERE: TEST A MODULE THROUGH ITS ROUTES. `terp new module invoices` writes
@@ -290,8 +290,7 @@ A framework writer accounts for its specific insert, changed fields or delete. M
 ordinary fixture writes through the service. Seed historical imports as migration data.
 A refusal names the model and columns. Service and job owners roll the transaction
 back. A caller that owns a plain session must roll it back before starting another unit.
-
-""" + RULES + """\
+""", RULES, """\
 A CHANGE'S TESTS NOTICE ITS LINES BREAKING (`diff-mutation`, ADR 0232). Coverage says a line
 ran, not that any test would fail if it were wrong. `terp verify --profile full` (and the
 release profile) runs mutmut on the lines a change writes: it makes one small fault at a time
@@ -359,4 +358,4 @@ that installs a recording dispatcher after the catalog fixture must DEPEND on it
           ...
 Getting it the wrong way round is silent: the tap installs first, the catalog fixture
 overwrites it, and the recorder simply records nothing.
-"""
+"""))
