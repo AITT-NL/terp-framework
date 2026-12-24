@@ -277,12 +277,12 @@ async def upload_file(request: Request, session: WriteSessionDep) -> FileRead:
     if not isinstance(uploaded, UploadFile):
         raise ValidationFailedError("Upload a file part named 'file'.")
     file = uploaded
-    filename = file.filename or DEFAULT_FILENAME
+    filename = (file.filename or "").strip() or DEFAULT_FILENAME
     if len(filename) > FILENAME_MAX:
         raise ValidationFailedError(
             f"The filename exceeds the {FILENAME_MAX}-character limit."
         )
-    content_type = file.content_type or _DEFAULT_CONTENT_TYPE
+    content_type = (file.content_type or "").strip() or _DEFAULT_CONTENT_TYPE
     if len(content_type) > CONTENT_TYPE_MAX:
         raise ValidationFailedError(
             f"The content type exceeds the {CONTENT_TYPE_MAX}-character limit."

@@ -121,17 +121,18 @@ def test_admin_provisions_and_fetches_a_user(token_client) -> None:
     assert fetched.json()["id"] == body["id"]
 
 
-def test_admin_can_provision_a_custom_role_rank(token_client) -> None:
+def test_an_admin_gives_only_a_role_the_app_declares(token_client) -> None:
+    """The ladder is the app's own, and the users API holds to it (ADR 0022, ADR 0265)."""
     admin = token_client(role=Roles.ADMIN)
     created = admin.post(
         "/api/v1/users/",
         json={"email": "lead@example.com", "password": "correct horse battery", "role": 25},
     )
-    assert created.status_code == 201, created.text
-    assert created.json()["role"] == 25
-    listed = admin.get("/api/v1/users/")
-    assert listed.status_code == 200, listed.text
-    assert any(item["role"] == 25 for item in listed.json()["items"])
+    assert created.status_code == 400, created.text
+    assert [detail["code"] for detail in created.json()["details"]] == [
+        "undeclared_role", "declared_role", "declared_role", "declared_role",
+    ]
+    assert admin.get("/api/v1/users/", params={"email": "lead@"}).json()["total"] == 0
 
 
 def test_provisioning_rejects_a_weak_password(token_client) -> None:

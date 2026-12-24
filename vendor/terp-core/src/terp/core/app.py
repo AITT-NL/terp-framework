@@ -21,9 +21,8 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import get_args, get_origin, get_type_hints
 
-from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI
 from starlette.requests import HTTPConnection
-from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute, APIWebSocketRoute
 from pydantic import BaseModel
 from sqlalchemy import Engine
@@ -41,12 +40,8 @@ from terp.core.base_models import OwnedMixin
 from terp.core.config import get_settings, unstated_environment
 from terp.core.control_plane import ControlPlane
 from terp.core.db import _guard_session
-from terp.core.errors import (
-    AppError,
-    AuthenticationError,
-    PermissionDeniedError,
-    build_error_envelope,
-)
+from terp.core.errors import AuthenticationError, PermissionDeniedError
+from terp.core._error_handlers import register_error_handlers
 from terp.core._service_declarations import inert_declarations
 from terp.core.cache import CacheStore, configure_cache, is_shared_cache_store
 from terp.core.events import (
@@ -66,12 +61,8 @@ from terp.core.leases import (
     configure_leases,
     is_durable_lease_store,
 )
-from terp.core.logging import configure_logging, get_request_id
-from terp.core._request_log import (
-    log_app_error,
-    log_unhandled_error,
-    note_guard_decision,
-)
+from terp.core.logging import configure_logging
+from terp.core._request_log import note_guard_decision
 from terp.core.scheduling import (
     ScheduleLedger,
     configure_schedules,
@@ -83,6 +74,7 @@ from terp.core._internal.middleware import install_security_middleware
 from terp.core._internal.idempotency_replay import prepare_idempotency_route, replay_response  # arch-allow-no-internal-imports: the kernel composition root installs the replay boundary and preserves its read-only context; app modules must not prepare routes or replace replay state
 from terp.core._internal.session_guard import read_only_request
 from terp.core._internal.row_reader import bind_request_reader  # arch-allow-no-internal-imports: the kernel composition root binds each request's reader for the owner read filter; app modules must not bind a reader or its role
+from terp.core.account_roles import account_role_refusal
 from terp.core.row_access import row_access_refusal
 from terp.core.module_spec import ModuleSpec, Policy, decide
 from terp.core.request_authorization import _AUTHORIZATION_SCOPE_KEY, RequestAuthorization, admit, declared_rank_only, request_authorization, retain_authorization
@@ -354,50 +346,6 @@ def build_read_only_request_binder() -> Callable[..., AsyncIterator[None]]:
             yield
 
     return binder
-
-
-def _resolve_request_id(request: Request) -> str:
-    """The request's correlation id: middleware-stamped, context var, or a fresh one."""
-    return (
-        getattr(request.state, "request_id", None)
-        or get_request_id()
-        or str(uuid.uuid4())
-    )
-
-
-def register_error_handlers(app: FastAPI) -> None:
-    """Render errors as the uniform ``{code, detail, request_id}`` envelope.
-
-    Typed :class:`AppError`s keep their status and ``code``; any *unexpected*
-    exception is logged (with the request id) and rendered as a generic 500
-    envelope, so a bug never leaks a stack trace nor escapes the uniform contract.
-
-    Each is logged **once**, here and nowhere else: an ``AppError`` as one ``error.app`` record
-    with its code, its status and its redacted ``log_context`` (the reason the envelope does not
-    say), an unexpected exception as one ``error.unhandled`` record with its redacted traceback.
-    """
-
-    @app.exception_handler(AppError)
-    async def _handle_app_error(request: Request, exc: AppError) -> JSONResponse:
-        log_app_error(exc)
-        return JSONResponse(
-            status_code=exc.status_code,
-            headers=None if exc.retry_after is None else {"Retry-After": str(exc.retry_after)},
-            content=build_error_envelope(exc, request_id=_resolve_request_id(request)),
-        )
-
-    @app.exception_handler(Exception)
-    async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
-        request_id = _resolve_request_id(request)
-        log_unhandled_error(exc, request_id)
-        return JSONResponse(
-            status_code=500,
-            content={
-                "code": "internal_error",
-                "detail": "An unexpected error occurred.",
-                "request_id": request_id,
-            },
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -1905,6 +1853,7 @@ def create_app(
         check(_validate_permission_labels, resolved_plane)
         check(validate_background_jobs_preserve_ownership, collected)
         refusals.add(row_access_refusal(collected, resolved_plane.permissions))
+        refusals.add(account_role_refusal(collected, resolved_plane.permissions))
         check(_validate_shared_throttle_store, throttle_store, require_shared_throttle_store)
         check(_validate_durable_jobs, job_queue, require_durable_jobs)
         check(_validate_shared_cache_store, cache_store, require_shared_cache_store)

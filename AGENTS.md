@@ -389,3 +389,8 @@ the gate.
 python -m venv .venv && .venv/bin/python -m pip install pytest pytest-xdist httpx httpx2 coverage -e packages/backend/core
 .venv/bin/python -m coverage run -m pytest -n auto && .venv/bin/python -m coverage combine && .venv/bin/python -m coverage report
 ```
+
+What the example app answers over HTTP is recorded in `tests/outside/cases/`, with the rows each
+request changes ([ADR 0273](docs/decisions/0273-the-example-apps-answers-are-recorded-from-outside.md)).
+When your change means to alter an answer, take each kind of difference by itself with the command the
+failing test names, and read the diff: `tests/outside/README.md` says how.
