@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from functools import cache
 from types import SimpleNamespace
-from typing import ClassVar
+from typing import ClassVar, get_overloads, get_type_hints
 from uuid import UUID, uuid4
 
 import pytest
@@ -43,7 +43,7 @@ from terp.core import (
     declared_rules,
     get_session,
 )
-from terp.core._rule_expressions import Condition
+from terp.core._rule_expressions import ColumnRef, Condition, Formula, ShiftedDate, Subtraction
 from terp.core._rule_invariants import _matches
 from terp.core.app import register_error_handlers
 from terp.core.rule_data import StoredRulePlan
@@ -140,6 +140,7 @@ def test_a_distance_joins_other_conditions():
         lambda: ENDS >= STARTS + timedelta.max,
         lambda: ENDS >= STARTS + days(4_000_000),
         lambda: ENDS >= STARTS - days(4_000_000),
+        lambda: ENDS >= STARTS + days(-4_000_000),
         lambda: ENDS - STARTS >= days(2),
         lambda: ENDS - STARTS > days(2),
         lambda: ENDS - STARTS <= days(2),
@@ -167,6 +168,29 @@ def test_a_refusal_says_what_was_wrong():
 def test_arithmetic_on_other_values_is_refused_as_before():
     assert "unsupported operand" in refused(lambda: STARTS + ENDS)
     assert "two column expressions" in refused(lambda: ENDS - MONDAY)
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        lambda: Derived("sample.net", "net", col("gross") - 2, "Net."),
+        lambda: Derived("sample.net", "net", (col("gross") - col("tax")) - 2, "Net."),
+        lambda: col("capacity") >= col("seats") + 2,
+    ],
+)
+def test_a_number_beside_a_column_is_refused_for_number_columns_too(form):
+    refusal = refused(form)
+    assert "a formula subtracts columns" in refusal
+    assert "For days between two dates, write" in refusal
+
+
+def test_a_type_checker_tells_a_subtraction_from_a_moved_date():
+    # A formula takes a subtraction and no moved date, so the type of col(a) - col(b) names one.
+    declared = [get_type_hints(form) for form in get_overloads(ColumnRef.__sub__)]
+    assert declared == [
+        {"other": Formula, "return": Subtraction},
+        {"other": timedelta, "return": ColumnRef | ShiftedDate},
+    ]
 
 
 def test_the_vocabulary_names_the_distance_and_sends_a_rule_about_today_to_the_service():
@@ -421,6 +445,22 @@ def test_a_distance_gets_a_verdict_and_each_mutant_a_row_to_ask_about(ordering, 
     assert group["verdicts"] == {"sample.check": "variable"}
     rows = pilot._grade(rule, [], None, [rule], {}, {"opens_on", "closes_on"})
     assert {row["state"] for row in rows} == {"survived", "duplicate"}
+
+
+def test_a_row_to_ask_about_also_keeps_the_distance_of_another_rule():
+    since = date(2000, 1, 1)
+    rules = records(
+        order=(STARTS >= since) & (ENDS.is_null() | (ENDS >= STARTS)),
+        apart=~ENDS.is_null() & written(lambda: ENDS >= STARTS + days(30)),
+    )
+    rows = pilot._grade(rules["sample.order"], [], None, list(rules.values()), {}, {"opens_on", "closes_on"})
+    of_the_start = {row["edit"]: row["state"] for row in rows if row["edit"].startswith("condition.left.")}
+    assert of_the_start == {
+        "condition.left.exclusive": "survived",
+        "condition.left.limit-1": "survived",
+        "condition.left.limit+1": "duplicate",
+        "condition.left.reverse": "survived",
+    }
 
 
 def test_a_shortest_and_a_longest_distance_are_weighed_together():
