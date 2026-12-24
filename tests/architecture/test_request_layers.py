@@ -282,6 +282,12 @@ KINDS: dict[str, tuple[dict[str, Any], int, str, bytes]] = {
         "content-type content-length",
         b'{"code": "non_finite_number", "detail": "The request body contains NaN',
     ),
+    "not-storable": (
+        {"path": f"{_PROBE}/number", "method": "POST", "headers": _JSON, "body": b'{"\\u0000": 1}'},
+        422,
+        "content-type content-length",
+        b'{"code": "value_not_storable", "detail": "This text holds a character that cannot be stored.',
+    ),
     "too-large": (
         {"path": f"{_PROBE}/number", "method": "POST", "headers": {**_JSON, "content-length": "101"}},
         413,

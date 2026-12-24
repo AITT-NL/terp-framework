@@ -773,6 +773,36 @@ def test_upload_defaults_a_missing_filename_and_content_type(
     assert read.content_type == "application/octet-stream"
 
 
+def test_upload_reads_a_blank_filename_and_content_type_as_a_missing_one(
+    session: Session, storage_root: Path
+) -> None:
+    request = _multipart_request(_CONTENT, filename=" ", content_type=" ")
+    try:
+        read = asyncio.run(upload_file(request, session))
+    except Exception as exc:
+        read = exc
+    assert getattr(read, "filename", read) == "upload"
+    assert getattr(read, "content_type", read) == "application/octet-stream"
+
+
+def test_a_filename_the_server_cannot_keep_is_refused_and_leaves_no_file(
+    terp_pg_url: str, storage_root: Path
+) -> None:
+    engine = create_engine(terp_pg_url)
+    SQLModel.metadata.create_all(engine)
+    request = _multipart_request(_CONTENT, filename="a\x00b.txt", content_type="text/plain")
+    refused: object = None
+    with WriteGuardedSession(engine) as own:
+        try:
+            asyncio.run(upload_file(request, own))
+        except Exception as exc:
+            refused = exc
+    engine.dispose()
+    assert getattr(refused, "code", refused) == "value_not_storable"
+    assert [reason.loc for reason in refused.details] == ["filename"]
+    assert not any(p for p in storage_root.rglob("*") if p.is_file())  # nothing stored
+
+
 @pytest.mark.parametrize(
     "declared",
     [
