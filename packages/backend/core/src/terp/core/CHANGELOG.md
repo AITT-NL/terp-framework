@@ -36,8 +36,21 @@ decision, 0001 onwards.
   the whole engine, which had nothing to fire. The log now says that no schedule is declared (ADR
   0262).
 
+- **The template's start page comes with a test.** `terp verify --profile full` asks for a test on
+  every line a change writes, and `copier update` writes the new start page of 0.53.0 in every app
+  that kept the template's. That page had no test, so the update itself turned the check red.
+  `frontend/src/modules/home/Home.test.tsx` now comes with the page of the blank layout.
+
+- The comment in `frontend/src/main.tsx` said that replacing `public/favicon.svg` also changes the
+  logo in the shell and on the sign-in screen. That is so only while `shell.brand.logo` in
+  `layout-contract.json` names the file. A new app does. An app from before 0.53.0 adds it itself.
+
 ### Upgrade notes
 
+- **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
+  `copier update` too. It tests the template's page, so delete it or write it for yours. Where the
+  update leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page
+  can stand in it without a marker.
 - **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
   `terp openapi` and regenerate the client typed from it. The tool calls these lines breaking. A
   request with such a `null` was already refused, with a 409. Python code that builds one of these
