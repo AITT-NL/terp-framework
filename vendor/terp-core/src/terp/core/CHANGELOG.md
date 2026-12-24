@@ -253,14 +253,15 @@ decision, 0001 onwards.
   a checklist and five complete records for two dates of which one may be empty.
 
 - **A new module says where a rule goes, in the file where it is written.** `models.py` shows a rule as
-  a comment, which works once its marks are gone and its names are imported. `service.py` says which rule belongs on the
-  table and which one there. `module.py` has one line about naming them. A module made with
-  `--decisions code-only` shows no rule. `terp rules exact-filter` and `order-number` take a module that
-  0.54.0 wrote as before, and leave its comments as they are.
+  a comment, which works once its marks are gone and its names are imported. `service.py` says which
+  rule belongs on the table and which one there. `module.py` has one line about naming them. A module
+  made with `--decisions code-only` shows no rule. `terp rules exact-filter` and `order-number` take a
+  module that 0.54.0 wrote as before, and leave its comments as they are.
 
 - **`terp guide frontend` says how a screen leaves out what a person may not do**: the role of a
   route, `Authorized` around a button or a link, and `useCan` in a condition. It says for whom
-  `ResourceList` shows its create form and row actions, and shows where a parameter of a typed client call goes.
+  `ResourceList` shows its create form and row actions, and where a parameter of a typed client call
+  goes.
 
 - `terp guide module` prints an update that refuses `null` for a required column, beside a field that
   may be emptied. `terp guide service` prints `self._save` with all its arguments and its import. The
