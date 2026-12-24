@@ -667,7 +667,7 @@ def test_the_independently_released_spec_mirror_is_not_a_missed_pin(
 
 
 @pytest.fixture
-def fresh_control_plane_import() -> Iterator[None]:
+def fresh_control_plane_import(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Let each case import its own ``control_plane`` package.
 
     One process imports a module name once, so without this the second fixture in
@@ -675,8 +675,10 @@ def fresh_control_plane_import() -> Iterator[None]:
     after it would assert against a plane it did not write. A real run has exactly
     one app, which is why the runner itself does not do this.
     """
+    # Earlier imports of the example app keep references to its declarations.
+    # Restore those exact objects after removing the temporary package below.
     for name in [name for name in sys.modules if name.split(".")[0] == "control_plane"]:
-        del sys.modules[name]
+        monkeypatch.delitem(sys.modules, name)
     try:
         yield
     finally:
