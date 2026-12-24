@@ -58,6 +58,7 @@ PLAIN = {
     ),
     "a page by cursor": "return _service.list_by_cursor(session, pagination)",
     "a grouped page": "return _service.aggregate_page(session, pagination=pagination)",
+    "an order the caller gives": "return _service.list(session, sort=[name, item_id])",
     "a docstring": '"""One booking."""\nreturn _service.get(session, item_id)',
     "steps with names": "row = _service.get(session, item_id)\nreturn BookingRead.model_validate(row)",
 }
@@ -76,6 +77,7 @@ OWN = {
     "a fixed switch": "return _service.list(session, only_open=True)",
     "a switch": "return _service.list(session, only_open=name)",
     "unpacked keywords": "return _service.list(session, **name)",
+    "a fixed order": 'return _service.list(session, sort=["total", name])',
     "a fixed limit": "return _service.list(session, limit=10)",
     "a fixed argument": 'return _service.get(session, "first")',
     "a filtered comprehension": "return [row for row in _service.list(session) if row]",
