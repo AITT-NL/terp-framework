@@ -50,7 +50,8 @@
   refuses a lock that pins no single one (decision 6). Amended 2026-12-23 by
   [ADR 0263](0263-a-health-check-costs-little-and-an-image-ships-pythons-library-compiled.md), proposed
   that day: the fixed probe asks over a socket instead of with `urllib`, the backend image also
-  ships Python's own library compiled, and a web image runs two nginx workers (decisions 1 and 2).
+  ships Python's own library compiled, a web image runs two nginx workers (decisions 1 and 2), and
+  a heartbeat is checked every 15 seconds instead of every 10 (decision 5).
 - **Date:** 2026-10-21
 - **Relates:** amends [ADR 0062](0062-production-deployment-profile.md) decisions 1 to 4, on top
   of its 2026-10-21 amendment; amends [ADR 0184](0184-a-deployment-declares-its-units.md)

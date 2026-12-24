@@ -85,7 +85,7 @@ decision, 0001 onwards.
   scheduler is reported as soon as before: the check of a heartbeat runs every 15 seconds with 2
   retries instead of every 10 with 3. An API that accepts a request and stays silent now leaves a
   reason in the container's health log. The API's check no longer goes through a proxy that the
-  app names in `HTTP_PROXY` (ADR 0263).
+  app names in `HTTP_PROXY`, except to follow a redirect (ADR 0263).
 
 - **The web tier and a static site run two nginx workers.** The base image started one for every
   processor of the server, so on a server with 16 processors one app ran 16 (ADR 0263).
@@ -167,8 +167,8 @@ decision, 0001 onwards.
 - **Code that catches `ConflictError` around a removal** also catches this 409, because
   `StaleDataError` is a kind of `ConflictError`. If it is there for a reference that refuses, let
   `StaleDataError` pass before it.
-- **The production files of an app with `"build": "generated"` change.** The gate reports that they
-  differ from their render. Run `uv run terp deployment render`, commit the result and build the
+- **The production files of an app with `"build": "generated"` change.** `terp verify --only
+  generated` is red until you run `uv run terp deployment render`. Commit the result and build the
   images again.
 - **An app with `"build": "own"`** is offered the new lines by `copier update`. An app that does not
   take them keeps working as it does now. The old checks work with the new images, and the new
@@ -176,9 +176,12 @@ decision, 0001 onwards.
 - **An app with thousands of open connections.** nginx now holds 4,096 for each app: two workers
   with 2,048 each. It uses two for every open live-update stream, so there is room for about 2,000
   of them. Before, it was about 500 for each processor of the server, so 8,000 on a server with 16.
-  For more, set `NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE=1` in the environment of the `web`
-  service, in a compose file of your own. nginx then starts a worker for every processor its
-  container may use. See "Connections at the web tier" in the deployment guide.
+  An app with `"build": "own"` can raise it: with `NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: "1"`
+  under `web.environment` in its production profile, or with other numbers in its own
+  `frontend/Dockerfile.prod`. The variable gives one worker for every processor the container may
+  use. That is more from three processors up, and half with one. A generated app first runs
+  `uv run terp deployment adopt --build own`. See "Connections at the web tier" in the deployment
+  guide.
 - **An API that takes longer than 4 seconds to answer its liveness path** now fails that check. The
   limit was 5 seconds, with the start of the check in it. Three failures in a row still make it
   unhealthy.

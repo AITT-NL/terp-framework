@@ -717,8 +717,9 @@ def test_a_probe_is_text_every_reader_of_a_deployment_takes_as_it_is(text: str) 
 
 @pytest.mark.parametrize("name", _SAMPLES)
 def test_a_python_probe_starts_without_the_app_s_packages_and_settings(name: str) -> None:
-    """ADR 0263: `-I -S` is most of what a check costs, and it keeps the app's `PYTHONPATH`
-    and its packages out of the answer. The api keeps its timing; a heartbeat has its own."""
+    """ADR 0263: `-I -S` starts Python without the installed packages, which a check does not
+    need, and keeps the app's `PYTHONPATH` out of the answer. The api keeps its timing; a
+    heartbeat has its own."""
     _meta, declaration, _tables_ = _sample(name)
     services = _services(_render(name))
     for unit in declaration.units:

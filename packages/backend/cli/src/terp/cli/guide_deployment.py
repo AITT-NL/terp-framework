@@ -332,8 +332,9 @@ The backend image carries no HEALTHCHECK. A unit that serves
 no request and writes no heartbeat (a companion, a drain without --forever) has no check,
 so `docker compose up --wait` (what a deploy runs) waits for it to run, where an inherited
 HTTP probe turned it unhealthy and a disabled one made Compose refuse to wait.
-The image ships its bytecode compiled, Python's own library included (checked-hash, so the
-same lock compiles to the same bytes; ADR 0263). Every backend unit loads .app.env, then its own .app.<id>.env. Every value a
+The image ships its bytecode compiled, Python's own library included (ADR 0263). It is
+checked-hash, so the same lock and source compile to the same bytes under /srv.
+Every backend unit loads .app.env, then its own .app.<id>.env. Every value a
 declaration gives (a command, a health path) is written double-quoted with each $
 doubled, so compose passes it on as written.
 

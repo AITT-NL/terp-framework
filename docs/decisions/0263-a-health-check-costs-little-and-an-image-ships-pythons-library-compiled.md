@@ -7,8 +7,9 @@
 - **Date:** 2026-12-23.
 - **Amends:** [ADR 0191](0191-readiness-asks-the-stores-a-deployment-requires-and-a-worker-reports-a-heartbeat.md)
   decision 3 (how the heartbeat's check starts, and how often it runs),
-  [ADR 0187](0187-in-the-generated-state-the-framework-renders-the-build-files.md) decisions 1
-  and 2 (the fixed check of an API, and which bytecode the backend image ships) and
+  [ADR 0187](0187-in-the-generated-state-the-framework-renders-the-build-files.md) decisions 1,
+  2 and 5 (the fixed check of an API, which bytecode the backend image ships, and how often a
+  heartbeat is checked) and
   [ADR 0062](0062-production-deployment-profile.md) decision 2 (how many workers the web tier
   runs).
 - **Relates:** [ADR 0262](0262-an-idle-worker-or-scheduler-gives-its-memory-back.md), which made
@@ -62,11 +63,13 @@ processors, and an idle worker or scheduler from 7.8 to 3.8 MiB.
 
    Two things are better than before. An API that accepts a request and stays silent now gives a
    reason after 4 seconds, where Docker stopped the check after 5 without one. And the check no
-   longer goes through a proxy that the app names in `HTTP_PROXY`. The proxy cannot reach the
-   container's own port, so such an API was only healthy where `NO_PROXY` named `127.0.0.1`.
+   longer goes through a proxy that the app names in `HTTP_PROXY`, except to follow a redirect.
+   The proxy cannot reach the container's own port, so such an API was only healthy where
+   `NO_PROXY` named `127.0.0.1`. An API whose liveness path redirects still needs that.
 3. **The heartbeat's check does not import `tempfile`.** It looks in the same directories in the
-   same order as Python does, and reads the first that has the file. The JSON line it prints is
-   the same, key by key, because a deploy tool reads it.
+   same order as Python does, and reads the first that has the file. Where none has it, the reason
+   in the health log names the file in the first of them. The JSON line it prints is the same, key
+   by key, because a deploy tool reads it.
 4. **A heartbeat is checked every 15 seconds with 2 retries, instead of every 10 with 3.** A
    stuck unit is reported at most 30 seconds after its own limit, as before. One failed check is
    still not enough. The API keeps its 30 seconds and 3 retries.
@@ -93,9 +96,13 @@ processors, and an idle worker or scheduler from 7.8 to 3.8 MiB.
 - The two workers hold 4,096 connections together. nginx uses two for a request that goes on to
   the API, and for as long as a live-update stream is open. That is room for about 2,000 open
   streams for one app. Before, it was 512 for each processor of the server: 1,024 on two
-  processors, and 8,192 on 16. An app that needs more sets
-  `NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE=1` for its web tier, a setting of the base image. It
-  then has one worker for every processor its container may use.
+  processors, and 8,192 on 16.
+- Only an app with `"build": "own"` can raise that number. It sets
+  `NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE`, a setting of the base image, to `"1"` under
+  `web.environment` in its own profile, or it changes the numbers in its own
+  `frontend/Dockerfile.prod`. The setting gives one worker for every processor the container may
+  use, so it helps from three processors up, and with one it halves the number. A generated app has
+  no field for it and goes to `"build": "own"` first (`terp deployment adopt --build own`).
 - A build must not test the configuration with `nginx -t`. As root it leaves `/tmp/nginx.pid`
   behind, and nginx then does not start in the container.
 - `terp release sign` does not change. It compares what is under `/srv` and the image's

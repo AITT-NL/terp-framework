@@ -303,10 +303,15 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
   time; a `tmpfs` there counts as the container's memory.
 - **Connections at the web tier:** nginx runs two workers with 2,048 connections each, whatever
   the server has (ADR 0263). A request that goes on to the API uses two, and so does an open
-  live-update stream, for as long as it is open. That is room for about 2,000 open streams. For
-  more, set `NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE=1` in the environment of `web` in a
-  compose file of your own: nginx then starts one worker for every processor its container may
-  use, each with the same 2,048. A static site works the same way.
+  live-update stream, for as long as it is open. That is room for about 2,000 open streams. An
+  app with `"build": "own"` can raise it in one of two ways. The first is
+  `NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: "1"` under `web.environment` in its
+  `docker-compose.prod.yml`: nginx then starts one worker for every processor its container may
+  use, each with the same 2,048. That helps from three processors up. With two it changes nothing,
+  with one it halves the number, and with a read-only root it does nothing. The second is to raise
+  `worker_connections` and `worker_rlimit_nofile` in its own `frontend/Dockerfile.prod`, also in
+  the line there that checks the edit. A generated app has no setting for this. It goes to
+  `"build": "own"` first, with `uv run terp deployment adopt --build own`.
 - **Single sign-on:** a production boot with SSO configured refuses an empty
   `OIDC_ALLOWED_EMAIL_DOMAINS`, the email domains whose verified users get an account. Set it
   with the other `OIDC_*` values wherever the app runs as production; with SSO not configured,
