@@ -167,9 +167,9 @@ decision, 0001 onwards.
 - **Code that catches `ConflictError` around a removal** also catches this 409, because
   `StaleDataError` is a kind of `ConflictError`. If it is there for a reference that refuses, let
   `StaleDataError` pass before it.
-- **The production files of an app with `"build": "generated"` change.** `terp verify --only
-  generated` is red until you run `uv run terp deployment render`. Commit the result and build the
-  images again.
+- **The production files of an app with `"build": "generated"` change.**
+  `terp verify --only generated` is red until you run `uv run terp deployment render`. Commit the
+  result and build the images again.
 - **An app with `"build": "own"`** is offered the new lines by `copier update`. An app that does not
   take them keeps working as it does now. The old checks work with the new images, and the new
   checks with the old images.
