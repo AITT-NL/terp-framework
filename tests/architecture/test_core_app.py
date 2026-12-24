@@ -326,14 +326,15 @@ def test_dependency_overrides_freeze_outside_the_local_environment(
 ) -> None:
     # Runtime half of the no_dependency_overrides rule: a deployed composition
     # (staging/production) hands back a refusing map — reads keep serving, every
-    # mutating spelling fails closed, and the composition-bound override survives.
+    # mutating spelling fails closed. Composition itself writes nothing into the map
+    # (ADR 0276), so what is refused here is a change of an empty one.
     monkeypatch.setattr(settings, "ENVIRONMENT", "staging")
 
     def _provider() -> None:
         return None
 
     app = create_app([], principal_provider=_provider)
-    assert app.dependency_overrides[get_principal] is _provider  # bound pre-freeze
+    assert app.dependency_overrides == {}
     assert TestClient(app).get("/health/live").status_code == 200  # reads still work
 
     overrides = app.dependency_overrides
@@ -349,7 +350,7 @@ def test_dependency_overrides_freeze_outside_the_local_environment(
     ):
         with pytest.raises(BootError, match="after create_app"):
             action()
-    assert app.dependency_overrides[get_principal] is _provider  # nothing slipped through
+    assert app.dependency_overrides == {}  # nothing slipped through
 
 
 def test_page_of_builds_envelope() -> None:
