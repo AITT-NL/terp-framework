@@ -118,6 +118,13 @@ decision, 0001 onwards.
   already refused, and now says "DATABASE_URL is not set" where it said that SQLite is not allowed
   (ADR 0270).
 
+- **A declared rule can set two dates a number of days apart.** "A booking is at least two days long"
+  is `col("ends_on") >= col("starts_on") + timedelta(days=2)` on the table, where it had to be a
+  check in the service. `<`, `<=`, `>` and a minus work too. It takes whole days between two date
+  columns. The refusal over HTTP, the examples `terp verify` asks for, `terp rules check-data` and
+  the review work as for every rule, and print the days. A rule about today or about hours stays in
+  the service (ADR 0271).
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
@@ -270,6 +277,10 @@ decision, 0001 onwards.
   `monkeypatch.setattr(settings, "ENVIRONMENT", "local")`. Without it the check `backend-tests` of
   `terp verify` is red with "ENVIRONMENT is not set" where `TERP_TEST_POSTGRES_URL` is set, so
   usually in CI and not on a developer's machine.
+- **A check on two dates in a service** can stay as it is. If you move it to the table,
+  `terp rules check-data` lists the stored rows the new rule would refuse. The owner's sentence then
+  comes in `details[0].msg` of the refusal, as for every declared rule, and no longer in `detail`. A
+  test that reads it there turns the check `backend-tests` red until it reads the new place.
 
 ## 0.54.0 — 2026-12-23
 
