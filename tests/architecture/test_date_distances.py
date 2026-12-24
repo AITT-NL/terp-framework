@@ -16,7 +16,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
-from sqlalchemy import inspect
+from sqlalchemy import Date, inspect
 from sqlalchemy.orm import registry
 from sqlmodel import Session, create_engine
 from terp_spec import spec_dir
@@ -40,6 +40,7 @@ from terp.core import (
     ValidationFailedError,
     build_crud_router,
     col,
+    declared_rules,
     get_session,
 )
 from terp.core._rule_expressions import Condition
@@ -48,6 +49,7 @@ from terp.core.app import register_error_handlers
 from terp.core.rule_data import StoredRulePlan
 
 from .test_column_comparison_rule_tools import by_state, case, coverage, records
+from .test_declared_comparisons import mapped, nonnull
 
 STARTS, ENDS = col("opens_on"), col("closes_on")
 FORM = 'col("ends_on") >= col("starts_on") + timedelta(days=2)'
@@ -106,7 +108,8 @@ def test_one_distance_has_one_condition_however_it_is_written(form, same):
     assert one["contentHash"] == other["contentHash"]
 
 
-def test_a_distance_of_no_days_is_the_plain_comparison():
+def test_a_distance_of_no_days_is_the_column_itself():
+    assert (STARTS + days(0), STARTS - days(0)) == (STARTS, STARTS)
     assert written(lambda: ENDS >= STARTS + days(0)) == (ENDS >= STARTS)
     assert written(lambda: ENDS >= STARTS - days(0)) == (ENDS >= STARTS)
     assert written(lambda: ENDS >= STARTS + days(1)) != (ENDS >= STARTS)
@@ -384,6 +387,32 @@ def test_two_mutants_share_a_normal_form_only_when_they_mean_the_same(ordering, 
     assert len(set.union(*meanings.values())) == len(meanings) == 5
 
 
+def test_each_mutant_of_a_distance_changes_one_thing():
+    rule, _ = ruled(">=", 2)
+    assert {
+        edit.name.removeprefix("condition.right."): condition_text(edit.body["condition"]["right"])
+        for edit in edits(rule)
+        if edit.name.startswith("condition.right.")
+    } == {
+        "exclusive": "closes_on > opens_on + 2 days",
+        "days-1": "closes_on >= opens_on + 1 day",
+        "days+1": "closes_on >= opens_on + 3 days",
+        "swap": "opens_on >= closes_on + 2 days",
+    }
+
+
+def test_a_negated_distance_has_the_normal_form_of_its_opposite():
+    def form(condition):
+        (rule,) = records(check=ENDS.is_null() | condition).values()
+        return normal_form(rule, rule["body"])
+
+    least, less = written(lambda: ENDS >= STARTS + days(2)), written(lambda: ENDS < STARTS + days(2))
+    assert form(~least) == form(less) == form(ENDS <= STARTS + days(1))
+    assert form(~less) == form(least) == form(ENDS > STARTS + days(1)) == form(STARTS <= ENDS - days(2))
+    assert form(least) != form(less)
+    assert form(ENDS > STARTS) == form(ENDS >= STARTS + days(1))
+
+
 @pytest.mark.parametrize("ordering", ORDERINGS)
 @pytest.mark.parametrize("distance", [-3, 1, 2, 5, 90])
 def test_a_distance_gets_a_verdict_and_each_mutant_a_row_to_ask_about(ordering, distance):
@@ -402,6 +431,16 @@ def test_a_shortest_and_a_longest_distance_are_weighed_together():
     (group,) = invariant_relationships(rules)
     assert group["verdicts"] == {"sample.least": "variable", "sample.most": "variable"}
     assert group["conflict"] is False
+
+
+def test_two_distances_in_a_row_are_weighed_together():
+    # The first date has to stand five days before the second, and the third seven days after it.
+    chain = written(lambda: col("second") >= col("first") + days(5)) & (col("third") >= col("second") + days(7))
+    (rule,) = declared_rules(
+        mapped(*(nonnull(name, Date()) for name in ("first", "second", "third")), rule=Invariant("trip.legs", chain, SAYS))
+    )
+    (group,) = invariant_relationships({rule["id"]: rule})
+    assert group["verdicts"] == {"trip.legs": "variable"}
 
 
 # A real write
