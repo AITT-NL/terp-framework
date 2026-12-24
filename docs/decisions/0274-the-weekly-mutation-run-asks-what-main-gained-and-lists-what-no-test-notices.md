@@ -1,0 +1,103 @@
+# 0274 — The weekly mutation run asks what main gained, and lists what no test notices
+
+- **Status:** Proposed on 2026-12-24. Accepted when it is merged. *What is built* names the tests
+  that hold each part.
+- **Date:** 2026-12-24.
+- **Amends:** [ADR 0232](0232-a-change-adds-no-mutant-its-tests-miss-on-the-lines-it-writes.md),
+  decision 10. The framework still runs its mutation run every week. It no longer asks about every
+  line, keeps no record of counts, and is no longer red for what it finds.
+- **Relates:** [ADR 0258](0258-a-mutant-that-ran-out-of-time-is-not-a-caught-one-and-the-mutation-checks-ask-less.md),
+  whose limits and whose reading of a verdict this run now shares with the check an app has.
+
+## Context
+
+The run went twice, on 12 and 19 December 2026. It took 192 and 301 minutes, was red both times, and
+never said anything about a test.
+
+- **No result was kept.** Each shard wrote its results into a hidden folder. The upload leaves hidden
+  folders out, and was told not to mind a missing file. So the last job found no results at all.
+- **Most shards judged nothing.** mutmut runs the suite once on code it has rewritten and not
+  changed, and stops at the first test that fails there. Some tests do, and are right: they read the
+  source of a function, or look at who called it. `terp.core` could not be imported at all, because
+  pydantic calls one of its methods while the class is still being made.
+- **The rest took too long.** mutmut makes about 100,000 mutants of the framework, and a machine with
+  four processors asks about 0.7 of them a second.
+- **Nobody could use the outcome.** In the shards that did finish, 17 to 22 percent of the mutants
+  stayed unnoticed. One number for each package does not say which line got worse.
+- **It would have counted as caught what was not.** Running out of time counted as caught. The
+  process the mutants start from had not run a test, so the limits of ADR 0258 would have been the
+  least there are, and a healthy test that needs longer would have ended as a catch.
+
+## Decision
+
+1. **The run asks about the lines of code main gained** since the last scheduled run that answered
+   everything, **and about the places that run left open.** That commit is the one GitHub says the
+   last green run was on, so a week that failed is asked again by the next, and nothing is written
+   into the repository. Without a green run in the last 90 days, which is how long GitHub keeps the
+   list of open places, the run asks about seven days.
+2. **One job for each package**: core, the capabilities, migrations, arch and the CLI. A job asks at
+   most 3,000 mutants. When there are more, it draws them. The places left open and the new lines
+   each get half, and what the other does not need. The outcome says how many were not asked.
+   Mutants of new lines that were not drawn are not asked later. An open place that was not drawn
+   stays on the list.
+3. **A test that fails on rewritten, unchanged code is set aside**, and the run goes on without it.
+   It cannot tell a change from the rewriting. The outcome names it with its message. When more than
+   1 in 100 tests are set aside, the package has no answer: the rest is then not the suite that
+   judges a change.
+4. **Caught means that a test failed, crashed or never ended**, by the processor time it used.
+   Running out of time on the clock, and being ended from outside, are no verdict, as ADR 0258 says
+   for apps. Such a place is listed apart and asked again. What a test may use rests on what it used
+   on the untouched code: every process that ran tests hands its notes over.
+5. **Red means that a package could not answer.** The reason is the first line of its outcome: the
+   suite could not run, a mutant that was asked has no result, or too many tests were set aside.
+6. **What no test notices is one GitHub issue, and no failure.** Each scheduled run brings it up to
+   date, and closes it when nothing is left. A place stays in it until a test notices it or the line
+   is gone. A package that could not answer keeps the places it had. The issue gives the file and
+   the line, and links to the run, which says what each change was.
+7. **No pull request waits for any of this.**
+8. **By hand** (`workflow_dispatch`) it asks one package or all, the same lines or every line. The
+   outcome is then in the summary of the run only. It changes neither the issue nor the commit the
+   next run asks from. On your own machine,
+   `uv run python tools/framework_mutation.py run --package core --since origin/main` answers for a
+   branch before it is merged.
+9. **Two jobs need nothing but Python**: the one that finds the commit and the one that adds up. The
+   second may write issues. It installs no package, so no package's code runs with that permission.
+
+The run now has a PostgreSQL server. Without one, every test that needs a server was skipped, and
+the code only those tests reach had no test.
+
+## What is built
+
+- `tools/framework_mutation.py` asks one package. `tests/architecture/test_framework_mutation.py`
+  holds, on a scratch checkout: the lines a commit adds, edits, renames and removes, a place above,
+  below and inside a change, the draw, and each exit code. It holds with the real mutmut: a test
+  that is set aside while the others judge, a slow and healthy test that catches nothing, a fault of
+  the plugin that ends the run, and too many tests set aside.
+- `tools/mutation_plugin.py` is the pytest plugin that sets a test aside and hands the notes over.
+  Only this run loads it. Held by `tests/architecture/test_mutation_plugin.py`.
+- `tools/mutation_report.py` finds the commit, adds the packages up and writes the issue. It finds
+  the issue by its author and a mark in its text, so one that a person wrote is left alone. Held by
+  `tests/architecture/test_mutation_report.py`, with `.github/workflows/mutation.yml`: its packages,
+  its permissions, the folders it keeps and its time limits.
+- `tools/mutation-record.json` is gone, with the commands `check` and `record`.
+
+## Limits
+
+- **A line that no mutant can be made of is not asked about**, as in ADR 0232. One more line is left
+  out here by its text: the one pydantic runs while the class is being made.
+- **Every line of the CLI is more than one job on GitHub can ask.** A run by hand stops in time, is
+  red, and shows what it found until then. On your own machine it has no limit.
+- **A test that fails only sometimes** can be set aside when it fails on the untouched code, and can
+  count as a catch when it fails on a mutant.
+
+## Alternatives
+
+- **Every line every week, in smaller shards.** About 40 hours of machine time, and thousands of
+  places nobody reads. For one package it stays possible by hand.
+- **A record that only shrinks.** It cannot say which line, and a new weak line can hide behind an
+  old one that was repaired.
+- **Red when a line is unnoticed.** A red run on a Saturday belongs to nobody. An app's own check
+  stays strict, because there the change and its writer are at hand.
+- **Naming the tests to leave out by hand.** The next such test would end the run again.
+- **Repairing those tests for mutmut.** They are right: what they hold is the source.
+- **Keeping verdicts between runs.** ADR 0232, *Not done*, still holds.

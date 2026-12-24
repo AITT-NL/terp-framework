@@ -204,6 +204,11 @@ decision, 0001 onwards.
   files module now declare their 206, a part of the file, and their 416. No answer of the app
   changes (ADR 0278).
 
+- **The framework's own weekly mutation run gives an answer.** This is for people who work on the
+  framework: an app sees nothing of it. The run was red both times it ran, and said nothing about a
+  test. It now asks about the lines main gained in the week, and lists each change no test notices
+  in one GitHub issue. It is red only when it could not answer (ADR 0274).
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from

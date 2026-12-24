@@ -8,6 +8,9 @@
   (2026-12-23), decisions 1, 3 and 8: a mutant whose tests ran out of time has no verdict and is
   red, only the judged mutants run, the wording of a text is not asked about, and the frontend's
   own type check answers the mutants it refuses.
+- **Amended by:** [ADR 0274](0274-the-weekly-mutation-run-asks-what-main-gained-and-lists-what-no-test-notices.md)
+  (2026-12-24), decision 10: the weekly run asks about what main gained, keeps no record, and is
+  red only when it could not answer.
 - **Relates:** [ADR 0230](0230-a-declared-business-rule-holds-every-write-that-touches-it-and-its-owner-accepts-each-revision.md),
   whose change base this check reads; [ADR 0119](0119-a-module-owes-tests-and-the-standard-recognises-two-places-to-keep-them.md), which asks
   that tests exist, where this asks what they notice; [ADR 0059](0059-strict-frontend-boundary-and-escape-hatch-budget.md),
@@ -121,7 +124,11 @@
    is a claim to every other implementation of the standard, which cannot reach a verdict
    outside a Git checkout.
 10. **The framework runs a full mutation run of itself weekly, held to a record that only
-    shrinks** (settled 2026-12-06). `.github/workflows/mutation.yml` runs
+    shrinks** (settled 2026-12-06).
+    Amended by [ADR 0274](0274-the-weekly-mutation-run-asks-what-main-gained-and-lists-what-no-test-notices.md):
+    it asks about the lines main gained, one job for each package, and lists what no test notices
+    in one issue. There are no shards and no record any more.
+    `.github/workflows/mutation.yml` runs
     `tools/framework_mutation.py` over each package (`core`, `arch`, `cli`, `migrations` and
     the capabilities), split into shards by a stable hash of each file's path so a new file
     never moves an old one, every shard with the whole suite selected. A last job adds the
@@ -252,7 +259,9 @@ function, so a full run of the framework is hours, and no single change should p
   dev dependencies, the CI step that sets the change base named for the checks that read it,
   and both checks in the agent rulebook's list of what a test failure cannot explain.
 - **The guide.** `terp guide testing` says what a finding means and how to answer it.
-- **The framework's full run** (decision 10). `tools/framework_mutation.py`, its record
+- **The framework's full run** (decision 10).
+  Amended by [ADR 0274](0274-the-weekly-mutation-run-asks-what-main-gained-and-lists-what-no-test-notices.md),
+  whose *What is built* says what is there now. `tools/framework_mutation.py`, its record
   `tools/mutation-record.json` and `.github/workflows/mutation.yml`, held by
   `tests/architecture/test_framework_mutation.py`: every file of a package in exactly one
   shard, the copy's layout and its mutmut configuration, a shard run and the results it writes
@@ -269,10 +278,12 @@ function, so a full run of the framework is hours, and no single change should p
   directory, which the scratch copy discards, so every run pays the tracing run again; Stryker's
   incremental mode is off for the same reason. Keeping
   it is safe only once the cache is keyed on everything a verdict depends on, the tests included.
-- **The framework does not run the check per change.** Its weekly full run (decision 10) names
-  any growth within a week; the per-change form waits until mutmut can keep its map of which
+- **The framework does not run the check per change.** Its weekly run (decision 10, amended by
+  ADR 0274) lists what no test notices within a week; the per-change form waits until mutmut can keep its map of which
   test runs which function between runs, since today every run traces the whole suite first.
-- **The record is empty until the first full run.** A maintainer records it from that run's
+- **The record is empty until the first full run.**
+  Amended by [ADR 0274](0274-the-weekly-mutation-run-asks-what-main-gained-and-lists-what-no-test-notices.md):
+  there is no record. A maintainer records it from that run's
   results (`python tools/framework_mutation.py record --results <the run's artifacts>`).
 - **What mutmut does not mutate is not judged** (decision 5). That is mutmut's limit; it is said,
   never passed over, and not counted.

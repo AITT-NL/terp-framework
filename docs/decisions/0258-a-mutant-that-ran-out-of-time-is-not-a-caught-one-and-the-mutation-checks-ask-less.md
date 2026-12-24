@@ -117,6 +117,8 @@ An app installs nothing for this and edits nothing. Its counted markers keep wor
   CPU of the host.
 - `tools/framework_mutation.py`, the framework's weekly run, counts as it did: its record is a
   number that both kinds of ending are part of.
+  Amended by [ADR 0274](0274-the-weekly-mutation-run-asks-what-main-gained-and-lists-what-no-test-notices.md):
+  the record is gone, and running out of time is no verdict there either.
 - `terp verify` no longer says that nothing checks whether a test would fail (`test-efficacy` in its
   list of what it does not check). It says which part is asked, and which is not.
 
