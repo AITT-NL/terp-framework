@@ -47,9 +47,9 @@ untouched run needed at its peak. A program that a test starts inherits the limi
 largest such program needed more, its need counts. A loop that fills a list then gets a
 `MemoryError`, its test fails, and it is caught. The limit never goes above one the process already
 has, and where the system refuses it or does not say what a process uses, there is none. A process
-that the system ended for lack of memory has no verdict. In the frontend each test process has a limit of its own, which Node sets. A process that reaches it ends
-itself, which is a crash, and Stryker tries once more. Only a process that was killed from outside
-has no verdict.
+that the system ended for lack of memory has no verdict. In the frontend each test process has a
+limit of its own, which Node sets. A process that reaches it ends itself, which is a crash, and
+Stryker tries once more. Only a process that was killed from outside has no verdict.
 
 **4. No limit works while the tools time the untouched code.** A slow test turns nothing red.
 
@@ -73,9 +73,9 @@ type check blocks in the same profile. The plugin asks the app's own `typescript
 changed file gets more errors than it had. It puts the mutant's text in the place of the old, once
 as it is and once in brackets, and only an expression that gets errors both ways is refused: in
 `a ?? b ?? c` the mutant of the first two is `(a && b) ?? c`, which compiles, and without the
-brackets it does not. **Where no test covers the mutant it stays red**, so a
-new file without a test cannot pass because types refuse its mutants. When that TypeScript does not
-offer the service the plugin uses, every mutant goes to the tests.
+brackets it does not. **Where no test covers the mutant it stays red**, so a new file without a test cannot
+pass because types refuse its mutants. When that TypeScript does not offer the service the plugin
+uses, every mutant goes to the tests.
 
 **9. A red report lists every place at its end**, by file and line, with what to do. The first ten
 findings are also shown with their diff. `terp verify` keeps the end of a long report, so the list
@@ -128,9 +128,9 @@ An app installs nothing for this and edits nothing. Its counted markers keep wor
   fills a list in a test and in a fixture, a wait that never ends, also as the only answer, a slow
   test on the untouched code, a test that starts a large program, a process with a memory limit of
   its own, the mutants that run and the workers, a mutant that starts above the changed line, a
-  change no mutant touches, texts, and thirty places in a report. By `tests/architecture/test_diff_mutation_frontend.py`: every status Stryker gives,
-  the configuration and the reports. By `tests/architecture/test_usable_cpus.py`: made-up container
-  quotas.
+  change no mutant touches, texts, and thirty places in a report. By
+  `tests/architecture/test_diff_mutation_frontend.py`: every status Stryker gives, the configuration
+  and the reports. By `tests/architecture/test_usable_cpus.py`: made-up container quotas.
 - `terp.core._testing_clock`, held by `tests/architecture/test_testing_clock.py`. Only this check
   loads it. An ordinary test run does not have it.
 - `terp_stryker.mjs`, run with the real Stryker by the template-acceptance job: a mutant the type
