@@ -20,8 +20,8 @@ fails closed with precise, fixable messages.
   Only the business owner records acceptance or retirement in `rules-approvals.json`.
 - **`uv run pytest`** — the architecture gate is the source of truth. **Green means
   your code is compliant; red names the fix.** Run it before and after each change.
-- **`terp inspect control-plane`** — your roles, permissions, and per-module
-  authority map.
+- **`terp inspect control-plane --app app.main:build`** — your roles, permissions, and
+  per-module authority map, with the request limits of each path.
 - **`terp inspect capabilities`** — every maintained `terp-cap-*` package: what this
   app already has, what it can adopt, and the wiring each expects. Read it before
   building infrastructure by hand.
