@@ -162,7 +162,8 @@ def test_the_probe_fails_a_heartbeat_older_than_its_own_bound(
 
 def test_the_probe_fails_with_no_heartbeat_or_a_broken_one(tmp_path: pathlib.Path) -> None:
     missing = _probe(tmp_path, "worker")
-    assert missing.returncode == 1 and "terp-worker.heartbeat" in missing.stderr
+    assert missing.returncode == 1
+    assert repr(str(tmp_path / "terp-worker.heartbeat")) in missing.stderr, "the reason says where it looked"
     (tmp_path / "terp-worker.heartbeat").write_text("{not json", encoding="utf-8")
     assert _probe(tmp_path, "worker").returncode == 1
     _beat_file(tmp_path, "scheduler", age=1.0, stale_after=60.0)
@@ -225,7 +226,8 @@ def test_the_probe_looks_in_python_s_own_order(tmp_path: pathlib.Path) -> None:
             assert 1000 * (index + 1) <= age < 1000 * (index + 1) + 500, (str(directory), age)
             (directory / f"terp-{role}.heartbeat").unlink()
         gone = _run_probe(role, variables, cwd=here)
-        assert gone.returncode == 1 and f"terp-{role}.heartbeat" in gone.stderr
+        assert gone.returncode == 1
+        assert repr(str(listed[0] / f"terp-{role}.heartbeat")) in gone.stderr
     finally:
         for directory in held:
             (directory / f"terp-{role}.heartbeat").unlink(missing_ok=True)
