@@ -55,7 +55,11 @@ fails closed with precise, fixable messages.
 ## Record changes
 
 - Use `WriteSessionDep` for routes that return a DTO after a write. FastAPI finishes
-  serialization before commit. Use `write_transaction(session)` for service batches. Keep nested writes, durable audit and outbox records on that session.
+  serialization before commit. Use `service.create_many(session, items)` for independent
+  inserts and `write_transaction(session)` for a mix of writes. Keep nested writes, durable
+  audit and outbox records on that session.
+- Include a service for every table a module serves in `ModuleSpec.services`, including
+  internal writes. Check the resulting rows with `uv run terp inspect access --app app.main:build` before review.
   Generated CRUD does this already. A live authorization check must read the store.
 - A completed idempotency key refuses replay by default. Use `idempotent_replay`
   only with a read-only dependency that authorizes disclosure of the original
@@ -164,7 +168,9 @@ standard composition using the same content before making it the app's default.
    built-in sidebar `UserMenu` offers all of them plus `system`), and
    `renderTerpApp({ locales })` declares the language catalogs (the menu shows a picker
    once a second locale exists). Keep user-facing text as `UiText` props so it follows
-   the language switch. To ship on a palette other than the default, name it as
+   the language switch. Prefix each module key with its directory name and a dot.
+   Preview `npx terp-migrate-locale-keys` from `frontend/` before using `--apply`.
+   To ship on a palette other than the default, name it as
    `defaultTheme` in `frontend/layout-contract.json` — do not restyle to imitate one, and
    do not also pass the bootstrap option, which is refused as one fact declared twice.
    Type and shape have roles as colour does: a heading's face and weight and the corners

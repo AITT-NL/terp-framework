@@ -408,6 +408,7 @@ def test_every_adoptable_skip_is_readable_in_text_mode(tmp_path: pathlib.Path) -
     (frontend / "package.json").write_text('{"scripts": {}}', encoding="utf-8")
 
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\n', encoding="utf-8")
+    _git(tmp_path, "init", "-q")
     adoptable = {
         "routes-drift": _run_routes_drift,
         "api-client": _run_api_client,
@@ -2187,6 +2188,28 @@ def test_api_docs_drift_refuses_a_half_tracked_pair(
     assert "terp_core.pyi" in output
 
 
+def test_api_docs_drift_refuses_an_unreadable_repository(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    (tmp_path / "docs").mkdir()
+    code, output = _run_api_docs_drift(tmp_path)
+    assert code != 0 and "git could not say whether docs/platform-api.md" in output
+
+
+@pytest.mark.parametrize("missing", ["directory", "file", "link"])
+def test_api_docs_drift_refuses_to_recreate_or_write_through_tracked_files(tmp_path, missing):
+    docs = _tracked_api_docs(tmp_path)
+    reference = docs / "platform-api.md"
+    if missing == "directory":
+        docs.rename(tmp_path / "moved")
+    else:
+        reference.unlink()
+        if missing == "link":
+            reference.symlink_to(tmp_path / "outside")
+    code, output = _run_api_docs_drift(tmp_path)
+    assert code == 1 and "docs/platform-api.md is tracked" in output
+    assert not reference.exists() and not (tmp_path / "outside").exists()
+
+
 def test_api_docs_drift_ignores_the_project_own_documentation_edits(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
@@ -2207,6 +2230,32 @@ def test_api_docs_drift_ignores_the_project_own_documentation_edits(
     assert exit_code == 0
 
 
+def test_optional_drift_checks_cannot_supply_a_verdict_before_adoption(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    import terp.cli.verify as verify_module
+
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "frontend").mkdir()
+    (tmp_path / "frontend/package.json").write_text('{"scripts": {}}', encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\n', encoding="utf-8")
+    checks = {
+        "api-contract", "authz-surface", "rules-surface", "routes-drift", "api-docs-drift",
+        "package-boundaries", "dependency-hygiene", "frontend-tests", "api-client",
+    }
+    verify_module.run_verify_command(
+        profile="release", only=sorted(checks), root=str(tmp_path), fmt="json"
+    )
+    captured = capsys.readouterr()
+    results = {entry["id"]: entry for entry in json.loads(captured.out)["checks"]}
+    assert results.keys() == checks
+    for name, result in results.items():
+        assert result["ok"] is True and result["applicable"] is False
+        assert f"{name} ok (not applicable)" in captured.err
+    assert results["authz-surface"]["authority_state"] == "not_pinned"
+    assert results["rules-surface"]["rules_state"] == "not_pinned"
+
+
 def test_api_docs_drift_is_a_noop_until_docs_are_committed(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
@@ -2217,6 +2266,7 @@ def test_api_docs_drift_is_a_noop_until_docs_are_committed(
     from terp.cli.verify import _API_DOCS_DRIFT
 
     monkeypatch.setitem(PROFILES, "quick", (_API_DOCS_DRIFT,))
+    _git(tmp_path, "init", "-q")
     with pytest.raises(SystemExit) as excinfo:
         main(["verify", "--profile", "quick", "--root", str(tmp_path), "--format", "json"])
     assert excinfo.value.code == 0
@@ -2675,21 +2725,19 @@ def test_an_app_with_no_frontend_skips_the_client_rather_than_failing(
     assert "not applicable" in output
 
 
+@pytest.mark.parametrize("manifest", ["{not json", "null", '{"scripts":[]}', '{"scripts":{"test":1}}'])
 def test_an_unreadable_frontend_manifest_is_a_red_that_says_which_file(
-    tmp_path: pathlib.Path,
+    tmp_path: pathlib.Path, manifest: str,
 ) -> None:
-    """Not a skip: whether this app generates a client cannot be established, and a
-    check that cannot reach its own subject must not report green."""
-    from terp.cli.verify import _run_api_client
+    from terp.cli.verify import _run_api_client, _run_frontend_tests, _run_routes_drift
 
     (tmp_path / "frontend").mkdir()
-    (tmp_path / "frontend" / "package.json").write_text("{not json", encoding="utf-8")
-
-    exit_code, output = _run_api_client(tmp_path)
-
-    assert exit_code == 1
-    assert "frontend/package.json" in output
-    assert "unreadable" in output
+    (tmp_path / "frontend" / "package.json").write_text(manifest, encoding="utf-8")
+    for run in (_run_api_client, _run_frontend_tests, _run_routes_drift):
+        exit_code, output = run(tmp_path)
+        assert exit_code == 1
+        assert "frontend/package.json" in output
+        assert "unreadable" in output
 
 
 def test_a_frontend_without_the_generate_script_skips_with_the_adoption_hint(
@@ -4033,7 +4081,8 @@ def test_a_green_check_that_says_it_had_nothing_to_judge_is_recorded_as_not_appl
     assert _applicable(True, f"{NOTE_PREFIX}no frontend/ - the API client is not applicable") is False
     assert _applicable(True, "no frontend/ - route types not applicable\nmore") is False
     assert _applicable(True, "3 passed") is True
-    assert _applicable(True, f"{NOTE_PREFIX}route types not adopted - drift check skipped") is True
+    assert _applicable(True, f"{NOTE_PREFIX}route types not adopted - drift check skipped (not applicable)") is False
+    assert _applicable(True, "3 passed\noptional check not applicable") is True
     # A red check is a verdict whatever its words say.
     assert _applicable(False, "error: this rule is not applicable to that") is True
 

@@ -301,6 +301,7 @@ jobs:
           tests/architecture/test_refused_delete.py
           tests/architecture/test_refused_write_records.py
           tests/architecture/test_required_values.py
+          tests/architecture/test_create_many.py
           tests/architecture/test_declared_archive.py
           tests/architecture/test_declared_calculations.py
           tests/architecture/test_declared_rounding.py

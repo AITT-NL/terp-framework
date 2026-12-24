@@ -25,6 +25,7 @@ import sys
 import textwrap
 import uuid
 from collections.abc import Iterator
+from types import ModuleType
 from typing import ClassVar
 
 import pytest
@@ -591,6 +592,58 @@ def test_every_table_a_capability_ships_has_decided() -> None:
     from terp.capabilities.files import File
 
     assert declared_row_access(File) == RowAccess.owner()
+
+
+@pytest.mark.parametrize("owned", [True, False])
+def test_composition_refuses_an_internal_service_missing_from_the_record(
+    monkeypatch: pytest.MonkeyPatch, owned: bool,
+) -> None:
+    from terp.cli.access import build_access_graph
+    from terp.core.module_names import ModuleOwnership
+
+    package = "sample.modules.drafts"
+    registry = ModuleType("control_plane.modules.drafts")
+    registry.LEGACY_TABLES = ("_ra_shared", "_ra_admin_seen")
+    ownership = ModuleOwnership(package, registry, "drafts") if owned else None
+    if owned:
+        monkeypatch.setitem(sys.modules, registry.__name__, registry)
+    manifest = ModuleType(package + ".module")
+    internal = ModuleType(package + ".nested.service")
+    internal.Store = type("Store", (_Shareds,), {"__module__": internal.__name__})
+    internal.alias = internal.Store
+    internal.imported = _Privates
+    internal.no_table = type("Empty", (BaseService,), {"__module__": internal.__name__})
+    sibling = ModuleType(package + "_old.service")
+    sibling.Other = type("Other", (_Privates,), {"__module__": sibling.__name__})
+    alias = ModuleType(package + "_old.module")
+    for file in (manifest, internal, sibling, alias):
+        monkeypatch.setitem(sys.modules, file.__name__, file)
+
+    def mount(*services):
+        manifest.module = ModuleSpec(
+            name="drafts", policy=Policy.default(), services=services, ownership=ownership,
+        )
+        alias.module = manifest.module
+        return create_app([manifest.module])
+
+    for services in ((), (_AdminSeens,)):
+        with pytest.raises(BootError) as caught:
+            mount(*services)
+        message = str(caught.value)
+        assert "'drafts' leaves table '_ra_shared'" in message
+        assert message.count(internal.__name__ + ".Store") == 1
+        assert "ModuleSpec.services" in message
+        with pytest.raises(ValueError, match="ModuleSpec.services"):
+            build_access_graph(ControlPlane.default(), [manifest.module])
+    mount(internal.Store)
+    graph = build_access_graph(ControlPlane.default(), [manifest.module])
+    assert set(graph["modules"][0]["rows"]) == {"_ra_shared"}
+    # A filtered subclass of an already represented service adds no table.
+    mount(_Shareds)
+    # A same-named spec in another app does not inherit this package's classes.
+    create_app([ModuleSpec(name="drafts", policy=Policy.default())])
+    other = ModuleOwnership(package, ModuleType(registry.__name__), "drafts")
+    create_app([ModuleSpec(name="drafts", policy=Policy.default(), ownership=other)])
 
 
 def test_create_app_refuses_a_served_table_that_has_not_decided() -> None:

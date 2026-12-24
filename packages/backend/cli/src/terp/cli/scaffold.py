@@ -163,7 +163,8 @@ def _service_py(model: str, name: str, package: str, profile: ModuleProfile) -> 
     return f'''\
 """``{name}`` service — CRUD is inherited from ``{base}`` (audited, OCC, scoped).
 
-For an atomic batch, see ``write_transaction(session)`` in ``terp guide service``.
+Use ``create_many`` for independent inserts. Combine other writes in
+``write_transaction(session)`` as shown in ``terp guide service``.
 """
 
 from __future__ import annotations

@@ -69,8 +69,10 @@ The access model (three layers) — profiles + the access graph
   One document: roles, permissions, every endpoint's method/path/requirement, each
   declared service's model traits (owned / tenant-scoped / soft-delete), read scope,
   write authority, and warnings (e.g. OwnedMixin gates writes only). `--format json`
-  is the stable Studio contract; declare services=(InvoiceService,) on the ModuleSpec
-  so the data layer is visualizable — an undeclared data layer is a warning.
+  is the stable Studio contract. Declare services=(InvoiceService,) on the ModuleSpec.
+  Include a service for every table, even one used only by internal writes. On startup
+  Terp checks services loaded in each mounted module's package against those models.
+  Register services imported lazily too. Startup cannot see files it has never loaded.
 - RECORDING that guarded data was read — the write trail does not cover this:
       from terp.core import emit_disclosure
       emit_disclosure(target_type="payroll_export", target_id=str(period.id))

@@ -527,6 +527,19 @@ def test_main_inspect_access_prints_graph(capsys) -> None:
     assert [m["name"] for m in graph["modules"]] == ["notes"]
 
 
+def test_inspect_access_reports_incomplete_inventory_without_a_traceback(monkeypatch, capsys):
+    from terp.core import BootError
+
+    def incomplete(*args, **kwargs):
+        raise BootError("Missing service for table receipts")
+
+    monkeypatch.setattr("terp.cli.inspect_access", incomplete)
+    with pytest.raises(SystemExit) as exc:
+        main(["inspect", "access", "--app", "app.main:app"])
+    assert exc.value.code == 1
+    assert capsys.readouterr().err == "Missing service for table receipts\n"
+
+
 def test_inspect_access_rejects_wrong_object_type() -> None:
     with pytest.raises(SystemExit):
         _with_example_on_path(

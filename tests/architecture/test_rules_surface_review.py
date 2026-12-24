@@ -186,6 +186,7 @@ def test_unreadable_missing_incomplete_and_duplicate_records(tmp_path):
     rules = fixture_rules()
     for payload, problem in [
         ("{", "Could not compare"),
+        ("[" * 10000, "Could not compare"),
         ('{"rules":[],"rules":[]}', "Duplicate JSON key"),
         ('{"schemaVersion":2,"rules":[]}', "Invalid rule surface"),
         (json.dumps({"schemaVersion": 1, "rules": rules + rules}), "Duplicate rule ID"),

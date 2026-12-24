@@ -703,12 +703,13 @@ def test_a_tracked_contract_committed_as_a_link_is_red_and_names_how_to_commit_t
 
 def test_a_tracked_contract_with_no_app_package_is_a_named_skip(tmp_path: pathlib.Path) -> None:
     from terp.cli.api_contract_check import run_api_contract_check
-    from terp.cli.verify import NOTE_PREFIX
+    from terp.cli.verify import NOTE_PREFIX, _applicable
 
     _tracked(tmp_path, "{}")
     exit_code, output = run_api_contract_check(tmp_path)
     assert exit_code == 0
     assert output.startswith(NOTE_PREFIX) and "no app/ package" in output
+    assert not _applicable(True, output)
 
 
 def test_a_tracked_contract_whose_app_does_not_import_is_red(own_app_package: Any, tmp_path: pathlib.Path) -> None:
@@ -781,6 +782,7 @@ def test_the_check_is_reached_through_its_runner(tmp_path: pathlib.Path, capsys:
     assert excinfo.value.code == 0
     (check,) = json.loads(capsys.readouterr().out)["checks"]
     assert check["id"] == "api-contract"
+    assert check["applicable"] is False
     assert "is not tracked" in check["output_tail"], "the runner ran, not its command string"
 
 

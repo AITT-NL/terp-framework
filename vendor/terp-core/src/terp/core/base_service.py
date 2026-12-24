@@ -26,8 +26,9 @@ emitting a domain event (ADR 0008) — into the same atomic unit of work.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from itertools import batched, chain
 from typing import Any, ClassVar, Generic, TypeVar
 
 from pydantic import BaseModel
@@ -438,47 +439,23 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
     def _authorize_object_write(self, entity: ModelT, action: AuditAction) -> None:
         """Fail closed unless the request actor may perform *action* on this exact row.
 
-        The runtime half of the object-level authorization control (ADR 0029): for a
-        write to an **existing** row, the request actor (from ``audit_actor_ctx``)
-        must clear :func:`~terp.core.object_authz.apply_object_authz` — the built-in
-        owner check (an :class:`~terp.core.OwnedMixin` row may be changed only by its
-        ``owner_id``) plus every capability-registered predicate (team / ACL). A
-        denied write raises :class:`~terp.core.PermissionDeniedError` (403) before any
-        persistence is staged. A model with no ownership trait and no matching
-        predicate is allowed, so this is inert for every model that never opted in.
+        For an existing row, apply the owner check and every registered predicate
+        to the request actor before staging a change (ADR 0029). A model without
+        an ownership trait or matching predicate is allowed.
         """
         if not apply_object_authz(type(entity), entity, audit_actor_ctx.get(), action):
             raise PermissionDeniedError()
 
-    def _save(self, session: Session, entity: ModelT, action: AuditAction) -> ModelT:
-        """Persist *entity*, emitting its audit record inside the same transaction, with the
-        revision of each declared business rule that judged the write (ADR 0230).
+    def _save(
+        self, session: Session, entity: ModelT, action: AuditAction, *, _flush: bool = True,
+    ) -> ModelT:
+        """Stage a row with its audit record and the revisions of the rules that judged it.
 
-        All creates and updates route through here so the audit trail is
-        automatic and atomic with the business write (a sink that raises aborts the
-        commit). Subclasses doing a custom mutation (e.g. soft-delete) call this
-        instead of touching the session directly — the ``terp.arch``
-        ``mutations_emit_audit`` rule enforces that. The commit is owned here and is
-        **re-entrant** (ADR 0038). Only the outermost service or write_transaction commits.
-
-        Actor-stamping is auto-honored here too (ADR 0012): when the row's model
-        composes :class:`~terp.core.ActorStampedMixin`, the request actor (from
-        ``audit_actor_ctx``) is written to ``created_by_id`` once on insert and to
-        ``modified_by_id`` on every save, including a soft delete.
-
-        Object-level ownership is auto-honored too (ADR 0029): an
-        :class:`~terp.core.OwnedMixin` row's ``owner_id`` is stamped to the actor once
-        on insert (the creator owns it), and every **update / delete of an existing
-        row** is authorized per-row — a non-owner write fails closed
-        (:class:`~terp.core.PermissionDeniedError`) here, centrally, so a module
-        hand-writes no ownership check (the ``no_manual_ownership_checks`` rule forbids
-        it). The check is keyed off the *entity* (``isinstance``), so a bespoke
-        ``_save`` of a non-mapped stand-in is unaffected.
-
-        So is reference scope (ADR 0178), though not here: every flush holds the references
-        it writes to the target's row scope (another tenant's row, or a soft-deleted one,
-        fails exactly as a missing one does), so the flush below enforces it for this write
-        and for any other the unit carries.
+        All custom mutations use this path. It stamps the actor, sets the owner on insert
+        and authorizes edits of existing rows, including soft deletes (ADRs 0012, 0029).
+        Every flush checks reference scope (ADR 0178). Only the outermost write or
+        write_transaction commits. A nested save flushes for constraint errors unless
+        create_many groups it with the next insert in the same transaction (ADR 0038).
         """
         state = sa_inspect(entity, raiseerr=False)
         if action is AuditAction.CREATED and state is not None and state.has_identity:
@@ -523,8 +500,8 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                     self._after_write(session, entity, action)
                 held |= _personal_in_flight(session, entity)
                 if not outermost:
-                    # Flush nested writes for constraint errors. The outer write commits (ADR 0038).
-                    session.flush()
+                    if _flush:
+                        session.flush()
                     return entity
                 commit_validation.commit(session)
             except IntegrityError as exc:
@@ -617,24 +594,16 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
     def _without_managed_columns(data: dict[str, object]) -> dict[str, object]:
         """Drop framework-managed columns from an inbound payload (anti over-posting).
 
-        ``BaseService`` assigns id / timestamps / version / scope / actor columns
-        centrally, so stripping them here means even an over-wide ``*Create`` /
-        ``*Update`` schema (which the ``input_schemas_exclude_managed_columns`` arch
-        rule also forbids at build time) cannot mass-assign them -- a client cannot
-        forge the primary key, defeat optimistic concurrency, or cross a tenant
-        boundary through the request body.
+        Terp assigns ids, timestamps, versions, scope and actors even with an over-wide
+        schema. The build-time counterpart is ``input_schemas_exclude_managed_columns``.
         """
         return {key: value for key, value in data.items() if key not in _MANAGED_INPUT_COLUMNS}
 
     def _dump(self, data: SQLModel, *, exclude_unset: bool = False) -> dict[str, object]:
         """Dump an input schema, rendering JSON-column fields in JSON mode.
 
-        Python mode keeps ``UUID`` / ``datetime`` / ``Enum`` as objects, which the JSON
-        serializer of a JSON column cannot encode — so a typed document died at flush
-        with a ``TypeError`` naming neither the field nor the fix. Fields backed by a
-        JSON column are dumped in ``json`` mode instead; everything else is unchanged,
-        so a plain column still receives its native Python value. A naive ``datetime``
-        in such a document is written as UTC with its offset (ADR 0205).
+        JSON documents encode UUIDs, enums and timestamps with offsets (ADR 0205).
+        Other columns keep their native Python values.
         """
         validate_rule_inputs(self.model, type(data))
         payload = data.model_dump(exclude_unset=exclude_unset)
@@ -653,6 +622,36 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         """
         entity = self.model(**self._dump(data))
         return self._save(session, entity, AuditAction.CREATED)
+
+    def create_many(
+        self, session: Session, items: Iterable[CreateT], *, batch_size: int = 16,
+    ) -> list[ModelT]:
+        """Create independent rows in order and commit once, or join the caller's transaction.
+
+        Group flushes only for the standard insert. Overrides may need the previous
+        insert visible immediately. Hooks, rules and queries may also flush earlier.
+        """
+        if batch_size < 1:
+            raise ValueError("batch_size must be positive")
+        source = iter(items)
+        try:
+            first = next(source)
+        except StopIteration:
+            return []
+        pending = chain((first,), source)
+        rows = []
+        with write_transaction(session):
+            if (
+                getattr(self.create, "__func__", None) is not BaseService.create
+                or getattr(self._save, "__func__", None) is not BaseService._save
+            ):
+                return [self.create(session, item) for item in pending]
+            for group in batched(pending, batch_size):
+                for index, item in enumerate(group, 1):
+                    entity = self.model(**self._dump(item))
+                    last = index == len(group)
+                    rows.append(self._save(session, entity, AuditAction.CREATED, _flush=last))
+        return rows
 
     def update(self, session: Session, entity_id: uuid.UUID, data: UpdateT) -> ModelT:
         """Apply the fields *data* sets to the row, after the owner check and its ``version``.

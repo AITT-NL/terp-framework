@@ -735,7 +735,8 @@ export function activeI18nDeclaration(appRoot) {
   const file = path.join(appRoot, "i18n.json");
   if (!fs.existsSync(file)) return null;
   try {
-    return { file, declaration: JSON.parse(fs.readFileSync(file, "utf8")), error: null };
+    const source = fs.readFileSync(file, "utf8");
+    return { file, source, declaration: JSON.parse(source), error: null };
   } catch (error) {
     return { file, declaration: null, error: String(error) };
   }
@@ -746,7 +747,7 @@ function isRecord(value) {
 }
 
 /** Return the first fail-closed declaration problem, or null when its shape is sound. */
-function i18nDeclarationProblem(active) {
+export function i18nDeclarationProblem(active) {
   if (active.error !== null) return `${active.file} is not valid JSON; ${active.error}`;
   const declaration = active.declaration;
   if (!isRecord(declaration)) return `${active.file} must contain a JSON object.`;
@@ -854,6 +855,29 @@ function transDescriptor(node) {
   return typeof id === "string" && typeof message === "string" ? { id, message } : null;
 }
 
+export function translationOwner(filename) {
+  return /(?:^|\/)src\/modules\/([^/]+)\//.exec(filename.replaceAll("\\", "/"))?.[1];
+}
+
+/** Locate the opening quote so the migration preserves escapes, JSX entities and TS casts. */
+export function literalUiText(node) {
+  if (node.type === "ObjectExpression") {
+    const id = objectStringProperty(node, "id");
+    const message = objectStringProperty(node, "message");
+    if (id === null || message === null) return null;
+    const property = node.properties.find(
+      (entry) => entry.type === "Property" && propertyName(entry) === "id",
+    );
+    return { id, message, literal: unwrapExpression(property.value) };
+  }
+  if (node.type !== "JSXOpeningElement") return null;
+  const descriptor = transDescriptor(node);
+  if (!descriptor) return null;
+  const value = getJsxAttribute(node, "id").value;
+  const literal = value.type === "JSXExpressionContainer" ? unwrapExpression(value.expression) : value;
+  return { ...descriptor, literal };
+}
+
 const localeCatalogsComplete = {
   meta: {
     type: "problem",
@@ -886,7 +910,7 @@ const localeCatalogsComplete = {
         });
         return;
       }
-      const owner = /(?:^|\/)src\/modules\/([^/]+)\//.exec(context.filename.replaceAll("\\", "/"))?.[1];
+      const owner = translationOwner(context.filename);
       if (owner && !descriptor.id.startsWith(owner + ".")) {
         context.report({
           node,

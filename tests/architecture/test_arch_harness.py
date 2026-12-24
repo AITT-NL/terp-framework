@@ -5190,12 +5190,14 @@ def test_safe_methods_are_read_only(tmp_path: pathlib.Path) -> None:
     # BaseService method: create/update/delete on a self/*service* receiver, or the
     # _save/_remove primitives. This covers a decorator route, a mixed-method api_route
     # (the GET path still runs at the read tier), an api_route defaulting to GET, and an
-    # imperative add_api_route (default GET or an explicit safe method) â€” six writes.
+    # imperative add_api_route (default GET or an explicit safe method).
     _write(
         app,
         "modules/notes/router.py",
         "@router.get('/seed')\n"
         "def seed(session):\n    return _service.create(session, payload)\n"
+        "@router.get('/batch')\n"
+        "def seed_batch(session):\n    return _service.create_many(session, items)\n"
         "@router.api_route('/wipe', methods=['GET', 'HEAD'])\n"
         "def wipe(session):\n    _service._remove(session, row)\n"
         "@router.api_route('/mix', methods=['GET', 'POST'])\n"
@@ -5209,7 +5211,7 @@ def test_safe_methods_are_read_only(tmp_path: pathlib.Path) -> None:
     )
     flagged = check_safe_methods_are_read_only(app)
     assert _rule_names(flagged) == {"safe_methods_are_read_only"}
-    assert len(flagged) == 6
+    assert len(flagged) == 7
 
     # Clean: a safe-method handler that only reads; a mutation behind a write-tier route
     # (POST/DELETE, decorator or imperative); a non-literal api_route methods= (the set

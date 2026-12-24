@@ -24,12 +24,14 @@ asked: a served table that has not answered it does not start (:func:`row_access
 
 from __future__ import annotations
 
+import sys
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import IntEnum
+from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import event, false
@@ -324,6 +326,53 @@ def _job_actor(actor_id: uuid.UUID | None) -> uuid.UUID | None:
     return actor_id
 
 
+def unlisted_tables(specs: Sequence[ModuleSpec]) -> list[str]:
+    """Reconcile mounted app packages with the tables their manifests expose.
+
+    Match the mounted registry or the conventional manifest by identity. A package
+    name alone can belong to another application loaded in the same interpreter.
+    Look only in loaded files. Importing app code here would run its side effects.
+    """
+    from terp.core.base_service import BaseService
+
+    loaded = sys.modules.copy()
+    # A second module can re-export the same object. Match its declaring
+    # directory as well, so import order cannot redirect the inventory.
+    packages = {
+        (id(vars(file).get("module")), name.rsplit(".", 2)[1]): name.removesuffix(".module")
+        for name, file in loaded.items()
+        if name.endswith(".module") and ".modules." in name and isinstance(file, ModuleType)
+    }
+    missing = set()
+    for spec in specs:
+        owner = spec.ownership
+        if owner and loaded.get(owner.registry.__name__) is owner.registry:
+            package = owner.package
+        else:
+            package = packages.get((id(spec), spec.name))
+        if not package:
+            continue
+        covered = {id(getattr(service, "model", None)) for service in spec.services}
+        for name, file in loaded.items():
+            if not (name == package or name.startswith(package + ".")) or not isinstance(file, ModuleType):
+                continue
+            for service in tuple(vars(file).values()):
+                if not (
+                    issubclass(type(service), type)
+                    and service.__module__ == name
+                    and issubclass(service, BaseService)
+                ):
+                    continue
+                model = getattr(service, "model", None)
+                if isinstance(model, type) and hasattr(model, "__table__") and id(model) not in covered:
+                    missing.add(
+                        f"module {spec.name!r} leaves table {model.__table__.fullname!r} out "
+                        f"of its authorization surface. Declare {name}.{service.__qualname__} "
+                        "in ModuleSpec.services"
+                    )
+    return sorted(missing)
+
+
 def row_access_refusal(
     specs: Sequence[ModuleSpec], permissions: PermissionModel | None = None
 ) -> str | None:
@@ -351,7 +400,7 @@ def row_access_refusal(
                 and not permissions.has_role(declared.seen_by)
             ):
                 unregistered.setdefault(model.__name__, repr(declared.seen_by))
-    problems = []
+    problems = unlisted_tables(specs)
     if undeclared:
         named = ", ".join(f"{model!r} (module {module!r})" for model, module in sorted(undeclared.items()))
         problems.append(
@@ -377,4 +426,5 @@ __all__ = [
     "effective_row_access",
     "owner_read_scope",
     "row_access_refusal",
+    "unlisted_tables",
 ]

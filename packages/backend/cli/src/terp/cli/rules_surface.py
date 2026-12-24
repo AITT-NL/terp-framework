@@ -334,6 +334,8 @@ def live_rules(root):
 
 
 def verify_surface(root: Path, note_prefix: str):
+    from terp.cli.verify import NOT_APPLICABLE
+
     path = root / ARTIFACT
     try:
         try:
@@ -349,7 +351,7 @@ def verify_surface(root: Path, note_prefix: str):
                 )
             return (
                 0,
-                f"{note_prefix}no {ARTIFACT}; rule drift check skipped.",
+                f"{note_prefix}no {ARTIFACT} - rule drift check skipped ({NOT_APPLICABLE}).",
                 {"rules_state": "not_pinned"},
             )
         previous = _index(document)
@@ -359,7 +361,7 @@ def verify_surface(root: Path, note_prefix: str):
         moved = lock_changes(previous, current)
         changes = _changes(previous, current, moved)
         modules, decisions = _decision_changes(previous_sets, _decisions_of(live, current))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         return 1, f"Could not compare {ARTIFACT}. {exc}", {"rules_state": "unreadable"}
     fields = {
         "rule_changes": changes,

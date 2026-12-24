@@ -139,10 +139,11 @@ def verdict(project_root: pathlib.Path, app_ref: str, note_prefix: str) -> Verdi
     """
     from terp.cli._appref import load_app, push_app_root
     from terp.cli.access import build_access_graph_for_app
+    from terp.cli.verify import NOT_APPLICABLE
 
     try:
         baseline = read_baseline(project_root)
-    except (OSError, UnicodeDecodeError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         # An unreadable baseline is not an absent one: writing a fresh file over it would
         # accept whatever the app serves now, unseen. It is restored, not replaced.
         detail = (
@@ -164,7 +165,7 @@ def verdict(project_root: pathlib.Path, app_ref: str, note_prefix: str) -> Verdi
         return Verdict(
             0,
             f"{note_prefix}no {SURFACE_ARTIFACT} - the authorization surface is not "
-            f"pinned, drift check skipped (adopt with: {ADOPT_HINT})",
+            f"pinned, drift check skipped ({NOT_APPLICABLE}). Adopt with: {ADOPT_HINT}",
             _fields("not_pinned"),
         )
     if not isinstance(baseline, dict):
@@ -204,7 +205,12 @@ def verdict(project_root: pathlib.Path, app_ref: str, note_prefix: str) -> Verdi
             f"served in a way {SURFACE_ARTIFACT} cannot record:\n{listing}",
             _fields("unseen", unseen=unseen),
         )
-    changes = authority_changes(baseline, current, graph)
+    try:
+        changes = authority_changes(baseline, current, graph)
+    except (AttributeError, KeyError, TypeError) as exc:
+        detail = f"{SURFACE_ARTIFACT} is not a readable surface ({exc}). Restore the committed file."
+        unseen = [{"kind": "unreadable_baseline", "detail": detail}]
+        return Verdict(1, detail, _fields("unseen", unseen=unseen))
     if not changes:
         matches = f"{SURFACE_ARTIFACT} matches the composed authorization surface"
         return Verdict(0, matches, _fields("matches"))

@@ -251,9 +251,18 @@ has: a table's change under its `module`, a route's personal fields under its `e
   declared services bind, so a table a route still reads can leave it in the same change its
   declaration widens. Leaving is a change for the owner to approve.
 
-The record therefore covers served tables. A table a module reads without listing a service, or
-reaches only through a relationship, is held by the declaration, the build-time rule and the
-check at mapping, and its declaration's diff is in the source, not in the record.
+**Amendment proposed 2026-12-24.** A module can serve several tables and leave just one
+out of its manifest. The first record would then look complete. At composition and when
+building the access graph, check each table bound by a loaded `BaseService` defined
+in the mounted application module. Refuse an absent model with the table, service and
+module name. An additional filtered service on a listed model adds no new row decision.
+The author declares the service explicitly and reviews the resulting authority change.
+
+Use the package from `ModuleOwnership` or, for older apps, the package whose
+`modules/<name>/module.py` exports the mounted manifest itself. Never import files for
+discovery or enumerate every service in the process. A lazy import can escape this check
+until the file loads. A table reached only through a relationship remains covered by
+its declaration, the build-time rule and the mapping check.
 
 The reason sentence is not in the record. Its wording moves for honest reasons, and the record
 would churn on it until nobody read the diff; the reviewer reads it in the source beside the

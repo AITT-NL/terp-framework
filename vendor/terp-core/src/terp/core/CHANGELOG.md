@@ -12,6 +12,25 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+- **A service's table must appear in its module's authorization record.** At composition
+  Terp checks the table-bound services already loaded in each mounted application module.
+  Add a service for each missing table to `ModuleSpec.services`, then review the rows in
+  `terp inspect access`. Filtered services on an already listed model need no duplicate.
+
+- **Skipped checks give no assurance verdict.** Without an optional baseline,
+  `terp verify` reports `applicable: false` for authorization, business rules, OpenAPI,
+  API reference and route types. The same applies to undeclared package boundaries,
+  dependency checks, frontend tests and client generation. A missing required record
+  still fails. Verifying the API reference requires a readable Git checkout.
+
+- **Create independent rows together.** `service.create_many(session, items)` groups standard
+  inserts into flushes of up to 16 rows and commits once. A later refusal rolls back the
+  whole batch including durable audit. Custom create methods still run for every row.
+
+- **Prefix translation keys during an upgrade.** Run `npx terp-migrate-locale-keys` from
+  the frontend to preview the changes to descriptors and catalogs. Review the plan before
+  adding `--apply`.
+
 - **An empty required field is refused at the field.** A client that sent `null` for a field the row
   requires got a 409 about "a unique or referential constraint". It now gets a 422 with the code
   `required_value`, and `details` names each empty field, so a form shows it there. The row is

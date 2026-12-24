@@ -54,6 +54,7 @@ from terp.core.row_access import (
     OWNER_WRITES,
     declared_row_access,
     effective_row_access,
+    unlisted_tables,
 )
 from terp.core.scoping import registered_scope_predicates
 
@@ -158,6 +159,10 @@ def build_access_graph(
     are supplied by :func:`build_access_graph_for_app`, which reconciles the graph
     against the composed app; both are empty for a hand-passed module list.
     """
+    # Hand-passed modules do not go through create_app. A composed app can
+    # also have imported more services since startup.
+    if missing := unlisted_tables(specs):
+        raise ValueError("\n".join(missing))
     model = build_access_model(plane, specs)
     by_name = {spec.name: spec for spec in specs}
     for module in model["modules"]:

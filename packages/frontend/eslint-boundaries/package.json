@@ -6,7 +6,8 @@
   "main": "./src/index.js",
   "bin": {
     "terp-boundaries-budget": "./src/budget.js",
-    "terp-boundaries-lint": "./src/findings.js"
+    "terp-boundaries-lint": "./src/findings.js",
+    "terp-migrate-locale-keys": "./src/migrateLocaleKeys.js"
   },
   "files": [
     "src",
