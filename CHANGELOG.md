@@ -38,8 +38,8 @@ decision, 0001 onwards.
 
 - **Every read costs less processor time.** The request session judges each shape of a statement
   once, where it had SQLAlchemy compile the statement again at every read only to see which tables
-  it reads. In the example app a list of 50 rows takes about 30% less processor time, one row about
-  35% less, and a create or a change about 20% less. The same reads are refused as before, and
+  it reads. In the example app a list or a single row takes about a quarter less processor time, and
+  a create or a change about a fifth less. The same reads are refused as before, and
   whether a table is row-scoped is still asked at every read (ADR 0266).
 
 ### Upgrade notes

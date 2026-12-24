@@ -9,7 +9,8 @@ nothing of row scope: which tables carry it is :mod:`terp.core.scoping`'s.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterator
+from functools import cache
 from typing import Any
 
 from sqlalchemy import Column, literal_column
@@ -23,7 +24,7 @@ from sqlalchemy.sql.selectable import FromGrouping, Join, Values
 #: ``func.count()`` and ``exists()`` write). Anything longer can hold a SELECT of its own.
 _PLAIN_LITERAL = re.compile(r"[\w.]+|\*")
 
-#: The packages whose SQL elements put into their cache key everything they write.
+#: The packages whose elements and options put into their cache key all that they write.
 _KEYED_PACKAGES = frozenset({"sqlalchemy", "sqlmodel", "typing", "builtins"})
 
 
@@ -116,26 +117,27 @@ def _literal_sql(element: Any) -> bool:
     return isinstance(element, ColumnClause) and element.is_literal and not _PLAIN_LITERAL.fullmatch(element.name)
 
 
-def _key_says_everything(statement: Any, elements: Iterable[Any]) -> bool:
+@cache
+def _keyed_in_full(class_: type) -> bool:
+    """Whether an element or option of *class_* puts all it writes into its cache key.
+
+    SQLAlchemy's and SQLModel's own do, but for a lambda, which can leave out what it takes from
+    around it. A class of any other package says itself what its key holds, and can be wrong.
+    """
+    packages = {base.__module__.partition(".")[0] for base in class_.__mro__}
+    return packages <= _KEYED_PACKAGES and not issubclass(class_, LambdaElement)
+
+
+def _key_says_everything(statement: Any, elements: Collection[Any]) -> bool:
     """Whether SQLAlchemy's cache key of *statement* holds all that is found in *elements*.
 
-    They are what this walk finds in the statement and in the SQL its models write. The key can
-    leave something out when one of them is:
-
-    * an element or option of another package's class, which says itself what its key holds;
-    * a lambda, which can leave out what it takes from around it;
-    * an option anywhere but on the statement itself: one without a key would not be noticed.
-
-    The key names the class of each, and says where options stand, so a statement that passes
-    never shares its key with one that does not (ADR 0266).
+    They are what this walk finds in the statement and in the SQL its models write. Each has to
+    put all it writes into its own key, and an option has to stand on the statement itself: one
+    elsewhere may have no key, and would not be noticed. The key names the class of each, and
+    says where options stand, so a statement that passes never shares its key with one that
+    does not (ADR 0266).
     """
-    classes = {type(option) for option in statement._with_options}
     for element in elements:
         if element is not statement and getattr(element, "_with_options", ()):
             return False
-        classes.add(type(element))
-    return not any(
-        issubclass(class_, LambdaElement) or base.__module__.partition(".")[0] not in _KEYED_PACKAGES
-        for class_ in classes
-        for base in class_.__mro__
-    )
+    return all(_keyed_in_full(type(part)) for part in (*elements, *statement._with_options))

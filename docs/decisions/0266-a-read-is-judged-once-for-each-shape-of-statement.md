@@ -21,10 +21,13 @@ Measured with the example app on PostgreSQL, before and after by turns, on a bus
 
 | Processor time of the API process, median of 9 rounds of 100 requests | before | after |
 |---|---|---|
-| a list of 50 rows | 11.2 ms | 7.7 ms |
-| one row | 7.4 ms | 4.8 ms |
-| a create | 7.9 ms | 6.3 ms |
-| a change | 9.3 ms | 7.6 ms |
+| a list of 50 rows | 9.9 ms | 7.3 ms |
+| one row | 6.0 ms | 4.5 ms |
+| a create | 7.0 ms | 5.7 ms |
+| a change | 9.7 ms | 6.4 ms |
+
+An earlier series gave 31, 35, 20 and 18% less. The check itself took 0.3 ms for a row or a page
+and 0.6 ms for the count of that page. It now takes 0.01 ms.
 
 An earlier build of this module kept a judgement that depended on who was asking. The first read
 of an owner's table through Core had no actor, so it passed, and later ones passed with it. ADR
@@ -69,10 +72,9 @@ it.
 ## Consequences
 
 - The same reads pass and the same reads are refused, with the same text. An app changes nothing.
-- The first read of each shape costs about a third more than it did, to check its key. After that the
-  check takes 2 to 3% of what it did.
+- The first read of each shape costs somewhat more than it did, because its key is checked as well.
 - An app that defines SQL elements or functions of its own gains nothing for the reads that hold
-  one. Those cost what they did.
+  one. Their check costs about a tenth more, 0.04 ms.
 - The memory is one for the process and is lost with it. It has no setting.
 - `_generate_cache_key` has an underscore, but SQLAlchemy's own documentation of caching for custom
   elements uses it. If a later version changes what it returns, the tests of the shapes fail.
