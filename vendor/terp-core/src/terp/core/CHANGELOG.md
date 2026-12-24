@@ -119,8 +119,14 @@ decision, 0001 onwards.
 
 - Both came from the class that the request id, the security headers, the client address and the
   rate limit were built on. They keep their order, their options and their headers. Without that
-  class the API needs 7 to 13% less processor time for a request of the example app. A stream makes
+  class the API needs 5 to 13% less processor time for a request of the example app. A stream makes
   a part when the one before it has gone out. It used to be up to four parts ahead.
+
+- **A retry with the same `Idempotency-Key` gets the stored answer as soon as the first answer is
+  complete.** The key was completed after the clean-up of the route and the work behind the answer.
+  A client that asked again at once could get the 409 "still executing". An answer that is not kept
+  gives its key back at the same moment. An error in the work behind the answer still gives the key
+  back.
 
 ### Upgrade notes
 
@@ -241,6 +247,9 @@ decision, 0001 onwards.
 - **A middleware of your own** given to `create_app(middleware=[...])` runs where it ran. One that
   is built on Starlette's `BaseHTTPMiddleware` still works, and brings both faults back for your
   app. Write it as a class with `async def __call__(self, scope, receive, send)` instead.
+- **An `IdempotencyStore` of your own** gets `complete` just before the last part of the answer is
+  sent, so the client waits for it. An error in the work behind the answer calls `release` for a key
+  that is already completed. Drop the entry then, as the in-memory and the Redis store do.
 
 ## 0.54.0 — 2026-12-23
 
