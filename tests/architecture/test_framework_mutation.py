@@ -1,86 +1,254 @@
-"""The framework's full mutation run and its record: ``tools/framework_mutation.py`` (ADR 0232)."""
+"""The framework's weekly mutation run: ``tools/framework_mutation.py`` (ADR 0274).
+
+What is asked is held on a scratch checkout, and the verdicts with the real mutmut on a small
+package. ``test_mutation_plugin.py`` holds the plugin alone, ``test_mutation_report.py`` the
+question before the run and the table and the issue after it.
+"""
 
 from __future__ import annotations
 
 import json
 import os
 import pathlib
+import re
 import runpy
 import subprocess
 import sys
 
 import pytest
 import terp_spec
-import yaml
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
 
 import framework_mutation as tool
 
-_WORKFLOW = _REPO_ROOT / ".github" / "workflows" / "mutation.yml"
-_TOOLS = {"mutmut": "3.10.0", "python": "3.15"}
+ARCH = "packages/backend/arch/src/terp/arch"
+CALC = f"{ARCH}/calc.py"
+
+CALC_SOURCE = """\
+def after(a):
+    return a + 1
 
 
-def _write(results: pathlib.Path, package: str, shard: int, undetected=None, **fields) -> None:
-    found = {"mutants": 10, "detected": 10, "notRun": 0, "undetected": undetected or {}, "exitCode": 0, "tools": _TOOLS}
-    found.update(fields, package=package, shard=shard)
-    found["mutants"] = max(found["mutants"], found["detected"] + sum(found["undetected"].values()))
-    results.mkdir(parents=True, exist_ok=True)
-    (results / f"results-{package}-{shard}.json").write_text(json.dumps(found), encoding="utf-8")
+def product(a, b):
+    return a * b
 
 
-def _every_shard(results: pathlib.Path, tools=_TOOLS, **by_package) -> None:
-    for package, (_, shards) in tool.PACKAGES.items():
-        for shard in range(shards):
-            _write(results, package, shard, by_package.get(package, {}) if shard == 0 else {}, tools=tools)
+def unused(a):
+    return a + 1
+"""
+
+#: Enough tests beside the ones a scratch project is about: one test that is set aside is then
+#: less than one in a hundred.
+MANY = "import pytest\n\n\n@pytest.mark.parametrize('n', range(120))\ndef test_nothing_of_the_package(n):\n    assert n >= 0\n"
+
+CALC_TESTS = """\
+from terp.arch.calc import after, product
 
 
-def _record(path: pathlib.Path, tools=_TOOLS, **counts) -> pathlib.Path:
-    packages = {k: {"undetected": v} for k, v in counts.items()}
-    path.write_text(json.dumps({"schemaVersion": 1, "tools": tools, "packages": packages}))
-    return path
+def test_after():
+    assert after(1) == 2
 
 
-def test_each_file_of_a_package_is_in_exactly_one_shard_and_stays_there() -> None:
-    for package, (_, shards) in tool.PACKAGES.items():
-        files = tool.package_files(_REPO_ROOT, package)
-        assert files and all(path.startswith("src/terp/") and path.endswith(".py") for path in files)
-        split = [tool.shard_files(_REPO_ROOT, package, shard) for shard in range(shards)]
-        assert sorted(path for part in split for path in part) == sorted(files)
-        assert all(split), f"{package} has an empty shard"
-    # By its own path alone: a file added elsewhere never moves it.
-    assert tool.shard_of("src/terp/core/decisions.py", 2) == tool.shard_of("src/terp/core/decisions.py", 2)
-    with pytest.raises(tool.MutationRunError, match="numbered 0 to 1"):
-        tool.shard_files(_REPO_ROOT, "core", 2)
+def test_product_runs():
+    product(2, 3)
+"""
+
+
+def _part(name: str):
+    """A function of the tool; a missing one is a failure of the test, not an error in it."""
+    found = getattr(tool, name, None)
+    assert found is not None, f"tools/framework_mutation.py has no `{name}`"
+    return found
+
+
+def _git(root: pathlib.Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args],
+        cwd=root, check=True, capture_output=True, text=True,
+    ).stdout.strip()
+
+
+def _write(root: pathlib.Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+
+
+def _commit(root: pathlib.Path, files: dict[str, str]) -> str:
+    if not (root / ".git").exists():
+        root.mkdir(parents=True, exist_ok=True)
+        _git(root, "init", "-q", "-b", "main")
+    _write(root, files)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "--allow-empty", "-m", "a change")
+    return _git(root, "rev-parse", "HEAD")
+
+
+def _place(path: str, line: int) -> dict:
+    return {"package": "arch", "path": path, "line": line, "function": "f", "change": "- a\n+ b", "why": "no test runs it"}
+
+
+def _numbered(*lines: int, extra: str = "") -> str:
+    return "".join(f"x{line} = {line}{extra}\n" for line in lines)
+
+
+# --- what is asked ---------------------------------------------------------------------------
+
+
+def test_every_file_of_a_package_but_a_schema_revision_is_asked_about() -> None:
+    package_files = _part("package_files")
+    everything: dict[str, str] = {}
+    for package in tool.PACKAGES:
+        files = package_files(_REPO_ROOT, package)
+        assert isinstance(files, dict), "each file with its name in the copy"
+        assert files and all(path.startswith("packages/backend/") and path.endswith(".py") for path in files)
+        assert all(name.startswith("src/terp/") and path.endswith(name) for path, name in files.items())
+        assert not files.keys() & everything.keys()
+        everything |= files
+    assert len(set(everything.values())) == len(everything), "two files would lie at one place in the copy"
+    tracked = _git(_REPO_ROOT, "ls-files", "packages/backend/**/src/terp/**/*.py").split()
+    left_out = set(tracked) - everything.keys()
+    assert left_out and all("/migrations/versions/" in path for path in left_out)
+
+
+def test_the_lines_main_gained_are_the_ones_asked(tmp_path: pathlib.Path) -> None:
+    asked_lines = _part("asked_lines")
+    old, renamed = f"{ARCH}/old_name.py", f"{ARCH}/new_name.py"
+    before = _commit(tmp_path, {
+        f"{ARCH}/edited.py": _numbered(*range(1, 6)), old: _numbered(*range(1, 20)), f"{ARCH}/gone.py": _numbered(1),
+        "tests/test_x.py": "",
+    })
+    _git(tmp_path, "mv", old, renamed)
+    (tmp_path / f"{ARCH}/gone.py").unlink()
+    _commit(tmp_path, {
+        f"{ARCH}/edited.py": "x1 = 1\nx2 = 20\n# only words\n\nx3 = 3\nx5 = 5\n",
+        renamed: _numbered(*range(1, 20)) + "y = 1\n",
+        f"{ARCH}/added.py": "a = 1\n\nb = 2\n",
+        f"{ARCH}/migrations/versions/0001_first.py": "c = 1\n",
+        "packages/backend/cli/src/terp/cli/other.py": "d = 1\n",
+        "tests/test_x.py": "e = 1\n",
+    })
+    # A file that is written and not committed yet is part of a branch that is asked about.
+    _write(tmp_path, {f"{ARCH}/not_added.py": "f = 1\n"})
+    lines, places = asked_lines(tmp_path, tool.package_files(tmp_path, "arch"), before, [])
+    assert lines == {f"{ARCH}/edited.py": {2}, renamed: {20}, f"{ARCH}/added.py": {1, 3}, f"{ARCH}/not_added.py": {1}}
+    assert places == []
+    # Without a commit to ask from, every line of code.
+    whole, _places = asked_lines(tmp_path, tool.package_files(tmp_path, "arch"), None, [])
+    assert whole[f"{ARCH}/edited.py"] == {1, 2, 5, 6} and whole[renamed] == set(range(1, 21))
+
+
+def test_a_branch_is_asked_about_its_own_lines_and_not_about_what_main_gained_since(tmp_path: pathlib.Path) -> None:
+    asked_lines = _part("asked_lines")
+    _commit(tmp_path, {CALC: "a = 1\nb = 2\n"})
+    _git(tmp_path, "checkout", "-q", "-b", "branch")
+    _commit(tmp_path, {f"{ARCH}/mine.py": "c = 3\n"})
+    _git(tmp_path, "checkout", "-q", "main")
+    _commit(tmp_path, {CALC: "a = 1\n"})
+    _git(tmp_path, "checkout", "-q", "branch")
+    assert asked_lines(tmp_path, tool.package_files(tmp_path, "arch"), "main", [])[0] == {f"{ARCH}/mine.py": {1}}
+
+
+def test_a_place_left_open_is_followed_to_where_it_is_now(tmp_path: pathlib.Path) -> None:
+    carried = _part("carried")
+    old, new, moved, gone = (f"{ARCH}/{name}.py" for name in ("old", "new", "moved", "gone"))
+    before = _commit(tmp_path, {
+        CALC: _numbered(*range(1, 21)), old: _numbered(*range(30, 60)), f"{ARCH}/same.py": _numbered(1, 2),
+        moved: _numbered(*range(70, 90)), gone: _numbered(1),
+    })
+    _git(tmp_path, "mv", old, new)
+    _git(tmp_path, "mv", moved, "packages/backend/arch/src/terp/arch/moved_unchanged.py")
+    (tmp_path / gone).unlink()
+    _commit(tmp_path, {
+        # Two lines after line 3, line 8 rewritten as two, lines 12 and 13 removed.
+        CALC: _numbered(1, 2, 3) + "n = 1\nn = 2\n" + _numbered(4, 5, 6, 7) + "e = 8\ne = 9\n"
+              + _numbered(9, 10, 11, *range(14, 21)),
+        new: "first = 0\n" + _numbered(*range(30, 60)),
+    })
+    here = [_place(CALC, line) for line in (1, 3, 4, 8, 9, 12, 13, 14, 20)]
+    found = carried(tmp_path, before, [*here, _place(old, 5), _place(moved, 6), _place(gone, 1), _place(f"{ARCH}/same.py", 2)])
+    assert [(place["path"], place["line"]) for place in found] == [
+        (CALC, 1), (CALC, 3), (CALC, 6), (CALC, 12), (CALC, 15), (CALC, 21),
+        (new, 6), (f"{ARCH}/moved_unchanged.py", 6), (f"{ARCH}/same.py", 2),
+    ]
+    now = (tmp_path / CALC).read_text().splitlines()
+    assert [now[place["line"] - 1] for place in found if place["path"] == CALC] == ["x1 = 1", "x3 = 3", "x4 = 4", "x9 = 9", "x14 = 14", "x20 = 20"]
+    assert found[0] == _place(CALC, 1), "what else was noted of a place stays with it"
+
+
+def test_a_package_that_gained_nothing_starts_nothing_and_says_so(tmp_path: pathlib.Path) -> None:
+    ask = _part("ask")
+    root = tmp_path / "repo"
+    before = _commit(root, {CALC: CALC_SOURCE})
+    _commit(root, {CALC: "# only words\n" + CALC_SOURCE, "tests/test_x.py": ""})
+
+    def run(argv, **options):
+        raise AssertionError(f"nothing is asked, and it started {argv}")
+
+    found = ask(root, tmp_path / "work", "arch", since=before, run=run)
+    assert (found["problem"], found["lines"], found["asked"], found["open"]) == (None, 0, 0, [])
+    assert not (tmp_path / "work").exists()
+
+
+# --- the draw --------------------------------------------------------------------------------
+
+
+def _keys(name: str, number: int) -> list[str]:
+    return [f"{name}{n}" for n in range(number)]
+
+
+def test_under_the_limit_every_mutant_is_asked() -> None:
+    assert sorted(_part("draw")(_keys("old", 3), _keys("new", 4), 7)) == sorted(_keys("old", 3) + _keys("new", 4))
+    assert len(_part("draw")(_keys("old", 30), _keys("new", 40), None)) == 70, "a whole package has no limit"
+
+
+def test_over_the_limit_the_draw_is_the_same_each_time() -> None:
+    draw = _part("draw")
+    asked = draw(set(), set(_keys("new", 500)), 40)
+    assert len(asked) == len(set(asked)) == 40 and set(asked) < set(_keys("new", 500))
+    assert asked == draw([], reversed(_keys("new", 500)), 40), "whatever the order they come in"
+    assert asked != sorted(_keys("new", 500))[:40], "drawn from all of them, not the first"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "asked_old"),
+    [(10, 500, 10), (500, 500, 20), (500, 5, 35), (500, 0, 40)],
+    ids=["few open", "many of both", "few new", "none new"],
+)
+def test_places_left_open_and_new_lines_each_get_their_share(old: int, new: int, asked_old: int) -> None:
+    asked = _part("draw")(_keys("old", old), _keys("new", new), 40)
+    assert len(asked) == 40 and sum(key.startswith("old") for key in asked) == asked_old
+
+
+# --- the copy --------------------------------------------------------------------------------
 
 
 def test_the_copy_lays_each_package_out_where_mutmut_imports_from(tmp_path: pathlib.Path) -> None:
     repo = tmp_path / "repo"
-    for name, text in {
+    _commit(repo, {
         "pyproject.toml": "[project]\nname = 'x'\n",
+        ".gitignore": "uv.lock\nignored.py\n",
         "tests/test_x.py": "",
         "packages/backend/core/src/terp/core/a.py": "A = 1\n",
         "packages/backend/capabilities/mail/src/terp/capabilities/mail/b.py": "B = 1\n",
         "node_modules/left/out.js": "",
-    }.items():
-        (repo / name).parent.mkdir(parents=True, exist_ok=True)
-        (repo / name).write_text(text)
-    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-    subprocess.run(["git", "add", "-A", "-f"], cwd=repo, check=True)
-    (repo / "untracked.py").write_text("")
-    (repo / "uv.lock").write_text("version = 1\n")  # ignored in the checkout, and read by the suite
+    })
+    # The lock is ignored in the checkout, and read by the suite. A test nobody added yet counts.
+    _write(repo, {"uv.lock": "version = 1\n", "ignored.py": "", "tests/test_new.py": ""})
     tree = tmp_path / "tree"
     (tree / "left-over").mkdir(parents=True)  # an earlier run's tree is replaced, not added to
     tool.lay_out(repo, tree, ["src/terp/core/a.py"])
     assert not (tree / "left-over").exists()
     assert (tree / "uv.lock").read_text() == "version = 1\n"
-    tracked = subprocess.run(["git", "ls-files"], cwd=tree, check=True, capture_output=True, text=True).stdout
-    assert "uv.lock" not in tracked.split() and "pyproject.toml" in tracked.split()
+    tracked = _git(tree, "ls-files").split()
+    assert "uv.lock" not in tracked and "pyproject.toml" in tracked
     assert (tree / "src/terp/core/a.py").read_text() == "A = 1\n"
     assert (tree / "src/terp/capabilities/mail/b.py").is_file()
     assert (tree / "packages/backend/core/src/terp/core/a.py").is_file(), "the tests read the original layout"
-    assert not (tree / "node_modules").exists() and not (tree / "untracked.py").exists()
+    assert not (tree / "node_modules").exists() and not (tree / "ignored.py").exists()
+    assert (tree / "tests/test_new.py").is_file(), "a test that is written and not added yet is asked too"
     config = (tree / "pyproject.toml").read_text()
     assert 'source_paths = ["src/terp/core/a.py"]' in config
     assert 'pytest_add_cli_args_test_selection = ["tests", "apps/example/tests"]' in config
@@ -90,242 +258,312 @@ def test_the_copy_lays_each_package_out_where_mutmut_imports_from(tmp_path: path
     assert 'process_isolation = "forkserver"' in config
 
 
-def test_a_shard_runs_mutmut_in_the_copy_and_writes_what_it_recorded(tmp_path: pathlib.Path, monkeypatch) -> None:
-    monkeypatch.setenv("PYTHONPATH", "/elsewhere")
-    calls = []
-
-    def run(argv, **options):
-        calls.append((argv, options.get("cwd")))
-        if argv[:2] == ["git", "ls-files"]:
-            return subprocess.CompletedProcess(argv, 0, stdout=b"pyproject.toml\0", stderr=b"")
-        if argv[1:3] == ["-m", "mutmut"]:
-            # The contracts the suite imports are the copy's own, and an interpreter a test starts
-            # imports the copy's code as mutmut's own does: each on a path that already exists.
-            mutants = options["cwd"] / "mutants"
-            paths = [mutants / terp_spec.spec_dir().relative_to(_REPO_ROOT), mutants / "src", mutants]
-            assert options["env"]["PYTHONPATH"].split(os.pathsep) == [*map(str, paths), "/elsewhere"]
-            assert all(path.is_dir() for path in paths)
-            meta = options["cwd"] / "mutants/src/terp/migrations/a.py.meta"
-            meta.parent.mkdir(parents=True)
-            meta.write_text(json.dumps({"exit_code_by_key": {"terp.migrations.a.x_f__mutmut_1": 0}}))
-            return subprocess.CompletedProcess(argv, 0)
-        return subprocess.CompletedProcess(argv, 0, stdout=b"", stderr=b"")
-
-    out = tool.run_shard(_REPO_ROOT, tmp_path, "migrations", 0, 3, run=run)
-    assert json.loads(out.read_text()) == {
-        "mutants": 1, "detected": 0, "notRun": 0, "undetected": {"terp.migrations.a.x_f": 1},
-        "package": "migrations", "shard": 0, "exitCode": 0, "tools": tool.tools(),
-    }
-    assert tool.tools()["python"] == f"{sys.version_info.major}.{sys.version_info.minor}"
-    (mutmut, cwd), = [call for call in calls if call[0][1:3] == ["-m", "mutmut"]]
-    assert mutmut[3:] == ["run", "--max-children", "3"] and cwd == tmp_path / "migrations-0"
-    assert [call[0][4:] for call in calls if call[0][0] == "git" and "-c" in call[0]] == [
-        ["user.email=mutation-run@invalid", "init", "-q"],
-        ["user.email=mutation-run@invalid", "add", "-A", "-f"],
-        ["user.email=mutation-run@invalid", "commit", "-q", "--no-verify", "-m", "The tree under test"],
-    ]
+def test_a_checkout_without_a_lock_is_laid_out_too(tmp_path: pathlib.Path) -> None:
+    _commit(tmp_path / "repo", {"pyproject.toml": "", "packages/backend/core/src/terp/core/a.py": "A = 1\n"})
+    tool.lay_out(tmp_path / "repo", tmp_path / "tree", ["src/terp/core/a.py"])
+    assert not (tmp_path / "tree/uv.lock").exists() and (tmp_path / "tree/src/terp/core/a.py").is_file()
 
 
-def test_a_shard_out_of_time_tells_mutmut_to_stop_and_still_writes_what_it_found(tmp_path: pathlib.Path) -> None:
-    def run(argv, **options):
-        if argv[:2] == ["git", "ls-files"]:
-            return subprocess.CompletedProcess(argv, 0, stdout=b"pyproject.toml\0", stderr=b"")
-        if "mutmut" in argv:
-            # mutmut saves each verdict as it lands; SIGINT stops it with the rest not run.
-            assert argv[:4] == ["timeout", "--signal=INT", f"--kill-after={tool.GRACE_MINUTES}m", "5m"]
-            meta = options["cwd"] / "mutants/src/terp/migrations/a.py.meta"
-            meta.parent.mkdir(parents=True)
-            meta.write_text(json.dumps({"exit_code_by_key": {"terp.migrations.a.x_f__mutmut_1": 1, "terp.migrations.a.x_f__mutmut_2": None}}))
-            return subprocess.CompletedProcess(argv, 124)
-        return subprocess.CompletedProcess(argv, 0, stdout=b"", stderr=b"")
-
-    out = tool.run_shard(_REPO_ROOT, tmp_path, "migrations", 0, 2, minutes=5, run=run)
-    found = json.loads(out.read_text())
-    assert (found["exitCode"], found["detected"], found["notRun"]) == (124, 1, 1)
-    for package, (_, shards) in tool.PACKAGES.items():
-        for shard in range(shards):
-            if (package, shard) != ("migrations", 0):
-                _write(tmp_path, package, shard)
-    assert "red: migrations shard 0 did not finish: mutmut exited 124 with 1 of 2 mutants not run" in tool.check(tmp_path)[1]
+def test_the_line_pydantic_runs_while_a_class_is_being_made_is_left_out() -> None:
+    """A mutant there would make the whole package impossible to import; it is one line, still there."""
+    source = (_REPO_ROOT / "packages/backend/core/src/terp/core/base_models.py").read_text(encoding="utf-8")
+    assert len(re.findall(_part("UNMUTABLE"), source)) == 1
 
 
-def test_a_shard_with_no_file_or_no_such_shard_reaches_no_verdict(tmp_path: pathlib.Path, capsys) -> None:
-    with pytest.raises(tool.MutationRunError, match="migrations shard 0 holds no Python file"):
-        tool.run_shard(tmp_path, tmp_path / "work", "migrations", 0, 1)
-    # The contracts the copy's suite imports are found where the package lies, never assumed.
+def test_the_contracts_are_the_checkout_s_own(tmp_path: pathlib.Path) -> None:
+    assert _REPO_ROOT / tool._contracts_in(_REPO_ROOT) == terp_spec.spec_dir()
     with pytest.raises(tool.MutationRunError, match="not from this checkout: run the tool with"):
         tool._contracts_in(tmp_path)
-    assert tool.main(["run", "--package", "core", "--shard", "5", "--work", str(tmp_path / "work")]) == 1
-    assert "red: core runs in 2 shard(s), numbered 0 to 1" in capsys.readouterr().err
 
 
-def test_what_mutmut_recorded_is_detected_undetected_or_not_run(tmp_path: pathlib.Path) -> None:
-    meta = tmp_path / "mutants/src/terp/core/a.py.meta"
-    meta.parent.mkdir(parents=True)
-    meta.write_text(json.dumps({"exit_code_by_key": {
-        "terp.core.a.x_f__mutmut_1": 1,  # a test failed
-        "terp.core.a.x_f__mutmut_2": 0,  # survived
-        "terp.core.a.x_f__mutmut_3": 33,  # no test runs it
-        "terp.core.a.x_g__mutmut_1": None,  # never run
-        "terp.core.a.x_g__mutmut_2": -9,  # crashed the test process
-    }}))
-    assert tool.results(tmp_path) == {
-        "mutants": 5, "detected": 2, "notRun": 1, "undetected": {"terp.core.a.x_f": 2},
+# --- the verdicts, with a stand-in for mutmut -------------------------------------------------
+
+
+class _Mutmut:
+    """A stand-in: it makes one mutant of each line of ``calc.py`` and ends each with a code."""
+
+    def __init__(self, codes: dict[int, int | None], *, exit_code: int = 0, said: str = "0.7 mutations/second", tests: int = 200) -> None:
+        self.codes, self.exit_code, self.said, self.tests = codes, exit_code, said, tests
+        self.argv: list[str] = []
+        self.env: dict[str, str] = {}
+        self.record = True
+
+    def __call__(self, argv, **options):
+        if "mutmut" not in argv and argv[0] == "git":
+            return subprocess.run(argv, **options)
+        if "mutmut" in argv:
+            self.argv, self.env = argv, options["env"]
+            options["stdout"].write(f"{self.said}\n\n")
+            assert all(pathlib.Path(entry).is_dir() for entry in self.env["PYTHONPATH"].split(os.pathsep)[:3])
+            mutants = options["cwd"] / "mutants"
+            meta = mutants / "src/terp/arch/calc.py.meta"
+            meta.parent.mkdir(parents=True, exist_ok=True)
+            if self.record:
+                meta.write_text(json.dumps({"exit_code_by_key": {
+                    self.key(line): code for line, code in self.codes.items() if self.key(line) in argv
+                }}))
+                (mutants / "mutmut-stats.json").write_text(json.dumps({"duration_by_test": dict.fromkeys(range(self.tests), 0)}))
+            return subprocess.CompletedProcess(argv, self.exit_code)
+        if "input" in options:
+            changes = {key: f"- of {path}\n+ {key}" for key, path in json.loads(options["input"]).items()}
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(changes))
+        made = {"src/terp/arch/calc.py": {self.key(line): [line, line] for line in self.codes}}
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(made), stderr="")
+
+    @staticmethod
+    def key(line: int) -> str:
+        return f"terp.arch.calc.x_f__mutmut_{line}"
+
+
+def _asked(tmp_path: pathlib.Path, mutmut: _Mutmut, lines: int, *, places=(), new: bool = True, **options) -> dict:
+    """What the tool finds in a file of so many lines, new since the commit it asks from, or not."""
+    ask = _part("ask")
+    root = tmp_path / "repo"
+    before = _commit(root, {"pyproject.toml": "", "tests/test_x.py": "", **({} if new else {CALC: _numbered(*range(1, lines + 1))})})
+    _commit(root, {CALC: _numbered(*range(1, lines + 1))})
+    return ask(root, tmp_path / "work", "arch", since=before, places=places, run=mutmut, **options)
+
+
+@pytest.fixture
+def _scratch_contracts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tool, "_contracts_in", lambda root: pathlib.Path("packages/spec/src"))
+
+
+@pytest.mark.usefixtures("_scratch_contracts")
+def test_each_way_a_mutant_ends_is_caught_not_noticed_or_no_verdict(tmp_path: pathlib.Path) -> None:
+    caught, unnoticed, neither = [1, 3, -11, -27], [0, 33, 5], [24, 36, 152, 255, -24, -9, 35, 34]
+    found = _asked(tmp_path, _Mutmut(dict(enumerate(caught + unnoticed + neither, 1))), 15)
+    assert (found["problem"], found["lines"], found["asked"], found["notAsked"]) == (None, 15, 15, 0)
+    assert found["caught"] == 4
+    assert [(place["line"], place["why"]) for place in found["open"]] == [
+        (5, "survived every test that runs it"), (6, "no test runs it"), (7, "no test runs it"),
+    ]
+    assert [place["line"] for place in found["noVerdict"]] == list(range(8, 16))
+    assert {place["why"] for place in found["noVerdict"][:6]} == {"ran out of time or was ended from outside"}
+    assert found["noVerdict"][6]["why"] == "ended with exit code 35"
+    assert found["open"][0] == {
+        "package": "arch", "path": CALC, "line": 5, "function": "f", "why": "survived every test that runs it",
+        "change": "- of src/terp/arch/calc.py\n+ terp.arch.calc.x_f__mutmut_5",
     }
 
 
-def test_more_undetected_mutants_than_the_record_is_red_and_names_where(tmp_path: pathlib.Path) -> None:
-    results = tmp_path / "results"
-    _every_shard(results, core={"terp.core.a.x_f": 3, "terp.core.b.x_g": 1})
-    record = _record(tmp_path / "record.json", core=3, arch=0, cli=0, migrations=0, capabilities=0)
-    code, text = tool.check(results, record)
-    assert code == 1
-    assert "red: core: 4 of 24 mutants no test detects, 1 more than the record's 3" in text
-    assert "terp.core.a.x_f (3), terp.core.b.x_g (1)" in text
-    assert "arch: 0 of 20 mutants no test detects, as the record holds" in text
+@pytest.mark.usefixtures("_scratch_contracts")
+def test_a_mutant_that_was_asked_and_has_no_result_is_no_answer(tmp_path: pathlib.Path) -> None:
+    found = _asked(tmp_path, _Mutmut({1: 1, 2: None, 3: 0}, exit_code=124), 3, minutes=7)
+    assert found["problem"] == (
+        "mutmut stopped after 7 minutes (exit code 124) without an answer for 1 of 3 mutants. "
+        "It said: 0.7 mutations/second"
+    )
+    assert (found["caught"], len(found["open"])) == (1, 1), "what it did find is kept"
 
 
-def test_fewer_is_green_and_says_how_to_lower_the_record(tmp_path: pathlib.Path) -> None:
-    results = tmp_path / "results"
-    _every_shard(results, cli={"terp.cli.x_h": 1})
-    record = _record(tmp_path / "record.json", core=2, arch=0, cli=1, migrations=0, capabilities=0)
-    code, text = tool.check(results, record)
-    assert code == 0 and "core: 0 of 20 mutants no test detects, 2 fewer than the record's 2: lower it" in text
-    assert tool.record(results, record) == (0, "recorded: arch 0, capabilities 0, cli 1, core 0, migrations 0")
-    assert tool.check(results, record)[0] == 0
-    assert json.loads(record.read_text())["packages"]["core"] == {"undetected": 0}
+@pytest.mark.usefixtures("_scratch_contracts")
+def test_a_run_that_judged_nothing_says_what_stopped_it(tmp_path: pathlib.Path) -> None:
+    mutmut = _Mutmut({1: 1, 2: 1}, exit_code=1, said="ImportError: no such name")
+    mutmut.record = False
+    found = _asked(tmp_path, mutmut, 2)
+    assert "without an answer for 2 of 2 mutants. It said: ImportError: no such name" in str(found["problem"])
 
 
-def test_a_package_with_no_record_or_no_verdict_is_red(tmp_path: pathlib.Path) -> None:
-    results = tmp_path / "results"
-    _every_shard(results)
-    (results / "results-cli-3.json").unlink()  # a shard that never wrote its results
-    _write(results, "core", 1, notRun=4, exitCode=1)  # one that stopped part of the way
-    code, text = tool.check(results, tmp_path / "absent.json")
-    assert code == 1
-    assert "red: cli shard 3 wrote no results: its run did not finish" in text
-    assert "red: core shard 1 did not finish: mutmut exited 1 with 4 of 10 mutants not run" in text
-    assert "red: migrations: 0 of 10 mutants no test detects, and the record holds none: record it" in text
-    assert "cli:" not in text.replace("red: cli shard", "")
-    # Only a finished package is recorded; the first record is a baseline like any other.
-    record = tmp_path / "record.json"
-    assert tool.record(results, record) == (
-        0, "recorded a new baseline, measured with mutmut 3.10.0 on Python 3.15: arch 0, capabilities 0, migrations 0",
+@pytest.mark.usefixtures("_scratch_contracts")
+def test_a_change_no_test_runs_at_all_is_an_answer(tmp_path: pathlib.Path) -> None:
+    """mutmut stops before the first mutant then, because there is nothing for it to run."""
+    said = "Stopping early, because we could not find any test case for any mutant."
+    found = _asked(tmp_path, _Mutmut({1: None, 2: None}, exit_code=1, said=said), 2)
+    assert (found["problem"], [place["why"] for place in found["open"]]) == (None, ["no test runs it"] * 2)
+
+
+@pytest.mark.usefixtures("_scratch_contracts")
+def test_mutants_that_are_not_drawn_are_counted_and_are_no_finding(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tool, "CAP", 4, raising=False)
+    mutmut = _Mutmut(dict.fromkeys(range(1, 11), 1))
+    found = _asked(tmp_path, mutmut, 10, children=3)
+    assert (found["problem"], found["asked"], found["notAsked"], found["caught"]) == (None, 4, 6, 4)
+    assert (found["open"], found["noVerdict"]) == ([], [])
+    assert mutmut.argv[1:6] == ["-m", "mutmut", "run", "--max-children", "3"] and len(mutmut.argv[6:]) == 4
+
+
+@pytest.mark.usefixtures("_scratch_contracts")
+def test_a_place_left_open_stays_until_a_test_notices_it(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    places = [_place(CALC, 2), _place(CALC, 3), _place("packages/backend/cli/src/terp/cli/x.py", 1)]
+    found = _asked(tmp_path, _Mutmut({1: 0, 2: 0, 3: 1}), 3, places=places, new=False)
+    assert (found["lines"], found["asked"], found["caught"]) == (0, 2, 1), "line 1 is neither new nor open"
+    assert [place["line"] for place in found["open"]] == [2]
+    # More of them than the run asks: the ones it leaves out stay on the list.
+    monkeypatch.setattr(tool, "CAP", 1, raising=False)
+    found = _asked(tmp_path / "again", _Mutmut({1: 0, 2: 1, 3: 1}), 3, places=places, new=False)
+    assert (found["asked"], found["notAsked"], found["caught"], found["open"]) == (1, 1, 1, [])
+    (kept,) = found["noVerdict"]
+    assert kept["line"] in (2, 3) and kept["why"] == "not asked again this time"
+
+
+@pytest.mark.usefixtures("_scratch_contracts")
+def test_lines_no_mutant_touches_start_no_run(tmp_path: pathlib.Path) -> None:
+    mutmut = _Mutmut({9: 0})
+    found = _asked(tmp_path, mutmut, 2)
+    assert (found["problem"], found["lines"], found["asked"], mutmut.argv) == (None, 2, 0, [])
+
+
+@pytest.mark.usefixtures("_scratch_contracts")
+def test_a_list_mutmut_cannot_give_is_no_answer(tmp_path: pathlib.Path) -> None:
+    def run(argv, **options):
+        if argv[0] == "git":
+            return subprocess.run(argv, **options)
+        return subprocess.CompletedProcess(argv, 1, stdout="", stderr="Traceback\nValueError: no such thing\n")
+
+    assert _asked(tmp_path, run, 1)["problem"] == "mutmut could not list the mutants: ValueError: no such thing"
+    silent = _asked(tmp_path / "again", lambda argv, **options: subprocess.run(argv, **options) if argv[0] == "git"
+                    else subprocess.CompletedProcess(argv, 1, stdout="", stderr=""), 1)
+    assert silent["problem"] == "mutmut could not list the mutants: it said nothing"
+
+
+def test_a_commit_git_does_not_know_is_no_answer(tmp_path: pathlib.Path) -> None:
+    ask = _part("ask")
+    _commit(tmp_path / "repo", {CALC: "a = 1\n"})
+    assert "git merge-base failed" in ask(tmp_path / "repo", tmp_path / "work", "arch", since="no-such-commit")["problem"]
+
+
+# --- the verdicts, with the real mutmut -------------------------------------------------------
+
+
+def _project(root: pathlib.Path, files: dict[str, str]) -> None:
+    """A checkout with one small package, and the plugin the run loads."""
+    plugin = _REPO_ROOT / "tools" / "mutation_plugin.py"
+    assert plugin.is_file(), "tools/mutation_plugin.py is missing"
+    _commit(root, {
+        "pyproject.toml": '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n',
+        ".gitignore": "__pycache__/\n",
+        "tools/mutation_plugin.py": plugin.read_text(encoding="utf-8"),
+        f"{ARCH}/__init__.py": "",
+        CALC: CALC_SOURCE,
+        "tests/test_many.py": MANY,
+        "tests/test_calc.py": CALC_TESTS,
+        **files,
+    })
+
+
+def _really_asked(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str]) -> dict:
+    ask = _part("ask")
+    _project(tmp_path / "repo", files)
+    monkeypatch.setattr(tool, "TESTS", ("tests",))
+    monkeypatch.setattr(tool, "_contracts_in", lambda root: pathlib.Path("packages/spec/src"))
+    return ask(tmp_path / "repo", tmp_path / "work", "arch", since=None, children=2)
+
+
+def test_a_test_that_fails_on_rewritten_code_is_set_aside_and_the_run_goes_on(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = _really_asked(tmp_path, monkeypatch, {
+        "tests/test_source.py": (
+            "import pathlib\n\nfrom terp.arch import calc\n\n\n"
+            "def test_reads_its_source():\n    calc.product(1, 1)\n"
+            "    assert '__mutmut_' not in pathlib.Path(calc.__file__).read_text(), 'not the source'\n"
+        ),
+    })
+    assert found["problem"] is None
+    (aside,) = found["setAside"]
+    assert aside["test"] == "tests/test_source.py::test_reads_its_source"
+    assert aside["message"].startswith("AssertionError: not the source")
+    assert found["tests"] == 123
+    # The other tests judge every mutant: one function is tested, one only runs, one nothing runs.
+    assert found["asked"] == found["caught"] + len(found["open"]) and found["caught"] and not found["noVerdict"]
+    assert {(place["function"], place["why"]) for place in found["open"]} == {
+        ("product", "survived every test that runs it"), ("unused", "no test runs it"),
+    }
+    assert {place["change"] for place in found["open"] if place["line"] == 6} == {"- return a * b\n+ return a / b"}
+
+
+def test_a_healthy_test_that_needs_long_does_not_catch_a_mutant(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its limit rests on what it used on the untouched code. The process that starts the mutants
+    never ran a test, so without the notes of the ones that did it would have the least there is."""
+    found = _really_asked(tmp_path, monkeypatch, {
+        "conftest.py": "from terp.core import _testing_clock as clock\n\nclock.LEAST = 0.2\n",
+        "tests/test_calc.py": (
+            "import time\n\nfrom terp.arch.calc import product\n\n\ndef test_product_runs_long():\n"
+            "    product(2, 3)\n    end = time.process_time() + 1.0\n"
+            "    while time.process_time() < end:\n        pass\n"
+        ),
+    })
+    assert found["problem"] is None
+    of_product = [place["why"] for place in found["open"] if place["function"] == "product"]
+    assert of_product and set(of_product) == {"survived every test that runs it"}
+    assert (found["caught"], found["noVerdict"]) == (0, [])
+
+
+def test_a_fault_of_the_plugin_ends_the_run_and_catches_nothing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = _really_asked(tmp_path, monkeypatch, {
+        "tools/mutation_plugin.py": "def pytest_configure():\n    raise RuntimeError('a fault of its own')\n",
+    })
+    assert str(found["problem"]).endswith("It said: RuntimeError: a fault of its own") and found["caught"] == 0
+
+
+def test_more_than_one_test_in_a_hundred_set_aside_is_no_answer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fails = "import pathlib\n\nfrom terp.arch import calc\n\n\n" + "".join(
+        f"def test_reads_its_source_{n}():\n    assert '__mutmut_' not in pathlib.Path(calc.__file__).read_text()\n\n\n"
+        for n in range(2)
+    )
+    found = _really_asked(tmp_path, monkeypatch, {"tests/test_source.py": fails})
+    assert found["problem"] == (
+        "2 of 124 tests fail on code that is rewritten and not changed, more than 1 in 100, so the "
+        "rest is not the suite that judges a change"
     )
 
 
-def test_the_record_only_shrinks(tmp_path: pathlib.Path) -> None:
-    results = tmp_path / "results"
-    _every_shard(results, arch={"terp.arch.x_r": 2})
-    record = _record(tmp_path / "record.json", arch=1)
-    before = record.read_text()
-    assert tool.record(results, record) == (
-        1, "refused: the record only shrinks, and arch measured more than it holds",
-    )
-    assert record.read_text() == before
-
-
-def test_counts_compare_only_between_runs_the_same_tools_measured(tmp_path: pathlib.Path) -> None:
-    results = tmp_path / "results"
-    newer = {"mutmut": "3.11.0", "python": "3.15"}
-    _every_shard(results, tools=newer, core={"terp.core.a.x_f": 5})
-    record = _record(tmp_path / "record.json", core=2, arch=0, cli=0, migrations=0, capabilities=0)
-    code, text = tool.check(results, record)
-    assert code == 1
-    assert (
-        "red: this run was measured with mutmut 3.11.0 on Python 3.15, the record with mutmut 3.10.0 "
-        "on Python 3.15: their counts do not compare" in text
-    )
-    assert "core: 5 of 25 mutants no test detects\n" in text + "\n" and "more than" not in text
-    # New tools take a new baseline, the one time a count grows; the same tools never do.
-    assert tool.record(results, record) == (
-        0, "recorded a new baseline, measured with mutmut 3.11.0 on Python 3.15: arch 0, capabilities 0, cli 0, core 5, migrations 0",
-    )
-    assert json.loads(record.read_text())["tools"] == newer and tool.check(results, record)[0] == 0
-    _every_shard(results, tools=newer, core={"terp.core.a.x_f": 6})
-    assert tool.record(results, record)[0] == 1
-
-
-def test_a_new_baseline_holds_only_what_the_new_tools_measured(tmp_path: pathlib.Path) -> None:
-    results = tmp_path / "results"
-    _every_shard(results, tools={"mutmut": "3.11.0", "python": "3.15"})
-    (results / "results-cli-0.json").unlink()
-    record = _record(tmp_path / "record.json", core=2, cli=1)
-    assert tool.record(results, record)[0] == 0
-    assert "cli" not in json.loads(record.read_text())["packages"], "the old tools' count is not kept"
-    assert "red: cli shard 0 wrote no results" in tool.check(results, record)[1]
-
-
-_MIXED = "the shards ran with different tools (mutmut 3.10.0 on Python 3.15; mutmut 3.11.0 on Python 3.15): run them again together"
+# --- the command line ------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    ("change", "refusal"),
+    ("arguments", "asked"),
     [
-        (lambda results: _write(results, "core", 1, tools={"mutmut": "3.11.0", "python": "3.15"}), _MIXED),
-        (lambda results: [path.unlink() for path in results.iterdir()], "no package finished, so there is nothing to record"),
-        (lambda results: _every_shard(results, tools=None), "the results do not name the tools that measured them"),
+        (["--since", "origin/main"], ("origin/main", [])),
+        (["--whole"], (None, [])),
+        (["--question", "question.json"], ("abc", [_place(CALC, 2)])),
     ],
-    ids=["mixed tools", "nothing finished", "unnamed tools"],
+    ids=["a branch", "the whole package", "the weekly question"],
 )
-def test_the_record_is_never_written_from_results_it_cannot_place(tmp_path: pathlib.Path, change, refusal: str) -> None:
-    results = tmp_path / "results"
-    _every_shard(results)
-    change(results)
-    record = _record(tmp_path / "record.json", core=1)
-    before = record.read_text()
-    assert tool.record(results, record) == (1, f"refused: {refusal}")
-    assert record.read_text() == before
+def test_the_command_asks_writes_the_results_and_says_them(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], arguments, asked
+) -> None:
+    _part("ask")
+    import mutation_report as report
+
+    monkeypatch.chdir(tmp_path)
+    _write(tmp_path, {"question.json": json.dumps({"since": "abc", "places": [_place(CALC, 2)]})})
+    seen = []
+
+    def ask(root, work, package, **options):
+        seen.append((package, options["since"], options["places"], options["children"], options["minutes"]))
+        return report.nothing(package)
+
+    monkeypatch.setattr(tool, "ask", ask)
+    where = ["--work", str(tmp_path / "work"), "--results", str(tmp_path / "found")]
+    assert tool.main(["run", "--package", "arch", *arguments, *where, "--max-children", "2", "--minutes", "9"]) == 0
+    assert seen == [("arch", *asked, 2, 9)]
+    assert json.loads((tmp_path / "found/arch.json").read_text())["package"] == "arch"
+    assert "arch: nothing to ask, in 0 new lines of code." in capsys.readouterr().out
 
 
-def test_shards_measured_with_different_tools_reach_no_verdict(tmp_path: pathlib.Path) -> None:
-    results = tmp_path / "results"
-    _every_shard(results)
-    _write(results, "core", 1, tools={"mutmut": "3.11.0", "python": "3.15"})
-    code, text = tool.check(results, _record(tmp_path / "record.json", core=0))
-    assert (code, text) == (1, f"red: {_MIXED}")
+def test_a_run_without_an_answer_says_why_in_its_first_line(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _part("ask")
+    import mutation_report as report
 
-
-def test_the_command_line_runs_checks_and_records(tmp_path: pathlib.Path, monkeypatch, capsys) -> None:
-    ran = []
-    monkeypatch.setattr(tool, "run_shard", lambda *args, **options: ran.append((args, options)) or tmp_path / "out.json")
-    assert tool.main(["run", "--package", "cli", "--shard", "2", "--work", str(tmp_path / "w"), "--max-children", "4", "--minutes", "300"]) == 0
-    assert ran == [((tool.ROOT, (tmp_path / "w").resolve(), "cli", 2, 4), {"minutes": 300})]
-    assert capsys.readouterr().out.strip() == str(tmp_path / "out.json")
-    results, record = tmp_path / "results", tmp_path / "record.json"
-    _every_shard(results)
-    assert tool.main(["check", "--results", str(results), "--record", str(record)]) == 1
-    assert tool.main(["record", "--results", str(results), "--record", str(record)]) == 0
-    assert tool.main(["check", "--results", str(results), "--record", str(record)]) == 0
-    assert "core: 0 of 20 mutants no test detects, as the record holds" in capsys.readouterr().out
-    monkeypatch.setattr(sys, "argv", ["framework_mutation.py", "check", "--results", str(tmp_path / "none"), "--record", str(record)])
+    _write(tmp_path, {"work/core.log": "what mutmut said last\n"})
+    monkeypatch.setattr(tool, "ask", lambda root, work, package, **options: report.nothing(package, "the reason"))
+    where = ["--work", str(tmp_path / "work"), "--results", str(tmp_path / "found")]
+    assert tool.main(["run", "--package", "core", "--whole", *where]) == 1
+    said = capsys.readouterr().out
+    assert said.splitlines()[0] == "red: core could not answer: the reason" and "what mutmut said last" in said
+    assert json.loads((tmp_path / "found/core.json").read_text())["problem"] == "the reason"
+    # As a script it asks one package, and refuses a call that does not say what to ask.
+    monkeypatch.setattr(sys, "argv", ["framework_mutation.py", "run", "--package", "core"])
     with pytest.raises(SystemExit) as exited:
         runpy.run_path(str(_REPO_ROOT / "tools" / "framework_mutation.py"), run_name="__main__")
-    assert exited.value.code == 1
-
-
-def test_the_committed_record_names_only_packages_the_run_measures() -> None:
-    document = json.loads(tool.RECORD.read_text(encoding="utf-8"))
-    assert document["schemaVersion"] == 1 and set(document["packages"]) <= set(tool.PACKAGES)
-    assert (document["tools"] is None) == (not document["packages"]), "a count names what measured it"
-
-
-def test_the_workflow_runs_every_shard_weekly_and_holds_the_record() -> None:
-    workflow = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))
-    assert workflow[True]["schedule"] and "workflow_dispatch" in workflow[True]
-    assert workflow["permissions"] == {"contents": "read"}
-    shard = workflow["jobs"]["shard"]
-    matrix = {(row["package"], row["shard"]) for row in shard["strategy"]["matrix"]["include"]}
-    assert matrix == {(package, n) for package, (_, shards) in tool.PACKAGES.items() for n in range(shards)}
-    runs = "\n".join(step.get("run", "") for step in shard["steps"])
-    assert 'tools/framework_mutation.py run --package "$PACKAGE" --shard "$SHARD"' in runs
-    (run,) = [step for step in shard["steps"] if "framework_mutation.py run" in step.get("run", "")]
-    minutes = int(run["run"].partition("--minutes ")[2].split()[0])
-    assert minutes + tool.GRACE_MINUTES < run["timeout-minutes"] < shard["timeout-minutes"], (
-        "the tool stops mutmut and writes its results before the step is stopped, and the job uploads them"
-    )
-    record = workflow["jobs"]["record"]
-    assert record["needs"] == "shard" and record["if"] == "always()"
-    assert "tools/framework_mutation.py check --results .mutation" in "\n".join(
-        step.get("run", "") for step in record["steps"]
-    )
+    assert exited.value.code == 2
