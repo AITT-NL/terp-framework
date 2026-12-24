@@ -484,7 +484,8 @@ def test_a_stream_arrives_part_by_part() -> None:
 
 
 def test_a_stream_ends_when_its_client_leaves() -> None:
-    """The generator is closed, so what it holds is given back."""
+    """The generator is closed, so what it holds is given back. That happens at once, in its own
+    wait, and not when Python next looks for objects nobody uses."""
     router, closed = APIRouter(), []
 
     @router.get("/events")
@@ -500,9 +501,13 @@ def test_a_stream_ends_when_its_client_leaves() -> None:
 
         return StreamingResponse(forever(), media_type="text/event-stream")
 
+    async def main() -> tuple[Caller, list[str]]:
+        got = await Caller(f"{_PROBE}/events", leaves_after=b"data: tick\n\n").asks(_app(router))
+        return got, list(closed)
+
     with captured() as lines:
-        got = _ask(_app(router), f"{_PROBE}/events", leaves_after=b"data: tick\n\n")
-    assert (got.raised, got.status, closed) == (None, 200, ["closed"])
+        got, closed_by_then = asyncio.run(main())
+    assert (got.raised, got.status, closed_by_then) == (None, 200, ["closed"])
     assert _events(lines, "error.unhandled") == []
 
 
