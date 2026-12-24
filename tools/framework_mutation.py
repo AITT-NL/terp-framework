@@ -148,7 +148,7 @@ def lay_out(root: pathlib.Path, tree: pathlib.Path, files: Iterable[str], *, run
 
 def results(tree: pathlib.Path) -> dict:
     """What mutmut recorded for each mutant under *tree*: detected, undetected, or not run."""
-    from terp.cli.diff_mutation import _DETECTED
+    from terp.cli.diff_mutation import _DETECTED, _OUT_OF_TIME
 
     mutants = detected = not_run = 0
     undetected: Counter[str] = Counter()
@@ -157,7 +157,7 @@ def results(tree: pathlib.Path) -> dict:
             mutants += 1
             if code is None:
                 not_run += 1
-            elif code in _DETECTED:
+            elif code in _DETECTED | _OUT_OF_TIME:
                 detected += 1
             else:
                 undetected[key.partition("__mutmut_")[0]] += 1

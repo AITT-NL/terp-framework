@@ -95,8 +95,8 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
         When supplied, every audited user security update also revokes the user's
         refresh-token families in ``_after_write``, so a logout / deactivate / demote /
         password-reset kills *both* the access-token epoch and the refresh cookie in the
-        same transaction. Unwired (the default), revocation is ADR 0031's epoch-only
-        behaviour, unchanged.
+        same transaction, and a deletion revokes the families with the row. Unwired (the
+        default), revocation is ADR 0031's epoch-only behaviour, unchanged.
         """
         self._refresh_revoker = refresh_revoker
 
@@ -277,22 +277,25 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
         - ``remove=False``: the account is deactivated, its password cleared, its address
           replaced and its token epoch moved, which also revokes its refresh families. The
           row stays for references and the trail; the person's data goes.
-        - ``remove=True``: the row is deleted, and every way to sign in as it with it. When a
-          reference the app declared refuses the delete, the delete's own write has rolled
-          back, so nothing has changed, and the account is closed the first way instead, with
-          a warning that names the cause. The person's data goes either way.
+        - ``remove=True``: the row is deleted, and its refresh families are revoked with it.
+          When a reference the app declared refuses the delete, or the ``refresh_revoker``
+          raises a conflict, the delete's own write has rolled back, so nothing has changed, and
+          the account is closed the first way instead. A warning says so once that is saved. The
+          person's data goes either way. When that second write fails too, the error reaches the
+          caller and the account is as it was.
 
         With ``remove=True``, an account that somebody else saved since this transaction read
         it is neither removed nor scrubbed: 409 ``stale_data``, and the same call again closes
         it (ADR 0254). With ``remove=False`` it is closed as it is found.
         """
         def lock_subject() -> None:
-            session.exec(select(User.id).where(User.id == user_id).with_for_update()).first()
+            self._hold(session, user_id)
 
         with self._admin_invariant_lock:
             user = self.get(session, user_id)
             if self._is_last_active_admin(session, user):
                 raise LastAdminError()
+            refused: ConflictError | None = None
             if remove:
                 try:
                     with consume_write_credential(session, user_id, lock_subject):
@@ -300,20 +303,9 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
                 except StaleDataError:
                     raise  # Somebody saved the account since it was read. No reference refused.
                 except ConflictError as exc:
-                    _logger.warning(
-                        "closing account %s: a reference refused deleting its row, so it is "
-                        "scrubbed instead. To let a closed account's row be deleted, declare "
-                        "OnDelete.CASCADE or OnDelete.SET_NULL on that reference (ADR 0133); to "
-                        "keep the row, declare AccountDeletion.SCRUB (ADR 0196). %s",
-                        user_id,
-                        exc.log_context.get("integrity_error", ""),
-                    )
+                    refused = exc
                     user = self.get(session, user_id)
                 else:
-                    # The row is gone, so no token resolves to it; the families are revoked as
-                    # well, so none lingers live in the store.
-                    if self._refresh_revoker is not None:
-                        self._refresh_revoker(session, user_id)
                     return
             with consume_write_credential(session, user_id, lock_subject):
                 user.is_active = False
@@ -321,6 +313,16 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
                 user.email = f"closed-{user.id.hex}@closed.invalid"
                 self._bump_token_version(user)
                 self._save(session, user, AuditAction.UPDATED)
+            if refused is not None:
+                _logger.warning(
+                    "closing account %s: a reference refused deleting its row, or the "
+                    "refresh_revoker raised a conflict, so it was scrubbed instead. To let a "
+                    "closed account's row be deleted, declare OnDelete.CASCADE or "
+                    "OnDelete.SET_NULL on that reference (ADR 0133); to keep the row, declare "
+                    "AccountDeletion.SCRUB (ADR 0196). %s",
+                    user_id,
+                    refused.log_context.get("integrity_error", ""),
+                )
 
     def revoke_sessions(self, session: Session, user_id: uuid.UUID) -> None:
         """Invalidate a user's outstanding tokens — the logout / forced-logout write.
@@ -340,11 +342,23 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
         ``BaseService._save`` calls this after staging the ``identity_user`` update + audit
         record and before the single outer commit. That makes the access-token epoch bump,
         audit trail, and refresh-family revocation one atomic write unit; if any part raises,
-        none commits.
+        none commits. ``_remove`` calls it before it deletes the row, with the same effect.
+
+        An update has written the account's row by the time the families are locked. A deletion
+        has not, so it locks the row here first: two writes that took the two in opposite orders
+        would wait for each other.
         """
         super()._after_write(session, entity, action)
-        if action is AuditAction.UPDATED and self._refresh_revoker is not None:
-            self._refresh_revoker(session, entity.id)
+        if action is AuditAction.CREATED or self._refresh_revoker is None:
+            return
+        if action is AuditAction.DELETED:
+            self._hold(session, entity.id)
+        self._refresh_revoker(session, entity.id)
+
+    @staticmethod
+    def _hold(session: Session, user_id: uuid.UUID) -> None:
+        """Lock the account's row until the write ends, where the database supports it."""
+        session.exec(select(User.id).where(User.id == user_id).with_for_update()).first()
 
     @staticmethod
     def _bump_token_version(user: User) -> None:

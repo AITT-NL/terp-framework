@@ -26,6 +26,22 @@ decision, 0001 onwards.
 - The updates of users, groups, webhooks and files refuse `null` for a field the row requires, and
   their API contract no longer offers it. A field that is left out keeps its value, as before.
 
+- **The mutation checks no longer count a test that ran out of time as one that noticed.**
+  `diff-mutation` and `frontend-diff-mutation` ask whether a test fails when a line you changed is
+  wrong. On a busy machine tests ran out of time, and that counted as a yes. Now a test is limited
+  in the processor time it uses, and in `diff-mutation` also in the memory. A loop that never ends
+  is still caught. What the clock or the system stopped has no verdict: the check is red and says
+  what to do (ADR 0258).
+
+- **The mutation checks ask less.** `diff-mutation` runs only the mutants on the changed lines, on no
+  more workers than the CPUs its container may use. A small change to a large function takes less
+  time. In the frontend, the app's own type check answers the mutants it refuses, unless no test
+  covers them: on one app the check used about a third of the processor time. Neither check asks
+  about the wording of a text any more.
+
+- **A red mutation report lists every place**, by file and line, at its end. It showed ten findings
+  and counted the rest. `terp verify --list` now says which part of "would a test fail" is asked.
+
 - **A worker and a scheduler with nothing to do give their memory back.** The production profile
   runs both in every app. In an app without background work each kept the whole app in memory,
   about 100 MiB, only to wait. Each now replaces its process by a small one that only writes the
@@ -73,6 +89,19 @@ decision, 0001 onwards.
   the same request again closes the account. With the framework's own sign-in nothing changes: the
   answer is a 403 `permission_denied`, the account is as it was, and the person signs in again
   (ADR 0254).
+
+- **Whoever closes their account and has it removed is told that it worked.** This is about an app
+  with `AccountDeletion.REMOVE` and the framework's own sign-in. The account was deleted, but the
+  answer was a 403 `permission_denied`, so the person read that it was refused. The answer is now
+  a 204. The refresh tokens of the account are marked as revoked in the same write that deletes it.
+  Their rows used to stay without that mark. When one part fails, nothing has changed. When the
+  failure is a conflict, such as a reference that refuses, the account is then scrubbed instead, as
+  before. The log says so once that is saved, and it names a `refresh_revoker` that raised a
+  conflict as the other possible cause (ADR 0196).
+
+- **`UsersService.delete` revokes the refresh tokens of the account too.** It deleted the account
+  and left their rows as they were. This happens in the write that deletes the account, when the
+  service has a `refresh_revoker`, as the template's has.
 
 - **A sign-in removes the sessions that ended.** Every sign-in and every renewal stores a row, and
   nothing removed them, so the table grew for as long as the app lived. A sign-in now deletes up to
@@ -128,6 +157,27 @@ decision, 0001 onwards.
   the `decisions` check says which modules have code that no decision names. The levels, the record
   and the exit codes stay the same (ADR 0269).
 
+- **A download that breaks off no longer looks complete.** A route can stream an export, without a
+  `Content-Length`, and fail after the first part. The client then got a status 200, the first part
+  and the proper end of the answer, so a browser saved half a file as a good one. The connection is
+  now cut, and the browser, `fetch` and `curl` report an error. This also holds behind the web
+  server of the production profile. The log has the same records as before. The downloads of the
+  files module name their length, so they were cut off already.
+
+- **`await request.is_disconnected()` works.** It never became true, so a long `async` route that
+  asks whether its client is still there went on for nobody.
+
+- Both came from the class that the request id, the security headers, the client address and the
+  rate limit were built on. They keep their order, their options and their headers. Without that
+  class the API needs 5 to 13% less processor time for a request of the example app. A stream makes
+  a part when the one before it has gone out. It used to be up to four parts ahead.
+
+- **A retry with the same `Idempotency-Key` gets the stored answer as soon as the first answer is
+  complete.** The key was completed after the clean-up of the route and the work behind the answer.
+  A client that asked again at once could get the 409 "still executing". An answer that is not kept
+  gives its key back at the same moment. An error in the work behind the answer still gives the key
+  back.
+
 - **A declared rule can set two dates a number of days apart.** "A booking is at least two days long"
   is `col("ends_on") >= col("starts_on") + timedelta(days=2)` on the table, where it had to be a
   check in the service. `<`, `<=`, `>` and a minus work too. It takes whole days between two date
@@ -156,6 +206,11 @@ decision, 0001 onwards.
 - **A search in the log for `refresh_token_reuse_detected`** finds fewer lines. A used token that
   comes back after its session ended is still refused with a 401, but it is not logged as such once
   its row is gone.
+- **`diff-mutation` or `frontend-diff-mutation` can be red after the upgrade** on a change where it
+  was green because tests ran out of time. The missing tests were missing before. Write the tests
+  the report asks for, or run the check again when it says that tests ran out of time. You install
+  nothing and edit no file. A comment that excuses a `StringLiteral` mutant does nothing any more,
+  and may go with its marker.
 - **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
   `terp openapi` and regenerate the client typed from it. The tool calls these lines breaking. A
   request with such a `null` was already refused, with a 409. Python code that builds one of these
@@ -201,6 +256,11 @@ decision, 0001 onwards.
   with `None`. One that refuses an unknown caller now gives its own answer, such as a 401, where it
   was a 422. The endpoint runs in neither case. Check that such a dependency treats `None` as "nobody is
   signed in" and as nothing else.
+- **An app that deletes accounts through `UsersService.delete`, with a `refresh_revoker` of its
+  own**, now has that function called for a deletion as well. It runs before the account's row is
+  deleted, in the same write, as it does for an update. If it raises, the account stays. Code that
+  calls it after the deletion can go. Refresh tokens of accounts that were deleted before the
+  upgrade need nothing: a sign-in removes their rows once they expired.
 - **A removal can be refused where it went through before.** This happens when somebody else saved
   the row after the same transaction first read it by id with `get` or `find`. The same request
   again reads the new row.
@@ -291,6 +351,15 @@ decision, 0001 onwards.
   decision stands in it, declare it as a rule. If the language cannot say it, name it with
   `Custom(...)` (`terp guide business-rules`). A script that reads the text finds "names no business
   decision" where the line said "no business decision".
+- **An app that streams an answer, and whose stream sometimes fails,** now sees that failure at the
+  client. It was in the app's log already, as `error.unhandled`. Nothing has to change in the route.
+  Code that reads such an answer can now get an error halfway: treat it as a failed download.
+- **A middleware of your own** given to `create_app(middleware=[...])` runs where it ran. One that
+  is built on Starlette's `BaseHTTPMiddleware` still works, and brings both faults back for your
+  app. Write it as a class with `async def __call__(self, scope, receive, send)` instead.
+- **An `IdempotencyStore` of your own** gets `complete` just before the last part of the answer is
+  sent, so the client waits for it. An error in the work behind the answer calls `release` for a key
+  that is already completed. Drop the entry then, as the in-memory and the Redis store do.
 - **A check on two dates in a service** can stay as it is. If you move it to the table,
   `terp rules check-data` lists the stored rows the new rule would refuse. The owner's sentence then
   comes in `details[0].msg` of the refusal, as for every declared rule, and no longer in `detail`. A
