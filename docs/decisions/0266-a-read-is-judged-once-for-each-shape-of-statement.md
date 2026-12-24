@@ -67,7 +67,8 @@ it.
 ## Consequences
 
 - The same reads pass and the same reads are refused, with the same text. An app changes nothing.
-- The first read of each shape costs what it did, and a little more to check its key.
+- The first read of each shape costs about a third more than it did, to check its key. After that the
+  check takes 2 to 3% of what it did.
 - An app that defines SQL elements or functions of its own gains nothing for the reads that hold
   one. Those cost what they did.
 - The memory is one for the process and is lost with it. It has no setting.
