@@ -365,7 +365,9 @@ class ModuleSpec:
     as ADR 0067 meant it (ADR 0251); until then a body is held to the global cap. Set it
     when the routes that need the ceiling read the body themselves, in the handler, as the
     files upload does. Leave it off for a module whose large body is JSON or a body
-    parameter, an ``UploadFile`` among them: the framework reads those before the guard.
+    parameter, an ``UploadFile`` among them: the framework reads those before the guard. With
+    it off, the framework also reads a URL-encoded form first and refuses a text in it that
+    cannot be stored (ADR 0265). With it on, a route gets a body of that type as it was sent.
     The body comes at the client's pace, so such a route gives its database connection back
     before it reads (``session.rollback()``).
 

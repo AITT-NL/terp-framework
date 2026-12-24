@@ -216,6 +216,31 @@
       "rows": {}
     },
     {
+      "name": "a new one with a role that is not declared",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "POST /api/v1/users/",
+          "body": {"email": "new@acme.test", "password": "Outside-tests-2026", "role": 15},
+          "answer": {
+            "status": 400,
+            "body": {
+              "code": "validation_failed",
+              "detail": "This app declares no role with rank 15. The roles it declares are listed in the details.",
+              "request_id": "<request 1>",
+              "details": [
+                {"code": "undeclared_role", "loc": "role", "msg": "no role has rank 15"},
+                {"code": "declared_role", "loc": "10", "msg": "viewer"},
+                {"code": "declared_role", "loc": "20", "msg": "editor"},
+                {"code": "declared_role", "loc": "30", "msg": "admin"}
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
       "name": "an editor may not make one",
       "steps": [
         {
