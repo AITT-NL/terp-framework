@@ -8,7 +8,7 @@ order and its body. The rest is about an answer that is not over at once: one th
 one that is sent in parts, work that goes on after it, and a client that leaves.
 
 A request is put to the app as a server does it, because ``TestClient`` raises the error of an
-answer that broke off and has no client that leaves. Two tests ask a real server.
+answer that broke off and has no client that leaves. The last four tests ask a real server.
 """
 
 from __future__ import annotations
@@ -218,6 +218,8 @@ def answers(tmp_path: Path) -> FastAPI:
             "X-Frame-Options": "SAMEORIGIN",
             "X-Request-ID": "of-the-route",
             "X-RateLimit-Limit": "7",
+            "X-RateLimit-Remaining": "7",
+            "X-RateLimit-Reset": "7",
             "Cache-Control": "max-age=60",
         }
         return PlainTextResponse("ok", headers=chosen)
@@ -339,7 +341,7 @@ def test_a_header_of_the_route_stays_unless_it_is_the_layers_own(answers: FastAP
     say: they take the place of what it said, and no name is there twice."""
     got = _ask(answers, f"{_PROBE}/own", headers={"x-request-id": "probe-1"})
     headers = _checked(got, 200, b"ok")
-    assert headers[:4] == [("x-frame-options", "SAMEORIGIN"), _ID, _PACE[0], ("cache-control", "max-age=60")]
+    assert headers[:6] == [("x-frame-options", "SAMEORIGIN"), _ID, *_PACE, ("cache-control", "max-age=60")]
     assert len(dict(headers)) == len(headers)
     assert set(_PACE) <= set(headers)
 
@@ -580,13 +582,13 @@ def test_work_after_the_answer_that_fails_leaves_the_answer_whole() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# The same two, asked of a real server
+# Asked of a real server
 # --------------------------------------------------------------------------- #
 @contextlib.contextmanager
-def _served(app: FastAPI) -> Iterator[int]:
-    """*app* on a server of its own, at the port this gives."""
+def _served(app: FastAPI, *, http: str = "auto") -> Iterator[int]:
+    """*app* on a server of its own, at the port this gives. *http* names the server's parser."""
     with socket.create_server(("127.0.0.1", 0)) as listening:
-        server = uvicorn.Server(uvicorn.Config(app, loop="asyncio", lifespan="off", log_config=None))
+        server = uvicorn.Server(uvicorn.Config(app, loop="asyncio", http=http, lifespan="off", log_config=None))
         thread = threading.Thread(target=server.run, kwargs={"sockets": [listening]})
         thread.start()
         try:
@@ -640,3 +642,61 @@ def test_a_route_of_a_served_app_stops_for_a_client_that_left() -> None:
             client.sendall(f"GET {_PROBE}/long HTTP/1.1\r\nHost: testserver\r\n\r\n".encode())
             assert started.wait(30)
         assert stopped.wait(6), "the route never saw that its client left"
+
+
+def _export(made: list[int], over: Callable[[], bool]) -> APIRouter:
+    """An export as it is usually written: an ``async`` generator that works and never waits.
+
+    It goes on until *over* says so, and for five seconds at most."""
+    router = APIRouter()
+
+    @router.get("/export")
+    @_anybody
+    async def export() -> Response:
+        async def rows() -> AsyncIterator[bytes]:
+            until = time.monotonic() + 5
+            while not over() and time.monotonic() < until:
+                time.sleep(0.001)
+                made.append(1)
+                yield b"a row,"
+
+        return StreamingResponse(rows(), media_type="text/csv")
+
+    @router.get("/plain")
+    @_anybody
+    async def plain() -> Response:
+        return PlainTextResponse("ok")
+
+    return router
+
+
+def test_others_are_answered_while_an_export_runs() -> None:
+    answered = threading.Event()
+    with _served(_app(_export([], answered.is_set))) as port, contextlib.closing(
+        http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    ) as download, contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=30)) as other:
+        download.request("GET", f"{_PROBE}/export")
+        exported = download.getresponse()
+        assert exported.read(6) == b"a row,"
+        other.request("GET", f"{_PROBE}/plain")
+        asked = time.monotonic()
+        assert other.getresponse().read() == b"ok"
+        waited = time.monotonic() - asked
+        answered.set()
+        exported.read()
+    assert waited < 4, "the other request was answered when the export was over"
+
+
+def test_an_export_stops_when_its_client_leaves() -> None:
+    made: list[int] = []
+    with _served(_app(_export(made, lambda: False))) as port:
+        with socket.create_connection(("127.0.0.1", port), timeout=30) as client:
+            client.sendall(f"GET {_PROBE}/export HTTP/1.1\r\nHost: testserver\r\n\r\n".encode())
+            assert client.recv(1000)
+        left = time.monotonic()
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=30)) as other:
+            other.request("GET", f"{_PROBE}/plain")
+            assert other.getresponse().read() == b"ok"
+        so_far = len(made)
+        time.sleep(0.2)
+        assert (len(made) - so_far, time.monotonic() - left < 4) == (0, True)
