@@ -22,7 +22,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, update
 
-from terp.core import NotFoundError, RateLimit, SecurityConfig, encrypt_config
+from terp.core import (
+    ControlPlane,
+    NotFoundError,
+    OperationCatalog,
+    RateLimit,
+    SecurityConfig,
+    create_app,
+    encrypt_config,
+)
 from terp.core._internal.session_guard import WriteGuardedSession, record_write
 from terp.core.app import _rate_limit_override_map, register_error_handlers
 from terp.core.db import get_session
@@ -30,6 +38,7 @@ from terp.core.routing import declared_route_policy
 
 from terp.capabilities.files import (
     DEFAULT_LINK_TTL,
+    FILES_OPERATIONS,
     LINK_TTL_MAX,
     SCAN_REJECTED,
     SIGNED_LINK_PATH,
@@ -337,6 +346,29 @@ def test_the_authenticated_content_route_honours_a_range_too(engine: Any, sessio
     assert part.headers["content-range"] == f"bytes 0-0/{len(_CONTENT)}"
     whole = client.get(f"/api/v1/files/{row.id}/content")
     assert whole.status_code == 200 and whole.headers["accept-ranges"] == "bytes"
+
+
+@pytest.mark.parametrize("path", ["/api/v1/files/{file_id}/content", "/api/v1/files/link/{token}"])
+def test_the_document_names_the_answers_to_a_range(
+    engine: Any, session: Session, storage_root: Path, path: str
+) -> None:
+    """Every answer the document does not name is an error with the platform's form (ADR 0277).
+    A part of a file is no error, and a range the file does not have gets an empty body."""
+    row = _store(FileService(), session)
+    client = _client(engine)
+    token = client.get(f"/api/v1/files/{row.id}/link").json()["url"].rsplit("/", 1)[1]
+    url = path.format(file_id=row.id, token=token)
+    part = client.get(url, headers={"Range": "bytes=2-5"})
+    beyond = client.get(url, headers={"Range": "bytes=99-"})
+    assert (part.status_code, part.content) == (206, _CONTENT[2:6])
+    assert (beyond.status_code, beyond.content) == (416, b"")
+
+    catalog = OperationCatalog(operations=(*FILES_OPERATIONS,))
+    app = create_app([module], control_plane=ControlPlane(operations=catalog))
+    answers = app.openapi()["paths"][path]["get"]["responses"]
+    assert answers.keys() == {"200", "206", "416", "422", "default"}
+    assert answers["206"] == {"description": "The part of the file that was asked for."}
+    assert answers["416"] == {"description": "The file has no such part."}
 
 
 def test_the_route_refuses_what_it_cannot_honour_and_bounds_what_it_is_asked(engine: Any, session: Session, storage_root: Path) -> None:
