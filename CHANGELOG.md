@@ -242,6 +242,10 @@ decision, 0001 onwards.
 - `auth.login` rejects with an `ApiError` when the server refused, so a sign-in screen of your own
   can read its `code`. It was an `Error` that only said "login failed".
 
+- For people who work on the framework: what the example app answers over HTTP is now recorded in
+  `tests/outside/`, with the rows each request changes. A change that alters an answer has that
+  difference in its own diff (ADR 0273). No package changes.
+
 - **A test run hashes each password once.** A password hash is slow on purpose, and tests use the same
   few passwords all the time. The pytest plugin now keeps what the real hasher answered until the
   run ends. Each hash of a password within one test is still a new one, and the next test gets the
