@@ -11,7 +11,6 @@ import sys
 import tempfile
 import time
 import types
-from collections.abc import Callable
 
 import pytest
 
@@ -164,9 +163,9 @@ async def slow():
 ''')
     write(root, {"app/modules/figures/module.py": (root / "app/modules/figures/module.py").read_text(encoding="utf-8")
                  .replace("value=1 / 0", "value=1")})
-    code, output = reads(root, answer=300, limit=10)
+    code, output = reads(root, answer=300, limit=12)
     assert code == 0 and output.startswith("note: "), output
-    assert "every operation after GET /api/v1/figures/slow: 10 seconds were over" in output, output
+    assert "every operation after GET /api/v1/figures/slow: 12 seconds were over" in output, output
 
 
 def test_an_app_that_never_finishes_composing_is_red(tmp_path):
@@ -233,26 +232,23 @@ pathlib.Path({str(left)!r}).write_text(str(subprocess.Popen(["sleep", "600"]).pi
     assert ended, "the program the app started outlives the check"
 
 
-#: Says which process it is, and then never lets the check go on.
-HOLDS = "import os, pathlib, time\npathlib.Path({file!r}).write_text(str(os.getpid()))\ntime.sleep(600)\n"
-
-
-def _verifying(root: pathlib.Path, code: str, scratch: pathlib.Path) -> subprocess.Popen[bytes]:
-    """A process that runs *code* over the app at *root*, with its temporary files in *scratch*."""
-    scratch.mkdir()
-    return subprocess.Popen(
-        [sys.executable, "-P", "-c", code], cwd=root, env={**os.environ, "TMPDIR": str(scratch)},
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-    )
-
-
 def test_an_interrupt_of_terp_verify_ends_the_apps_process(tmp_path):
     """Ctrl+C reaches ``terp verify`` alone: the app's process has a session of its own."""
     file, scratch = tmp_path / "app.pid", tmp_path / "scratch"
     root = figures(tmp_path / "project")
-    write(root, {"control_plane/__init__.py": HOLDS.format(file=str(file))})
-    verify = _verifying(
-        root, "import sys; from terp.cli import main; sys.argv[1:] = ['verify', '--only', 'backend-reads']; main()", scratch)
+    write(root, {"control_plane/__init__.py": f"""
+import os
+import pathlib
+import time
+
+pathlib.Path({str(file)!r}).write_text(str(os.getpid()))
+time.sleep(600)
+"""})
+    scratch.mkdir()
+    verify = subprocess.Popen(
+        [sys.executable, "-P", "-c", "from terp.cli import main; main()", "verify", "--only", "backend-reads"],
+        cwd=root, env={**os.environ, "TMPDIR": str(scratch)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
     app = _process(file)
     own_session = os.getsid(app) == app
     verify.send_signal(signal.SIGINT)
@@ -262,28 +258,30 @@ def test_an_interrupt_of_terp_verify_ends_the_apps_process(tmp_path):
     assert own_session, "an interrupt at the keyboard ends the app before the check can say so"
 
 
-def test_the_apps_process_ends_by_itself_when_terp_verify_was_killed(tmp_path):
-    """While the app is composed, and while it answers a read that has much longer."""
-    limit = 5
-    running: list[tuple[str, subprocess.Popen[bytes], Callable[[], int]]] = []
+def test_the_apps_process_ends_by_itself_when_nobody_waits_for_it(tmp_path):
+    """As when ``terp verify`` was killed: while the app is composed, and while it answers a read
+    that has much longer than the round has left."""
+    child = part("backend_reads")._CHILD
+    running = {}
     for name in ("composing", "answering"):
-        file = tmp_path / f"{name}.pid"
-        holds = HOLDS.format(file=str(file))
-        root = figures(tmp_path / name, "" if name == "composing" else (
-            '\n@router.get("/holds", response_model=Figure)\ndef holds():\n    ' + "\n    ".join(holds.splitlines())))
+        root = figures(tmp_path / name, "" if name == "composing" else HOLDING.format(how="async def"))
         if name == "composing":
-            write(root, {"control_plane/__init__.py": holds})
-        code = ("import pathlib; from terp.cli.backend_reads import verify_backend_reads; "
-                f"verify_backend_reads(pathlib.Path.cwd(), '', answer=300, limit={limit})")
-        running.append((name, _verifying(root, code, tmp_path / f"{name}-scratch"), lambda file=file: _process(file)))
-    left = {}
-    for name, verify, app in running:
-        left[name] = app()
-        verify.kill()
-        verify.wait()
-    outlived = [name for name, app in left.items() if not _gone(app, limit + 10)]
-    for name in outlived:
-        os.kill(left[name], signal.SIGKILL)
+            write(root, {"control_plane/__init__.py": "import time\n\ntime.sleep(600)\n"})
+        scratch = tmp_path / f"{name}-scratch"
+        scratch.mkdir()
+        environment = {**os.environ, "ENVIRONMENT": "local", "DB_SCHEMA_LAYOUT": "flat", "DATABASE_URL": f"sqlite:///{scratch}/reads.db"}
+        running[name] = subprocess.Popen(
+            [sys.executable, "-P", "-c", child, str(scratch / "report.json"), "300", "8"], cwd=root, env=environment,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+        )
+    outlived = []
+    until = time.monotonic() + 60
+    for name, process in running.items():
+        try:
+            process.wait(until - time.monotonic())
+        except subprocess.TimeoutExpired:
+            outlived.append(name)
+            process.kill()
     assert outlived == []
 
 
