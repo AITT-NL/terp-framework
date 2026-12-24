@@ -118,6 +118,16 @@ decision, 0001 onwards.
   already refused, and now says "DATABASE_URL is not set" where it said that SQLite is not allowed
   (ADR 0270).
 
+- **`terp inspect decisions` names the code a module has of its own.** A module that names no
+  decision was shown as "no business decision", also when its service refused a booking shorter
+  than two days. The view now names each function, method and lambda in the module's folder, with
+  its file and line and the `Custom` entry that describes it. A route whose body only hands its
+  request to one standard service method is left out, so a module that `terp new module` has just
+  written has none. `--format json` has the same as `code`, with `uses` (what the module imports
+  from the rest of the app) and `unread` (a file that cannot be read as Python). The green text of
+  the `decisions` check says which modules have code that no decision names. The levels, the record
+  and the exit codes stay the same (ADR 0269).
+
 - **A declared rule can set two dates a number of days apart.** "A booking is at least two days long"
   is `col("ends_on") >= col("starts_on") + timedelta(days=2)` on the table, where it had to be a
   check in the service. `<`, `<=`, `>` and a minus work too. It takes whole days between two date
@@ -277,6 +287,10 @@ decision, 0001 onwards.
   `monkeypatch.setattr(settings, "ENVIRONMENT", "local")`. Without it the check `backend-tests` of
   `terp verify` is red with "ENVIRONMENT is not set" where `TERP_TEST_POSTGRES_URL` is set, so
   usually in CI and not on a developer's machine.
+- **Nothing has to change for `terp inspect decisions`.** Look at the list once. If a business
+  decision stands in it, declare it as a rule. If the language cannot say it, name it with
+  `Custom(...)` (`terp guide business-rules`). A script that reads the text finds "names no business
+  decision" where the line said "no business decision".
 - **A check on two dates in a service** can stay as it is. If you move it to the table,
   `terp rules check-data` lists the stored rows the new rule would refuse. The owner's sentence then
   comes in `details[0].msg` of the refusal, as for every declared rule, and no longer in `detail`. A
