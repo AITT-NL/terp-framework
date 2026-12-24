@@ -184,9 +184,9 @@ code its sentence describes. One id names one decision.
 
 shows each module's level, where it comes from, and each decision. For the app's own
 modules it also names each function their files define, with its file and line, and the
-entry that describes it. It leaves out a route that only hands its request to one standard
-service method, and it does not judge the rest. When a business decision stands in that
-list, declare it as a rule; where the language cannot say it, name it with Custom.
+entry that describes it. It leaves out a route whose body only hands its request to one
+standard service method, and it does not judge the rest. When a business decision stands
+in that list, declare it as a rule; where the language cannot say it, name it with Custom.
 
 The app refuses to start, in every environment, when a set names a rule no table
 declares or one on a table another module writes, leaves out a rule of a

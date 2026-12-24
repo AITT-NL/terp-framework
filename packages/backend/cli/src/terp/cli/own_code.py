@@ -5,9 +5,11 @@ of the module's folder and names each function, method and lambda there, so the 
 what is written in code. It does not judge any of it: a business rule and a small helper look
 the same from here.
 
-One kind of function is left out: a route that only hands its request to one standard method of a
-service and gives back the result, which is what ``terp new module`` writes. The forms of such a
-route are a list of what is allowed, so a form that nobody thought of is named and not missed.
+One kind of function is left out: a route whose body only hands its request to one standard method
+of a service and gives back the result, which is what ``terp new module`` writes. The forms of such
+a body are a list of what is allowed, so a form that nobody thought of is named and not missed. Only
+the body is compared: another decorator of the route, the default of a parameter and a dependency do
+not put it on the list, except for a lambda written there, which has an entry of its own.
 """
 
 from __future__ import annotations
@@ -60,7 +62,7 @@ def _handed_on(node: ast.expr, known: set[str], given: set[str]) -> bool:
 
 
 def _is_plain_route(node: _Function) -> bool:
-    """Whether *node* is a route that only hands its request to one standard method."""
+    """Whether *node* is a route whose body only hands its request to one standard method."""
     if not any(
         isinstance(mount, ast.Call) and isinstance(mount.func, ast.Attribute) and mount.func.attr in _MOUNTS
         for mount in node.decorator_list
@@ -131,8 +133,9 @@ def own_code(folder: pathlib.Path, root: pathlib.Path, described: Mapping[str, S
     ``code`` has each function with its place and, from *described* (an implementation as
     ``module:qualname`` to the ids of its ``Custom`` entries), the entries that describe it.
     ``uses`` has the parts of the app's own package outside *folder* that its files import: a
-    base class or a helper there can hold code as well. ``unread`` has each file that is not
-    Python this interpreter can read. Migrations and tests are not read.
+    base class or a helper there can hold code as well. ``control_plane`` is another package and
+    is not in it. ``unread`` has each file that is not Python this interpreter can read.
+    Migrations and tests are not read.
     """
     package = folder.relative_to(root).parts[0]
     here = ".".join(folder.relative_to(root).parts)

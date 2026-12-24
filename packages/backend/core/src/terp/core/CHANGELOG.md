@@ -104,12 +104,12 @@ decision, 0001 onwards.
 - **`terp inspect decisions` names the code a module has of its own.** A module that names no
   decision was shown as "no business decision", also when its service refused a booking shorter
   than two days. The view now names each function, method and lambda in the module's folder, with
-  its file and line and the `Custom` entry that describes it. A route that only hands its request
-  to one standard service method is left out, so a module that `terp new module` has just written
-  has none. `--format json` has the same as `code`, with `uses` (what the module imports from the
-  rest of the app) and `unread` (a file that is not valid Python). The green text of the
-  `decisions` check says which modules have code that no decision names. The levels, the record and
-  the exit codes stay the same (ADR 0269).
+  its file and line and the `Custom` entry that describes it. A route whose body only hands its
+  request to one standard service method is left out, so a module that `terp new module` has just
+  written has none. `--format json` has the same as `code`, with `uses` (what the module imports
+  from the rest of the app) and `unread` (a file that cannot be read as Python). The green text of
+  the `decisions` check says which modules have code that no decision names. The levels, the record
+  and the exit codes stay the same (ADR 0269).
 
 ### Upgrade notes
 

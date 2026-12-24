@@ -35,21 +35,26 @@ A person or an agent who reads that believes there is nothing more to read.
 
    What a function defines inside itself is part of it. The files in `migrations` and `tests` are
    not read, and a lambda that returns a constant is left out.
-2. **A plain route is left out.** That is a route that hands its request to one standard method of
-   a service (`list`, `list_by_cursor`, `get`, `create`, `update`, `delete`, `aggregate_page`) and
-   writes the result as a response. It may pass on its parameters, the page the caller asks for and
-   a filter whose values are its own parameters. A fixed value, a value of the module, a field of
-   the caller, a condition or another call puts it on the list. This is a list of what is allowed,
-   so a form that nobody thought of is shown. The price is that a route which builds its filter in
-   steps is shown too. A module that `terp new module` has just written has no code of its own, in
-   every profile.
+2. **A plain route is left out.** That is a route whose body hands its request to one standard
+   method of a service (`list`, `list_by_cursor`, `get`, `create`, `update`, `delete`,
+   `aggregate_page`) and writes the result as a response. It may pass on its parameters, the page the
+   caller asks for and a filter whose values are its own parameters. A fixed value, a value of the module, a field of
+   the caller, a condition or another call in the body puts it on the list. This is a list of what
+   is allowed, so a body of a form that nobody thought of is shown. The price is that a route which
+   builds its filter in steps is shown too. Only the body is compared. Another decorator on the
+   route, the default of a parameter (`status: str = "open"`) and a dependency can decide something
+   too, and do not put the route on the list. A lambda written there has an entry of its own. A
+   module that `terp new module` has just written has no code of its own, in every profile.
 3. **The view names what a module imports from the rest of the app**, as `uses`. A base class, a
-   helper or a dependency there can hold code as well. A file that is not valid Python is named, as
+   helper or a dependency there can hold code as well. `control_plane` is a package beside the app's,
+   meant for declarations. It is not named, so a function that a module takes from there is not seen
+   here. A file that cannot be read as Python is named, as
    `unread`. It is not a problem in the sense of ADR 0233, so the check stays green.
 4. **The view says what a module names, not what there is.** "no business decision" becomes "names
    no business decision".
 5. **The `decisions` check says it in its green text.** One sentence names the modules with code
-   that no decision names, whatever their level. The exit code does not change.
+   that no decision names, whatever their level, also in an app where no module states a level. The
+   exit code does not change.
 6. **A level stays the author's word.** The levels, `rules-surface.json` and the check at the start
    of the app do not change.
 
