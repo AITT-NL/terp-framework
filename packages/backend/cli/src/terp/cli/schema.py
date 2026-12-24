@@ -358,7 +358,7 @@ def _render_schema_text(graph: dict[str, object]) -> str:
             f"  {table['name']:24} {owner:12} {table['kind'] or '!':10} "
             f"{table['model']:20} {flags or '-'}"
         )
-        lines.extend(default_lines(table["columns"]))
+        lines.extend(default_lines(table.get("columns", ())))
         rules = {rule["id"]: rule for rule in table.get("rules", ())}
         for rule in rules.values():
             lines.append(f"    {rule['id']} [{', '.join(rule['reads'])}]  {rule['says']}")

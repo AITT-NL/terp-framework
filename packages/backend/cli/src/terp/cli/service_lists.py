@@ -113,8 +113,11 @@ def _words(item: dict[str, Any]) -> str:
 
 
 def list_lines(entry: dict[str, Any]) -> list[str]:
-    """The lines of the text form for one service's *entry*; nothing declared, no line."""
-    offers = entry["list"]
+    """The lines of the text form for one service's *entry*; nothing declared, no line.
+
+    An entry an earlier release wrote says nothing of its list, and gets no line either.
+    """
+    offers, append_only = entry.get("list"), entry.get("append_only", False)
     lines: list[str] = []
     if offers is not None:
         for label, key, between in (
@@ -131,9 +134,9 @@ def list_lines(entry: dict[str, Any]) -> list[str]:
             elif items:
                 shown = [item if isinstance(item, str) else _words(item) for item in items]
                 lines.append(f"    {label}: {between.join(shown)}")
-    if entry["append_only"] is None:
+    if append_only is None:
         lines.append(f"    append-only: {_IN_CODE}")
-    elif entry["append_only"]:
+    elif append_only:
         lines.append("    append-only: a row is never changed or deleted")
     return lines
 

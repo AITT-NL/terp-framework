@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import enum
 import json
+from collections.abc import Iterable
 from typing import Any
 
 
@@ -67,12 +68,15 @@ def _words(default: dict[str, Any]) -> str:
     return " ".join(["database", *filter(None, [default["database"]])])
 
 
-def default_lines(columns: list[dict[str, Any]]) -> list[str]:
-    """The one line of the text form with every default of a table, or no line at all."""
+def default_lines(columns: Iterable[dict[str, Any]]) -> list[str]:
+    """The one line of the text form with every default of a table, or no line at all.
+
+    A document an earlier release wrote says nothing of defaults, and gets no line either.
+    """
     shown = [
         f"{column['name']} {_words(column['default'])}"
         for column in columns
-        if column["default"] is not None
+        if column.get("default") is not None
     ]
     return [f"    defaults: {'; '.join(shown)}"] if shown else []
 
