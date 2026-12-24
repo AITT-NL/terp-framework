@@ -61,9 +61,10 @@ KINDS = {
 #: Tables the platform keeps for itself.
 _NOT_SHOWN = ("alembic_version", "terp_migration")
 
-#: What the environment of the test run must not decide for the app. ``COVERAGE_`` is here because
-#: the coverage of the gate may not depend on a test that skips where there is no server.
-_NOT_PASSED_ON = ("TERP_", "DATABASE_", "COVERAGE_")
+#: All that the app gets of the test run's environment: what a program needs to start. Its settings
+#: may not depend on the machine, nor the coverage of the gate on a test that skips where there is no
+#: server.
+_PASSED_ON = ("PATH", "HOME", "LANG", "TMPDIR", "LD_LIBRARY_PATH")
 
 
 def fixed_id(kind: str, number: int) -> str:
@@ -174,26 +175,24 @@ class ExampleApp:
 
 
 @contextlib.contextmanager
-def _instance(environment: dict[str, str], log: pathlib.Path) -> Iterator[int]:
+def _instance(environment: dict[str, str], folder: pathlib.Path, log: pathlib.Path) -> Iterator[int]:
     """One process that serves the app; gives its port.
 
     The socket is opened here and handed over, so no other program can take the port meanwhile, and
     a request that comes before the app is ready waits for it.
     """
-    listening = socket.create_server(("127.0.0.1", 0), backlog=128)
-    port = listening.getsockname()[1]
-    command = [sys.executable, "-m", "uvicorn", "app.main:app", "--fd", str(listening.fileno())]
-    command += ["--loop", "asyncio", "--no-access-log"]
-    with log.open("w", encoding="utf-8") as output:
+    with socket.create_server(("127.0.0.1", 0), backlog=128) as listening, log.open("w", encoding="utf-8") as output:
+        port = listening.getsockname()[1]
+        command = [sys.executable, "-m", "uvicorn", "app.main:app", "--fd", str(listening.fileno())]
+        command += ["--loop", "asyncio", "--no-access-log"]
         process = subprocess.Popen(
             command,
-            cwd=EXAMPLE,
+            cwd=folder,
             env=environment,
             stdout=output,
             stderr=subprocess.STDOUT,
             pass_fds=[listening.fileno()],
         )
-    listening.close()
     try:
         yield port
     finally:
@@ -208,7 +207,7 @@ def _instance(environment: dict[str, str], log: pathlib.Path) -> Iterator[int]:
 @contextlib.contextmanager
 def started(url: str, folder: pathlib.Path, *, instances: int = 1) -> Iterator[ExampleApp]:
     """The example app on the empty database at *url*, with the starting rows, everybody signed in."""
-    environment = {name: value for name, value in os.environ.items() if not name.startswith(_NOT_PASSED_ON)}
+    environment = {name: os.environ[name] for name in _PASSED_ON if name in os.environ}
     environment |= {
         "DATABASE_URL": url,
         "ENVIRONMENT": "production",
@@ -218,11 +217,12 @@ def started(url: str, folder: pathlib.Path, *, instances: int = 1) -> Iterator[E
         "FILES_STORAGE_ROOT": str(folder),
         "PYTHONPATH": str(EXAMPLE),
     }
+    # Both programs work in *folder*: beside the example app they would read a developer's .env.
     # Production does not import the app before its migrations ran, so the seed is a local one.
     seed = pathlib.Path(__file__).with_name("outside_seed.py")
     made = subprocess.run(
         [sys.executable, str(seed)],
-        cwd=EXAMPLE,
+        cwd=folder,
         env=environment | {"ENVIRONMENT": "local"},
         capture_output=True,
         text=True,
@@ -230,7 +230,7 @@ def started(url: str, folder: pathlib.Path, *, instances: int = 1) -> Iterator[E
     assert made.returncode == 0, made.stdout + made.stderr
     logs = [folder / f"instance-{number}.log" for number in range(1, instances + 1)]
     with contextlib.ExitStack() as stack:
-        ports = [stack.enter_context(_instance(environment, log)) for log in logs]
+        ports = [stack.enter_context(_instance(environment, folder, log)) for log in logs]
         url = url.replace("+psycopg", "")
         database = stack.enter_context(psycopg.connect(url, autocommit=True))
         database.execute("SET TimeZone = 'UTC'")

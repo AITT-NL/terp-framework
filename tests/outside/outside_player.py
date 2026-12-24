@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import email.utils
 import json
+import math
 import pathlib
 import re
 import shlex
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
-from typing import Any, Protocol
+from functools import partial
+from typing import Any, NamedTuple, Protocol
 
 from outside_app import KINDS, Answer, ExampleApp, fixed_id, fixed_names
 
@@ -27,7 +29,10 @@ EVERY_ANSWER = "every-answer.json"
 
 COMMAND = "uv run python tests/outside"
 
+#: Kinds that --accept does not take.
 NOT_RECORDED = "a case without an answer"
+HALF_RECORDED = "a case with an answer to only some of its steps"
+STOPPED = "a later step needs"
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 #: Signed again within one second it is the same text, and a second later another one. So it has one
@@ -134,6 +139,10 @@ def _to_the_second(moment: str) -> str:
     return moment[:19].replace("T", " ")
 
 
+class NotInTheAnswer(Exception):
+    """A step refers to a value that an earlier answer does not have."""
+
+
 class Player:
     """Plays cases on a running app; every case starts from the same rows."""
 
@@ -157,29 +166,32 @@ class Player:
         return headers
 
     def play(self, case: dict) -> dict:
-        """The answer to every step of *case*, and the rows that are not what they were."""
+        """The answer to every step of *case*, and the rows that are not what they were.
+
+        When a step refers to what an earlier answer does not have, the case stops there. It then
+        has the answers so far, and why it ``stopped`` in the place of the rows.
+        """
         time.sleep(seconds_until_a_case_may_begin(datetime.now(UTC)))
         asked = [{key: value for key, value in step.items() if key != "answer"} for step in case["steps"]]
         names = Names(self._start + json.dumps(asked, ensure_ascii=False), self._names, datetime.now(UTC))
         address = self._app.new_address()
         taken: list[Any] = []
-        answers = []
+        answers: list[dict] = []
+        played: dict[str, Any] = {"answers": answers}
         for step in asked:
             method, path = step["call"].split(" ", 1)
-            for _ in range(step.get("times", 1)):
-                answer = self._app.send(
-                    method,
-                    self._fill(path, taken, address),
-                    self._fill(step.get("body"), taken, address),
-                    self._fill(step.get("headers", {}), taken, address),
-                    person=step.get("as"),
-                    address=address,
-                )
+            try:
+                sent = [self._fill(part, taken, address) for part in (path, step.get("body"), step.get("headers", {}))]
+            except NotInTheAnswer as missing:
+                played["stopped"] = str(missing)
+                break
+            answer = self._app.send(method, *sent, person=step.get("as"), address=address)
             taken.append(_to_take_from(answer))
             answers.append(self._shown(answer, names, len(answers) + 1))
-        rows = self._changes(names, answers)
+        else:
+            played["rows"] = self._changes(names)
         self._app.put_back()
-        return {"answers": answers, "rows": rows}
+        return played
 
     def _fill(self, value: Any, taken: list[Any], address: str) -> Any:
         """*value* with the ids of the rows it names, and what earlier answers gave."""
@@ -191,9 +203,12 @@ class Player:
             return value
 
         def look_up(found: re.Match[str]) -> Any:
-            spot = taken[int(found[1]) - 1]
-            for part in found[2].split("."):
-                spot = spot[int(part)] if isinstance(spot, list) else spot[part]
+            try:
+                spot = taken[int(found[1]) - 1]
+                for part in found[2].split("."):
+                    spot = spot[int(part)] if isinstance(spot, list) else spot[part]
+            except (LookupError, TypeError, ValueError):
+                raise NotInTheAnswer(f"{STOPPED} {found[0]}, which answer {found[1]} does not have") from None
             return spot
 
         whole = _REFERENCE.fullmatch(value)
@@ -216,8 +231,6 @@ class Player:
             shown = names.show(value)
             if name == "x-request-id" and value == request:
                 shown = "<request>"
-            if name == "retry-after":
-                shown = "<seconds>"
             headers[name] = f"{headers[name]}, {shown}" if name in headers else shown
         missing = {name: "missing" for name in self._every if name not in headers}
         if not answer.has_body:
@@ -230,7 +243,7 @@ class Player:
             shown_answer["body"] = names.show(answer.body)
         return shown_answer
 
-    def _changes(self, names: Names, answers: list[dict]) -> dict:
+    def _changes(self, names: Names) -> dict:
         """Every row that is new, changed or gone, by its table."""
         now = self._app.rows()
         changes: dict[str, list[dict]] = {}
@@ -273,57 +286,83 @@ def _to_take_from(answer: Answer) -> Any:
 # -- what differs ---------------------------------------------------------------------------------
 
 
-def differences(want: Any, got: Any, where: tuple = ()) -> Iterator[tuple[tuple, str]]:
-    """Each place where *got* is not *want*, with what is the matter there."""
+class Difference(NamedTuple):
+    """One place where an answer is not the recorded one."""
+
+    #: The place and all that is taken there: the same for every entry of a list and for every case.
+    kind: str
+    #: Makes this one place of the recorded answer what it is now.
+    take: Callable[[], object]
+
+
+def differences(
+    want: Any, got: Any, where: str = "", put: Callable[[], object] = lambda: None
+) -> Iterator[Difference]:
+    """Each place where *got* is not *want*. *put* replaces the whole of *want* by *got*."""
     if isinstance(want, dict) and isinstance(got, dict):
         for key in [*want, *(key for key in got if key not in want)]:
+            place = f"{where}.{key}" if where else key
             if key not in got:
-                yield (*where, key), "is gone"
+                yield Difference(f"{place} is gone: {_json(want[key])}", partial(want.pop, key))
             elif key not in want:
-                yield (*where, key), "is new"
+                yield Difference(f"{place} is new: {_json(got[key])}", partial(_insert, want, got, key, got[key]))
             else:
-                yield from differences(want[key], got[key], (*where, key))
+                yield from differences(want[key], got[key], place, partial(want.__setitem__, key, got[key]))
     elif isinstance(want, list) and isinstance(got, list):
-        if len(want) == len(got):
-            for number, (one, other) in enumerate(zip(want, got, strict=True)):
-                yield from differences(one, other, (*where, number))
-        else:
-            shorter, longer = sorted((want, got), key=len)
-            others = "" if _is_part_of(shorter, longer) else ", and those that stay differ"
-            yield where, f"{len(want)} entries became {len(got)}{others}"
-    elif type(want) is not type(got) or want != got:
-        yield where, f"{json.dumps(want, ensure_ascii=False)} became {json.dumps(got, ensure_ascii=False)}"
+        fewer, more = _left_over(got, want), _left_over(want, got)
+        stay = [n for n in range(len(want)) if n not in fewer], [n for n in range(len(got)) if n not in more]
+        for old, new in zip(*stay, strict=True):
+            yield from differences(want[old], got[new], f"{where}[]", partial(want.__setitem__, old, got[new]))
+        for old in fewer:
+            yield Difference(f"{where}[] is gone: {_json(want[old])}", partial(want.pop, old))
+        for before, new in enumerate(more):
+            yield Difference(f"{where}[] is new: {_json(got[new])}", partial(want.insert, new - before, got[new]))
+    elif _json(want) != _json(got):
+        yield Difference(f"{where} {_json(want)} became {_json(got)}", put)
 
 
-def _is_part_of(shorter: list, longer: list) -> bool:
-    """Whether *longer* is *shorter* with entries added, the others as they were."""
-    rest = iter(longer)
-    return all(any(not list(differences(one, other)) for other in rest) for one in shorter)
+def _with_headers(answer: dict) -> dict:
+    return {"status": answer["status"], "headers": {}} | answer
 
 
-def kind_of(where: tuple, what: str) -> str:
-    """The name of a difference: the same for every entry of a list and for every case."""
-    path = "".join("[]" if isinstance(part, int) else f".{part}" for part in where)
-    return f"{path.removeprefix('.')} {what}"
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)
 
 
-def take(want: Any, got: Any, where: tuple) -> None:
-    """Make the one place *where* in *want* what it is in *got*."""
-    for part in where[:-1]:
-        want, got = want[part], got[part]
-    last = where[-1]
-    if isinstance(want, dict) and last not in got:
-        del want[last]
-    elif isinstance(want, dict) and last not in want:
-        # Where the answer has it, so that the file reads as the answer does.
-        before = list(got)[: list(got).index(last)]
-        order = list(want)
-        order.insert(max((order.index(key) + 1 for key in before if key in want), default=0), last)
-        values = {**want, last: got[last]}
-        want.clear()
-        want.update({key: values[key] for key in order})
+def _insert(want: dict, like: dict, key: str, value: Any) -> None:
+    """Put *key* in *want* where *like* has it, so that the file reads as the answer does."""
+    before = list(like)[: list(like).index(key)]
+    order = list(want)
+    order.insert(max((order.index(name) + 1 for name in before if name in want), default=0), key)
+    values = {**want, key: value}
+    want.clear()
+    want.update({name: values[name] for name in order})
+
+
+def _left_over(shorter: list, longer: list) -> list[int]:
+    """The places in *longer* of the entries too many: the others have the most in common with *shorter*."""
+    if len(longer) <= len(shorter):
+        return []
+    ours, theirs = ([set(_values(entry)) for entry in entries] for entries in (shorter, longer))
+    # best[n]: how much the first n of *shorter* have in common with entries seen so far, and who is left over.
+    best: list[tuple[float, list[int]]] = [(0, [])] + [(-math.inf, [])] * len(shorter)
+    for place, entry in enumerate(theirs):
+        for n in range(len(shorter), -1, -1):
+            ways = [(best[n][0], [*best[n][1], place])]
+            if n:
+                alike = 2 * len(ours[n - 1] & entry) + (ours[n - 1] == entry)
+                ways.append((best[n - 1][0] + alike, best[n - 1][1]))
+            best[n] = max(ways)
+    return best[-1][1]
+
+
+def _values(value: Any, where: tuple = ()) -> Iterator[tuple[tuple, str]]:
+    """Every value inside *value* that holds nothing further, with its place."""
+    if value and isinstance(value, dict | list):
+        for key, inside in value.items() if isinstance(value, dict) else enumerate(value):
+            yield from _values(inside, (*where, key))
     else:
-        want[last] = got[last]
+        yield where, _json(value)
 
 
 # -- the files ------------------------------------------------------------------------------------
@@ -377,25 +416,24 @@ class Book:
         if record and "headers" not in every:
             every["headers"] = headers
         if "headers" in every:
-            taken = self._judge(every, {"headers": headers}, "every-answer", ("every-answer",), found, accept)
+            taken = self._judge(every["headers"], headers, "every-answer", "every-answer.headers", found, accept)
         else:
             found[NOT_RECORDED] = ["every-answer"]
         for name, case in self.cases():
             got = player.play(case)
             answered = [step for step in case["steps"] if "answer" in step]
-            if not answered and record:
+            complete = len(answered) == len(case["steps"])
+            if not complete and (answered or not record):
+                found.setdefault(HALF_RECORDED if answered else NOT_RECORDED, []).append(name)
+                continue
+            if "stopped" in got:
+                found.setdefault(got["stopped"], []).append(name)
+            if complete:
+                taken = self._judge_case(case, got, name, found, accept) or taken
+            elif "stopped" not in got:
                 for step, answer in zip(case["steps"], got["answers"], strict=True):
                     step["answer"] = answer
                 case["rows"] = got["rows"]
-            elif len(answered) < len(case["steps"]):
-                kind = "a case with an answer to only some of its steps" if answered else NOT_RECORDED
-                found.setdefault(kind, []).append(name)
-            else:
-                want = {"answers": [step["answer"] for step in case["steps"]], "rows": case.get("rows", {})}
-                taken = self._judge(want, got, name, (), found, accept) or taken
-                for step, answer in zip(case["steps"], want["answers"], strict=True):
-                    step["answer"] = answer
-                case["rows"] = want["rows"]
         if accept is not None and not taken:
             raise ValueError(f"no case shows this difference: {accept}")
         if record or accept is not None:
@@ -408,19 +446,40 @@ class Book:
         """The text of a file. In the one with every answer's headers each header has its line."""
         return (json.dumps(content, indent=2, ensure_ascii=False) if name == EVERY_ANSWER else as_text(content)) + "\n"
 
-    @staticmethod
-    def _judge(want: dict, got: dict, name: str, under: tuple, found: dict, accept: str | None) -> bool:
-        """Add the differences to *found*; whether the accepted kind was among them, and taken."""
-        taken = False
-        want_only = {key: want[key] for key in got if key in want}
-        for where, what in list(differences(want_only, got)):
-            kind = kind_of((*under, *where), what)
-            if name not in found.setdefault(kind, []):
-                found[kind].append(name)
-            if kind == accept:
-                take(want, got, where)
+    def _judge_case(self, case: dict, got: dict, name: str, found: dict, accept: str | None) -> bool:
+        """Compare *case* with the answers it got, and with the rows when every step was played.
+
+        The files leave out headers and tables with nothing in them. Here each is there on both
+        sides, so one header and one row is a difference of its own.
+        """
+        steps = case["steps"][: len(got["answers"])]
+        want = [_with_headers(step["answer"]) for step in steps]
+        now = [_with_headers(answer) for answer in got["answers"]]
+        taken = self._judge(want, now, name, "answers", found, accept)
+        if taken:
+            for step, answer in zip(steps, want, strict=True):
+                step["answer"] = {key: value for key, value in answer.items() if key != "headers" or value}
+        if "rows" in got:
+            rows = dict(case.get("rows", {}))
+            for table in got["rows"]:
+                if table not in rows:
+                    _insert(rows, got["rows"], table, [])
+            if self._judge(rows, {table: [] for table in rows} | got["rows"], name, "rows", found, accept):
+                case["rows"] = {table: lines for table, lines in rows.items() if lines}
                 taken = True
         return taken
+
+    @staticmethod
+    def _judge(want: Any, got: Any, name: str, where: str, found: dict, accept: str | None) -> bool:
+        """Add the differences to *found*; whether the accepted kind was among them, and taken."""
+        kinds = [difference.kind for difference in differences(want, got, where)]
+        for kind in kinds:
+            if name not in found.setdefault(kind, []):
+                found[kind].append(name)
+        # Compared again after each: an entry that was put in or taken out moves the others.
+        while accept in kinds and (mine := next((one for one in differences(want, got, where) if one.kind == accept), None)):
+            mine.take()
+        return accept in kinds
 
 
 def report(found: dict[str, list[str]]) -> str:
@@ -431,7 +490,9 @@ def report(found: dict[str, list[str]]) -> str:
         lines += ["", f"{number}. {kind}", f"   in {len(names)} case(s): {'; '.join(names[:3])}{more}"]
         if kind == NOT_RECORDED:
             lines.append(f"   to write down what the app answers now: {COMMAND} --record")
-        elif " became " in kind or kind.endswith((" is new", " is gone")):
+        elif kind.startswith(STOPPED):
+            lines.append("   the steps after it were not played. If your change means this, write that step again by hand")
+        elif kind != HALF_RECORDED:
             lines.append(f"   if your change means this: {COMMAND} --accept {shlex.quote(kind)}")
     lines += ["", "A difference nobody meant is a fault of the change. tests/outside/README.md says more."]
     return "\n".join(lines)
