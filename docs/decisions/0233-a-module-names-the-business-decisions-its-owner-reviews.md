@@ -2,7 +2,9 @@
 
 - **Status:** Accepted on 2026-12-05, built for the release after framework 0.50.0. Decision 9
   amended on 2026-12-06: declaration-first is the default. *What is built* names the tests that
-  hold each part. *Not done* names what this decision leaves for later.
+  hold each part. *Not done* names what this decision leaves for later. Decision 6 is extended
+  by [ADR 0269](0269-the-view-of-a-module-names-the-code-it-has-of-its-own.md): the view also
+  names the functions of the app's own modules. The levels stay as they are here.
 - **Date:** 2026-12-05.
 - **Relates:** [ADR 0230](0230-a-declared-business-rule-holds-every-write-that-touches-it-and-its-owner-accepts-each-revision.md),
   whose declared rules a decision set names; [ADR 0231](0231-a-deployed-app-declares-the-business-rules-its-record-holds-or-it-does-not-start.md),
