@@ -787,6 +787,18 @@ def test_every_place_is_listed_at_the_end_however_many_there_are(tmp_path: pathl
     assert "Write the test that tells the two apart" in places
 
 
+def test_a_red_report_also_names_what_mutmut_makes_no_mutant_of(tmp_path: pathlib.Path) -> None:
+    root = _project(tmp_path)
+    _write(root, {
+        "app/calc.py": CALC.replace("a * b", "a - b"),
+        "app/routes.py": "import functools\n\n\n@functools.cache\ndef handler(a):\n    return a + 1\n",
+    })
+    code, report, _extra = run_diff_mutation(root)
+    assert code == 1
+    aside = "\nNot judged, because mutmut makes no mutant of them: app/routes.py:4 handler (decorated)\nAll places"
+    assert aside in report
+
+
 @pytest.mark.parametrize(
     ("program", "said"),
     [
