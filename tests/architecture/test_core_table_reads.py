@@ -699,6 +699,7 @@ def test_a_model_mapped_later_is_refused_in_a_shape_that_was_read_before(judged)
 
 def test_a_model_mapped_while_a_shape_is_judged_leaves_nothing_remembered(judged, monkeypatch) -> None:
     models_of = scoping._models_of
+    kept: list[type] = []  # the registry holds a class weakly
 
     def mapped_meanwhile(from_: object) -> list[type]:
         found = models_of(from_)
@@ -707,6 +708,7 @@ def test_a_model_mapped_while_a_shape_is_judged_leaves_nothing_remembered(judged
         class Meanwhile(SoftDeleteMixin, BaseTable, table=True):
             __tablename__ = "core_reads_meanwhile"
 
+        kept.append(Meanwhile)
         return found
 
     monkeypatch.setattr(scoping, "_models_of", mapped_meanwhile)
@@ -718,6 +720,7 @@ def test_a_model_mapped_while_a_shape_is_judged_leaves_nothing_remembered(judged
 
 def test_a_model_mapped_while_the_table_lookup_is_built_is_in_the_next_one(judged, monkeypatch) -> None:
     registry = scoping.default_registry
+    kept: list[type] = []  # the registry holds a class weakly
 
     class Registry:
         @property
@@ -728,6 +731,7 @@ def test_a_model_mapped_while_the_table_lookup_is_built_is_in_the_next_one(judge
             class Overlooked(SoftDeleteMixin, BaseTable, table=True):
                 __tablename__ = "core_reads_overlooked"
 
+            kept.append(Overlooked)
             return found
 
     monkeypatch.setattr(scoping, "default_registry", Registry())
@@ -746,6 +750,22 @@ def test_a_column_property_added_to_a_model_that_was_read_is_seen(judged) -> Non
     assert (read(), read(), len(judged)) == ([], [], 1)
     Counted.total = column_property(select(func.sum(E.c.amount)).scalar_subquery())
     assert read() == ["Entry through Core, in the column property Counted.total"]
+
+
+def test_a_column_property_whose_sql_changes_is_judged_every_time(judged) -> None:
+    own = _OwnFunction(select(func.sum(Entry.amount)).scalar_subquery())
+
+    class Reported(BaseTable, table=True):
+        __tablename__ = "core_reads_reported"
+
+    Reported.total = column_property(select(own).scalar_subquery())
+
+    def read() -> list[str]:
+        return scoping._core_only_reads(select(Reported), {inspect(Reported)})
+
+    assert read() == []
+    own.reads = select(func.sum(E.c.amount)).scalar_subquery()
+    assert read() == ["Entry through Core, in the column property Reported.total"]
 
 
 def test_a_relationship_added_to_a_model_that_was_read_is_seen(judged) -> None:
