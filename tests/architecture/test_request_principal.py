@@ -38,6 +38,7 @@ from terp.capabilities.auth import get_principal as auth_get_principal
 from terp.capabilities.tenancy import TenantMiddleware, current_tenant_id
 from terp.core import (
     VIEWER,
+    AuthenticationError,
     BootError,
     ControlPlane,
     ModuleSpec,
@@ -379,12 +380,23 @@ def test_a_provider_that_raises_ends_the_request_before_the_route() -> None:
     assert seen == []
 
 
+def _signed_in(principal: Caller) -> Principal:
+    if principal is None:
+        raise AuthenticationError()
+    return principal
+
+
 def test_a_provider_whose_own_parameter_is_missing_never_reaches_the_route() -> None:
     reached: list[int] = []
     router = APIRouter()
 
     @router.get("/", response_model=dict)
     def read(principal: Caller) -> dict:
+        reached.append(1)
+        return {"caller": _number(principal)}
+
+    @router.get("/signed-in", response_model=dict)
+    def signed_in(principal: Principal = Depends(_signed_in)) -> dict:
         reached.append(1)
         return {"caller": _number(principal)}
 
@@ -399,6 +411,8 @@ def test_a_provider_whose_own_parameter_is_missing_never_reaches_the_route() -> 
         )
     )
     assert client.get("/api/v1/a/").status_code == 422
+    # A dependency that asks for the caller runs with none, and refuses in its own way.
+    assert client.get("/api/v1/a/signed-in").status_code == 401
     assert reached == []
     assert client.get("/api/v1/a/", headers={"X-User": "9"}).json() == {"caller": 9}
 
@@ -493,6 +507,31 @@ def test_an_override_of_the_session_reaches_the_provider_and_the_route() -> None
         assert all(session is used[0] for session in seen)
     finally:
         engine.dispose()
+
+
+def test_a_replaced_session_is_asked_for_before_there_is_a_caller() -> None:
+    """The guard needs the session to decide, so a session cannot ask what it decided."""
+    asked: list[int | None] = []
+
+    def by_the_seam(principal: Caller) -> object:
+        asked.append(_number(principal))
+        return object()
+
+    def by_the_provider(
+        principal: Annotated[Principal | None, Depends(auth_get_principal)],
+    ) -> object:
+        asked.append(_number(principal))
+        return object()
+
+    app = create_app(
+        [_who()], discover_capabilities=False, principal_provider=auth_get_principal
+    )
+    client = TestClient(app)
+    app.dependency_overrides[get_session] = by_the_seam
+    assert client.get("/api/v1/who/", headers=_bearer(5)).json() == {"caller": None}
+    app.dependency_overrides[get_session] = by_the_provider
+    assert client.get("/api/v1/who/", headers=_bearer(5)).json() == {"caller": 5}
+    assert asked == [None, 5]
 
 
 def test_a_deployed_app_refuses_an_override(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -639,6 +678,18 @@ def test_a_token_that_expires_on_the_way_signs_nobody_in(
 
     client = TestClient(_tenant_app(provider, outlive, before=(mint,)))
     assert client.get("/api/v1/who/").json() == {"caller": None, "tenant": 9}
+
+
+def test_when_a_token_expires_says_nothing_about_its_subject() -> None:
+    """Two tokens of one subject still compare equal, whenever they were made."""
+    claims = [
+        decode_access_token(
+            _bearer(5, expires_in=datetime.timedelta(minutes=minutes))["Authorization"][7:]
+        )
+        for minutes in (1, 5)
+    ]
+    assert claims[0] == claims[1]
+    assert claims[1].expires_at - claims[0].expires_at in (239, 240, 241)
 
 
 # --------------------------------------------------------------------------- #
