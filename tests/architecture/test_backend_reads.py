@@ -401,7 +401,8 @@ def test_an_app_whose_reads_all_open_is_green_and_silent(tmp_path, monkeypatch):
     scratch.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(scratch))
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'mine.db'}")
-    code, output = reads(root)
+    # With so long for one answer, the stream that never ends would take the whole round.
+    code, output = reads(root, answer=100)
     assert code == 0, output
     assert output.startswith("8 of the app's 8 reads and "), output
     assert output.endswith(" of the framework's opened, with nothing saved and with 8 example row(s)"), output
@@ -768,8 +769,8 @@ module = ModuleSpec(name="desk", router=router, services=(Tickets,), policy=Poli
 
 
 @functools.cache
-def desk() -> tuple[int, str, list[Any], float]:
-    """One round over the desk, a second to answer each: its verdict, its text, and what arrived
+def desk() -> tuple[int, str, list[Any]]:
+    """One round over the desk, three seconds to answer each: its verdict, its text, and what arrived
     at the address the app tries to reach."""
     arrived: list[Any] = []
     with tempfile.TemporaryDirectory() as folder, socket.create_server(("127.0.0.1", 0)) as listener:
@@ -796,9 +797,8 @@ def desk() -> tuple[int, str, list[Any], float]:
 
 
 def downgrade"""), encoding="utf-8")
-            started = time.monotonic()
             result, output = reads(root, answer=3)
-            return result, output, arrived, time.monotonic() - started
+            return result, output, arrived
         finally:
             over.set()
             thread.join()
@@ -817,7 +817,7 @@ def downgrade"""), encoding="utf-8")
      "return Figure(value=[10][data.amount])"),
 ])
 def test_what_fails_whoever_asks_is_red_with_the_apps_own_line(operation, when, error, line):
-    code, output, _, _ = desk()
+    code, output, _ = desk()
     said = entry(split(output)[0], operation)
     assert code == 1 and f"{operation} {when}: " in said and error in said, output
     assert not line or ("app/modules/desk/module.py:" in said and line in said), output
@@ -851,32 +851,33 @@ def test_what_fails_whoever_asks_is_red_with_the_apps_own_line(operation, when, 
     ("POST /api/v1/desk/exports", "it needs kind"),
 ])
 def test_what_can_be_right_is_named_and_not_red(operation, reason):
-    _, output, _, _ = desk()
+    _, output, _ = desk()
     red, left = split(output)
     assert reason in entry(left, operation), output
     assert not entry(red, operation), output
 
 
 def test_what_opens_is_not_named():
-    """The list, the detail of a saved row, also one whose create then calls out, an answer that has no end, a read that does without
-    the host it could not reach, a field that brings its own example, an operation that takes one
-    of the two examples, and an action, which is never pressed."""
-    code, output, _, _ = desk()
+    """The list, the detail of a saved row, also one whose create then calls out, an answer that
+    has no end, a read that does without the host it could not reach, a field that brings its own
+    example, an operation that takes one of the two examples, and an action, which is never
+    pressed."""
+    code, output, _ = desk()
     assert code == 1, output
-    for path in ("GET /api/v1/desk/:", "GET /api/v1/desk/{ticket_id}:", "GET /api/v1/desk/export", "GET /api/v1/desk/letters/{letter_id}",
-                 "GET /api/v1/desk/cached-rates", "POST /api/v1/desk/:", "POST /api/v1/desk/seasons", "POST /api/v1/desk/visits", "POST /api/v1/desk/refresh"):
-        assert path not in output, output
+    for operation in ("GET :", "GET {ticket_id}:", "GET export", "GET letters/{letter_id}", "GET cached-rates",
+                      "POST :", "POST seasons", "POST visits", "POST refresh"):
+        assert operation.replace(" ", " /api/v1/desk/") not in output, output
     assert "with 6 example row(s)" in output, output
 
 
 def test_no_connection_leaves_the_process():
-    _, output, arrived, _ = desk()
+    _, output, arrived = desk()
     assert "it calls 127.0.0.1:" in output, output
     assert arrived == []
 
 
 def test_the_frameworks_own_reads_are_named_only_when_they_fail():
-    _, output, _, _ = desk()
+    _, output, _ = desk()
     assert "GET /api/v1/users" not in output and "GET /api/v1/access" not in output, output
 
 
@@ -1034,7 +1035,7 @@ def test_a_process_that_finished_is_ended_though_the_app_keeps_it_alive(tmp_path
     write(root, {"control_plane/__init__.py": "import threading\nimport time\n\n"
                  f"threading.Thread(target=time.sleep, args=(600,)).start()\n{control_plane}"})
     started = time.monotonic()
-    code, output = reads(root)
+    code, output = reads(root, answer=100)
     assert code == 1 and output.startswith("1 operation(s) of the app fail"), output
     assert time.monotonic() - started < 60
 
