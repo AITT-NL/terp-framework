@@ -483,7 +483,7 @@ def test_frontend_ships_typed_client_codegen() -> None:
     # The routes half of the codegen pair (ADR 0092): the script that extracts the
     # module manifests, plus the committed table a fresh app's gate checks against —
     # without the checked-in file the generated app's own CI would fail on step one.
-    assert '"routes": "terp-routes"' in package
+    assert '"routes": "terp-routes --require-params"' in package
     committed_table = _PROJECT / "frontend" / "src" / "routes.gen.d.ts.jinja"
     assert committed_table.is_file(), "a generated app must ship its route table committed"
     table = committed_table.read_text(encoding="utf-8")

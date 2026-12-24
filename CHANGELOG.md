@@ -26,6 +26,11 @@ decision, 0001 onwards.
 - The updates of users, groups, webhooks and files refuse `null` for a field the row requires, and
   their API contract no longer offers it. A field that is left out keeps its value, as before.
 
+- **Declare the kinds of route parameters.** A module route can declare UUIDs,
+  decimal integers, slugs and strings. The router checks links and bookmarks before
+  opening a view. Run `npm --prefix frontend run routes -- --inspect` for suggestions.
+  New projects require declarations. Existing projects can adopt per route (ADR 0277).
+
 - **The mutation checks no longer count a test that ran out of time as one that noticed.**
   `diff-mutation` and `frontend-diff-mutation` ask whether a test fails when a line you changed is
   wrong. On a busy machine tests ran out of time, and that counted as a yes. Now a test is limited

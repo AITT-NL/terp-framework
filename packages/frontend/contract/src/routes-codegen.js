@@ -23,6 +23,8 @@
  * Usage:
  *   terp-routes                      # write src/routes.gen.d.ts
  *   terp-routes --check              # exit non-zero when the committed file is stale
+ *   terp-routes --inspect            # suggest parameter kinds without editing files
+ *   terp-routes --require-params     # require declarations on parameterised routes
  *   terp-routes --check-add <file>   # inspect a candidate manifest without writing
  *   terp-routes --out <file> --modules-dir <dir>
  */
@@ -31,6 +33,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 import ts from "typescript";
+import { canonicalPath, checkRouteParams, indexRouteParams, paramNamesOf, routeShape } from "./routeParams.js";
+
+export { canonicalPath, paramNamesOf };
 
 /** The declaration file's header — states what regenerates it, so an editor stops. */
 const HEADER = [
@@ -49,14 +54,31 @@ const HEADER = [
   "  interface TerpRouteTable {",
 ];
 
-/** Param names a manifest path declares, in order. Both dialects: `:id` and `$id`. */
-export function paramNamesOf(routePath) {
-  return [...routePath.matchAll(/(?:^|\/)[:$]([A-Za-z_][A-Za-z0-9_]*)/g)].map((match) => match[1]);
-}
-
-/** The canonical table key: the manifest's stack-agnostic spelling (`:id`). */
-export function canonicalPath(routePath) {
-  return routePath.replace(/(^|\/)\$([A-Za-z_][A-Za-z0-9_]*)/g, "$1:$2");
+/** Read the same data the adapter will see, without executing an app's code. */
+function paramDeclaration(element, routePath) {
+  if (element.properties.some((entry) => entry.name && ts.isComputedPropertyName(entry.name) &&
+      ts.isStringLiteral(entry.name.expression) && entry.name.expression.text === "params")) {
+    throw new Error("Write params as a plain property");
+  }
+  const declarations = element.properties.filter((entry) => entry.name?.text === "params");
+  if (declarations.length === 0) return undefined;
+  const value = declarations[0].initializer;
+  if (declarations.length !== 1 || !value || !ts.isObjectLiteralExpression(value) ||
+      element.properties.filter((entry) => entry.name?.text === "path").length !== 1 ||
+      element.properties.some((entry) => ts.isSpreadAssignment(entry) || ts.isComputedPropertyName(entry.name))) {
+    throw new Error("Write params inline once, without computed names or spreads");
+  }
+  const kinds = Object.create(null);
+  for (const entry of value.properties) {
+    if (!ts.isPropertyAssignment(entry) ||
+        !(ts.isIdentifier(entry.name) || ts.isStringLiteral(entry.name)) ||
+        !ts.isStringLiteral(entry.initializer) || Object.hasOwn(kinds, entry.name.text)) {
+      throw new Error("Each param needs a distinct literal name and a literal kind");
+    }
+    kinds[entry.name.text] = entry.initializer.text;
+  }
+  checkRouteParams(routePath, kinds);
+  return kinds;
 }
 
 /** Find a property assignment by name on an object literal, or undefined. */
@@ -123,7 +145,14 @@ export function extractRoutes(sourceText, label) {
       if (search === null) {
         continue;
       }
-      routes.push({ path: value.text, search });
+      try {
+        const params = paramDeclaration(element, value.text);
+        const route = { path: value.text, search };
+        if (params !== undefined) route.params = params;
+        routes.push(route);
+      } catch (error) {
+        problems.push(`${at(element)}: ${error.message}`);
+      }
     }
   };
 
@@ -222,6 +251,7 @@ export function moduleFiles(modulesDir) {
 
 /** Render the declaration file for *routes* — deterministic: deduped, sorted, LF. */
 export function renderRouteTable(routes) {
+  const declarations = indexRouteParams(routes);
   // Two manifests may mount the same path; their declared search keys are unioned, which
   // is the honest reading of "this route reads these keys".
   const searchByPath = new Map();
@@ -235,10 +265,14 @@ export function renderRouteTable(routes) {
   const lines = [...HEADER];
   for (const routePath of unique) {
     const params = paramNamesOf(routePath);
+    const kinds = declarations.get(routePath);
+    const field = (name) => kinds
+      ? `${name}: import("@terpjs/contract").RouteParam<"${kinds[name]}">`
+      : `${name}: string`;
     const shape =
       params.length === 0
         ? "Record<never, never>"
-        : `{ ${params.map((name) => `${name}: string`).join("; ")} }`;
+        : `{ ${params.map(field).join("; ")} }`;
     lines.push(`    ${JSON.stringify(routePath)}: ${shape};`);
   }
   lines.push("  }");
@@ -263,7 +297,7 @@ export function renderRouteTable(routes) {
  * Extract from every module file under *modulesDir* and render the declaration file.
  * Throws with every problem listed when any route resists static reading (fail closed).
  */
-export function generateRouteTable(modulesDir) {
+export function generateRouteTable(modulesDir, { requireParams = false, inspect } = {}) {
   const files = moduleFiles(modulesDir);
   if (files.length === 0) {
     throw new Error(
@@ -274,7 +308,26 @@ export function generateRouteTable(modulesDir) {
   const routes = [];
   const problems = [];
   for (const file of files) {
-    const result = extractRoutes(fs.readFileSync(file, "utf8"), path.relative(process.cwd(), file).split(path.sep).join("/"));
+    const label = path.relative(process.cwd(), file).split(path.sep).join("/");
+    const result = extractRoutes(fs.readFileSync(file, "utf8"), label);
+    for (const route of result.routes) {
+      const names = paramNamesOf(route.path);
+      if (!names.length) continue;
+      const description = `${label}  ${route.path}`;
+      if (requireParams && !route.params) {
+        problems.push(`${description} needs params for ${names.join(", ")}. Run terp-routes --inspect.`);
+      }
+      if (inspect) {
+        const suggested = Object.fromEntries(names.map((name) => [
+          name, /^(id|.*Id|.*_id)$/.test(name) ? "uuid" : "string",
+        ]));
+        const positions = names.filter((name) => /(?:index|position|ordinal|offset)$/i.test(name));
+        inspect(`${description}  ${route.params ? "declared" : "suggested"} params: ${JSON.stringify(route.params ?? suggested)}`);
+        if (positions.length) {
+          inspect(`  Review ${positions.join(", ")}. Use a stable key if this link identifies an item that can move.`);
+        }
+      }
+    }
     routes.push(...result.routes);
     problems.push(...result.problems);
   }
@@ -290,16 +343,18 @@ export function generateRouteTable(modulesDir) {
 
 /** Check a candidate against the actual app manifests. A generated type table
  * merges duplicate paths, so comparing the two tables would hide collisions. */
-function checkAddition(modulesDir, candidate) {
+function checkAddition(modulesDir, candidate, requireParams) {
   const owners = new Map();
   for (const file of [...moduleFiles(modulesDir), candidate]) {
     const label = path.relative(modulesDir, file).split(path.sep).join("/");
     const { routes, problems } = extractRoutes(fs.readFileSync(file, "utf8"), label);
     if (problems.length) throw new Error(problems.join("\n"));
     for (const route of routes) {
+      if (requireParams && paramNamesOf(route.path).length && !route.params) {
+        throw new Error(`${label}  ${route.path} needs params`);
+      }
       // Parameter spelling and trailing slashes do not distinguish destinations.
-      const key = canonicalPath(route.path).replace(/:[A-Za-z_][A-Za-z0-9_]*/g, ":")
-        .replace(/\/+$/, "").toLowerCase();
+      const key = routeShape(route.path);
       if (file === candidate && owners.has(key)) {
         throw new Error(
           `Route '${route.path}' in ${label} is already claimed by ${owners.get(key)}. ` +
@@ -318,6 +373,10 @@ function parseArgs(argv) {
     const argument = argv[index];
     if (argument === "--check") {
       options.check = true;
+    } else if (argument === "--require-params") {
+      options.requireParams = true;
+    } else if (argument === "--inspect") {
+      options.inspect = true;
     } else if (argument === "--out") {
       options.out = argv[(index += 1)];
     } else if (argument === "--modules-dir") {
@@ -334,13 +393,22 @@ function parseArgs(argv) {
 
 /** The CLI: write the table, or (with --check) refuse a stale committed copy. */
 export function run(argv, { cwd = process.cwd(), log = console.log } = {}) {
-  if (argv[0] === "--check-add" && argv.length === 2) {
-    checkAddition(path.resolve(cwd, "src/modules"), path.resolve(cwd, argv[1]));
+  const strict = argv[0] === "--require-params";
+  const args = strict ? argv.slice(1) : argv;
+  if (args[0] === "--check-add" && args.length === 2) {
+    checkAddition(path.resolve(cwd, "src/modules"), path.resolve(cwd, args[1]), strict);
     return 0;
   }
   const options = parseArgs(argv);
   const outPath = path.resolve(cwd, options.out);
-  const rendered = generateRouteTable(path.resolve(cwd, options.modulesDir));
+  if (options.inspect && options.check) {
+    throw new Error("Run --inspect separately from --check");
+  }
+  const rendered = generateRouteTable(path.resolve(cwd, options.modulesDir), {
+    requireParams: options.requireParams && !options.inspect,
+    inspect: options.inspect ? log : undefined,
+  });
+  if (options.inspect) return 0;
   const onDisk = fs.existsSync(outPath) ? fs.readFileSync(outPath, "utf8") : null;
 
   if (options.check) {

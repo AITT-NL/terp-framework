@@ -178,6 +178,46 @@ area) are not keyed — the file stays a pure function of the app's own manifest
 a generated file every helper falls back to `string`, so adopting is opt-in: add the
 `routes` script, generate, commit.
 
+### Stable links and parameter kinds (ADR 0277)
+
+Link to the key that stays with a record across deletions and reordering. In the
+module manifest, declare the kinds of all parameters on the route together.
+
+```ts
+{ path: "/records/:recordId", view: "RecordDetail", params: { recordId: "uuid" } }
+```
+
+```tsx
+import { routeParam } from "@terpjs/contract";
+import { useTerpNavigate } from "@terpjs/react-core";
+
+const navigate = useTerpNavigate();
+void navigate({ to: "/records/:recordId", params: { recordId: routeParam("uuid", row.id) } });
+```
+
+`useRouteParams("/records/:recordId")` returns the checked value, ready to pass
+to another UUID route. Use `isRouteParam(kind, value)` when the caller can
+recover from bad input. `routeParam` throws on bad input.
+
+| Kind | Accepted URL text |
+| --- | --- |
+| `uuid` | Hyphenated UUID, any version |
+| `integer` | Signed decimal without leading zeroes, kept as text to preserve precision |
+| `slug` | ASCII letters and digits separated by single hyphens or underscores |
+| `string` | Any nonempty segment except `.` and `..`, including domain names and Unicode |
+
+Use `npm --prefix frontend run routes -- --inspect` to preview suggestions.
+Review each suggestion against the domain. A name ending in `Id` can still
+refer to a slug or an external key. Regenerate and typecheck after editing.
+Existing projects can opt in one route at a time. Set the routes script to
+`terp-routes --require-params` to require coverage, as new projects do.
+
+An invalid bookmark shows a localized missing-item message. A route can name
+an `invalidParamsView` for migration. Register it in the module's views, read
+the original values with `useRouteParam`, validate them before use and pass
+`replace: true` to navigation after a successful lookup. Only redirect when
+the old address identifies a single record reliably.
+
 ### Slot-typed layout contracts (opt-in, ADR 0079)
 
 An app can ratchet the archetype control further with a named **layout contract**,
