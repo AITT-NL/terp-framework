@@ -71,7 +71,7 @@ def pytest_sessionfinish(session, exitstatus):
     }), encoding="utf-8")
 '''
 
-_TWO_ACCOUNTS = '''\
+_ACCOUNTS = '''\
 import json
 import pathlib
 
@@ -88,6 +88,10 @@ def test_another_account_with_the_same_password_signs_in_and_mistypes_it():
     stored = hash_password("one password")
     assert verify_password("one password", stored) is True
     assert verify_password("another password", stored) is False
+
+
+def test_the_same_password_does_not_open_an_account_with_another_one():
+    assert verify_password("one password", hash_password("another password")) is False
 '''
 
 _UNKNOWN_ACCOUNT = '''\
@@ -131,9 +135,9 @@ def _asked(root: pathlib.Path) -> dict[str, Any]:
 def test_a_session_asks_the_hasher_once_for_each_password_and_puts_it_back(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Two hashes and three checks, over two tests: one hash, a right and a wrong check."""
-    _suite(tmp_path, _TWO_ACCOUNTS)
-    assert _asked(tmp_path) == {"hashes": 1, "checks": 2, "the real hasher is back": True}
+    """Three hashes and four checks, over three tests: the ones that are the same are made once."""
+    _suite(tmp_path, _ACCOUNTS)
+    assert _asked(tmp_path) == {"hashes": 2, "checks": 3, "the real hasher is back": True}
 
 
 def test_the_check_for_an_unknown_account_is_made_once(tmp_path: pathlib.Path) -> None:
@@ -144,7 +148,7 @@ def test_the_check_for_an_unknown_account_is_made_once(tmp_path: pathlib.Path) -
 
 def test_what_a_suite_stores_is_a_hash_as_a_deployment_makes_it(tmp_path: pathlib.Path) -> None:
     """A process without pytest accepts it, and makes its own with the same parameters."""
-    _suite(tmp_path, _TWO_ACCOUNTS)
+    _suite(tmp_path, _ACCOUNTS)
     stored = tmp_path.joinpath("stored.txt").read_text(encoding="utf-8")
     accepted, own = _python(
         "-c",
@@ -165,8 +169,8 @@ def test_a_suite_turns_it_off_with_a_fixture_of_the_same_name(tmp_path: pathlib.
         f"def {_FIXTURE}():\n"
         '    """This suite wants a new hash every time."""\n'
     )
-    _suite(tmp_path, _TWO_ACCOUNTS, _COUNTS + own)
-    assert _asked(tmp_path) == {"hashes": 2, "checks": 3, "the real hasher is back": True}
+    _suite(tmp_path, _ACCOUNTS, _COUNTS + own)
+    assert _asked(tmp_path) == {"hashes": 3, "checks": 4, "the real hasher is back": True}
 
 
 def test_a_project_without_the_auth_capability_notices_nothing(tmp_path: pathlib.Path) -> None:

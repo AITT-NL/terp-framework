@@ -227,8 +227,8 @@ calls create_access_token signs with a strong key and pyjwt does not warn. Never
 key into a test file: it is a credential-shaped literal the secret scan flags. A key the
 environment sets, or one a test sets with monkeypatch, is left as it is.
 
-A PASSWORD IS HASHED ONCE IN A RUN. Argon2 is slow on purpose: a hash or a check takes about
-0.1 second of processor time. With the auth capability installed, the `terp_passwords_hashed_once`
+A PASSWORD IS HASHED ONCE IN A RUN. Argon2 is slow on purpose: a hash or a check takes
+0.1 to 0.2 second of processor time. With the auth capability installed, the `terp_passwords_hashed_once`
 fixture (autouse, once per session) keeps what the real hasher answered, so a password that
 many tests use is hashed once per worker, and each pair of a password and a stored hash is
 checked once. What a test stores is a normal hash, so never put a cheaper hasher in place.
