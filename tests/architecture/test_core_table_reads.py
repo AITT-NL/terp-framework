@@ -45,6 +45,7 @@ from sqlalchemy.orm import (
     subqueryload,
     with_loader_criteria,
 )
+from sqlalchemy.sql.cache_key import HasCacheKey
 from sqlalchemy.sql.functions import GenericFunction
 from sqlalchemy.sql.selectable import FromClause
 from sqlmodel import Field, Relationship, Session, SQLModel, create_engine, select
@@ -620,8 +621,18 @@ class _OwnOption(UserDefinedOption):
         self.where_criteria = criteria
 
 
+class _OwnKeyedOption(HasCacheKey, _OwnOption):
+    """An option of an app's own with a cache key, that does not say what it holds."""
+
+    _cache_key_traversal = []
+
+
 def _own_option() -> _OwnOption:
     return _OwnOption(Ledger.id.in_(select(E.c.ledger_id)))
+
+
+def _ledgers_with_a_keyed_option(ids: object) -> object:
+    return select(Ledger).options(_OwnKeyedOption(Ledger.id.in_(select(ids))))
 
 
 def _counted_in_a_lambda(ids: object) -> object:
@@ -649,6 +660,10 @@ ONE_KEY = {
         lambda: _sum_in_an_own_function(E.c.amount),
     ),
     "an option of the app's own": (_ledgers, lambda: _ledgers(_own_option())),
+    "an option of the app's own, with a key": (
+        lambda: _ledgers_with_a_keyed_option(Entry.ledger_id),
+        lambda: _ledgers_with_a_keyed_option(E.c.ledger_id),
+    ),
     "an option of the app's own in a subquery": (
         _count_of_ledgers,
         lambda: _count_of_ledgers(_own_option()),
