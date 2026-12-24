@@ -16,7 +16,18 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import Column, FromClause, Integer, MetaData, String, event, inspect, text
+from sqlalchemy import (
+    Column,
+    FromClause,
+    Integer,
+    MetaData,
+    String,
+    Uuid,
+    event,
+    inspect,
+    text,
+    union_all,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import configure_mappers, registry, relationship
 from sqlalchemy.orm.attributes import set_attribute
@@ -470,6 +481,7 @@ def test_a_column_the_framework_fills_is_never_asked_of_the_caller(session: Sess
 # a class that an app maps itself
 # --------------------------------------------------------------------------- #
 _LARGE = select(_Order.__table__).where(_Order.__table__.c.amount > 10)
+_SHOWN = [_LARGE.subquery(), _LARGE.cte(), _Order.__table__.alias()]
 
 
 @pytest.fixture
@@ -481,8 +493,14 @@ def mappings() -> Iterator[registry]:
 
 @pytest.mark.parametrize(
     "rows",
-    [_LARGE.subquery(), _LARGE.cte(), _Order.__table__.alias()],
-    ids=["query", "cte", "alias"],
+    [
+        *_SHOWN,
+        union_all(_LARGE, _LARGE.where(_Order.__table__.c.amount > 99)).subquery(),
+        text("SELECT id, number FROM required_order WHERE amount > 10")
+        .columns(Column("id", Uuid, primary_key=True), Column("number", String, nullable=False))
+        .subquery(),
+    ],
+    ids=["query", "cte", "alias", "union", "sql"],
 )
 def test_a_class_can_be_mapped_to_a_query(
     session: Session, mappings: registry, rows: FromClause
@@ -493,7 +511,26 @@ def test_a_class_can_be_mapped_to_a_query(
     _order(session, amount=20)
     mappings.map_imperatively(Large, rows)
     assert _refusal(configure_mappers) is None
-    assert [row.number for row in session.exec(select(Large))] == ["A-1"]
+    assert session.exec(select(Large.number)).all() == ["A-1"]
+
+
+@pytest.mark.parametrize("rows", _SHOWN, ids=["query", "cte", "alias"])
+def test_a_row_written_through_a_query_is_refused_at_its_field(
+    session: Session, mappings: registry, rows: FromClause
+) -> None:
+    """The ORM writes it to the table that the query reads."""
+
+    class Large(BaseTable):
+        """A large order."""
+
+    mappings.map_imperatively(Large, rows)
+    assert _refusal(configure_mappers) is None
+    row = inspect(Large).class_manager.new_instance()
+    set_attribute(row, "amount", 20)
+    session.add(row)
+    refusal = _refusal(session.flush)
+    assert _fields(refusal) == ["number"]
+    assert refusal.log_context == {"table": "required_order", "columns": ["number"]}
 
 
 def test_a_row_of_a_join_is_refused_by_the_table_of_the_field(
