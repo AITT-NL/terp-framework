@@ -74,6 +74,39 @@ decision, 0001 onwards.
   answer is a 403 `permission_denied`, the account is as it was, and the person signs in again
   (ADR 0254).
 
+- **A sign-in removes the sessions that ended.** Every sign-in and every renewal stores a row, and
+  nothing removed them, so the table grew for as long as the app lived. A sign-in now deletes up to
+  1,000 rows of sessions that ended, the oldest first, in its own transaction. The rows of a running
+  session stay, also the used and revoked ones, because they show that a used token came back. A
+  request for a sign-up or reset mail does the same for account tokens that expired. When a table of
+  the app refers to such a row and the database therefore refuses to delete it, the sign-in or the
+  request succeeds all the same, and the log says so. There is nothing to configure (ADR 0267).
+
+- `RefreshTokenService.purge_expired` sends one `DELETE` instead of loading every row. Its name and
+  its result are the same.
+
+- **An app that nobody uses costs less processor time.** Nearly all of it went to the app's own health
+  checks. Each started a Python that compiled a part of its own library again and imported far more
+  than it used. The backend image now ships Python's own library compiled, and the checks import
+  only what they need. A fresh app without use went from 147 to 45 seconds of processor time an
+  hour. Its API serves 2.0 seconds after the start of its container instead of 2.9, with half a
+  processor. The image is 13 MB larger, which is 5 MB more to download (ADR 0263).
+
+- **The checks see what they saw.** An API is healthy on the same answers, and a stuck worker or
+  scheduler is reported as soon as before: the check of a heartbeat runs every 15 seconds with 2
+  retries instead of every 10 with 3. An API that accepts a request and stays silent now leaves a
+  reason in the container's health log. The API's check no longer goes through a proxy that the
+  app names in `HTTP_PROXY`, except to follow a redirect (ADR 0263).
+
+- **The web tier and a static site run two nginx workers.** The base image started one for every
+  processor of the server, so on a server with 16 processors one app ran 16 (ADR 0263).
+
+- **Every read costs less processor time.** The request session judges each shape of a statement
+  once, where it had SQLAlchemy compile the statement again at every read only to see which tables
+  it reads. In the example app a list or a single row takes 26 to 30% less processor time, and a
+  create or a change 15 to 23% less. The same reads are refused as before, and whether a table is
+  row-scoped is still asked at every read (ADR 0266).
+
 - **A download that breaks off no longer looks complete.** A route can stream an export, without a
   `Content-Length`, and fail after the first part. The client then got a status 200, the first part
   and the proper end of the answer, so a browser saved half a file as a good one. The connection is
@@ -95,6 +128,21 @@ decision, 0001 onwards.
   `copier update` too. It tests the template's page, so delete it or write it for yours. Where the
   update leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page
   can stand in it without a marker.
+- **A migration adds an index** to `identity_refresh_token`. It runs with `terp migrate upgrade` and
+  took 0.1 second on 500,000 rows. Sign-ins and renewals wait while it runs.
+- **An old table of sessions empties by itself**, 1,000 rows with each sign-in. PostgreSQL uses the
+  space again for new rows. The file on the disk does not get smaller by itself. `VACUUM FULL` does
+  that, and it locks the table while it runs.
+- **A job of your own that calls `purge_expired`** can stay or go. It finds little to do. A test of
+  that job fails when it signs somebody in after the session ended, because the sign-in removes the
+  row. Let the test store the ended row after its last sign-in.
+- **A table of your own that refers to `identity_refresh_token` or `identity_account_token`** needs
+  `ON DELETE CASCADE` or `SET NULL` on that reference. Without it the ended rows stay, and each
+  sign-in or request for a mail logs the warning `expired_rows_kept`. A reference that is checked
+  only at the commit (`DEFERRABLE INITIALLY DEFERRED`) makes the sign-in or the request itself fail.
+- **A search in the log for `refresh_token_reuse_detected`** finds fewer lines. A used token that
+  comes back after its session ended is still refused with a 401, but it is not logged as such once
+  its row is gone.
 - **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
   `terp openapi` and regenerate the client typed from it. The tool calls these lines breaking. A
   request with such a `null` was already refused, with a 409. Python code that builds one of these
@@ -166,6 +214,27 @@ decision, 0001 onwards.
 - **Code that catches `ConflictError` around a removal** also catches this 409, because
   `StaleDataError` is a kind of `ConflictError`. If it is there for a reference that refuses, let
   `StaleDataError` pass before it.
+- **The production files of an app with `"build": "generated"` change.**
+  `terp verify --only generated` is red until you run `uv run terp deployment render`. Commit the
+  result and build the images again.
+- **An app with `"build": "own"`** is offered the new lines by `copier update`. An app that does not
+  take them keeps working as it does now. The old checks work with the new images, and the new
+  checks with the old images.
+- **An app with thousands of open connections.** nginx now holds 4,096 for each app: two workers
+  with 2,048 each. It uses two for every open live-update stream, so there is room for about 2,000
+  of them. Before, it was about 500 for each processor of the server, so 8,000 on a server with 16.
+  An app with `"build": "own"` can raise it: with `NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: "1"`
+  under `web.environment` in its production profile, or with other numbers in its own
+  `frontend/Dockerfile.prod`. The variable gives one worker for every processor the container may
+  use. That is more from three processors up, and half with one. A generated app first runs
+  `uv run terp deployment adopt --build own`. See "Connections at the web tier" in the deployment
+  guide.
+- **An API that takes longer than 4 seconds to answer its liveness path** now fails that check. The
+  limit was 5 seconds, with the start of the check in it. Three failures in a row still make it
+  unhealthy.
+- **A check or a tool of your own that reads the profile** finds `python -I -S -c` where it said
+  `python -c`, and a heartbeat's interval of 15 seconds with 2 retries. The line the check prints
+  is the same.
 - **An app that streams an answer, and whose stream sometimes fails,** now sees that failure at the
   client. It was in the app's log already, as `error.unhandled`. Nothing has to change in the route.
   Code that reads such an answer can now get an error halfway: treat it as a failed download.
