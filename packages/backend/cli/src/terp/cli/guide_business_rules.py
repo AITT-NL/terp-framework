@@ -180,10 +180,16 @@ code its sentence describes. One id names one decision.
 
     uv run terp inspect decisions
 
-shows each module's level, where it comes from, and each decision. The app refuses
-to start, in every environment, when a set names a rule no table declares or one on
-a table another module writes, leaves out a rule of a declaration-first module, or
-gives a Custom entry a rule's id or an operation none of the module's routes declare.
+shows each module's level, where it comes from, and each decision. For the app's own
+modules it also names each function their files define, with its file and line, and the
+entry that describes it. It leaves out a route that only hands its request to one standard
+service method, and it does not judge the rest. When a business decision stands in that
+list, declare it as a rule; where the language cannot say it, name it with Custom.
+
+The app refuses to start, in every environment, when a set names a rule no table
+declares or one on a table another module writes, leaves out a rule of a
+declaration-first module, or gives a Custom entry a rule's id or an operation none
+of the module's routes declare.
 `uv run terp verify --profile full --only decisions` holds the same, and refuses a
 module that takes declaration-first from [tool.terp] decisions and declares no set.
 The project's level reaches each module a <package>/modules/<name>/module.py defines.

@@ -36,6 +36,16 @@ decision, 0001 onwards.
   the whole engine, which had nothing to fire. The log now says that no schedule is declared (ADR
   0262).
 
+- **`terp inspect decisions` names the code a module has of its own.** A module that names no
+  decision was shown as "no business decision", also when its service refused a booking shorter
+  than two days. The view now names each function, method and lambda in the module's folder, with
+  its file and line and the `Custom` entry that describes it. A route that only hands its request
+  to one standard service method is left out, so a module that `terp new module` has just written
+  has none. `--format json` has the same as `code`, with `uses` (what the module imports from the
+  rest of the app) and `unread` (a file that is not valid Python). The green text of the
+  `decisions` check says which modules have code that no decision names. The levels, the record and
+  the exit codes stay the same (ADR 0269).
+
 ### Upgrade notes
 
 - **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
@@ -65,6 +75,10 @@ decision, 0001 onwards.
 - **Python code that calls `run_worker_command` or `run_scheduler_command`** keeps its own process.
   `run_scheduler_command` without a schedule now returns "scheduler idled until stopped" where an
   installed engine used to run.
+- **Nothing has to change for `terp inspect decisions`.** Look at the list once. If a business
+  decision stands in it, declare it as a rule. If the language cannot say it, name it with
+  `Custom(...)` (`terp guide business-rules`). A script that reads the text finds "names no business
+  decision" where the line said "no business decision".
 
 ## 0.54.0 — 2026-12-23
 
