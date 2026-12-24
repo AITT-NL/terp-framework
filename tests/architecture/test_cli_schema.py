@@ -398,6 +398,24 @@ def test_a_table_without_defaults_has_no_line_for_them() -> None:
     assert "defaults:" not in render_schema_graph(graph)
 
 
+@pytest.mark.parametrize("told", ["no-default", "no-columns"])
+def test_a_document_an_earlier_release_wrote_is_still_shown_as_text(told: str) -> None:
+    graph = _example_graph()
+    shown = render_schema_graph(graph)
+    for table in graph["tables"]:
+        if told == "no-columns":
+            del table["columns"]
+        else:
+            for column in table["columns"]:
+                del column["default"]
+    try:
+        text = render_schema_graph(graph)
+    except KeyError as missing:
+        raise AssertionError(f"the text form needs {missing}") from missing
+    without = [line for line in shown.splitlines() if not line.startswith("    defaults: ")]
+    assert text.splitlines() == without != shown.splitlines()
+
+
 def test_the_rule_record_of_the_example_app_does_not_change() -> None:
     """``--format surface`` is a committed record its owner approved: byte for byte the same."""
     shown = subprocess.run(  # fixed argv, no shell

@@ -1086,6 +1086,18 @@ def test_the_text_form_shows_what_a_list_offers() -> None:
         assert absent not in quiet
 
 
+def test_a_document_an_earlier_release_wrote_is_still_shown_as_text() -> None:
+    graph = _listed_graph(append_only=True)
+    ((entry,),) = [module["models"] for module in graph["modules"]]
+    del entry["list"], entry["append_only"]
+    try:
+        text = render_access_graph(graph)
+    except KeyError as missing:
+        raise AssertionError(f"the text form needs {missing}") from missing
+    assert "  data User (identity_user)" in text
+    assert "order when none" not in text and "append-only" not in text
+
+
 def test_a_service_of_the_framework_shows_the_filters_it_declares() -> None:
     from terp.capabilities.users import UsersService
     from terp.cli.access import _model_json
