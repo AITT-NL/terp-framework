@@ -41,6 +41,34 @@ def literal_value(node):
     return value
 
 
+def other_column(node) -> tuple[str | None, int]:
+    """The column a comparison's right side names and the days it is moved by (ADR 0271).
+    ``None`` for a constant."""
+    match node:
+        case {"op": "col", "name": name}:
+            return name, 0
+        case {"op": "+" | "-" as op, "left": {"name": name}, "right": {"value": days}}:
+            return name, days if op == "+" else -days
+    return None, 0
+
+
+def moved_column(name, days: int) -> dict:
+    """The record's node for column *name* moved by *days*, as the core writes it."""
+    column = {"op": "col", "name": name}
+    if not days:
+        return column
+    moved = {"op": "integer", "value": abs(days)}
+    return {"op": "+" if days > 0 else "-", "left": column, "right": moved}
+
+
+def distance_text(days: int, other: str) -> str:
+    """Where a date stands that is *days* after the date in *other*."""
+    if not days:
+        return f"equal to {other}"
+    count = f"{abs(days)} day{'' if abs(days) == 1 else 's'}"
+    return f"{count} {'after' if days > 0 else 'before'} {other}"
+
+
 def literal_node(value, column) -> dict:
     """*value* as the record's literal for a column of *column*'s type."""
     kind = column["type"]
