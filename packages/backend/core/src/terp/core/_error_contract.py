@@ -3,7 +3,8 @@
 FastAPI writes the document and knows one error, its own 422. The errors of a Terp app have the
 form :func:`~terp.core.errors.build_error_envelope` gives, so the document says that once for each
 operation of a module, under ``default``. It names no status: any service may raise any of them,
-and a list that is sometimes wrong is worse than none.
+and a list that is sometimes wrong is worse than none. So a route that answers with a redirect or a
+second success status declares it in ``responses=``: the document cannot see it.
 """
 
 from __future__ import annotations

@@ -183,8 +183,9 @@ decision, 0001 onwards.
   sometimes `details`. A 422 is described as what it is: FastAPI's list of fields, or that same
   form. Before, the document named only the list, so a client built from it had to guess every
   other error, and the typed client gave `error.detail` the type of a list where a sentence can
-  come. What a route declares itself in `responses=` stays as it is. No answer of the app changes
-  (ADR 0277).
+  come. What a route declares itself in `responses=` stays as it is. The two download routes of the
+  files module now declare their 206, a part of the file, and their 416. No answer of the app
+  changes (ADR 0277).
 
 ### Upgrade notes
 
@@ -223,10 +224,17 @@ decision, 0001 onwards.
   An app without a frontend needs the first line only. The first command lists what changed:
   - "new error response default" and "error response 422 changed", for nearly every operation. The
     document now says what an error looks like. None of these lines is breaking.
+  - In an app that mounts files, also "new success response 206" and "new error response 416" on
+    the two download routes. They always answered so when a client asks for a part of a file.
+    These lines are not breaking either.
   - In an app that mounts users, groups, webhooks or files, also lines about fields that no longer
     take `null`. The tool calls these breaking. A request with such a `null` was already refused,
     with a 409. Python code that builds one of these update schemas leaves a field out instead of
     passing `None`.
+- **A route of your own that answers with a redirect or a second success status** has to say so.
+  `openapi.json` now describes every answer that is not named as an error. Add it to the route, for
+  example `responses={307: {"description": "Goes to the page of the order."}}`, and run the two
+  commands above. Nothing turns red without it, and the route itself keeps working.
 - **TypeScript code that reads `error.detail` of a typed error as a list** no longer compiles, in the
   check `frontend-typecheck`. It failed at run time on every error that is not a list of fields. Ask
   `Array.isArray(error.detail)` first, or give the result to `unwrap`, which reads both forms. The

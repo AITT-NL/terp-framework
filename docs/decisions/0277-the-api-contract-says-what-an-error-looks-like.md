@@ -33,6 +33,10 @@ reasons of its own (`build_error_envelope`). `openapi.json` did not say so.
 2. **FastAPI's 422 becomes "either the list of fields or `TerpErrorAnswer`".** Both are sent.
 3. **What a route declares itself stays as it wrote it**, whether that is a `default`, a 422 or
    another status. FastAPI's own 422 is known by being exactly what FastAPI writes.
+   **So a route that answers with another success status, a redirect or an empty error says so in
+   `responses=`.** The document cannot see such an answer, and would describe it as an error of
+   the platform's form. The two download routes of the files module now name their 206, a part of
+   the file, and their 416, which has no body.
 4. **What is served outside `/api/v1/` is left as it is.** The health answers have a form of
    their own.
 5. **The app makes the document.** `create_app` makes a small subclass of `FastAPI` whose
@@ -42,14 +46,14 @@ reasons of its own (`build_error_envelope`). `openapi.json` did not say so.
 ### Why `default` and not each status
 
 Three forms were compared on the example app. For the last one a script added the usual statuses
-to each operation.
+to each operation. Each of the three has the four lines for the download routes.
 
 | Form | Size of the document | Lines in `api-contract` | Breaking |
 |---|---|---|---|
 | before | 166 KB | | |
-| `default` only | 190 KB | 76 | 0 |
-| **`default`, and the 422 made right** | **204 KB** | **145** | **0** |
-| each status by name | 294 KB | 471 | 0 |
+| `default` only | 190 KB | 80 | 0 |
+| **`default`, and the 422 made right** | **205 KB** | **149** | **0** |
+| each status by name | 295 KB | 475 | 0 |
 
 Naming each status makes the document 78% larger, against 23%, and people and agents read it. The list would
 still not be sure: a service may raise any of them, and the platform cannot know which. A promise
@@ -67,7 +71,7 @@ that is sometimes wrong is worse than none. A client decides by `code`, not by t
 
 ## Consequences
 
-- The example app's document grows from 165,630 to 204,154 bytes. Making it takes about 1 ms more
+- The example app's document grows from 165,630 to 204,534 bytes. Making it takes about 1 ms more
   processor time, on about 104, once per process.
 - A committed `openapi.json` is out of date after the upgrade, until somebody runs `terp openapi`.
   The same release asks for that already (ADR 0253).
@@ -83,7 +87,8 @@ that is sometimes wrong is worse than none. A client decides by `code`, not by t
 ## What it does not say
 
 - **Which codes an operation can answer with.** That is not known when the document is made.
-- **A body that cannot be read at all**, such as text that is not UTF-8 or a broken file upload.
-  FastAPI answers a 400 with only a `detail`, without a `code`. This decision changes no answer,
-  so `default` is not exact for that one.
+- **A body that FastAPI refuses while it reads it**: text that is not UTF-8, a broken file upload,
+  or an upload with more files or fields than the route takes. The answer is a 400 with only a
+  `detail`, without a `code`. This decision changes no answer, so `default` is not exact for that
+  one.
 - **What something in front of the app answers**, such as a proxy that cannot reach it.
