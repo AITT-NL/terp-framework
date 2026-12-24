@@ -9,18 +9,22 @@ nothing of row scope: which tables carry it is :mod:`terp.core.scoping`'s.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from sqlalchemy import Column, literal_column
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.sql.dml import UpdateBase
 from sqlalchemy.sql.elements import ClauseElement, ColumnClause, TextClause
+from sqlalchemy.sql.lambdas import LambdaElement
 from sqlalchemy.sql.selectable import FromGrouping, Join, Values
 
 #: Literal SQL the session can read: a bare name, a dotted one, a number or ``*`` (what
 #: ``func.count()`` and ``exists()`` write). Anything longer can hold a SELECT of its own.
 _PLAIN_LITERAL = re.compile(r"[\w.]+|\*")
+
+#: The packages whose SQL elements put into their cache key everything they write.
+_KEYED_PACKAGES = frozenset({"sqlalchemy", "sqlmodel", "typing", "builtins"})
 
 
 def _option_sql(option: Any) -> Iterator[Any]:
@@ -110,3 +114,25 @@ def _literal_sql(element: Any) -> bool:
     if isinstance(element, TextClause):
         return not _PLAIN_LITERAL.fullmatch(element.text)
     return isinstance(element, ColumnClause) and element.is_literal and not _PLAIN_LITERAL.fullmatch(element.name)
+
+
+def _key_says_everything(statement: Any, mapped_sql: Iterable[Any] = ()) -> bool:
+    """Whether SQLAlchemy's cache key of *statement* holds all that this walk finds in it.
+
+    Not when it, or the SQL its models write, holds:
+
+    * an element or option of another package's class, which says itself what its key holds;
+    * a lambda, which can leave out what it takes from around it;
+    * an option anywhere but on the statement itself: one without a key would not be noticed.
+
+    The key names the class of each, and says where options stand, so a statement that passes
+    never shares its key with one that does not (ADR 0266).
+    """
+    parts = [element for source in (statement, *mapped_sql) for element, _place in _elements(source)]
+    if any(getattr(part, "_with_options", ()) for part in parts if part is not statement):
+        return False
+    return not any(
+        issubclass(class_, LambdaElement) or base.__module__.partition(".")[0] not in _KEYED_PACKAGES
+        for class_ in {type(part) for part in (*parts, *statement._with_options)}
+        for base in class_.__mro__
+    )

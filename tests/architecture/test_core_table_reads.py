@@ -620,6 +620,10 @@ class _OwnOption(UserDefinedOption):
         self.where_criteria = criteria
 
 
+def _own_option() -> _OwnOption:
+    return _OwnOption(Ledger.id.in_(select(E.c.ledger_id)))
+
+
 def _counted_in_a_lambda(ids: object) -> object:
     # A lambda that is not tracked has one cache key, whatever it reads.
     return lambda_stmt(lambda: select(func.count(ids)), track_closure_variables=False, lambda_cache={})
@@ -633,9 +637,8 @@ def _ledgers(*options: object) -> object:
     return select(Ledger).options(selectinload(Ledger.entries), *options)
 
 
-def _labels_beside_an_own_option(ids: object) -> object:
-    option = _OwnOption(Ledger.id.in_(select(ids)))
-    return select(Tag).where(Tag.label.in_(select(Ledger.label).options(option)))
+def _count_of_ledgers(*options: object) -> object:
+    return select(func.count()).select_from(_ledgers(*options).subquery())
 
 
 # Each pair has ONE cache key though the second reads a scoped table through Core.
@@ -645,13 +648,14 @@ ONE_KEY = {
         lambda: _sum_in_an_own_function(Entry.amount),
         lambda: _sum_in_an_own_function(E.c.amount),
     ),
-    "an option of the app's own": (
-        lambda: _ledgers(),
-        lambda: _ledgers(_OwnOption(Ledger.id.in_(select(E.c.ledger_id)))),
-    ),
+    "an option of the app's own": (_ledgers, lambda: _ledgers(_own_option())),
     "an option of the app's own in a subquery": (
-        lambda: _labels_beside_an_own_option(Entry.ledger_id),
-        lambda: _labels_beside_an_own_option(E.c.ledger_id),
+        _count_of_ledgers,
+        lambda: _count_of_ledgers(_own_option()),
+    ),
+    "an option of the app's own, before other columns": (
+        lambda: _ledgers().with_only_columns(Ledger.id),
+        lambda: _ledgers(_own_option()).with_only_columns(Ledger.id),
     ),
 }
 
