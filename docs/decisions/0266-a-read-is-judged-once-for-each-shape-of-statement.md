@@ -21,13 +21,13 @@ Measured with the example app on PostgreSQL, before and after by turns, on a bus
 
 | Processor time of the API process, median of 9 rounds of 100 requests | before | after |
 |---|---|---|
-| a list of 50 rows | 9.9 ms | 7.3 ms |
-| one row | 6.0 ms | 4.5 ms |
-| a create | 7.0 ms | 5.7 ms |
-| a change | 9.7 ms | 6.4 ms |
+| a list of 50 rows | 13.7 ms | 9.6 ms |
+| one row | 8.8 ms | 6.2 ms |
+| a create | 11.0 ms | 8.9 ms |
+| a change | 13.4 ms | 10.4 ms |
 
-An earlier series gave 31, 35, 20 and 18% less. The check itself took 0.3 ms for a row or a page
-and 0.6 ms for the count of that page. It now takes 0.01 ms.
+That is 30, 30, 19 and 22% less. A second series gave 28, 26, 15 and 23%. The check itself took
+0.5 ms for a row or a page and 1.1 ms for the count of that page. It now takes 0.01 to 0.02 ms.
 
 An earlier build of this module kept a judgement that depended on who was asking. The first read
 of an owner's table through Core had no actor, so it passed, and later ones passed with it. ADR
@@ -48,11 +48,15 @@ it.
    the key. Values are not in it: two pages, or two lists of values, share one shape. SQLAlchemy
    needs the key a moment later anyway and keeps it on the statement.
 4. **What a model writes into a read stands beside the key.** The key names a model, and a model
-   can be given a property after its first read. So the shape also holds the SQL of the column
-   properties of every model the read reaches, and those models' relationships: a relationship
-   that is loaded with a join brings its own tables, such as the link table of a many-to-many.
-   SQLAlchemy makes a model's collection of relationships anew when the model, or a subclass of
-   it, gets another property.
+   can be given a property after its first read. So the shape also holds:
+   - the SQL of the column properties of every model the read reaches;
+   - the relationships of every class in SQLModel's registry. A relationship that is loaded with a
+     join brings tables into the read that the statement does not name, such as the link table of a
+     many-to-many. SQLAlchemy makes a model's collection of relationships anew when the model, or a
+     subclass of it, gets another property. Which models a read reaches that way hangs on the
+     relationships of other models too, so those of all classes count. All shapes share one copy.
+     A read that reaches no model leaves them out: asking for relationships sets up every mapped
+     class, and a read through Core must not need that.
 5. **Where the key can leave something out, the statement is judged at every read.** This holds
    for a statement, or a column property, that contains:
    - an SQL element, a function or an option of a class that is not SQLAlchemy's or SQLModel's.
@@ -61,7 +65,10 @@ it.
    - an option without a key, or an option anywhere but on the statement itself. SQLAlchemy leaves
      an option without a key out of the statement's key, and one in a subquery would go unnoticed.
 
-   The same holds for a statement that has no key, such as one with a `VALUES` list.
+   The same holds for a statement that has no key, such as one with a `VALUES` list, and for one
+   whose key cannot be looked up, because a type of the app's own puts a list into it. It also holds
+   for a read of a model in another registry than SQLModel's, and of a model that leads to one by a
+   relationship or a subclass: the relationships over there are not among those of point 4.
 6. **What ends the memory.** A new mapped class: the session starts an empty memory, and an answer
    that is being worked out at that moment lands in the old one, which nobody reads any more. The
    lookup from tables to models stands in the same memory and follows the same rule. And the
@@ -72,9 +79,12 @@ it.
 ## Consequences
 
 - The same reads pass and the same reads are refused, with the same text. An app changes nothing.
-- The first read of each shape costs somewhat more than it did, because its key is checked as well.
+- The check of the first read of each shape costs about a tenth more than it did, 0.06 ms, because
+  its key is looked at as well.
+- An app that maps classes in a registry of its own gains nothing for the reads of those classes,
+  nor for the reads of models that lead to one of them.
 - An app that defines SQL elements or functions of its own gains nothing for the reads that hold
-  one. Their check costs about a tenth more, 0.04 ms.
+  one. Their check costs that tenth more at every read.
 - The memory is one for the process and is lost with it. It has no setting.
 - `_generate_cache_key` has an underscore, but SQLAlchemy's own documentation of caching for custom
   elements uses it. If a later version changes what it returns, the tests of the shapes fail.
