@@ -3273,8 +3273,7 @@ def test_dependency_hygiene_is_blocking_and_lane_less() -> None:
     for profile in ("full", "release"):
         assert "dependency-hygiene" in {check.id for check in PROFILES[profile]}
     assert "dependency-hygiene" not in {check.id for check in PROFILES["quick"]}, (
-        "quick is static enforcement over source; this one needs a resolved "
-        "environment to map an import name to a distribution"
+        "whether every import is declared is a question for shipping, not for every turn"
     )
     for _lane, _requirement, check_ids in ASSURANCE_LANES:
         assert "dependency-hygiene" not in check_ids

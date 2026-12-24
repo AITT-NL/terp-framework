@@ -150,6 +150,8 @@ def test_a_read_that_holds_the_only_loop_is_red_and_the_others_are_still_reporte
     said = entry(output, "GET /api/v1/figures/holds")
     assert "no answer within 1 seconds" in said and "app/modules/figures/module.py:" in said, output
     assert time.monotonic() - started < 60
+    # Where only a library was at work, there is no line to name.
+    assert part("backend_reads")._held_line('File "/usr/lib/python3/threading.py", line 7 in wait', root) == ""
 
 
 def test_a_round_that_takes_too_long_says_where_it_stopped(tmp_path):

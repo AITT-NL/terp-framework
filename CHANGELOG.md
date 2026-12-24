@@ -89,9 +89,10 @@ decision, 0001 onwards.
   `full` and `release`. It starts the app on an empty scratch database, asks each GET operation as an
   administrator, saves two example rows through each POST operation of the app's modules, and asks
   again. Red are an error nobody handled, a 500, a page that refuses its own sort or filter, and no
-  answer within 20 seconds, each with the line of the app's code. A read that cannot be opened here,
-  such as one that calls another system, is named and is not red. No connection leaves the process,
-  and nothing is written in the project (ADR 0257).
+  answer within 20 seconds, with a line of the app's code. A read that cannot be opened here, such as
+  one that calls another system, is named and is not red. Connections to other systems are refused.
+  The check itself writes nothing in the project; a file that the app's own code writes there stays
+  (ADR 0257).
 
 ### Upgrade notes
 
@@ -185,11 +186,15 @@ decision, 0001 onwards.
 - **Code that catches `ConflictError` around a removal** also catches this 409, because
   `StaleDataError` is a kind of `ConflictError`. If it is there for a reference that refuses, let
   `StaleDataError` pass before it.
-- **A list that does not open turns `terp verify` red**, in `quick` as well. There is nothing to
-  install and nothing to edit first: update `terp-cli` and run `terp verify --only backend-reads`.
-  The text names the operation, the error and the line to repair.
-- **An app that only starts with certain variables set** is now red in `quick` where they are missing.
-  In `full` it already was. The text names the variable.
+- **`terp verify` turns red in the new check `backend-reads` when a read does not open**, or when a
+  create fails on an example that fits its fields. That is an unhandled error, a 500, a list that
+  refuses its own sort or filter, or no answer within 20 seconds. It is red in `quick`, `full` and
+  `release`, from the update of `terp-cli` on. Run `terp verify --only backend-reads` and repair the
+  line it names. A create that cannot use a value refuses it with a declared error, not with an
+  unhandled one.
+- **An app that only starts with certain variables set** is red in the same check where they are
+  missing, so now in `quick` too. In `full` it already was. The text names the variable: set it, or
+  give it a default for `ENVIRONMENT=local`.
 - **A create whose limits do not say what a field takes** saves no example row, and the check says so.
   Give the field an example: `Field(schema_extra={"examples": ["NL-2024"]})`.
 - **A read that cannot answer without another system** answers with a declared error when that system

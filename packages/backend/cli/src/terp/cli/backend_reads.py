@@ -43,6 +43,8 @@ with open(sys.argv[1] + ".pid", "w") as file:
 from terp.cli.backend_reads_child import main
 main()
 """
+
+
 def _run_child(root: pathlib.Path, scratch: pathlib.Path, answer: float, limit: float) -> tuple[dict[str, Any], str]:
     """What the child reported, and how it ended: a sentence, or "" where the time was over."""
     report, printed = scratch / "report.json", scratch / "printed.txt"

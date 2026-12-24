@@ -118,7 +118,7 @@ or `python` will not resolve.
   (`terp-cap-mail` — `smtplib` is refused by the same rule) and shared
   multi-replica state are already solved.
 - **`uv run terp verify`** — the one-command gate: runs the declared verification
-  profile (`--profile quick` for per-edit static checks, `--profile full` for the
+  profile (`--profile quick` after each edit, `--profile full` for the
   merge bar CI enforces, `--profile release` before shipping). `--list` shows what a
   profile runs; `--format json` emits the machine envelope with every check's
   Terp Standard check report embedded.
@@ -252,7 +252,7 @@ reddens for a reason no test failure will explain:
 - `backend-reads` — does every read of this app open? It starts the app on an empty scratch
   database and asks each GET operation once, saves example rows through your own POST
   operations, and asks again. A 500, an error nobody handled, a page that refuses its own
-  sort or filter, and no answer in twenty seconds are red, with the line of your code. A
+  sort or filter, and no answer in twenty seconds are red, with a line of your code. A
   field whose limits do not say what it takes needs an example, or no row can be saved:
   `Field(schema_extra={"examples": ["NL-2024"]})` (`uv run terp guide testing`).
 - `production-readiness` — would this app boot in production? Three refusals are

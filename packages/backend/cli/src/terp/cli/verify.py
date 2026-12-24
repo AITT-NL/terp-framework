@@ -457,9 +457,8 @@ _PACKAGE_BOUNDARIES = VerifyCheck(
 # where a transitive dependency happens to be installed and fails on a clean one.
 # Advisory is not a control.
 #
-# `full`, not `quick`: the question is a shipping property, not a per-turn one, and
-# answering it needs a resolved environment that `quick` deliberately does not
-# assume. Conditional on the app declaring `[tool.deptry]`, so an app that never
+# `full`, not `quick`: the question is a shipping property, not a per-turn one.
+# Conditional on the app declaring `[tool.deptry]`, so an app that never
 # adopted it is unaffected — and declared-but-unrunnable is a RED, not a skip.
 _DEPENDENCY_HYGIENE = VerifyCheck(
     id="dependency-hygiene",

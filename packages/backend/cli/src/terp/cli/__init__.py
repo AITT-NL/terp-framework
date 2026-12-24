@@ -3215,7 +3215,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--profile",
         choices=profile_ids(),
         default="quick",
-        help="Which checks run: quick (static enforcement), full (+ tests, AppSec "
+        help="Which checks run: quick (static checks, and every read opened once), full (+ tests, AppSec "
         "baseline, build), release (+ docs drift, conformance; default: quick)",
     )
     verify_parser.add_argument("--root", default=".", help="Project root (default: .)")
