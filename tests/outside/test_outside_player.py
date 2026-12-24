@@ -7,11 +7,13 @@ import os
 import pathlib
 import runpy
 import shlex
+import subprocess
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
+import outside_app
 import outside_player
 from outside_app import Answer, fixed_id
 from outside_player import (
@@ -22,7 +24,6 @@ from outside_player import (
     Names,
     Player,
     differences,
-    kind_of,
     report,
     seconds_until_a_case_may_begin,
 )
@@ -57,6 +58,7 @@ def test_a_value_that_was_there_before_the_case_stays() -> None:
         "2026-01-05T09:00:00Z",
         "2026-01-05",
     ]
+    assert names(known=known).show("2026-01-05 09:00:00+00:00") == "2026-01-05 09:00:00+00:00", "written with a space"
 
 
 @pytest.mark.parametrize(
@@ -147,24 +149,44 @@ def note(key: str, made: str | None = None, **more: Any) -> dict:
 
 def test_a_step_can_use_what_an_earlier_answer_gave() -> None:
     first = Answer(200, [("set-cookie", 'c="abc"; Path=/')], {"id": 7, "items": [{"n": "x"}]}, True)
-    app = SmallApp([first, first, Answer(204, [], "", False)], {})
+    app = SmallApp([first, Answer(204, [], "", False)], {})
     second = {
         "as": "editor",
         "call": "PUT /a/<note 1>/{1.items.0.n}",
         "body": {"n": "{1.id}", "who": ["<editor>"]},
         "headers": {"Cookie": "c={1.cookie.c}", "Key": "{key}"},
     }
-    Player(app).play({"steps": [{"call": "GET /a", "times": 2}, second]})
-    assert [asked[:2] for asked in app.asked[:2]] == [("GET", "/a")] * 2
+    Player(app).play({"steps": [{"call": "GET /a"}, second]})
+    assert app.asked[0][:2] == ("GET", "/a")
     body = {"n": 7, "who": [fixed_id("person", 3)]}
     headers = {"Cookie": "c=abc", "Key": "key-10.0.0.1"}
-    assert app.asked[2] == ("PUT", f"/a/{fixed_id('note', 1)}/x", body, headers, "editor", "10.0.0.1")
+    assert app.asked[1] == ("PUT", f"/a/{fixed_id('note', 1)}/x", body, headers, "editor", "10.0.0.1")
     assert app.put_back_times == 1
+
+
+@pytest.mark.parametrize("reference", ["{1.id}", "{1.cookie.c}", "{1.items.0.id}", "{1.code.id}"])
+def test_a_case_stops_at_a_step_that_needs_what_an_earlier_answer_does_not_have(reference: str) -> None:
+    """The answers so far are given, and the next case starts from the same rows."""
+    app = SmallApp([Answer(404, [], {"code": "not_found", "items": []}, True)], {})
+    steps = [{"call": "POST /a"}, {"call": "GET /a", "headers": {"Key": reference}}, {"call": "GET /b"}]
+    got = _played(Player(app), steps)
+    assert got == {
+        "answers": [{"status": 404, "body": {"code": "not_found", "items": []}}],
+        "stopped": f"a later step needs {reference}, which answer 1 does not have",
+    }
+    assert (len(app.asked), app.put_back_times) == (1, 1)
+
+
+def _played(player: Player, steps: list[dict]) -> dict | str:
+    try:
+        return player.play({"steps": steps})
+    except (LookupError, TypeError) as error:
+        return repr(error)
 
 
 def test_an_answer_shows_the_headers_that_are_not_on_every_answer() -> None:
     every = [("content-type", "application/json"), ("x-frame-options", "DENY"), ("x-request-id", TWO), ("date", "now")]
-    other = [("x-frame-options", "DENY"), ("x-request-id", ONE), ("retry-after", "7"), ("vary", "a"), ("vary", "b")]
+    other = [("x-frame-options", "DENY"), ("x-request-id", ONE), ("vary", "a"), ("vary", "b")]
     app = SmallApp([Answer(200, every, {}, True), Answer(429, other, "", False), Answer(500, other[1:2], {"r": ONE}, True)], {})
     player = Player(app)
     assert player.every_answer({"call": "GET /me"}) == {
@@ -173,7 +195,7 @@ def test_an_answer_shows_the_headers_that_are_not_on_every_answer() -> None:
         "x-request-id": "<request>",
     }
     assert player.play({"steps": [{"call": "GET /a"}, {"call": "GET /b"}]})["answers"] == [
-        {"status": 429, "headers": {"retry-after": "<seconds>", "vary": "a, b"}},
+        {"status": 429, "headers": {"vary": "a, b"}},
         {
             "status": 500,
             "headers": {"content-type": "missing", "x-frame-options": "missing"},
@@ -211,26 +233,46 @@ def test_a_case_waits_for_midnight_to_pass(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def kinds(want: Any, got: Any) -> list[str]:
-    return [kind_of(where, what) for where, what in differences(want, got)]
+    return [getattr(difference, "kind", "without a kind") for difference in differences(want, got)]
 
 
 @pytest.mark.parametrize(
     ("want", "got", "expected"),
     [
-        ({"a": 1}, {"a": 1, "b": 2}, ["b is new"]),
-        ({"a": 1, "b": {"c": 2}}, {"a": 1, "b": {}}, ["b.c is gone"]),
+        ({"a": 1}, {"a": 1, "b": 2}, ["b is new: 2"]),
+        ({"a": 1}, {"a": 1, "b": {"c": 2}}, ['b is new: {"c": 2}']),
+        ({"a": 1, "b": {"c": 2}}, {"a": 1, "b": {}}, ["b.c is gone: 2"]),
         ({"a": "x"}, {"a": "y"}, ['a "x" became "y"']),
         ({"a": 1}, {"a": True}, ["a 1 became true"]),
         ({"a": 1}, {"a": "1"}, ['a 1 became "1"']),
         ({"a": None}, {"a": {}}, ["a null became {}"]),
-        ({"a": [1]}, {"a": [1, 2]}, ["a 1 entries became 2"]),
-        ({"a": [1, 2, 3]}, {"a": [1, 3]}, ["a 3 entries became 2"]),
-        ({"a": [1, 2]}, {"a": [7, 2, 3]}, ["a 2 entries became 3, and those that stay differ"]),
         ({"a": [{"b": 1}, {"b": 2}]}, {"a": [{"b": 1}, {"b": 2}]}, []),
     ],
 )
 def test_a_difference_says_what_is_the_matter(want: Any, got: Any, expected: list[str]) -> None:
     assert kinds(want, got) == expected
+
+
+@pytest.mark.parametrize(
+    ("want", "got", "expected"),
+    [
+        ([1], [1, 2], ["[] is new: 2"]),
+        ([1, 2, 3], [1, 3], ["[] is gone: 2"]),
+        ([], [1, 1], ["[] is new: 1"] * 2),
+        ([1, 2], [7, 2, True], ["[] 1 became 7", "[] is new: true"]),
+        # The entry that has the most in common stays, not the one at the same place.
+        ([{"id": 1, "n": 1}], [{"id": 2, "n": 1}, {"id": 1, "n": 1}], ['[] is new: {"id": 2, "n": 1}']),
+        ([{"id": 1}], [{"id": 1, "more": 2}, {"id": 1}], ['[] is new: {"id": 1, "more": 2}']),
+        (
+            [{"id": 1, "role": 10}, {"id": 2, "role": 10}],
+            [{"id": 1, "role": 30, "hash": "x"}, {"id": 2, "role": 10}, {"id": 3, "role": 10}],
+            ["[].role 10 became 30", '[].hash is new: "x"', '[] is new: {"id": 3, "role": 10}'],
+        ),
+        ([{"new": {"a": 1, "b": 2}}], [{"gone": 1}, {"new": {"a": 1, "b": 3}}], ['[] is new: {"gone": 1}', "[].new.b 2 became 3"]),
+    ],
+)
+def test_an_entry_more_or_less_is_named_and_the_others_are_compared_one_by_one(want: list, got: list, expected: list[str]) -> None:
+    assert sorted(kinds(want, got)) == sorted(expected)
 
 
 def test_a_kind_is_the_same_for_every_entry_of_a_list() -> None:
@@ -303,7 +345,7 @@ def test_a_kind_is_reported_once_with_its_cases_and_its_command(folder: pathlib.
     found = Book(folder).compare(Recited(CHANGED))
     assert found == {
         SENTENCE: ["a: one", "b: three"],
-        "answers[].body.hint is new": ["a: one"],
+        'answers[].body.hint is new: "look elsewhere"': ["a: one"],
         'answers[].body.detail "Not yours." became "Never."': ["a: two"],
         NOT_RECORDED: ["b: new"],
     }
@@ -333,10 +375,131 @@ def test_accept_takes_one_kind_and_changes_no_other_line(folder: pathlib.Path) -
 
 def test_accept_puts_a_new_field_where_the_answer_has_it_and_takes_a_gone_one_away(folder: pathlib.Path) -> None:
     got = {"answers": [{"status": 404, "body": {"code": "x", "hint": "h", "detail": "Not here."}}], "rows": {}}
-    Book(folder).compare(Recited(AS_RECORDED | {"one": got}), accept="answers[].body.hint is new")
+    player, kind = Recited(AS_RECORDED | {"one": got}), 'answers[].body.hint is new: "h"'
+    assert kind in Book(folder).compare(player)
+    Book(folder).compare(player, accept=kind)
     assert '"body": {"code": "x", "hint": "h", "detail": "Not here."}' in "\n".join(texts(folder)["a.json"])
-    Book(folder).compare(Recited(AS_RECORDED), accept="answers[].body.hint is gone")
+    Book(folder).compare(Recited(AS_RECORDED), accept='answers[].body.hint is gone: "h"')
     assert "hint" not in "\n".join(texts(folder)["a.json"])
+
+
+def with_headers(got: dict, **headers: str) -> dict:
+    return got | {"answers": [{"status": answer["status"], "headers": headers, "body": answer["body"]} for answer in got["answers"]]}
+
+
+def with_rows(got: dict, table: str, *rows: dict) -> dict:
+    return got | {"rows": got["rows"] | {table: [{"new": row} for row in rows]}}
+
+
+ONE_ROW = {"action": "read", "target_type": "Note"}
+MEANT_ROW, OTHER_ROW = {"action": "seen", "target_type": "Project"}, {"action": "seen", "target_type": "Journal"}
+
+
+@pytest.mark.parametrize(
+    ("was", "now", "meant", "other"),
+    [
+        (
+            AS_RECORDED,
+            {"one": with_headers(refused("Not here."), link="</a>"), "two": with_headers(refused("Not yours.", 403), vary="b")},
+            'answers[].headers.link is new: "</a>"',
+            'answers[].headers.vary is new: "b"',
+        ),
+        (
+            AS_RECORDED,
+            {"one": with_headers(refused("Not here."), link="</a>", vary="b")},
+            'answers[].headers.link is new: "</a>"',
+            'answers[].headers.vary is new: "b"',
+        ),
+        (
+            AS_RECORDED | {"one": with_headers(refused("Not here."), link="</a>", vary="b")},
+            {"one": refused("Not here.")},
+            'answers[].headers.link is gone: "</a>"',
+            'answers[].headers.vary is gone: "b"',
+        ),
+        (
+            AS_RECORDED | {name: with_rows(refused("Not here."), "audit_event", ONE_ROW) for name in ("one", "three")},
+            {
+                "one": with_rows(refused("Not here."), "audit_event", ONE_ROW, MEANT_ROW),
+                "three": with_rows(refused("Not here."), "audit_event", OTHER_ROW, ONE_ROW),
+            },
+            f'rows.audit_event[] is new: {json.dumps({"new": MEANT_ROW})}',
+            f'rows.audit_event[] is new: {json.dumps({"new": OTHER_ROW})}',
+        ),
+        (
+            AS_RECORDED,
+            {"one": with_rows(refused("Not here."), "audit_event", MEANT_ROW, OTHER_ROW)},
+            f'rows.audit_event[] is new: {json.dumps({"new": MEANT_ROW})}',
+            f'rows.audit_event[] is new: {json.dumps({"new": OTHER_ROW})}',
+        ),
+        (
+            AS_RECORDED | {"one": with_rows(refused("Not here."), "audit_event", MEANT_ROW, OTHER_ROW)},
+            {"one": refused("Not here.")},
+            f'rows.audit_event[] is gone: {json.dumps({"new": MEANT_ROW})}',
+            f'rows.audit_event[] is gone: {json.dumps({"new": OTHER_ROW})}',
+        ),
+    ],
+    ids=["headers of two cases", "headers of one answer", "headers gone", "rows of two cases", "rows of a new table", "rows gone"],
+)
+def test_a_meant_difference_and_another_beside_it_are_two_kinds(
+    folder: pathlib.Path, was: dict, now: dict, meant: str, other: str
+) -> None:
+    """The kind names the header or the row. Taking the one leaves the other as it was."""
+    content = {"cases": [recorded("one", was["one"]), recorded("two", was["two"])]}
+    (folder / "a.json").write_text(Book.text_of("a.json", content), encoding="utf-8")
+    content = {"cases": [recorded("three", was["three"])]}
+    (folder / "b.json").write_text(Book.text_of("b.json", content), encoding="utf-8")
+    player = Recited(was | now)
+    assert sorted(Book(folder).compare(player)) == sorted([meant, other])
+    Book(folder).compare(player, accept=meant)
+    assert list(Book(folder).compare(player)) == [other]
+    Book(folder).compare(player, accept=other)
+    assert Book(folder).compare(player) == {}
+    assert {name: case["rows"] for name, case in Book(folder).cases()} == {
+        f"{file}: {name}": (was | now)[name]["rows"] for file, name in (("a", "one"), ("a", "two"), ("b", "three"))
+    }
+    written = "\n".join(line for lines in texts(folder).values() for line in lines)
+    assert "[]" not in written and '"headers": {}' not in written, "what an answer does not have is not written"
+
+
+def test_an_answer_that_a_later_step_needs_can_still_be_taken(tmp_path: pathlib.Path) -> None:
+    """The case is red with its name, and its other answers and its rows stay as they were."""
+    steps = [
+        {"call": "POST /a", "answer": {"status": 201, "body": {"id": "x"}}},
+        {"call": "GET /a/{1.id}", "answer": {"status": 200, "body": {"id": "x"}}},
+    ]
+    rows = {"note": [{"gone": "<note 1>"}]}
+    case, new = {"name": "one", "steps": steps, "rows": rows}, {"name": "new", "steps": [{"call": "POST /a"}, {"call": "GET /{1.id}"}]}
+    every = {"asked": {"call": "GET /me"}, "headers": {"vary": "a"}}
+    for name, content in {"every-answer.json": every, "a.json": {"cases": [case, new]}}.items():
+        (tmp_path / name).write_text(Book.text_of(name, content), encoding="utf-8")
+
+    def compare(**options: Any) -> dict | str:
+        refusal = Answer(409, [("vary", "a")], {"id": 1}, True)._replace(body={"code": "x"})
+        app = SmallApp([Answer(200, [("vary", "a")], {}, True), refusal, refusal], {})
+        try:
+            return Book(tmp_path).compare(Player(app), **options)
+        except LookupError as error:
+            return repr(error)
+
+    stopped = "a later step needs {1.id}, which answer 1 does not have"
+    status, field, other = "answers[].status 201 became 409", 'answers[].body.code is new: "x"', 'answers[].body.id is gone: "x"'
+    found = compare()
+    assert found == {status: ["a: one"], field: ["a: one"], other: ["a: one"], stopped: ["a: one"], NOT_RECORDED: ["a: new"]}
+    line = next(lines for lines in report(found).split("\n\n") if stopped in lines)
+    assert "a: one" in line and "--accept" not in line and "by hand" in line
+    compare(accept=status)
+    steps[0]["answer"]["status"] = 409
+    assert json.loads((tmp_path / "a.json").read_text(encoding="utf-8")) == {"cases": [case, new]}
+    assert compare(record=True) == {field: ["a: one"], other: ["a: one"], stopped: ["a: one", "a: new"]}
+    assert json.loads((tmp_path / "a.json").read_text(encoding="utf-8")) == {"cases": [case, new]}
+
+
+def test_a_case_that_shows_a_kind_twice_is_counted_once(folder: pathlib.Path) -> None:
+    got = refused("Not here.")
+    case = {"name": "one", "steps": [recorded("one", got)["steps"][0]] * 2, "rows": {}}
+    (folder / "a.json").write_text(Book.text_of("a.json", {"cases": [case]}), encoding="utf-8")
+    twice = {"answers": refused("Gone.")["answers"] * 2, "rows": {}}
+    assert Book(folder).compare(Recited(AS_RECORDED | {"one": twice})).get(SENTENCE) == ["a: one"]
 
 
 def test_accept_refuses_a_kind_that_no_case_shows(folder: pathlib.Path) -> None:
@@ -369,6 +532,15 @@ def test_record_fills_only_a_case_without_an_answer(folder: pathlib.Path) -> Non
     assert NOT_RECORDED not in Book(folder).compare(Recited(CHANGED))
 
 
+def test_record_writes_down_the_headers_of_every_answer(folder: pathlib.Path) -> None:
+    before = texts(folder)["every-answer.json"]
+    asked = {"asked": json.loads("\n".join(before))["asked"]}
+    (folder / "every-answer.json").write_text(Book.text_of("every-answer.json", asked), encoding="utf-8")
+    assert Book(folder).compare(Recited(AS_RECORDED)) == {NOT_RECORDED: ["every-answer", "b: new"]}
+    assert Book(folder).compare(Recited(AS_RECORDED), record=True) == {}
+    assert texts(folder)["every-answer.json"] == before
+
+
 def test_a_case_with_half_its_answers_is_red_and_record_leaves_it_alone(folder: pathlib.Path) -> None:
     content = json.loads("\n".join(texts(folder)["a.json"]))
     content["cases"][0]["steps"].append({"as": "admin", "call": "GET /api/v1/notes/1"})
@@ -391,6 +563,36 @@ def test_a_line_holds_one_thing_that_holds_nothing_further() -> None:
     assert Book.text_of("a.json", {"items": [{"id": 1, "tags": []}, {"id": 2, "tags": ["x"]}], "total": 2}) == (
         '{\n  "items": [\n    {"id": 1, "tags": []},\n    {\n      "id": 2,\n      "tags": ["x"]\n    }\n  ],\n  "total": 2\n}\n'
     )
+
+
+# -- the app --------------------------------------------------------------------------------------
+
+
+def test_the_settings_of_the_machine_do_not_reach_the_app(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Neither what the environment of the run says, nor a ``.env`` beside the example app."""
+    seen: list[dict[str, Any]] = []
+
+    def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        seen.append(options)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    def serve(command: list[str], **options: Any) -> None:
+        seen.append(options)
+        raise ChildProcessError("far enough")
+
+    monkeypatch.setattr(outside_app.subprocess, "run", run)
+    monkeypatch.setattr(outside_app.subprocess, "Popen", serve)
+    for name in ("PAGINATION_DEFAULT_LIMIT", "TERP_EDGE_HOPS", "DATABASE_POOL", "COVERAGE_PROCESS_START", "WEB_CONCURRENCY"):
+        monkeypatch.setenv(name, "2")
+    with pytest.raises(ChildProcessError):
+        outside_app.started("postgresql+psycopg://example.invalid/x", tmp_path).__enter__()
+    own = {"DATABASE_URL", "ENVIRONMENT", "SECRET_KEY", "BACKEND_CORS_ORIGINS", "TERP_EDGE_HOPS", "FILES_STORAGE_ROOT", "PYTHONPATH"}
+    machine = {"PATH", "HOME", "LANG", "TMPDIR", "LD_LIBRARY_PATH"}
+    assert [options["env"]["ENVIRONMENT"] for options in seen] == ["local", "production"]
+    for options in seen:
+        assert own <= set(options["env"]) and set(options["env"]) - own <= machine
+        assert (options["env"]["TERP_EDGE_HOPS"], options["env"]["PATH"]) == ("1", os.environ["PATH"])
+        assert options["cwd"] == tmp_path, "settings are read from a .env in the working folder too"
 
 
 # -- the command ----------------------------------------------------------------------------------

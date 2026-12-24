@@ -78,15 +78,17 @@ def meet(
 ) -> list[int]:
     """Send *asked* so that they all wait for *table* at one moment; the status of each.
 
-    They go to the instances by turns. *waiting* is how many must have waited together: all of
-    them, unless some are meant to be answered before.
+    They go to the instances by turns, and each instance must have had one. *waiting* is how many
+    must have waited together: all of them, unless some are meant to be answered before.
     """
     address = app.new_address()
+    reached: set[int] = set()
     needed = len(asked) if waiting is None else waiting
 
     def send(turn: int, one: Asked) -> int:
         method, path = one.call.split(" ")
         instance = turn % instances
+        reached.add(app.ports[instance])
         return app.send(method, path, one.body, one.headers, person=one.person, address=address, instance=instance).status
 
     with ThreadPoolExecutor(len(asked)) as pool, held(app, table) as let_go:
@@ -104,7 +106,14 @@ def meet(
         let_go()
         statuses = [future.result() for future in sent]
     assert blocked >= needed, f"{blocked} of {len(asked)} requests waited together: {statuses}"
+    assert len(reached) == instances, f"the requests went to {len(reached)} of {instances} instances"
     return statuses
+
+
+def a_request_that_does_not_wait_is_no_meeting(app: ExampleApp) -> None:
+    """What the other situations rely on: ``meet`` is red when the requests did not meet."""
+    with pytest.raises(AssertionError, match="0 of 2 requests waited together"):
+        meet(app, "note", [Asked("editor", "GET /api/v1/notes/")] * 2)
 
 
 def _one(app: ExampleApp, query: str, *values: Any) -> Any:
@@ -199,6 +208,7 @@ def the_database_closes_every_connection(app: ExampleApp) -> None:
 
 
 SITUATIONS = [
+    a_request_that_does_not_wait_is_no_meeting,
     six_people_save_the_same_note,
     one_address_is_made_five_times,
     one_repeat_key_comes_five_times,
