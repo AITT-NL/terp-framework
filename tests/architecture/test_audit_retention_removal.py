@@ -30,6 +30,7 @@ from terp.core import (
 )
 from terp.core._internal.session_guard import WriteGuardedSession, enter_write_unit, read_only_request
 from terp.core.logging import request_id_ctx
+from terp.core.runtime import runtime_seams
 from terp.core.testing import InstallAudit
 from tests.architecture.audit_retention_fixtures import (
     Clock,
@@ -358,3 +359,21 @@ def test_a_database_error_costs_one_write_and_not_every_write(
         finally:
             app.dispose()
         assert left(engine) == []
+
+
+def test_a_test_starts_with_a_look_and_leaves_no_rest_behind(terp_db_url: str) -> None:
+    """The rest of a day is state of the process, so the test plugin isolates it (terp.core.runtime)."""
+    seam = next(seam for seam in runtime_seams() if seam.name == "audit_retention")
+    before = seam.capture()
+    with migrated(terp_db_url) as engine:
+        record(engine, 100)
+        add_rows(engine, 101)
+        write(engine, 100)
+        add_rows(engine, 102)
+        resting = seam.capture()
+        assert resting != before
+        seam.reset()
+        assert seam.capture() == before
+        seam.restore(resting)
+        write(engine, 100)
+        assert left(engine) == ["102"]

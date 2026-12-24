@@ -246,6 +246,28 @@ def test_without_an_app_folder_nothing_is_recorded(
     assert _recorded(engine)[0] == 300
 
 
+def test_an_app_without_the_audit_package_records_nothing(
+    migrate: Migrate, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    migrate(None)
+    record(engine, 300)
+    # What Python says of a package that is not installed.
+    monkeypatch.setitem(sys.modules, "terp.capabilities.audit.retention", None)
+    monkeypatch.delattr("terp.capabilities.audit.retention", raising=False)
+    assert migrate(_keep(100)) == ("", "")
+    assert _recorded(engine)[0] == 300
+
+
+def test_a_database_without_the_triggers_gets_no_statement(
+    tmp_path: pathlib.Path, own_modules: None
+) -> None:
+    from terp.cli.audit_retention import record_retention
+
+    (tmp_path / "control_plane.py").write_text(_PLANE.format(audit=_keep(100)))
+    assert record_retention(tmp_path / "app", "mysql", None) == ""
+    assert "INSERT INTO audit_retention" in record_retention(tmp_path / "app", "sqlite", None)
+
+
 def test_a_role_that_does_not_own_the_table_is_told_and_changes_nothing(
     terp_pg_url: str,
     tmp_path: pathlib.Path,
@@ -265,7 +287,7 @@ def test_a_role_that_does_not_own_the_table_is_told_and_changes_nothing(
             main(["migrate", "upgrade", "--database-url", url, *options])
         said = capsys.readouterr()
         assert len(said.err.splitlines()) == 1
-        assert "stays as it was" in said.err and "rt-secret" not in said.err
+        assert "stays as it was" in said.err and "owner of the tables" in said.err
         assert _recorded(owner)[0] == 900
     finally:
         owner.dispose()

@@ -56,7 +56,13 @@ def _reset_runtime_functions() -> set[str]:
 
 def test_every_reset_runtime_function_is_a_registered_seam() -> None:
     """A ``reset_*_runtime`` that no seam owns would silently escape test isolation."""
-    registered = {seam.reset.__name__ for seam in runtime_seams()}
+    # A capability another test imported may have a seam of its own, which its own tests hold
+    # (test_audit_retention_removal.py).
+    registered = {
+        seam.reset.__name__
+        for seam in runtime_seams()
+        if seam.reset.__module__.startswith("terp.core.")
+    }
     assert _reset_runtime_functions() == registered
 
 

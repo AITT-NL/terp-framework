@@ -43,10 +43,9 @@ def _declared(app_root: pathlib.Path) -> AuditPolicy | None:
     except (Exception, SystemExit) as exc:  # whatever the app's own code raises on import
         if isinstance(exc, ModuleNotFoundError) and exc.name == _MODULE:
             return None
-        # The kind and not the text, which can repeat a value of the app's settings.
         raise MigrationError(
-            f"audit log: control_plane:control_plane cannot be imported ({type(exc).__name__}), "
-            f"so {_UNCHANGED}"
+            f"audit log: control_plane:control_plane cannot be imported, so {_UNCHANGED}. "
+            "terp inspect control-plane shows why"
         ) from exc
     if not isinstance(plane, ControlPlane):
         raise MigrationError(
@@ -115,8 +114,10 @@ def _record(connection: Connection, days: int | None) -> str:
             )
             return _waiting(days, starts_at, *connection.execute(old).one())
     except DBAPIError as exc:
-        said = str(exc.orig).partition("\n")[0]
-        raise MigrationError(f"audit log: the database answered {said!r}, so {_UNCHANGED}") from exc
+        raise MigrationError(
+            f"audit log: the database did not take the declared days, so {_UNCHANGED}. Run terp "
+            "migrate upgrade again, as the owner of the tables"
+        ) from exc
     if before.days == days:
         return ""
     return f"audit log: rows older than {days} days are deleted, it was {before.days} days"

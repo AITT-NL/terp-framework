@@ -197,6 +197,8 @@ def test_a_capability_history_is_read_from_its_installed_wheel(tmp_path: pathlib
         "audit": [
             {"revision": "3a9d71c5e40f", "ordinal": 1, "kind": "opaque", "operation": "execute: ?"},
             {"revision": "3a9d71c5e40f", "ordinal": 2, "kind": "opaque", "operation": "execute: ?"},
+            {"revision": "c41e7f0a96d2", "ordinal": 1, "kind": "opaque", "operation": "execute: ?"},
+            {"revision": "c41e7f0a96d2", "ordinal": 2, "kind": "opaque", "operation": "execute: ?"},
         ],
         "webhooks": [
             {"revision": "8f1c4a2d9b3e", "ordinal": 1, "kind": "type", "operation": "alter_column webhook_subscription.secret"},
