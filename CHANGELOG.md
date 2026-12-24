@@ -78,7 +78,10 @@ decision, 0001 onwards.
   with `AccountDeletion.REMOVE` and the framework's own sign-in. The account was deleted, but the
   answer was a 403 `permission_denied`, so the person read that it was refused. The answer is now
   a 204. The refresh tokens of the account are marked as revoked in the same write that deletes it.
-  Their rows used to stay without that mark. When one part fails, nothing has changed (ADR 0196).
+  Their rows used to stay without that mark. When one part fails, nothing has changed. When the
+  failure is a conflict, such as a reference that refuses, the account is then scrubbed instead, as
+  before. The log says so once that is saved, and it names a `refresh_revoker` that raised a
+  conflict as the other possible cause (ADR 0196).
 
 - **`UsersService.delete` revokes the refresh tokens of the account too.** It deleted the account
   and left their rows as they were. This happens in the write that deletes the account, when the

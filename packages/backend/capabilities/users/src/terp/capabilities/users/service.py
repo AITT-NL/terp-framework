@@ -278,9 +278,11 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
           replaced and its token epoch moved, which also revokes its refresh families. The
           row stays for references and the trail; the person's data goes.
         - ``remove=True``: the row is deleted, and its refresh families are revoked with it.
-          When a reference the app declared refuses the delete, the delete's own write has
-          rolled back, so nothing has changed, and the account is closed the first way instead,
-          with a warning that names the cause. The person's data goes either way.
+          When a reference the app declared refuses the delete, or the ``refresh_revoker``
+          raises a conflict, the delete's own write has rolled back, so nothing has changed, and
+          the account is closed the first way instead. A warning says so once that is saved. The
+          person's data goes either way. When that second write fails too, the error reaches the
+          caller and the account is as it was.
 
         With ``remove=True``, an account that somebody else saved since this transaction read
         it is neither removed nor scrubbed: 409 ``stale_data``, and the same call again closes
@@ -293,6 +295,7 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
             user = self.get(session, user_id)
             if self._is_last_active_admin(session, user):
                 raise LastAdminError()
+            refused: ConflictError | None = None
             if remove:
                 try:
                     with consume_write_credential(session, user_id, lock_subject):
@@ -300,14 +303,7 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
                 except StaleDataError:
                     raise  # Somebody saved the account since it was read. No reference refused.
                 except ConflictError as exc:
-                    _logger.warning(
-                        "closing account %s: a reference refused deleting its row, so it is "
-                        "scrubbed instead. To let a closed account's row be deleted, declare "
-                        "OnDelete.CASCADE or OnDelete.SET_NULL on that reference (ADR 0133); to "
-                        "keep the row, declare AccountDeletion.SCRUB (ADR 0196). %s",
-                        user_id,
-                        exc.log_context.get("integrity_error", ""),
-                    )
+                    refused = exc
                     user = self.get(session, user_id)
                 else:
                     return
@@ -317,6 +313,16 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
                 user.email = f"closed-{user.id.hex}@closed.invalid"
                 self._bump_token_version(user)
                 self._save(session, user, AuditAction.UPDATED)
+            if refused is not None:
+                _logger.warning(
+                    "closing account %s: a reference refused deleting its row, or the "
+                    "refresh_revoker raised a conflict, so it was scrubbed instead. To let a "
+                    "closed account's row be deleted, declare OnDelete.CASCADE or "
+                    "OnDelete.SET_NULL on that reference (ADR 0133); to keep the row, declare "
+                    "AccountDeletion.SCRUB (ADR 0196). %s",
+                    user_id,
+                    refused.log_context.get("integrity_error", ""),
+                )
 
     def revoke_sessions(self, session: Session, user_id: uuid.UUID) -> None:
         """Invalidate a user's outstanding tokens — the logout / forced-logout write.
