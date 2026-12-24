@@ -195,6 +195,15 @@ decision, 0001 onwards.
   It is a `ServiceDeclarationError`, which is a `TypeError`. `terp verify` shows the whole message,
   also in `deployment` and `api-client`. `terp guide service` says how a default order is declared.
 
+- **`openapi.json` says what an error looks like.** Every operation of a module now has a `default`
+  answer with the form all errors of the platform have: `code`, `detail`, `request_id`, and
+  sometimes `details`. A 422 is described as what it is: FastAPI's list of fields, or that same
+  form. Before, the document named only the list, so a client built from it had to guess every
+  other error, and the typed client gave `error.detail` the type of a list where a sentence can
+  come. What a route declares itself in `responses=` stays as it is. The two download routes of the
+  files module now declare their 206, a part of the file, and their 416. No answer of the app
+  changes (ADR 0278).
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
@@ -221,10 +230,32 @@ decision, 0001 onwards.
   the report asks for, or run the check again when it says that tests ran out of time. You install
   nothing and edit no file. A comment that excuses a `StringLiteral` mutant does nothing any more,
   and may go with its marker.
-- **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
-  `terp openapi` and regenerate the client typed from it. The tool calls these lines breaking. A
-  request with such a `null` was already refused, with a 409. Python code that builds one of these
-  update schemas leaves a field out instead of passing `None`.
+- **`openapi.json` changes for every app with a module.** Where the file is committed, `terp verify`
+  is red in `api-contract` until you write it again. Run this once, and commit `openapi.json`:
+
+  ```bash
+  uv run terp openapi
+  npm --prefix frontend run generate
+  ```
+
+  An app without a frontend needs the first line only. The first command lists what changed:
+  - "new error response default" and "error response 422 changed", for nearly every operation. The
+    document now says what an error looks like. None of these lines is breaking.
+  - In an app that mounts files, also "new success response 206" and "new error response 416" on
+    the two download routes. They always answered so when a client asks for a part of a file.
+    These lines are not breaking either.
+  - In an app that mounts users, groups, webhooks or files, also lines about fields that no longer
+    take `null`. The tool calls these breaking. A request with such a `null` was already refused,
+    with a 409. Python code that builds one of these update schemas leaves a field out instead of
+    passing `None`.
+- **A route of your own that answers with a redirect or a second success status** has to say so.
+  `openapi.json` now describes every answer that is not named as an error. Add it to the route, for
+  example `responses={307: {"description": "Goes to the page of the order."}}`, and run the two
+  commands above. Nothing turns red without it, and the route itself keeps working.
+- **TypeScript code that reads `error.detail` of a typed error as a list** no longer compiles, in the
+  check `frontend-typecheck`. It failed at run time on every error that is not a list of fields. Ask
+  `Array.isArray(error.detail)` first, or give the result to `unwrap`, which reads both forms. The
+  template and the framework's own screens need no change.
 - **A test that expects a 409 for an empty required field** now expects a 422 `required_value`. Code
   that caught `ConflictError` for it catches `ValidationFailedError`.
 - **A required column that a database trigger fills** needs `server_default=FetchedValue()` on the
