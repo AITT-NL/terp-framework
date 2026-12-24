@@ -53,8 +53,8 @@ function gotNoAnswer(error: unknown): boolean {
  *
  * A sign-in that did not work says why: the wording of the answer's code (`useErrorMessage`, so an
  * app's own words win), else the server's sentence for a code without one, else that the server
- * cannot be reached. A 401 reads "Check your credentials", whatever was wrong with them, and so
- * does an answer without a code.
+ * cannot be reached. A wrong address or password always reads "Check your credentials", and so do
+ * another 401 without a wording and an answer without a code.
  *
  * It renders no inline styles: the full-viewport page, the card, the brand row, both button
  * groups, the separator and the error line take their geometry and ink from the injected

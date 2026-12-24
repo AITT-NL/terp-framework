@@ -201,6 +201,12 @@ describe("LoginView says why the sign-in did not work", () => {
       FAILED,
       FAILED_NL,
     ],
+    [
+      "another 401 that has a wording",
+      refusal("invalid_token", "The token is invalid.", 401),
+      "Your session is invalid. Sign in again.",
+      "Je sessie is ongeldig. Log opnieuw in.",
+    ],
     ["too many attempts", TOO_MANY, WAIT, WAIT_NL],
     ["too many requests", refusal("rate_limited", "Too many requests.", 429), WAIT, WAIT_NL],
     ["a full line", refusal("password_checks_busy", "Too many passwords.", 503), WAIT, WAIT_NL],
@@ -225,6 +231,13 @@ describe("LoginView says why the sign-in did not work", () => {
     [
       "a refusal without a code",
       async () => new Response("<p>Bad gateway</p>", { status: 502 }),
+      FAILED,
+      FAILED_NL,
+    ],
+    ["a failing server without a code", async () => new Response(null, { status: 500 }), FAILED, FAILED_NL],
+    [
+      "a request that the API could not read",
+      async () => json({ detail: [{ loc: ["body", "email"], msg: "Too long." }] }, 422),
       FAILED,
       FAILED_NL,
     ],

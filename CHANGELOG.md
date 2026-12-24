@@ -435,9 +435,12 @@ decision, 0001 onwards.
   in `__init__`, in a subclass, or by an assignment after the class. Such a list worked, but the
   class itself declares no such field. Declare both in the body of the same class, or make `sortable`
   a `property`. A shared base that only names the order can leave `model` to its subclasses.
-- **A frontend test of your own that expects "Sign-in failed. Check your credentials."** after
-  another answer than a wrong address or password now finds the sentence for that answer. After a
-  429 it is "Too many requests at once. Wait a moment and try again."
+- **A frontend test of your own that expects "Sign-in failed. Check your credentials."** after no
+  answer, or after a refusal with a code such as a 429 or a 500 of the API, now finds the sentence
+  for it. After a 429 it is "Too many requests at once. Wait a moment and try again." Keep the old
+  sentence after a wrong address or password, after `mfa_required` (unless your app has words of its
+  own for that code), and after an answer without a code, such as the error page of a proxy or a
+  mocked 500 without a body.
 - **A sign-in screen of your own** needs no change. If it shows the `message` of the error, it now
   shows the server's sentence where it showed "login failed".
 
