@@ -35,6 +35,7 @@ from terp.core.aggregation import (
 )
 from terp.core.aggregation_http import StatisticsQueryDep, group_model
 from terp.core.aggregation_totals import totals_by_id
+from terp.core._service_declarations import ServiceDeclarationError
 from terp.core.base_service import BaseService, write_transaction
 from terp.core._transition_authority import bind_transition_principal
 from terp.core.row_access import RowAccess
@@ -369,6 +370,7 @@ __all__ = [
     "SecretsError",
     "SecurityConfig",
     "SecurityHeaders",
+    "ServiceDeclarationError",
     "SessionDep",
     "Settings",
     "Settled",

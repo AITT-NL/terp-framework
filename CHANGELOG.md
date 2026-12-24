@@ -191,6 +191,63 @@ decision, 0001 onwards.
   the review work as for every rule. The examples and the review print the days. A rule about today
   or about hours stays in the service (ADR 0271).
 
+- **A filter or sort declaration that cannot work is refused when the app starts.** `filterable`,
+  `sortable` and `default_sort` took anything. Words where a `SortField` belongs made every request
+  that sorts the list fail with a 500. A default order that `sortable` does not declare gave a 400
+  on every request that named no order. A sort by a relationship, or by a column that carries
+  `.desc()`, failed on every request that asked for it. Of two filters with one name only the last
+  one applied, and nothing said so. Such a service is now refused when Python reads its class, as a
+  wrong statistic already was. One message names the class, every mistake in it and what to write.
+  It is a `ServiceDeclarationError`, which is a `TypeError`. `terp verify` shows the whole message,
+  also in `deployment` and `api-client`. `terp guide service` says how a default order is declared.
+
+- **`openapi.json` says what an error looks like.** Every operation of a module now has a `default`
+  answer with the form all errors of the platform have: `code`, `detail`, `request_id`, and
+  sometimes `details`. A 422 is described as what it is: FastAPI's list of fields, or that same
+  form. Before, the document named only the list, so a client built from it had to guess every
+  other error, and the typed client gave `error.detail` the type of a list where a sentence can
+  come. What a route declares itself in `responses=` stays as it is. The two download routes of the
+  files module now declare their 206, a part of the file, and their 416. No answer of the app
+  changes (ADR 0278).
+
+- **`terp inspect access` shows what a list offers.** Beside each service a module declares stands
+  `list`: the filters, sort orders and figures a caller may ask for, each with its column, and the
+  order when nobody asks for one. `append_only` says whether a row can still change. A declaration
+  that code works out is `null`. The record `authz-surface.json` stays the same.
+
+- **`terp inspect schema` shows what a column gets when nobody gives a value.** Each column has
+  `default`: `{"value": ...}`, `{"computed": ...}` with the name of the function,
+  `{"database": ...}` for what the database fills in, or `null`. The record `rules-surface.json`
+  stays the same.
+
+- **`terp inspect control-plane --app app.main:build` reads the composed app.** It shows every module
+  the app mounts, those of installed capabilities included, without a `--module` for each. It also
+  shows the request limit and the body size of each path that has its own, such as sign-in, read
+  from the layers that enforce them. Without `--app` the command works as before.
+
+- **`terp inspect control-plane` shows the response headers, the session cookie, how long a session
+  lasts and the size of a page.** They are the values of the process that runs the command, so
+  `environment` stands beside them. With `--app` it also names the file types an upload may be.
+  Every key that was there keeps its name and its meaning.
+
+- **`terp verify` opens every read of the app once.** The new check `backend-reads` runs in `quick`,
+  `full` and `release`. It starts the app on an empty scratch database, asks each GET operation as an
+  administrator, saves two example rows through each POST operation of the app's modules, and asks
+  again. Red are an error nobody handled, a 500, a page that refuses its own sort or filter, and no
+  answer within 20 seconds, with a line of the app's code. A read that cannot be opened here, such as
+  one that calls another system, is named and is not red. Connections to other systems are refused.
+  The check itself writes nothing in the project; a file that the app's own code writes there stays
+  (ADR 0257).
+
+- **The sign-in screen says why it did not work.** It told everybody to check their credentials,
+  also after too many attempts, when the server failed and when no answer came. It now says to wait
+  a moment, that something went wrong on the server, or that the server cannot be reached, in the
+  language of the app. A wrong address or password reads as before. The app's own words for a code
+  (`errorMessages`) are used here too. Single sign-on does the same for a code that has a wording.
+
+- `auth.login` rejects with an `ApiError` when the server refused, so a sign-in screen of your own
+  can read its `code`. It was an `Error` that only said "login failed".
+
 ### Upgrade notes
 
 - **`copier update` adds `frontend/src/main.test.tsx`** to an app with a frontend. Where that test is
@@ -226,10 +283,32 @@ decision, 0001 onwards.
   the report asks for, or run the check again when it says that tests ran out of time. You install
   nothing and edit no file. A comment that excuses a `StringLiteral` mutant does nothing any more,
   and may go with its marker.
-- **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
-  `terp openapi` and regenerate the client typed from it. The tool calls these lines breaking. A
-  request with such a `null` was already refused, with a 409. Python code that builds one of these
-  update schemas leaves a field out instead of passing `None`.
+- **`openapi.json` changes for every app with a module.** Where the file is committed, `terp verify`
+  is red in `api-contract` until you write it again. Run this once, and commit `openapi.json`:
+
+  ```bash
+  uv run terp openapi
+  npm --prefix frontend run generate
+  ```
+
+  An app without a frontend needs the first line only. The first command lists what changed:
+  - "new error response default" and "error response 422 changed", for nearly every operation. The
+    document now says what an error looks like. None of these lines is breaking.
+  - In an app that mounts files, also "new success response 206" and "new error response 416" on
+    the two download routes. They always answered so when a client asks for a part of a file.
+    These lines are not breaking either.
+  - In an app that mounts users, groups, webhooks or files, also lines about fields that no longer
+    take `null`. The tool calls these breaking. A request with such a `null` was already refused,
+    with a 409. Python code that builds one of these update schemas leaves a field out instead of
+    passing `None`.
+- **A route of your own that answers with a redirect or a second success status** has to say so.
+  `openapi.json` now describes every answer that is not named as an error. Add it to the route, for
+  example `responses={307: {"description": "Goes to the page of the order."}}`, and run the two
+  commands above. Nothing turns red without it, and the route itself keeps working.
+- **TypeScript code that reads `error.detail` of a typed error as a list** no longer compiles, in the
+  check `frontend-typecheck`. It failed at run time on every error that is not a list of fields. Ask
+  `Array.isArray(error.detail)` first, or give the result to `unwrap`, which reads both forms. The
+  template and the framework's own screens need no change.
 - **A test that expects a 409 for an empty required field** now expects a 422 `required_value`. Code
   that caught `ConflictError` for it catches `ValidationFailedError`.
 - **A required column that a database trigger fills** needs `server_default=FetchedValue()` on the
@@ -379,6 +458,48 @@ decision, 0001 onwards.
   `terp rules check-data` lists the stored rows the new rule would refuse. The owner's sentence then
   comes in `details[0].msg` of the refusal, as for every declared rule, and no longer in `detail`. A
   test that reads it there turns the check `backend-tests` red until it reads the new place.
+- **A service with a wrong filter or sort declaration stops the app from starting.** `terp verify`
+  is red after the upgrade, in every check that loads the app, such as `rule-bounds`, `deployment`
+  and `api-client`. An app whose lists all open, with and without an order, can still have a filter
+  that never worked. The message says what to write. These three are the ones to expect:
+  - Words or dictionaries in `sortable` or `filterable`, such as `sortable = ("due_on",)` or
+    `sortable = ({"field": "due_on"},)`. Write `sortable = (SortField("due_on", Invoice.due_on),)`.
+  - `default_sort = ("-created_at",)` while `sortable` has no `created_at`. Add
+    `SortField("created_at", Invoice.created_at)` to `sortable`.
+  - A minus sign in the name of a sort, such as `SortField("-due_on", Invoice.due_on)`. Write
+    `SortField("due_on", Invoice.due_on)`, and keep `"-due_on"` in `default_sort`.
+- **Two filters or two sorts with one name are refused too.** Until now the last one applied, so
+  remove the earlier one to keep what the app does. To let a caller use both, give each a name of
+  its own. A service that adds to its parent's list, as in `filterable = (*Parent.filterable, ...)`,
+  cannot replace a field that way. Write the whole list there.
+- **A sort by a relationship is refused, and so is a sort by a column that carries `.asc()`,
+  `.desc()`, `.nulls_first()` or `.nulls_last()`.** Every request that asked for one failed. Write a
+  plain column in the `SortField`, and `"-due_on"` in `default_sort` for the descending order.
+- **A class with a `model` that names a `default_sort` is refused when its `sortable` comes later:**
+  in `__init__`, in a subclass, or by an assignment after the class. Such a list worked, but the
+  class itself declares no such field. Declare both in the body of the same class, or make `sortable`
+  a `property`. A shared base that only names the order can leave `model` to its subclasses.
+- **`terp verify` turns red in the new check `backend-reads` when a read does not open**, or when a
+  create fails on an example that fits its fields. That is an unhandled error, a 500, a list that
+  refuses its own sort or filter, or no answer within 20 seconds. It is red in `quick`, `full` and
+  `release`, from the update of `terp-cli` on. Run `terp verify --only backend-reads` and repair the
+  line it names. A create that cannot use a value refuses it with a declared error, not with an
+  unhandled one.
+- **An app that only starts with certain variables set** is red in the same check where they are
+  missing, so now in `quick` too. In `full` it already was. The text names the variable: set it, or
+  give it a default for `ENVIRONMENT=local`.
+- **A create whose limits do not say what a field takes** saves no example row, and the check says so.
+  Give the field an example: `Field(schema_extra={"examples": ["NL-2024"]})`.
+- **A read that cannot answer without another system** answers with a declared error when that system
+  is away or not configured, not with an unhandled one. The unhandled one is a 500 in production too.
+- **A frontend test of your own that expects "Sign-in failed. Check your credentials."** after no
+  answer, or after a refusal with a code such as a 429 or a 500 of the API, now finds the sentence
+  for it. After a 429 it is "Too many requests at once. Wait a moment and try again." Keep the old
+  sentence after a wrong address or password, after `mfa_required` (unless your app has words of its
+  own for that code), and after an answer without a code, such as the error page of a proxy or a
+  mocked 500 without a body.
+- **A sign-in screen of your own** needs no change. If it shows the `message` of the error, it now
+  shows the server's sentence where it showed "login failed".
 
 ## 0.54.0 — 2026-12-23
 

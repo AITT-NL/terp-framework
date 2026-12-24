@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from sqlalchemy import Column, Connection, event
-from sqlalchemy.orm import InstanceState, Mapper
+from sqlalchemy import Column, ColumnElement, Connection, Table, event
+from sqlalchemy.orm import ColumnProperty, InstanceState, Mapper
 
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 from terp.core.base_models import BaseTable
@@ -26,25 +26,60 @@ class RequiredValueError(ValidationFailedError):
     code = "required_value"
     default_message = "A required field needs a value."
 
-    def __init__(self, table: str, columns: dict[str, Column]) -> None:
+    def __init__(self, columns: dict[str, Column]) -> None:
         details = [
             ErrorDetail(code=self.code, loc=field, msg=f"{field} needs a value.") for field in columns
         ]
+        named = list(columns.values())
         super().__init__(
             " ".join(detail.msg for detail in details),
-            log_context={"table": table, "columns": [column.name for column in columns.values()]},
+            log_context={
+                "table": ", ".join(dict.fromkeys(column.table.name for column in named)),
+                "columns": [column.name for column in named],
+            },
             details=details,
         )
 
 
+def _behind(mapped: ColumnElement) -> Column | None:
+    """The column of a table that a mapped column shows; itself, for a class on a table.
+
+    None where that is not one column of a table: an expression, plain SQL, or a union that
+    takes the value from two places.
+    """
+    if len(mapped.base_columns) != 1:
+        return None
+    [column] = mapped.base_columns
+    return column if isinstance(column, Column) and isinstance(column.table, Table) else None
+
+
 def _required_columns(mapper: Mapper) -> dict[str, Column]:
-    """The mapped columns that may not be empty and that the framework does not fill, by field."""
+    """The columns that may not be empty and that the framework does not fill, by field.
+
+    A class may show more than the ORM writes for it. Beside the class's own table, the ORM
+    writes a table when the class has its whole key, and a column from one field only.
+    """
+    shown = {
+        column
+        for prop in mapper.column_attrs
+        for mapped in prop.columns
+        for column in mapped.base_columns
+    }
+
+    def written(column: Column, prop: ColumnProperty) -> bool:
+        table = column.table
+        return mapper.get_property_by_column(column) is prop and (
+            table is mapper.local_table
+            or (len(table.primary_key) > 0 and shown.issuperset(table.primary_key))
+        )
+
     return {
         prop.key: column
         for prop in mapper.column_attrs
-        if isinstance(column := prop.columns[0], Column)
+        if prop.key not in _MANAGED_INPUT_COLUMNS
+        and (column := _behind(prop.columns[0])) is not None
         and not column.nullable
-        and prop.key not in _MANAGED_INPUT_COLUMNS
+        and written(column, prop)
     }
 
 
@@ -79,7 +114,7 @@ def _judge_rows(mapper: Mapper, model: type) -> None:
     def refuse_empty(fields: Iterable[str], connection: Connection) -> None:
         empty = {field: required[field] for field in fields if _stores_nothing(required[field], connection)}
         if empty:
-            raise RequiredValueError(mapper.local_table.name, empty)
+            raise RequiredValueError(empty)
 
     def inserting(_mapper: Mapper, connection: Connection, state: InstanceState) -> None:
         values = state.dict
