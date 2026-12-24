@@ -752,6 +752,20 @@ def test_a_column_property_added_to_a_model_that_was_read_is_seen(judged) -> Non
     assert read() == ["Entry through Core, in the column property Counted.total"]
 
 
+def test_a_column_property_whose_expression_is_replaced_is_seen(judged) -> None:
+    class Replaced(BaseTable, table=True):
+        __tablename__ = "core_reads_replaced"
+
+    Replaced.total = column_property(select(func.sum(Entry.amount)).scalar_subquery())
+
+    def read() -> list[str]:
+        return scoping._core_only_reads(select(Replaced), {inspect(Replaced)})
+
+    assert (read(), read()) == ([], [])
+    inspect(Replaced).column_attrs["total"].columns[0] = select(func.sum(E.c.amount)).scalar_subquery()
+    assert read() == ["Entry through Core, in the column property Replaced.total"]
+
+
 def test_a_column_property_whose_sql_changes_is_judged_every_time(judged) -> None:
     own = _OwnFunction(select(func.sum(Entry.amount)).scalar_subquery())
 
