@@ -3349,9 +3349,9 @@ def test_verify_frontend_tests_only_skips_an_app_that_never_wired_a_suite(
 def test_a_declared_suite_with_no_test_files_yet_is_a_note_not_a_red(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """A freshly generated app declares `vitest run` and has no test file until its first
-    module, and vitest answers that with exit code 1. The README calls that checkout
-    gate-green, so the check must too -- while keeping vitest's own words in the output."""
+    """An app from before the template came with a test declares `vitest run` and has no test
+    file until its first module, and vitest answers that with exit code 1. The README called that
+    checkout gate-green, so the check must too -- while keeping vitest's own words in the output."""
     import terp.cli.verify as verify_module
 
     frontend = tmp_path / "frontend"

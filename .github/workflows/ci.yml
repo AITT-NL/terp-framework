@@ -880,28 +880,40 @@ jobs:
           # frontend lint refuses the probe's static strings) judges what was rendered.
           rm src/confirm-dialog.acceptance.test.tsx
 
-      # The step above ran the template's main.test.tsx in every layout: the app opens. No other
-      # check opens it, so one that stops with an error before its first screen has to be red
-      # there, with the sentence that says what to change.
+      # The step above ran the template's main.test.tsx in every layout: the app opens, up to the page
+      # to sign in. No other check of the full profile opens it, so one that stops before that page,
+      # or on it, has to be red there, with the sentence that says what is wrong.
       - name: See an app that does not open refused by its own tests
         if: matrix.variant == 'default-blank'
         working-directory: /tmp/acceptance-app/frontend
         run: |
           set -euo pipefail
-          cp layout-contract.json /tmp/layout-contract.json
+          # $1: what the red tests say. Outside GITHUB_ACTIONS, where vitest would put the failure
+          # that is wanted here on the page of this green job.
+          refused() {
+            if env -u GITHUB_ACTIONS npm test > /tmp/does-not-open.txt 2>&1; then
+              echo "an app that does not open passed its own tests: $1" >&2
+              exit 1
+            fi
+            grep -qF "$1" /tmp/does-not-open.txt || { cat /tmp/does-not-open.txt; exit 1; }
+          }
+          cp layout-contract.json src/main.tsx /tmp/
           node -e '
             const fs = require("node:fs");
             const declared = JSON.parse(fs.readFileSync("layout-contract.json", "utf8"));
             declared.shell = { ...declared.shell, navPlacement: "top" };
             fs.writeFileSync("layout-contract.json", JSON.stringify(declared));
           '
-          if npm test > /tmp/does-not-open.txt 2>&1; then
-            cat /tmp/does-not-open.txt
-            echo "an app that does not open passed its own tests" >&2
-            exit 1
-          fi
-          grep -F 'shell.navPlacement is "top"' /tmp/does-not-open.txt
+          refused 'shell.navPlacement is "top"'
           cp /tmp/layout-contract.json layout-contract.json
+
+          # A page to sign in of the app's own, which breaks: only a test that gets that far meets it.
+          echo 'export function SignIn(): never { throw new Error("this page to sign in breaks"); }' > src/SignIn.tsx
+          sed -i -e '1i import { SignIn } from "./SignIn";' -e 's|^renderTerpApp({$|&\n  login: <SignIn />,|' src/main.tsx
+          grep -q 'login: <SignIn />' src/main.tsx
+          refused 'this page to sign in breaks'
+          cp /tmp/main.tsx src/main.tsx
+          rm src/SignIn.tsx
 
       # frontend-diff-mutation (ADR 0232) as a generated app's CI runs it: Stryker and its vitest
       # runner from the template's own devDependencies, Terp's configuration, over changes made
