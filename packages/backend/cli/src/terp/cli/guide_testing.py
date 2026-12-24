@@ -1,6 +1,7 @@
 """The `terp guide testing` topic."""
 
-from terp.cli.guide_backend_reads import PARAGRAPH
+from terp.cli.guide_backend_calls import PARAGRAPH as CALLS
+from terp.cli.guide_backend_reads import PARAGRAPH as READS
 
 TOPIC = "\n".join(("""\
 Testing a Terp app (process-global runtime isolation)
@@ -129,7 +130,7 @@ code looks wrong, every test passes -- until the table has real data in it.
   is a claim about the SHAPE of the query, and the claim is that adding a row to the
   fixture must not change it -- so write the test with several rows in the fixture, or
   it cannot tell the two apart.
-""", PARAGRAPH, """\
+""", CALLS, READS, """\
 PROVE THE SEED IS DETERMINISTIC. `terp seed` may run on every boot and a fresh
 environment is seeded from nothing, so a seed owes two things: a second run on the same
 database writes NOTHING, and two fresh databases it seeds hold the SAME data. Comparing

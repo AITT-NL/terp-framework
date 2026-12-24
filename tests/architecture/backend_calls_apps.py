@@ -15,7 +15,7 @@ from typing import Any
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _TEMPLATE = _REPO_ROOT / "template" / "project"
 
-#: A service that leaves the audit action out of a save, on line 27.
+#: A service that leaves the audit action out of a save, on its last line.
 INVOICES = '''"""Invoices, and the button that approves one."""
 
 import uuid

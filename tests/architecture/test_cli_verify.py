@@ -3657,7 +3657,7 @@ def test_the_dependency_hygiene_runner_is_reached_through_the_dispatch(
         lambda root: (0, "note: reached the runner"),
     )
     monkeypatch.setitem(
-        PROFILES, "quick", (verify_module._DEPENDENCY_HYGIENE,)
+        PROFILES, "quick", (verify_module.DEPENDENCY_HYGIENE,)
     )
     with pytest.raises(SystemExit) as excinfo:
         main(["verify", "--profile", "quick", "--root", str(tmp_path), "--format", "json"])

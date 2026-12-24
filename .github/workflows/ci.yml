@@ -633,6 +633,9 @@ jobs:
           # is grown: a fresh render was red here once, over the template's own seed
           # module, and only the hub variant ran deptry, after it had been grown.
           uv run deptry .
+          # The first run of ty from the wheels and the render's own dev group (ADR 0256): the
+          # check is red without its settings file, without ty and for a wrong call.
+          uv run terp verify --only backend-calls
 
       # diff-mutation (ADR 0232) as a generated app's CI runs it: the render's whole suite in
       # mutmut's copy, its architecture-gate module left out, over a change planted here. A

@@ -254,9 +254,14 @@ npm --prefix frontend run lint        # frontend boundary lint + budget
 npm --prefix frontend run build       # the production build CI ships
 {% endif %}```
 
-Eight of the profile's checks ask questions the test suite cannot, and each of them
+Nine of the profile's checks ask questions the test suite cannot, and each of them
 reddens for a reason no test failure will explain:
 
+- `backend-calls` — does a call leave out what its function needs? It finds the Python calls
+  that raise a `TypeError` whenever their line runs, such as `self._save(session, row)`
+  without its action, and a file that is no valid Python. Correct the call at the line it
+  names. It does not check types: a wrong type of argument, or a schema made without a
+  required field, passes (`uv run terp guide testing`).
 - `backend-reads` — does every read of this app open? It starts the app on an empty scratch
   database and asks each GET operation once, saves example rows through your own POST
   operations, and asks again. A 500, an error nobody handled, a page that refuses its own

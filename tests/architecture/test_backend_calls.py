@@ -49,7 +49,7 @@ def test_a_service_that_leaves_out_an_argument_is_red(tmp_path):
     place, sentence = text.splitlines()
     assert code == 1
     assert place.startswith(f"app/modules/invoices/service.py:{line}: No argument provided for required parameter `action`")
-    assert place.endswith("`Invoices._save` [missing-argument]"), place
+    assert place.endswith("`BaseService._save` [missing-argument]"), place
     assert "raises a TypeError when its line runs" in sentence
     assert "uv run terp guide api --only <Name>" in sentence
 
@@ -258,7 +258,7 @@ def test_a_byte_order_mark_does_not_hide_a_comment(tmp_path):
 
 def test_a_broken_file_with_a_comment_is_red_and_not_a_crash(tmp_path):
     root = project(tmp_path, {"app/a.py": "x = (1,  # ty: ignore\n"})
-    assert "app/a.py:1" in found(root) and "[invalid-syntax]" in calls(root)[1]
+    assert found(root) == ["app/a.py:2 [invalid-syntax]"]
 
 
 def test_cast_is_the_way_past_a_false_alarm(tmp_path):
