@@ -508,7 +508,8 @@ def test_a_row_of_a_join_is_refused_by_the_table_of_the_field(
         OrderedLine,
         order.join(line),
         properties={name: order.c[name] for name in of_both}
-        | {f"line_{name}": line.c[name] for name in of_both},
+        | {f"line_{name}": line.c[name] for name in of_both}
+        | {"id": [order.c.id, line.c.order_id], "label": line.c.label_text},
     )
     configure_mappers()
     row = inspect(OrderedLine).class_manager.new_instance()
@@ -517,7 +518,7 @@ def test_a_row_of_a_join_is_refused_by_the_table_of_the_field(
     session.add(row)
     refusal = _refusal(session.flush)
     assert _fields(refusal) == ["label"]
-    assert refusal.log_context == {"table": "required_line", "columns": ["label"]}
+    assert refusal.log_context == {"table": "required_line", "columns": ["label_text"]}
 
 
 @pytest.mark.usefixtures("deployed")
