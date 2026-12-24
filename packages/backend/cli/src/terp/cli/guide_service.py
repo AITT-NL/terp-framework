@@ -28,6 +28,8 @@ For fields that nobody may change in some states, such as after approval, see te
   with a 409 stale_data, because get and find note the version of the row they hand out.
   They note it until the transaction ends, so keep the check and the write in one. Other
   reads (a list, base_query()) note nothing: hold such a row in a variable until the write.
+  To decide on the newest row while others wait, lock it with with_for_update() and check it
+  then: what you read under the lock counts as checked, also when you read the row before.
 - A rule that counts OTHER rows ("a tool with an open loan stays") needs more, because a
   loan can arrive after the count. If the tool is really removed, let the reference refuse:
   declared RESTRICT or NO_ACTION (terp guide references), it answers 409 conflict.

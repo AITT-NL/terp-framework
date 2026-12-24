@@ -547,6 +547,17 @@ def test_a_lock_that_the_write_itself_takes_is_no_new_check(engine, change) -> N
     assert _stored(engine, key) == "paid"
 
 
+def test_after_a_lock_that_a_write_itself_takes_a_read_is_no_new_check(engine) -> None:
+    key, other, bills = _new(engine), _new(engine), _Bills()
+    with Session(engine) as session, pytest.raises(StaleDataError), write_transaction(session):
+        bills.check(session, key)
+        _save(engine, key, "paid")
+        BaseService.delete(_LockedBills(), session, other)
+        assert bills.get(session, key).status == "paid"  # read again, and not for the check
+        BaseService.delete(bills, session, key)
+    assert _stored(engine, key) == "paid"
+
+
 def test_a_row_that_a_merge_adds_under_a_lock(engine) -> None:
     """SQLAlchemy reports such a row as loaded, without the statement that loaded it."""
     key, bills = _new(engine), _Bills()
