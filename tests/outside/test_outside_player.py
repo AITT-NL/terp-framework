@@ -169,19 +169,11 @@ def test_a_case_stops_at_a_step_that_needs_what_an_earlier_answer_does_not_have(
     """The answers so far are given, and the next case starts from the same rows."""
     app = SmallApp([Answer(404, [], {"code": "not_found", "items": []}, True)], {})
     steps = [{"call": "POST /a"}, {"call": "GET /a", "headers": {"Key": reference}}, {"call": "GET /b"}]
-    got = _played(Player(app), steps)
-    assert got == {
+    assert Player(app).play({"steps": steps}) == {
         "answers": [{"status": 404, "body": {"code": "not_found", "items": []}}],
         "stopped": f"a later step needs {reference}, which answer 1 does not have",
     }
     assert (len(app.asked), app.put_back_times) == (1, 1)
-
-
-def _played(player: Player, steps: list[dict]) -> dict | str:
-    try:
-        return player.play({"steps": steps})
-    except (LookupError, TypeError) as error:
-        return repr(error)
 
 
 def test_an_answer_shows_the_headers_that_are_not_on_every_answer() -> None:
@@ -233,7 +225,7 @@ def test_a_case_waits_for_midnight_to_pass(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def kinds(want: Any, got: Any) -> list[str]:
-    return [getattr(difference, "kind", "without a kind") for difference in differences(want, got)]
+    return [difference.kind for difference in differences(want, got)]
 
 
 @pytest.mark.parametrize(
@@ -473,13 +465,10 @@ def test_an_answer_that_a_later_step_needs_can_still_be_taken(tmp_path: pathlib.
     for name, content in {"every-answer.json": every, "a.json": {"cases": [case, new]}}.items():
         (tmp_path / name).write_text(Book.text_of(name, content), encoding="utf-8")
 
-    def compare(**options: Any) -> dict | str:
+    def compare(**options: Any) -> dict:
         refusal = Answer(409, [("vary", "a")], {"id": 1}, True)._replace(body={"code": "x"})
         app = SmallApp([Answer(200, [("vary", "a")], {}, True), refusal, refusal], {})
-        try:
-            return Book(tmp_path).compare(Player(app), **options)
-        except LookupError as error:
-            return repr(error)
+        return Book(tmp_path).compare(Player(app), **options)
 
     stopped = "a later step needs {1.id}, which answer 1 does not have"
     status, field, other = "answers[].status 201 became 409", 'answers[].body.code is new: "x"', 'answers[].body.id is gone: "x"'
