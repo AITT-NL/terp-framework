@@ -200,16 +200,16 @@ def _keys(name: str, number: int) -> list[str]:
 
 
 def test_under_the_limit_every_mutant_is_asked() -> None:
-    assert sorted(_part("draw")(_keys("old", 3), _keys("new", 4), 7)) == sorted(_keys("old", 3) + _keys("new", 4))
-    assert len(_part("draw")(_keys("old", 30), _keys("new", 40), None)) == 70, "a whole package has no limit"
+    assert sorted(_part("draw")(_keys("old", 3), _keys("new", 4), 7, "abc")) == sorted(_keys("old", 3) + _keys("new", 4))
 
 
 def test_over_the_limit_the_draw_is_the_same_each_time() -> None:
     draw = _part("draw")
-    asked = draw(set(), set(_keys("new", 500)), 40)
+    asked = draw(set(), set(_keys("new", 500)), 40, "abc")
     assert len(asked) == len(set(asked)) == 40 and set(asked) < set(_keys("new", 500))
-    assert asked == draw([], reversed(_keys("new", 500)), 40), "whatever the order they come in"
-    assert asked != sorted(_keys("new", 500))[:40], "drawn from all of them, not the first"
+    assert asked == draw([], reversed(_keys("new", 500)), 40, "abc"), "whatever the order they come in"
+    # Another week draws others, so a place left open is asked again some week however many there are.
+    assert set(asked) != set(draw([], _keys("new", 500), 40, "def"))
 
 
 @pytest.mark.parametrize(
@@ -218,7 +218,7 @@ def test_over_the_limit_the_draw_is_the_same_each_time() -> None:
     ids=["few open", "many of both", "few new", "none new"],
 )
 def test_places_left_open_and_new_lines_each_get_their_share(old: int, new: int, asked_old: int) -> None:
-    asked = _part("draw")(_keys("old", old), _keys("new", new), 40)
+    asked = _part("draw")(_keys("old", old), _keys("new", new), 40, "abc")
     assert len(asked) == 40 and sum(key.startswith("old") for key in asked) == asked_old
 
 
@@ -446,6 +446,7 @@ def _really_asked(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, files
     ask = _part("ask")
     _project(tmp_path / "repo", files)
     monkeypatch.setattr(tool, "TESTS", ("tests",))
+    monkeypatch.setattr(tool, "CAP", 1)  # a whole package has no limit
     monkeypatch.setattr(tool, "_contracts_in", lambda root: pathlib.Path("packages/spec/src"))
     return ask(tmp_path / "repo", tmp_path / "work", "arch", since=None, children=2)
 

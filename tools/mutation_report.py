@@ -1,0 +1,231 @@
+"""What the weekly mutation run asks, and what came of it: one table and one issue (ADR 0274).
+
+``.github/workflows/mutation.yml`` runs two commands of this file, before and after
+``tools/framework_mutation.py`` asks each package:
+
+- ``since`` writes the question: the commit of the last scheduled run that answered everything,
+  and the places it left open. Without such a run in the last 90 days it is the commit main was on
+  seven days ago, and no place.
+- ``tell`` adds the packages up. It is red when one of them could not answer, with the reason in
+  its first line. For a scheduled run it also brings the one GitHub issue up to date that lists
+  every place no test notices, and closes it when there is none.
+
+It needs nothing but Python: the job that may write the issue installs no package.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import pathlib
+import subprocess
+import sys
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable
+
+#: How long the workflow keeps a run's artifacts, so how old a list of open places can be.
+KEPT_DAYS = 90
+#: What the first run asks about, and one after 90 days without an answer.
+FIRST_DAYS = 7
+OPEN = "open.json"
+
+MARKER = "<!-- terp: the weekly mutation run -->"
+AUTHOR = "github-actions[bot]"
+TITLE = "Changes to the framework's code that no test notices"
+#: GitHub takes 65,536 characters in an issue and a megabyte in a job's summary.
+ISSUE_LIMIT, SUMMARY_LIMIT = 60_000, 900_000
+
+#: How the tool starts a process: ``subprocess.run``, or a stand-in a test passes.
+Runner = Callable[..., subprocess.CompletedProcess]
+
+
+def nothing(package: str, problem: str | None = None) -> dict:
+    """What a package's results hold before anything is asked, and when it gave none.
+
+    ``open`` lists the places no test notices and ``noVerdict`` those without an answer, each with
+    its package, path, line, function, change and why.
+    """
+    return {"package": package, "problem": problem, "lines": 0, "asked": 0, "notAsked": 0, "caught": 0,
+            "open": [], "noVerdict": [], "tests": 0, "setAside": []}
+
+
+def _out(run: Runner, *args: str) -> str:
+    return run(list(args), check=True, stdout=subprocess.PIPE, encoding="utf-8").stdout
+
+
+def since(into: pathlib.Path, *, run: Runner = subprocess.run, today: datetime.date | None = None) -> dict:
+    """The question: the commit to ask from, and the places the run on it left open."""
+    after = (today or datetime.datetime.now(datetime.UTC).date()) - datetime.timedelta(days=KEPT_DAYS - 1)
+    listed = json.loads(_out(
+        run, "gh", "run", "list", "--workflow", "mutation.yml", "--branch", "main", "--event", "schedule",
+        "--status", "success", "--created", f">={after}", "--limit", "1", "--json", "databaseId,headSha",
+    ))
+    if not listed:
+        commit = _out(run, "git", "rev-list", "-1", "--first-parent", f"--before={FIRST_DAYS} days ago", "HEAD")
+        return {"since": commit.strip(), "places": []}
+    _out(run, "gh", "run", "download", str(listed[0]["databaseId"]), "--name", "mutation-open", "--dir", str(into))
+    left = json.loads((into / OPEN).read_text(encoding="utf-8"))
+    return {"since": listed[0]["headSha"], "places": left["open"] + left["noVerdict"]}
+
+
+def _count(number: int, one: str) -> str:
+    return f"{number} {one}" if number == 1 else f"{number} {one}s"
+
+
+def said(parts: Iterable[dict]) -> list[str]:
+    """The outcome as Markdown lines: first why a package could not answer, then a table, the tests
+    that were set aside, and every place."""
+    parts = list(parts)
+    lines = [f"red: {part['package']} could not answer: {part['problem']}" for part in parts if part["problem"]]
+    lines += [
+        "", "| package | lines of code | mutants asked | not asked | caught | no test notices | no verdict | tests set aside |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for part in parts:
+        numbers = [part["lines"], part["asked"], part["notAsked"], part["caught"], len(part["open"]),
+                   len(part["noVerdict"]), f"{len(part['setAside'])} of {part['tests']}"]
+        lines.append(f"| {part['package']} | " + " | ".join(map(str, numbers)) + " |")
+    for part in parts:
+        if not part["problem"] and not part["asked"]:
+            lines += ["", f"{part['package']}: nothing to ask, in {_count(part['lines'], 'new line')} of code."]
+    for title, name in (("No test notices", "open"), ("No verdict", "noVerdict")):
+        places = [place for part in parts for place in part[name]]
+        if places:
+            lines += ["", f"### {title}", ""]
+        for place in places:
+            change = " ".join(f"`{line}`" for line in place["change"].replace("`", "'").splitlines())
+            lines.append(f"- {place['path']}:{place['line']} {place['function']}, {place['why']}: {change}")
+    aside = [entry for part in parts for entry in part["setAside"]]
+    if aside:
+        lines += ["", "### Tests set aside", "",
+                  "They fail on code that mutmut has rewritten and not changed, so they cannot judge a change.", ""]
+        messages = {entry["test"]: entry["message"].replace("`", "'") for entry in aside}
+        lines += [f"- {test}: `{message}`" for test, message in messages.items()]
+    return lines
+
+
+def cut(lines: Iterable[str], limit: int, rest: str) -> str:
+    """The lines that fit in *limit* characters, and how many more there are."""
+    kept, size, left_out = [], len(rest) + 20, 0
+    for line in lines:
+        size += len(line) + 1
+        if size > limit:
+            left_out += 1
+        else:
+            kept.append(line)
+    return "\n".join([*kept, *([f"{left_out} {rest}"] if left_out else [])]) + "\n"
+
+
+def standing(parts: Iterable[dict], before: Iterable[dict]) -> dict[str, list[dict]]:
+    """Every place that is open now. A package that could not answer keeps the ones it had."""
+    parts, before = list(parts), list(before)
+    unanswered = {part["package"] for part in parts if part["problem"]}
+    answered = [part for part in parts if not part["problem"]]
+    kept = [{**place, "why": "not asked again this time"} for place in before if place["package"] in unanswered]
+    return {
+        "open": [place for part in answered for place in part["open"]],
+        "noVerdict": [place for part in answered for place in part["noVerdict"]] + kept,
+    }
+
+
+def _by_file(places: Iterable[dict]) -> list[str]:
+    numbers: defaultdict[str, Counter[int]] = defaultdict(Counter)
+    for place in places:
+        numbers[place["path"]][place["line"]] += 1
+    return [
+        f"- `{path}`: " + ", ".join(f"{line} ({n})" if n > 1 else str(line) for line, n in sorted(lines.items()))
+        for path, lines in sorted(numbers.items())
+    ]
+
+
+def issue_body(left: dict[str, list[dict]], run_url: str) -> str:
+    most = Counter((place["path"], place["function"]) for place in left["open"]).most_common(10)
+    lines = [
+        MARKER,
+        "Each line below holds a small change that no test notices. The weekly mutation run made the change, "
+        "ran every test that reaches the line, and none of them failed. The number in brackets says how many "
+        f"such changes a line holds, when it is more than one. What each change is stands in [the last run]({run_url}).",
+        "",
+        "Take a function from the top. Write a test that fails on the change, or remove the code when nothing "
+        "needs it. Where the changed line means the same as the line that stands there, mark it "
+        "`# pragma: no mutate` with the reason. The next run takes the line off this list.",
+    ]
+    if most:
+        lines += ["", "### The functions with the most", ""]
+        lines += [f"1. `{function}` in `{path}`: {number}" for (path, function), number in most]
+        lines += ["", "### Every place", "", *_by_file(left["open"])]
+    if left["noVerdict"]:
+        lines += ["", "### No answer yet", "", "The next run asks these again.", "", *_by_file(left["noVerdict"])]
+    return cut(lines, ISSUE_LIMIT, "more files are in the summary of the run.")
+
+
+def bring_up_to_date(left: dict[str, list[dict]], run_url: str, scratch: pathlib.Path, *, run: Runner) -> None:
+    """Make, change, close or open again the one issue: this workflow's own, by author and marker."""
+    issues = "repos/{owner}/{repo}/issues"
+    ours = [
+        issue["number"]
+        for issue in json.loads(_out(run, "gh", "api", f"{issues}?creator={AUTHOR}&state=all&sort=updated&per_page=100"))
+        if issue["user"]["login"] == AUTHOR and MARKER in (issue["body"] or "") and "pull_request" not in issue
+    ]
+    anything = bool(left["open"] or left["noVerdict"])
+    if not ours and not anything:
+        return
+    body = scratch / "issue.md"
+    body.write_text(issue_body(left, run_url), encoding="utf-8")
+    if ours:
+        state = "open" if anything else "closed"
+        _out(run, "gh", "api", "--method", "PATCH", f"{issues}/{max(ours)}", "-F", f"body=@{body}", "-f", f"state={state}")
+    else:
+        _out(run, "gh", "api", "--method", "POST", issues, "-f", f"title={TITLE}", "-F", f"body=@{body}")
+
+
+def tell(
+    results: pathlib.Path, packages: Iterable[str], question: pathlib.Path, *, issue: bool, run: Runner = subprocess.run
+) -> tuple[int, str]:
+    """Add the packages up, keep what is open for the next run, and bring the issue up to date."""
+    parts = []
+    for package in packages:
+        path = results / f"{package}.json"
+        missing = nothing(package, "it left no results, so its job did not finish")
+        parts.append(json.loads(path.read_text(encoding="utf-8")) if path.is_file() else missing)
+    # Without the question no package was asked, and nothing says what was open before.
+    before = json.loads(question.read_text(encoding="utf-8"))["places"] if question.is_file() else None
+    left = standing(parts, before or [])
+    (results / OPEN).write_text(json.dumps(left, indent=2) + "\n", encoding="utf-8")
+    if issue and before is not None:
+        url = "{GITHUB_SERVER_URL}/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}".format_map(os.environ)
+        bring_up_to_date(left, url, results, run=run)
+    text = cut(said(parts), SUMMARY_LIMIT, "more lines are in the results the run keeps.")
+    return int(any(part["problem"] for part in parts)), text
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    ask = commands.add_parser("since", help="write what this run asks")
+    adds = commands.add_parser("tell", help="add up what the packages answered")
+    for command in (ask, adds):
+        command.add_argument("--question", type=pathlib.Path, required=True)
+    adds.add_argument("--results", type=pathlib.Path, required=True)
+    adds.add_argument("--packages", required=True, help="a JSON list: the packages that were asked")
+    adds.add_argument("--issue", action="store_true", help="bring the GitHub issue up to date")
+    args = parser.parse_args(argv)
+    if args.command == "since":
+        args.question.parent.mkdir(parents=True, exist_ok=True)
+        asked = since(args.question.parent)
+        args.question.write_text(json.dumps(asked, indent=2) + "\n", encoding="utf-8")
+        print(f"asks what main gained since {asked['since']}, and about {_count(len(asked['places']), 'open place')}")
+        return 0
+    args.results.mkdir(parents=True, exist_ok=True)
+    code, text = tell(args.results, json.loads(args.packages), args.question, issue=args.issue)
+    print(text)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as out:
+            out.write(text)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
