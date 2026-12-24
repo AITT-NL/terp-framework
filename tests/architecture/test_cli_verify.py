@@ -2056,6 +2056,17 @@ def test_text_mode_prints_the_failing_tail_and_the_verdict(
     assert excinfo.value.code == 0
     assert "profile quick is green" in capsys.readouterr().err
 
+    # A run of some of its checks says which ones, and nothing about the profile as a whole.
+    monkeypatch.setitem(
+        PROFILES, "quick", (_python_check("fake-build", "print('ok')"), _python_check("fake-other", failing))
+    )
+    for only, code, said in (("fake-build", 0, "green"), ("fake-other", 1, "RED")):
+        with pytest.raises(SystemExit) as excinfo:
+            main(["verify", "--profile", "quick", "--only", only, "--root", str(tmp_path)])
+        assert excinfo.value.code == code
+        printed = capsys.readouterr().err
+        assert f"verify: {only} is {said}" in printed and "profile quick is" not in printed
+
 
 def test_cli_list_prints_the_human_manifest(capsys: pytest.CaptureFixture[str]) -> None:
     # `--list` without --format json: the same manifest for human eyes,

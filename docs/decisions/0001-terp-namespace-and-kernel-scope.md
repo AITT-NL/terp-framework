@@ -475,7 +475,9 @@ get/list/delete). A self-registering, **ADMIN-only** `access` router administers
 grants and mounts purely by entry-point discovery (no composition-root edit) —
 managing who holds a permission is itself privileged.
 
-**Kernel generalisation: the principal seam now reaches route bodies.** Until now
+**Kernel generalisation: the principal seam now reaches route bodies.** *(Amended by
+[ADR 0276](0276-a-request-works-out-its-caller-once.md): the seam stays, the override goes. The
+guard records the caller and `get_principal` reads it.)* Until now
 `create_app` passed the configured `principal_provider` only into the policy
 *guard*; a route or route-level dependency that did `Depends(get_principal)` got
 the kernel's unauthenticated default. `create_app` now also registers a non-default

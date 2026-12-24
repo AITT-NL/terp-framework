@@ -227,6 +227,23 @@ def test_layout_presets_render_a_home_module() -> None:
     assert "style={{" not in view
 
 
+def test_the_blank_start_page_comes_with_its_test_and_no_other_layout_gets_it() -> None:
+    """The full check asks for a test on every line a change writes, and `copier update` writes
+    the start page of an app that kept it. Template acceptance runs that check over the page;
+    here is that the test goes where the page goes, and with every text the page shows."""
+    import yaml
+
+    config = yaml.safe_load((_TEMPLATE / "copier.yml").read_text(encoding="utf-8"))
+    test = "frontend/src/modules/home/Home.test.tsx"
+    assert config["_exclude"][3] == f"{{% if layout not in ['blank', 'list'] %}}/{test}{{% endif %}}"
+    home = _PROJECT / "frontend" / "src" / "modules" / "home"
+    page = (home / "Home.tsx.jinja").read_text(encoding="utf-8")
+    blank = page.split("import { EmptyState, HubCard", 1)[1]
+    shown = re.findall(r'\{ id: "([^"]+)", message: "([^"]+)" \}', blank)
+    held = (home / "Home.test.tsx").read_text(encoding="utf-8")
+    assert len(shown) == 4 and [text for text in shown if "=".join(text) not in held] == []
+
+
 def test_frontend_template_ships_checked_complete_app_locales() -> None:
     declaration = json.loads(
         (_PROJECT / "frontend" / "i18n.json.jinja").read_text(encoding="utf-8")
@@ -1902,7 +1919,7 @@ def test_the_template_asks_who_writes_the_build_files() -> None:
     assert question["default"] == "own" and question["type"] == "str"
     assert sorted(question["choices"].values()) == ["generated", "own"]
     assert "validator" not in question and "validator" not in config["project_slug"]
-    assert config["_exclude"][3:] == [
+    assert config["_exclude"][4:] == [
         f"{{% if deploy_build == 'generated' %}}/{path}{{% endif %}}" for path in OWNED_PATHS
     ]
     seed = (_PROJECT / "deployment.json.jinja").read_text(encoding="utf-8")

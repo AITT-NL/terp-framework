@@ -2219,6 +2219,6 @@ def run_verify_command(
         print(f"verify: the release-assurance claim {verdict}", file=sys.stderr)
         return 0 if document["ok"] else 1
     else:
-        verdict = "green" if all_ok else "RED"
-        print(f"verify: profile {profile} is {verdict}", file=sys.stderr)
+        ran = ", ".join(check.id for check in checks) if selected else f"profile {profile}"
+        print(f"verify: {ran} is {'green' if all_ok else 'RED'}", file=sys.stderr)
     return 0 if all_ok else 1
