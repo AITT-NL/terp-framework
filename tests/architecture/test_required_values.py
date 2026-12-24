@@ -22,15 +22,24 @@ from sqlalchemy import (
     Integer,
     MetaData,
     String,
+    Table,
     Uuid,
     event,
     func,
     inspect,
+    literal,
+    null,
     text,
     union_all,
 )
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import column_property, configure_mappers, registry, relationship
+from sqlalchemy.orm import (
+    column_property,
+    configure_mappers,
+    polymorphic_union,
+    registry,
+    relationship,
+)
 from sqlalchemy.orm.attributes import set_attribute
 from sqlalchemy.schema import CreateTable
 from sqlalchemy.types import TypeDecorator
@@ -503,10 +512,16 @@ def test_a_row_stored_empty_before_the_field_was_required_can_still_change(tmp_p
 # --------------------------------------------------------------------------- #
 _LARGE = select(_Order.__table__).where(_Order.__table__.c.amount > 10)
 _SHOWN = [_LARGE.subquery(), _LARGE.cte(), _Order.__table__.alias()]
-_OF_TWO_TABLES = union_all(
-    select(_Order.__table__.c.id, _Order.__table__.c.number),
-    select(_Line.__table__.c.id, _Line.__table__.c.label_text),
-).subquery()
+
+
+def _orders_and_lines(text_of_a_line: Any) -> FromClause:
+    return union_all(
+        select(_Order.__table__.c.id, _Order.__table__.c.number),
+        select(_Line.__table__.c.id, text_of_a_line),
+    ).subquery()
+
+
+_OF_TWO_TABLES = _orders_and_lines(_Line.__table__.c.label_text)
 
 
 @pytest.fixture
@@ -529,11 +544,14 @@ def _row(model: type, **values: Any) -> Any:
     [
         *_SHOWN,
         _OF_TWO_TABLES,
+        _orders_and_lines(literal("line")),
+        _orders_and_lines(null()),
+        _orders_and_lines(func.upper(_Line.__table__.c.label_text)),
         text("SELECT id, number FROM required_order WHERE amount > 10")
         .columns(Column("id", Uuid, primary_key=True), Column("number", String, nullable=False))
         .subquery(),
     ],
-    ids=["query", "cte", "alias", "union", "sql"],
+    ids=["query", "cte", "alias", "union", "fixed-text", "nothing", "function", "sql"],
 )
 def test_a_class_can_be_mapped_to_a_query(
     session: Session, mappings: registry, rows: FromClause
@@ -612,6 +630,122 @@ def test_a_row_of_a_join_is_refused_by_the_table_of_the_field(
     refusal = _refusal(session.flush)
     assert _fields(refusal) == ["label"]
     assert refusal.log_context == {"table": "required_line", "columns": ["label_text"]}
+    session.rollback()
+    session.add(_row(OrderedLine, amount=1, options={}))
+    refusal = _refusal(session.flush)
+    assert _fields(refusal) == ["number", "label"]
+    assert refusal.log_context == {
+        "table": "required_order, required_line",
+        "columns": ["number", "label_text"],
+    }
+
+
+def test_a_class_for_two_tables_at_once_can_be_read_and_its_kinds_written(
+    session: Session, mappings: registry
+) -> None:
+    """Concrete inheritance: each kind has a table, and lacks columns that the other has."""
+
+    class Entry(BaseTable):
+        """An order or a line."""
+
+    class OrderEntry(Entry):
+        """An order."""
+
+    order, line = _Order.__table__, _Line.__table__
+    entries = polymorphic_union({"order": order, "line": line}, "kind")
+    mappings.map_imperatively(
+        Entry, entries, with_polymorphic=("*", entries), polymorphic_on=entries.c.kind
+    )
+    mappings.map_imperatively(
+        OrderEntry, order, inherits=Entry, concrete=True, polymorphic_identity="order"
+    )
+    assert _refusal(configure_mappers) is None
+    session.add(_row(OrderEntry, number="A-1", amount=1, options={}))
+    assert _refusal(session.flush) is None
+    assert [type(entry) for entry in session.exec(select(Entry))] == [OrderEntry]
+    session.add(_row(OrderEntry, amount=1, options={}))
+    assert _fields(_refusal(session.flush)) == ["number"]
+
+
+_WORDS = Table(
+    "required_word",
+    MetaData(),
+    Column("line_id", Uuid, nullable=False),
+    Column("word", String, nullable=False),
+)
+
+
+def _lines_beside(other: Table, on: Any) -> tuple[FromClause, dict[str, Any]]:
+    line = _Line.__table__
+    more = [column for column in other.c if column.name not in line.c]
+    return select(line, *more).select_from(line.outerjoin(other, on)).subquery(), {}
+
+
+@pytest.mark.parametrize(
+    ("rows", "options"),
+    [
+        _lines_beside(_Order.__table__, _Line.__table__.c.order_id == _Order.__table__.c.id),
+        _lines_beside(_WORDS, _Line.__table__.c.id == _WORDS.c.line_id),
+        (
+            _Line.__table__.outerjoin(_Order.__table__),
+            {
+                "primary_key": [_Line.__table__.c.id],
+                "exclude_properties": [
+                    column for column in _Order.__table__.c if column.name in _Line.__table__.c
+                ],
+            },
+        ),
+    ],
+    ids=["query", "table-without-a-key", "join"],
+)
+def test_a_value_of_another_table_that_is_only_shown_is_not_asked(
+    session: Session, mappings: registry, rows: FromClause, options: dict[str, Any]
+) -> None:
+    """The ORM writes a table only when the class has its whole key."""
+
+    class ShownLine(BaseTable):
+        """A line, and what another table says of it."""
+
+    order = _order(session)
+    mappings.map_imperatively(ShownLine, rows, **options)
+    assert _refusal(configure_mappers) is None
+    session.add(_row(ShownLine, order_id=order.id, label_text="chair"))
+    assert _refusal(session.flush) is None
+    assert session.exec(select(_Line.label)).all() == ["chair"]
+    session.add(_row(ShownLine, order_id=order.id))
+    refusal = _refusal(session.flush)
+    assert _fields(refusal) == ["label_text"]
+    assert refusal.log_context == {"table": "required_line", "columns": ["label_text"]}
+
+
+def test_a_column_shown_twice_is_asked_at_the_field_that_fills_it(
+    session: Session, mappings: registry
+) -> None:
+    class Named(BaseTable):
+        """An order that also shows its number under another name."""
+
+    order = _Order.__table__
+    mappings.map_imperatively(Named, select(order, order.c.number.label("reference")).subquery())
+    assert _refusal(configure_mappers) is None
+    session.add(_row(Named, reference="A-1", amount=1, options={}))
+    assert _refusal(session.flush) is None
+    assert session.exec(select(_Order.number)).all() == ["A-1"]
+    session.add(_row(Named, amount=1, options={}))
+    assert _fields(_refusal(session.flush)) == ["reference"]
+
+
+def test_a_row_of_a_table_without_a_key_is_refused_at_its_field(
+    session: Session, mappings: registry
+) -> None:
+    class Word(BaseTable):
+        """A row of an older table; the class says which column tells its rows apart."""
+
+    mappings.map_imperatively(Word, _WORDS, primary_key=[_WORDS.c.line_id])
+    assert _refusal(configure_mappers) is None
+    session.add(_row(Word, line_id=uuid.uuid4()))
+    refusal = _refusal(session.flush)
+    assert _fields(refusal) == ["word"]
+    assert refusal.log_context == {"table": "required_word", "columns": ["word"]}
 
 
 # --------------------------------------------------------------------------- #
