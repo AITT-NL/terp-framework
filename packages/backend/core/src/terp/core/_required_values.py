@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from sqlalchemy import Column, Connection, Table, event
+from sqlalchemy import Column, ColumnElement, Connection, Table, event
 from sqlalchemy.orm import ColumnProperty, InstanceState, Mapper
 
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
@@ -41,13 +41,13 @@ class RequiredValueError(ValidationFailedError):
         )
 
 
-def _behind(mapped: object) -> Column | None:
+def _behind(mapped: ColumnElement) -> Column | None:
     """The column of a table that a mapped column shows; itself, for a class on a table.
 
     None where that is not one column of a table: an expression, plain SQL, or a union that
     takes the value from two places.
     """
-    if not isinstance(mapped, Column) or len(mapped.base_columns) != 1:
+    if len(mapped.base_columns) != 1:
         return None
     [column] = mapped.base_columns
     return column if isinstance(column, Column) and isinstance(column.table, Table) else None

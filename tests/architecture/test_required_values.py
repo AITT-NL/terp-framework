@@ -547,11 +547,12 @@ def _row(model: type, **values: Any) -> Any:
         _orders_and_lines(literal("line")),
         _orders_and_lines(null()),
         _orders_and_lines(func.upper(_Line.__table__.c.label_text)),
+        select(_Order.__table__.c.id, func.upper(_Order.__table__.c.number).label("number")).subquery(),
         text("SELECT id, number FROM required_order WHERE amount > 10")
         .columns(Column("id", Uuid, primary_key=True), Column("number", String, nullable=False))
         .subquery(),
     ],
-    ids=["query", "cte", "alias", "union", "fixed-text", "nothing", "function", "sql"],
+    ids=["query", "cte", "alias", "union", "fixed-text", "nothing", "function", "computed", "sql"],
 )
 def test_a_class_can_be_mapped_to_a_query(
     session: Session, mappings: registry, rows: FromClause
@@ -718,14 +719,24 @@ def test_a_value_of_another_table_that_is_only_shown_is_not_asked(
     assert refusal.log_context == {"table": "required_line", "columns": ["label_text"]}
 
 
-def test_a_column_shown_twice_is_asked_at_the_field_that_fills_it(
-    session: Session, mappings: registry
+_REFERENCE = _Order.__table__.c.number.label("reference")
+
+
+@pytest.mark.parametrize(
+    ("rows", "properties"),
+    [
+        (select(_Order.__table__, _REFERENCE).subquery(), {}),
+        (_Order.__table__, {"reference": column_property(_REFERENCE)}),
+    ],
+    ids=["query", "table"],
+)
+def test_a_column_with_two_names_is_asked_at_the_field_that_fills_it(
+    session: Session, mappings: registry, rows: FromClause, properties: dict[str, Any]
 ) -> None:
     class Named(BaseTable):
-        """An order that also shows its number under another name."""
+        """An order whose number has another name as well."""
 
-    order = _Order.__table__
-    mappings.map_imperatively(Named, select(order, order.c.number.label("reference")).subquery())
+    mappings.map_imperatively(Named, rows, properties=properties)
     assert _refusal(configure_mappers) is None
     session.add(_row(Named, reference="A-1", amount=1, options={}))
     assert _refusal(session.flush) is None
