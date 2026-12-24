@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Final
 
 from sqlalchemy import Engine, event
@@ -29,6 +29,8 @@ _NEVER_A_ROW: Final[frozenset[str]] = frozenset(
 )
 #: A value that does not fit its type. Its primary message repeats the value it was given.
 _DATA_EXCEPTION: Final[str] = "22"
+#: A value that breaks a check rule: PostgreSQL's SQLSTATE and SQLite's name for it.
+_CHECK_RULE: Final[frozenset[str]] = frozenset({"23514", "SQLITE_CONSTRAINT_CHECK"})
 #: A plain word of a message, in any language: letters, and after the name of a type its
 #: length, ``varying(80)``. A value stands between marks, or is a number, so it is not one.
 _WORD: Final[re.Pattern[str]] = re.compile(r"[^\W\d]+(?:\.[^\W\d]+)*(?:\(\d+\))?[:,]?")
@@ -108,6 +110,13 @@ def refusal_record(exc: IntegrityError, held: Iterable[str]) -> dict[str, str]:
     return {"integrity_error": message, **{key: value for key, value in record.items() if value}}
 
 
+def refusal_sentence(record: Mapping[str, str]) -> str:
+    """What the 409 for a refused write tells the caller, by its :func:`refusal_record`."""
+    if record.get("error_code") in _CHECK_RULE:
+        return "This write breaks a rule the database holds for its values."
+    return "This write conflicts with a unique or referential constraint."
+
+
 def _sqlite_record(error: sqlite3.Error) -> dict[str, str | None]:
     """SQLite reports no fields; its text is the rule, and names the columns or the constraint."""
     text = str(error)
@@ -124,4 +133,4 @@ def _sqlite_record(error: sqlite3.Error) -> dict[str, str | None]:
     return record
 
 
-__all__ = ["refusal_record"]
+__all__ = ["refusal_record", "refusal_sentence"]

@@ -16,6 +16,9 @@ For fields that nobody may change in some states, such as after approval, see te
   before the database sees the row. Defaults and values your service sets first count, so
   write no check of your own for it. A column that a database trigger fills declares
   server_default=FetchedValue().
+- A value its column cannot hold (a number too large, a text with a zero character) is a 422
+  value_not_storable at its field in the same way. A declared filter on a whole-number column
+  never refuses a whole number for its size: it answers with the rows for which it is true.
 - A bespoke mutation must route through self._save(...) / self._remove(...) (never a
   raw session write), so it stays audited.
 - A rule about which rows may go overrides delete: read the row, refuse, else call super().

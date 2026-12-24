@@ -5,6 +5,9 @@
 - **Date:** 2026-12-23
 - **Amends:** [ADR 0190](0190-a-field-declares-itself-personal.md), decision 4 (what the 409 for
   a refused write logs) and its open point about a database's own text outside the service.
+- **Amended by:** [ADR 0265](0265-a-value-that-cannot-be-stored-is-refused-at-its-field.md) (2026-12-24): a deferred
+  constraint that refuses the commit of `write_transaction` is a 409, and the row check also refuses
+  a value its column cannot hold.
 - **Relates:** [ADR 0230](0230-a-declared-business-rule-holds-every-write-that-touches-it-and-its-owner-accepts-each-revision.md)
   (declared rules judge a save first, and keep their own answers),
   [ADR 0188](0188-every-log-line-is-a-record-of-one-versioned-schema.md) (the record a refusal is
