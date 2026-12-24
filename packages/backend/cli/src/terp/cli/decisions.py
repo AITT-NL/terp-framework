@@ -52,8 +52,9 @@ def project_level(root: pathlib.Path) -> DecisionLevel | None:
 def app_module_folders(root: pathlib.Path) -> dict[str, pathlib.Path]:
     """The app's own modules: each ``ModuleSpec`` a loaded ``<package>/modules/<name>/module.py`` holds.
 
-    The folder of each, by the spec's name, which its directory need not share. A file the
-    composed app never imported names no module it mounts.
+    The folder of each, by the spec's name, which its directory need not share. A manifest's own
+    spec is its ``module``; one it imports from another manifest keeps the folder of that one. A
+    file the composed app never imported names no module it mounts.
     """
     from terp.core.module_spec import ModuleSpec
 
@@ -62,8 +63,9 @@ def app_module_folders(root: pathlib.Path) -> dict[str, pathlib.Path]:
     for loaded in list(sys.modules.values()):
         source = getattr(loaded, "__file__", None)
         folder = manifests.get(pathlib.Path(source).resolve()) if source else None
-        if folder is not None:
-            folders.update((value.name, folder) for value in vars(loaded).values() if isinstance(value, ModuleSpec))
+        for name, value in vars(loaded).items() if folder is not None else ():
+            if isinstance(value, ModuleSpec) and (name == "module" or value.name not in folders):
+                folders[value.name] = folder
     return folders
 
 
@@ -262,19 +264,19 @@ def verify_decisions(root: pathlib.Path, note_prefix: str, app_ref: str = "app.m
     if view["problems"]:
         listed = "\n".join(f"  - {problem}" for problem in view["problems"])
         return 1, f"{len(view['problems'])} problem(s) with the app's decision sets:\n{listed}", {}
+    unnamed = [m["name"] for m in view["modules"]
+               if any(not place["describedBy"] for place in m.get("code", ()))]
+    beside = (f". {len(unnamed)} module(s) have code of their own that no decision names "
+              f"({', '.join(unnamed)}): terp inspect decisions lists the places" if unnamed else "")
     stated = [m for m in view["modules"] if m["levelFrom"] != "unrecorded"]
     if not stated:
         recorded = (f"pyproject.toml records {view['default']} in {LEVEL_KEY} and the app has no "
                     "module of its own yet" if view["default"] else
                     f"no module declares a decision set and pyproject.toml records no {LEVEL_KEY}")
-        return 0, f"{note_prefix}{recorded}, so there is nothing to hold (terp guide business-rules)", {}
+        return 0, f"{note_prefix}{recorded}, so there is nothing to hold (terp guide business-rules){beside}", {}
     counts = ", ".join(f"{sum(m['level'] == level.value for m in stated)} {level.value}"
                        for level in DecisionLevel)
     named = sum(len(m["decisions"]) for m in stated)
-    unnamed = [m["name"] for m in view["modules"]
-               if any(not place["describedBy"] for place in m.get("code", ()))]
-    beside = (f". {len(unnamed)} module(s) have code of their own that no decision names "
-              f"({', '.join(unnamed)}): terp inspect decisions lists the places" if unnamed else "")
     return 0, (f"{len(stated)} module(s) state their level ({counts}), and the {named} decision(s) "
                f"they name match the rules their tables declare{beside}"), {}
 
