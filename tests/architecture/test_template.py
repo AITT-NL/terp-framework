@@ -246,7 +246,7 @@ def test_the_blank_start_page_comes_with_its_test_and_no_other_layout_gets_it() 
 
 def test_every_layout_comes_with_a_test_that_opens_the_app() -> None:
     """No other check of the full profile opens the app: one that stopped with an error before its first
-    page passed them all. Template acceptance runs this test in every layout, and in two apps that do
+    page passed them all. Template acceptance runs this test in every layout, and in three apps that do
     not open."""
     import yaml
 

@@ -252,9 +252,9 @@ decision, 0001 onwards.
 
 - **`copier update` adds `frontend/src/main.test.tsx`** to an app with a frontend. Where that test is
   red, the app does not open, or its start needs something a unit test does not have, such as a
-  browser feature, a constant or an alias from `vite.config.ts`, or an answer from the server. Give
-  the test a stand-in for that.
-- **An app that shows a visitor nothing in `#root`** is red with that test too, for example because it
+  browser feature, a constant or an alias from `vite.config.ts`, a value that a script in
+  `index.html` sets, or an answer from the server. Give the test a stand-in for that.
+- **An app that shows a visitor no text in `#root`** is red with that test too, for example because it
   sends them straight to a company's sign-in page, or shows itself in another element. Let the test
   expect what your app does.
 - **An app with a coverage limit of its own** for the frontend can come out under it, because that test
