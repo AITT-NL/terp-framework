@@ -24,7 +24,7 @@ from collections.abc import Iterator
 from typing import ClassVar
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, update
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Field, Session, SQLModel, create_engine
 
@@ -234,6 +234,18 @@ def test_non_owner_is_denied_before_the_concurrency_check(engine: Engine) -> Non
     with Session(engine) as session, bind_audit_actor(intruder):
         with pytest.raises(PermissionDeniedError):
             service.update(session, doc_id, _DocUpdate(label="hacked", version=999))
+
+
+def test_non_owner_is_denied_the_removal_of_a_row_that_was_saved_since(engine: Engine) -> None:
+    owner, intruder = uuid.uuid4(), uuid.uuid4()
+    service = _OADocService()
+    with Session(engine) as session, bind_audit_actor(owner):
+        doc_id = service.create(session, _DocCreate(label="x")).id
+    with Session(engine) as session, bind_audit_actor(intruder):
+        assert service.get(session, doc_id).label == "x"
+        session.execute(update(_OADoc).values(version=2), execution_options={"synchronize_session": False})
+        with pytest.raises(PermissionDeniedError):
+            service.delete(session, doc_id)
 
 
 def test_non_owner_cannot_hard_delete(engine: Engine) -> None:
