@@ -6,7 +6,7 @@ from decimal import Context, localcontext
 
 from terp.cli.rule_decimal_examples import decimal_column
 from terp.cli.rule_kinds import unhandled_kind
-from terp.cli.rule_steps import literal_node, literal_value, shifted
+from terp.cli.rule_steps import literal_node, literal_value, moved_column, other_column, shifted
 from terp.core._rule_expressions import _quantize
 
 _FLIP = {"<": "<=", "<=": "<", ">": ">=", ">=": ">"}
@@ -22,6 +22,8 @@ class Edit:
 
 def _nodes(node, path=()):
     yield path, node
+    if node["op"] in _FLIP:
+        return  # _ordered edits a comparison as a whole, a distance's sum included
     for side in ("left", "right", "arg"):
         if side in node:
             yield from _nodes(node[side], (*path, side))
@@ -36,12 +38,17 @@ def _replace(tree, path, replacement):
 
 def _ordered(node, rule):
     """A bound's mutants: inclusive against exclusive, the limit a step either way and the
-    direction reversed; a column comparison's: inclusive against exclusive and its
-    operands swapped (ADR 0241)."""
+    direction reversed; a column comparison's: inclusive against exclusive, its distance a
+    day either way if it has one, and its operands swapped (ADR 0241, ADR 0271)."""
     op, right = node["op"], node["right"]
-    if right["op"] == "col":
+    other, days = other_column(right)
+    if other:
         yield "exclusive" if op in ("<=", ">=") else "inclusive", {**node, "op": _FLIP[op]}
-        yield "swap", {**node, "left": right, "right": node["left"]}
+        if days:
+            for step in (-1, 1):
+                yield f"days{step:+d}", {**node, "right": moved_column(other, days + step)}
+        left = moved_column(other, 0)
+        yield "swap", {**node, "left": left, "right": moved_column(node["left"]["name"], days)}
         return
     if op in ("<=", ">=") and right["op"] == "decimal":
         # A decimal bound keeps the exclusive form it had before the other types joined
@@ -179,13 +186,18 @@ def _condition_key(node, columns, negated=False):
     field, right = node["left"]["name"], node["right"]
     if op in ("==", "!="):
         return ("equal", (op == "!=") != negated, field, right["value"])
-    if right["op"] == "col":
-        # left OP right as smaller <= or < larger; negation swaps both sides and strictness.
-        smaller, larger = (field, right["name"]) if op in ("<", "<=") else (right["name"], field)
+    other, days = other_column(right)
+    if other:
+        # left OP right as smaller <= or < larger + days; negation swaps both sides, the sign
+        # of the days and strictness.
+        smaller, larger = (field, other) if op in ("<", "<=") else (other, field)
+        days = days if op in ("<", "<=") else -days
         strict = op in ("<", ">")
         if negated:
-            smaller, larger, strict = larger, smaller, not strict
-        return ("<" if strict else "<=", smaller, larger)
+            smaller, larger, days, strict = larger, smaller, -days, not strict
+        if strict and columns[field]["type"] == "date":
+            strict, days = False, days - 1  # as for a bound: the inclusive one a step inside
+        return ("<" if strict else "<=", smaller, larger, days)
     ticks = _ticks(right, columns[field])
     # A strict bound is the inclusive one a step inside it.
     if op in ("<", ">"):

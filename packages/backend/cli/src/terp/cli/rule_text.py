@@ -39,6 +39,9 @@ def condition_text(node: dict) -> str:
         return f"{condition_text(node['left'])} {op} {condition_text(node['right'])}"
     if op == "col":
         return node["name"]
+    if op in ("+", "-") and node["right"]["op"] == "integer":
+        days = node["right"]["value"]
+        return f"{condition_text(node['left'])} {op} {days} day{'' if days == 1 else 's'}"
     if op == "text":
         return repr(node["value"])
     if op in ("decimal", "integer", "date", "datetime"):
