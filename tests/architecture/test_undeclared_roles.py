@@ -260,7 +260,9 @@ def test_the_log_names_the_account_its_rank_and_the_declared_ranks(engine: Engin
 
     contexts = [line.get("context") for line in lines if line.get("event") == "error.app"]
     assert contexts == [{"account_id": str(account), "role_rank": _NOWHERE, "declared_ranks": [15, 25, 30]}]
-    assert str(_NOWHERE) not in answer.text, "the ranks are for the log, not for the caller"
+    # The ranks are for the log, not for the caller. The id is random, and its digits say nothing.
+    shown = {key: value for key, value in answer.json().items() if key != "request_id"}
+    assert shown == {"code": "undeclared_role", "detail": _SENTENCE}
 
 
 def test_a_role_of_the_apps_own_signs_in(engine: Engine) -> None:
