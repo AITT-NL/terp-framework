@@ -17,6 +17,7 @@ from unittest.mock import MagicMock, Mock, create_autospec
 
 import pytest
 from sqlalchemy import Engine, func, insert, text, update
+from sqlalchemy.exc import PendingRollbackError
 from sqlalchemy.orm import defer
 from sqlmodel import Field, Session, create_engine, select
 
@@ -764,6 +765,22 @@ def test_a_job_that_waited_for_a_save_is_refused_when_it_looks_again_like_this(e
     assert _stored(engine, key) == "sent"
     job(work)  # the worker starts it again, and there is nothing left to wait for
     assert _stored(engine, key) is None
+
+
+@pytest.mark.parametrize("look", [_lock_and_get, _catch_and_look_again])
+def test_a_job_that_still_holds_the_old_row_gets_that_one_again(engine, job, look) -> None:
+    """A session does not load a row again that a variable holds. Such a job refreshes the row."""
+    key, bills = _new(engine), _Bills()
+
+    def work(session: Session) -> None:
+        held = bills.get(session, key)
+        _save(engine, key, "sent")
+        assert bills.get(session, key) is held and held.status == "open"
+        look(bills, session, key)
+
+    with pytest.raises((StaleDataError, PendingRollbackError)):
+        job(work)
+    assert _stored(engine, key) == "sent"
 
 
 # -- the reads that do not count, and what is kept of the ones that do ------------------------

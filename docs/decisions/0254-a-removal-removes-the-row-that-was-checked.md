@@ -93,8 +93,10 @@ any other. A removal sends none.
 - **A job or a script that waits, in one transaction, until somebody else has changed a row, and
   then removes it, is refused every time.** Code that reads the row again just before it removes it
   is refused when somebody saved the row in between, also when it looked at the new row.
-  - What works: `session.refresh(row)` on the row in hand, or a lock with `with_for_update()` and a
-    read by id after it, or catching the 409 and looking again.
+  - What works: `session.refresh(row)` on the row in hand. When no variable holds the row any more,
+    also a lock with `with_for_update()` and a read by id after it, or catching the 409 and looking
+    again. A session does not load a row again that a variable holds. So `get` gives the old one
+    there, and the database refuses its removal, as before.
   - What is not enough: a second `get`, a `list`, or `session.expire_all()` and a `get` when no
     variable holds the row.
   - The worker starts a failed job again, so what the job did outside the database is done twice.

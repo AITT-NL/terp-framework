@@ -131,10 +131,11 @@ decision, 0001 onwards.
 - **A job or a script that waits, in one transaction, until somebody else has changed a row, and
   then removes that row, is refused every time.** Code that reads the row again just before it
   removes it is refused when somebody saved the row in between, also when it looked at the new row.
-  Do one of these before the removal: call `session.refresh(row)` on the row in hand; or lock the
-  row with `with_for_update()` and read it by id after that; or catch the 409 and look again. A
-  second `get`, a `list`, or `session.expire_all()` and a `get` are not enough. The worker starts a
-  failed job again, so what the job did outside the database is done twice.
+  Do one of these before the removal: call `session.refresh(row)` on the row in hand; or, when no
+  variable holds the row any more, lock it with `with_for_update()` and read it by id after that, or
+  catch the 409 and look again. A second `get`, a `list`, or `session.expire_all()` and a `get` are
+  not enough. The worker starts a failed job again, so what the job did outside the database is done
+  twice.
 - **Which locks are seen.** `with_for_update()` on the outermost `select()` that the session runs,
   and `session.get(..., with_for_update=True)`. A lock in a subquery or a CTE, in
   `from_statement()`, on `session.connection()`, in SQL written as text, with `LOCK TABLE` or an

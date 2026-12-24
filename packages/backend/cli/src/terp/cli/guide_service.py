@@ -31,8 +31,9 @@ For fields that nobody may change in some states, such as after approval, see te
   row in a variable until the removal.
   The FIRST read by id in a transaction counts, and a job is one transaction. To remove a
   row that somebody else saved since then, call session.refresh(row) on the row in hand and
-  check it again; or lock it, select(...).with_for_update(), and read it by id after that;
-  or catch the 409 and look again. A second get or a list is not enough.
+  check it again. With no row in hand, lock it, select(...).with_for_update(), and read it
+  by id after that, or catch the 409 and look again. A second get or a list is not enough.
+  While a variable still holds the old row, get gives you that one.
 - A rule that counts OTHER rows ("a tool with an open loan stays") needs more, because a
   loan can arrive after the count. If the tool is really removed, let the reference refuse:
   declared RESTRICT or NO_ACTION (terp guide references), it answers 409 conflict.
