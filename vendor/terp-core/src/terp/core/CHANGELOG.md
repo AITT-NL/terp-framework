@@ -74,6 +74,16 @@ decision, 0001 onwards.
   answer is a 403 `permission_denied`, the account is as it was, and the person signs in again
   (ADR 0254).
 
+- **Whoever closes their account and has it removed is told that it worked.** This is about an app
+  with `AccountDeletion.REMOVE` and the framework's own sign-in. The account was deleted, but the
+  answer was a 403 `permission_denied`, so the person read that it was refused. The answer is now
+  a 204. The refresh tokens of the account are marked as revoked in the same write that deletes it.
+  Their rows used to stay without that mark. When one part fails, nothing has changed (ADR 0196).
+
+- **`UsersService.delete` revokes the refresh tokens of the account too.** It deleted the account
+  and left their rows as they were. This happens in the write that deletes the account, when the
+  service has a `refresh_revoker`, as the template's has.
+
 - **A sign-in removes the sessions that ended.** Every sign-in and every renewal stores a row, and
   nothing removed them, so the table grew for as long as the app lived. A sign-in now deletes up to
   1,000 rows of sessions that ended, the oldest first, in its own transaction. The rows of a running
@@ -167,6 +177,11 @@ decision, 0001 onwards.
   with `None`. One that refuses an unknown caller now gives its own answer, such as a 401, where it
   was a 422. The endpoint runs in neither case. Check that such a dependency treats `None` as "nobody is
   signed in" and as nothing else.
+- **An app that deletes accounts through `UsersService.delete`, with a `refresh_revoker` of its
+  own**, now has that function called for a deletion as well. It runs before the account's row is
+  deleted, in the same write, as it does for an update. If it raises, the account stays. Code that
+  calls it after the deletion can go. Refresh tokens of accounts that were deleted before the
+  upgrade need nothing: a sign-in removes their rows once they expired.
 - **A removal can be refused where it went through before.** This happens when somebody else saved
   the row after the same transaction first read it by id with `get` or `find`. The same request
   again reads the new row.
