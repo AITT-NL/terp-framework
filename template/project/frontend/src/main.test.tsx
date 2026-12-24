@@ -15,6 +15,8 @@ it("opens", async () => {
   });
   vi.stubGlobal("fetch", async () => new Response(null, { status: 401 }));
   document.body.append(...new DOMParser().parseFromString(page, "text/html").body.children);
+  // A text that index.html shows until the app does, such as "Loading", is not the app.
+  document.getElementById("root")?.replaceChildren();
   await import("./main");
   await vi.waitFor(() => expect(document.getElementById("root")).not.toBeEmptyDOMElement(), { timeout: 10_000 });
 }, 60_000); // a large app takes a while to load on a small machine

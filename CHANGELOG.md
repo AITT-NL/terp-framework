@@ -194,11 +194,12 @@ decision, 0001 onwards.
 ### Upgrade notes
 
 - **`copier update` adds `frontend/src/main.test.tsx`** to an app with a frontend. Where that test is
-  red, the app does not open, or its start needs something a unit test does not have: a browser
-  feature, a constant or an alias from `vite.config.ts`, an answer from the server. The error says
-  which. Give the test a stand-in for what it does not have.
-- **An app that shows no page of its own to a visitor**, because it sends them straight to a company's
-  sign-in page, is red with that test too. Let the test expect what your app does.
+  red, the app does not open, or its start needs something a unit test does not have, such as a
+  browser feature, a constant or an alias from `vite.config.ts`, or an answer from the server. Give
+  the test a stand-in for that.
+- **An app that shows a visitor nothing in `#root`** is red with that test too, for example because it
+  sends them straight to a company's sign-in page, or shows itself in another element. Let the test
+  expect what your app does.
 - **An app with a coverage limit of its own** for the frontend can come out under it, because that test
   loads every module, also one without tests.
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from

@@ -898,9 +898,13 @@ jobs:
               echo "an app that does not open passed its own tests: $1" >&2
               exit 1
             fi
-            grep -qF "$1" /tmp/does-not-open.txt || { cat /tmp/does-not-open.txt; exit 1; }
+            # The test itself fails, too: one that does not wait for the page passes, and the error
+            # that comes after it makes the run red all the same.
+            for said in 'FAIL  src/main.test.tsx' "$1"; do
+              grep -qF "$said" /tmp/does-not-open.txt || { cat /tmp/does-not-open.txt; exit 1; }
+            done
           }
-          cp layout-contract.json src/main.tsx /tmp/
+          cp index.html layout-contract.json src/main.tsx /tmp/
           node -e '
             const fs = require("node:fs");
             const declared = JSON.parse(fs.readFileSync("layout-contract.json", "utf8"));
@@ -911,10 +915,14 @@ jobs:
           cp /tmp/layout-contract.json layout-contract.json
 
           # A page to sign in of the app's own, which breaks: only a test that gets that far meets it.
+          # The text that index.html shows until then is not the app, so nothing opened here.
+          sed -i 's|<div id="root"></div>|<div id="root">Loading</div>|' index.html
+          grep -qF '<div id="root">Loading</div>' index.html
           echo 'export function SignIn(): never { throw new Error("this page to sign in breaks"); }' > src/SignIn.tsx
           sed -i -e '1i import { SignIn } from "./SignIn";' -e 's|^renderTerpApp({$|&\n  login: <SignIn />,|' src/main.tsx
           grep -q 'login: <SignIn />' src/main.tsx
           refused 'this page to sign in breaks'
+          cp /tmp/index.html index.html
           cp /tmp/main.tsx src/main.tsx
           rm src/SignIn.tsx
 
