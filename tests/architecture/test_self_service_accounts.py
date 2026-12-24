@@ -10,6 +10,7 @@ expires, a closed account keeps no session, and a half-configured module is refu
 from __future__ import annotations
 
 import re
+import threading
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -52,7 +53,7 @@ from terp.capabilities.users import (
     UsersService,
     build_accounts_module,
 )
-from terp.capabilities.users import account_tokens
+from terp.capabilities.users import account_tokens, accounts, service
 
 from .write_fixtures import seed_row, seed_rows
 
@@ -367,6 +368,44 @@ def test_one_request_removes_at_most_a_thousand_expired_tokens_and_the_oldest_fi
 
     assert client.post(_RESET, json={"email": "nobody@example.test"}).status_code == 202
     assert [row.token_hash for row in _rows(engine, AccountToken) if row.expires_at < now] == []
+
+
+@pytest.mark.parametrize("path", [_VERIFY, _CONFIRM])
+def test_a_link_that_expires_while_it_is_redeemed_still_works(
+    engine: Any, mail: CapturingMailTransport, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """Hashing the password takes a moment. In it the link expires, and somebody else's request
+    for a mail removes its row (ADR 0267)."""
+    client = _client(engine)
+    if path == _CONFIRM:
+        _user(engine, "late@example.test", password="an older passphrase of theirs")
+    client.post(_SIGN_UP if path == _VERIFY else _RESET, json={"email": "late@example.test"})
+    token = _token(mail)
+    others: list[int] = []
+
+    def somebody_else_asks_for_a_mail() -> None:
+        with Session(engine) as session:
+            for row in session.exec(select(AccountToken)).all():
+                row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+                session.add(row)
+                record_write(session, row, "fields", "expires_at")
+            session.commit()
+        others.append(client.post(_RESET, json={"email": "nobody@example.test"}).status_code)
+
+    def slowly(password: str) -> str:
+        other = threading.Thread(target=somebody_else_asks_for_a_mail)
+        other.start()
+        other.join(15)
+        return hash_password(password)
+
+    monkeypatch.setattr(accounts if path == _VERIFY else service, "hash_password", slowly)
+    answer = client.post(path, json={"token": token, "password": _PASSWORD})
+
+    assert others == [202]
+    assert answer.status_code == (201 if path == _VERIFY else 204), answer.text
+    (user,) = _rows(engine, User)
+    assert verify_password(_PASSWORD, user.hashed_password)
+    assert client.post(path, json={"token": token, "password": _PASSWORD}).status_code == 400
 
 
 def test_a_request_succeeds_while_a_table_of_the_app_refers_to_an_expired_token(
