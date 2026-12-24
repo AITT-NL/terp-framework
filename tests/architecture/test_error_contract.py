@@ -285,6 +285,19 @@ def test_a_422_that_is_made_right_brings_its_schemas() -> None:
     assert _ADDED_SCHEMAS <= document["components"]["schemas"].keys()
 
 
+def test_a_default_answer_alone_brings_its_schemas() -> None:
+    """A module whose routes take nothing has no 422, and its document still has no loose end."""
+    router = APIRouter()
+
+    @router.get("/")
+    def one() -> Thing:
+        return Thing(amount=1)
+
+    document = create_app([ModuleSpec(name="bare", router=router, policy=Policy.default())]).openapi()
+    assert document["paths"]["/api/v1/bare/"]["get"]["responses"].keys() == {"200", "default"}
+    assert _ADDED_SCHEMAS <= document["components"]["schemas"].keys()
+
+
 def test_an_apps_own_schema_of_that_name_is_not_replaced() -> None:
     """Its success answers are described by it, and they have to stay right."""
     router = APIRouter()
