@@ -16,6 +16,9 @@ from collections.abc import Callable
 import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
+from starlette.background import BackgroundTask
+from starlette.responses import JSONResponse, Response
+from terp.capabilities.redis import RedisIdempotencyStore
 from terp.core import (
     AuditPolicy,
     BeginOutcome,
@@ -36,6 +39,10 @@ from terp.core import (
 )
 from terp.core.config import settings
 from terp.core._internal.middleware import IdempotencyMiddleware
+
+from .test_redis_stores import _FakeRedis
+from .test_request_layers import Caller
+from .test_structured_logs import captured
 
 _RESPONSE = StoredResponse(status_code=201, headers=(("content-type", "application/json"),), body=b"{}")
 
@@ -230,6 +237,19 @@ def _build_client(store: IdempotencyStore) -> tuple[TestClient, list[int]]:
         executions.append(1)
         return {"execution": len(executions)}
 
+    @router.post("/mailed", response_model=None)
+    @route_policy(Policy.public_write(reason="a fixture that probes this route without a token"))
+    @idempotent_replay(authorize=_authorize_public_fixture)
+    def mailed() -> Response:
+        """The first time, the work after the answer fails."""
+        executions.append(1)
+
+        def mail() -> None:
+            if len(executions) == 1:
+                raise RuntimeError("the mail did not go")
+
+        return JSONResponse({"execution": len(executions)}, background=BackgroundTask(mail))
+
     spec = ModuleSpec(
         name="probe", router=router, policy=Policy.public_write(reason="idempotency test")
     )
@@ -399,6 +419,113 @@ def test_a_raising_handler_releases_the_key_so_a_retry_re_executes() -> None:
     assert retry.status_code == 500
     assert "idempotency-replayed" not in retry.headers
     assert len(executions) == 2  # at-least-once: the failure is never replayed
+
+
+# --------------------------------------------------------------------------- #
+# The key is settled when the answer is complete, not when the request is over
+# --------------------------------------------------------------------------- #
+_STORES = pytest.mark.parametrize(
+    "new_store",
+    [InMemoryIdempotencyStore, lambda: RedisIdempotencyStore(_FakeRedis())],
+    ids=["in-memory", "redis"],
+)
+
+
+class _AsksAgain(Caller):
+    """A client that sends its request again in the moment the answer is complete."""
+
+    def __init__(self, app: object, path: str, **request: object) -> None:
+        super().__init__(path, **request)
+        self._app, self._again = app, Caller(path, **request)
+        self.retry: Caller | None = None
+
+    async def _send(self, message: dict) -> None:
+        await super()._send(message)
+        if self.was_told_it_is_over:
+            self.retry = await self._again.asks(self._app)
+
+
+_KEYED = {
+    "method": "POST",
+    "headers": {"idempotency-key": "key-6", "content-type": "application/json"},
+    "body": b"{}",
+}
+
+
+@_STORES
+def test_a_retry_sent_as_soon_as_the_answer_is_complete_gets_it_again(
+    new_store: Callable[[], IdempotencyStore],
+) -> None:
+    client, executions = _build_client(new_store())
+
+    async def main() -> Caller:
+        return await _AsksAgain(client.app, "/api/v1/probe/things", **_KEYED).asks(client.app)
+
+    first = asyncio.run(main())
+    assert (first.raised, first.status, first.body) == (None, 200, b'{"execution":1}')
+    assert first.retry is not None
+    assert (first.retry.status, first.retry.body) == (200, b'{"execution":1}')
+    assert ("idempotency-replayed", "true") in first.retry.headers
+    assert executions == [1]
+
+
+@_STORES
+def test_work_after_the_answer_that_fails_gives_the_key_back(
+    new_store: Callable[[], IdempotencyStore],
+) -> None:
+    client, executions = _build_client(new_store())
+    headers = {"Idempotency-Key": "key-7"}
+    first = client.post("/api/v1/probe/mailed", headers=headers)
+    again = client.post("/api/v1/probe/mailed", headers=headers)
+    assert (first.json(), again.json()) == ({"execution": 1}, {"execution": 2})
+    kept = client.post("/api/v1/probe/mailed", headers=headers)
+    assert (kept.json(), kept.headers["idempotency-replayed"]) == ({"execution": 2}, "true")
+
+
+def test_a_store_that_fails_when_the_answer_is_there_does_not_cost_the_client_the_answer() -> None:
+    class _FailsLate(InMemoryIdempotencyStore):
+        def complete(
+            self, key: str, lease: str, response: StoredResponse, *, ttl_seconds: int
+        ) -> None:
+            raise ConnectionError("store down")
+
+    client, executions = _build_client(_FailsLate())
+
+    async def main() -> Caller:
+        return await Caller("/api/v1/probe/things", **_KEYED).asks(client.app)
+
+    with captured() as lines:
+        got = asyncio.run(main())
+    assert (got.status, got.body, got.was_told_it_is_over) == (200, b'{"execution":1}', True)
+    assert isinstance(got.raised, ConnectionError), "the server is told"
+    (error,) = [line for line in lines if line.get("event") == "error.unhandled"]
+    assert error["error"]["type"] == "ConnectionError"
+
+
+@pytest.mark.parametrize(
+    ("status", "limit", "settled"),
+    [(200, 100, [True]), (502, 100, []), (499, 100, []), (200, 8, [])],
+    ids=["kept", "server-error", "client-left", "too-large"],
+)
+def test_the_key_is_settled_before_the_last_part_goes_out(
+    status: int, limit: int, settled: list[bool]
+) -> None:
+    """An answer that is not kept gives its key back at the same moment."""
+    store = InMemoryIdempotencyStore()
+    middleware = IdempotencyMiddleware(
+        _echo_app(status=status, body=b"chunk", chunks=2), store=store, max_stored_response_bytes=limit
+    )
+    states: list[list[bool]] = []
+
+    async def receive() -> dict:
+        return {"type": "http.request", "body": b"{}"}
+
+    async def send(message: dict) -> None:
+        states.append([entry.done for entry in store._entries.values()])
+
+    asyncio.run(middleware(_http_scope(), receive, send))
+    assert states == [[False], [False], settled]
+    assert [entry.done for entry in store._entries.values()] == settled
 
 
 # --------------------------------------------------------------------------- #

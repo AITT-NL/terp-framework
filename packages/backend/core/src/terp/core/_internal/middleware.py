@@ -9,10 +9,15 @@ always the one central declaration.
 Order (outermost → innermost), so each response — including a CORS preflight —
 carries every control: request-id · access-log · security-headers · CORS · client-ip ·
 rate-limit · request-size-limit · idempotency · non-finite-json · app.
+
+Every layer is plain ASGI. ``BaseHTTPMiddleware`` runs what is inside it in a task of its own
+and passes the answer on as a stream it ends itself: an answer that breaks off halfway then
+reaches the client as a complete one, and a route never sees that its client has gone.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import ipaddress
 import json
@@ -20,21 +25,21 @@ import logging
 import math
 import re
 import uuid
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Collection, Mapping
+from contextvars import Context, ContextVar
 from typing import NoReturn
 
 from fastapi import FastAPI
+from starlette.datastructures import MutableHeaders
 from starlette.middleware import Middleware
-from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from terp.core._request_log import AccessLogMiddleware
+from terp.core._request_rate import RateLimitMiddleware, _on_start
 from terp.core._request_size import (
     RequestSizeLimitMiddleware,
-    _envelope,
     _RequestSizeCaps,
     _send_json_error,
 )
@@ -43,29 +48,70 @@ from terp.core._internal.idempotency_replay import replay_response  # arch-allow
 from terp.core._internal.session_guard import read_only_request  # arch-allow-no-internal-imports: kernel middleware must prohibit persistence throughout replay authentication and dependencies before the route binder runs
 from terp.core.logging import request_id_ctx
 from terp.core.routing import MUTATING_METHODS
-from terp.core.security import SecurityConfig, SecurityHeaders, client_ip
-from terp.core.throttling import InMemoryThrottleStore, ThrottleStore
-
-_CallNext = Callable[[Request], Awaitable[Response]]
+from terp.core.security import SecurityConfig, SecurityHeaders
+from terp.core.throttling import ThrottleStore
 
 _logger = logging.getLogger("terp.core")
 
+#: Set in the context of a request and never set back, so whatever is started from inside a
+#: request finds it. The request id cannot say this: it is given back before the answer to an
+#: unexpected error goes out, and a request can be started from inside that answer too.
+_in_a_request: ContextVar[bool] = ContextVar("terp_in_a_request", default=False)
 
-class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+
+#: A request takes many turns of the event loop. With one turn between two parts of a busy
+#: export, the others wait about twice as long as with three.
+_TURNS_FOR_OTHERS = 3
+
+
+def _with_turns_for_others(send: Send) -> Send:
+    """*send*, with turns of the event loop between two parts when there was none.
+
+    The server's own ``send`` returns at once while its buffer has room. An ``async`` generator
+    that works and never waits would otherwise hold the loop until its answer is over: nobody
+    else is answered, and it is not stopped when its client leaves. A generator that waits by
+    itself gets none here, so its client's leaving ends it in its own wait and it is closed
+    at once.
+    """
+    turned = True
+
+    def turn() -> None:
+        nonlocal turned
+        turned = True
+
+    async def sent(message: Message) -> None:
+        nonlocal turned
+        await send(message)
+        if message.get("more_body", False):
+            if not turned:
+                for _ in range(_TURNS_FOR_OTHERS):
+                    await asyncio.sleep(0)
+            turned = False
+            asyncio.get_running_loop().call_soon(turn)
+
+    return sent
+
+
+class SecurityHeadersMiddleware:
     """Set the configured security headers on every response (without clobbering)."""
 
     def __init__(self, app: ASGIApp, *, headers: SecurityHeaders, include_hsts: bool) -> None:
-        super().__init__(app)
+        self.app = app
         self._headers = headers.as_headers(include_hsts=include_hsts)
 
-    async def dispatch(self, request: Request, call_next: _CallNext) -> Response:
-        response = await call_next(request)
-        for header, value in self._headers.items():
-            response.headers.setdefault(header, value)
-        return response
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        def add(headers: MutableHeaders) -> None:
+            for header, value in self._headers.items():
+                headers.setdefault(header, value)
+
+        await self.app(scope, receive, _on_start(send, add))
 
 
-class RequestIdMiddleware(BaseHTTPMiddleware):
+class RequestIdMiddleware:
     """Stamp every request with a correlation id and propagate it.
 
     Honours a **well-formed** inbound id header (so an upstream proxy / SDK retry
@@ -75,73 +121,43 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
     shape — an arbitrary attacker-supplied value would otherwise flow verbatim
     into every structured log line and response header (log injection); a
     malformed id is replaced, never echoed.
+
+    As the outermost layer it does two more things for a whole request. A request begins with an
+    empty context: a server starts one that waited on the same connection from inside the last
+    ``send`` of the one before it, where the caller, the tenant and every other variable of that
+    one are still set. And a streamed answer lets others have their turn between its parts.
     """
 
     _VALID_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
     def __init__(self, app: ASGIApp, *, header_name: str) -> None:
-        super().__init__(app)
+        self.app = app
         self._header_name = header_name
 
-    async def dispatch(self, request: Request, call_next: _CallNext) -> Response:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if _in_a_request.get():
+            await asyncio.create_task(self(scope, receive, send), context=Context())
+            return
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        _in_a_request.set(True)
+        request = Request(scope)
         inbound = request.headers.get(self._header_name)
         if inbound is None or not self._VALID_ID.fullmatch(inbound):
             request_id = uuid.uuid4().hex
         else:
             request_id = inbound
         request.state.request_id = request_id
+
+        def echo(headers: MutableHeaders) -> None:
+            headers[self._header_name] = request_id
+
         token = request_id_ctx.set(request_id)
         try:
-            response = await call_next(request)
-            response.headers[self._header_name] = request_id
-            return response
+            await self.app(scope, receive, _on_start(_with_turns_for_others(send), echo))
         finally:
             request_id_ctx.reset(token)
-
-
-def _rate_limit_key(request: Request) -> str:
-    """Identify the caller for rate-limiting — the resolved client IP."""
-    return client_ip(request)
-
-
-class _RateLimits:
-    """The effective request-rate cap for a path: a global limit plus per-prefix ones.
-
-    *overrides* maps a path prefix to its own ``(limit, window)`` (ADR 0115): a
-    request whose path equals the prefix or lives under it is counted against that
-    entry instead of the global one — longest matching prefix wins, and every
-    unmatched path keeps the global limit.
-
-    The prefix comes back with the numbers because it is also the **bucket**. A
-    scoped limit that shared one counter with the global one would be a second cap
-    on the same tally rather than a separate allowance, so a burst of asset reads
-    would still lock out a login. Returning the prefix is what keeps the counters
-    apart.
-
-    Deliberately the same shape as :class:`_RequestSizeCaps`: the platform already
-    resolves one per-mount allowance by longest prefix, and a second control that
-    scoped itself differently would be a second thing to learn for no reason.
-    """
-
-    def __init__(
-        self, limit: int, window: int, overrides: Mapping[str, tuple[int, int]] | None = None
-    ) -> None:
-        self._default = ("", limit, window)
-        # Longest prefix first, so the most specific declaration decides.
-        self._overrides = tuple(
-            sorted(
-                ((prefix, *value) for prefix, value in (overrides or {}).items()),
-                key=lambda item: len(item[0]),
-                reverse=True,
-            )
-        )
-
-    def for_path(self, path: str) -> tuple[str, int, int]:
-        """``(bucket, limit, window)`` for *path* — its longest override, else global."""
-        for prefix, limit, window in self._overrides:
-            if path == prefix or path.startswith(prefix + "/"):
-                return prefix, limit, window
-        return self._default
 
 
 def _forwarded_client_ip(request: Request, *, trusted_hops: int) -> str | None:
@@ -168,7 +184,7 @@ def _forwarded_client_ip(request: Request, *, trusted_hops: int) -> str | None:
         return None
 
 
-class ClientIpMiddleware(BaseHTTPMiddleware):
+class ClientIpMiddleware:
     """Resolve the caller's client IP once, honouring the trusted-proxy declaration.
 
     Stashes the resolved address on ``request.state.client_ip``, where the public
@@ -183,7 +199,7 @@ class ClientIpMiddleware(BaseHTTPMiddleware):
     """
 
     def __init__(self, app: ASGIApp, *, trusted_proxy_hops: int) -> None:
-        super().__init__(app)
+        self.app = app
         self._trusted_proxy_hops = trusted_proxy_hops
         self._warned_about_forwarding = False
 
@@ -220,7 +236,11 @@ class ClientIpMiddleware(BaseHTTPMiddleware):
             "will not repeat."
         )
 
-    async def dispatch(self, request: Request, call_next: _CallNext) -> Response:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
         resolved: str | None = None
         if self._trusted_proxy_hops > 0:
             resolved = _forwarded_client_ip(request, trusted_hops=self._trusted_proxy_hops)
@@ -229,93 +249,7 @@ class ClientIpMiddleware(BaseHTTPMiddleware):
         if resolved is None:
             resolved = request.client.host if request.client is not None else "anonymous"
         request.state.client_ip = resolved
-        return await call_next(request)
-
-
-#: Where ``create_app`` mounts the health router (ADR 0024), which a throttle-store error
-#: never refuses (ADR 0191).
-_HEALTH_PREFIX = "/health"
-
-
-class RateLimitMiddleware(BaseHTTPMiddleware):
-    """Reject a caller exceeding the configured request rate (HTTP 429).
-
-    Counter state lives in the pluggable :class:`~terp.core.throttling.ThrottleStore`
-    (default :class:`InMemoryThrottleStore`, per-process — the historical behaviour). A
-    multi-instance deployment supplies a shared store so the limit is one global cap, not
-    N× the instance count. A store error fails **closed**: the caller is rate-limited
-    rather than silently waved through.
-
-    With one exception, the health router (ADR 0191): while the store itself cannot
-    answer, a request to ``/health`` is let through instead of refused as rate-limited.
-    Refusing it would make liveness fail on a store outage (and an orchestrator restart a
-    process that is fine), and would make readiness answer 429 where it exists to answer
-    503 and name the store. While the store answers, ``/health`` is counted like any path.
-    """
-
-    def __init__(
-        self,
-        app: ASGIApp,
-        *,
-        limit: int,
-        window: int,
-        overrides: Mapping[str, tuple[int, int]] | None = None,
-        store: ThrottleStore | None = None,
-    ) -> None:
-        super().__init__(app)
-        self._limits = _RateLimits(limit, window, overrides)
-        self._store = store if store is not None else InMemoryThrottleStore()
-
-    def _check(
-        self, bucket: str, limit: int, window: int, key: str, *, health: bool = False
-    ) -> tuple[bool, int, int]:
-        """Register a hit; return ``(allowed, remaining, reset)``, fail-closed on error.
-
-        The counter key carries the bucket, so a path family with its own declared
-        limit gets its own tally rather than a second ceiling on a shared one. *health*
-        marks a request to the health router, which a store error lets through.
-        """
-        try:
-            count, reset = self._store.hit(f"rl:{bucket}:{key}", window)
-        except Exception:
-            return health, limit if health else 0, window
-        if count > limit:
-            return False, 0, reset
-        return True, limit - count, reset
-
-    async def dispatch(self, request: Request, call_next: _CallNext) -> Response:
-        bucket, limit, window = self._limits.for_path(request.url.path)
-        if limit <= 0:
-            # An override may declare a path family unlimited. The production guardrail
-            # refuses that config; a development app is allowed to mean it.
-            return await call_next(request)
-        path = request.url.path
-        allowed, remaining, reset = self._check(
-            bucket,
-            limit,
-            window,
-            _rate_limit_key(request),
-            health=path == _HEALTH_PREFIX or path.startswith(_HEALTH_PREFIX + "/"),
-        )
-        if not allowed:
-            return JSONResponse(
-                status_code=429,
-                content=_envelope("rate_limited", "Too many requests; please retry later."),
-                headers={
-                    "Retry-After": str(reset),
-                    "X-RateLimit-Limit": str(limit),
-                    "X-RateLimit-Remaining": "0",
-                    "X-RateLimit-Reset": str(reset),
-                },
-            )
-        response = await call_next(request)
-        # The headers name the limit that actually applied, not the global one: a
-        # client that reads them to pace itself must be told about the bucket it is
-        # in, or a scoped limit is invisible until it fires.
-        response.headers["X-RateLimit-Limit"] = str(limit)
-        response.headers["X-RateLimit-Remaining"] = str(remaining)
-        response.headers["X-RateLimit-Reset"] = str(reset)
-        return response
+        await self.app(scope, receive, send)
 
 
 class NonFiniteJsonMiddleware:
@@ -478,6 +412,9 @@ class IdempotencyMiddleware:
       ``Retry-After``, never a second execution.
     - Only completed non-5xx responses are stored; a crash, a 5xx or a 499 (the client left
       first) releases the key so the retry re-executes (at-least-once, like the platform's jobs).
+    - The key is settled before the last part of the answer goes out, so a client that has the
+      whole answer and asks again finds it stored. An exception after that, from work that goes
+      on behind the answer, still releases the key.
     - The store failing on claim is **fail closed** (typed 503): without the dedup
       guarantee the mutation is refused, never silently double-executable.
 
@@ -700,9 +637,25 @@ class IdempotencyMiddleware:
         chunks = bytearray()
         storable = True
         completed = False
+        failure: Exception | None = None
+
+        def settle() -> None:
+            if storable and status is not None and status < 500 and status != 499:
+                self._store.complete(
+                    store_key,
+                    lease,
+                    StoredResponse(
+                        status_code=status, headers=response_headers, body=bytes(chunks)
+                    ),
+                    ttl_seconds=self._replay_ttl,
+                )
+            else:
+                # An over-large, 5xx or 499 (the client left first) response is never replayed:
+                # drop the claim so the client's retry re-executes (at-least-once).
+                self._store.release(store_key, lease)
 
         async def capturing_send(message: Message) -> None:
-            nonlocal status, response_headers, storable, completed
+            nonlocal status, response_headers, storable, completed, failure
             if message["type"] == "http.response.start":
                 status = message["status"]
                 response_headers = tuple(
@@ -717,6 +670,11 @@ class IdempotencyMiddleware:
                         chunks.clear()
                 if not message.get("more_body", False):
                     completed = True
+                    try:
+                        settle()
+                    except Exception as error:
+                        # The answer is made, so the client gets it. The server is told below.
+                        failure = error
             await send(message)
 
         try:
@@ -724,19 +682,10 @@ class IdempotencyMiddleware:
         except BaseException:
             self._store.release(store_key, lease)
             raise
-        if completed and storable and status is not None and status < 500 and status != 499:
-            self._store.complete(
-                store_key,
-                lease,
-                StoredResponse(
-                    status_code=status, headers=response_headers, body=bytes(chunks)
-                ),
-                ttl_seconds=self._replay_ttl,
-            )
-        else:
-            # An incomplete, over-large, 5xx or 499 (the client left first) response is never
-            # replayed: drop the claim so the client's retry re-executes (at-least-once).
+        if not completed:
             self._store.release(store_key, lease)
+        if failure is not None:
+            raise failure
 
 
 def _replay_receive(buffered: list[Message], receive: Receive) -> Receive:

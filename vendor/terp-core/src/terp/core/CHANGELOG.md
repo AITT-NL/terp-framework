@@ -144,6 +144,27 @@ decision, 0001 onwards.
   the `decisions` check says which modules have code that no decision names. The levels, the record
   and the exit codes stay the same (ADR 0269).
 
+- **A download that breaks off no longer looks complete.** A route can stream an export, without a
+  `Content-Length`, and fail after the first part. The client then got a status 200, the first part
+  and the proper end of the answer, so a browser saved half a file as a good one. The connection is
+  now cut, and the browser, `fetch` and `curl` report an error. This also holds behind the web
+  server of the production profile. The log has the same records as before. The downloads of the
+  files module name their length, so they were cut off already.
+
+- **`await request.is_disconnected()` works.** It never became true, so a long `async` route that
+  asks whether its client is still there went on for nobody.
+
+- Both came from the class that the request id, the security headers, the client address and the
+  rate limit were built on. They keep their order, their options and their headers. Without that
+  class the API needs 5 to 13% less processor time for a request of the example app. A stream makes
+  a part when the one before it has gone out. It used to be up to four parts ahead.
+
+- **A retry with the same `Idempotency-Key` gets the stored answer as soon as the first answer is
+  complete.** The key was completed after the clean-up of the route and the work behind the answer.
+  A client that asked again at once could get the 409 "still executing". An answer that is not kept
+  gives its key back at the same moment. An error in the work behind the answer still gives the key
+  back.
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
@@ -305,6 +326,15 @@ decision, 0001 onwards.
   decision stands in it, declare it as a rule. If the language cannot say it, name it with
   `Custom(...)` (`terp guide business-rules`). A script that reads the text finds "names no business
   decision" where the line said "no business decision".
+- **An app that streams an answer, and whose stream sometimes fails,** now sees that failure at the
+  client. It was in the app's log already, as `error.unhandled`. Nothing has to change in the route.
+  Code that reads such an answer can now get an error halfway: treat it as a failed download.
+- **A middleware of your own** given to `create_app(middleware=[...])` runs where it ran. One that
+  is built on Starlette's `BaseHTTPMiddleware` still works, and brings both faults back for your
+  app. Write it as a class with `async def __call__(self, scope, receive, send)` instead.
+- **An `IdempotencyStore` of your own** gets `complete` just before the last part of the answer is
+  sent, so the client waits for it. An error in the work behind the answer calls `release` for a key
+  that is already completed. Drop the entry then, as the in-memory and the Redis store do.
 
 ## 0.54.0 — 2026-12-23
 
