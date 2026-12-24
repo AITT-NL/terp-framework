@@ -1,6 +1,9 @@
 # 0054 - Refresh-token sessions: rotating, reuse-detecting refresh tokens in an httpOnly cookie
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended on 2026-12-24 by
+  [ADR 0267](0267-a-sign-in-removes-the-sessions-that-ended.md): a sign-in removes the rows of
+  sessions that ended, so no scheduled job is needed (section 4, last point, and the consequence
+  about table growth).
 - **Date:** 2026-07-01
 - **Context phase:** Phase 4 (frontend) production-readiness; the deferred
   refresh-rotation from ADR 0031, and finding **#4** of the 2026-07-01 frontend review
