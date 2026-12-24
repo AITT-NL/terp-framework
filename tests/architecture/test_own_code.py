@@ -84,6 +84,9 @@ OWN = {
     "a changed comprehension": "return [row.total * 2 for row in _service.list(session)]",
     "a refusal": "if name:\n    raise BookingTooShort()\nreturn _service.get(session, item_id)",
     "another method": "return _service.approve(session, item_id)",
+    "another method after a standard one": (
+        "row = _service.get(session, item_id)\nreturn _service.approve(session, row)"
+    ),
     "no service": "return BookingRead(total=1)",
     "a function": "return price_of(_service.get(session, item_id))",
     "a calculation": "return _service.get(session, item_id).amount * 2",
@@ -284,6 +287,7 @@ def test_an_entry_describes_the_function_it_names_and_no_other(tmp_path):
 
 def test_the_parts_of_the_app_that_a_module_imports_are_named(tmp_path):
     (tmp_path / "app/shared").mkdir(parents=True)
+    (tmp_path / "app/modules/customers").mkdir(parents=True)
     for name in ("pricing", "dates", "money", "calendar"):
         (tmp_path / f"app/shared/{name}.py").write_text("", encoding="utf-8")
     write(
@@ -294,6 +298,7 @@ def test_the_parts_of_the_app_that_a_module_imports_are_named(tmp_path):
             "import app.modules.bookings.models\n"
             "import application.other\n"
             "from app.modules.bookings import rules\n"
+            "from app.modules import customers\n"
             "from app.modules.loans.service import LoanService\n"
             "from app.shared import dates, money as cash\n"
             "from app.shared.pricing import Priced\n"
@@ -308,6 +313,7 @@ def test_the_parts_of_the_app_that_a_module_imports_are_named(tmp_path):
     )
     assert read(tmp_path)["uses"] == [
         "app.auth",
+        "app.modules.customers",  # a package, not a file
         "app.modules.loans.service",
         "app.shared",  # a name the package itself holds
         "app.shared.calendar",
