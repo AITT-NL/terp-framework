@@ -48,6 +48,8 @@ it.
    can be given a property after its first read. So the shape also holds the SQL of the column
    properties of every model the read reaches, and those models' relationships: a relationship
    that is loaded with a join brings its own tables, such as the link table of a many-to-many.
+   SQLAlchemy makes a model's collection of relationships anew when the model, or a subclass of
+   it, gets another property.
 5. **Where the key can leave something out, the statement is judged at every read.** This holds
    for a statement, or a column property, that contains:
    - an SQL element, a function or an option of a class that is not SQLAlchemy's or SQLModel's.

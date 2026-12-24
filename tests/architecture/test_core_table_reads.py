@@ -768,9 +768,20 @@ def test_a_column_property_whose_sql_changes_is_judged_every_time(judged) -> Non
     assert read() == ["Entry through Core, in the column property Reported.total"]
 
 
+def _joined_tags(model: type) -> object:
+    """Tags through the soft-deletable link table, which a joined load writes into the model's own SELECT."""
+    return relationship(
+        Tag,
+        secondary=Link.__table__,
+        primaryjoin=model.id == foreign(Link.ledger_id),
+        secondaryjoin=Tag.id == foreign(Link.tag_id),
+        viewonly=True,
+        lazy="joined",
+    )
+
+
 def test_a_relationship_added_to_a_model_that_was_read_is_seen(judged) -> None:
-    # A joined load writes the link table into the model's own SELECT, and the statement's key
-    # names the model only: it is the same before and after.
+    # The statement's key names the model only: it is the same before and after.
     class Shelf(BaseTable, table=True):
         __tablename__ = "core_reads_shelf"
 
@@ -778,14 +789,26 @@ def test_a_relationship_added_to_a_model_that_was_read_is_seen(judged) -> None:
         return scoping._core_only_reads(select(Shelf), {inspect(Shelf)})
 
     assert (read(), read(), len(judged)) == ([], [], 1)
-    Shelf.tags = relationship(
-        Tag,
-        secondary=Link.__table__,
-        primaryjoin=Shelf.id == foreign(Link.ledger_id),
-        secondaryjoin=Tag.id == foreign(Link.tag_id),
-        viewonly=True,
-        lazy="joined",
-    )
+    Shelf.tags = _joined_tags(Shelf)
+    assert read() == ["Link through Core"]
+
+
+def test_a_relationship_added_to_a_kind_of_a_model_that_was_read_is_seen(judged) -> None:
+    class Vehicle(BaseTable, table=True):
+        __tablename__ = "core_reads_vehicle"
+        __mapper_args__ = {"polymorphic_on": "kind", "polymorphic_identity": "any", "with_polymorphic": "*"}
+        kind: str = Field(max_length=10)
+
+    class Car(Vehicle):
+        pass
+
+    car = scoping.default_registry.map_imperatively(Car, inherits=inspect(Vehicle), polymorphic_identity="car")
+
+    def read() -> list[str]:
+        return scoping._core_only_reads(select(Vehicle), {inspect(Vehicle)})
+
+    assert (read(), read(), len(judged)) == ([], [], 1)
+    car.add_property("tags", _joined_tags(Vehicle))
     assert read() == ["Link through Core"]
 
 

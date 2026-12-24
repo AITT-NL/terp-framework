@@ -373,7 +373,8 @@ def _reads_past_entities(statement: Any, mappers: Collection[Any]) -> frozenset[
     The shape is SQLAlchemy's cache key, by which it sends SQL it compiled for an earlier
     statement: same key, same tables. The key names a model and not what the model writes into
     a read, so its column properties' SQL and its relationships (a joined one brings tables)
-    stand beside it; SQLAlchemy makes that collection anew when a model gets another property.
+    stand beside it; SQLAlchemy makes that collection anew when the model or a subclass gets
+    another property.
     A statement whose key is missing, or can leave something out, is judged at every read.
     """
     shapes = _mapped.setdefault("shapes", {})  # taken first: see _mapped
@@ -381,8 +382,7 @@ def _reads_past_entities(statement: Any, mappers: Collection[Any]) -> frozenset[
     key = statement._generate_cache_key()
     shape = None
     if key is not None and all(option._is_has_cache_key for option in statement._with_options):
-        related = frozenset(kin.relationships for mapper in mappers for kin in mapper.self_and_descendants)
-        shape = key.key, mapped_sql, related
+        shape = key.key, mapped_sql, frozenset(mapper.relationships for mapper in mappers)
     past = shapes.get(shape)
     if past is None:
         sources = [(statement, None), *mapped_sql]
