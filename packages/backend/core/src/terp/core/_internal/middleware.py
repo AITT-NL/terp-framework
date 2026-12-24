@@ -60,17 +60,28 @@ _in_a_request: ContextVar[bool] = ContextVar("terp_in_a_request", default=False)
 
 
 def _with_a_turn_for_others(send: Send) -> Send:
-    """*send*, and after each part that is not the last one turn of the event loop.
+    """*send*, with a turn of the event loop between two parts when there was none.
 
     The server's own ``send`` returns at once while its buffer has room. An ``async`` generator
     that works and never waits would otherwise hold the loop until its answer is over: nobody
-    else is answered, and it is not stopped when its client leaves.
+    else is answered, and it is not stopped when its client leaves. A generator that waits by
+    itself gets no turn here, so its client's leaving ends it in its own wait and it is closed
+    at once.
     """
+    turned = True
+
+    def turn() -> None:
+        nonlocal turned
+        turned = True
 
     async def sent(message: Message) -> None:
+        nonlocal turned
         await send(message)
         if message.get("more_body", False):
-            await asyncio.sleep(0)
+            if not turned:
+                await asyncio.sleep(0)
+            turned = False
+            asyncio.get_running_loop().call_soon(turn)
 
     return sent
 
@@ -108,7 +119,7 @@ class RequestIdMiddleware:
     As the outermost layer it does two more things for a whole request. A request begins with an
     empty context: a server starts one that waited on the same connection from inside the last
     ``send`` of the one before it, where the caller, the tenant and every other variable of that
-    one are still set. And a streamed answer lets others have a turn after each part.
+    one are still set. And a streamed answer lets others have a turn between its parts.
     """
 
     _VALID_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
