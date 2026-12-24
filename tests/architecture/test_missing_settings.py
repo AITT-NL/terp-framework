@@ -39,6 +39,18 @@ create_app([], migration_check=lambda engine: print("the database was looked at"
 print("started as", get_settings().ENVIRONMENT)
 """
 
+#: A process that gets its ENVIRONMENT after the settings were read, as a conftest.py gives it.
+_TOLD_LATE = """\
+import os
+import sys
+
+from terp.core import create_app, get_settings
+
+os.environ["ENVIRONMENT"] = sys.argv[1]
+create_app([])
+print("started as", get_settings().ENVIRONMENT)
+"""
+
 #: The app `terp jobs worker` builds: no job, and no outbox capability installed.
 _IDLE_APP = """\
 import sys
@@ -129,8 +141,15 @@ def test_an_app_that_needs_no_answer_or_has_one_starts(
         ({"DATABASE_URL": _SERVER, "SECRET_KEY": _OWN_KEY}, None),
         ({}, f"DATABASE_URL={_SERVER}\n"),
         ({"DATABASE_URL": _SERVER}, "ENVIRONMENT=\n"),
+        ({"DATABASE_URL": f"mysql+pymysql://app:{_PASSWORD}@127.0.0.1:9/none"}, None),
     ],
-    ids=["address-alone", "address-and-key", "address-in-dotenv", "an-empty-line-in-dotenv"],
+    ids=[
+        "address-alone",
+        "address-and-key",
+        "address-in-dotenv",
+        "an-empty-line-in-dotenv",
+        "another-kind-of-server",
+    ],
 )
 def test_a_database_server_without_an_environment_is_refused(
     tmp_path: pathlib.Path, given: dict[str, str], dotenv: str | None
@@ -150,6 +169,20 @@ def test_an_empty_environment_is_refused_whatever_the_database(
     assert said.startswith("ENVIRONMENT is empty"), said
     for named in _WHAT_TO_WRITE:
         assert named in said
+
+
+@pytest.mark.parametrize("environment", ["local", "production"])
+def test_an_environment_that_comes_after_the_settings_were_read_is_not_empty(
+    tmp_path: pathlib.Path, environment: str
+) -> None:
+    """An app's tests give it so: in a conftest.py, by a pytest plugin, with ``setenv``.
+
+    The kit's pytest plugin has imported ``terp.core`` by then. The value is not read any more,
+    and that is no reason to refuse an app that has no database server.
+    """
+    result = _run(tmp_path, "-c", _TOLD_LATE, environment)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["started as local"]
 
 
 def test_an_environment_of_only_spaces_is_refused(tmp_path: pathlib.Path) -> None:
@@ -190,6 +223,21 @@ def test_an_environment_that_a_test_sets_on_the_settings_counts(
         create_app([])
     except BootError as refused:
         raise AssertionError(str(refused)) from refused
+
+
+@pytest.fixture(scope="module")
+def _marked_by_another_test() -> None:
+    """What ``monkeypatch`` leaves when it puts a setting back: it counts as given."""
+    settings.model_fields_set.add("ENVIRONMENT")
+
+
+def test_an_environment_another_test_set_does_not_count_here(_marked_by_another_test: None) -> None:
+    """Else a rig that forgets ENVIRONMENT is green or red by its place in the run.
+
+    The fixture of this file runs before the one in ``conftest.py`` that takes the mark away.
+    """
+    given = "ENVIRONMENT" in Settings().model_fields_set
+    assert ("ENVIRONMENT" in settings.model_fields_set) is given
 
 
 # --------------------------------------------------------------------------- #
@@ -285,8 +333,27 @@ def test_staging_still_takes_what_it_was_given_on_purpose(read, given: dict[str,
             "SECRET_KEY is not set; DEBUG must be disabled; "
             "a production database (not SQLite) is required",
         ),
+        *(
+            (
+                {"DATABASE_URL": _SERVER, name: Settings.model_fields["SECRET_KEY"].default},
+                f"SECRET_KEY is not set; every {name} entry must be a strong value "
+                f"(>= 32 chars) \u2014 {reason} (entry 1)",
+            )
+            for name, reason in (
+                ("SECRET_KEY_FALLBACKS", "a weak fallback verifies tokens too"),
+                ("SECRET_KEY_DECRYPT_FALLBACKS", "a weak fallback decrypts sealed values too"),
+            )
+        ),
     ],
-    ids=["no-database", "no-key", "a-short-key-and-no-database", "an-example-key", "with-the-others"],
+    ids=[
+        "no-database",
+        "no-key",
+        "a-short-key-and-no-database",
+        "an-example-key",
+        "with-the-others",
+        "no-key-and-a-previous-one",
+        "no-key-and-one-to-decrypt-with",
+    ],
 )
 def test_production_names_what_is_missing_first(read, given: dict[str, str], refusal: str) -> None:
     assert read(ENVIRONMENT="production", **given) == _PRODUCTION + refusal
