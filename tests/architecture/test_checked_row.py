@@ -611,22 +611,28 @@ def test_a_row_that_a_merge_adds_under_a_lock(engine) -> None:
     assert _stored(engine, new) == "sent"
 
 
+def _locked(key: uuid.UUID, *columns: object) -> object:
+    return select(*columns or (_Bill.id,)).where(_Bill.id == key).with_for_update()
+
+
 @pytest.mark.parametrize(
     "lock",
     [
-        lambda key: select(_Bill.id).where(_Bill.id.in_(select(_Bill.id).where(_Bill.id == key).with_for_update())),
-        lambda key: select(select(_Bill.id).where(_Bill.id == key).with_for_update().cte().c.id),
-        lambda key: select(func.pg_advisory_xact_lock(1)),
-        lambda key: text("SELECT id FROM _checked_bill FOR UPDATE"),
-        lambda key: text("LOCK TABLE _checked_bill IN SHARE ROW EXCLUSIVE MODE"),
+        lambda session, key: session.execute(select(_Bill.id).where(_Bill.id.in_(_locked(key)))),
+        lambda session, key: session.execute(select(_locked(key).cte().c.id)),
+        lambda session, key: session.execute(select(_Bill).from_statement(_locked(key, _Bill))),
+        lambda session, key: session.connection().execute(_locked(key)),
+        lambda session, key: session.execute(text("SELECT id FROM _checked_bill FOR UPDATE")),
+        lambda session, key: session.execute(text("LOCK TABLE _checked_bill IN SHARE ROW EXCLUSIVE MODE")),
+        lambda session, key: session.execute(select(func.pg_advisory_xact_lock(1))),
     ],
-    ids=["in a subquery", "in a CTE", "advisory", "as text", "of the table"],
+    ids=["subquery", "CTE", "from_statement", "connection", "text", "table", "advisory"],
 )
 def test_a_lock_that_is_not_seen_ends_in_a_refusal_and_the_next_call_works(postgres, lock) -> None:
     key, bills = _new(postgres), _Bills()
 
     def remove(session: Session) -> None:
-        session.execute(lock(key)).all() if lock(key).is_select else session.execute(lock(key))
+        lock(session, key).close()
         bills.delete(session, key)
 
     with Session(postgres) as session:

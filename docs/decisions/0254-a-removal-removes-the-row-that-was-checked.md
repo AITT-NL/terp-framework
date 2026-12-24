@@ -55,10 +55,10 @@ any other. A removal sends none.
    job: it reads a row, works for a while, reads the row again for its newest version and saves. As
    a job is one transaction, all its other work was lost as well.
 5. **Only the version is kept, not the row.** One dict holds it, by a 64-bit hash of the row's
-   identity. That takes 65 to 91 bytes a row, however often the row is read, and 117 to 172 in a transaction
-   that takes a lock first. All of it goes when the transaction ends, by a commit or a rollback,
-   and nothing is dropped before that. So `get` and `find` return exactly what
-   they returned before: a row that nobody holds is read again, and an app that polls in one
+   identity. That takes 65 to 91 bytes a row, however often the row is read, and 117 to 172 in a
+   transaction that takes a lock first. All of it goes when the transaction ends, by a commit or a
+   rollback, and nothing is dropped before that. So `get` and `find` return exactly what they
+   returned before: a row that nobody holds is read again, and an app that polls in one
    transaction sees the newest state. In a transaction that reads a million rows, the chance that
    two of them share a hash is less than one in four million. The second would then be compared
    with the version of the first.
@@ -71,7 +71,7 @@ any other. A removal sends none.
 ## Other ways that were weighed
 
 - **The last read counts, not the first.** A job that looks again just before it removes would then
-  never be refused. But two helpers that each read the row are ordinary code, and the second one
+  go through. But two helpers that each read the row are ordinary code, and the second one
   would replace the check of the first.
 - **Keep every row that was handed out.** The session would then never read it again. A job that
   reads 100,000 rows one by one would hold them all (see *Measured*).
