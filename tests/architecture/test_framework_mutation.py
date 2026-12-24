@@ -417,6 +417,19 @@ def test_a_list_mutmut_cannot_give_is_no_answer(tmp_path: pathlib.Path) -> None:
     assert silent["problem"] == "mutmut could not list the mutants: it said nothing"
 
 
+@pytest.mark.usefixtures("_scratch_contracts")
+def test_a_program_that_fails_on_the_way_is_no_answer(tmp_path: pathlib.Path) -> None:
+    mutmut = _Mutmut({1: 0})
+
+    def run(argv, **options):
+        if "input" in options:
+            raise subprocess.CalledProcessError(1, "what mutmut changed")
+        return mutmut(argv, **options)
+
+    found = _asked(tmp_path, run, 1)
+    assert "'what mutmut changed' returned non-zero exit status 1" in str(found["problem"]) and found["asked"] == 1
+
+
 def test_a_commit_git_does_not_know_is_no_answer(tmp_path: pathlib.Path) -> None:
     ask = _part("ask")
     _commit(tmp_path / "repo", {CALC: "a = 1\n"})

@@ -79,7 +79,6 @@ for key, path in json.load(sys.stdin).items():
 print(json.dumps(said))
 """
 
-
 #: An error as Python and pytest write one, with the mark pytest puts before it.
 _ERROR = re.compile(r"(?:E +|INTERNALERROR> )?([\w.]+(?:Error|Exception): .+)")
 
@@ -264,11 +263,11 @@ def ask(
     """
     from terp.cli.diff_mutation_lines import MutationError
 
-    found = {**mutation_report.nothing(package), "tools": f"mutmut {importlib.metadata.version('mutmut')} on Python "
-                                           f"{sys.version_info.major}.{sys.version_info.minor}"}
+    measured_with = f"mutmut {importlib.metadata.version('mutmut')} on Python {sys.version_info.major}.{sys.version_info.minor}"
+    found = {**mutation_report.nothing(package), "tools": measured_with}
     try:
         _ask(found, root, work / package, since, places, children, minutes, run)
-    except (MutationRunError, MutationError) as exc:
+    except (MutationRunError, MutationError, subprocess.CalledProcessError) as exc:
         found["problem"] = str(exc)
     return found
 

@@ -117,10 +117,10 @@ jobs:
 
       - name: Ask what main gained
         if: ${{ !inputs.whole }}
-        timeout-minutes: 110
+        timeout-minutes: 112
         run: >-
           uv run python tools/framework_mutation.py run --package "$PACKAGE"
-          --question mutation-question/question.json --minutes 95
+          --question mutation-question/question.json --minutes 100
 
       - name: Ask the whole package
         if: ${{ inputs.whole }}
