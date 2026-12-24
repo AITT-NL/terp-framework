@@ -178,6 +178,13 @@ decision, 0001 onwards.
   gives its key back at the same moment. An error in the work behind the answer still gives the key
   back.
 
+- **A declared rule can set two dates a number of days apart.** "A booking is at least two days long"
+  is `col("ends_on") >= col("starts_on") + timedelta(days=2)` on the table, where it had to be a
+  check in the service. `<`, `<=`, `>` and a minus work too. It takes whole days between two date
+  columns. The refusal over HTTP, the examples `terp verify` asks for, `terp rules check-data` and
+  the review work as for every rule. The examples and the review print the days. A rule about today
+  or about hours stays in the service (ADR 0271).
+
 - **A filter or sort declaration that cannot work is refused when the app starts.** `filterable`,
   `sortable` and `default_sort` took anything. Words where a `SortField` belongs made every request
   that sorts the list fail with a 500. A default order that `sortable` does not declare gave a 400
@@ -363,6 +370,10 @@ decision, 0001 onwards.
 - **An `IdempotencyStore` of your own** gets `complete` just before the last part of the answer is
   sent, so the client waits for it. An error in the work behind the answer calls `release` for a key
   that is already completed. Drop the entry then, as the in-memory and the Redis store do.
+- **A check on two dates in a service** can stay as it is. If you move it to the table,
+  `terp rules check-data` lists the stored rows the new rule would refuse. The owner's sentence then
+  comes in `details[0].msg` of the refusal, as for every declared rule, and no longer in `detail`. A
+  test that reads it there turns the check `backend-tests` red until it reads the new place.
 - **A service with a wrong filter or sort declaration stops the app from starting.** `terp verify`
   is red after the upgrade, in every check that loads the app, such as `rule-bounds`, `deployment`
   and `api-client`. An app whose lists all open, with and without an order, can still have a filter

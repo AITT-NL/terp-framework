@@ -310,6 +310,7 @@ jobs:
           tests/architecture/test_rule_data.py
           tests/architecture/test_declared_invariants.py
           tests/architecture/test_declared_comparisons.py
+          tests/architecture/test_date_distances.py
           tests/architecture/test_declared_transitions.py
           tests/architecture/test_checked_row.py
           tests/architecture/test_lock_rule_examples.py::test_a_service_refuses_in_the_order_the_disagreements_assume
