@@ -5,6 +5,8 @@
   `tests/architecture/test_non_finite_json.py`. Amended 2026-09-28: the decision as first
   implemented refused the three constants only, and a number too large for a double still
   got in (see the amendment).
+- **Amended by:** [ADR 0265](0265-a-value-that-cannot-be-stored-is-refused-at-its-field.md) (2026-12-24): the layer is
+  called `RequestValuesMiddleware` now, and also refuses a text that cannot be stored.
 - **Date:** 2026-09-27
 - **Relates:** [ADR 0067](0067-per-module-request-size-allowances.md) (the size cap that
   bounds what this layer reads),

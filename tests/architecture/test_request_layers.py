@@ -36,6 +36,7 @@ from starlette.responses import FileResponse, PlainTextResponse, Response, Strea
 from terp.core import (
     ControlPlane,
     CorsPolicy,
+    InMemoryIdempotencyStore,
     InMemoryThrottleStore,
     ModuleSpec,
     Policy,
@@ -282,6 +283,12 @@ KINDS: dict[str, tuple[dict[str, Any], int, str, bytes]] = {
         "content-type content-length",
         b'{"code": "non_finite_number", "detail": "The request body contains NaN',
     ),
+    "not-storable": (
+        {"path": f"{_PROBE}/number", "method": "POST", "headers": _JSON, "body": b'{"\\u0000": 1}'},
+        422,
+        "content-type content-length",
+        b'{"code": "value_not_storable", "detail": "This text holds a character that cannot be stored.',
+    ),
     "too-large": (
         {"path": f"{_PROBE}/number", "method": "POST", "headers": {**_JSON, "content-length": "101"}},
         413,
@@ -347,13 +354,78 @@ def test_a_header_of_the_route_stays_unless_it_is_the_layers_own(answers: FastAP
     assert set(_PACE) <= set(headers)
 
 
-def test_an_unexpected_error_is_answered_outside_the_layers(answers: FastAPI) -> None:
+_UNEXPECTED = b'{"code":"internal_error","detail":"An unexpected error occurred.","request_id":"probe-1"}'
+
+
+def test_an_unexpected_error_is_answered_through_the_layers(answers: FastAPI) -> None:
+    """A browser app on another address can read it, and the server is told as well."""
+    sent = {"x-request-id": "probe-1", "origin": _ORIGIN}
     with captured() as lines:
-        got = _ask(answers, f"{_PROBE}/boom", headers={"x-request-id": "probe-1"})
+        got = _ask(answers, f"{_PROBE}/boom", headers=sent)
     assert isinstance(got.raised, RuntimeError), "the server is told as well"
-    _checked(got, 500, b'{"code":"internal_error","detail":"An unexpected error occurred.","request_id":"probe-1"}')
+    headers = _checked(got, 500, _UNEXPECTED)
+    assert ("access-control-allow-origin", _ORIGIN) in headers
+    assert headers[-len(_SECURITY) - 1 :] == [*_SECURITY, _ID]
+    assert len(dict(headers)) == len(headers)
     (error,), (access,) = _events(lines, "error.unhandled"), _events(lines, "http.access")
     assert (error["request_id"], access["request_id"], access["http"]["status"]) == ("probe-1", "probe-1", 500)
+    assert "a bug of the app" in error["exc_info"]
+
+
+def test_a_second_error_of_a_request_has_a_record_of_its_own(answers: FastAPI) -> None:
+    """The connection breaks while the answer to the first one is sent."""
+
+    def breaks(part: bytes) -> None:
+        raise BrokenPipeError("nobody reads this")
+
+    with captured() as lines:
+        got = _ask(answers, f"{_PROBE}/boom", on_part=breaks)
+    assert isinstance(got.raised, BrokenPipeError), repr(got.raised)
+    errors = _events(lines, "error.unhandled")
+    assert [error["error"]["type"] for error in errors] == ["RuntimeError", "BrokenPipeError"]
+
+
+class _StoreThatFails(InMemoryIdempotencyStore):
+    """A store that is away when the layer gives a key back."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self._error = error
+
+    def release(self, key: str, lease: str) -> None:
+        raise self._error
+
+
+@pytest.mark.parametrize("cors", [CorsPolicy.allow([_ORIGIN]), CorsPolicy.disabled(reason="api only")])
+def test_an_error_of_a_layer_is_answered_the_same_way(cors: CorsPolicy) -> None:
+    """An error object can be raised more than once. Each request it ends has a record of its own,
+    and only one."""
+    router = APIRouter()
+
+    @router.post("/boom")
+    @_anybody
+    def boom() -> Response:
+        raise RuntimeError("a bug of the app")
+
+    app = create_app(
+        [ModuleSpec(name="probe", router=router, policy=Policy.default())],
+        control_plane=ControlPlane(security=SecurityConfig(cors=cors)),
+        idempotency_store=_StoreThatFails(ConnectionError("the store is away")),
+    )
+    sent = {"x-request-id": "probe-1", "origin": _ORIGIN}
+    with captured() as lines:
+        answered = [
+            _ask(app, f"{_PROBE}/boom", method="POST", headers={**sent, "idempotency-key": key})
+            for key in ("one", "two")
+        ]
+    for got in answered:
+        assert isinstance(got.raised, ConnectionError), repr(got.raised)
+        headers = _checked(got, 500, _UNEXPECTED)
+        assert headers[-len(_SECURITY) - 1 :] == [*_SECURITY, _ID]
+        assert ("access-control-allow-origin" in dict(headers)) is bool(cors.allow_origins)
+    errors = _events(lines, "error.unhandled")
+    assert [error["error"]["type"] for error in errors] == ["ConnectionError", "ConnectionError"]
+    assert [line["http"]["status"] for line in _events(lines, "http.access")] == [500, 500]
 
 
 def test_a_request_over_the_limit_is_answered_without_the_app() -> None:
@@ -460,7 +532,7 @@ def test_a_route_sees_that_its_client_has_gone() -> None:
 def test_no_layer_of_the_app_is_built_on_the_class_that_hides_both() -> None:
     """One is enough to end a broken answer properly and to keep the client's leaving from the route."""
     layers = [layer.cls for layer in _app(APIRouter()).user_middleware]
-    assert len(layers) == 9
+    assert len(layers) == 10
     assert [layer.__name__ for layer in layers if issubclass(layer, BaseHTTPMiddleware)] == []
 
 

@@ -7,13 +7,15 @@ from functools import partial
 from typing import Literal
 
 from sqlalchemy import Connection, event
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import SessionTransaction, UOWTransaction
 from sqlmodel import Session
 
+from terp.core._driver_errors import refusal_record, refusal_sentence
 from terp.core._lock_history import verify_locks
 from terp.core._write_journal import WriteJournal, _findings, _TransactionWrites
 from terp.core.config import get_settings
-from terp.core.errors import PermissionDeniedError
+from terp.core.errors import ConflictError, PermissionDeniedError
 from terp.core.request_authorization import write_checks
 
 
@@ -96,7 +98,16 @@ class CommitValidation(WriteJournal):
         # through, even on deployments where ordinary validation runs in report mode.
         if strict and session.in_transaction():
             self._journal(session).validating = True
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError as exc:
+            if not strict:
+                raise  # The service that saves one row answers for it, and knows its values.
+            # A constraint that is checked at the commit. A trigger's words can be made of a row,
+            # and nobody here knows which of its values are personal, so they are left out.
+            record = refusal_record(exc, ())
+            del record["integrity_error"]
+            raise ConflictError(refusal_sentence(record), log_context=record) from exc
 
     def require_at_commit(self, session: Session, check: Callable[[Session], bool]) -> None:
         self._journal(session).checks.append(check)

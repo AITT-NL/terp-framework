@@ -301,6 +301,9 @@ jobs:
           tests/architecture/test_refused_delete.py
           tests/architecture/test_refused_write_records.py
           tests/architecture/test_required_values.py
+          tests/architecture/test_storable_values.py
+          tests/architecture/test_late_refusals.py
+          tests/architecture/test_files.py::test_a_filename_the_server_cannot_keep_is_refused_and_leaves_no_file
           tests/architecture/test_declared_archive.py
           tests/architecture/test_declared_calculations.py
           tests/architecture/test_declared_rounding.py
