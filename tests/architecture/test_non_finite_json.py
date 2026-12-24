@@ -28,7 +28,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
 from terp.core import BaseSchema, ControlPlane, ModuleSpec, Policy, create_app, route_policy
-from terp.core._internal.middleware import NonFiniteJsonMiddleware, _non_finite_number
+from terp.core._request_values import RequestValuesMiddleware, _non_finite_number
 
 _URL = "/api/v1/measure/"
 _JSON = {"content-type": "application/json"}
@@ -193,7 +193,7 @@ async def _echo(request: Request) -> PlainTextResponse:
 
 def _bare_client() -> TestClient:
     app = Starlette(routes=[Route("/", _echo, methods=["POST"])])
-    app.add_middleware(NonFiniteJsonMiddleware)
+    app.add_middleware(RequestValuesMiddleware)
     return TestClient(app)
 
 
@@ -229,7 +229,7 @@ def test_a_client_gone_mid_body_is_handed_on_unjudged() -> None:
         received.append(await receive())
         received.append(await receive())
 
-    middleware = NonFiniteJsonMiddleware(inner)
+    middleware = RequestValuesMiddleware(inner)
     messages = iter(
         [
             {"type": "http.request", "body": b'{"amount": NaN', "more_body": True},
@@ -269,7 +269,7 @@ def test_a_non_http_scope_passes_straight_through() -> None:
         async def send(_message: dict) -> None:
             return None
 
-        await NonFiniteJsonMiddleware(inner)({"type": "lifespan"}, receive, send)
+        await RequestValuesMiddleware(inner)({"type": "lifespan"}, receive, send)
 
     asyncio.run(drive())
     assert seen == ["lifespan"]

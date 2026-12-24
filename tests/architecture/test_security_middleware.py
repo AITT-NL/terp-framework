@@ -962,7 +962,7 @@ def test_create_app_installs_the_stack_in_its_documented_order() -> None:
         "RateLimitMiddleware",
         "RequestSizeLimitMiddleware",
         "IdempotencyMiddleware",
-        "NonFiniteJsonMiddleware",
+        "RequestValuesMiddleware",
     ]
 
 
