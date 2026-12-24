@@ -24,6 +24,7 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
+from starlette.types import Message
 
 from terp.capabilities.audit import persist_audit
 from terp.core import (
@@ -748,22 +749,27 @@ def _answers(
     """What the limiter of *config* answers one address for *requests*, each at its second."""
     now = [0.0]
     limiter = RateLimitMiddleware(
-        _starlette_app(),
+        PlainTextResponse("ok"),
         limit=config.rate_limit.requests,
         window=config.rate_limit.window_seconds,
         overrides=_rate_limit_override_map([], config),
         store=InMemoryThrottleStore(clock=lambda: now[0]),
     )
 
-    async def answered(_request: Request) -> Response:
-        return PlainTextResponse("ok")
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b"", "more_body": False}
 
     async def in_turn() -> list[Response]:
         answers = []
+
+        async def send(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                answers.append(Response(status_code=message["status"]))
+                answers[-1].raw_headers = list(message["headers"])
+
         for at, path in requests:
             now[0] = at
-            scope = {"type": "http", "path": path, "headers": [], "client": (address, 5)}
-            answers.append(await limiter.dispatch(Request(scope), answered))
+            await limiter({"type": "http", "path": path, "headers": [], "client": (address, 5)}, receive, send)
         return answers
 
     return asyncio.run(in_turn())
