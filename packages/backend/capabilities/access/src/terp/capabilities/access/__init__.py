@@ -17,7 +17,7 @@ is a named capability, a module role is a tier within a boundary — and neither
 as the other, which is why both exist.
 
 It depends only on ``terp-core``: it reads the caller through the kernel's public
-``get_principal`` seam (which ``create_app`` points at the configured provider),
+``get_principal`` seam (which gives the caller the policy guard decided on),
 so it never imports the auth capability.
 """
 
