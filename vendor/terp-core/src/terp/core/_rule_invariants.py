@@ -129,6 +129,12 @@ def _bind_leaf(mapper: Mapper, rule_id: str, leaf: Comparison | NullTest, null_t
                     f"{rule_id} compares the {_kind(left)} column {leaf.field} with the "
                     f"{_kind(right)} column {other}; a comparison orders two columns of one type"
                 )
+            if leaf.days and _kind(right) != "date":
+                raise ValueError(
+                    f"{rule_id} moves the {_kind(right)} column {other} by days, and only a date "
+                    "column moves. Compare the two columns themselves, or check the rule in the "
+                    "service"
+                )
             return {leaf.field: left, other: right}
         _check_limit(rule_id, leaf.field, left, leaf.limit)
         return {leaf.field: left}
@@ -279,6 +285,10 @@ def _record(condition: Condition, columns):
         if isinstance(limit, ColumnRef)
         else _literal(limit, column)
     )
+    if condition.days:
+        # The published grammar's own sum: a date and the whole number of days added to it.
+        days = {"op": "integer", "value": abs(condition.days)}
+        right = {"op": "+" if condition.days > 0 else "-", "left": right, "right": days}
     return {"op": condition.operator, "left": ref, "right": right}
 
 
@@ -329,6 +339,9 @@ def _truth(condition: Condition, values) -> bool | None:
     other = values[limit.field] if isinstance(limit, ColumnRef) else limit
     if value is None or other is None:
         return None
+    if condition.days:
+        # Day numbers have no last day: the moved date itself can be past the calendar's end.
+        value, other = value.toordinal(), other.toordinal() + condition.days
     return _OPERATORS[condition.operator](_instant(value), _instant(other))
 
 

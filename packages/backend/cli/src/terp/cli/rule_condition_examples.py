@@ -1,8 +1,16 @@
 """Find examples where a particular comparison determines the row condition."""
 
 from collections import Counter
+from datetime import timedelta
 
-from terp.cli.rule_steps import bound_targets, literal_value, rendered, step
+from terp.cli.rule_steps import (
+    bound_targets,
+    distance_text,
+    literal_value,
+    other_column,
+    rendered,
+    step,
+)
 from terp.core._rule_expressions import ColumnRef, Comparison, Junction, Negation, NullTest
 from terp.core._rule_invariants import _instant, _matches
 
@@ -19,9 +27,9 @@ def _condition(node):
         return Negation(_condition(node["arg"]))
     if op == "is_null":
         return NullTest(node["arg"]["name"])
-    right = node["right"]
-    limit = ColumnRef(right["name"]) if right["op"] == "col" else literal_value(right)
-    return Comparison(node["left"]["name"], op, limit)
+    other, days = other_column(node["right"])
+    limit = ColumnRef(other) if other else literal_value(node["right"])
+    return Comparison(node["left"]["name"], op, limit, days)
 
 
 def _tests(node, path="condition", positive=True, guards=()):
@@ -116,10 +124,13 @@ def _sides(test, path, columns, repeated):
             )
 
 
-def _difference(row, left, right):
-    """*left* less *right* in *row*, or ``None`` where either is empty."""
+def _difference(row, left, right, days):
+    """*left* less *right* in *row*, beyond the *days* a rule sets them apart. ``None`` where
+    either is empty."""
     if row[left] is None or row[right] is None:
         return None
+    if days:
+        return timedelta(days=row[left].toordinal() - row[right].toordinal() - days)
     return _instant(row[left]) - _instant(row[right])
 
 
@@ -142,8 +153,9 @@ def _moved_across(moved, other):
 
 def _column_sides(test, path, columns):
     """A comparison of two columns: equal, one step across, and each column moved alone
-    across the other (ADR 0241)."""
-    left, right, operator = test.field, test.limit.field, test.operator
+    across the other (ADR 0241). Two dates a rule sets apart are compared at that distance
+    (ADR 0271)."""
+    left, right, operator, days = test.field, test.limit.field, test.operator, test.days
     where = f"where the comparison at {path} determines the outcome"
     unit = min(step(columns[left]), step(columns[right]))
     inclusive = operator in ("<=", ">=")
@@ -153,29 +165,34 @@ def _column_sides(test, path, columns):
     kind = columns[left]["type"]
     above, below = ("after", "before") if kind in ("date", "datetime") else ("above", "below")
     amount = {"date": "1 day", "datetime": "1 microsecond"}.get(kind, rendered(unit))
+    apart = f"{amount} {above if sign > 0 else below} {right}"
     common = dict(other=right, operator=operator)
+    if days:
+        apart = distance_text(days + sign, right)
+        common["days"] = days
     yield (
         inclusive,
-        dict(state="equal", **common, description=f"{left} equal to {right} {where}"),
-        lambda test, example, row, before: _difference(row, left, right) == unit * 0,
+        dict(state="equal", **common, description=f"{left} {distance_text(days, right)} {where}"),
+        lambda test, example, row, before: _difference(row, left, right, days) == unit * 0,
     )
     yield (
         not inclusive,
         dict(
             state="apart",
             **common,
-            description=f"{left} {amount} {above if sign > 0 else below} {right} {where}",
+            description=f"{left} {apart} {where}",
         ),
-        lambda test, example, row, before: _difference(row, left, right) == unit * sign,
+        lambda test, example, row, before: _difference(row, left, right, days) == unit * sign,
     )
-    for moved, still in ((left, right), (right, left)):
+    for moved, still, apart_by in ((left, right, days), (right, left, -days)):
+        across = distance_text(apart_by, still) if days else still
         yield (
             False,
             dict(
                 state="moved",
                 **common,
                 moved=moved,
-                description=f"an update that moves only {moved} across {still}, {where}",
+                description=f"an update that moves only {moved} across {across}, {where}",
             ),
             _moved_across(moved, still),
         )
