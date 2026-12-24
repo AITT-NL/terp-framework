@@ -353,13 +353,54 @@ def test_a_header_of_the_route_stays_unless_it_is_the_layers_own(answers: FastAP
     assert set(_PACE) <= set(headers)
 
 
-def test_an_unexpected_error_is_answered_outside_the_layers(answers: FastAPI) -> None:
+_UNEXPECTED = b'{"code":"internal_error","detail":"An unexpected error occurred.","request_id":"probe-1"}'
+
+
+def test_an_unexpected_error_is_answered_through_the_layers(answers: FastAPI) -> None:
+    """A browser app on another address can read it, and the server is told as well."""
+    sent = {"x-request-id": "probe-1", "origin": _ORIGIN}
     with captured() as lines:
-        got = _ask(answers, f"{_PROBE}/boom", headers={"x-request-id": "probe-1"})
+        got = _ask(answers, f"{_PROBE}/boom", headers=sent)
     assert isinstance(got.raised, RuntimeError), "the server is told as well"
-    _checked(got, 500, b'{"code":"internal_error","detail":"An unexpected error occurred.","request_id":"probe-1"}')
+    headers = _checked(got, 500, _UNEXPECTED)
+    assert ("access-control-allow-origin", _ORIGIN) in headers
+    assert headers[-len(_SECURITY) - 1 :] == [*_SECURITY, _ID]
+    assert len(dict(headers)) == len(headers)
     (error,), (access,) = _events(lines, "error.unhandled"), _events(lines, "http.access")
     assert (error["request_id"], access["request_id"], access["http"]["status"]) == ("probe-1", "probe-1", 500)
+    assert "a bug of the app" in error["exc_info"]
+
+
+class _BrokenStore(InMemoryThrottleStore):
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self._error = error
+
+    def hit(self, key: str, window_seconds: int) -> tuple[int, int]:
+        raise self._error
+
+
+@pytest.mark.parametrize("cors", [CorsPolicy.allow([_ORIGIN]), CorsPolicy.disabled(reason="api only")])
+def test_an_error_of_a_layer_is_answered_the_same_way(cors: CorsPolicy) -> None:
+    """The rate limit counts in a store that can fail. An error object can be raised more than
+    once, and each request it ends has a record of its own."""
+    app = create_app(
+        [ModuleSpec(name="probe", router=APIRouter(), policy=Policy.default())],
+        control_plane=ControlPlane(security=SecurityConfig(cors=cors)),
+        throttle_store=_BrokenStore(RuntimeError("the store is away")),
+    )
+    with captured() as lines:
+        first, second = (
+            _ask(app, f"{_PROBE}/any", headers={"x-request-id": "probe-1", "origin": _ORIGIN})
+            for _ in range(2)
+        )
+    for got in (first, second):
+        assert isinstance(got.raised, RuntimeError)
+        headers = _checked(got, 500, _UNEXPECTED)
+        assert headers[-len(_SECURITY) - 1 :] == [*_SECURITY, _ID]
+        assert ("access-control-allow-origin" in dict(headers)) is bool(cors.allow_origins)
+    assert len(_events(lines, "error.unhandled")) == 2
+    assert [line["http"]["status"] for line in _events(lines, "http.access")] == [500, 500]
 
 
 def test_a_request_over_the_limit_is_answered_without_the_app() -> None:
@@ -466,7 +507,7 @@ def test_a_route_sees_that_its_client_has_gone() -> None:
 def test_no_layer_of_the_app_is_built_on_the_class_that_hides_both() -> None:
     """One is enough to end a broken answer properly and to keep the client's leaving from the route."""
     layers = [layer.cls for layer in _app(APIRouter()).user_middleware]
-    assert len(layers) == 9
+    assert len(layers) == 10
     assert [layer.__name__ for layer in layers if issubclass(layer, BaseHTTPMiddleware)] == []
 
 
