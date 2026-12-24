@@ -14,7 +14,7 @@ access line's level, for the price of no extra line. A connection without an acc
 INFO, an allow at DEBUG.
 
 An error is written once, by the envelope's exception handlers
-(:func:`terp.core.app.register_error_handlers`): an ``AppError`` as one ``error.app``
+(:func:`terp.core._error_handlers.register_error_handlers`): an ``AppError`` as one ``error.app``
 record with its code, status and redacted ``log_context``, an unexpected exception as one
 ``error.unhandled`` record with its redacted traceback.
 
