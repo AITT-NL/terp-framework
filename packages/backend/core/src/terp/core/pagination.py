@@ -28,10 +28,12 @@ import binascii
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Annotated, Generic, TypeVar
+from typing import Annotated, Any, Generic, TypeVar
 
 from fastapi import Depends, Query
 from pydantic import BaseModel, ConfigDict
+from sqlmodel import Session
+from sqlmodel.sql.expression import SelectOfScalar
 
 from terp.core.config import settings
 from terp.core.errors import ValidationFailedError
@@ -157,6 +159,24 @@ class CursorPaginationParams:
     cursor: str | None
     limit: int
     include_total: bool
+
+
+def _keyset_page(
+    session: Session, query: SelectOfScalar[Any], model: Any, pagination: CursorPaginationParams
+) -> tuple[list[Any], str | None]:
+    """The rows of *query* after the cursor, one page of them, and the cursor of the next page."""
+    if pagination.cursor is not None:
+        after_at, after_id = decode_cursor(pagination.cursor)
+        query = query.where(
+            (model.created_at > after_at)
+            | ((model.created_at == after_at) & (model.id > after_id))
+        )
+    ordered = query.order_by(model.created_at, model.id)
+    rows = list(session.exec(ordered.limit(pagination.limit + 1)).all())
+    if len(rows) <= pagination.limit:
+        return rows, None
+    rows = rows[: pagination.limit]
+    return rows, encode_cursor(rows[-1].created_at, rows[-1].id)
 
 
 async def _cursor_pagination_dep(
