@@ -49,6 +49,17 @@ RUN --network=none npm run build --ignore-scripts
 # nginxinc/nginx-unprivileged:alpine
 FROM nginxinc/nginx-unprivileged@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 
+# Two workers, whatever the server has: the base image starts one for every processor of the
+# server, so on one with sixteen a web tier that nobody uses held sixteen processes. Two and
+# not one, so that a slow read from disk does not hold up everybody. Each may hold 2,048
+# connections, and a request passed on to the API counts twice. A base image that words these
+# two lines otherwise stops the build here. Never ask nginx itself (`nginx -t`) in a build: as
+# root it leaves a pid file behind that the container's own nginx cannot replace.
+RUN sed -i -e 's/^worker_processes .*/worker_processes 2;\nworker_rlimit_nofile 4096;/' \
+        -e 's/^\( *worker_connections\) .*/\1 2048;/' /etc/nginx/nginx.conf \
+    && grep -qx 'worker_processes 2;' /etc/nginx/nginx.conf \
+    && grep -qx ' *worker_connections 2048;' /etc/nginx/nginx.conf
+
 # The config is a TEMPLATE: the nginx entrypoint runs envsubst over /etc/nginx/templates
 # at start-up. NGINX_ENVSUBST_FILTER limits substitution to API_UPSTREAM so nginx's own
 # $uri / $host / $http_upgrade variables are not blanked out. The default keeps compose

@@ -85,6 +85,28 @@ decision, 0001 onwards.
 - `RefreshTokenService.purge_expired` sends one `DELETE` instead of loading every row. Its name and
   its result are the same.
 
+- **An app that nobody uses costs less processor time.** Nearly all of it went to the app's own health
+  checks. Each started a Python that compiled a part of its own library again and imported far more
+  than it used. The backend image now ships Python's own library compiled, and the checks import
+  only what they need. A fresh app without use went from 147 to 45 seconds of processor time an
+  hour. Its API serves 2.0 seconds after the start of its container instead of 2.9, with half a
+  processor. The image is 13 MB larger, which is 5 MB more to download (ADR 0263).
+
+- **The checks see what they saw.** An API is healthy on the same answers, and a stuck worker or
+  scheduler is reported as soon as before: the check of a heartbeat runs every 15 seconds with 2
+  retries instead of every 10 with 3. An API that accepts a request and stays silent now leaves a
+  reason in the container's health log. The API's check no longer goes through a proxy that the
+  app names in `HTTP_PROXY`, except to follow a redirect (ADR 0263).
+
+- **The web tier and a static site run two nginx workers.** The base image started one for every
+  processor of the server, so on a server with 16 processors one app ran 16 (ADR 0263).
+
+- **Every read costs less processor time.** The request session judges each shape of a statement
+  once, where it had SQLAlchemy compile the statement again at every read only to see which tables
+  it reads. In the example app a list or a single row takes 26 to 30% less processor time, and a
+  create or a change 15 to 23% less. The same reads are refused as before, and whether a table is
+  row-scoped is still asked at every read (ADR 0266).
+
 - **An app that was not told where it runs does not start on a database server.** `ENVIRONMENT` is
   `local` when nobody sets it, so an app without its settings used development defaults on a real
   database. It now says what is missing and does not start. An `ENVIRONMENT` that is empty in the
@@ -188,6 +210,27 @@ decision, 0001 onwards.
 - **Code that catches `ConflictError` around a removal** also catches this 409, because
   `StaleDataError` is a kind of `ConflictError`. If it is there for a reference that refuses, let
   `StaleDataError` pass before it.
+- **The production files of an app with `"build": "generated"` change.**
+  `terp verify --only generated` is red until you run `uv run terp deployment render`. Commit the
+  result and build the images again.
+- **An app with `"build": "own"`** is offered the new lines by `copier update`. An app that does not
+  take them keeps working as it does now. The old checks work with the new images, and the new
+  checks with the old images.
+- **An app with thousands of open connections.** nginx now holds 4,096 for each app: two workers
+  with 2,048 each. It uses two for every open live-update stream, so there is room for about 2,000
+  of them. Before, it was about 500 for each processor of the server, so 8,000 on a server with 16.
+  An app with `"build": "own"` can raise it: with `NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: "1"`
+  under `web.environment` in its production profile, or with other numbers in its own
+  `frontend/Dockerfile.prod`. The variable gives one worker for every processor the container may
+  use. That is more from three processors up, and half with one. A generated app first runs
+  `uv run terp deployment adopt --build own`. See "Connections at the web tier" in the deployment
+  guide.
+- **An API that takes longer than 4 seconds to answer its liveness path** now fails that check. The
+  limit was 5 seconds, with the start of the check in it. Three failures in a row still make it
+  unhealthy.
+- **A check or a tool of your own that reads the profile** finds `python -I -S -c` where it said
+  `python -c`, and a heartbeat's interval of 15 seconds with 2 retries. The line the check prints
+  is the same.
 - **An app that you host yourself, without our image or our production profile,** needs two lines
   in its environment or its `.env`:
 

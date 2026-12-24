@@ -309,8 +309,8 @@ def test_the_stack_check_starts_every_service_the_app_adds() -> None:
     # companion, which writes none, has no check and is ready once it runs.
     for service in ("worker", "scheduler"):
         test = prod["services"][service]["healthcheck"]["test"]
-        assert test[:3] == ["CMD", "python", "-c"] and test[-1] == service
-        assert "urllib" not in test[3] and "heartbeat" in test[3]
+        assert test[:5] == ["CMD", "python", "-I", "-S", "-c"] and test[-1] == service
+        assert "socket" not in test[5] and "heartbeat" in test[5]
     assert "healthcheck" not in prod["services"]["monitor"]
     assert "healthcheck" in prod["services"]["api"]
     assert "mailcatcher" not in prod["services"], "the production relay is a real, encrypted one"
