@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import http.client
+import itertools
 import logging
 import os
 import socket
@@ -493,8 +494,8 @@ def test_a_stream_ends_when_its_client_leaves() -> None:
     def events() -> Response:
         async def forever() -> AsyncIterator[bytes]:
             try:
-                while True:
-                    yield b"data: tick\n\n"
+                for tick in itertools.count():
+                    yield f"data: {tick}\n\n".encode()
                     await asyncio.sleep(0.001)
             finally:
                 closed.append("closed")
@@ -502,7 +503,7 @@ def test_a_stream_ends_when_its_client_leaves() -> None:
         return StreamingResponse(forever(), media_type="text/event-stream")
 
     async def main() -> tuple[Caller, list[str]]:
-        got = await Caller(f"{_PROBE}/events", leaves_after=b"data: tick\n\n").asks(_app(router))
+        got = await Caller(f"{_PROBE}/events", leaves_after=b"data: 3\n\n").asks(_app(router))
         return got, list(closed)
 
     with captured() as lines:
