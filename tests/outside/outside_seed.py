@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
+from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlmodel import SQLModel, create_engine
 
 import app.main
@@ -22,7 +23,7 @@ from app.modules.quotes.models import Quote
 from outside_app import PASSWORD, PEOPLE, email_of, fixed_id, fixed_names
 from terp.capabilities.access.models import Grant, ModuleRole
 from terp.capabilities.audit.models import AuditEvent
-from terp.capabilities.auth import hash_password, refresh_token_digest
+from terp.capabilities.auth import refresh_token_digest
 from terp.capabilities.groups.models import Group, GroupMember
 from terp.capabilities.identity.models import RefreshToken, User
 from terp.core import settings
@@ -54,7 +55,8 @@ def _tenant(organisation: str) -> uuid.UUID:
 
 def _rows() -> Iterator[tuple[type[SQLModel], str, list[dict]]]:
     """Every table with the kind its ids name and its rows, in the order they were made."""
-    hashed = hash_password(PASSWORD)
+    # The hash that hash_password makes, but for the salt: a case that shows it is the same every run.
+    hashed = Argon2Hasher().hash(PASSWORD, salt=b"outside-tests")
     acme, globex = _tenant("acme"), _tenant("globex")
     sales, empty, planners = (uuid.UUID(fixed_id("group", number)) for number in (1, 2, 3))
     yield User, "person", [

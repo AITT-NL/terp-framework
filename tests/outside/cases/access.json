@@ -1,0 +1,413 @@
+{
+  "cases": [
+    {
+      "name": "the grants of a group",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/access/grants?subject_id=<group 1>",
+          "answer": {
+            "status": 200,
+            "body": {
+              "items": [
+                {"id": "<grant 1>", "subject_id": "<group 1>", "permission": "notes.delete", "version": 1, "created_at": "2026-01-05T09:31:00Z", "updated_at": "2026-01-05T09:31:00Z"}
+              ],
+              "total": 1,
+              "skip": 0,
+              "limit": 50
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "the grants of nobody in particular",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/access/grants",
+          "answer": {
+            "status": 422,
+            "body": {
+              "detail": [
+                {
+                  "type": "missing",
+                  "loc": ["query", "subject_id"],
+                  "msg": "Field required",
+                  "input": null
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an editor may not see grants",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "GET /api/v1/access/grants?subject_id=<editor>",
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a grant gives the right at once",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "DELETE /api/v1/notes/<note 1>",
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        },
+        {
+          "as": "admin",
+          "call": "POST /api/v1/access/grants",
+          "body": {"subject_id": "<editor>", "permission": "notes.delete"},
+          "answer": {
+            "status": 201,
+            "body": {"id": "<id 1>", "subject_id": "<editor>", "permission": "notes.delete", "version": 1, "created_at": "<now>", "updated_at": "<now>"}
+          }
+        },
+        {
+          "as": "editor",
+          "call": "DELETE /api/v1/notes/<note 1>",
+          "answer": {"status": 204}
+        }
+      ],
+      "rows": {
+        "access_grant": [
+          {
+            "new": {"id": "<id 1>", "version": 1, "created_at": "<now>", "permission": "notes.delete", "subject_id": "<editor>", "updated_at": "<now>"}
+          }
+        ],
+        "audit_event": [
+          {
+            "new": {"action": "created", "actor_id": "<admin>", "target_id": "<id 1>", "created_at": "<now>", "request_id": "<request 2>", "target_type": "Grant"}
+          },
+          {
+            "new": {"action": "deleted", "actor_id": "<editor>", "target_id": "<note 1>", "created_at": "<now>", "request_id": "<request 3>", "target_type": "Note"}
+          }
+        ],
+        "note": [
+          {"gone": "<note 1>"}
+        ]
+      }
+    },
+    {
+      "name": "a grant that is there already",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "POST /api/v1/access/grants",
+          "body": {"subject_id": "<editor2>", "permission": "quotes.approve"},
+          "answer": {
+            "status": 201,
+            "body": {"id": "<grant 2>", "subject_id": "<editor2>", "permission": "quotes.approve", "version": 1, "created_at": "2026-01-05T09:32:00Z", "updated_at": "2026-01-05T09:32:00Z"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a right the app does not know",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "POST /api/v1/access/grants",
+          "body": {"subject_id": "<editor>", "permission": "notes.shred"},
+          "answer": {
+            "status": 400,
+            "body": {
+              "code": "validation_failed",
+              "detail": "this app does not declare a permission named 'notes.shred'. A grant of a permission nothing checks is a silent no-op, so it is refused rather than stored; the permissions this app does declare are listed in the details.",
+              "request_id": "<request 1>",
+              "details": [
+                {"code": "undeclared_permission", "loc": "permission", "msg": "notes.shred"},
+                {"code": "declared_permission", "loc": "notes.delete", "msg": "needs role editor or higher"},
+                {"code": "declared_permission", "loc": "quotes.approve", "msg": "needs role editor or higher"},
+                {"code": "declared_permission", "loc": "quotes.place", "msg": "needs role editor or higher"}
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an editor may not give a right",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "POST /api/v1/access/grants",
+          "body": {"subject_id": "<editor>", "permission": "notes.delete"},
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a grant goes and the right with it",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "DELETE /api/v1/access/grants/<grant 1>",
+          "answer": {"status": 204}
+        },
+        {
+          "as": "member",
+          "call": "DELETE /api/v1/notes/<note 1>",
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "access_grant": [
+          {"gone": "<grant 1>"}
+        ],
+        "audit_event": [
+          {
+            "new": {"action": "deleted", "actor_id": "<admin>", "target_id": "<grant 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Grant"}
+          }
+        ]
+      }
+    },
+    {
+      "name": "removing a grant that is not there",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "DELETE /api/v1/access/grants/<grant 99>",
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "what somebody may do, and through which group",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/access/subjects/<member>",
+          "answer": {
+            "status": 200,
+            "body": {
+              "subject_id": "<member>",
+              "via": [
+                {"id": "<member>", "kind": "self", "name": null},
+                {"id": "<group 1>", "kind": "group", "name": "Sales"}
+              ],
+              "permissions": [
+                {
+                  "name": "notes.delete",
+                  "label": "Delete a note someone else wrote",
+                  "declared": true,
+                  "via": {"id": "<group 1>", "kind": "group", "name": "Sales"}
+                }
+              ],
+              "module_roles": []
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "what somebody may do with a role in one module",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/access/subjects/<writer>",
+          "answer": {
+            "status": 200,
+            "body": {
+              "subject_id": "<writer>",
+              "via": [
+                {"id": "<writer>", "kind": "self", "name": null}
+              ],
+              "permissions": [],
+              "module_roles": [
+                {
+                  "module": "notes",
+                  "role_rank": 20,
+                  "role": "editor",
+                  "effective": true,
+                  "stale": [],
+                  "via": {"id": "<writer>", "kind": "self", "name": null}
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a role in one module works at once, and only there",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "PUT /api/v1/access/subjects/<viewer>/module-roles/notes",
+          "body": {"role_rank": 20},
+          "answer": {
+            "status": 200,
+            "body": {"id": "<id 1>", "subject_id": "<viewer>", "module": "notes", "role_rank": 20, "version": 1, "created_at": "<now>", "updated_at": "<now>"}
+          }
+        },
+        {
+          "as": "viewer",
+          "call": "POST /api/v1/notes/",
+          "body": {"title": "Now"},
+          "answer": {
+            "status": 201,
+            "body": {"id": "<id 2>", "title": "Now", "body": "", "version": 1, "created_at": "<now>", "updated_at": "<now>", "created_by_id": "<viewer>", "modified_by_id": "<viewer>"}
+          }
+        },
+        {
+          "as": "viewer",
+          "call": "POST /api/v1/projects/",
+          "body": {"name": "Not here"},
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 3>"}
+          }
+        }
+      ],
+      "rows": {
+        "access_module_role": [
+          {
+            "new": {"id": "<id 1>", "module": "notes", "version": 1, "role_rank": 20, "created_at": "<now>", "subject_id": "<viewer>", "updated_at": "<now>"}
+          }
+        ],
+        "audit_event": [
+          {
+            "new": {"action": "created", "actor_id": "<admin>", "target_id": "<id 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "ModuleRole"}
+          },
+          {
+            "new": {"action": "created", "actor_id": "<viewer>", "target_id": "<id 2>", "created_at": "<now>", "request_id": "<request 2>", "target_type": "Note"}
+          }
+        ],
+        "note": [
+          {
+            "new": {"id": "<id 2>", "body": "", "title": "Now", "version": 1, "created_at": "<now>", "updated_at": "<now>", "created_by_id": "<viewer>", "modified_by_id": "<viewer>"}
+          }
+        ]
+      }
+    },
+    {
+      "name": "another role in the module",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "PUT /api/v1/access/subjects/<writer>/module-roles/notes",
+          "body": {"role_rank": 30},
+          "answer": {
+            "status": 200,
+            "body": {"id": "<module role 1>", "subject_id": "<writer>", "module": "notes", "role_rank": 30, "version": 2, "created_at": "2026-01-05T09:33:00Z", "updated_at": "<now>"}
+          }
+        }
+      ],
+      "rows": {
+        "access_module_role": [
+          {
+            "changed": "<module role 1>",
+            "version": [1, 2],
+            "role_rank": [20, 30],
+            "updated_at": ["2026-01-05T09:33:00+00:00", "<now>"]
+          }
+        ],
+        "audit_event": [
+          {
+            "new": {"action": "updated", "actor_id": "<admin>", "target_id": "<module role 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "ModuleRole"}
+          }
+        ]
+      }
+    },
+    {
+      "name": "a role in a module that takes none",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "PUT /api/v1/access/subjects/<viewer>/module-roles/journals",
+          "body": {"role_rank": 20},
+          "answer": {
+            "status": 400,
+            "body": {"code": "validation_failed", "detail": "module 'journals' has not opted into per-module role assignment, so an assignment naming it could never take effect. The modules that have are: ['notes', 'projects'].", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a role in a module goes",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "DELETE /api/v1/access/subjects/<writer>/module-roles/notes",
+          "answer": {"status": 204}
+        },
+        {
+          "as": "writer",
+          "call": "POST /api/v1/notes/",
+          "body": {"title": "No more"},
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "access_module_role": [
+          {"gone": "<module role 1>"}
+        ],
+        "audit_event": [
+          {
+            "new": {"action": "deleted", "actor_id": "<admin>", "target_id": "<module role 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "ModuleRole"}
+          }
+        ]
+      }
+    },
+    {
+      "name": "removing a role that is not there",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "DELETE /api/v1/access/subjects/<viewer>/module-roles/notes",
+          "answer": {"status": 204}
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an editor may not see the model",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "GET /api/v1/access/model",
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    }
+  ]
+}

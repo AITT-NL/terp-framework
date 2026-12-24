@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 
 from outside_app import EXAMPLE, started
 from outside_player import Book, Player, report
@@ -40,7 +41,15 @@ def _shared_operations() -> list[str]:
 
 
 def without_a_good_answer(operations: list[str], cases: list[dict]) -> list[str]:
-    return ["not built"]
+    """The *operations* that no step of *cases* calls with success."""
+    good = {
+        step["call"].partition("?")[0]
+        for case in cases
+        for step in case["steps"]
+        if step.get("answer", {}).get("status", 500) < 400
+    }
+    shapes = {operation: re.sub(r"\\\{\w+\\\}", "[^/]+", re.escape(operation)) for operation in operations}
+    return [operation for operation, shape in shapes.items() if not any(re.fullmatch(shape, call) for call in good)]
 
 
 def test_every_shared_operation_has_a_case_with_its_good_answer() -> None:

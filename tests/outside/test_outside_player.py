@@ -74,11 +74,18 @@ def test_a_moment_is_named_by_its_distance_from_the_case(text: str, shown: str) 
 
 
 def test_what_a_session_carries_is_a_secret_with_a_name() -> None:
-    token = "eyJhbGciOiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"
     cookie = "Ab-_" * 16
     case = names()
     assert case.show(f"terp_refresh={cookie}; HttpOnly") == "terp_refresh=<secret 1>; HttpOnly"
-    assert case.show([token, cookie, "$argon2id$v=19$m=1,t=1$c2FsdA$aGFzaA"]) == ["<secret 2>", "<secret 1>", "<secret 3>"]
+    assert case.show(["$argon2id$v=19$m=1,t=1$c2FsdA$aGFzaA", cookie]) == ["<secret 2>", "<secret 1>"]
+    rule = "sha256:" + "0123456789abcdef" * 4
+    assert case.show(rule) == rule, "which revision of a rule judged a write is no secret"
+
+
+def test_a_signed_token_has_one_name_because_the_same_second_gives_the_same_token() -> None:
+    first, second = "eyJhbGciOiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl", "eyJhbGciOiJ9.eyJzdWIiOiIyIn0.c2lnbmF0dXJl"
+    assert names().show([first, first, second]) == ["<signed token>"] * 3
+    assert names(known=first).show(first) == first
 
 
 def test_a_secret_of_the_starting_rows_that_comes_back_is_shown() -> None:

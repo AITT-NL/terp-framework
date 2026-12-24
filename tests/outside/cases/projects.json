@@ -1,0 +1,417 @@
+{
+  "cases": [
+    {
+      "name": "the list of one organisation",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "GET /api/v1/projects/",
+          "answer": {
+            "status": 200,
+            "body": {
+              "items": [
+                {"id": "<project 1>", "name": "Project 1", "tenant_id": "<tenant acme>", "version": 1, "created_at": "2026-01-05T09:19:00Z", "updated_at": "2026-01-05T09:19:00Z"},
+                {"id": "<project 2>", "name": "Project 2", "tenant_id": "<tenant acme>", "version": 1, "created_at": "2026-01-05T09:20:00Z", "updated_at": "2026-01-05T09:20:00Z"}
+              ],
+              "total": 2,
+              "skip": 0,
+              "limit": 50
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an administrator's list has their own organisation",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/projects/",
+          "answer": {
+            "status": 200,
+            "body": {
+              "items": [
+                {"id": "<project 1>", "name": "Project 1", "tenant_id": "<tenant acme>", "version": 1, "created_at": "2026-01-05T09:19:00Z", "updated_at": "2026-01-05T09:19:00Z"},
+                {"id": "<project 2>", "name": "Project 2", "tenant_id": "<tenant acme>", "version": 1, "created_at": "2026-01-05T09:20:00Z", "updated_at": "2026-01-05T09:20:00Z"}
+              ],
+              "total": 2,
+              "skip": 0,
+              "limit": 50
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "the list of another organisation",
+      "steps": [
+        {
+          "as": "elsewhere",
+          "call": "GET /api/v1/projects/",
+          "answer": {
+            "status": 200,
+            "body": {
+              "items": [
+                {"id": "<project 3>", "name": "Project 3", "tenant_id": "<tenant globex>", "version": 1, "created_at": "2026-01-05T09:21:00Z", "updated_at": "2026-01-05T09:21:00Z"}
+              ],
+              "total": 1,
+              "skip": 0,
+              "limit": 50
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "no list without signing in",
+      "steps": [
+        {
+          "call": "GET /api/v1/projects/",
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a member of the organisation reads one",
+      "steps": [
+        {
+          "as": "viewer",
+          "call": "GET /api/v1/projects/<project 1>",
+          "answer": {
+            "status": 200,
+            "body": {"id": "<project 1>", "name": "Project 1", "tenant_id": "<tenant acme>", "version": 1, "created_at": "2026-01-05T09:19:00Z", "updated_at": "2026-01-05T09:19:00Z"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "another organisation does not find it",
+      "steps": [
+        {
+          "as": "elsewhere",
+          "call": "GET /api/v1/projects/<project 1>",
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an administrator does not find one of another organisation",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/projects/<project 3>",
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an editor changes one",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "PATCH /api/v1/projects/<project 1>",
+          "body": {"version": 1, "name": "Changed"},
+          "answer": {
+            "status": 200,
+            "body": {"id": "<project 1>", "name": "Changed", "tenant_id": "<tenant acme>", "version": 2, "created_at": "2026-01-05T09:19:00Z", "updated_at": "<now>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "updated", "actor_id": "<editor>", "target_id": "<project 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Project"}
+          }
+        ],
+        "project": [
+          {
+            "changed": "<project 1>",
+            "name": ["Project 1", "Changed"],
+            "version": [1, 2],
+            "updated_at": ["2026-01-05T09:19:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an administrator changes one",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "PATCH /api/v1/projects/<project 1>",
+          "body": {"version": 1, "name": "Changed"},
+          "answer": {
+            "status": 200,
+            "body": {"id": "<project 1>", "name": "Changed", "tenant_id": "<tenant acme>", "version": 2, "created_at": "2026-01-05T09:19:00Z", "updated_at": "<now>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "updated", "actor_id": "<admin>", "target_id": "<project 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Project"}
+          }
+        ],
+        "project": [
+          {
+            "changed": "<project 1>",
+            "name": ["Project 1", "Changed"],
+            "version": [1, 2],
+            "updated_at": ["2026-01-05T09:19:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "another organisation does not find it to change",
+      "steps": [
+        {
+          "as": "elsewhere",
+          "call": "PATCH /api/v1/projects/<project 1>",
+          "body": {"version": 1, "name": "Changed"},
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an administrator does not find one of another organisation to change",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "PATCH /api/v1/projects/<project 3>",
+          "body": {"version": 1, "name": "Changed"},
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a viewer may not change one",
+      "steps": [
+        {
+          "as": "viewer",
+          "call": "PATCH /api/v1/projects/<project 1>",
+          "body": {"version": 1, "name": "Changed"},
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a viewer whose group edits projects changes one",
+      "steps": [
+        {
+          "as": "planner",
+          "call": "PATCH /api/v1/projects/<project 1>",
+          "body": {"version": 1, "name": "Changed"},
+          "answer": {
+            "status": 200,
+            "body": {"id": "<project 1>", "name": "Changed", "tenant_id": "<tenant acme>", "version": 2, "created_at": "2026-01-05T09:19:00Z", "updated_at": "<now>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "updated", "actor_id": "<planner>", "target_id": "<project 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Project"}
+          }
+        ],
+        "project": [
+          {
+            "changed": "<project 1>",
+            "name": ["Project 1", "Changed"],
+            "version": [1, 2],
+            "updated_at": ["2026-01-05T09:19:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a viewer who edits notes may not change a project",
+      "steps": [
+        {
+          "as": "writer",
+          "call": "PATCH /api/v1/projects/<project 1>",
+          "body": {"version": 1, "name": "Changed"},
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an editor removes one",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "DELETE /api/v1/projects/<project 1>",
+          "answer": {"status": 204}
+        },
+        {
+          "as": "editor",
+          "call": "GET /api/v1/projects/",
+          "answer": {
+            "status": 200,
+            "body": {
+              "items": [
+                {"id": "<project 2>", "name": "Project 2", "tenant_id": "<tenant acme>", "version": 1, "created_at": "2026-01-05T09:20:00Z", "updated_at": "2026-01-05T09:20:00Z"}
+              ],
+              "total": 1,
+              "skip": 0,
+              "limit": 50
+            }
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "deleted", "actor_id": "<editor>", "target_id": "<project 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Project"}
+          }
+        ],
+        "project": [
+          {"gone": "<project 1>"}
+        ]
+      }
+    },
+    {
+      "name": "an administrator removes one",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "DELETE /api/v1/projects/<project 1>",
+          "answer": {"status": 204}
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "deleted", "actor_id": "<admin>", "target_id": "<project 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Project"}
+          }
+        ],
+        "project": [
+          {"gone": "<project 1>"}
+        ]
+      }
+    },
+    {
+      "name": "another organisation does not find it to remove",
+      "steps": [
+        {
+          "as": "elsewhere",
+          "call": "DELETE /api/v1/projects/<project 1>",
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an administrator does not find one of another organisation to remove",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "DELETE /api/v1/projects/<project 3>",
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a viewer may not remove one",
+      "steps": [
+        {
+          "as": "viewer",
+          "call": "DELETE /api/v1/projects/<project 1>",
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a new one belongs to the maker's organisation",
+      "steps": [
+        {
+          "as": "elsewhere",
+          "call": "POST /api/v1/projects/",
+          "body": {"name": "New"},
+          "answer": {
+            "status": 201,
+            "body": {"id": "<id 1>", "name": "New", "tenant_id": "<tenant globex>", "version": 1, "created_at": "<now>", "updated_at": "<now>"}
+          }
+        },
+        {
+          "as": "editor",
+          "call": "GET /api/v1/projects/{1.id}",
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "created", "actor_id": "<elsewhere>", "target_id": "<id 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Project"}
+          }
+        ],
+        "project": [
+          {
+            "new": {"id": "<id 1>", "name": "New", "version": 1, "tenant_id": "<tenant globex>", "created_at": "<now>", "updated_at": "<now>"}
+          }
+        ]
+      }
+    },
+    {
+      "name": "a viewer may not make one",
+      "steps": [
+        {
+          "as": "viewer",
+          "call": "POST /api/v1/projects/",
+          "body": {"name": "New"},
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    }
+  ]
+}
