@@ -557,6 +557,7 @@ class _Running:
                 "TMPDIR": home,
                 "TEMP": home,
                 "TMP": home,
+                "ENVIRONMENT": "local",
                 "DATABASE_URL": "postgresql+psycopg://nobody:nothing@127.0.0.1:9/none",
             },
             cwd=tmp_path,

@@ -4,7 +4,9 @@ The kernel keeps configuration minimal and company-agnostic. In
 ``ENVIRONMENT == "production"`` the settings object **refuses to construct**
 when the configuration is unsafe (weak ``SECRET_KEY``, ``DEBUG`` on, SQLite, an
 unverified database dialect, or permissive CORS), so an insecure app fails to
-boot rather than serving traffic.
+boot rather than serving traffic. ``staging`` refuses a ``SECRET_KEY`` or a ``DATABASE_URL``
+it was not given, and :func:`unstated_environment` is what ``create_app`` asks of a process
+that was not told where it runs (ADR 0270).
 
 This is the runtime half of a two-layer control; the matching build-time test
 lives in the architecture suite.
@@ -13,6 +15,7 @@ lives in the architecture suite.
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from typing import Annotated, Literal
 
@@ -46,7 +49,9 @@ def _entries(positions: list[int]) -> str:
     return f"{label} {', '.join(str(position) for position in positions)}"
 
 
-def _key_list_problems(name: str, keys: list[str], current: str, weak_reason: str) -> list[str]:
+def _key_list_problems(
+    name: str, keys: list[str], current: str | None, weak_reason: str
+) -> list[str]:
     """What is wrong with one list of previous keys, named by position and never by value.
 
     A weak entry is refused as a weak ``SECRET_KEY`` is, because it opens as much as the
@@ -54,6 +59,7 @@ def _key_list_problems(name: str, keys: list[str], current: str, weak_reason: st
     with a slip in it: the old key copied into the list and the new one never set, or one
     key pasted twice and the one really retired left out. The first leaves the "rotated"
     key in use; the second loses whatever only the missing key opens once the app runs.
+    *current* is ``None`` when no ``SECRET_KEY`` was given: then there is none to compare with.
     """
     weak = [
         position
@@ -240,24 +246,53 @@ class Settings(BaseSettings):
         return int(text)
 
     @model_validator(mode="after")
+    def _enforce_staging_guardrails(self) -> Settings:
+        """A process that says ``staging`` is not a developer's: it runs on no fallback.
+
+        A short key of its own, SQLite by name and ``DEBUG`` stay allowed (ADR 0270).
+        """
+        if self.ENVIRONMENT != "staging":
+            return self
+        problems = self._not_given()
+        if "SECRET_KEY" in self.model_fields_set and self.SECRET_KEY.strip() in _PLACEHOLDER_SECRETS:
+            problems.append("SECRET_KEY is empty or an example value")
+        if problems:
+            raise ValueError("Incomplete staging configuration: " + "; ".join(problems))
+        return self
+
+    def _not_given(self) -> list[str]:
+        """The settings a deployed app must be given and this process was not.
+
+        Read from what was given, not from the value: a value it fell back to says nothing.
+        """
+        return [
+            f"{name} is not set"
+            for name in ("SECRET_KEY", "DATABASE_URL")
+            if name not in self.model_fields_set
+        ]
+
+    @model_validator(mode="after")
     def _enforce_production_guardrails(self) -> Settings:
         if self.ENVIRONMENT != "production":
             return self
 
-        problems: list[str] = []
-        if _weak_key(self.SECRET_KEY):
+        problems = self._not_given()
+        own_key = self.SECRET_KEY if "SECRET_KEY" in self.model_fields_set else None
+        if own_key is not None and _weak_key(own_key):
             problems.append(f"SECRET_KEY must be a strong value (>= {_MIN_SECRET_LEN} chars)")
         problems += _key_list_problems(
-            "SECRET_KEY_FALLBACKS", self.SECRET_KEY_FALLBACKS, self.SECRET_KEY,
+            "SECRET_KEY_FALLBACKS", self.SECRET_KEY_FALLBACKS, own_key,
             "a weak fallback verifies tokens too",
         )
         problems += _key_list_problems(
-            "SECRET_KEY_DECRYPT_FALLBACKS", self.SECRET_KEY_DECRYPT_FALLBACKS, self.SECRET_KEY,
+            "SECRET_KEY_DECRYPT_FALLBACKS", self.SECRET_KEY_DECRYPT_FALLBACKS, own_key,
             "a weak fallback decrypts sealed values too",
         )
         if self.DEBUG:
             problems.append("DEBUG must be disabled")
-        if self.DATABASE_URL.startswith("sqlite"):
+        if "DATABASE_URL" not in self.model_fields_set:
+            pass  # named above; what it fell back to is no choice to judge
+        elif self.DATABASE_URL.startswith("sqlite"):
             problems.append("a production database (not SQLite) is required")
         elif (
             not self.DATABASE_URL.startswith("postgresql")
@@ -313,4 +348,26 @@ def get_settings() -> Settings:
     return settings
 
 
-__all__ = ["Settings", "get_settings", "settings"]
+def unstated_environment(current: Settings) -> str | None:
+    """Why this process may not serve as it is: nobody told it where it runs (ADR 0270).
+
+    Nothing said means ``local``, which is right for a fresh checkout. Two signs say that this
+    is not one: a database server, and an ``ENVIRONMENT`` that is there and empty, such as a
+    form field left blank, which also hides the value an image sets. ``None`` when it was told,
+    or when neither sign is there.
+    """
+    if "ENVIRONMENT" in current.model_fields_set:
+        return None
+    if os.environ.get("ENVIRONMENT") == "":
+        found = "ENVIRONMENT is empty"
+    elif not current.DATABASE_URL.startswith("sqlite"):
+        found = "ENVIRONMENT is not set, and DATABASE_URL names a database server"
+    else:
+        return None
+    return (
+        f"{found}: this app was not told where it runs. Set ENVIRONMENT=production where people "
+        "use it, or ENVIRONMENT=local where it is developed, for example as a line in .env"
+    )
+
+
+__all__ = ["Settings", "get_settings", "settings", "unstated_environment"]
