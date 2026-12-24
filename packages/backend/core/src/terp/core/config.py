@@ -49,7 +49,9 @@ def _entries(positions: list[int]) -> str:
     return f"{label} {', '.join(str(position) for position in positions)}"
 
 
-def _key_list_problems(name: str, keys: list[str], current: str, weak_reason: str) -> list[str]:
+def _key_list_problems(
+    name: str, keys: list[str], current: str | None, weak_reason: str
+) -> list[str]:
     """What is wrong with one list of previous keys, named by position and never by value.
 
     A weak entry is refused as a weak ``SECRET_KEY`` is, because it opens as much as the
@@ -57,6 +59,7 @@ def _key_list_problems(name: str, keys: list[str], current: str, weak_reason: st
     with a slip in it: the old key copied into the list and the new one never set, or one
     key pasted twice and the one really retired left out. The first leaves the "rotated"
     key in use; the second loses whatever only the missing key opens once the app runs.
+    *current* is ``None`` when no ``SECRET_KEY`` was given: then there is none to compare with.
     """
     weak = [
         position
@@ -274,14 +277,15 @@ class Settings(BaseSettings):
             return self
 
         problems = self._not_given()
-        if "SECRET_KEY" in self.model_fields_set and _weak_key(self.SECRET_KEY):
+        own_key = self.SECRET_KEY if "SECRET_KEY" in self.model_fields_set else None
+        if own_key is not None and _weak_key(own_key):
             problems.append(f"SECRET_KEY must be a strong value (>= {_MIN_SECRET_LEN} chars)")
         problems += _key_list_problems(
-            "SECRET_KEY_FALLBACKS", self.SECRET_KEY_FALLBACKS, self.SECRET_KEY,
+            "SECRET_KEY_FALLBACKS", self.SECRET_KEY_FALLBACKS, own_key,
             "a weak fallback verifies tokens too",
         )
         problems += _key_list_problems(
-            "SECRET_KEY_DECRYPT_FALLBACKS", self.SECRET_KEY_DECRYPT_FALLBACKS, self.SECRET_KEY,
+            "SECRET_KEY_DECRYPT_FALLBACKS", self.SECRET_KEY_DECRYPT_FALLBACKS, own_key,
             "a weak fallback decrypts sealed values too",
         )
         if self.DEBUG:
@@ -354,7 +358,7 @@ def unstated_environment(current: Settings) -> str | None:
     """
     if "ENVIRONMENT" in current.model_fields_set:
         return None
-    if os.environ.get("ENVIRONMENT") is not None:
+    if os.environ.get("ENVIRONMENT") == "":
         found = "ENVIRONMENT is empty"
     elif not current.DATABASE_URL.startswith("sqlite"):
         found = "ENVIRONMENT is not set, and DATABASE_URL names a database server"
