@@ -13,7 +13,18 @@ from collections.abc import Callable, Container, Mapping
 from decimal import Decimal
 from typing import Any, Final
 
-from sqlalchemy import BigInteger, Column, Dialect, Float, Integer, Numeric, SmallInteger, String
+from sqlalchemy import (
+    ARRAY,
+    BigInteger,
+    Column,
+    Dialect,
+    Float,
+    Integer,
+    Numeric,
+    SmallInteger,
+    String,
+)
+from sqlalchemy.types import TypeEngine
 from sqlmodel.sql.sqltypes import AutoString
 
 from terp.core._written_columns import places
@@ -91,16 +102,28 @@ def _amount(field: str, precision: int, scale: int) -> Check:
     why = _outside(field, f"-{largest}", largest)
 
     def check(value: object) -> str | None:
-        if type(value) is not int and type(value) is not Decimal:
+        if type(value) is float:
+            number = Decimal(f"{value:.15g}")  # the digits the server reads of it
+        elif type(value) is int or type(value) is Decimal:
+            number = Decimal(value)
+        else:
             return None
-        number = Decimal(value)
         return why if not number.is_nan() and number.copy_abs() >= first_refused else None
 
     return check
 
 
-def _check_of(field: str, column: Column, dialect: Dialect) -> Check | None:
-    kind = column.type.dialect_impl(dialect)
+def _each(of_item: Check) -> Check:
+    def check(value: object) -> str | None:
+        if not isinstance(value, list | tuple):
+            return of_item(value)
+        return next((why for item in value if (why := check(item)) is not None), None)
+
+    return check
+
+
+def _check_of(field: str, declared: TypeEngine[Any], dialect: Dialect) -> Check | None:
+    kind = declared.dialect_impl(dialect)
     on_sqlite = dialect.name == "sqlite"
     if isinstance(kind, String | AutoString):
         return _text_on_sqlite if on_sqlite else _text
@@ -108,8 +131,10 @@ def _check_of(field: str, column: Column, dialect: Dialect) -> Check | None:
         return _whole_number(field, 64 if on_sqlite else bits_of(kind))
     if isinstance(kind, Numeric) and kind.precision is not None and not on_sqlite:
         # The driver's type for a floating point number can be a kind of Numeric.
-        if not isinstance(column.type, Float):
+        if not isinstance(declared, Float):
             return _amount(field, kind.precision, kind.scale or 0)
+    if isinstance(kind, ARRAY) and (of_item := _check_of(field, kind.item_type, dialect)) is not None:
+        return _each(of_item)
     return None
 
 
@@ -118,7 +143,7 @@ def checks_of(columns: Mapping[str, Column], dialect: Dialect) -> dict[str, Chec
     return {
         field: check
         for field, column in columns.items()
-        if (check := _check_of(field, column, dialect)) is not None
+        if (check := _check_of(field, column.type, dialect)) is not None
     }
 
 

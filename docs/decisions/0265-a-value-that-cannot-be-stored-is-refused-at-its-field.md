@@ -53,7 +53,8 @@ person who sent them could have put them right, had the answer said what to chan
    A module that sets `ModuleSpec.large_body_after_guard` reads its bodies itself, after the guard
    (ADR 0251). A body typed as a URL-encoded form is therefore not read before the guard there: a
    client can give that type to a file it sends as it is. A text in it is judged when its row is
-   written.
+   written. For the same reason a body of that type with a zero byte in it is taken for a file, in
+   any module, and goes on to the route. A form writes a zero character as `%00`.
 
    The rule is one rule for every text. It also holds for a free JSON field, and on SQLite, which
    would keep the character: an app gets the same answer where it is developed and where it runs.
@@ -64,7 +65,8 @@ person who sent them could have put them right, had the answer said what to chan
    - Only what the database in use refuses is refused. SQLite keeps a number over 32 bits, so it is
      still accepted there.
    - A decimal is refused when it has a digit too many after the database has rounded it to its
-     scale.
+     scale. A Python `float` for such a column is judged by the 15 digits that the database reads.
+   - Each item of a list in an array column is judged as a value of the item's type.
    - An update is judged on the fields it changes. A row that is stored keeps its other values.
    - A column type of the app's own is not judged. It changes the value on its way to the database.
    - A class that an app maps to a query, an alias or a join is judged on the columns the ORM writes
@@ -112,9 +114,6 @@ person who sent them could have put them right, had the answer said what to chan
 - A client gets a refusal it can show at the field, where it got an unexpected error.
 - A JSON field that takes any content refuses a zero character inside it. In some columns it was
   stored.
-- A route that reads the bytes of its body itself refuses a zero byte when the client typed the body
-  as a URL-encoded form, unless its module sets `large_body_after_guard`. A type that is
-  neither a form nor JSON is not read.
 - Code around `write_transaction` that catches `IntegrityError` for a deferred constraint catches
   `ConflictError` instead.
 - A clean JSON body costs one search through its bytes. Only a body that may hold such a character
@@ -143,10 +142,9 @@ person who sent them could have put them right, had the answer said what to chan
 
 ## Not covered
 
-- Dates and the types inside a JSON column are not judged, and neither is the length of a text. The
-  texts in an array column and a Python `float` for a decimal column are not judged either.
-- A bulk write or a Core statement does not pass the check on the row, as in ADR 0253. A refusal of
-  the database there is an unexpected error.
+- Dates and the types inside a JSON column are not judged, and neither is the length of a text.
+- A bulk write or a Core statement does not pass the check on the row, as in ADR 0253. The database
+  judges it.
 - An app that lets single sign-on create accounts names their rank itself. That rank is not compared
   with the declared roles at the start. The sign-in is refused with the sentence of decision 9.
 - Stored rows are not repaired.

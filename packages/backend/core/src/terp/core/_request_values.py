@@ -83,7 +83,7 @@ class RequestValuesMiddleware:
             return
         media_type = _media_type(scope)
         if media_type == _FORM and not _is_under(scope.get("path", ""), self._after_guard):
-            place_in = _place_in_pairs
+            place_in = _place_in_form
         elif _is_json(media_type):
             place_in = _place_in_json
         else:
@@ -240,6 +240,12 @@ def _entries(value: object) -> Iterable[tuple[object, object]]:
 def _below(place: str, key: object) -> str:
     # Cut at every step: a long name stands in the place of all that is below it.
     return (f"{place}.{key}" if place else str(key))[:_PLACE_MAX]
+
+
+def _place_in_form(body: bytes) -> str | None:
+    """The same for a form. It writes a zero character as ``%00``, so a body with a zero byte is
+    a file that a client gave this type, for a route that reads its bytes."""
+    return None if b"\x00" in body else _place_in_pairs(body)
 
 
 def _place_in_pairs(encoded: bytes) -> str | None:

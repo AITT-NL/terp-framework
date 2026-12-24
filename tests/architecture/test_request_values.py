@@ -218,6 +218,21 @@ def test_a_client_that_leaves_halfway_is_handed_on_unjudged(
     assert [message["type"] for message in received] == ["http.request", "http.disconnect"]
 
 
+def test_a_zero_byte_in_the_query_is_refused_too() -> None:
+    """A server refuses one in a URL itself. The layer does not count on that."""
+    sent = []
+
+    async def inner(scope: Any, receive: Any, send: Any) -> None:
+        sent.append("the route ran")
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message.get("status"))
+
+    scope = {"type": "http", "path": "/", "query_string": b"q=a\x00", "headers": []}
+    asyncio.run(RequestValuesMiddleware(inner)(scope, inner, send))
+    assert sent == [422, None]
+
+
 def test_a_form_is_read_again_by_the_route_as_it_was_sent() -> None:
     """In the parts it came in, and nothing is asked of the server before the route asks."""
     parts = [
