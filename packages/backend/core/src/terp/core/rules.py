@@ -39,9 +39,9 @@ from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 
 def col(field: str) -> ColumnRef:
     """Name a column in a rule. <, <=, > and >= bound a decimal, integer, date or datetime
-    column (col("capacity") >= 1), or compare two of one type. .equals("draft") and
-    .not_equals() test text; .is_null() a nullable column, which a comparison on it needs.
-    Join them with &, | and ~. A rule about now or other rows belongs in the service.
+    column, or two of one type: col("end") >= col("start") + timedelta(days=2).
+    .equals("draft") and .not_equals() test text; .is_null() a nullable one, as a comparison
+    on it needs. Join with &, | and ~. Rules about now or other rows go in the service.
     """
     return ColumnRef(field)
 
