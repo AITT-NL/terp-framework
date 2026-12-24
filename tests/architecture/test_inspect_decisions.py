@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 
 from terp.cli import main
-from terp.cli.decisions import _relative, app_module_names, project_level, run_inspect_decisions, verify_decisions
+from terp.cli import decisions as decisions_module
+from terp.cli.decisions import _relative, project_level, run_inspect_decisions, verify_decisions
 from terp.cli.verify_checks import DECISIONS, RELEASE_RULE_CHECKS, RULE_CHECKS, run_named_check
 from terp.core.decisions import DecisionLevel
 
@@ -77,7 +78,8 @@ def test_each_module_shows_its_level_and_how_far_each_decision_is_trusted(projec
     assert "orders.freight-estimate  described, custom code: Freight is twice the weight." in text
     assert "made by operation orders.estimate, in decision_fixture_app.modules.orders.module:freight_for" in text
     assert "price_list: selective (no level declared, and none in [tool.terp] decisions)" in text
-    assert "  no business decision" in text and "Problems:" not in text
+    # The view knows what the module names. It does not know that there is nothing else.
+    assert "  names no business decision\n" in f"{text}\n" and "Problems:" not in text
 
 
 def test_the_projects_level_reaches_a_module_that_declares_none(project, capsys):
@@ -133,6 +135,7 @@ def test_the_level_and_the_modules_are_read_from_the_project(tmp_path):
 
 
 def test_the_apps_own_modules_are_the_specs_its_loaded_manifests_define(tmp_path, monkeypatch):
+    app_module_folders = getattr(decisions_module, "app_module_folders", lambda root: None)
     package = tmp_path / "decision_names_app"
     for folder, manifest in (("ledger", "module = ModuleSpec(name='books')\n"), ("unused", "")):
         (package / "modules" / folder).mkdir(parents=True)
@@ -142,9 +145,9 @@ def test_the_apps_own_modules_are_the_specs_its_loaded_manifests_define(tmp_path
     (package / "modules" / "notes").mkdir()  # a folder with no manifest
     monkeypatch.setattr(sys, "path", [str(tmp_path), *sys.path])
     try:
-        assert app_module_names(tmp_path) == set()  # nothing loaded yet
+        assert app_module_folders(tmp_path) == {}  # nothing loaded yet
         importlib.import_module("decision_names_app.modules.ledger.module")
-        assert app_module_names(tmp_path) == {"books"}
+        assert app_module_folders(tmp_path) == {"books": package / "modules/ledger"}
     finally:
         _forget("decision_names_app")
 
@@ -160,9 +163,11 @@ def test_the_cli_dispatches_the_inspection(project, capsys, monkeypatch):
 def test_verify_holds_the_sets_in_a_fresh_interpreter(project):
     code, output, _ = verify_decisions(project, NOTE, app_ref=APP)
     assert code == 0
+    # The route that calls the described function is code of the module's own as well (ADR 0269).
     assert output == (
         "1 module(s) state their level (1 declaration-first, 0 selective, 0 code-only), and the 3 "
-        "decision(s) they name match the rules their tables declare"
+        "decision(s) they name match the rules their tables declare. 1 module(s) have code of their "
+        "own that no decision names (orders): terp inspect decisions lists the places"
     )
     _level(project, "declaration-first")
     code, output, _ = verify_decisions(project, NOTE, app_ref=APP)
@@ -221,13 +226,198 @@ def test_a_scaffolded_module_records_its_level_and_the_gate_holds_it(tmp_path, r
     assert (ledger["level"], ledger["levelFrom"], ledger["decisions"]) == (level, source, [])
 
 
-def _inspect_json(root, app):
+def _inspect_json(root, app, fmt="json"):
     done = subprocess.run(
         [sys.executable, "-P", "-c", "from terp.cli import main; main()", "inspect", "decisions",
-         "--app", app, "--format", "json"],
+         "--app", app, "--format", fmt],
         cwd=root, text=True, capture_output=True, check=True,
     )
     return done.stdout
+
+
+OVERRIDES = """
+
+    def create(self, session, data, **kwargs):
+        if len(data.name) < 2:
+            raise ConflictError("A booking is at least two days.", code="booking_too_short")
+        return super().create(session, data, **kwargs)
+
+    def update(self, session, entity_id, data, **kwargs):
+        return super().update(session, entity_id, data, **kwargs)
+"""
+
+
+def _bookings(root: Path, package: str, decisions: str = "Decisions()") -> str:
+    """A project with a plain module, `rooms`, and one whose service refuses a booking in code."""
+    from terp.cli import new_module
+
+    for name in ("bookings", "rooms"):
+        new_module(name, root=root, package=package, frontend=False)
+    folder = root / package / "modules/bookings"
+    service = folder / "service.py"
+    source = service.read_text(encoding="utf-8")
+    assert source.rstrip().endswith("model = Booking")
+    source = source.replace("import BaseService\n", "import BaseService, ConflictError\n")
+    service.write_text(source.rstrip() + OVERRIDES, encoding="utf-8")
+    manifest = folder / "module.py"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace("decisions=Decisions()", f"decisions={decisions}"),
+        encoding="utf-8",
+    )
+    (root / package / "__init__.py").write_text("", encoding="utf-8")
+    (root / package / "main.py").write_text(
+        "from terp.core import create_app\n"
+        f"from {package}.modules.bookings.module import module as bookings\n"
+        f"from {package}.modules.rooms.module import module as rooms\n\n"
+        "def build():\n    return create_app([bookings, rooms])\n",
+        encoding="utf-8",
+    )
+    return f"{package}.main:build"
+
+
+def _line(root: Path, path: str, text: str) -> str:
+    lines = (root / path).read_text(encoding="utf-8").splitlines()
+    return f"{path}:{next(number for number, line in enumerate(lines, 1) if text in line)}"
+
+
+def test_a_module_with_a_refusal_in_code_is_shown_with_the_places_of_its_code(tmp_path):
+    app = _bookings(tmp_path, "decision_bookings_app")
+    service = "decision_bookings_app/modules/bookings/service.py"
+    create, update = _line(tmp_path, service, "def create("), _line(tmp_path, service, "def update(")
+    bookings, rooms = json.loads(_inspect_json(tmp_path, app))["modules"]
+    assert bookings.get("code") == [
+        {"name": "BookingService.create", "source": create, "describedBy": []},
+        {"name": "BookingService.update", "source": update, "describedBy": []},
+    ]
+    # What the module claims stays what its author wrote.
+    assert (bookings["level"], bookings["levelFrom"], bookings["decisions"]) == ("declaration-first", "module", [])
+    assert (rooms["code"], rooms["uses"], rooms["unread"]) == ([], [], [])
+    assert _inspect_json(tmp_path, app, "text").splitlines() == [
+        "bookings: declaration-first, with code of its own (declared by the module)",
+        "  names no business decision",
+        "  in code, which the declarations do not show:",
+        f"    BookingService.create  {create}",
+        f"    BookingService.update  {update}",
+        "rooms: declaration-first (declared by the module)",
+        "  names no business decision",
+    ]
+    code, output, _ = verify_decisions(tmp_path, NOTE, app_ref=app)
+    assert code == 0 and output.endswith(
+        "declare. 1 module(s) have code of their own that no decision names (bookings): "
+        "terp inspect decisions lists the places"
+    )
+
+
+def test_a_place_that_an_entry_describes_says_which(tmp_path):
+    app = _bookings(
+        tmp_path,
+        "decision_described_app",
+        "Decisions(\n"
+        "        Custom('bookings.minimum-two-days', says='A booking is at least two days.',\n"
+        "               operation=BOOK, implementation=BookingService.create),\n"
+        "        Custom('bookings.later-change', says='A change keeps it so.',\n"
+        "               operation=BOOK, implementation=BookingService.update),\n"
+        "    )",
+    )
+    folder = tmp_path / "decision_described_app/modules/bookings"
+    manifest = (folder / "module.py").read_text(encoding="utf-8")
+    manifest = manifest.replace("import Decisions,", "import Custom, Decisions,").replace(
+        "import router\n", "import BOOK, router\n"
+    )
+    (folder / "module.py").write_text(manifest, encoding="utf-8")
+    routes = (folder / "router.py").read_text(encoding="utf-8")
+    routes = routes.replace(
+        "router = APIRouter(",
+        "from terp.core.operations import OperationDefinition\n"
+        "from terp.core.routing import operation\n\n"
+        "BOOK = OperationDefinition('bookings.book', 'Book a room')\n"
+        "router = APIRouter(",
+    ).replace("def create_booking(", "@operation(BOOK)\ndef create_booking(")
+    (folder / "router.py").write_text(routes, encoding="utf-8")
+    main = tmp_path / "decision_described_app/main.py"
+    source = main.read_text(encoding="utf-8").replace("rooms])", "rooms], control_plane=PLANE)")
+    source = source.replace("def build", "PLANE = ControlPlane(operations=OperationCatalog(operations=(BOOK,)))\n\ndef build")
+    main.write_text(
+        "from terp.core import ControlPlane\n"
+        "from terp.core.operations import OperationCatalog\n"
+        "from decision_described_app.modules.bookings.router import BOOK\n" + source,
+        encoding="utf-8",
+    )
+    bookings = json.loads(_inspect_json(tmp_path, app))["modules"][0]
+    assert [place["describedBy"] for place in bookings.get("code", [])] == [
+        ["bookings.minimum-two-days"], ["bookings.later-change"]
+    ]
+    text = _inspect_json(tmp_path, app, "text")
+    assert "bookings: declaration-first, with code of its own (declared by the module)" in text
+    assert re.search(
+        r"^    BookingService\.create  \S+/service\.py:\d+ \(described by bookings\.minimum-two-days\)$",
+        text, re.MULTILINE,
+    )
+    # Every place is described, so the check has nothing to add.
+    code, output, _ = verify_decisions(tmp_path, NOTE, app_ref=app)
+    assert code == 0 and output.endswith("the 2 decision(s) they name match the rules their tables declare")
+
+
+def test_the_code_of_the_fixture_is_named_whatever_the_level(project, capsys, monkeypatch):
+    from decision_fixture_app import main as fixture_main
+    from terp.core import Decisions
+
+    manifest = "decision_fixture_app/modules/orders/module.py"
+    places = [
+        {"name": "freight_for", "source": _line(project, manifest, "def freight_for("),
+         "describedBy": ["orders.freight-estimate"]},
+        {"name": "estimate", "source": _line(project, manifest, "def estimate("), "describedBy": []},
+    ]
+    _, view = inspect(project, capsys)
+    assert view["modules"][0].get("code") == places
+    assert view["modules"][1]["code"] == []
+    monkeypatch.setattr(fixture_main, "orders", replace(fixture_main.orders, decisions=Decisions.selective()))
+    code, view = inspect(project, capsys)
+    assert code == 0 and [place["describedBy"] for place in view["modules"][0]["code"]] == [[], []]
+    _, text = inspect(project, capsys, fmt="text")
+    assert "orders: selective, with code of its own (declared by the module)" in text
+    pricing = project / "decision_fixture_app/modules/pricing"
+    (pricing / "rates.py").write_text("def rate(weight):\n    return weight * 3\n", encoding="utf-8")
+    _level(project, "code-only")
+    _, text = inspect(project, capsys, fmt="text")
+    assert (
+        "price_list: code-only, with code of its own (the project's default, [tool.terp] decisions)\n"
+        "  names no business decision\n"
+        "  in code, which the declarations do not show:\n"
+        "    rate  decision_fixture_app/modules/pricing/rates.py:1\n"
+    ) in text
+
+
+def test_the_imports_and_a_file_that_cannot_be_read_are_in_the_view(project, capsys):
+    pricing = project / "decision_fixture_app/modules/pricing"
+    (pricing / "rates.py").write_text("from decision_fixture_app.shared import rounding\n", encoding="utf-8")
+    (pricing / "draft.py").write_text("def broken(:\n", encoding="utf-8")
+    code, view = inspect(project, capsys)
+    price_list = view["modules"][1]
+    assert price_list.get("uses") == ["decision_fixture_app.shared"]
+    assert price_list["unread"] == ["decision_fixture_app/modules/pricing/draft.py"]
+    # Reading the source adds no problem, so the exit code stays the answer about the sets.
+    assert code == 0 and view["problems"] == [] and price_list["code"] == []
+    _, text = inspect(project, capsys, fmt="text")
+    assert text.rstrip().endswith(
+        "price_list: selective (no level declared, and none in [tool.terp] decisions)\n"
+        "  names no business decision\n"
+        "  imports from outside its folder: decision_fixture_app.shared\n"
+        "  could not be read: decision_fixture_app/modules/pricing/draft.py"
+    )
+
+
+def test_a_module_that_is_not_the_apps_own_has_no_list_of_code(tmp_path):
+    from terp.core import Decisions, ModuleSpec, Policy
+    from terp.cli.decisions import decisions_view, render_decisions
+
+    spec = ModuleSpec(name="carrier", policy=Policy.default(), decisions=Decisions())
+    view = decisions_view([spec], tmp_path)
+    (carrier,) = view["modules"]
+    assert not {"code", "uses", "unread"} & set(carrier)
+    assert render_decisions(view) == (
+        "carrier: declaration-first (declared by the module)\n  names no business decision"
+    )
 
 
 def test_the_check_runs_in_full_and_release(monkeypatch, tmp_path):
