@@ -137,7 +137,7 @@ from terp.core._decision_examples import DecisionExample, add_decision_options, 
 from terp.core._decision_examples import decision_examples, run_decision_example  # ADR 0236
 from terp.core._query_count import QueryLog, assert_max_queries, count_queries
 
-from terp.core._seed_checksum import seed_checksum
+from terp.core._seed_checksum import _before_stored, seed_checksum
 from terp.core._testing_permissions import assert_permission_matrix
 from terp.core._testing_module import terp_module_db
 from terp.core._testing_source import terp_source_root
@@ -334,14 +334,17 @@ def terp_passwords_hashed_once() -> Iterator[None]:
 
     Argon2 is slow on purpose, and tests use the same few passwords all the time. The auth
     capability supplies the block that keeps the hasher's answers; without it nothing happens.
-    A suite that wants a new hash every time defines a fixture of this name.
+    ``seed_checksum(generated=True)`` makes it forget the hashes, so that a second seed run is
+    seen to hash again. A suite that wants a new hash every time defines a fixture of this name.
     """
     from contextlib import ExitStack
     from importlib.metadata import entry_points
 
     with ExitStack() as session:
         for provider in entry_points(group="terp.testing", name="terp_passwords_hashed_once"):
-            session.enter_context(provider.load()())
+            forget = session.enter_context(provider.load()())
+            _before_stored.append(forget)
+            session.callback(_before_stored.remove, forget)
         yield
 
 

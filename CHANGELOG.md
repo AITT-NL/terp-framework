@@ -495,8 +495,8 @@ decision, 0001 onwards.
 - **A sign-in screen of your own** needs no change. If it shows the `message` of the error, it now
   shows the server's sentence where it showed "login failed".
 - **A test that expects two different hashes of one password** fails, because within a test run they
-  are equal now, and `terp verify` is red in `backend-tests`. Turn it off for the suite in
-  `tests/conftest.py`:
+  are equal now, and `terp verify` is red in `backend-tests`. Turn it off for the suite in a
+  `conftest.py` at the root of the project (one in `tests/` does not reach `app/tests`):
 
   ```python
   @pytest.fixture(autouse=True, scope="session")
@@ -506,6 +506,11 @@ decision, 0001 onwards.
 
   A hash that is made while the test files are collected, such as one in a constant, is made before
   this starts. It works as before, and its first check takes as long as it did.
+- **A test that proves that code does not hash a password again** can stay green where it was red,
+  because the second hash is the same one. The seed test of `terp guide testing` still sees it:
+  `seed_checksum(engine, generated=True)` makes the run forget the hashes it kept. A test that
+  compares the stored hash itself takes that checksum between the two runs, or the suite turns the
+  fixture off as above.
 
 ## 0.54.0 — 2026-12-23
 

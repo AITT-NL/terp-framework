@@ -31,7 +31,10 @@ not need the app to declare anything:
 
 ``generated=True`` keeps every column exactly as stored instead. Two equal checksums of
 that kind mean nothing was written between them at all — no row added, changed or
-re-stamped — which is what "a second seed run is a no-op" means.
+re-stamped — which is what "a second seed run is a no-op" means. A test session keeps the
+hash of each password (ADR 0261), so a seed that hashes one again on every run would store
+the same row twice and look like a no-op. A checksum of this kind therefore makes the
+session forget the hashes it kept: the next run hashes with a new salt, as a boot does.
 """
 
 from __future__ import annotations
@@ -49,6 +52,10 @@ from sqlalchemy import DateTime, MetaData, Table, inspect, select
 from sqlalchemy.engine import Connection, Engine
 
 __all__ = ["seed_checksum"]
+
+#: Called before every column is read as it is stored. A test session puts in what forgets the
+#: password hashes it keeps; anywhere else this is empty.
+_before_stored: list[Callable[[], None]] = []
 
 #: A PHC-format hash: ``$<scheme>`` followed by ``$``-separated segments, no whitespace.
 _PHC = re.compile(r"\$[a-z0-9-]{1,32}(?:\$[^$\s]+){2,}")
@@ -146,6 +153,9 @@ def seed_checksum(
     two equal checksums mean nothing was written in between: take one after the first
     run and one after the second to prove the second run is a no-op.
     """
+    if generated:
+        for forget in _before_stored:
+            forget()
     if metadata is None:
         from sqlmodel import SQLModel
 

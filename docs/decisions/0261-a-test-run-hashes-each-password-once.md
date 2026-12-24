@@ -33,7 +33,15 @@ in, pays that every time, and a suite uses the same two or three passwords in al
    passwords stay in the memory of the process. That is acceptable for the passwords of tests: they
    are written in the test files, and the process ends with the run. It is acceptable nowhere else.
 5. **When the session ends, the real hasher is back.**
-6. **A suite turns it off** with a session fixture of the same name in its `tests/conftest.py`.
+6. **A suite turns it off** with a session fixture of the same name, in a `conftest.py` at the root
+   of the project. A new project has two test folders, `tests` and `app/tests`, and a `conftest.py`
+   in one of them does not reach the other.
+7. **A checksum of everything stored makes the session forget the hashes.** `terp guide testing` tells
+   an app to prove that a second seed run writes nothing: `seed_checksum(engine, generated=True)` is
+   equal before and after it. A seed that hashes a password again on every run must fail that test.
+   With the hash of the first run it would store the same row again, and the test would be green over
+   a seed that writes on every boot. So the block hands the fixture what forgets the hashes, and
+   `seed_checksum` calls it when it is asked for `generated=True`. The checks stay remembered.
 
 ## Consequences
 
@@ -43,6 +51,10 @@ in, pays that every time, and a suite uses the same two or three passwords in al
 - Most small apps gain nothing, because their tests make an account without a password.
 - Two hashes of one password are equal within a run. A test that expects two different ones fails, and
   its suite turns the fixture off.
+- For the same reason a second write of one password leaves its row as it is, and SQLAlchemy sends
+  nothing. `seed_checksum(generated=True)` sees such a write, by point 7. A test that compares the
+  stored hash itself, or waits for the refusal of a write that was not declared, does not see it
+  while the hash is kept. It takes that checksum in between, or its suite turns the fixture off.
 - A hash that is made while the test files are collected is made before the session starts. It is
   a normal hash, and its first check in the session costs what it did.
 - Two threads that ask the same thing at the same moment may both run the hasher. Both answers are

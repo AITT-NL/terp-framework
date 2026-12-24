@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import cache
 from threading import BoundedSemaphore
@@ -68,20 +68,23 @@ def verify_password_dummy() -> None:
 
 
 @contextmanager
-def asked_once_for_tests() -> Iterator[None]:
+def asked_once_for_tests() -> Iterator[Callable[[], None]]:
     """For a test session (ADR 0261): keep the real hasher's answers, and in production do nothing.
 
     Every hash is still Argon2's own, so what a test stores is what a deployment stores. Two
     threads that ask the same thing at the same moment may both run it. Only the pytest plugin
     enters this, through the ``terp.testing`` entry point: it keeps plain passwords in memory,
     which is right for the passwords of tests and nowhere else.
+
+    It hands out what forgets the hashes, so that the next one has a salt of its own again.
     """
     global _password_hash
     real = _password_hash
+    hashes = cache(real.hash)
     if not get_settings().is_production:
-        _password_hash = SimpleNamespace(hash=cache(real.hash), verify=cache(real.verify))
+        _password_hash = SimpleNamespace(hash=hashes, verify=cache(real.verify))
     try:
-        yield
+        yield hashes.cache_clear
     finally:
         _password_hash = real
 
