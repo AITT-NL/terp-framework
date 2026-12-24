@@ -14,13 +14,14 @@ import pathlib
 import sys
 
 import pytest
+from sqlmodel import SQLModel
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _CLI_SRC = _REPO_ROOT / "packages" / "backend" / "cli" / "src"
 sys.path.insert(0, str(_CLI_SRC))
 
 from terp.core import Roles, settings
-from terp.core._internal.engine import reset_engine
+from terp.core._internal.engine import get_engine, reset_engine
 
 from terp.cli import main
 
@@ -364,6 +365,25 @@ def test_a_grant_at_or_above_the_minimum_role_does_not_warn(
     out = _capture(app_module, tmp_path, "grant", "add", account, "invoices.export")
 
     assert "WARNING" not in out
+
+
+@pytest.mark.parametrize("rank", [5, 55], ids=["below-the-minimum", "above-the-minimum"])
+def test_a_grant_to_an_account_with_an_undeclared_role_says_what_is_missing(
+    app_module: str, tmp_path: pathlib.Path, rank: int
+) -> None:
+    """The app stopped declaring the role, so that account cannot sign in (ADR 0265)."""
+    account = _make_service_account(tmp_path, app_module, "nightly-sync")
+    with get_engine().begin() as connection:
+        table = SQLModel.metadata.tables["identity_service_account"]
+        connection.execute(table.update().values(role=rank))
+
+    try:
+        out = _capture(app_module, tmp_path, "grant", "add", account, "invoices.export")
+    except ValueError as exc:
+        out = str(exc)
+
+    assert "granted 'invoices.export'" in out
+    assert f"WARNING: this app declares no role with rank {rank}" in out
 
 
 def test_an_app_without_a_control_plane_says_which_app_to_pass(
