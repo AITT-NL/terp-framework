@@ -1028,7 +1028,7 @@ def test_a_name_a_column_and_a_step_that_are_no_text_do_not_break_the_command() 
     from terp.core import SortField
     from terp.core.aggregation import TimeBucket
 
-    keyed = type("Keyed", (), {"key": User.email, "__str__": lambda self: "keyed"})()
+    keyed = type("Keyed", (), {"key": object(), "__str__": lambda self: "keyed"})()
     graph = _listed_graph(
         set_later={"sortable": (SortField(5, User.email), SortField("a", keyed))},
         time_buckets=(TimeBucket("joined", User.created_at, steps=(5,)),),
