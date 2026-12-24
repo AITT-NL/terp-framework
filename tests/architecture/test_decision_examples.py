@@ -355,7 +355,7 @@ def test_values_need_a_json_object_and_a_refusal_needs_its_envelope(app):
 
 
 def test_the_client_calls_the_app_whose_routes_the_example_names(app):
-    with pytest.raises(AssertionError, match=r"quotes.case: client must call app, .* pass TestClient\(app\)"):
+    with pytest.raises(AssertionError, match=r"quotes.case: client must call app, .* pass TestClient\(app\) \(terp guide rule-examples\)$"):
         run_decision_example(app, TestClient(build()), example(request={"query": {"weight": 1}}))
 
 

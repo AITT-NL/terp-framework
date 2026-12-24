@@ -7,9 +7,11 @@ then ``terp guide <topic>`` for a copy-pasteable recipe.
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import runpy
+import subprocess
 import sys
 import textwrap
 
@@ -702,14 +704,40 @@ def test_the_frontend_guide_says_not_to_offer_what_a_person_may_not_do() -> None
     part = text.split(f"{heading}\n", 1)[1]
     for named in ("Authorized", 'role: "editor"', "useCan(", 'permission="invoices.approve"', "ResourceList", "Link", "Button"):
         assert named in part, f"terp guide frontend does not name {named}"
+    # ResourceList asks for the app-wide role only (ResourceList.test.tsx), so two kinds of module need more.
+    said = " ".join(part.split())
+    assert "ResourceList shows its create form and row actions to everyone whose app-wide role may write" in said
+    assert "Where the Policy asks ADMIN or a permission, put Authorized around what renderCreate" in said
+    assert "Where people have a role in the module itself, leave both out" in said
     for topic in ("forms", "permissions"):
         assert f'"{heading}"' in guide(topic) and "terp guide frontend" in guide(topic)
 
 
-def test_the_frontend_guide_types_a_client_call_instead_of_casting_it() -> None:
-    text = " ".join(guide("frontend").split())
-    assert "Never write `as any` on a client call" in text
-    assert "params: { path: { item_id: id }, query: { " in text
+def test_the_frontend_guide_types_a_client_call_instead_of_casting_it(tmp_path: pathlib.Path) -> None:
+    """Each printed call has the address and the parameters of a route a new module has.
+
+    The typed client refuses any other, and the guide says so on the line below the calls.
+    """
+    from terp.cli import new_module
+
+    text = guide("frontend")
+    assert "Never write `as any` on a client call" in " ".join(text.split())
+    new_module("invoices", root=tmp_path, frontend=False)
+    script = (
+        "import json; from app.modules.invoices.module import module; from terp.core import create_app; "
+        "print(json.dumps(create_app([module]).openapi()['paths']))"
+    )
+    result = subprocess.run([sys.executable, "-c", script], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    paths = json.loads(result.stdout.splitlines()[-1])
+    calls = re.findall(r'client\.GET\("([^"]+)",\s*\{ params: \{ (.*) \} \}\)', text)
+    assert {address for address, _ in calls} == {"/api/v1/invoices/", "/api/v1/invoices/{item_id}"}
+    for address, params in calls:
+        sent = {(place, name) for place, names in re.findall(r"(\w+): \{ ([^}]*) \}", params)
+                for name in re.findall(r"(\w+):", names)}
+        known = {(row["in"], row["name"]) for row in paths[address]["get"]["parameters"]}
+        assert sent and sent <= known, f"terp guide frontend sends {address} what it does not take"
+        assert {(row["in"], row["name"]) for row in paths[address]["get"]["parameters"] if row["required"]} <= sent
 
 
 def test_the_module_recipe_carries_the_codegen_chain_in_order() -> None:
