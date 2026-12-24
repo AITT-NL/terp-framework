@@ -28,8 +28,8 @@ runs.** It runs in `quick`, `full` and `release`, directly after `package-bounda
    Python is red as well.
 2. **A report counts when ty names the function that is called.** Without a name it speaks of a
    constructor that SQLModel, pydantic or a dataclass writes. A row made without a column that the
-   database fills is correct code. `object.__init__` does not count: there a mixin hands on
-   arguments it does not know.
+   database fills is correct code. A method of `object`, such as `object.__init__`, does not count:
+   there a mixin hands on an argument that the class beside it takes.
 3. **The check has settings of its own.** The app's `[tool.ty]` and `ty.toml` have no effect on it,
    and `# type: ignore` hides nothing. `# ty: ignore` without a rule, or with one of the five, is red
    itself, and so is `no_type_check`. A `# ty: ignore[<another rule>]` for an editor is left alone.
@@ -75,6 +75,7 @@ A green check does not mean that the types are right. It does not find:
 
 - a wrong type of argument, such as a text where a number is asked;
 - a schema, a table row or a dataclass made without a required field;
+- an argument for a class that takes none, which ty reports as a call to `object.__init__`;
 - a wrong call to a function with several signatures (`@overload`), such as `int(1, 2, 3)`;
 - a call on a value whose type ty does not know, or that is `Any`;
 - a call in code that ty takes for unreachable, such as a block under `if not TYPE_CHECKING:`.

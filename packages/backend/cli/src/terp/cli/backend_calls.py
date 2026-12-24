@@ -7,7 +7,8 @@ other rule of ty is on: most of what it says about types is no mistake in an app
 
 A report counts only when ty names the function that is called. Without a name it speaks of a
 constructor that SQLModel, pydantic or a dataclass writes, whose missing value may come from
-elsewhere. ``object.__init__`` is left out as well: there a mixin hands on what it does not know.
+elsewhere. A method of ``object`` is left out as well: there a mixin hands on an argument that the
+class beside it takes.
 
 The check reads its own settings and not the app's, and a comment or a decorator that hides a call
 from ty is red itself. What ty says under any other rule is red too: what this check cannot place is
@@ -137,7 +138,7 @@ def run_backend_calls(root: pathlib.Path) -> tuple[int, str, dict[str, object]]:
         report = f"{path}:{line}: {sentence} [{rule}]"
         if rule in RULES:
             callee = _CALLEE.search(sentence)
-            if callee and callee[1] != "object.__init__":
+            if callee and not callee[1].startswith("object."):
                 calls.append(report)
         elif rule == "import-not-found":
             if _FRAMEWORK.search(sentence):

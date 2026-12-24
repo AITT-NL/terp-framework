@@ -132,14 +132,20 @@ class BillService(BaseService[Bill, BillCreate, BaseUpdateSchema]):
 
 
 class Timed:
-    """A mixin that hands on what it does not know."""
+    """A mixin that hands its argument on to the class beside it."""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
+    def __new__(cls, name: str) -> "Timed":
+        return super().__new__(cls, name)
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
         self.started = datetime.now(UTC)
 
 
 class Named:
+    def __new__(cls, name: str) -> "Named":
+        return super().__new__(cls)
+
     def __init__(self, name: str) -> None:
         self.name = name
 

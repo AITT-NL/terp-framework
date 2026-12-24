@@ -157,13 +157,18 @@ def test_every_scanned_root_is_judged_and_a_test_is_not(tmp_path):
     ]
 
 
-def test_an_app_below_an_ignored_folder_of_a_larger_project_is_judged(tmp_path):
-    """Its own modules are found, and neither the larger project nor Git leaves a file out."""
-    project(tmp_path, {".gitignore": "sub/\n"}, '[tool.ty.src]\nexclude = ["sub"]\nroot = "elsewhere"\n')
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+def test_a_file_that_git_ignores_is_judged(tmp_path):
+    root = project(tmp_path, {".gitignore": "made/\n", "app/made/a.py": _WRONG})
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    assert found(root) == ["app/made/a.py:5 [missing-argument]"]
+
+
+def test_an_app_below_a_larger_project_is_judged_as_it_is(tmp_path):
+    """Its own modules are found, and the larger project leaves no file out."""
+    project(tmp_path, {}, '[tool.ty.src]\nexclude = ["sub"]\nroot = "elsewhere"\n')
     root = tmp_path / "sub" / "tests" / "copy"
-    project(root, {"app/one.py": _ONE, "app/use.py": "from app.one import one\n\none()\n"})
-    assert found(root) == ["app/use.py:3 [missing-argument]"]
+    project(root, {"app/one.py": _ONE, "app/use.py": "from app.one import one\n\none()\none()  # ty: ignore\n"})
+    assert found(root) == ["app/use.py:3 [missing-argument]", "app/use.py:4"]
 
 
 def test_a_root_that_is_declared_and_missing_is_red(tmp_path):
@@ -218,6 +223,7 @@ def test_a_comment_that_hides_a_call_is_red_itself(tmp_path, comment):
     code, text = calls(root)
     assert found(root) == ["app/a.py:5"]
     assert code == 1 and f"`{comment}`" in text and "hides a call from this check" in text, text
+    assert text.endswith("A comment that is there for another rule names that rule: `# ty: ignore[<rule>]`.")
 
 
 def test_a_comment_on_the_first_line_of_a_file_is_red_too(tmp_path):
@@ -229,6 +235,7 @@ def test_a_comment_on_the_first_line_of_a_file_is_red_too(tmp_path):
     "line",
     [
         'NUMBER: int = "1"  # ty: ignore[invalid-assignment]',
+        'NUMBER: int = "1"  # ty: ignore [invalid-assignment]',
         'HELP = "write # ty: ignore[missing-argument]"',
         "NUMBER = 1  # ty: ignored for now",
         'HELP = "no_type_check hides a function"',
@@ -309,10 +316,15 @@ def test_an_answer_under_another_rule_is_red(tmp_path, monkeypatch):
     check = module()
     said = [{"check_name": "new-rule", "description": "new-rule: a word", "location": {
         "path": "app/a.py", "positions": {"begin": {"line": 3}}}}]
-    monkeypatch.setattr(
-        subprocess, "run", lambda *args, **_: subprocess.CompletedProcess(args, 1, json.dumps(said), "")
-    )
+    options = {}
+
+    def run(argv, **given):
+        options.update(given)
+        return subprocess.CompletedProcess(argv, 1, json.dumps(said), "")
+
+    monkeypatch.setattr(subprocess, "run", run)
     assert check.run_backend_calls(project(tmp_path, {"app/a.py": _ONE}))[:2] == (1, "app/a.py:3: a word [new-rule]")
+    assert (options["encoding"], options["errors"]) == ("utf-8", "replace"), "ty writes UTF-8 on every system"
 
 
 def test_an_environment_without_the_framework_is_red(tmp_path, monkeypatch):
