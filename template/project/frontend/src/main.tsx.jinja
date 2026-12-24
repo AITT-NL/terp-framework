@@ -44,9 +44,9 @@ renderTerpApp({
   // catalogs below provide the framework chrome around that app copy.
   locales: defineAppLocales(i18n, { en: LOCALE_EN, nl: LOCALE_NL }),
   sourceLocale: i18n.sourceLocale,
-  // Replace public/favicon.svg to brand the browser tab, shell and sign-in together.
-  // For separate light and dark in-app artwork, set shell.brand.logo and logoDark in
-  // layout-contract.json. The shell sizes both assets with --shell-brand-size.
+  // public/favicon.svg brands the browser tab. The shell and sign-in show it too while
+  // shell.brand.logo in layout-contract.json names it. For separate light and dark in-app
+  // artwork, set logo and logoDark there. The shell sizes both assets with --shell-brand-size.
 {%- if use_sso %}
   // The SSO button on the sign-in screen. The backend mounts the OIDC module once the
   // OIDC_* variables are set (see .env.example + app/auth.py); until then, clicking it

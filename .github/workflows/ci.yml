@@ -908,6 +908,18 @@ jobs:
           grep -F "in 5 frontend file(s), each detected" /tmp/frontend-diff-mutation-new-module.json
           git checkout -q -- .
           git clean -fdq
+          # The start page is a change too, in every app that gets it from `copier update`: green
+          # with the test the template puts beside it.
+          if [ "${{ matrix.variant }}" = default-blank ]; then
+            git rm -q frontend/src/modules/home/Home.tsx frontend/src/modules/home/Home.test.tsx
+            git -c user.name=acceptance -c user.email=acceptance@example.invalid commit -qm "no start page"
+            git checkout -q HEAD~1 -- frontend/src/modules/home
+            TERP_RULES_BASE_REF=HEAD uv run terp verify --profile full --only frontend-diff-mutation \
+              --format json > /tmp/frontend-diff-mutation-start-page.json \
+              || { cat /tmp/frontend-diff-mutation-start-page.json; exit 1; }
+            grep -F "in 1 frontend file(s), each detected" /tmp/frontend-diff-mutation-start-page.json
+            git reset -q --hard HEAD~1
+          fi
           mkdir -p frontend/src/modules/limits
           printf '%s\n' 'export function capped(value: number, ceiling: number): number {' \
             '  /* the lower of the two */ return Math.min(value, ceiling);' '}' \

@@ -119,12 +119,12 @@ def freeze_app_middleware_registration(app: FastAPI) -> None:
 class _FrozenDependencyOverrides(dict):
     """The composed app's ``dependency_overrides``: readable forever, never writable.
 
-    Runtime half of ``no_dependency_overrides``: composition binds the principal /
-    session seams once (``create_app(principal_provider=...)`` registers the app's
-    own override *before* the freeze), and any later write would silently disable
+    Runtime half of ``no_dependency_overrides``: the seams are bound at composition
+    (``create_app(principal_provider=...)``), and any later write would silently disable
     authentication or swap the database session outside every guard — so every
     mutating spelling fails closed while reads (FastAPI's per-request override
-    lookup) keep working.
+    lookup) keep working. Composition writes no entry of its own: while there is one,
+    FastAPI builds the dependency list of every request again (ADR 0276).
     """
 
     def _refused(self, *_args: object, **_kwargs: object) -> None:

@@ -311,6 +311,23 @@ def test_a_signature_past_its_lifetime_under_a_fallback_is_refused(
         decode_access_token(jwt.encode(expired, _signing_key(_OLD), algorithm="HS256"))
 
 
+def test_the_claims_say_until_when_they_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Under the current key that is the token's exp. Under a retired one it is the end of
+    # the window, or the exp where that comes first.
+    window = int(FALLBACK_VERIFY_WINDOW.total_seconds())
+    long, short = (
+        _claims(issued=datetime.timedelta(minutes=1), lifetime=datetime.timedelta(minutes=minutes))
+        for minutes in (120, 5)
+    )
+    signed = [
+        (jwt.encode(claims, _signing_key(_OLD), algorithm="HS256"), int(claims["iat"].timestamp()))
+        for claims in (long, short)
+    ]
+    assert [decode_access_token(token).expires_at - iat for token, iat in signed] == [7200, 300]
+    _rotate(monkeypatch, verify=[_OLD])
+    assert [decode_access_token(token).expires_at - iat for token, iat in signed] == [window, 300]
+
+
 def test_dropping_the_verify_fallback_ends_the_window(monkeypatch: pytest.MonkeyPatch) -> None:
     outstanding = create_access_token(subject=uuid.uuid4(), role=Roles.EDITOR)
     _rotate(monkeypatch, verify=[])

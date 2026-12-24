@@ -36,6 +36,27 @@ decision, 0001 onwards.
   the whole engine, which had nothing to fire. The log now says that no schedule is declared (ADR
   0262).
 
+- **A request works out its caller once.** The guard asks the app's principal provider and records
+  the caller. `Depends(get_principal)` gives that caller to every route and dependency. The
+  provider used to run a second time for a route that asked, and FastAPI built the dependency list
+  of every request again. An app with tenants checks a token once per request instead of twice.
+  Three dependencies that never wait are no longer handed to a thread. The API needs 10 to
+  22% less processor time for a request of the example app. Who may do what does not change
+  (ADR 0276).
+
+- **The template's start page comes with a test.** `terp verify --profile full` asks for a test on
+  every line a change writes, and `copier update` writes the new start page of 0.53.0 in every app
+  that kept the template's. That page had no test, so the update itself turned the check red.
+  `frontend/src/modules/home/Home.test.tsx` now comes with the page of the blank layout.
+
+- **`terp verify --only <check>` no longer calls the whole profile green.** Its last line said
+  "profile full is green" after a run of one check. It now names the checks that ran. The exit code
+  and the JSON output are the same.
+
+- The comment in `frontend/src/main.tsx` said that replacing `public/favicon.svg` also changes the
+  logo in the shell and on the sign-in screen. That is so only while `shell.brand.logo` in
+  `layout-contract.json` names the file. A new app does. An app from before 0.53.0 adds it itself.
+
 - **A removal removes the row that was checked.** A service that reads a row, refuses if it may
   not go and then calls `super().delete` could remove a version it had never checked, when
   somebody saved the row in that moment. Such a removal now gets a 409 `stale_data`, for a row
@@ -55,6 +76,10 @@ decision, 0001 onwards.
 
 ### Upgrade notes
 
+- **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
+  `copier update` too. It tests the template's page, so delete it or write it for yours. Where the
+  update leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page
+  can stand in it without a marker.
 - **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
   `terp openapi` and regenerate the client typed from it. The tool calls these lines breaking. A
   request with such a `null` was already refused, with a 409. Python code that builds one of these
@@ -82,6 +107,24 @@ decision, 0001 onwards.
 - **Python code that calls `run_worker_command` or `run_scheduler_command`** keeps its own process.
   `run_scheduler_command` without a schedule now returns "scheduler idled until stopped" where an
   installed engine used to run.
+- **Nothing to change in an app's own code** for the caller that is worked out once. A test suite
+  can notice four things:
+  - `app.dependency_overrides` is empty after `create_app`. A test that reads or removes the entry
+    of `get_principal` gets a `KeyError`. Write `app.dependency_overrides.pop(get_principal, None)`.
+    `app.dependency_overrides.clear()` no longer signs the caller out. To test without a caller,
+    write `app.dependency_overrides[get_principal] = lambda: None`.
+  - A test that overrides the app's own provider now changes what `Depends(get_principal)` gives as
+    well. To give the routes another caller than the guard, also set
+    `app.dependency_overrides[get_principal] = lambda: other`.
+  - `get_principal()` called by hand needs the connection: `get_principal(request)`. Without one it
+    always gave `None`.
+  - A test that replaces `get_session` by a function that asks `Depends(get_principal)` gets `None`
+    there. Write `Depends(principal_provider)`, with the provider you give `create_app`.
+- **An app whose principal provider has a required parameter of its own**, such as a header. When it
+  is missing, a dependency of the route that asks for the caller used to be skipped. It now runs
+  with `None`. One that refuses an unknown caller now gives its own answer, such as a 401, where it
+  was a 422. The endpoint runs in neither case. Check that such a dependency treats `None` as "nobody is
+  signed in" and as nothing else.
 - **A removal can be refused where it went through before.** This happens when somebody else saved
   the row after the same transaction first read it by id with `get` or `find`. The same request
   again reads the new row.
