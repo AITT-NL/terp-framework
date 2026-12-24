@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import pathlib
 import sys
+import uuid
 
 import pytest
 from sqlmodel import SQLModel
@@ -225,8 +226,6 @@ def _seed_stale_grant(app_module: str, tmp_path: pathlib.Path, permission: str):
     Loads the app first so the schema exists — the CLI does that itself, but these two
     cases have to write the row before the command runs.
     """
-    import uuid
-
     from terp.capabilities.access import AccessService
     from terp.cli._subjects import load_app_for_cli
     from terp.core.db import get_session
@@ -364,6 +363,19 @@ def test_a_grant_at_or_above_the_minimum_role_does_not_warn(
 
     out = _capture(app_module, tmp_path, "grant", "add", account, "invoices.export")
 
+    assert "WARNING" not in out
+
+
+def test_a_grant_to_a_subject_without_a_role_of_its_own_does_not_warn(
+    app_module: str, tmp_path: pathlib.Path
+) -> None:
+    # A group is named by its id. Its members' roles decide what the grant does, so the
+    # command has no role to compare with the permission's minimum.
+    group = str(uuid.uuid4())
+
+    out = _capture(app_module, tmp_path, "grant", "add", group, "invoices.void")
+
+    assert f"granted 'invoices.void' to subject {group}" in out
     assert "WARNING" not in out
 
 
