@@ -73,7 +73,7 @@ def test_each_module_shows_its_level_and_how_far_each_decision_is_trusted(projec
         "selective", "unrecorded", [], []
     )
     code, text = inspect(project, capsys, fmt="text")
-    assert "orders: declaration-first (declared by the module)" in text
+    assert "orders: declaration-first, with code of its own (declared by the module)" in text
     assert "orders.margin  enforced, a rule on fixture_order: Margin is revenue less cost." in text
     assert "orders.freight-estimate  described, custom code: Freight is twice the weight." in text
     assert "made by operation orders.estimate, in decision_fixture_app.modules.orders.module:freight_for" in text
