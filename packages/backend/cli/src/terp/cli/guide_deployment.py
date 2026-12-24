@@ -332,16 +332,16 @@ The backend image carries no HEALTHCHECK. A unit that serves
 no request and writes no heartbeat (a companion, a drain without --forever) has no check,
 so `docker compose up --wait` (what a deploy runs) waits for it to run, where an inherited
 HTTP probe turned it unhealthy and a disabled one made Compose refuse to wait.
-The image ships its bytecode compiled (checked-hash, so the same lock compiles to the same
-bytes). Every backend unit loads .app.env, then its own .app.<id>.env. Every value a
+The image ships its bytecode compiled, Python's own library included (checked-hash, so the
+same lock compiles to the same bytes; ADR 0263). Every backend unit loads .app.env, then its own .app.<id>.env. Every value a
 declaration gives (a command, a health path) is written double-quoted with each $
 doubled, so compose passes it on as written.
 
 THE HEARTBEAT CHECK (ADR 0191)
 
 A unit whose command is `terp jobs worker ... --forever` or `terp jobs scheduler ...`,
-declared or the role's default, is checked every 10 seconds with a fixed probe: python -c
-<standard library only> worker|scheduler. It reads <tmp>/terp-<role>.heartbeat in the
+declared or the role's default, is checked every 15 seconds with a fixed probe: python -I -S
+-c <standard library only> worker|scheduler; two failures in a row make it unhealthy. It reads <tmp>/terp-<role>.heartbeat in the
 container, prints {"heartbeat", "age_seconds", "stale_after_seconds"} as one JSON line, and
 fails when the heartbeat is older than the bound the process wrote into it, or missing. So
 a worker stuck in one job turns unhealthy once its bound has passed (60s with the default
