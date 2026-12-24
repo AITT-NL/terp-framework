@@ -31,15 +31,17 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
 import pytest
-from sqlalchemy import Integer, MetaData, Select, column, exists, func, inspect, lambda_stmt
-from sqlalchemy import literal_column, table, text, values
+from sqlalchemy import Integer, MetaData, Select, String, column, exists, func, inspect, lambda_stmt
+from sqlalchemy import literal, literal_column, table, text, values
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import (
+    Mapper,
     UserDefinedOption,
     aliased,
     column_property,
     foreign,
     joinedload,
+    registry,
     relationship,
     selectinload,
     subqueryload,
@@ -48,6 +50,7 @@ from sqlalchemy.orm import (
 from sqlalchemy.sql.cache_key import HasCacheKey
 from sqlalchemy.sql.functions import GenericFunction
 from sqlalchemy.sql.selectable import FromClause
+from sqlalchemy.types import TypeDecorator
 from sqlmodel import Field, Relationship, Session, SQLModel, create_engine, select
 
 from terp.core import BaseTable, OnDelete, OwnedMixin, Ref, SoftDeleteMixin, scoping
@@ -644,6 +647,12 @@ def _sum_in_an_own_function(amount: object) -> object:
     return select(_OwnFunction(select(func.sum(amount)).scalar_subquery()))
 
 
+def _own_function_in_a_join(amount: object) -> object:
+    # The ORM writes a copy of the function here, of a class it makes itself.
+    own = _OwnFunction(select(func.sum(amount)).scalar_subquery())
+    return select(Ledger).join(Ledger.entries.and_(own > 1))
+
+
 def _ledgers(*options: object) -> object:
     return select(Ledger).options(selectinload(Ledger.entries), *options)
 
@@ -658,6 +667,10 @@ ONE_KEY = {
     "a function of the app's own": (
         lambda: _sum_in_an_own_function(Entry.amount),
         lambda: _sum_in_an_own_function(E.c.amount),
+    ),
+    "a function of the app's own in a join": (
+        lambda: _own_function_in_a_join(Entry.amount),
+        lambda: _own_function_in_a_join(E.c.amount),
     ),
     "an option of the app's own": (_ledgers, lambda: _ledgers(_own_option())),
     "an option of the app's own, with a key": (
@@ -839,6 +852,160 @@ def test_a_relationship_added_to_a_kind_of_a_model_that_was_read_is_seen(judged)
     assert (read(), read(), len(judged)) == ([], [], 1)
     car.add_property("tags", _joined_tags(Vehicle))
     assert read() == ["Link through Core"]
+
+
+def test_a_relationship_added_to_a_model_reached_through_another_is_seen(judged) -> None:
+    class Room(BaseTable, table=True):
+        __tablename__ = "core_reads_room"
+
+    class Desk(BaseTable, table=True):
+        __tablename__ = "core_reads_desk"
+        room_id: uuid.UUID = Field(foreign_key="core_reads_room.id")
+
+    Desk.room = relationship(Room, primaryjoin=foreign(Desk.room_id) == Room.id, viewonly=True, lazy="joined")
+
+    def read() -> list[str]:
+        return scoping._core_only_reads(select(Desk), {inspect(Desk), inspect(Room)})
+
+    assert (read(), read(), len(judged)) == ([], [], 1)
+    Room.tags = _joined_tags(Room)
+    assert read() == ["Link through Core"]
+
+
+def test_a_relationship_added_behind_a_kind_of_a_model_that_was_read_is_seen(judged) -> None:
+    # The statement names Machine only: a crane brings in its depot, and the depot its tags.
+    class Depot(BaseTable, table=True):
+        __tablename__ = "core_reads_depot"
+
+    class Machine(BaseTable, table=True):
+        __tablename__ = "core_reads_machine"
+        __mapper_args__ = {"polymorphic_on": "kind", "polymorphic_identity": "any", "with_polymorphic": "*"}
+        kind: str = Field(max_length=10)
+        depot_id: uuid.UUID | None = None
+
+    class Crane(Machine):
+        pass
+
+    in_depot = foreign(Machine.__table__.c.depot_id) == Depot.__table__.c.id
+    scoping.default_registry.map_imperatively(
+        Crane,
+        inherits=inspect(Machine),
+        polymorphic_identity="crane",
+        properties={"depot": relationship(Depot, primaryjoin=in_depot, viewonly=True, lazy="joined")},
+    )
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine, tables=[Depot.__table__, Machine.__table__])
+
+    def read() -> object:
+        with WriteGuardedSession(engine) as session:
+            return _outcome(lambda: session.exec(select(Machine)).unique().all())
+
+    assert (read(), read(), len(judged)) == ([], [], 1)
+    Depot.tags = _joined_tags(Depot)
+    assert "Link through Core" in str(read())
+
+
+def test_a_model_of_another_registry_is_judged_every_time(judged) -> None:
+    class Apart(BaseTable, registry=registry()):
+        pass
+
+    class Guest(Apart, table=True):
+        __tablename__ = "core_reads_guest"
+
+    def read() -> list[str]:
+        return scoping._core_only_reads(select(Guest), {inspect(Guest)})
+
+    assert (read(), read(), len(judged)) == ([], [], 2)
+    Guest.tags = _joined_tags(Guest)
+    assert read() == ["Link through Core"]
+
+
+def test_a_model_that_leads_to_another_registry_is_judged_every_time(judged) -> None:
+    # A shape holds the relationships of the models in SQLModel's registry: not those of Berth.
+    class Apart(BaseTable, registry=registry()):
+        pass
+
+    class Berth(Apart, table=True):
+        __tablename__ = "core_reads_berth"
+
+    class Boat(BaseTable, table=True):
+        __tablename__ = "core_reads_boat"
+        berth_id: uuid.UUID | None = None
+
+    class Crew(BaseTable, table=True):
+        __tablename__ = "core_reads_crew"
+        boat_id: uuid.UUID | None = None
+
+    Boat.berth = relationship(Berth, primaryjoin=foreign(Boat.berth_id) == Berth.id, viewonly=True, lazy="joined")
+    Crew.boat = relationship(Boat, primaryjoin=foreign(Crew.boat_id) == Boat.id, viewonly=True, lazy="joined")
+
+    def read(model: type) -> list[str]:
+        return scoping._core_only_reads(select(model), {inspect(model)})
+
+    for model, judgements in ((Boat, 3), (Crew, 3), (Tag, 1)):  # a tag leads to no other registry
+        judged.clear()
+        assert (read(model), read(model), read(model), len(judged)) == ([], [], [], judgements), model
+    Berth.tags = _joined_tags(Berth)
+    assert (read(Boat), read(Crew)) == (["Link through Core"], ["Link through Core"])
+
+
+def test_a_model_with_a_kind_in_another_registry_is_judged_every_time(judged) -> None:
+    class Ship(BaseTable, table=True):
+        __tablename__ = "core_reads_ship"
+        __mapper_args__ = {"polymorphic_on": "kind", "polymorphic_identity": "any", "with_polymorphic": "*"}
+        kind: str = Field(max_length=10)
+
+    class Ferry(Ship):
+        pass
+
+    registry().map_imperatively(Ferry, inherits=inspect(Ship), polymorphic_identity="ferry")
+
+    def read() -> list[str]:
+        return scoping._core_only_reads(select(Ship), {inspect(Ship)})
+
+    assert (read(), read(), read(), len(judged)) == ([], [], [], 3)
+
+
+def test_a_core_read_does_not_set_up_the_relationships(judged, monkeypatch) -> None:
+    # Models may still be missing at that moment: a relationship that names one would fail.
+    monkeypatch.setattr(Mapper, "relationships", property(lambda mapper: pytest.fail("asked for")))
+    assert scoping._core_only_reads(select(E)) == ["Entry through Core"]
+
+
+def test_shapes_share_one_copy_of_the_relationships(judged) -> None:
+    for read in (select(Entry), select(Ledger), select(Tag)):
+        scoping._core_only_reads(read, {inspect(Entry)})
+    held = {id(part) for shape in _remembered() for part in shape if part and isinstance(part, frozenset)}
+    assert (len(_remembered()), len(held)) == (3, 1)
+
+
+class _Choice(TypeDecorator):
+    """A type of an app's own whose cache key holds a list, so that it cannot be looked up."""
+
+    impl = String
+    cache_ok = True
+
+    def __init__(self, choices: list[str]) -> None:
+        super().__init__()
+        self.choices = choices
+
+
+def test_a_statement_whose_key_cannot_be_looked_up_is_judged_every_time(judged) -> None:
+    # SQLAlchemy runs such a statement only with its own cache of SQL switched off.
+    uncached = create_engine("sqlite://", query_cache_size=0)
+    SQLModel.metadata.create_all(uncached, tables=[Tag.__table__])
+    chosen = literal("a", _Choice(["a", "b"])) == "a"
+
+    def read(ids: object) -> object:
+        with WriteGuardedSession(uncached) as session:
+            try:
+                return _outcome(lambda: session.exec(select(ids).where(chosen)).all())
+            except TypeError as failed:
+                return repr(failed)
+
+    assert (read(Tag.id), read(Tag.id), len(judged)) == ([], [], 2)
+    assert "Entry through Core" in str(read(E.c.id))
+    assert not _remembered()
 
 
 def test_the_number_of_remembered_shapes_has_a_limit(judged, monkeypatch) -> None:
