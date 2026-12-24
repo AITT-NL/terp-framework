@@ -69,9 +69,13 @@ that is sometimes wrong is worse than none. A client decides by `code`, not by t
 
 - The example app's document grows from 165,630 to 204,154 bytes. Making it takes about 1 ms more
   processor time, on about 104, once per process.
-- A committed `openapi.json` is out of date after the upgrade, until somebody runs `terp openapi`. The same release asks for that already (ADR 0253).
+- A committed `openapi.json` is out of date after the upgrade, until somebody runs `terp openapi`.
+  The same release asks for that already (ADR 0253).
 - Code that reads `error.detail` of a typed error as a list stops compiling. It has to ask
   `Array.isArray(error.detail)` first, or use `unwrap`, which reads both forms.
+- `create_app` no longer calls `FastAPI(...)` by that name, so the rule `no_app_instantiation` finds
+  nothing in the kernel. Its one entry leaves `packages/backend/UNSCANNED.json`. A call that somebody
+  adds to the kernel later is then a new finding. What the rule asks of an app is the same.
 - The two names belong to the platform. An app that has a schema of its own called
   `TerpErrorAnswer` keeps it, as with `TerpPermission`, and the error answers then point to that
   one.
