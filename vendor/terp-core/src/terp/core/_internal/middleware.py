@@ -7,8 +7,8 @@ the application's :class:`~terp.core.security.SecurityConfig`. They live under
 always the one central declaration.
 
 Order (outermost → innermost), so each response — including a CORS preflight —
-carries every control: request-id · access-log · security-headers · CORS · client-ip ·
-rate-limit · request-size-limit · idempotency · request-values · app.
+carries every control: request-id · access-log · security-headers · CORS · server-error ·
+client-ip · rate-limit · request-size-limit · idempotency · request-values · app.
 
 Every layer is plain ASGI. ``BaseHTTPMiddleware`` runs what is inside it in a task of its own
 and passes the answer on as a stream it ends itself: an answer that breaks off halfway then
@@ -31,6 +31,7 @@ from fastapi import FastAPI
 from starlette.datastructures import MutableHeaders
 from starlette.middleware import Middleware
 from starlette.middleware.cors import CORSMiddleware
+from starlette.middleware.errors import ServerErrorMiddleware
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -54,7 +55,7 @@ _logger = logging.getLogger("terp.core")
 
 #: Set in the context of a request and never set back, so whatever is started from inside a
 #: request finds it. The request id cannot say this: it is given back before the answer to an
-#: unexpected error goes out, and a request can be started from inside that answer too.
+#: error of the outermost layers goes out, and a request can be started from inside that too.
 _in_a_request: ContextVar[bool] = ContextVar("terp_in_a_request", default=False)
 
 
@@ -564,13 +565,16 @@ def install_security_middleware(
     """Attach the full security stack to *app* from its central ``SecurityConfig``.
 
     Added innermost-first so the resulting outer→inner order is request-id, access-log,
-    security-headers, CORS, client-ip, rate-limit, request-size-limit, idempotency,
-    request-values.
+    security-headers, CORS, server-error, client-ip, rate-limit, request-size-limit,
+    idempotency, request-values.
     The access log sits just inside request-id, so its one line per request carries the
     correlation id and sees every status the stack answers with, a refusal included.
     Request-id and the security headers wrap CORS so that even a CORS preflight
     (handled and short-circuited by the CORS middleware) still carries a correlation
-    id and the security headers. The client-ip resolver always attaches (it feeds
+    id and the security headers. The server-error layer is Starlette's own, a second time:
+    the one Starlette puts around everything would answer an unexpected error without the
+    headers of these four, and this one answers it where they are added. It raises the error
+    again, so the server is told as before. The client-ip resolver always attaches (it feeds
     every per-caller control via ``terp.core.security.client_ip``) and wraps the rate
     limiter, whose key it supplies. CORS and the rate limiter attach only when
     configured. The rate
@@ -621,6 +625,7 @@ def install_security_middleware(
             )
         )
     stack.append(Middleware(ClientIpMiddleware, trusted_proxy_hops=config.trusted_proxy_hops))
+    stack.append(Middleware(ServerErrorMiddleware, handler=app.exception_handlers[Exception]))
     if config.cors.enabled:
         stack.append(
             Middleware(

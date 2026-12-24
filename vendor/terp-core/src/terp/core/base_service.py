@@ -40,7 +40,7 @@ from sqlmodel.sql.expression import SelectOfScalar
 
 from terp.core import _required_values as _required_values  # judges every row the ORM writes
 from terp.core._commit_validation import commit_validation
-from terp.core._driver_errors import refusal_record
+from terp.core._driver_errors import refusal_record, refusal_sentence
 from terp.core._orm_values import _json_column_fields, _preserve_json_types
 from terp.core._service_declarations import _CONSUMED_DECLARATIONS
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
@@ -533,10 +533,8 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                 held |= _personal_in_flight(session, entity)
                 if outermost:
                     session.rollback()
-                raise ConflictError(
-                    "This write conflicts with a unique or referential constraint.",
-                    log_context=refusal_record(exc, held),
-                ) from exc
+                record = refusal_record(exc, held)
+                raise ConflictError(refusal_sentence(record), log_context=record) from exc
             except ORMStaleDataError as exc:
                 # A concurrent UPDATE/DELETE changed the row since it was read, so the
                 # version_id_col match found zero rows on flush / commit. Map it to the

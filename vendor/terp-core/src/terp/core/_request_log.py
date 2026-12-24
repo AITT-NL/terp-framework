@@ -208,7 +208,7 @@ def log_app_error(exc: Any) -> None:
 def log_unhandled_error(exc: BaseException, request_id: str) -> None:
     """Write the one ``error.unhandled`` record for an exception answered with a 500.
 
-    The handler for an unexpected exception runs outside the request-id middleware, which
+    The handler for an unexpected exception can run outside the request-id middleware, which
     has already reset the correlation id by then; binding it again for this one record is
     what lets a reader join the error to the request's access line by ``request_id``. The
     exception is marked as written, because Starlette re-raises it to the server after this
