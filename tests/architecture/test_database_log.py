@@ -17,7 +17,13 @@ from sqlalchemy.dialects.postgresql.base import PGDialect
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
-from terp.migrations import OrphanedRevisionsError, migrate_main, orchestrate, upgrade
+from terp.migrations import (
+    OrphanedRevisionsError,
+    grant_runtime_role,
+    migrate_main,
+    orchestrate,
+    upgrade,
+)
 
 SHORT = "SET log_error_verbosity TO 'terse'"
 
@@ -159,6 +165,23 @@ def test_a_role_that_does_not_own_the_database_is_not_refused_by_the_server(
             upgrade(other_url)
         assert len(_notes(caplog)) == 1
         assert not [one for one in first if one.startswith("ALTER DATABASE")]
+
+
+def test_the_apps_own_role_is_told_nothing_when_nothing_is_pending(
+    terp_pg_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    # A deployment without an owner's connection migrates as the app's role. It can only find
+    # that there is nothing to do, and it cannot keep a note either.
+    database = make_url(terp_pg_url).database
+    back = f'ALTER DATABASE "{database}" OWNER TO CURRENT_USER'
+    with _owner(terp_pg_url, back) as runtime_url:
+        upgrade(terp_pg_url)
+        grant_runtime_role(terp_pg_url, str(make_url(runtime_url).username))
+        _run(terp_pg_url, f'ALTER DATABASE "{database}" RESET log_error_verbosity')
+        with _statements() as seen:
+            assert "audit" in upgrade(runtime_url)
+        assert _notes(caplog) == []
+        assert _settings(seen) == []
 
 
 @pytest.mark.parametrize("version", [(14, 0), (17, 0)], ids=["before-15", "from-15"])

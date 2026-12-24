@@ -204,6 +204,12 @@ decision, 0001 onwards.
   files module now declare their 206, a part of the file, and their 416. No answer of the app
   changes (ADR 0278).
 
+- **The database server's log is as short as the app's.** `terp migrate upgrade` sets PostgreSQL's
+  `log_error_verbosity` to `terse` for the app's database, once. A refused write is then one line
+  with the rule and one with the statement. The app's own record has the constraint, the table and
+  the column. A value you set yourself stays. A role that may not set it migrates as before, and
+  says once what an administrator can run (ADR 0275).
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
@@ -426,6 +432,14 @@ decision, 0001 onwards.
   in `__init__`, in a subclass, or by an assignment after the class. Such a list worked, but the
   class itself declares no such field. Declare both in the body of the same class, or make `sortable`
   a `property`. A shared base that only names the order can leave `model` to its subclasses.
+- **PostgreSQL's own log has fewer lines after the next migration.** `DETAIL`, `HINT`, `QUERY` and
+  `CONTEXT` are left out for the app's database. If you or a tool reads them there, run
+  `ALTER DATABASE <name> SET log_error_verbosity TO 'default'` as a superuser, with the quotes. It
+  stays through every migration. On a managed database `terp migrate upgrade` may say once that its
+  role may not set this. Nothing is wrong then, and nothing has to be done.
+- **A `pg_restore --create` by a role that is no superuser** gets an error for this one setting, and
+  stops there with `--exit-on-error`. Restore as an administrator, or make the database first and
+  leave `--create` out.
 
 ## 0.54.0 — 2026-12-23
 

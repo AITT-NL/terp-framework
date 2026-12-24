@@ -387,6 +387,25 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
   secrets, and personal data where a model declares the field `Personal` (`terp guide
   personal-data`); an undeclared value is written as logged. OpenTelemetry wiring is on the
   roadmap.
+- **The database server's log:** `terp migrate upgrade` sets PostgreSQL's `log_error_verbosity` to
+  `terse` for the app's database, once (ADR 0275). An error is then the line `ERROR` with the rule
+  and the line `STATEMENT`, without `DETAIL`, `HINT`, `QUERY` and `CONTEXT`. The app's own record of
+  a refused write names the constraint, the table and the column. For the long form for a while, run
+  this as a superuser, and start the app's units again so that they connect again:
+
+  ```sql
+  ALTER DATABASE app SET log_error_verbosity TO 'default';
+  ```
+
+  Keep the quotes: without them the statement removes the value, and the next migration sets
+  `terse`. Any value you set yourself, for the database, for the migration role or for the server,
+  stays. `ALTER DATABASE app RESET log_error_verbosity` hands it back to `terp migrate`. On a
+  managed database the migration role usually may not set it. The migration then goes on, and says
+  once what an administrator can run. On PostgreSQL 15 and later an administrator can also let the
+  migration do it: `GRANT SET ON PARAMETER log_error_verbosity TO <owning role>`. Where a managed
+  server has no superuser, set the parameter in the provider's own settings of the server. A
+  `pg_restore --create` by a role that may not set it gets an error for that one statement: restore
+  as an administrator, or make the database first and leave `--create` out.
 
 ## Rolling back a release
 
