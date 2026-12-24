@@ -892,9 +892,10 @@ jobs:
         run: |
           set -euo pipefail
           # $1: what the red tests say. Outside GITHUB_ACTIONS, where vitest would put the failure
-          # that is wanted here on the page of this green job.
+          # that is wanted here on the page of this green job, and without the colours that CI turns
+          # on, which stand between the words looked for below.
           refused() {
-            if env -u GITHUB_ACTIONS npm test > /tmp/does-not-open.txt 2>&1; then
+            if env -u GITHUB_ACTIONS NO_COLOR=1 npm test > /tmp/does-not-open.txt 2>&1; then
               echo "an app that does not open passed its own tests: $1" >&2
               exit 1
             fi
