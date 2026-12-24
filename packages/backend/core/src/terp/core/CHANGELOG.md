@@ -36,6 +36,12 @@ decision, 0001 onwards.
   the whole engine, which had nothing to fire. The log now says that no schedule is declared (ADR
   0262).
 
+- **Every read costs less processor time.** The request session judges each shape of a statement
+  once, where it had SQLAlchemy compile the statement again at every read only to see which tables
+  it reads. In the example app a list of 50 rows takes about 30% less processor time, one row about
+  35% less, and a create or a change about 20% less. The same reads are refused as before, and
+  whether a table is row-scoped is still asked at every read (ADR 0266).
+
 ### Upgrade notes
 
 - **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
