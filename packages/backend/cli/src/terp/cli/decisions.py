@@ -52,9 +52,8 @@ def project_level(root: pathlib.Path) -> DecisionLevel | None:
 def app_module_folders(root: pathlib.Path) -> dict[str, pathlib.Path]:
     """The app's own modules: each ``ModuleSpec`` a loaded ``<package>/modules/<name>/module.py`` holds.
 
-    The folder of each, by the spec's name, which its directory need not share. A manifest's own
-    spec is its ``module``; one it imports from another manifest keeps the folder of that one. A
-    file the composed app never imported names no module it mounts.
+    The folder of each, by the spec's name, which its directory need not share. A file the
+    composed app never imported names no module it mounts.
     """
     from terp.core.module_spec import ModuleSpec
 
@@ -63,9 +62,10 @@ def app_module_folders(root: pathlib.Path) -> dict[str, pathlib.Path]:
     for loaded in list(sys.modules.values()):
         source = getattr(loaded, "__file__", None)
         folder = manifests.get(pathlib.Path(source).resolve()) if source else None
-        for name, value in vars(loaded).items() if folder is not None else ():
-            if isinstance(value, ModuleSpec) and (name == "module" or value.name not in folders):
-                folders[value.name] = folder
+        for value in vars(loaded).values() if folder is not None else ():
+            if isinstance(value, ModuleSpec):
+                # `sys.modules` lists a manifest before one that imports its spec: the first is its own.
+                folders.setdefault(value.name, folder)
     return folders
 
 
