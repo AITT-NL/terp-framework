@@ -295,6 +295,9 @@ jobs:
           tests/architecture/test_migrations_conformance.py
           tests/architecture/test_index_replacements.py::test_populated_corpus_accepts_the_split_on_each_database
           tests/architecture/test_audit_activity.py
+          tests/architecture/test_audit_retention_command.py
+          tests/architecture/test_audit_retention_guard.py
+          tests/architecture/test_audit_retention_removal.py
           tests/architecture/test_aggregation.py
           tests/architecture/test_core_table_reads.py
           tests/architecture/test_personal_data.py
