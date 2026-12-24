@@ -105,17 +105,19 @@ What a condition can say: <, <=, > and >= bound a decimal, integer, date or
 datetime column, as in col("discount_pct") <= 25, col("capacity") >= 1 and
 col("opens_on") >= date(2026, 1, 1). A datetime bound carries its zone, such as
 datetime(2026, 1, 1, tzinfo=UTC). The same operators compare two columns of one
-type: col("ends_at") > col("starts_at"). col("status").equals("draft") and
-.not_equals("void") test a text column, and col("closed_at").is_null() tests a
-nullable one. Join them with &, | and ~.
+type: col("ends_at") > col("starts_at"). A date can stand a number of days from
+another: col("ends_on") >= col("starts_on") + timedelta(days=2), or
+col("due_on") <= col("issued_on") + timedelta(days=30). It takes whole days, between
+two date columns. col("status").equals("draft") and .not_equals("void") test a text
+column, and col("closed_at").is_null() tests a nullable one. Join them with &, | and ~.
 
 A comparison on a nullable column says what an empty value means, in the same
 condition: col("ends_at").is_null() | (col("ends_at") > col("starts_at")). A row
 the condition cannot decide, because a compared value is empty, is refused.
 
-There is no == on a column (use .equals), no ordering of text, no arithmetic on
-dates and no rule relative to now. So "due within 30 days of issue" or "starts in
-the future" is checked in the service: override create or update, raise
+There is no == on a column (use .equals), no ordering of text, no distance in hours
+or months and no rule relative to now. So "starts in the future" or "ends within
+eight hours" is checked in the service: override create or update, raise
 ValidationFailedError, then return the super() call. The declaration refuses the
 other forms and names this.
 
