@@ -16,11 +16,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, event, inspect
+from sqlalchemy import Engine, event, inspect, text
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from identity_fixtures import refresh_row
-from terp.capabilities.identity import RefreshToken, RefreshTokenService
+from terp.capabilities.identity import RefreshToken, RefreshTokenService, User, remove_expired
 from terp.capabilities.users import UsersService
 from terp.core import AuthenticationError, Roles, settings, write_transaction
 
@@ -357,6 +358,31 @@ def test_a_sign_in_that_is_rolled_back_puts_the_rows_back(
     assert _stored(db_engine) == set(before)
 
 
+def test_a_refused_row_of_the_caller_is_not_taken_for_a_refused_removal(
+    db_engine: Engine, db_session: Session, caplog
+) -> None:
+    """What waits in the session is written first. When the database refuses that, the caller
+    hears it: only the removal itself may fail without a word to them."""
+    ends_at = datetime.now(UTC) + timedelta(days=1)
+    (digest,) = _store_sessions_ending_at(db_engine, [ends_at])
+    db_session.add(RefreshToken(
+        user_id=uuid.uuid4(), family_id=uuid.uuid4(), token_hash=digest,
+        expires_at=ends_at, family_expires_at=ends_at,
+    ))
+
+    with pytest.raises(IntegrityError, match="token_hash"):
+        remove_expired(db_session, RefreshToken)
+    assert caplog.records == []
+
+
+def test_only_rows_of_the_two_token_tables_can_be_removed(db_session: Session, make_user) -> None:
+    """The removal writes no audit record, so it is no way to delete anything else."""
+    make_user("stays@example.test", "correct horse battery")
+    with pytest.raises(KeyError):
+        remove_expired(db_session, User)
+    assert len(db_session.exec(select(User.id)).all()) == 1
+
+
 def test_purge_expired_removes_every_ended_row_at_once_and_returns_how_many(
     db_engine: Engine, db_session: Session, make_user
 ) -> None:
@@ -399,6 +425,15 @@ def test_the_moment_a_session_ends_is_indexed_in_the_migrated_database(db_engine
     assert ["family_expires_at"] in [index["column_names"] for index in indexes]
 
 
+def test_the_release_before_runs_on_the_database_with_that_index(db_engine: Engine) -> None:
+    """The upgrade recorded the revision as one that only adds (ADR 0185)."""
+    with db_engine.connect() as connection:
+        kind = connection.execute(
+            text("SELECT kind FROM terp_migration_window WHERE revision = '5e7a1c93d0b6'")
+        ).scalar_one()
+    assert kind == "expand"
+
+
 def test_refresh_revoker_failure_rolls_back_the_user_epoch(db_session: Session, make_user) -> None:
     uid = make_user("atomic@example.com", "correct horse battery", Roles.EDITOR)
 
@@ -414,8 +449,6 @@ def test_refresh_revoker_failure_rolls_back_the_user_epoch(db_session: Session, 
         raise AssertionError("broken refresh revoker should abort the user update")
 
     db_session.rollback()
-    from terp.capabilities.identity import User
-
     user = db_session.get(User, uid)
     assert user is not None
     assert user.token_version == 0

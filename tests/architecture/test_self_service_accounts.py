@@ -19,6 +19,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from sqlalchemy import Column, ForeignKey, Integer, MetaData, Table
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
@@ -53,7 +54,7 @@ from terp.capabilities.users import (
 )
 from terp.capabilities.users import account_tokens
 
-from .write_fixtures import seed_row
+from .write_fixtures import seed_row, seed_rows
 
 _PASSWORD = "a long and unremarkable passphrase"
 _SIGN_UP = "/api/v1/accounts/sign-up"
@@ -347,6 +348,62 @@ def test_a_request_removes_the_tokens_that_expired_whatever_the_address(
     new = account_tokens.account_token_digests(_token(mail))[0] if "#token=" in mail.sent[-1].get_content() else None
     assert len(left) == 3 and set(kept) < left and (new is None or new in left)
     assert recorded == [(AuditAction.CREATED, "AccountToken")], "the request is recorded, the clean-up is not"
+
+
+def test_one_request_removes_at_most_a_thousand_expired_tokens_and_the_oldest_first(
+    engine: Any, mail: CapturingMailTransport
+) -> None:
+    now = datetime.now(UTC)
+    with Session(engine) as session:
+        seed_rows(session, (
+            AccountToken(purpose="reset", token_hash=f"{age} minutes", expires_at=now - timedelta(minutes=age))
+            for age in range(1, 1002)
+        ))
+        session.commit()
+    client = _client(engine)
+
+    assert client.post(_RESET, json={"email": "nobody@example.test"}).status_code == 202
+    assert [row.token_hash for row in _rows(engine, AccountToken) if row.expires_at < now] == ["1 minutes"]
+
+    assert client.post(_RESET, json={"email": "nobody@example.test"}).status_code == 202
+    assert [row.token_hash for row in _rows(engine, AccountToken) if row.expires_at < now] == []
+
+
+def test_a_request_succeeds_while_a_table_of_the_app_refers_to_an_expired_token(
+    engine: Any, mail: CapturingMailTransport, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The database refuses the clean-up. The token stays, the log says why, and the mail goes out
+    all the same (ADR 0267)."""
+    expired = AccountToken(
+        purpose="reset", token_hash=uuid.uuid4().hex, expires_at=datetime.now(UTC) - timedelta(days=1)
+    )
+    with Session(engine, expire_on_commit=False) as session:
+        seed_row(session, expired)
+        session.commit()
+    note = Table(
+        "app_note",
+        MetaData(),
+        Column("id", Integer, primary_key=True),
+        Column("token_id", ForeignKey(AccountToken.__table__.c.id, name="app_note_token")),
+    )
+    with engine.connect() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys=ON")  # as the framework's own engine does
+    with engine.begin() as connection:
+        note.create(connection)
+        connection.execute(note.insert().values(token_id=expired.id))
+    client = _client(engine)
+
+    with caplog.at_level("WARNING", logger="terp.capabilities.identity.refresh"):
+        answers = [client.post(_RESET, json={"email": f"{name}@example.test"}) for name in ("a", "b", "c")]
+
+    assert [answer.status_code for answer in answers] == [202, 202, 202]
+    assert [sent["To"] for sent in mail.sent] == ["a@example.test", "b@example.test", "c@example.test"]
+    stored = {row.token_hash for row in _rows(engine, AccountToken)}
+    assert len(stored) == 4 and expired.token_hash in stored
+    warnings = [record for record in caplog.records if record.name == "terp.capabilities.identity.refresh"]
+    assert ["identity_account_token" in record.getMessage() for record in warnings] == [True] * 3
+    for value in (expired.id, expired.id.hex, expired.token_hash):
+        assert str(value) not in str([vars(record) for record in warnings])
 
 
 def test_a_relay_that_is_down_fails_every_reset_request_alike(engine: Any, mail: CapturingMailTransport) -> None:

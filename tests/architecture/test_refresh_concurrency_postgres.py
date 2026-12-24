@@ -2,6 +2,10 @@
 
 The real READ COMMITTED schedule requires PostgreSQL. ``terp_pg_url`` creates a
 scratch database and uses the repository's ordinary skip/required-lane contract.
+
+The rest holds a sign-in's removal of ended sessions (ADR 0267) to what stands beside it: a row
+another transaction holds, a renewal that is about to answer, and a table of an app that refers
+to a session.
 """
 
 from __future__ import annotations
@@ -9,15 +13,20 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from queue import Queue
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import Column, Engine, ForeignKey, Integer, MetaData, Table, event, text
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from terp.capabilities.auth import RefreshRotation, refresh_token_digest
 from terp.capabilities.identity import RefreshToken, RefreshTokenService, User
+from terp.core._internal.session_guard import WriteGuardedSession
+from terp.core.db import _isolated_test_engine
+from terp.core.logging import RedactingFilter
 
 from .write_fixtures import seed_row
 
@@ -166,3 +175,197 @@ def test_a_sign_in_leaves_an_ended_row_another_transaction_holds_and_does_not_wa
         assert stored() == set()
     finally:
         engine.dispose()
+
+
+def test_purge_expired_waits_for_an_ended_row_another_transaction_holds(terp_pg_url: str) -> None:
+    """Every ended row goes, so a held one is waited for and not left behind (ADR 0267)."""
+    engine = create_engine(terp_pg_url, connect_args={"options": "-c lock_timeout=200"})
+    SQLModel.metadata.create_all(engine, tables=[User.__table__, RefreshToken.__table__])
+    refresh = RefreshTokenService()
+    ended = datetime.now(UTC) - timedelta(days=1)
+    try:
+        with Session(engine) as session:
+            for digest in ("held", "free"):
+                seed_row(session, RefreshToken(
+                    user_id=uuid.uuid4(), family_id=uuid.uuid4(), token_hash=digest,
+                    expires_at=ended, family_expires_at=ended,
+                ))
+            session.commit()
+        with Session(engine) as holder:
+            holder.exec(
+                select(RefreshToken.id).where(RefreshToken.token_hash == "held").with_for_update()
+            ).one()
+            with Session(engine) as session, pytest.raises(OperationalError, match="lock timeout"):
+                refresh.purge_expired(session)
+        with Session(engine) as session:
+            assert refresh.purge_expired(session) == 2
+    finally:
+        engine.dispose()
+
+
+def _when_it_commits(session: Session, action: Callable[[], object]) -> list[BaseException | None]:
+    """Run *action* once, right after *session* commits; what it raised, or ``None``, is added.
+
+    It runs in a thread of its own, as another request does: whether a write is the outermost
+    one is kept for each context, so in this thread it would join the write that commits.
+    """
+    outcome: list[BaseException | None] = []
+
+    def attempt() -> None:
+        try:
+            action()
+        except BaseException as exc:
+            outcome.append(exc)
+        else:
+            outcome.append(None)
+
+    def committed(_session: Session) -> None:
+        if not outcome:
+            other = threading.Thread(target=attempt, daemon=True)
+            other.start()
+            other.join(15)
+
+    event.listen(session, "after_commit", committed)
+    return outcome
+
+
+def _ends_now(engine: Engine, family_id: uuid.UUID) -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE identity_refresh_token SET family_expires_at = :ended WHERE family_id = :family"),
+            {"ended": datetime.now(UTC) - timedelta(seconds=1), "family": family_id},
+        )
+
+
+@pytest.mark.parametrize("signed_out", [True, False], ids=["signed-out", "renewed"])
+def test_a_renewal_is_answered_when_a_sign_in_removes_its_row_right_after_its_commit(
+    terp_pg_url: str, caplog: pytest.LogCaptureFixture, signed_out: bool
+) -> None:
+    """The session ends and another person signs in, before the renewal has given its answer."""
+    engine = create_engine(terp_pg_url, connect_args={"options": "-c lock_timeout=10000"})
+    SQLModel.metadata.create_all(engine, tables=[User.__table__, RefreshToken.__table__])
+    refresh = RefreshTokenService()
+    try:
+        with Session(engine) as session:
+            user = User(email="renews@example.test")
+            seed_row(session, user)
+            session.commit()
+            user_id = user.id
+            raw = refresh.issue(session, user_id, token_version=0)
+            if signed_out:
+                refresh.revoke_presented(session, raw)
+            digest = refresh_token_digest(raw)
+            family_id = session.exec(
+                select(RefreshToken.family_id).where(RefreshToken.token_hash == digest)
+            ).one()
+
+        def another_person_signs_in() -> None:
+            _ends_now(engine, family_id)
+            with Session(engine) as other:
+                refresh.issue(other, uuid.uuid4())
+
+        answer: object = "no answer"
+        failure: Exception | None = None
+        with Session(engine) as session:
+            outcome = _when_it_commits(session, another_person_signs_in)
+            with caplog.at_level("WARNING", logger="terp.capabilities.identity.refresh"):
+                try:
+                    answer = refresh.rotate(session, raw)
+                except Exception as exc:
+                    failure = exc
+
+        assert outcome == [None], "the other sign-in ran, and succeeded"
+        with Session(engine) as session:
+            assert session.exec(
+                select(RefreshToken.id).where(RefreshToken.family_id == family_id)
+            ).all() == [], "it removed the rows of the session that ended"
+        assert failure is None
+        logged = [record.getMessage() for record in caplog.records]
+        if signed_out:
+            assert answer is None
+            (line,) = logged
+            assert "refresh_token_reuse_detected" in line
+            assert str(family_id) in line and str(user_id) in line
+        else:
+            assert isinstance(answer, RefreshRotation)
+            assert (answer.user_id, answer.token_version, logged) == (user_id, 0, [])
+    finally:
+        engine.dispose()
+
+
+def _two_ended_sessions_and_a_reference(engine: Engine) -> list[RefreshToken]:
+    """Two ended sessions, and a table of an app that refers to the older one without saying
+    what a deletion does."""
+    now = datetime.now(UTC)
+    SQLModel.metadata.create_all(engine, tables=[User.__table__, RefreshToken.__table__])
+    with Session(engine, expire_on_commit=False) as session:
+        ended = [
+            RefreshToken(
+                user_id=uuid.uuid4(), family_id=uuid.uuid4(), token_hash=uuid.uuid4().hex,
+                expires_at=now - timedelta(days=age), family_expires_at=now - timedelta(days=age),
+            )
+            for age in (2, 1)
+        ]
+        for row in ended:
+            seed_row(session, row)
+        session.commit()
+    device = Table(
+        "app_device",
+        MetaData(),
+        Column("id", Integer, primary_key=True),
+        Column("session_id", ForeignKey(RefreshToken.__table__.c.id, name="app_device_session")),
+    )
+    with engine.begin() as connection:
+        device.create(connection)
+        connection.execute(device.insert().values(session_id=ended[0].id))
+    return ended
+
+
+def _stored(engine: Engine) -> set[str]:
+    with Session(engine) as session:
+        return set(session.exec(select(RefreshToken.token_hash)).all())
+
+
+def test_a_sign_in_succeeds_while_a_table_of_the_app_refers_to_an_ended_session(
+    terp_db_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The database refuses the removal. The rows stay, the log names the rule, and nobody is
+    kept out by it (ADR 0267)."""
+    refresh = RefreshTokenService()
+    signed_in: list[str] = []
+    refused: list[IntegrityError] = []
+    with _isolated_test_engine(terp_db_url) as engine:
+        ended = _two_ended_sessions_and_a_reference(engine)
+        with caplog.at_level("WARNING", logger="terp.capabilities.identity.refresh"):
+            for _ in range(3):
+                try:
+                    with WriteGuardedSession(engine) as session:
+                        signed_in.append(refresh_token_digest(refresh.issue(session, uuid.uuid4())))
+                except IntegrityError as exc:
+                    refused.append(exc)
+
+        assert refused == []
+        assert _stored(engine) == {*(row.token_hash for row in ended), *signed_in}
+        names_the_constraint = engine.dialect.name == "postgresql"  # SQLite's driver does not
+
+    assert len(caplog.records) == 3
+    for record in caplog.records:
+        assert RedactingFilter().filter(record), "as the app's own log writes it"
+        assert "identity_refresh_token" in record.getMessage()
+        assert ("app_device_session" in record.getMessage()) is names_the_constraint
+        for row in ended:
+            for value in (row.id, row.id.hex, row.user_id, row.family_id, row.token_hash):
+                assert str(value) not in str(vars(record))
+
+
+def test_purge_expired_is_refused_while_a_table_of_the_app_refers_to_an_ended_session(
+    terp_db_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Somebody asked for every ended row, so they get the refusal, not a line in the log."""
+    with _isolated_test_engine(terp_db_url) as engine:
+        ended = _two_ended_sessions_and_a_reference(engine)
+        with WriteGuardedSession(engine) as session, pytest.raises(IntegrityError):
+            RefreshTokenService().purge_expired(session)
+
+        assert _stored(engine) == {row.token_hash for row in ended}
+    assert caplog.records == []
