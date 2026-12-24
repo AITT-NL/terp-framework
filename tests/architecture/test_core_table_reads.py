@@ -14,32 +14,42 @@ mapped entity elsewhere in the statement does not cover that SELECT. Literal SQL
 statement writes it, and a FROM element the session does not know cannot be read at all. Each
 is refused before it runs, with :class:`UnscopedReadError`, rather than answered unscoped. An
 entity named in a column property, a loader option or a VALUES row is found there and scoped.
+
+The session judges each shape of a statement once and remembers which tables it reads past its
+entities (ADR 0266). Whether such a table is scoped it asks at every read. The second half of
+this file holds that a remembered answer is the one a fresh judgement gives.
 """
 
 # No `from __future__ import annotations`: SQLModel reads the relationship annotations below
 # at class creation, and a string there is a generic it cannot resolve.
 import datetime
 import re
+import threading
 import uuid
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
 import pytest
-from sqlalchemy import Integer, MetaData, column, exists, func, literal_column, table, text, values
+from sqlalchemy import Integer, MetaData, Select, column, exists, func, inspect, lambda_stmt
+from sqlalchemy import literal_column, table, text, values
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import (
+    UserDefinedOption,
     aliased,
     column_property,
+    foreign,
     joinedload,
     relationship,
     selectinload,
     subqueryload,
     with_loader_criteria,
 )
+from sqlalchemy.sql.functions import GenericFunction
 from sqlalchemy.sql.selectable import FromClause
 from sqlmodel import Field, Relationship, Session, SQLModel, create_engine, select
 
-from terp.core import BaseTable, OnDelete, OwnedMixin, Ref, SoftDeleteMixin
+from terp.core import BaseTable, OnDelete, OwnedMixin, Ref, SoftDeleteMixin, scoping
 from terp.core.audit import audit_actor_ctx
 from terp.core._internal.session_guard import UnscopedReadError, WriteGuardedSession
 from terp.capabilities.tenancy import TenantScopedMixin, tenant_context
@@ -442,8 +452,6 @@ def test_a_bare_session_is_left_alone(engine) -> None:
 
 
 def test_the_table_lookup_is_rebuilt_when_a_mapper_is_constructed() -> None:
-    from terp.core import scoping
-
     before, _ = scoping._mapped_tables()
     assert scoping._mapped_tables()[0] is before  # kept while the schema stands still
 
@@ -453,3 +461,339 @@ def test_the_table_lookup_is_rebuilt_when_a_mapper_is_constructed() -> None:
     after, by_name = scoping._mapped_tables()
     assert after is not before
     assert by_name["core_reads_late"] == [Late]
+
+
+# --------------------------------------------------------------------------- #
+# Each shape of a statement is judged once (ADR 0266)
+# --------------------------------------------------------------------------- #
+
+
+def _remembered() -> dict:
+    return scoping._mapped.get("shapes", {})
+
+
+@pytest.fixture
+def judged(monkeypatch) -> list[object]:
+    """Every SELECT whose FROM list the session works out, from an empty memory on."""
+    worked_out: list[object] = []
+    final_froms = Select.get_final_froms
+
+    def counted(select_: Select) -> object:
+        worked_out.append(select_)
+        return final_froms(select_)
+
+    monkeypatch.setattr(Select, "get_final_froms", counted)
+    scoping._mapped.clear()
+    return worked_out
+
+
+def _outcome(run: Callable[[], object]) -> object:
+    """What a read answers, or the text it is refused with."""
+    try:
+        return run()
+    except UnscopedReadError as refused:
+        return str(refused)
+
+
+ALIKE = {
+    "the same statement": (lambda: select(Entry), lambda: select(Entry)),
+    "another value": (
+        lambda: select(Entry).where(Entry.amount == 10),
+        lambda: select(Entry).where(Entry.amount == 20),
+    ),
+    "another list of values": (
+        lambda: select(Entry).where(Entry.amount.in_([10])),
+        lambda: select(Entry).where(Entry.amount.in_([10, 20, 5])),
+    ),
+    "another page": (
+        lambda: select(Entry).order_by(Entry.id).limit(1).offset(0),
+        lambda: select(Entry).order_by(Entry.id).limit(2).offset(1),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(ALIKE))
+def test_a_read_of_the_same_shape_is_not_worked_out_again(engine, judged, case: str) -> None:
+    first, second = ALIKE[case]
+    with WriteGuardedSession(engine) as session:
+        session.exec(first()).all()
+        assert len(judged) == 1
+        session.exec(second()).all()
+    assert len(judged) == 1
+
+
+# A VALUES list has no cache key, and a copy of a table is another table each time.
+NEVER_THE_SAME = {"a VALUES row", "a copy of the table in another MetaData"}
+
+
+def test_a_remembered_shape_gives_the_same_answer_or_the_same_refusal(engine, judged) -> None:
+    reads = {("scoped", name): run for name, run in SCOPED.items()}
+    for kind, statements in {
+        "core": CORE_ONLY,
+        "literal": LITERAL_SQL,
+        "elsewhere, scoped": {name: read.through_the_entity for name, read in ELSEWHERE.items()},
+        "elsewhere, through Core": {name: read.through_core for name, read in ELSEWHERE.items()},
+    }.items():
+        for name, build in statements.items():
+            reads[kind, name] = lambda session, build=build: len(session.exec(build()).all())
+    for (kind, name), run in reads.items():
+        with WriteGuardedSession(engine) as session, tenant_context(TENANT_A):
+            first = _outcome(lambda: run(session))
+            worked_out = len(judged)
+            assert worked_out, (kind, name)
+            assert _outcome(lambda: run(session)) == first, (kind, name)
+        assert (len(judged) > worked_out) == (name in NEVER_THE_SAME), (kind, name)
+        assert isinstance(first, str) == (kind not in ("scoped", "elsewhere, scoped")), (kind, name)
+        judged.clear()
+
+
+@pytest.mark.parametrize("actors", [(None, ME, None), (ME, None, ME)], ids=["nobody first", "an actor first"])
+def test_a_remembered_shape_asks_for_the_owner_scope_at_every_read(engine, judged, actors) -> None:
+    for actor in actors:
+        token = audit_actor_ctx.set(actor)
+        try:
+            with WriteGuardedSession(engine) as session:
+                read = select(func.sum(Draft.__table__.c.amount))
+                answer = _outcome(lambda: session.exec(read).one())
+        finally:
+            audit_actor_ctx.reset(token)
+        assert answer == 501 if actor is None else "Draft through Core" in str(answer)
+    assert len(judged) == 1
+
+
+def test_a_remembered_shape_shows_each_tenant_its_own_rows(engine, judged) -> None:
+    for tenant, total in ((TENANT_A, 7), (TENANT_B, 700), (TENANT_A, 7)):
+        with WriteGuardedSession(engine) as session, tenant_context(tenant):
+            assert session.exec(select(func.sum(Share.amount))).one() == total
+    assert len(judged) == 1
+
+
+# Each pair differs in one thing only. The first of a pair is scoped, the second is refused.
+APART = {
+    "a literal": (
+        lambda: select(literal_column("amount")).select_from(Entry),
+        lambda: select(literal_column(LEAK)).select_from(Entry),
+    ),
+    "a table's name": (
+        lambda: select(func.count()).select_from(table("core_reads_ledger")),
+        lambda: select(func.count()).select_from(table("core_reads_entry")),
+    ),
+    "an alias of the entity or of its table": (
+        lambda: select(func.count()).select_from(aliased(Entry)),
+        lambda: select(func.count()).select_from(E.alias()),
+    ),
+    "a column of the entity or of its table": (
+        lambda: select(func.sum(Entry.amount)),
+        lambda: select(func.sum(E.c.amount)),
+    ),
+    "a hint": (
+        lambda: select(Entry.amount).with_statement_hint("fast"),
+        lambda: select(Entry.amount).with_statement_hint(UNION),
+    ),
+    "a prefix": (
+        lambda: select(Entry.amount).prefix_with("ALL"),
+        lambda: select(Entry.amount).prefix_with(f"{LEAK} AS leak,"),
+    ),
+}
+
+
+class _OwnFunction(GenericFunction):
+    """A function of an app's own, that says its cache key is complete and is wrong."""
+
+    name = "core_reads_own"
+    type = Integer()
+    inherit_cache = True
+
+    def __init__(self, reads: object) -> None:
+        super().__init__()
+        self.reads = reads
+
+    def get_children(self, **kw: object) -> list:
+        return [*super().get_children(**kw), self.reads]
+
+
+class _OwnOption(UserDefinedOption):
+    """An option of an app's own. SQLAlchemy leaves it out of the cache key."""
+
+    def __init__(self, criteria: object) -> None:
+        super().__init__()
+        self.where_criteria = criteria
+
+
+def _counted_in_a_lambda(ids: object) -> object:
+    # A lambda that is not tracked has one cache key, whatever it reads.
+    return lambda_stmt(lambda: select(func.count(ids)), track_closure_variables=False, lambda_cache={})
+
+
+def _sum_in_an_own_function(amount: object) -> object:
+    return select(_OwnFunction(select(func.sum(amount)).scalar_subquery()))
+
+
+def _ledgers(*options: object) -> object:
+    return select(Ledger).options(selectinload(Ledger.entries), *options)
+
+
+def _labels_beside_an_own_option(ids: object) -> object:
+    option = _OwnOption(Ledger.id.in_(select(ids)))
+    return select(Tag).where(Tag.label.in_(select(Ledger.label).options(option)))
+
+
+# Each pair has ONE cache key though the second reads a scoped table through Core.
+ONE_KEY = {
+    "an untracked lambda": (lambda: _counted_in_a_lambda(Entry.id), lambda: _counted_in_a_lambda(E.c.id)),
+    "a function of the app's own": (
+        lambda: _sum_in_an_own_function(Entry.amount),
+        lambda: _sum_in_an_own_function(E.c.amount),
+    ),
+    "an option of the app's own": (
+        lambda: _ledgers(),
+        lambda: _ledgers(_OwnOption(Ledger.id.in_(select(E.c.ledger_id)))),
+    ),
+    "an option of the app's own in a subquery": (
+        lambda: _labels_beside_an_own_option(Entry.ledger_id),
+        lambda: _labels_beside_an_own_option(E.c.ledger_id),
+    ),
+}
+
+
+@pytest.mark.parametrize("scoped_first", [True, False], ids=["the scoped one first", "the refused one first"])
+@pytest.mark.parametrize("difference", sorted(APART | ONE_KEY))
+def test_statements_that_read_differently_never_share_an_answer(judged, difference: str, scoped_first) -> None:
+    scoped, refused = (APART | ONE_KEY)[difference]
+    same_key = scoped()._generate_cache_key().key == refused()._generate_cache_key().key
+    assert same_key == (difference in ONE_KEY)  # what makes the second table worth a test
+    for build in (scoped, refused) if scoped_first else (refused, scoped):
+        assert bool(scoping._core_only_reads(build())) == (build is refused)
+        assert bool(scoping._core_only_reads(build())) == (build is refused)
+
+
+@pytest.mark.parametrize("case", ["a FROM element without a key", "a VALUES row", *sorted(ONE_KEY)])
+def test_a_shape_whose_key_does_not_say_everything_is_judged_every_time(judged, case: str) -> None:
+    build = {
+        "a FROM element without a key": lambda: select(func.count()).select_from(_Elsewhere()),
+        "a VALUES row": LITERAL_SQL["a VALUES row"],
+        **{name: pair[1] for name, pair in ONE_KEY.items()},
+    }[case]
+    for round_ in (1, 2):
+        judged.clear()
+        assert scoping._core_only_reads(build()), round_
+        assert judged, round_
+    assert not _remembered()
+
+
+def test_a_model_mapped_later_is_refused_in_a_shape_that_was_read_before(judged) -> None:
+    def read() -> list[str]:
+        return scoping._core_only_reads(select(func.count()).select_from(table("core_reads_newcomer")))
+
+    assert (read(), read(), len(judged)) == ([], [], 1)
+
+    class Newcomer(SoftDeleteMixin, BaseTable, table=True):
+        __tablename__ = "core_reads_newcomer"
+
+    assert read() == ["Newcomer through Core"]
+
+
+def test_a_model_mapped_while_a_shape_is_judged_leaves_nothing_remembered(judged, monkeypatch) -> None:
+    models_of = scoping._models_of
+
+    def mapped_meanwhile(from_: object) -> list[type]:
+        found = models_of(from_)
+        monkeypatch.setattr(scoping, "_models_of", models_of)
+
+        class Meanwhile(SoftDeleteMixin, BaseTable, table=True):
+            __tablename__ = "core_reads_meanwhile"
+
+        return found
+
+    monkeypatch.setattr(scoping, "_models_of", mapped_meanwhile)
+    read = select(func.count()).select_from(table("core_reads_meanwhile"))
+    assert scoping._core_only_reads(read) == []  # judged before the model was there
+    assert not _remembered()
+    assert scoping._core_only_reads(read) == ["Meanwhile through Core"]
+
+
+def test_a_model_mapped_while_the_table_lookup_is_built_is_in_the_next_one(judged, monkeypatch) -> None:
+    registry = scoping.default_registry
+
+    class Registry:
+        @property
+        def mappers(self) -> list:
+            found = list(registry.mappers)
+            monkeypatch.setattr(scoping, "default_registry", registry)
+
+            class Overlooked(SoftDeleteMixin, BaseTable, table=True):
+                __tablename__ = "core_reads_overlooked"
+
+            return found
+
+    monkeypatch.setattr(scoping, "default_registry", Registry())
+    scoping._mapped_tables()
+    read = select(func.count()).select_from(table("core_reads_overlooked"))
+    assert scoping._core_only_reads(read) == ["Overlooked through Core"]
+
+
+def test_a_column_property_added_to_a_model_that_was_read_is_seen(judged) -> None:
+    class Counted(BaseTable, table=True):
+        __tablename__ = "core_reads_counted"
+
+    def read() -> list[str]:
+        return scoping._core_only_reads(select(Counted), {inspect(Counted)})
+
+    assert (read(), read(), len(judged)) == ([], [], 1)
+    Counted.total = column_property(select(func.sum(E.c.amount)).scalar_subquery())
+    assert read() == ["Entry through Core, in the column property Counted.total"]
+
+
+def test_a_relationship_added_to_a_model_that_was_read_is_seen(judged) -> None:
+    # A joined load writes the link table into the model's own SELECT, and the statement's key
+    # names the model only: it is the same before and after.
+    class Shelf(BaseTable, table=True):
+        __tablename__ = "core_reads_shelf"
+
+    def read() -> list[str]:
+        return scoping._core_only_reads(select(Shelf), {inspect(Shelf)})
+
+    assert (read(), read(), len(judged)) == ([], [], 1)
+    Shelf.tags = relationship(
+        Tag,
+        secondary=Link.__table__,
+        primaryjoin=Shelf.id == foreign(Link.ledger_id),
+        secondaryjoin=Tag.id == foreign(Link.tag_id),
+        viewonly=True,
+        lazy="joined",
+    )
+    assert read() == ["Link through Core"]
+
+
+def test_the_number_of_remembered_shapes_has_a_limit(judged, monkeypatch) -> None:
+    monkeypatch.setattr(scoping, "_MOST_SHAPES", 2, raising=False)
+    shapes = [
+        (lambda: select(Entry), []),
+        (lambda: select(E), ["Entry through Core"]),
+        (lambda: select(Ledger.label), []),
+        (lambda: select(literal_column(LEAK)), ["literal SQL"]),
+    ]
+    for build, refused in shapes * 2:
+        assert scoping._core_only_reads(build()) == refused
+        assert 0 < len(_remembered()) <= 2
+
+
+def test_an_answer_is_remembered_only_when_it_is_complete(judged, monkeypatch) -> None:
+    # Two threads stand in the middle of judging one shape: neither may find a part of it.
+    models_of, both_inside = scoping._models_of, threading.Barrier(2, timeout=30)
+    held: list[int] = []
+
+    def together(from_: object) -> list[type]:
+        both_inside.wait()
+        held.append(len(_remembered()))
+        both_inside.wait()
+        return models_of(from_)
+
+    monkeypatch.setattr(scoping, "_models_of", together)
+    read = [select(E), select(E)]
+    with ThreadPoolExecutor(2) as threads:
+        assert list(threads.map(scoping._core_only_reads, read)) == [["Entry through Core"]] * 2
+    assert held == [0, 0]
+    assert len(_remembered()) == 1
+    assert scoping._core_only_reads(select(E)) == ["Entry through Core"]
+    assert len(judged) == 2
