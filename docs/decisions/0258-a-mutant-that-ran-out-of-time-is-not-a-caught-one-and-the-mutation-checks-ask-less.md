@@ -73,9 +73,9 @@ type check blocks in the same profile. The plugin asks the app's own `typescript
 changed file gets more errors than it had. It puts the mutant's text in the place of the old, once
 as it is and once in brackets, and only an expression that gets errors both ways is refused: in
 `a ?? b ?? c` the mutant of the first two is `(a && b) ?? c`, which compiles, and without the
-brackets it does not. **Where no test covers the mutant it stays red**, so a new file without a test cannot
-pass because types refuse its mutants. When that TypeScript does not offer the service the plugin
-uses, every mutant goes to the tests.
+brackets it does not. **Where no test covers the mutant it stays red**, so a new file without a test
+cannot pass because types refuse its mutants. When that TypeScript does not offer the service the
+plugin uses, every mutant goes to the tests.
 
 **9. A red report lists every place at its end**, by file and line, with what to do. The first ten
 findings are also shown with their diff. `terp verify` keeps the end of a long report, so the list
@@ -109,8 +109,8 @@ An app installs nothing for this and edits nothing. Its counted markers keep wor
 ## Consequences
 
 - A check that was green because tests ran out of time can now be red. The gaps were there before.
-- The frontend check takes less time: 228 seconds where it took 695, on an app with 1,094 mutants on
-  the written lines and with four CPUs.
+- The frontend check takes less time: 1,387 seconds of processor time where it took 3,893, on an app
+  with 1,094 mutants on the written lines. That was with four CPUs on a very busy machine.
 - `diff-mutation` takes less time where a change writes a few lines of a large function. Where every
   line is new it takes about as long as before, and it can take somewhat longer: it asks about
   fewer mutants, but starts one test process for each CPU it may use, where it started one for each
@@ -150,8 +150,9 @@ An app installs nothing for this and edits nothing. Its counted markers keep wor
 - **Call every time-out red.** A loop that never ends is a real catch, and a test cannot fail on it
   quickly.
 - **`@stryker-mutator/typescript-checker`.** It is one more package in every app. On that app it
-  took 142 seconds, against 66 for the plugin's own check. It refuses a few mutants more, those with
-  an error in another file.
+  took 142 seconds, against 66 for the plugin's own check, which did not look in brackets yet. That
+  second look adds about half to its processor time. The package refuses a few mutants more, those
+  with an error in another file.
 - **No type check of mutants.** On that app every mutant it refuses is also killed by a test. The
   tests need longer to say so.
 - **Leave out object literals as well.** Most of those the type check does not refuse are behaviour.
