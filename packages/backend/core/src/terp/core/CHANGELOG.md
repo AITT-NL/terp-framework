@@ -26,6 +26,22 @@ decision, 0001 onwards.
 - The updates of users, groups, webhooks and files refuse `null` for a field the row requires, and
   their API contract no longer offers it. A field that is left out keeps its value, as before.
 
+- **The mutation checks no longer count a test that ran out of time as one that noticed.**
+  `diff-mutation` and `frontend-diff-mutation` ask whether a test fails when a line you changed is
+  wrong. On a busy machine tests ran out of time, and that counted as a yes. Now a test is limited
+  in the processor time it uses, and in `diff-mutation` also in the memory. A loop that never ends
+  is still caught. What the clock or the system stopped has no verdict: the check is red and says
+  what to do (ADR 0258).
+
+- **The mutation checks ask less.** `diff-mutation` runs only the mutants on the changed lines, on no
+  more workers than the CPUs its container may use. A small change to a large function takes less
+  time. In the frontend, the app's own type check answers the mutants it refuses, unless no test
+  covers them: on one app the check used about a third of the processor time. Neither check asks
+  about the wording of a text any more.
+
+- **A red mutation report lists every place**, by file and line, at its end. It showed ten findings
+  and counted the rest. `terp verify --list` now says which part of "would a test fail" is asked.
+
 - **A worker and a scheduler with nothing to do give their memory back.** The production profile
   runs both in every app. In an app without background work each kept the whole app in memory,
   about 100 MiB, only to wait. Each now replaces its process by a small one that only writes the
@@ -170,6 +186,11 @@ decision, 0001 onwards.
 - **A search in the log for `refresh_token_reuse_detected`** finds fewer lines. A used token that
   comes back after its session ended is still refused with a 401, but it is not logged as such once
   its row is gone.
+- **`diff-mutation` or `frontend-diff-mutation` can be red after the upgrade** on a change where it
+  was green because tests ran out of time. The missing tests were missing before. Write the tests
+  the report asks for, or run the check again when it says that tests ran out of time. You install
+  nothing and edit no file. A comment that excuses a `StringLiteral` mutant does nothing any more,
+  and may go with its marker.
 - **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
   `terp openapi` and regenerate the client typed from it. The tool calls these lines breaking. A
   request with such a `null` was already refused, with a 409. Python code that builds one of these

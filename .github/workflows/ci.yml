@@ -933,10 +933,39 @@ jobs:
           uv run terp verify --profile full --only frontend-diff-mutation --format json \
             > /tmp/frontend-diff-mutation-green.json \
             || { cat /tmp/frontend-diff-mutation-green.json; exit 1; }
-          grep -F "2 mutant(s) on the lines this change writes in 1 frontend file(s), each detected" \
+          # `Math.max` for `Math.min` a test notices; an emptied body returns no number, which
+          # the frontend's own type check refuses, so no test is asked about it (ADR 0258).
+          grep -F "1 mutant(s) on the lines this change writes in 1 frontend file(s), each detected" \
             /tmp/frontend-diff-mutation-green.json
+          grep -F "; 1 refused by the type check" /tmp/frontend-diff-mutation-green.json
+          # A loop whose fault lies outside it: `Math.min(1, size)` makes every step 0, and Stryker
+          # counts only how often the fault itself is reached. Terp's limit on processor time ends
+          # it, so it is caught, and the check does not wait for its limit on the clock.
+          printf '%s\n' 'export function pages(total: number, size: number): number {' \
+            '  const step = Math.max(1, size);' '  let count = 0;' \
+            '  for (let at = 0; at < total; at += step) {' '    count += 1;' '  }' '  return count;' '}' \
+            > frontend/src/modules/limits/pages.ts
+          printf '%s\n' 'import { expect, it } from "vitest";' 'import { pages } from "./pages";' '' \
+            'it("counts the pages, one item each at the least", () => {' \
+            '  expect(pages(3, 0)).toBe(3);' '});' > frontend/src/modules/limits/pages.test.ts
+          uv run terp verify --profile full --only frontend-diff-mutation --format json \
+            > /tmp/frontend-diff-mutation-loop.json \
+            || { cat /tmp/frontend-diff-mutation-loop.json; exit 1; }
+          grep -F "in 2 frontend file(s), each detected" /tmp/frontend-diff-mutation-loop.json
+          rm frontend/src/modules/limits/pages.ts frontend/src/modules/limits/pages.test.ts
           printf '%s\n' 'export function floor(value: number, least: number): number {' \
             '  return Math.max(value, least);' '}' > frontend/src/modules/limits/floor.ts
+          # A fault inside a chain of one operator. Pasted in as text, `name && mail ?? "nobody"`
+          # does not parse and `open || ready && row` groups otherwise, so the type check would
+          # refuse them. Stryker's mutants are `(name && mail) ?? "nobody"` and
+          # `(open || ready) && row`: they compile, and no test here notices them.
+          printf '%s\n' 'export function reader(name: string | null, mail: string | null): string {' \
+            '  return name ?? mail ?? "nobody";' '}' '' \
+            'export function shown(open: boolean, ready: boolean, row: string): string | false {' \
+            '  return open && ready && row;' '}' > frontend/src/modules/limits/chains.ts
+          printf '%s\n' 'import { expect, it } from "vitest";' 'import { reader, shown } from "./chains";' '' \
+            'it("reads both chains", () => {' '  expect(reader(null, null)).toBe("nobody");' \
+            '  expect(shown(true, true, "row")).toBe("row");' '});' > frontend/src/modules/limits/chains.test.ts
           # `terp verify` writes a check's report to stderr.
           if uv run terp verify --profile full --only frontend-diff-mutation > /tmp/frontend-diff-mutation-red.txt 2>&1; then
             cat /tmp/frontend-diff-mutation-red.txt
@@ -945,6 +974,10 @@ jobs:
           fi
           grep -F "frontend/src/modules/limits/floor.ts:2: MethodExpression no test covers it" \
             /tmp/frontend-diff-mutation-red.txt
+          for line in 2 6; do
+            grep -F "frontend/src/modules/limits/chains.ts:$line: LogicalOperator survived every test" \
+              /tmp/frontend-diff-mutation-red.txt
+          done
           rm -rf frontend/src/modules/limits .git
 
       # The generated workbench publishes its host ports through REQUIRED variables
