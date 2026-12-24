@@ -1,0 +1,624 @@
+{
+  "cases": [
+    {
+      "name": "the first of the list",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/users/?limit=2",
+          "answer": {
+            "status": 200,
+            "body": {
+              "items": [
+                {"id": "<admin>", "email": "admin@acme.test", "role": 30, "is_active": true, "version": 1, "created_at": "2026-01-05T09:00:00Z", "updated_at": "2026-01-05T09:00:00Z"},
+                {"id": "<admin2>", "email": "admin2@acme.test", "role": 30, "is_active": true, "version": 1, "created_at": "2026-01-05T09:01:00Z", "updated_at": "2026-01-05T09:01:00Z"}
+              ],
+              "total": 10,
+              "skip": 0,
+              "limit": 2
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "the list by a part of the address",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/users/?email=EDITOR",
+          "answer": {
+            "status": 200,
+            "body": {
+              "items": [
+                {"id": "<editor>", "email": "editor@acme.test", "role": 20, "is_active": true, "version": 1, "created_at": "2026-01-05T09:02:00Z", "updated_at": "2026-01-05T09:02:00Z"},
+                {"id": "<editor2>", "email": "editor2@acme.test", "role": 20, "is_active": true, "version": 1, "created_at": "2026-01-05T09:03:00Z", "updated_at": "2026-01-05T09:03:00Z"}
+              ],
+              "total": 2,
+              "skip": 0,
+              "limit": 50
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "the list of closed accounts",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/users/?is_active=false",
+          "answer": {
+            "status": 200,
+            "body": {
+              "items": [
+                {"id": "<gone>", "email": "gone@acme.test", "role": 20, "is_active": false, "version": 1, "created_at": "2026-01-05T09:05:00Z", "updated_at": "2026-01-05T09:05:00Z"}
+              ],
+              "total": 1,
+              "skip": 0,
+              "limit": 50
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an editor has no list",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "GET /api/v1/users/",
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "no list without signing in",
+      "steps": [
+        {
+          "call": "GET /api/v1/users/",
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "one",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/users/<editor>",
+          "answer": {
+            "status": 200,
+            "body": {"id": "<editor>", "email": "editor@acme.test", "role": 20, "is_active": true, "version": 1, "created_at": "2026-01-05T09:02:00Z", "updated_at": "2026-01-05T09:02:00Z"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "one who is not there",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "GET /api/v1/users/<note 1>",
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a new one signs in",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "POST /api/v1/users/",
+          "body": {"email": "new@acme.test", "password": "Outside-tests-2026", "role": 10},
+          "answer": {
+            "status": 201,
+            "body": {"id": "<id 1>", "email": "new@acme.test", "role": 10, "is_active": true, "version": 1, "created_at": "<now>", "updated_at": "<now>"}
+          }
+        },
+        {
+          "call": "POST /api/v1/auth/login",
+          "body": {"email": "new@acme.test", "password": "Outside-tests-2026"},
+          "answer": {
+            "status": 200,
+            "headers": {"set-cookie": "terp_refresh=<secret 1>; HttpOnly; Max-Age=1209600; Path=/api/v1/auth; SameSite=strict; Secure", "x-ratelimit-limit": "30"},
+            "body": {"access_token": "<signed token>", "token_type": "bearer"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "created", "actor_id": "<admin>", "target_id": "<id 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "User"}
+          }
+        ],
+        "identity_refresh_token": [
+          {
+            "new": {"user_id": "<id 1>", "version": 1, "family_id": "<id 2>", "created_at": "<now>", "expires_at": "<now+10080min>", "token_hash": "<secret 2>", "updated_at": "<now>", "token_version": 0, "family_expires_at": "<now+20160min>"}
+          },
+          {"gone": "<token 6>"}
+        ],
+        "identity_user": [
+          {
+            "new": {"id": "<id 1>", "role": 10, "email": "new@acme.test", "version": 1, "is_active": true, "created_at": "<now>", "updated_at": "<now>", "token_version": 0, "hashed_password": "<secret 3>"}
+          }
+        ]
+      }
+    },
+    {
+      "name": "an address that is taken, in another spelling",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "POST /api/v1/users/",
+          "body": {"email": "Editor@acme.test", "password": "Outside-tests-2026"},
+          "answer": {
+            "status": 409,
+            "body": {"code": "address_taken", "detail": "Another account already has this address. Addresses are compared without regard to case, so a different spelling of it is the same address.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a password that is too short",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "POST /api/v1/users/",
+          "body": {"email": "new@acme.test", "password": "short"},
+          "answer": {
+            "status": 422,
+            "body": {"code": "weak_password", "detail": "Weak password: must be at least 12 characters; must mix at least 2 of lowercase, uppercase, digits, and symbols.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a new one without an address",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "POST /api/v1/users/",
+          "body": {"password": "Outside-tests-2026"},
+          "answer": {
+            "status": 422,
+            "body": {
+              "detail": [
+                {
+                  "type": "missing",
+                  "loc": ["body", "email"],
+                  "msg": "Field required",
+                  "input": {"password": "Outside-tests-2026"}
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an editor may not make one",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "POST /api/v1/users/",
+          "body": {"email": "new@acme.test", "password": "Outside-tests-2026"},
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "another address and a lower role end the person's sessions",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "PATCH /api/v1/users/<editor>",
+          "body": {"version": 1, "email": "other@acme.test", "role": 10},
+          "answer": {
+            "status": 200,
+            "body": {"id": "<editor>", "email": "other@acme.test", "role": 10, "is_active": true, "version": 2, "created_at": "2026-01-05T09:02:00Z", "updated_at": "<now>"}
+          }
+        },
+        {
+          "as": "editor",
+          "call": "GET /api/v1/me/",
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "updated", "actor_id": "<admin>", "target_id": "<editor>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "User"}
+          }
+        ],
+        "identity_refresh_token": [
+          {
+            "changed": "<token 1>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:35:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 2>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:36:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 3>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:37:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 4>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:38:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 6>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:40:00+00:00", "<now>"]
+          }
+        ],
+        "identity_user": [
+          {
+            "changed": "<editor>",
+            "role": [20, 10],
+            "email": ["editor@acme.test", "other@acme.test"],
+            "version": [1, 2],
+            "updated_at": ["2026-01-05T09:02:00+00:00", "<now>"],
+            "token_version": [0, 1]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a change to an old version",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "PATCH /api/v1/users/<editor>",
+          "body": {"version": 7, "role": 10},
+          "answer": {
+            "status": 409,
+            "body": {"code": "stale_data", "detail": "This item was changed by someone else. Refresh and try again.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a change without an address",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "PATCH /api/v1/users/<editor>",
+          "body": {"version": 1, "email": null},
+          "answer": {
+            "status": 422,
+            "body": {
+              "detail": [
+                {
+                  "type": "string_type",
+                  "loc": ["body", "email"],
+                  "msg": "Input should be a valid string",
+                  "input": null
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a change to an address that is taken",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "PATCH /api/v1/users/<editor>",
+          "body": {"version": 1, "email": "viewer@acme.test"},
+          "answer": {
+            "status": 409,
+            "body": {"code": "address_taken", "detail": "Another account already has this address. Addresses are compared without regard to case, so a different spelling of it is the same address.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an administrator may not lower their own role",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "PATCH /api/v1/users/<admin>",
+          "body": {"version": 1, "role": 10},
+          "answer": {
+            "status": 409,
+            "body": {"code": "self_admin_action_protected", "detail": "Administrators cannot deactivate or demote their own administrator account; ask another active administrator to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an account is closed and its person is out",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "POST /api/v1/users/<editor>/deactivate",
+          "answer": {
+            "status": 200,
+            "body": {"id": "<editor>", "email": "editor@acme.test", "role": 20, "is_active": false, "version": 2, "created_at": "2026-01-05T09:02:00Z", "updated_at": "<now>"}
+          }
+        },
+        {
+          "as": "editor",
+          "call": "GET /api/v1/me/",
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 2>"}
+          }
+        },
+        {
+          "call": "POST /api/v1/auth/refresh",
+          "headers": {"Cookie": "terp_refresh=outside-session-open"},
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 3>"}
+          }
+        },
+        {
+          "call": "POST /api/v1/auth/login",
+          "body": {"email": "editor@acme.test", "password": "Outside-tests-2026"},
+          "answer": {
+            "status": 401,
+            "headers": {"x-ratelimit-limit": "30"},
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 4>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "updated", "actor_id": "<admin>", "target_id": "<editor>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "User"}
+          }
+        ],
+        "identity_refresh_token": [
+          {
+            "changed": "<token 1>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:35:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 2>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:36:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 3>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:37:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 4>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:38:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 6>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:40:00+00:00", "<now>"]
+          }
+        ],
+        "identity_user": [
+          {
+            "changed": "<editor>",
+            "version": [1, 2],
+            "is_active": [true, false],
+            "updated_at": ["2026-01-05T09:02:00+00:00", "<now>"],
+            "token_version": [0, 1]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an administrator may not close their own account",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "POST /api/v1/users/<admin>/deactivate",
+          "answer": {
+            "status": 409,
+            "body": {"code": "self_admin_action_protected", "detail": "Administrators cannot deactivate or demote their own administrator account; ask another active administrator to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a closed account is opened and its person signs in",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "POST /api/v1/users/<gone>/reactivate",
+          "answer": {
+            "status": 200,
+            "body": {"id": "<gone>", "email": "gone@acme.test", "role": 20, "is_active": true, "version": 2, "created_at": "2026-01-05T09:05:00Z", "updated_at": "<now>"}
+          }
+        },
+        {
+          "call": "POST /api/v1/auth/login",
+          "body": {"email": "gone@acme.test", "password": "Outside-tests-2026"},
+          "answer": {
+            "status": 200,
+            "headers": {"set-cookie": "terp_refresh=<secret 1>; HttpOnly; Max-Age=1209600; Path=/api/v1/auth; SameSite=strict; Secure", "x-ratelimit-limit": "30"},
+            "body": {"access_token": "<signed token>", "token_type": "bearer"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "updated", "actor_id": "<admin>", "target_id": "<gone>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "User"}
+          }
+        ],
+        "identity_refresh_token": [
+          {
+            "new": {"user_id": "<gone>", "version": 1, "family_id": "<id 1>", "created_at": "<now>", "expires_at": "<now+10080min>", "token_hash": "<secret 2>", "updated_at": "<now>", "token_version": 0, "family_expires_at": "<now+20160min>"}
+          },
+          {"gone": "<token 6>"},
+          {
+            "changed": "<token 7>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:41:00+00:00", "<now>"]
+          }
+        ],
+        "identity_user": [
+          {
+            "changed": "<gone>",
+            "version": [1, 2],
+            "is_active": [false, true],
+            "updated_at": ["2026-01-05T09:05:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a new password: the old one and the old session end",
+      "steps": [
+        {
+          "as": "admin",
+          "call": "POST /api/v1/users/<editor>/reset-password",
+          "body": {"password": "Something-else-2027"},
+          "answer": {
+            "status": 200,
+            "body": {"id": "<editor>", "email": "editor@acme.test", "role": 20, "is_active": true, "version": 2, "created_at": "2026-01-05T09:02:00Z", "updated_at": "<now>"}
+          }
+        },
+        {
+          "as": "editor",
+          "call": "GET /api/v1/me/",
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 2>"}
+          }
+        },
+        {
+          "call": "POST /api/v1/auth/login",
+          "body": {"email": "editor@acme.test", "password": "Outside-tests-2026"},
+          "answer": {
+            "status": 401,
+            "headers": {"x-ratelimit-limit": "30"},
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 3>"}
+          }
+        },
+        {
+          "call": "POST /api/v1/auth/login",
+          "body": {"email": "editor@acme.test", "password": "Something-else-2027"},
+          "answer": {
+            "status": 200,
+            "headers": {"set-cookie": "terp_refresh=<secret 1>; HttpOnly; Max-Age=1209600; Path=/api/v1/auth; SameSite=strict; Secure", "x-ratelimit-limit": "30"},
+            "body": {"access_token": "<signed token>", "token_type": "bearer"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "updated", "actor_id": "<admin>", "target_id": "<editor>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "User"}
+          }
+        ],
+        "identity_refresh_token": [
+          {
+            "new": {"user_id": "<editor>", "version": 1, "family_id": "<id 1>", "created_at": "<now>", "expires_at": "<now+10080min>", "token_hash": "<secret 2>", "updated_at": "<now>", "token_version": 1, "family_expires_at": "<now+20160min>"}
+          },
+          {
+            "changed": "<token 1>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:35:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 2>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:36:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 3>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:37:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 4>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:38:00+00:00", "<now>"]
+          },
+          {"gone": "<token 6>"}
+        ],
+        "identity_user": [
+          {
+            "changed": "<editor>",
+            "version": [1, 2],
+            "updated_at": ["2026-01-05T09:02:00+00:00", "<now>"],
+            "token_version": [0, 1],
+            "hashed_password": ["$argon2id$v=19$m=65536,t=3,p=4$b3V0c2lkZS10ZXN0cw$FjqjhlDeyGX204P7Edbw0zUZubeJvD2E8JHVKpjs6IY", "<secret 3>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an editor may not set a password",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "POST /api/v1/users/<viewer>/reset-password",
+          "body": {"password": "Something-else-2027"},
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    }
+  ]
+}

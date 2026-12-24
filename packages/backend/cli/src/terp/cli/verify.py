@@ -5,8 +5,9 @@ agent, CI, and a driving tool such as Terp Studio all run): a **profile** is a
 named list of checks (id, category, command, input scope), declared here as
 data and executed sequentially in the project root. Three profiles ratchet up:
 
-* ``quick`` — static enforcement only (architecture gate, frontend boundary
-  lint, frontend typecheck): cheap enough to run after every agent turn.
+* ``quick`` — the static checks (architecture gate, frontend boundary lint,
+  frontend typecheck), and every read of the app opened once: cheap enough to
+  run after every agent turn.
 * ``full`` — the merge bar: quick plus the backend test suite, the delegated
   generic AppSec baseline (ruff ``S``, ADR 0085), the delegated dependency
   hygiene check (deptry — is every distribution this app imports declared?), and
@@ -51,7 +52,7 @@ import textwrap
 import tomllib
 from dataclasses import dataclass
 
-from terp.cli.verify_checks import AUTHZ_SURFACE, DIFF_MUTATIONS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
+from terp.cli.verify_checks import AUTHZ_SURFACE, BACKEND_READS, DIFF_MUTATIONS, FRONTEND_TESTS, NAMED_RUNNERS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
 from terp.cli.authz_surface import pinned_problem, verdict as _authz_verdict
 from terp.cli.dependency_audit import NPM_SCOPE
 from terp.cli.dependency_scan import dependency_checks
@@ -456,9 +457,8 @@ _PACKAGE_BOUNDARIES = VerifyCheck(
 # where a transitive dependency happens to be installed and fails on a clean one.
 # Advisory is not a control.
 #
-# `full`, not `quick`: the question is a shipping property, not a per-turn one, and
-# answering it needs a resolved environment that `quick` deliberately does not
-# assume. Conditional on the app declaring `[tool.deptry]`, so an app that never
+# `full`, not `quick`: the question is a shipping property, not a per-turn one.
+# Conditional on the app declaring `[tool.deptry]`, so an app that never
 # adopted it is unaffected — and declared-but-unrunnable is a RED, not a skip.
 _DEPENDENCY_HYGIENE = VerifyCheck(
     id="dependency-hygiene",
@@ -534,26 +534,6 @@ _APPSEC_BASELINE = VerifyCheck(
     category="architecture",
     command="uv run ruff check .",
     scope=("app/**", "control_plane/**", "tests/**"),
-)
-
-# The frontend's unit-test seam, and the counterpart to `backend-tests`. Until it existed
-# the only frontend test layer was the Playwright suite in `conformance/`, which needs a
-# running stack and answers "does the app work"; nothing ran the layer between a type check
-# and a browser. So presentation logic with branches -- an empty state, a formatter, a
-# plural rule, a column definition -- had nowhere to be tested that CI executes, and the
-# `test-adequacy` assurance lane composed nothing for the frontend because nothing existed
-# to compose.
-#
-# Conditional on the app declaring a `test` script, so an app rendered before the seam is
-# unaffected rather than newly red -- and, following `dependency-hygiene`, a declared but
-# unrunnable script is a RED rather than a skip. An app that says it has tests and cannot
-# run them is the case this is here to catch.
-_FRONTEND_TESTS = VerifyCheck(
-    id="frontend-tests",
-    category="frontend-tests",
-    command="npm --prefix frontend test",
-    scope=("frontend/**", "app/**"),
-    runner="frontend-tests",
 )
 
 _FRONTEND_BUILD = VerifyCheck(
@@ -632,6 +612,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PRODUCTION_READINESS,
         _ARCHITECTURE,
         _PACKAGE_BOUNDARIES,
+        BACKEND_READS,
         _FRONTEND_BOUNDARIES,
         _ROUTES_DRIFT,
         _API_CONTRACT,
@@ -651,6 +632,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PACKAGE_BOUNDARIES,
         _DEPENDENCY_HYGIENE,
         _BACKEND_TESTS,
+        BACKEND_READS,
         *DIFF_MUTATIONS,
         _APPSEC_BASELINE,
         AUTHZ_SURFACE,
@@ -662,7 +644,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _API_CONTRACT,
         _API_CLIENT,
         _FRONTEND_TYPECHECK,
-        _FRONTEND_TESTS,
+        FRONTEND_TESTS,
         _FRONTEND_BUILD,
     ),
     "release": (
@@ -678,6 +660,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PACKAGE_BOUNDARIES,
         _DEPENDENCY_HYGIENE,
         _BACKEND_TESTS,
+        BACKEND_READS,
         *DIFF_MUTATIONS,
         _APPSEC_BASELINE,
         AUTHZ_SURFACE,
@@ -690,7 +673,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _API_CONTRACT,
         _API_CLIENT,
         _FRONTEND_TYPECHECK,
-        _FRONTEND_TESTS,
+        FRONTEND_TESTS,
         _FRONTEND_BUILD,
         _API_DOCS_DRIFT,
         _CONFORMANCE,
@@ -1807,7 +1790,7 @@ def _run_frontend_tests(root: pathlib.Path) -> tuple[int, str]:
             "tests skipped (declare one to enable: it is the only layer that runs "
             "presentation logic without a live stack; see `terp guide frontend`)",
         )
-    exit_code, output = _run_subprocess(_FRONTEND_TESTS, root)
+    exit_code, output = _run_subprocess(FRONTEND_TESTS, root)
     if exit_code != 0 and "No test files found" in output:
         return 0, (
             f"{NOTE_PREFIX}the frontend suite has no test files yet - skipped, not failed "
@@ -2173,7 +2156,7 @@ def run_verify_command(
             exit_code, output = _run_production_readiness(project_root)
         elif check.runner == "authz-surface":
             exit_code, output, extra = _authz_verdict(project_root, _DEFAULT_APP_REF, NOTE_PREFIX)
-        elif check.runner == "rules" or check.runner == "diff-mutation" or check.runner == "frontend-diff-mutation":
+        elif check.runner in NAMED_RUNNERS:
             exit_code, output, extra = run_named_check(check, project_root, profile, NOTE_PREFIX)
         elif check.runner == "api-contract":
             from terp.cli.api_contract_check import run_api_contract_check

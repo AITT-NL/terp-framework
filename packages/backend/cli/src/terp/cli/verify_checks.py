@@ -26,7 +26,7 @@ class VerifyCheck:
     # | "dependency-hygiene" | "workbench" | "deployment" | "locks" | "generated"
     # | "deploy-safety" | "api-contract" | "dependency-audit-npm"
     # | "production-readiness" | "conformance" | "rules" | "authz-surface"
-    # | "diff-mutation" | "frontend-diff-mutation"
+    # | "diff-mutation" | "frontend-diff-mutation" | "backend-reads"
     runner: str = "subprocess"
 
 
@@ -90,6 +90,17 @@ DECISION_EXAMPLES = VerifyCheck(
     runner="rules",
 )
 
+#: Does every read of the app open, with nothing saved and with example rows (ADR 0257)? It
+#: composes the app on a scratch database and asks each GET operation once.
+BACKEND_READS = VerifyCheck(
+    id="backend-reads",
+    category="backend-tests",
+    command="terp verify --only backend-reads",
+    # Every Python file, not only `app/`: a router reads what `control_plane/` declares.
+    scope=("app/**", "**/*.py", "pyproject.toml", "uv.lock"),
+    runner="backend-reads",
+)
+
 QUICK_RULE_CHECKS = (RULE_BOUNDS, RULE_EXAMPLES)
 RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS, DECISIONS, DECISION_EXAMPLES, *QUICK_RULE_CHECKS)
 
@@ -127,8 +138,37 @@ FRONTEND_DIFF_MUTATION = VerifyCheck(
 DIFF_MUTATIONS = (DIFF_MUTATION, FRONTEND_DIFF_MUTATION)
 
 
+# The frontend's unit-test seam, and the counterpart to `backend-tests`. Until it existed
+# the only frontend test layer was the Playwright suite in `conformance/`, which needs a
+# running stack and answers "does the app work"; nothing ran the layer between a type check
+# and a browser. So presentation logic with branches -- an empty state, a formatter, a
+# plural rule, a column definition -- had nowhere to be tested that CI executes, and the
+# `test-adequacy` assurance lane composed nothing for the frontend because nothing existed
+# to compose.
+#
+# Conditional on the app declaring a `test` script, so an app rendered before the seam is
+# unaffected rather than newly red -- and, following `dependency-hygiene`, a declared but
+# unrunnable script is a RED rather than a skip. An app that says it has tests and cannot
+# run them is the case this is here to catch.
+FRONTEND_TESTS = VerifyCheck(
+    id="frontend-tests",
+    category="frontend-tests",
+    command="npm --prefix frontend test",
+    scope=("frontend/**", "app/**"),
+    runner="frontend-tests",
+)
+
+
+#: The runners :func:`run_named_check` answers for.
+NAMED_RUNNERS = frozenset({"backend-reads", "diff-mutation", "frontend-diff-mutation", "rules"})
+
+
 def run_named_check(check, root, profile, note):
     """The runners that live beside their checks here rather than in ``verify``."""
+    if check.runner == "backend-reads":
+        from terp.cli.backend_reads import verify_backend_reads
+
+        return verify_backend_reads(root, note)
     if check.runner == "diff-mutation":
         from terp.cli.diff_mutation import run_diff_mutation
 

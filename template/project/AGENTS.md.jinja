@@ -118,7 +118,7 @@ or `python` will not resolve.
   (`terp-cap-mail` — `smtplib` is refused by the same rule) and shared
   multi-replica state are already solved.
 - **`uv run terp verify`** — the one-command gate: runs the declared verification
-  profile (`--profile quick` for per-edit static checks, `--profile full` for the
+  profile (`--profile quick` after each edit, `--profile full` for the
   merge bar CI enforces, `--profile release` before shipping). `--list` shows what a
   profile runs; `--format json` emits the machine envelope with every check's
   Terp Standard check report embedded.
@@ -143,8 +143,15 @@ or `python` will not resolve.
   (`TenantMiddleware`, which a new app does not wire): without one, a tenant-scoped
   module reads no rows and refuses every write.
   See `uv run terp guide access` for other choices, including named profiles.
-  **`uv run terp inspect control-plane`** — your roles, permissions, and per-module
-  authority map.
+- **What does this app do?** Ask it before you open the source. Each command also takes
+  `--format json`:
+  - `uv run terp inspect access --app app.main:build`: who reaches which route and row, and which
+    filters, sort orders and figures a service's list offers;
+  - `uv run terp inspect schema`: tables, columns, what a column gets when nobody gives a value,
+    and the declared rules;
+  - `uv run terp inspect control-plane --app app.main:build`: roles, permissions and modules, the
+    request limits of each path, the response headers, the session cookie and the size of a page;
+  - `uv run terp inspect decisions`: the business decisions, and the code a module has of its own.
 - **`authz-surface.json`** — which role reaches which route (ADR 0209), who sees and
   changes each table's rows, and which routes return personal data (ADR 0238), pinned. Never write
   it again to turn `uv run terp verify` green: a change to who can reach what is a
@@ -252,9 +259,15 @@ npm --prefix frontend run lint        # frontend boundary lint + budget
 npm --prefix frontend run build       # the production build CI ships
 {% endif %}```
 
-Seven of the profile's checks ask questions the test suite cannot, and each of them
+Eight of the profile's checks ask questions the test suite cannot, and each of them
 reddens for a reason no test failure will explain:
 
+- `backend-reads` — does every read of this app open? It starts the app on an empty scratch
+  database and asks each GET operation once, saves example rows through your own POST
+  operations, and asks again. A 500, an error nobody handled, a page that refuses its own
+  sort or filter, and no answer in twenty seconds are red, with a line of your code. A
+  field whose limits do not say what it takes needs an example, or no row can be saved:
+  `Field(schema_extra={"examples": ["NL-2024"]})` (`uv run terp guide testing`).
 - `production-readiness` — would this app boot in production? Three refusals are
   decided by what the control plane declares (an unsafe security config, a password
   policy with no strength floor, background work naming no actor), and outside
