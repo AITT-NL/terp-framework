@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime
 import decimal
 import enum
+import functools
 import json
 import pathlib
 import subprocess
@@ -324,6 +325,8 @@ def _default(column: sa.Column) -> object:
         (sa.Column("a", sa.Enum(_Stage), default=_Stage.OPEN), {"value": "open"}),
         (sa.Column("a", sa.Numeric, default=decimal.Decimal("1.50")), {"value": "1.50"}),
         (sa.Column("a", sa.DateTime, default=_utc_now), {"computed": "_utc_now"}),
+        (sa.Column("a", sa.DateTime, default=datetime.datetime.now), {"computed": "datetime.now"}),
+        (sa.Column("a", sa.Integer, default=functools.partial(int, "1")), {"computed": "partial"}),
         (sa.Column("a", sa.DateTime, default=sa.func.now()), {"database": "now()"}),
         (sa.Column("a", sa.DateTime, server_default=sa.text("now()")), {"database": "now()"}),
         (sa.Column("a", sa.Text, server_default="open"), {"database": "open"}),
@@ -333,7 +336,7 @@ def _default(column: sa.Column) -> object:
         (sa.Column("a", sa.Text, default="app", server_default="db"), {"value": "app"}),
     ],
     ids=[
-        "none", "text", "number", "false", "enum", "decimal", "function", "sql-in-the-insert",
+        "none", "text", "number", "false", "enum", "decimal", "function", "method", "callable", "sql-in-the-insert",
         "server", "server-text", "sequence", "identity", "generated", "the-apps-goes-first",
     ],
 )

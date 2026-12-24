@@ -18,6 +18,16 @@ def _plain(value: object) -> object:
     return value
 
 
+def _function_name(function: Any) -> str:
+    """The name in the source, with its class: ``datetime.now``.
+
+    SQLAlchemy wraps an object that can be called and has no name of its own, such as a
+    ``partial``. It gives the wrapper the name of the object's class, and only as ``__name__``.
+    """
+    name, full = function.__name__, function.__qualname__
+    return full if full.endswith(name) else name
+
+
 def default_json(column: Any) -> dict[str, object] | None:
     """``{"value": ...}``, ``{"computed": <function>}``, ``{"database": <SQL>}`` or ``None``.
 
@@ -32,7 +42,7 @@ def default_json(column: Any) -> dict[str, object] | None:
         if default.is_scalar:
             return {"value": _plain(default.arg)}
         if default.is_callable:
-            return {"computed": default.arg.__name__}
+            return {"computed": _function_name(default.arg)}
         return {"database": str(default.arg)}
     if column.identity is not None:
         return {"database": "identity"}
