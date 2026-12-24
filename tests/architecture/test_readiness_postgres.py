@@ -114,6 +114,7 @@ def relayed_database(terp_pg_url: str, monkeypatch: pytest.MonkeyPatch) -> Itera
         relayed_url = relayed_url.update_query_dict({"connect_timeout": "5"})
     relayed = relayed_url.render_as_string(hide_password=False)
     monkeypatch.setattr(settings, "DATABASE_URL", relayed)
+    monkeypatch.setattr(settings, "ENVIRONMENT", "local")
     reset_engine()
     yield relay
     relay.cut()

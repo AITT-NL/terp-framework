@@ -102,6 +102,7 @@ class _JobInput(BaseSchema):
 def engine(terp_db_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     """The engine the framework builds for an app, on a scratch database per dialect."""
     monkeypatch.setattr(settings, "DATABASE_URL", terp_db_url)
+    monkeypatch.setattr(settings, "ENVIRONMENT", "local")
     reset_engine()
     built = get_engine()
     ddl = str(CreateTable(_Doc.__table__).compile(built))
