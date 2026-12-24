@@ -75,6 +75,10 @@ class SelfAdminActionError(AppError):
     )
 
 
+#: The rank an account opened by its own holder gets, before anybody has given it a role.
+SIGN_UP_RANK = int(Roles.VIEWER)
+
+
 class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
     model = User
     _admin_invariant_lock: ClassVar[RLock] = RLock()
@@ -263,7 +267,7 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
         user = User(
             email=email,
             hashed_password=hashed_password,
-            role=int(Roles.VIEWER),
+            role=SIGN_UP_RANK,
             is_active=active,
         )
         return self._save(session, user, AuditAction.CREATED)

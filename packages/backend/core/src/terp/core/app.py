@@ -74,6 +74,7 @@ from terp.core._internal.middleware import install_security_middleware
 from terp.core._internal.idempotency_replay import prepare_idempotency_route, replay_response  # arch-allow-no-internal-imports: the kernel composition root installs the replay boundary and preserves its read-only context; app modules must not prepare routes or replace replay state
 from terp.core._internal.session_guard import read_only_request
 from terp.core._internal.row_reader import bind_request_reader  # arch-allow-no-internal-imports: the kernel composition root binds each request's reader for the owner read filter; app modules must not bind a reader or its role
+from terp.core.account_roles import account_role_refusal
 from terp.core.row_access import row_access_refusal
 from terp.core.module_spec import ModuleSpec, Policy, decide
 from terp.core.request_authorization import admit, retain_authorization
@@ -1852,6 +1853,7 @@ def create_app(
         check(_validate_permission_labels, resolved_plane)
         check(validate_background_jobs_preserve_ownership, collected)
         refusals.add(row_access_refusal(collected, resolved_plane.permissions))
+        refusals.add(account_role_refusal(collected, resolved_plane.permissions))
         check(_validate_shared_throttle_store, throttle_store, require_shared_throttle_store)
         check(_validate_durable_jobs, job_queue, require_durable_jobs)
         check(_validate_shared_cache_store, cache_store, require_shared_cache_store)

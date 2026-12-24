@@ -36,7 +36,7 @@ import pathlib
 import uuid
 
 from terp.cli._appref import load_app, push_app_root
-from terp.cli.users import resolve_role
+from terp.cli.users import refuse_undeclared_role, resolve_role
 from terp.core.db import get_session
 
 
@@ -57,13 +57,14 @@ def create_service_account_command(
     Pass ``None`` for a non-expiring credential — deliberately, and in writing.
     """
     push_app_root(app_root)
-    load_app(app_ref)
+    app = load_app(app_ref)
 
     from terp.capabilities.identity import ServiceAccountService
     from terp.capabilities.identity.schemas import ServiceAccountCreate
     from terp.core import AppError
 
     rank = resolve_role(role)
+    refuse_undeclared_role(app, rank)
     expires_at = (
         datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=expires_in_days)
         if expires_in_days is not None

@@ -20,6 +20,8 @@ import os
 import pathlib
 from collections.abc import Callable
 
+from fastapi import FastAPI
+
 from terp.cli._appref import load_app, push_app_root
 from terp.core import Roles
 from terp.core.db import get_session
@@ -47,6 +49,17 @@ def resolve_role(value: str) -> int:
     return rank
 
 
+def refuse_undeclared_role(app: FastAPI, rank: int) -> None:
+    """Refuse *rank* unless *app* declares a role with it: that account could not sign in."""
+    plane = getattr(app.state, "terp_control_plane", None)
+    if plane is None or plane.permissions.has_rank(rank):
+        return
+    declared = ", ".join(
+        f"{role.name!r} ({role.rank})" for role in sorted(plane.permissions.roles, key=lambda role: role.rank)
+    )
+    raise SystemExit(f"this app declares no role with rank {rank}; it declares {declared}")
+
+
 def read_password(env_var: str) -> str:
     """Read the new password from *env_var*, falling back to an interactive prompt."""
     password = os.environ.get(env_var)
@@ -72,12 +85,13 @@ def create_user_command(
     fails closed as a clean CLI error.
     """
     push_app_root(app_root)
-    load_app(app_ref)
+    app = load_app(app_ref)
 
     from terp.capabilities.users import UserProvision, UsersService
     from terp.core import AppError
 
     rank = resolve_role(role)
+    refuse_undeclared_role(app, rank)
     service = UsersService()
     with contextlib.closing(get_session()) as gen:
         session = next(gen)
