@@ -154,12 +154,12 @@ class Round:
     ) -> None:
         from sqlmodel import SQLModel
 
-        from terp.cli.decisions import app_module_names
+        from terp.cli.decisions import app_module_folders
 
         self._app, self._admin, self._root, self._report, self._seconds = app, admin, root, report, seconds
         self._document = app.openapi()
         self._tables = SQLModel.metadata.tables
-        own = app_module_names(root)
+        own = app_module_folders(root)
         self._own = tuple(f"/api/v1/{spec.name}/" for spec in app.state.terp_module_specs if spec.name in own)
         #: The newest example row of each table, and of each path that saves one.
         self._rows: dict[str, str] = {}
