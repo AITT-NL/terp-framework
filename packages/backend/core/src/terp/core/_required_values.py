@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from sqlalchemy import Column, Connection, Table, event
-from sqlalchemy.orm import InstanceState, Mapper
+from sqlalchemy.orm import ColumnProperty, InstanceState, Mapper
 
 from terp.core._service_writes import _MANAGED_INPUT_COLUMNS
 from terp.core.base_models import BaseTable
@@ -34,33 +34,52 @@ class RequiredValueError(ValidationFailedError):
         super().__init__(
             " ".join(detail.msg for detail in details),
             log_context={
-                "table": named[0].table.name,
+                "table": ", ".join(dict.fromkeys(column.table.name for column in named)),
                 "columns": [column.name for column in named],
             },
             details=details,
         )
 
 
-def _stored(mapped: object) -> Column | None:
-    """The column of a table that a mapped column fills.
+def _behind(mapped: object) -> Column | None:
+    """The column of a table that a mapped column shows; itself, for a class on a table.
 
-    A class may be mapped to a query or an alias: the ORM writes its rows to the table behind it.
-    None where that is not one column: an expression, plain SQL, or a union of two tables.
+    None where that is not one column of a table: an expression, plain SQL, or a union that
+    takes the value from two places.
     """
-    if not isinstance(mapped, Column):
+    if not isinstance(mapped, Column) or len(mapped.base_columns) != 1:
         return None
-    columns = [column for column in mapped.base_columns if isinstance(column.table, Table)]
-    return columns[0] if len(columns) == 1 else None
+    [column] = mapped.base_columns
+    return column if isinstance(column, Column) and isinstance(column.table, Table) else None
 
 
 def _required_columns(mapper: Mapper) -> dict[str, Column]:
-    """The columns that may not be empty and that the framework does not fill, by field."""
+    """The columns that may not be empty and that the framework does not fill, by field.
+
+    A class may show more than the ORM writes for it. Beside the class's own table, the ORM
+    writes a table when the class has its whole key, and a column from one field only.
+    """
+    shown = {
+        column
+        for prop in mapper.column_attrs
+        for mapped in prop.columns
+        for column in mapped.base_columns
+    }
+
+    def written(column: Column, prop: ColumnProperty) -> bool:
+        table = column.table
+        return mapper.get_property_by_column(column) is prop and (
+            table is mapper.local_table
+            or (len(table.primary_key) > 0 and shown.issuperset(table.primary_key))
+        )
+
     return {
         prop.key: column
         for prop in mapper.column_attrs
         if prop.key not in _MANAGED_INPUT_COLUMNS
-        and (column := _stored(prop.columns[0])) is not None
+        and (column := _behind(prop.columns[0])) is not None
         and not column.nullable
+        and written(column, prop)
     }
 
 
