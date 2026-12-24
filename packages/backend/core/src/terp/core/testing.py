@@ -105,6 +105,7 @@ __all__ = [
     "terp_events",
     "terp_leases",
     "terp_module_db",
+    "terp_passwords_hashed_once",
     "terp_pg_url",
     "terp_runtime_isolation",
     "terp_signing_key",
@@ -325,6 +326,23 @@ def terp_signing_key() -> Iterator[None]:
         yield
     finally:
         settings.SECRET_KEY = original  # arch-allow-no-framework-patching: the same fixture putting the key back when the session ends
+
+
+@pytest.fixture(autouse=True, scope="session")
+def terp_passwords_hashed_once() -> Iterator[None]:
+    """Ask the real password hasher once for each password (autouse, ADR 0261).
+
+    Argon2 is slow on purpose, and tests use the same few passwords all the time. The auth
+    capability supplies the block that keeps the hasher's answers; without it nothing happens.
+    A suite that wants a new hash every time defines a fixture of this name.
+    """
+    from contextlib import ExitStack
+    from importlib.metadata import entry_points
+
+    with ExitStack() as session:
+        for provider in entry_points(group="terp.testing", name="terp_passwords_hashed_once"):
+            session.enter_context(provider.load()())
+        yield
 
 
 @pytest.fixture

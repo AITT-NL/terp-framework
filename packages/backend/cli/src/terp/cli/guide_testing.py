@@ -183,6 +183,17 @@ tasks or mutable external stores. Install separate per-test fakes for external
 providers such as mail after terp_app, even in a test that never reads the fake.
 Close all test clients and sessions within each test.
 
+A SUITE THAT BUILDS ITS APP FOR EVERY TEST changes its fixtures, not its tests. Keep the
+names the tests ask for, and let the plugin build the app and migrate the database once:
+
+      @pytest.fixture
+      def db_engine(terp_db_engine):       # was: create_engine + create_all or upgrade
+          return terp_db_engine
+
+      @pytest.fixture
+      def app_db(terp_app):                # was: build() + the get_session override
+          return terp_app
+
 CHOOSE THE RUNTIME EACH TEST NEEDS:
       * whole runtime -> compose per test (START HERE) or request terp_app above
       * only the event bus -> the `terp_events` fixture, which installs a catalog
@@ -215,6 +226,18 @@ one while the default is in place, and puts the default back afterwards. So a te
 calls create_access_token signs with a strong key and pyjwt does not warn. Never write a
 key into a test file: it is a credential-shaped literal the secret scan flags. A key the
 environment sets, or one a test sets with monkeypatch, is left as it is.
+
+A PASSWORD IS HASHED ONCE IN A RUN. Argon2 is slow on purpose: a hash or a check takes about
+0.1 second of processor time. With the auth capability installed, the `terp_passwords_hashed_once`
+fixture (autouse, once per session) keeps what the real hasher answered, so a password that
+many tests use is hashed once per worker, and each pair of a password and a stored hash is
+checked once. What a test stores is a normal hash, so never put a cheaper hasher in place.
+Two hashes of one password are equal within a run. A suite that needs a new one every time
+turns it off in tests/conftest.py:
+
+      @pytest.fixture(autouse=True, scope="session")
+      def terp_passwords_hashed_once():
+          pass                             # this suite wants a new hash every time
 
 THE SIX SEAMS. create_app installs six process globals per app; in a test process they
 outlive the app that installed them. Restored automatically -- but installed by you:
