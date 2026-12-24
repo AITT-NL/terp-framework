@@ -94,8 +94,8 @@ decision, 0001 onwards.
     ENVIRONMENT=local SECRET_KEY=<new> SECRET_KEY_DECRYPT_FALLBACKS=<old> terp secrets reseal
     ```
 
-    `<old>` is the default of `SECRET_KEY` in `terp.core.config`. The command says `local`
-    because production refuses a key that short, also in this list.
+    `<old>` is the key the app used until then. The command says `local` because production
+    refuses a short key, also in this list.
 - **A checkout with a database server of your own** needs `ENVIRONMENT=local` in `.env`. The
   Compose workbench, and a checkout without a database or with SQLite, need nothing.
 - **An empty `ENVIRONMENT`** has to get a value, or go.
