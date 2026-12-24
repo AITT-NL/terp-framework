@@ -118,11 +118,11 @@ def _field_refusals(
         return
     for item in declared:
         if not isinstance(item, kind):
-            named = _first(_names(item))
-            such = "" if _column(model, named) else "one such as "
+            words = _names(item.values() if isinstance(item, Mapping) else item)
+            named = _first([word for word in words if _column(model, word)])
             yield (
                 f"{declaration} holds {_shown(item)}, which is not a {kind.__name__}: "
-                f"write {such}{_field(kind, named, model)}"
+                f"write {'' if named else 'one such as '}{_field(kind, named, model)}"
             )
             continue
         # A filter with a condition of its own may read no single column.

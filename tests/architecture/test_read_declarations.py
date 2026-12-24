@@ -113,7 +113,7 @@ def _says(*sentences: str) -> str:
             'write filterable = (FilterField("status", _Loan.status),)',
         ),
         (
-            {"sortable": (field for field in (DUE,))},
+            {"sortable": (field for field in (DUE,)), "default_sort": ("-due_on",)},
             "sortable is a generator, which is empty after its first use: write tuple(...) around it",
         ),
         (
@@ -151,8 +151,13 @@ def test_a_declaration_that_is_no_collection_of_fields_is_refused(declared, sent
             'write one such as FilterField("created_at", _Loan.created_at)',
         ),
         (
-            {"sortable": ({"field": "due_on"},)},
-            "sortable holds {'field': 'due_on'}, which is not a SortField: "
+            {"sortable": ({"label": "Due", "field": "due_on"},)},
+            "sortable holds {'label': 'Due', 'field': 'due_on'}, which is not a SortField: "
+            'write SortField("due_on", _Loan.due_on)',
+        ),
+        (
+            {"sortable": (("late", "asc"),)},
+            "sortable holds ('late', 'asc'), which is not a SortField: "
             'write one such as SortField("created_at", _Loan.created_at)',
         ),
         (
@@ -171,7 +176,7 @@ def test_a_declaration_that_is_no_collection_of_fields_is_refused(declared, sent
             'write FilterField("due_on", _Loan.due_on)',
         ),
     ],
-    ids=["a column's name", "another word", "dictionary", "column", "a filter", "a sort"],
+    ids=["a column's name", "another word", "dictionary", "pair", "column", "a filter", "a sort"],
 )
 def test_an_item_that_is_no_field_is_refused(declared, sentence) -> None:
     assert _refusal(**declared) == _says(sentence)
@@ -509,6 +514,7 @@ def test_an_input_that_exposes_a_calculated_field_is_refused_in_the_same_message
             default_sort = ("-margin",)
 
     assert type(refused.value).__name__ == "ServiceDeclarationError"
+    assert type(refused.value.__cause__) is TypeError
     schema, order = str(refused.value).split("\n- ")[1:]
     assert schema.startswith("PricedQuote exposes margin, computed by quote.margin.")
     assert order.endswith('add SortField("margin", RuleQuote.margin) to sortable')
