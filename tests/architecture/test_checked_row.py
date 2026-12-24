@@ -313,8 +313,9 @@ def test_a_change_that_the_removal_writes_first_is_the_units_own(engine, service
     assert _stored(engine, key, service) is None
 
 
+@pytest.mark.parametrize("change_first", [False, True], ids=["removal", "change and removal"])
 @pytest.mark.parametrize("in_one_flush", [False, True], ids=["removed first", "in one flush"])
-def test_a_row_that_the_unit_removes_and_creates_again_is_its_own(engine, in_one_flush) -> None:
+def test_a_row_that_the_unit_removes_and_creates_again_is_its_own(engine, in_one_flush, change_first) -> None:
     key, bills = _new(engine), _Bills()
     with Session(engine) as session, write_transaction(session):
         bills.change(session, key, "sent")
@@ -323,8 +324,9 @@ def test_a_row_that_the_unit_removes_and_creates_again_is_its_own(engine, in_one
         else:
             bills.delete(session, key)
         bills._save(session, _Bill(id=key), AuditAction.CREATED)
-        assert _refusal(bills.change, session, key, "late") is None
-        bills.delete(session, key)
+        if change_first:
+            assert _refusal(bills.change, session, key, "late") is None
+        assert _refusal(bills.delete, session, key) is None
     assert _stored(engine, key) is None
 
 
@@ -677,6 +679,13 @@ def test_a_job_that_works_for_a_while_and_saves_the_newest_version_saves_every_r
     assert [_stored(engine, key) for key in keys] == ["late"] * 3
 
 
+def _wait_for_a_save(engine: Engine, bills: _Bills, session: Session, key: uuid.UUID) -> None:
+    """The job looks, somebody else saves the row, and the next look of the job shows it."""
+    if bills.get(session, key).status != "sent":
+        _save(engine, key, "sent")
+        assert bills.get(session, key).status == "sent"
+
+
 def _refresh(bills: _Bills, session: Session, key: uuid.UUID) -> None:
     row = bills.get(session, key)
     session.refresh(row)
@@ -733,8 +742,7 @@ def test_a_job_that_waited_for_a_save_removes_the_row_when_it_looks_again_like_t
     key, bills = _new(engine), _Bills()
 
     def work(session: Session) -> None:
-        while bills.get(session, key).status != "sent":
-            _save(engine, key, "sent")  # only somebody else can end this wait
+        _wait_for_a_save(engine, bills, session, key)
         look(bills, session, key)
 
     assert _refusal(job, work) is None
@@ -748,8 +756,7 @@ def test_a_job_that_waited_for_a_save_is_refused_when_it_looks_again_like_this(e
     key, bills = _new(engine), _Bills()
 
     def work(session: Session) -> None:
-        while bills.get(session, key).status != "sent":
-            _save(engine, key, "sent")
+        _wait_for_a_save(engine, bills, session, key)
         look(bills, session, key)
 
     with pytest.raises(StaleDataError):
