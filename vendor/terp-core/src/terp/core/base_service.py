@@ -272,8 +272,8 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         ``find`` when the answer is one input among several.
 
         A row read by id here or through :meth:`get` counts as checked: a later
-        :meth:`update` or :meth:`delete` of it in the same transaction is refused when
-        somebody else saved the row in between (ADR 0254).
+        :meth:`delete` of it in the same transaction is refused when somebody else saved
+        the row in between (ADR 0254).
         """
         query = self.base_query().where(self.model.id == entity_id)
         return note_read(session, session.exec(query).first())
@@ -657,8 +657,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
     def update(self, session: Session, entity_id: uuid.UUID, data: UpdateT) -> ModelT:
         """Apply the fields *data* sets to the row, after the owner check and its ``version``.
 
-        A stale ``version`` is a 409 ``stale_data``, and so is a row that was saved since this
-        transaction first read it by id (ADR 0254). A refusal that depends on the stored
+        A stale ``version`` is a 409 ``stale_data``. A refusal that depends on the stored
         row or on other rows overrides this method: read the row with :meth:`get`, raise a
         typed ``AppError``, else ``return super().update(session, entity_id, data)``.
         """
