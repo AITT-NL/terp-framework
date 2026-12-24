@@ -16,7 +16,7 @@
     "cli/src/terp/cli/workbench.py": 527,
     "core/src/terp/core/_internal/middleware.py": 657,
     "core/src/terp/core/app.py": 2039,
-    "core/src/terp/core/base_service.py": 704,
+    "core/src/terp/core/base_service.py": 686,
     "core/src/terp/core/jobs.py": 524,
     "core/src/terp/core/leases.py": 784
   }

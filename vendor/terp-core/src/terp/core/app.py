@@ -77,14 +77,14 @@ from terp.core._internal.row_reader import bind_request_reader  # arch-allow-no-
 from terp.core.account_roles import account_role_refusal
 from terp.core.row_access import row_access_refusal
 from terp.core.module_spec import ModuleSpec, Policy, decide
-from terp.core.request_authorization import admit, retain_authorization
-from terp.core.request_authorization import _AUTHORIZATION_SCOPE_KEY, RequestAuthorization, declared_rank_only, request_authorization
+from terp.core.request_authorization import _AUTHORIZATION_SCOPE_KEY, RequestAuthorization, admit, declared_rank_only, request_authorization, retain_authorization
 from terp.core.decisions import decision_set_refusal
 from terp.core.passwords import configure_password_policy
 from terp.core.operations import OperationCatalog, OperationCoverage
 from terp.core.route_timestamps import module_timestamps_refusal, request_timestamps_refusal
 from terp.core._transition_authority import TransitionAuthority, transition_owners, transition_binder
 from terp.core._boot_refusals import BootError, Refusals
+from terp.core._error_contract import _TerpApp
 from terp.core._declared_operations import _apply_declared_operations, _iter_api_routes, _validate_hand_written_summaries
 from terp.core._request_size import _mounts_after_guard, _request_size_override_map
 from terp.core._requires_graph import _find_requires_cycle
@@ -1934,7 +1934,7 @@ def create_app(
     # a production API's full schema is not public information. Development keeps
     # them (DX); `terp openapi` exports the document either way via app.openapi().
     hide_docs = settings.is_production and not resolved_plane.security.expose_api_docs
-    app = FastAPI(
+    app = _TerpApp(
         title=title,
         middleware=list(middleware) if middleware else None,
         docs_url=None if hide_docs else "/docs",
