@@ -59,13 +59,18 @@ _logger = logging.getLogger("terp.core")
 _in_a_request: ContextVar[bool] = ContextVar("terp_in_a_request", default=False)
 
 
-def _with_a_turn_for_others(send: Send) -> Send:
-    """*send*, with a turn of the event loop between two parts when there was none.
+#: A request takes many turns of the event loop. With one turn between two parts of a busy
+#: export, the others wait about twice as long as with three.
+_TURNS_FOR_OTHERS = 3
+
+
+def _with_turns_for_others(send: Send) -> Send:
+    """*send*, with turns of the event loop between two parts when there was none.
 
     The server's own ``send`` returns at once while its buffer has room. An ``async`` generator
     that works and never waits would otherwise hold the loop until its answer is over: nobody
     else is answered, and it is not stopped when its client leaves. A generator that waits by
-    itself gets no turn here, so its client's leaving ends it in its own wait and it is closed
+    itself gets none here, so its client's leaving ends it in its own wait and it is closed
     at once.
     """
     turned = True
@@ -79,7 +84,8 @@ def _with_a_turn_for_others(send: Send) -> Send:
         await send(message)
         if message.get("more_body", False):
             if not turned:
-                await asyncio.sleep(0)
+                for _ in range(_TURNS_FOR_OTHERS):
+                    await asyncio.sleep(0)
             turned = False
             asyncio.get_running_loop().call_soon(turn)
 
@@ -119,7 +125,7 @@ class RequestIdMiddleware:
     As the outermost layer it does two more things for a whole request. A request begins with an
     empty context: a server starts one that waited on the same connection from inside the last
     ``send`` of the one before it, where the caller, the tenant and every other variable of that
-    one are still set. And a streamed answer lets others have a turn between its parts.
+    one are still set. And a streamed answer lets others have their turn between its parts.
     """
 
     _VALID_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
@@ -149,7 +155,7 @@ class RequestIdMiddleware:
 
         token = request_id_ctx.set(request_id)
         try:
-            await self.app(scope, receive, _on_start(_with_a_turn_for_others(send), echo))
+            await self.app(scope, receive, _on_start(_with_turns_for_others(send), echo))
         finally:
             request_id_ctx.reset(token)
 
