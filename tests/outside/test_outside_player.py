@@ -547,7 +547,8 @@ def test_a_case_with_half_its_answers_is_red_and_record_leaves_it_alone(folder: 
     (folder / "a.json").write_text(Book.text_of("a.json", content), encoding="utf-8")
     before = texts(folder)["a.json"]
     found = Book(folder).compare(Recited(AS_RECORDED), record=True)
-    assert found.get("a case with an answer to only some of its steps") == ["a: one"]
+    assert found == {"a case with an answer to only some of its steps": ["a: one"]}
+    assert "--" not in report(found), "neither command writes it"
     assert texts(folder)["a.json"] == before
 
 

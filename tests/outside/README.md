@@ -10,7 +10,8 @@ client does. They hold two things ([ADR 0273](../../docs/decisions/0273-the-exam
   asserts a rule about the rows.
 
 `TERP_TEST_POSTGRES_URL` names the server, as it does for every test on PostgreSQL. Its user must be
-a superuser: the rows are put back after each case without checking references meanwhile.
+a superuser: the rows are put back after each case without checking references meanwhile. The app does not
+get the other settings of your machine, nor those of a `.env` beside the example app.
 
 ```bash
 uv run pytest tests/outside
@@ -26,6 +27,10 @@ It names each kind of difference once, over all cases:
    if your change means this: uv run python tests/outside --accept 'answers[].body.detail ...'
 ```
 
+A kind is the place and all that is taken there: `answers[].headers.link is new: "</a>"`, or
+`rows.audit_event[] is new: {...}` with the whole row. So two headers or two rows are two kinds. A header
+`is new` where the answer had none of its own; it may be another value of one in `every-answer.json`.
+
 - **You did not mean it:** the change has a fault. Look at the first case.
 - **You meant it:** run the command under it. It writes that one kind into the files and nothing
   else. Run the test again for the next kind, and read the diff before you commit it: it is what a
@@ -33,6 +38,10 @@ It names each kind of difference once, over all cases:
 
 There is no option that takes every difference. With one, a change with a fault in it would be
 recorded as right by the same command as the change that was meant, and nobody would have read it.
+
+A line such as `a later step needs {1.id}, which answer 1 does not have` has no command. The case stopped
+there, so its later answers and its rows were not compared. When your change means it, take the other
+differences of the case, write the step again by hand, and run the test once more.
 
 ## A case
 
@@ -86,5 +95,6 @@ place here.
 ## Requests that meet
 
 `meet` holds the table that the requests write. Reads go on, so each request reads what it judges
-and then waits. When all wait, it lets go. So they meet on every machine. The assertion is a rule,
-such as "one administrator is left", because which request wins differs per run.
+and then waits. When all wait, it lets go. So they meet on every machine, and `meet` is red when they did
+not. The assertion is a rule, such as "one administrator is left", because which request wins differs per
+run.
