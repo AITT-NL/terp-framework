@@ -3,7 +3,8 @@
 :func:`own_line` finds the app's own code in a traceback, :func:`described` and :func:`said` put
 an error and a refusal into one line, and :func:`beyond_sqlite` tells an app's mistake from
 something only the database the app is deployed on can do. :func:`type_functions` makes such
-cases fewer. :func:`missing_here` tells a mistake from something this machine lacks.
+cases fewer. :func:`missing_here` tells a mistake from something this machine lacks, and
+:func:`excuse` puts these together.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import json
 import pathlib
 import re
 import traceback
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 #: What SQLite says when a statement needs another database, or a second connection writes.
@@ -174,6 +175,17 @@ def missing_here(error: BaseException | None) -> str:
             return f"there is no program {link.filename}"
         if isinstance(link, OSError) and _raised_in(link, "/ctypes/", "/cffi/"):
             return short(link)
+    return ""
+
+
+def excuse(error: BaseException | None, hosts: Sequence[str], root: pathlib.Path) -> str:
+    """Why an answer that failed says nothing about the app, or ``""`` where the app failed."""
+    if hosts:
+        return f"it calls {hosts[0]}, and this check opens no connection"
+    if reason := beyond_sqlite(error, root):
+        return f"SQLite, the database this check runs on, cannot do this: {reason}"
+    if lacks := missing_here(error):
+        return f"this machine lacks what it uses: {lacks}"
     return ""
 
 

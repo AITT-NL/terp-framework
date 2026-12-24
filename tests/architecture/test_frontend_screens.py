@@ -113,10 +113,14 @@ def _gone(process: int, within: float = 5) -> bool:
     return False
 
 
+def _files(root: pathlib.Path) -> set[pathlib.Path]:
+    return {path for path in root.rglob("*") if path.is_file() and "__pycache__" not in path.parts}
+
+
 def test_vitest_is_handed_the_served_app_and_its_report_is_the_verdict(tmp_path, node, monkeypatch):
     root = _frontend(figures(tmp_path / "project"))
     monkeypatch.setenv("FAKE_REPORT", _report(FOUND))
-    before = {path for path in root.rglob("*") if "__pycache__" not in path.parts}
+    before = _files(root)
     code, text = _verify(root)
     assert (code, text) == (0, "3 of the app's 3 routes and 9 of the framework's opened, as an administrator and with "
                                "0 example row(s)")
@@ -135,7 +139,7 @@ def test_vitest_is_handed_the_served_app_and_its_report_is_the_verdict(tmp_path,
     # The report and Vite's cache are outside the project, and go when the check ends.
     for place in (given["report"], given["cache"], seen["scratch"]):
         assert not place.startswith(str(root)) and not pathlib.Path(place).exists()
-    assert {path for path in root.rglob("*") if "__pycache__" not in path.parts} == before
+    assert _files(root) == before
 
 
 def _without(name: str) -> dict[str, str | None]:

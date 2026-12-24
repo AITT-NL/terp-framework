@@ -235,16 +235,23 @@ def run_inspect_decisions(args) -> int:
     return 1 if view["problems"] else 0
 
 
-def run_python(root: pathlib.Path, *args: str, **options: Any) -> subprocess.CompletedProcess[str]:
-    """This interpreter run on *args* at *root*, in a process of its own, its output captured.
+def run_program(root: pathlib.Path, *argv: str, **options: Any) -> subprocess.CompletedProcess[str]:
+    """*argv* run at *root* in a process of its own, its output captured.
 
-    The app's imports and state never reach the process that asks; ``terp verify`` reads only
-    what the child prints or writes. *options* are ``subprocess.run``'s: an environment, a limit,
-    another place for the output.
+    *options* are ``subprocess.run``'s: an environment, a limit, another place for the output.
     """
     return subprocess.run(  # noqa: S603 - fixed interpreter and internal command; root sets only cwd
-        [sys.executable, *args], cwd=root, text=True, check=False, **{"capture_output": True} | options,
+        argv, cwd=root, text=True, check=False, **{"capture_output": True} | options,
     )
+
+
+def run_python(root: pathlib.Path, *args: str, **options: Any) -> subprocess.CompletedProcess[str]:
+    """This interpreter run on *args* at *root* by :func:`run_program`.
+
+    The app's imports and state never reach the process that asks; ``terp verify`` reads only
+    what the child prints or writes.
+    """
+    return run_program(root, sys.executable, *args, **options)
 
 
 def inspect_in_fresh_interpreter(root: pathlib.Path, app_ref: str) -> tuple[dict[str, Any] | None, str]:
@@ -292,6 +299,7 @@ __all__ = [
     "project_level",
     "render_decisions",
     "run_inspect_decisions",
+    "run_program",
     "run_python",
     "verify_decisions",
 ]

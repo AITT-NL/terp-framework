@@ -37,7 +37,7 @@ from terp.cli._appref import load_app, push_app_root
 from terp.cli.backend_reads_errors import (
     beyond_sqlite,
     described,
-    missing_here,
+    excuse,
     no_room,
     own_file,
     own_line,
@@ -135,13 +135,13 @@ class Report:
     def ask(self, operation: str) -> None:
         """*operation* is asked now: end this process if the loop does not come back from it."""
         self.write(asking=operation)
-        self._end_after(self._seconds + _MARGIN_SECONDS)
+        self.end_after(self._seconds + _MARGIN_SECONDS)
 
     def finish(self) -> None:
         self.write(done=True)
-        self._end_after(_ENDING_SECONDS)
+        self.end_after(_ENDING_SECONDS)
 
-    def _end_after(self, seconds: float) -> None:
+    def end_after(self, seconds: float) -> None:
         left = max(self._over - time.monotonic(), 0.1)
         faulthandler.dump_traceback_later(min(seconds, left), exit=True, file=self._held)
 
@@ -156,7 +156,7 @@ class Round:
 
         from terp.cli.decisions import app_module_folders
 
-        self._app, self._admin, self._root, self._report, self._seconds = app, admin, root, report, seconds
+        self.app, self.admin, self.root, self._report, self._seconds = app, admin, root, report, seconds
         self._document = app.openapi()
         self._tables = SQLModel.metadata.tables
         own = app_module_folders(root)
@@ -192,7 +192,7 @@ class Round:
                 "step": "the check could not sign in", "error": "every read of the app answers 401", "line": "",
                 "excused": "the app reads its callers in a way of its own, and not from the framework's accounts",
             })
-        if await self._save_rows():
+        if await self.save_rows():
             await self._open_all(FILLED)
         self._note_unasked()
 
@@ -238,7 +238,7 @@ class Round:
         self._report.ask(operation)
         self._turn += 1
         return await ask(
-            self._app, method, url, token=self._admin.token, seconds=self._seconds, body=body, turn=self._turn,
+            self.app, method, url, token=self.admin.token, seconds=self._seconds, body=body, turn=self._turn,
             keyed=(method.lower(), operation.partition(" ")[2]) in self._keyed,
         )
 
@@ -248,14 +248,10 @@ class Round:
         if answer.unhandled is None and answer.status is not None and answer.status < 400:
             self._opened.add(operation)
             self._left.pop(operation, None)
-        elif answer.hosts:
-            self._leave(operation, f"it calls {answer.hosts[0]}, and this check opens no connection")
-        elif answer.unhandled is None and answer.status is None:
+        elif answer.unhandled is None and answer.status is None and not answer.hosts:
             self._fail(operation, when, f"no answer within {self._seconds:g} seconds")
-        elif reason := beyond_sqlite(error, self._root):
-            self._leave(operation, f"SQLite, the database this check runs on, cannot do this: {reason}")
-        elif lacks := missing_here(error):
-            self._leave(operation, f"this machine lacks what it uses: {lacks}")
+        elif reason := excuse(error, answer.hosts, self.root):
+            self._leave(operation, reason)
         elif answer.unhandled is not None:
             self._fail(operation, when, described(answer.unhandled), answer.unhandled)
         elif answer.status == 500 or (listed and _declared_wrongly(answer)):
@@ -273,7 +269,7 @@ class Round:
             self._left[operation] = reason
 
     def _fail(self, operation: str, when: str, error: str, raised: BaseException | None = None) -> None:
-        line = (own_line(raised, self._root) if raised else "") or self._handler(operation)
+        line = (own_line(raised, self.root) if raised else "") or self._handler(operation)
         self._opened.discard(operation)
         self._left.pop(operation, None)
         self._red[operation] = {"operation": operation, "when": when, "error": error, "line": line}
@@ -283,15 +279,15 @@ class Round:
         from fastapi.routing import iter_route_contexts
 
         method, _, path = operation.partition(" ")
-        for context in iter_route_contexts(self._app.routes):
+        for context in iter_route_contexts(self.app.routes):
             if context.path == path and method in (context.methods or ()):
                 # An object that is called, or a partial, has no code of its own.
                 code = getattr(inspect.unwrap(context.original_route.endpoint), "__code__", None)
-                if code and (file := own_file(code.co_filename, self._root)):
+                if code and (file := own_file(code.co_filename, self.root)):
                     return f"{file}:{code.co_firstlineno}: {code.co_name}"
         return ""
 
-    async def _save_rows(self) -> int:
+    async def save_rows(self) -> int:
         """Save what the app's own POST operations take, in rounds: a row may need another."""
         waiting = []
         for path, described_as in self._operations("post"):
@@ -418,21 +414,29 @@ def _keep_files_in(scratch: pathlib.Path) -> None:
                 storage.register_storage_backend(profile, storage.LocalFilesystemStorage(scratch / "files" / profile))
 
 
-def main(argv: list[str] | None = None) -> None:
-    """``REPORT ANSWER LIMIT``: compose the app, sign in, open every read, and end."""
-    file, seconds, limit = argv or sys.argv[1:]
+def started(argv: list[str]) -> tuple[asyncio.AbstractEventLoop, Report, Round | None]:
+    """``REPORT ANSWER LIMIT``: compose the app and sign in. No round where that failed."""
+    file, seconds, limit = argv
     root, report = pathlib.Path.cwd().resolve(), Report(pathlib.Path(file), float(seconds), float(limit))
     loop = asyncio.new_event_loop()  # before the hook: on Windows a loop connects to itself
     sys.addaudithook(refuse_connections)
     refuse_databases()
     type_functions()
     app, admin = _prepare(root, report)
-    if app is not None:
-        errors = logging.getLogger("terp.errors")
-        errors.disabled = False
-        errors.setLevel(logging.INFO)
-        errors.addHandler(RefusalWitness())
-        loop.run_until_complete(Round(app, admin, root, report, float(seconds)).run())
+    if app is None:
+        return loop, report, None
+    errors = logging.getLogger("terp.errors")
+    errors.disabled = False
+    errors.setLevel(logging.INFO)
+    errors.addHandler(RefusalWitness())
+    return loop, report, Round(app, admin, root, report, float(seconds))
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Open every read, and end."""
+    loop, report, opening = started(argv or sys.argv[1:])
+    if opening is not None:
+        loop.run_until_complete(opening.run())
     report.finish()
 
 
@@ -464,4 +468,4 @@ def _prepare(root: pathlib.Path, report: Report) -> tuple[FastAPI, Administrator
             return None, None
 
 
-__all__ = ["Administrator", "Answer", "Round", "ask", "main", "sign_in"]
+__all__ = ["Administrator", "Answer", "Report", "Round", "ask", "main", "sign_in", "started"]

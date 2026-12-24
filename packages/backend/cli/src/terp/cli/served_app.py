@@ -1,0 +1,95 @@
+"""The process that ``terp verify --only frontend-screens`` starts: it serves one app (ADR 0257).
+
+It makes the app ready as :mod:`terp.cli.backend_reads_child` does, on a scratch database with one
+administrator, and saves the same example rows. Then it serves the app itself on a free port of
+this machine, for the screens to ask. An answer that failed over something that says nothing about
+the app, such as a connection this process refuses, carries the reason in a header.
+
+It ends when its standard input closes, so it never outlives the check that started it.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import pathlib
+import socket
+import sys
+import threading
+import urllib.parse
+from collections.abc import MutableMapping
+from typing import Any
+
+from terp.cli.backend_reads_child import Report, Round, started
+from terp.cli.backend_reads_errors import excuse
+from terp.cli.backend_reads_request import caller, witnessed
+
+#: The header that holds the reason. ``servedApi.ts`` of react-core reads it.
+EXCUSE = b"x-terp-excuse"
+
+
+class Witnessed:
+    """The app, asked as ``backend-reads`` asks it, and with what is known of a failed answer."""
+
+    def __init__(self, app: Any, root: pathlib.Path) -> None:
+        self._app, self._root, self._turn = app, root, 0
+
+    async def __call__(self, scope: MutableMapping[str, Any], receive: Any, send: Any) -> None:
+        self._turn += 1
+        headers = [(b"host", b"localhost"), *(pair for pair in scope["headers"] if pair[0] != b"host")]
+        failed: list[dict[str, Any]] = []
+
+        async def keep_a_failure(message: dict[str, Any]) -> None:
+            """Hold back an answer that refuses: why it does is known when the app is done."""
+            if failed or message.get("status", 0) >= 400:
+                failed.append(message)
+            else:
+                await send(message)
+
+        with witnessed() as answer:
+            try:
+                await self._app({**scope, "headers": headers, "client": caller(self._turn)}, receive, keep_a_failure)
+            except Exception as error:  # the app has answered it, and raises it again for its server
+                answer.unhandled = error
+        reason = excuse(answer.unhandled or answer.refusal, answer.hosts, self._root) if failed else ""
+        if reason:
+            failed[0]["headers"] = [*failed[0]["headers"], (EXCUSE, urllib.parse.quote(reason).encode())]
+        for message in failed:
+            await send(message)
+
+
+async def _serve(opening: Round, report: Report) -> None:
+    """Serve the app until the check closes this process's standard input."""
+    try:
+        import uvicorn
+    except ImportError:
+        return report.write(stopped={
+            "step": "the app could not be served", "excused": "", "line": "",
+            "error": 'uvicorn is not installed, and the image runs the app with it: uv add "uvicorn[standard]"',
+        })
+    server = uvicorn.Server(uvicorn.Config(
+        Witnessed(opening.app, opening.root), log_config=None, access_log=False, lifespan="off", ws="none",
+        timeout_graceful_shutdown=1,
+    ))
+
+    def end_with_the_check() -> None:
+        os.read(0, 1)  # nothing is ever written there, so this returns when it closes
+        server.should_exit = True
+
+    listening = socket.create_server(("127.0.0.1", 0))
+    threading.Thread(target=end_with_the_check, daemon=True).start()
+    report.write(port=listening.getsockname()[1], token=opening.admin.token, saved=list(opening.saved.items()))
+    report.end_after(math.inf)
+    await server.serve(sockets=[listening])
+
+
+def main(argv: list[str] | None = None) -> None:
+    """``REPORT ANSWER LIMIT``: make the app ready, save its example rows, and serve it."""
+    loop, report, opening = started(argv or sys.argv[1:])
+    if opening is not None:
+        loop.run_until_complete(opening.save_rows())
+        loop.run_until_complete(_serve(opening, report))
+    report.finish()
+
+
+__all__ = ["EXCUSE", "Witnessed", "main"]

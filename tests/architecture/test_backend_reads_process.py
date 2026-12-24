@@ -264,7 +264,7 @@ time.sleep(600)
 def test_the_apps_process_ends_by_itself_when_nobody_waits_for_it(tmp_path):
     """As when ``terp verify`` was killed: while the app is composed, and while it answers a read
     that has much longer than the round has left."""
-    child = part("backend_reads")._CHILD
+    child = part("backend_reads").CHILD
     running = {}
     for name in ("composing", "answering"):
         root = figures(tmp_path / name, "" if name == "composing" else HOLDING.format(how="async def"))
