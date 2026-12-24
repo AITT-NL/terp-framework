@@ -1933,7 +1933,8 @@ def test_the_agent_rulebook_and_readme_carry_the_generated_upgrade() -> None:
     a missed render is red under `terp verify --only generated`. Both documents an app reads
     say so, and the rulebook lists the check among the ones a test failure cannot explain."""
     rulebook = (_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8")
-    assert "Eight of the profile's checks ask questions the test suite cannot" in rulebook
+    assert "Nine of the profile's checks ask questions the test suite cannot" in rulebook
+    assert "- `backend-calls` — does a call leave out what its function needs?" in rulebook
     assert "- `backend-reads` — does every read of this app open?" in rulebook
     assert "- `diff-mutation` — would a test notice each line this change writes going wrong?" in rulebook
     assert "`frontend-diff-mutation` asks the same of the lines a change writes under `frontend/src`" in rulebook
