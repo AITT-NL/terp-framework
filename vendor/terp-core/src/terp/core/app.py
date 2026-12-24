@@ -38,7 +38,7 @@ from terp.core.audit import (
     is_durable_audit_sink,
 )
 from terp.core.base_models import OwnedMixin
-from terp.core.config import get_settings
+from terp.core.config import get_settings, unstated_environment
 from terp.core.control_plane import ControlPlane
 from terp.core.db import _guard_session
 from terp.core.errors import (
@@ -1914,7 +1914,7 @@ def create_app(
         check(_validate_durable_leases, lease_store, require_durable_leases)
         check(_validate_durable_schedules, schedule_ledger, require_durable_schedules)
 
-        settings = get_settings()
+        refusals.add(unstated_environment(settings := get_settings()))
         if settings.is_production:
             _warn_unshared_idempotency_in_production(
                 idempotency_store, require_shared_idempotency_store

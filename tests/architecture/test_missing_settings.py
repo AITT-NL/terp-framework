@@ -211,7 +211,7 @@ def read(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
             (error,) = refused.errors()
             for value in given.values():
                 if value != given["ENVIRONMENT"]:
-                    assert not value or value not in str(refused)
+                    assert not value.strip() or value not in str(refused)
             return error["msg"].removeprefix("Value error, ")
         return None
 
