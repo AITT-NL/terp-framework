@@ -1,8 +1,10 @@
 """A test run asks the password hasher once for each password (ADR 0261).
 
 Argon2 is slow on purpose, and an app's tests use the same few passwords all the time. For the
-length of a test session the shipped plugin keeps what the real hasher answered. No answer and
-no stored hash is another one than a deployment gets, and only a test session does it.
+length of a test session the shipped plugin keeps what the real hasher answered. Within one test
+each hash of a password is a new one, as in a deployment, and the next test gets the same ones
+again. No answer and no stored hash is another one than a deployment gets, and only a test
+session does it.
 
 Most of it runs in a subprocess against a throwaway project, as ``test_signing_key_fixture``
 does: what is under test is what the plugin does to *another* run, from the start of its
@@ -11,13 +13,16 @@ session to the end.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import pathlib
 import secrets
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import entry_points
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -134,14 +139,26 @@ def test_the_second_run_is_a_no_op(tmp_path):
     pathlib.Path("seen.txt").write_text(str(seen), encoding="utf-8")
 '''
 
-_WHAT_IS_LEFT = '''
+# A kiosk of the module keeps the first hash of its code, and each test hashes that code twice.
+_TWO_IN_EACH_TEST = '''\
+import json
+import pathlib
 
-from terp.core import _seed_checksum
+import pytest
+
+from terp.capabilities.auth import hash_password
 
 
-def pytest_unconfigure(config):
-    left = len(getattr(_seed_checksum, "_before_stored", ()))
-    pathlib.Path("left.txt").write_text(str(left), encoding="utf-8")
+@pytest.fixture(scope="module", autouse=True)
+def made():
+    made = [[hash_password("one password")]]
+    yield made
+    pathlib.Path("made.json").write_text(json.dumps(made), encoding="utf-8")
+
+
+@pytest.mark.parametrize("nth", range(3))
+def test_two_accounts_with_one_password(nth, made):
+    made.append([hash_password("one password") for _ in range(2)])
 '''
 
 
@@ -201,16 +218,59 @@ def test_what_a_suite_stores_is_a_hash_as_a_deployment_makes_it(tmp_path: pathli
     assert extract_parameters(stored) == extract_parameters(own)
 
 
-def test_a_seed_that_hashes_again_on_every_run_is_still_seen(tmp_path: pathlib.Path) -> None:
-    """A checksum of everything stored forgets the hashes, so the next one has a new salt.
+def test_each_hash_in_a_test_is_a_new_one_and_the_next_test_gets_the_same(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Code that hashes again is seen, as it would be in a deployment, and it is paid for once.
 
-    With the hash of the first run, the second would store the same row, and the test that a
-    second seed run writes nothing would be green over a seed that writes on every boot.
+    No test gets the hash that a wider fixture made: a test that hashes again over a row of that
+    fixture would find its own hash there.
     """
-    _suite(tmp_path, _A_SEED_THAT_WRITES_ON_EVERY_RUN, _COUNTS + _WHAT_IS_LEFT)
+    _suite(tmp_path, _TWO_IN_EACH_TEST)
+    (kept,), first, second, third = json.loads(
+        tmp_path.joinpath("made.json").read_text(encoding="utf-8")
+    )
+    assert len({kept, *first}) == 3
+    assert first == second == third
+    assert _asked(tmp_path) == {"hashes": 3, "checks": 0, "the real hasher is back": True}
+
+
+def test_a_seed_that_hashes_again_on_every_run_is_still_seen(tmp_path: pathlib.Path) -> None:
+    """The test that a second seed run writes nothing is red over a seed that writes each time."""
+    _suite(tmp_path, _A_SEED_THAT_WRITES_ON_EVERY_RUN)
     assert tmp_path.joinpath("seen.txt").read_text(encoding="utf-8") == "True"
     assert _asked(tmp_path) == {"hashes": 2, "checks": 0, "the real hasher is back": True}
-    assert tmp_path.joinpath("left.txt").read_text(encoding="utf-8") == "0"
+
+
+def test_threads_that_ask_at_once_get_a_hash_each(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Six threads and one password: no two get the same hash, and a next test pays for none.
+
+    That holds after a test that broke too. What was asked before the tests is given to none.
+    """
+    turns = itertools.count()
+    real = SimpleNamespace(hash=lambda password: f"{password} {next(turns)}", verify=bool)
+    monkeypatch.setattr(hashing, "_password_hash", real)
+
+    def ask(_: int) -> list[str]:
+        return [hashing.hash_password("one password") for _ in range(500)]
+
+    def ask_at_once() -> set[str]:
+        return {answer for answers in threads.map(ask, range(6)) for answer in answers}
+
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        with getattr(hashing, _CONTEXT)() as one_test, ThreadPoolExecutor(6) as threads:
+            before = ask_at_once()
+            assert len(before) == 3000
+            with pytest.raises(RuntimeError, match="the test broke"), one_test():
+                first = ask_at_once()
+                raise RuntimeError("the test broke")
+            with one_test():
+                assert ask_at_once() == first
+    finally:
+        sys.setswitchinterval(interval)
+    assert len(before | first) == next(turns) == 6000
 
 
 def test_a_suite_turns_it_off_with_a_fixture_of_the_same_name(tmp_path: pathlib.Path) -> None:
@@ -269,7 +329,7 @@ def test_a_production_process_does_nothing_even_when_it_is_asked_to(
         "    print('nothing to open')\n"
         "else:\n"
         "    real = hashing._password_hash\n"
-        "    with context():\n"
+        "    with context() as one_test, one_test():\n"
         "        two = {hashing.hash_password('one password') for _ in range(2)}\n"
         "        print(len(two), hashing._password_hash is real)\n",
         cwd=tmp_path,
@@ -287,14 +347,16 @@ def test_a_process_that_serves_an_app_makes_a_new_hash_every_time() -> None:
         "import terp.core.testing\n"
         "from fastapi.testclient import TestClient\n"
         "from app.main import app\n"
-        "from terp.capabilities.auth import hash_password\n"
+        "from pwdlib import PasswordHash\n"
+        "from terp.capabilities.auth import hashing\n"
         "with TestClient(app) as client:\n"
         "    assert client.get('/health/live').status_code == 200\n"
-        "    print(len({hash_password('one password') for _ in range(2)}))\n",
+        "    two = {hashing.hash_password('one password') for _ in range(2)}\n"
+        "    print(len(two), type(hashing._password_hash) is PasswordHash)\n",
         cwd=_ROOT / "apps" / "example",
         ENVIRONMENT="local",
     )
-    assert printed.split()[-1] == "2"
+    assert printed.split()[-2:] == ["2", "True"]
 
 
 def test_only_the_entry_point_names_the_context() -> None:
