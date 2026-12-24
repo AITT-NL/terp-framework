@@ -597,7 +597,7 @@ def install_security_middleware(
     # the order above is this list read bottom to top. Each ``Middleware(...)`` checks its
     # options against the layer's own constructor, as a direct call would.
     stack = [
-        Middleware(RequestValuesMiddleware),
+        Middleware(RequestValuesMiddleware, after_guard=request_sizes_after_guard),
         Middleware(
             IdempotencyMiddleware,
             store=idempotency_store,

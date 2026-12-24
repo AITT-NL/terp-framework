@@ -85,6 +85,10 @@ def _mounts_after_guard(specs: Sequence[ModuleSpec]) -> list[str]:
     return [f"/api/v1/{spec.name}" for spec in specs if spec.large_body_after_guard]
 
 
+def _is_under(path: str, mounts: Collection[str]) -> bool:
+    return any(path == mount or path.startswith(mount + "/") for mount in mounts)
+
+
 def _envelope(code: str, detail: str) -> dict[str, str]:
     """A middleware-level error body matching the app's ``{code, detail, request_id}``."""
     return {"code": code, "detail": detail, "request_id": request_id_ctx.get() or "-"}
@@ -212,7 +216,7 @@ class RequestSizeLimitMiddleware:
 
     def _takes_a_turn(self, scope: Scope, path: str, declared: int | None) -> bool:
         """Whether the request brings a body to a mount whose cap starts after its guard."""
-        if not any(path == mount or path.startswith(mount + "/") for mount in self._after_guard):
+        if not _is_under(path, self._after_guard):
             return False
         headers = scope.get("headers", [])
         return bool(declared) or any(name == b"transfer-encoding" for name, _ in headers)

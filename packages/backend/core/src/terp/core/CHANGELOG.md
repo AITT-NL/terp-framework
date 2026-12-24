@@ -22,8 +22,9 @@ decision, 0001 onwards.
   not keep, or a number with a digit too many for its column, ended in "An unexpected error
   occurred." It now gets a 422 with the code `value_not_storable`, and `details` names the place, so
   a form shows it there. Texts are judged in a JSON body, a form, a query and a path before your
-  route runs. Every row is judged before it is written, also from a job or a command. A filter never
-  refuses a number for its size: it answers with the rows for which it is true (ADR 0265).
+  route runs. The texts, whole numbers and decimals of a row are judged before it is written, also
+  from a job or a command. A filter on a column of whole numbers never refuses a whole number for
+  its size: it answers with the rows for which it is true (ADR 0265).
 
 - **What the database refuses at the end of a request is a conflict.** A constraint that is checked
   at the commit, and a row that somebody else changed in the meantime, are a 409 now. They were
@@ -497,6 +498,10 @@ decision, 0001 onwards.
 - **A value that cannot be stored** (ADR 0265). An ordinary app has nothing to change. These cases do:
   - A JSON field that takes any content refuses a zero character inside it. Some columns stored it.
     Take it out before you send the content.
+  - A route that reads the bytes of its body itself refuses a zero byte in a body with the type
+    `application/x-www-form-urlencoded`, which is what `curl --data-binary` says when you name no
+    type. Send `Content-Type: application/octet-stream`. A module with `large_body_after_guard=True`
+    takes both.
   - Code around `write_transaction` that catches `IntegrityError` for a constraint checked at the
     commit catches `ConflictError`. The database's error is its cause.
   - A test that expects a 500, or a 201, for one of these requests expects the new answer. So does a
@@ -508,7 +513,8 @@ decision, 0001 onwards.
   `PermissionDeniedError`.
 - **An app where people open their own accounts, without approval, and that declares no role with rank
   10** no longer starts. Nobody who opened an account there could sign in. Declare a role with rank
-  10, or set `SelfService(requires_approval=True)` and give each account its role (ADR 0265).
+  10, or set `SelfService(requires_approval=True)` and give each account its role. An app whose own
+  `UsersService` overrides `create_verified` to give another role starts as before (ADR 0265).
 
 ## 0.54.0 — 2026-12-23
 

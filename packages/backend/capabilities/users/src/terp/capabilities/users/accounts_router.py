@@ -47,7 +47,7 @@ from terp.capabilities.users.operations import (
     ACCOUNTS_VERIFY,
 )
 from terp.capabilities.users.self_service import AccountDeletion, SelfService
-from terp.capabilities.users.service import SIGN_UP_RANK
+from terp.capabilities.users.service import SIGN_UP_RANK, UsersService
 
 _logger = logging.getLogger("terp.capabilities.users.accounts")
 
@@ -175,7 +175,9 @@ def build_accounts_router(declaration: SelfService) -> APIRouter:
             raise
         return AccountOpened(active=user.is_active)
 
-    if not declaration.requires_approval:
+    # An app's own service can give another role here, and only that service knows which.
+    as_the_framework_does = type(declaration.users).create_verified is UsersService.create_verified
+    if as_the_framework_does and not declaration.requires_approval:
         opens_accounts_at(verify, SIGN_UP_RANK)
 
     @router.post("/password-reset", status_code=202, response_model=AccountRequestAccepted)

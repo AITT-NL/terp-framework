@@ -50,6 +50,11 @@ person who sent them could have put them right, had the answer said what to chan
                  "msg": "This text holds a character that cannot be stored. Remove it, or type the text again."}]}
    ```
 
+   A module that sets `ModuleSpec.large_body_after_guard` reads its bodies itself, after the guard
+   (ADR 0251). A body typed as a URL-encoded form is therefore not read before the guard there: a
+   client can give that type to a file it sends as it is. A text in it is judged when its row is
+   written.
+
    The rule is one rule for every text. It also holds for a free JSON field, and on SQLite, which
    would keep the character: an app gets the same answer where it is developed and where it runs.
 2. **A row is judged before it is sent.** Where ADR 0253 looks for an empty required field, the
@@ -64,9 +69,9 @@ person who sent them could have put them right, had the answer said what to chan
    - A column type of the app's own is not judged. It changes the value on its way to the database.
    - A class that an app maps to a query, an alias or a join is judged on the columns the ORM writes
      for it. A value of another table that it only shows is not judged.
-3. **A declared filter never refuses a number for its size.** No row holds that number, and that is
-   the answer: "equal to" finds nothing and "smaller than" finds every row. An ordinary number keeps
-   its statement.
+3. **A declared filter on a column of whole numbers never refuses a whole number for its size.** No
+   row holds that number, and that is the answer: "equal to" finds nothing and "smaller than" finds
+   every row. An ordinary number keeps its statement.
 4. **No refusal repeats the value**, in the answer or in the log.
 
 ### Late refusals and unexpected errors
@@ -99,13 +104,17 @@ person who sent them could have put them right, had the answer said what to chan
     gets the viewer's rank, 10. If the app declares no role with that rank and admits new accounts
     without approval, `create_app` refuses to start and says what to declare. With
     `SelfService(requires_approval=True)` it starts, because an administrator gives each account its
-    role.
+    role. An app whose own `UsersService` has its own `create_verified` starts as well: it can give
+    another role there, which only that service knows. If it gives none, decision 9 answers.
 
 ## Consequences
 
 - A client gets a refusal it can show at the field, where it got an unexpected error.
 - A JSON field that takes any content refuses a zero character inside it. In some columns it was
   stored.
+- A route that reads the bytes of its body itself refuses a zero byte when the client typed the body
+  as a URL-encoded form, unless its module sets `large_body_after_guard`. A type that is
+  neither a form nor JSON is not read.
 - Code around `write_transaction` that catches `IntegrityError` for a deferred constraint catches
   `ConflictError` instead.
 - A clean JSON body costs one search through its bytes. Only a body that may hold such a character
@@ -134,7 +143,8 @@ person who sent them could have put them right, had the answer said what to chan
 
 ## Not covered
 
-- Dates and the types inside a JSON column are not judged, and neither is the length of a text.
+- Dates and the types inside a JSON column are not judged, and neither is the length of a text. The
+  texts in an array column and a Python `float` for a decimal column are not judged either.
 - A bulk write or a Core statement does not pass the check on the row, as in ADR 0253. A refusal of
   the database there is an unexpected error.
 - An app that lets single sign-on create accounts names their rank itself. That rank is not compared

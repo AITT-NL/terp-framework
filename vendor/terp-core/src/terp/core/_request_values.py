@@ -9,13 +9,13 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Final, NoReturn
 from urllib.parse import parse_qsl
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from terp.core._request_size import _send_json_error
+from terp.core._request_size import _is_under, _send_json_error
 from terp.core._storable_values import is_storable, unstorable_text
 
 _FORM: Final = "application/x-www-form-urlencoded"
@@ -61,15 +61,18 @@ class RequestValuesMiddleware:
     JSON body, a URL-encoded form, the query or the path. The body has been parsed by then, so a
     look at its bytes is enough to know that there is none, and only a body that may hold one is
     walked to find the place. A multipart form is not read here: it can be a large upload, which
-    comes after the guard. Its texts are judged where the row is written.
+    comes after the guard. Its texts are judged where the row is written. So are those of a
+    URL-encoded form for a mount in *after_guard*: its routes read the body themselves, after the
+    guard, and a client can give that type to a file it sends as it is.
 
     Nothing else about the request is judged here. Malformed JSON is FastAPI's to report, in the
     shape it already reports it; a body that is declared as something else is not read at all;
     and a request whose client went away mid-body is handed on as it arrived.
     """
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, *, after_guard: Collection[str] = ()) -> None:
         self.app = app
+        self._after_guard = tuple(after_guard)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -79,7 +82,7 @@ class RequestValuesMiddleware:
             await _refuse_text(send, place)
             return
         media_type = _media_type(scope)
-        if media_type == _FORM:
+        if media_type == _FORM and not _is_under(scope.get("path", ""), self._after_guard):
             place_in = _place_in_pairs
         elif _is_json(media_type):
             place_in = _place_in_json
