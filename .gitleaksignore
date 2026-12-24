@@ -45,5 +45,6 @@ a1d66b636b2249b398513dff9b972938b6c23ca5:tests/architecture/test_audit_activity.
 # its signing value as two named constants, which the generic rule reads as an assignment to
 # something secret.
 3543a0298a0cffacf22eb800b4c7ef228d156a41:packages/backend/capabilities/webhooks/src/terp/capabilities/webhooks/schemas.py:generic-api-key:41
+
 # A made-up signed token in the first version of a test of the recorded answers: three short made-up words, no key signed it.
 acfb5a45b340d94e649777177b663545d0be3031:tests/outside/test_outside_player.py:generic-api-key:77
