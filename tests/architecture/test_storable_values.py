@@ -208,7 +208,9 @@ def test_a_number_without_a_limit_has_none(session: Session, deployed: None) -> 
     row = _saved(session, free=Decimal("1E+15"), measure=1e30, count=1)
     assert row.free == Decimal("1E+15")
     row.count = _Sample.count + 1
-    assert _Samples()._save(session, row, AuditAction.UPDATED).count == 2
+    row.amount = _Sample.amount + 1
+    changed = _Samples()._save(session, row, AuditAction.UPDATED)
+    assert (changed.count, changed.amount) == (2, 1)
 
 
 def test_not_a_number_is_what_the_server_keeps(terp_pg_url: str, deployed: None) -> None:

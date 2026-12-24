@@ -246,12 +246,13 @@ def _place_in_pairs(encoded: bytes) -> str | None:
     """
     if b"%00" not in encoded and b"\x00" not in encoded:
         return None
-    for name, value in parse_qsl(encoded.decode("latin-1"), keep_blank_values=True):
-        if not is_storable(name):
-            return ""
-        if not is_storable(value):
-            return name[:_PLACE_MAX]
-    return None
+    pairs = parse_qsl(encoded.decode("latin-1"), keep_blank_values=True)
+    places = (
+        name[:_PLACE_MAX] if is_storable(name) else ""
+        for name, value in pairs
+        if not (is_storable(name) and is_storable(value))
+    )
+    return next(places, None)
 
 
 def _place_in_target(scope: Scope) -> str | None:
