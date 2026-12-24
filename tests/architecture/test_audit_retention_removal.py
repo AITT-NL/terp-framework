@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from contextvars import Context
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -57,8 +58,8 @@ def test_without_a_declared_value_nothing_is_read_or_removed(terp_db_url: str) -
         sent: list[str] = []
         event.listen(engine, "before_cursor_execute", lambda *args: sent.append(args[2]))
         write(engine, None)
-        assert left(engine) == ["5000"]
         assert [statement.split()[0] for statement in sent] == ["INSERT"]
+        assert left(engine) == ["5000"]
 
 
 def test_a_declared_value_nobody_recorded_removes_nothing_and_says_so_once_a_day(
@@ -116,7 +117,7 @@ def test_nothing_goes_before_the_removal_starts(
         add_rows(engine, 101)
         write(engine, 100)
         assert left(engine) == ["101"]
-        record(engine, 100, started=0)
+        record(engine, 100, started=0.001)
         clock.pass_hours(23)
         write(engine, 100)
         assert left(engine) == ["101"]
@@ -278,7 +279,7 @@ def test_two_writes_at_the_same_time_take_different_rows(
         add_rows(engine, *range(101, 1_301))
         with WriteGuardedSession(engine) as first, enter_write_unit(first):
             _persist(first)
-            write(engine, 100)
+            Context().run(write, engine, 100)
             assert len(left(engine)) == 1_000, "the second write took the 200 that were free"
             first.commit()
         assert left(engine) == []
@@ -308,7 +309,7 @@ def test_the_recorded_number_holds_until_the_removal_is_saved(terp_pg_url: str) 
 
 
 def test_a_batch_is_a_thousand_rows_however_the_database_plans_it(terp_pg_url: str) -> None:
-    """A subquery that is planned as the inner side of a loop runs once for every row."""
+    """Here it joins with nothing but loops, where a query inside a DELETE runs for every row."""
     with migrated(terp_pg_url) as engine:
         record(engine, 100)
         add_rows(engine, *range(101, 1_301))

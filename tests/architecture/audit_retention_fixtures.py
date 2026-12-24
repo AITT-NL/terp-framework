@@ -23,6 +23,9 @@ from terp.migrations import grant_runtime_role, upgrade
 #: What the database says when it refuses to change or delete a row of the audit log.
 REFUSED = "append-only"
 
+#: The one row of `audit_retention`, as `terp migrate upgrade` writes it.
+_ROW = "0268a0d1000040008000000000000001"
+
 _TABLE = {
     "postgresql": "SELECT count(*) FROM information_schema.tables WHERE table_name = 'audit_retention'",
     "sqlite": "SELECT count(*) FROM sqlite_master WHERE name = 'audit_retention'",
@@ -79,7 +82,7 @@ def record(engine: Engine, days: int, *, started: float = 1) -> None:
         conn.exec_driver_sql("DELETE FROM audit_retention")
         conn.execute(
             statement,
-            {"id": uuid.uuid4().hex, "now": ago(0), "days": days, "starts_at": ago(started)},
+            {"id": _ROW, "now": ago(0), "days": days, "starts_at": ago(started)},
         )
 
 

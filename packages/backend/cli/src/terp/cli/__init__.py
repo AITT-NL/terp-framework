@@ -3302,9 +3302,9 @@ def main(argv: Sequence[str] | None = None) -> None:
             raise SystemExit(code)
         return
     if args.command == "migrate":
-        from terp.migrations import migrate_main
+        from terp.cli.audit_retention import run_migrate
 
-        migrate_main(args.migrate_args)
+        run_migrate(args.migrate_args)
         return
     if args.command == "jobs" and args.jobs_command == "run":
         emit(

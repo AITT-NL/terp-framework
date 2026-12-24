@@ -23,12 +23,15 @@ from tests.architecture.audit_retention_fixtures import (
 
 _PLANE = "from terp.core import AuditPolicy, ControlPlane\n\ncontrol_plane = ControlPlane(audit={audit})\n"
 
+#: The line over the last statement of the script.
+_END = "-- terp migrate: how long the audit log is kept"
+
 Migrate = Callable[..., tuple[str, str]]
 
 
 @pytest.fixture
 def own_modules() -> Iterator[None]:
-    """The process imports this test's `control_plane` and forgets it afterwards."""
+    """The process finds no `control_plane` but this test's own, and forgets it afterwards."""
 
     def ours() -> dict[str, object]:
         return {n: m for n, m in sys.modules.items() if n.split(".")[0] == "control_plane"}
@@ -36,6 +39,7 @@ def own_modules() -> Iterator[None]:
     path, before = list(sys.path), ours()
     for name in before:
         del sys.modules[name]
+    sys.path[:] = [entry for entry in path if not (pathlib.Path(entry) / "control_plane").exists()]
     yield
     for name in ours():
         del sys.modules[name]
@@ -146,7 +150,7 @@ def test_each_change_of_the_value(migrate: Migrate, engine: Engine) -> None:
     days, starts_at = _recorded(engine)
     assert days == 300
     assert _in_days(starts_at) == pytest.approx(7, abs=0.01), "a lower value waits again"
-    assert "300 days" in out and "no row" in out
+    assert "300 days" in out and "no row is that old" in out
 
     out, _ = migrate("AuditPolicy.default()")
     assert _recorded(engine) is None
@@ -303,7 +307,7 @@ def test_the_sql_script_ends_with_the_same_statement(
     plane = tmp_path / "control_plane.py"
     plane.write_text(_PLANE.format(audit=_keep(100)))
     script = _script(tmp_path, capsys, terp_pg_url)
-    _, found, last = script.partition("-- terp migrate: how long the audit log is kept")
+    _, found, last = script.partition(_END)
     assert found, "the script does not record how long the audit log is kept"
     assert last.strip().startswith("INSERT INTO audit_retention")
 
@@ -320,9 +324,7 @@ def test_the_sql_script_ends_with_the_same_statement(
         sys.path_importer_cache.clear()
         last = _script(tmp_path, capsys, terp_pg_url).rpartition("\n-- terp migrate")[2]
         assert last.strip().endswith("DELETE FROM audit_retention;")
-        assert "how long the audit log is kept" not in _script(
-            tmp_path, capsys, terp_pg_url, "--revision", "heads"
-        )
+        assert _END not in _script(tmp_path, capsys, terp_pg_url, "--revision", "heads")
     finally:
         owner.dispose()
 
@@ -333,7 +335,7 @@ def test_a_script_for_an_app_without_a_control_plane_is_the_script_of_before(
     (tmp_path / "app").mkdir()
     script = _script(tmp_path, capsys, terp_pg_url)
     assert "CREATE TABLE audit_retention" in script
-    assert "how long the audit log is kept" not in script
+    assert _END not in script
 
 
 def test_the_control_plane_view_says_what_happens_to_older_rows(
