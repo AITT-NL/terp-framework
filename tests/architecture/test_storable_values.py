@@ -18,7 +18,20 @@ from typing import Any
 import pytest
 from fastapi import APIRouter, Form, Query
 from fastapi.testclient import TestClient
-from sqlalchemy import BigInteger, Column, Float, Integer, Numeric, SmallInteger, String, text
+from sqlalchemy import (
+    BigInteger,
+    Column,
+    Float,
+    FromClause,
+    Integer,
+    Numeric,
+    SmallInteger,
+    String,
+    inspect,
+    text,
+)
+from sqlalchemy.orm import configure_mappers, registry
+from sqlalchemy.orm.attributes import set_attribute
 from sqlalchemy.types import TypeDecorator
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 from starlette.requests import HTTPConnection
@@ -34,10 +47,12 @@ from terp.core import (
     BaseUpdateSchema,
     FilterField,
     ModuleSpec,
+    OnDelete,
     Page,
     PaginationDep,
     Policy,
     Principal,
+    Ref,
     SessionDep,
     ValidationFailedError,
     WriteSessionDep,
@@ -77,6 +92,14 @@ class _Sample(BaseTable, table=True):
     own: str | None = Field(default=None, sa_type=_Reversed)
 
 
+class _Label(BaseTable, table=True):
+    __tablename__ = "storable_label"
+
+    sample_id: uuid.UUID = Ref("storable_sample.id", on_delete=OnDelete.NO_ACTION)
+    words: str | None = Field(default=None, max_length=80, sa_column_kwargs={"name": "label_text"})
+    copies: int = Field(default=1, sa_type=BigInteger)
+
+
 class _SampleCreate(BaseSchema):
     title: str = Field(default="a", max_length=80)
     count: int = 0
@@ -110,7 +133,7 @@ class _Samples(BaseService[_Sample, _SampleCreate, _SampleUpdate]):
 @pytest.fixture
 def session(terp_db_url: str) -> Iterator[Session]:
     engine = create_engine(terp_db_url)
-    SQLModel.metadata.create_all(engine, tables=[_Sample.__table__])
+    SQLModel.metadata.create_all(engine, tables=[_Sample.__table__, _Label.__table__])
     try:
         with Session(engine) as active:
             yield active
@@ -271,6 +294,133 @@ def test_a_change_is_judged_on_what_it_changes(terp_pg_url: str) -> None:
         )
         assert _reasons(refusal) == {"count": "count is a number outside -2147483648 to 2147483647."}
     engine.dispose()
+
+
+# --------------------------------------------------------------------------- #
+# a class that an app maps itself
+# --------------------------------------------------------------------------- #
+_SAMPLE, _LABEL = _Sample.__table__, _Label.__table__
+_COUNTED = select(_SAMPLE).where(_SAMPLE.c.count >= 0)
+#: The two columns that have no default of their own.
+_REQUIRED = {"whole": Decimal(1), "free": Decimal(1)}
+_NO_NUMBER = f"is a number outside {-(2**63)} to {2**63 - 1}."
+
+
+@pytest.fixture
+def mappings() -> Iterator[registry]:
+    own = registry()
+    yield own
+    own.dispose()
+
+
+def _row(model: type, **values: Any) -> Any:
+    """A new row of a class that is not a SQLModel table, as the ORM makes one."""
+    configure_mappers()
+    row = inspect(model).class_manager.new_instance()
+    for field, value in values.items():
+        set_attribute(row, field, value)
+    return row
+
+
+def _logged(refusal: BaseException | None) -> object:
+    return getattr(refusal, "log_context", None)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [_COUNTED.subquery(), _COUNTED.cte(), _SAMPLE.alias()],
+    ids=["query", "cte", "alias"],
+)
+def test_a_row_written_through_a_query_is_refused_at_its_field(
+    session: Session, mappings: registry, rows: FromClause
+) -> None:
+    """The ORM writes it to the table that the query reads, and the log names that table."""
+
+    class Counted(BaseTable):
+        """A sample that was counted."""
+
+    mappings.map_imperatively(Counted, rows)
+    wrong = {"title": "a\ud83d", "big": 2**63}
+    where = {"table": "storable_sample", "columns": ["title", "big"]}
+    if _on_a_server(session):
+        wrong |= {"note": "a\x00b", "amount": Decimal("99999999.995")}
+        where["columns"] = ["title", "note", "big", "amount"]
+    session.add(_row(Counted, **_REQUIRED, **wrong))
+    refusal = _refusal(session.flush)
+    assert list(_reasons(refusal) or {}) == where["columns"]
+    assert _logged(refusal) == where
+    session.rollback()
+
+    session.add(_row(Counted, **_REQUIRED, title="kept"))
+    assert _refusal(session.flush) is None
+    kept = session.exec(select(Counted)).one()
+    set_attribute(kept, "big", 2**63)
+    refusal = _refusal(session.flush)
+    assert _reasons(refusal) == {"big": f"big {_NO_NUMBER}"}
+    assert _logged(refusal) == {"table": "storable_sample", "columns": ["big"]}
+
+
+def test_a_row_of_a_join_is_refused_by_the_table_of_the_field(session: Session, mappings: registry) -> None:
+    class Labelled(BaseTable):
+        """A sample and its only label."""
+
+    of_both = [name for name in _LABEL.c.keys() if name in _SAMPLE.c]
+    mappings.map_imperatively(
+        Labelled,
+        _SAMPLE.join(_LABEL),
+        properties={name: _SAMPLE.c[name] for name in of_both}
+        | {f"label_{name}": _LABEL.c[name] for name in of_both}
+        | {"id": [_SAMPLE.c.id, _LABEL.c.sample_id], "words": _LABEL.c.label_text},
+    )
+    session.add(_row(Labelled, **_REQUIRED, words="a\ud83d"))
+    refusal = _refusal(session.flush)
+    assert _reasons(refusal) == {"words": _SENTENCE}
+    assert _logged(refusal) == {"table": "storable_label", "columns": ["label_text"]}
+    session.rollback()
+    session.add(_row(Labelled, **_REQUIRED, title="\ude00", copies=2**63))
+    refusal = _refusal(session.flush)
+    assert _reasons(refusal) == {"title": _SENTENCE, "copies": f"copies {_NO_NUMBER}"}
+    assert _logged(refusal) == {
+        "table": "storable_sample, storable_label",
+        "columns": ["title", "copies"],
+    }
+
+
+def test_a_value_of_another_table_that_is_only_shown_is_not_judged(
+    session: Session, mappings: registry
+) -> None:
+    """The ORM does not write it, so nothing is lost by what it holds."""
+
+    class ShownLabel(BaseTable):
+        """A label, and the title of its sample."""
+
+    sample = _saved(session, title="of the sample")
+    beside = _LABEL.outerjoin(_SAMPLE, _LABEL.c.sample_id == _SAMPLE.c.id)
+    mappings.map_imperatively(ShownLabel, select(_LABEL, _SAMPLE.c.title).select_from(beside).subquery())
+    session.add(_row(ShownLabel, sample_id=sample.id, label_text="kept", title="a\ud83d"))
+    assert _refusal(session.flush) is None
+    assert session.exec(select(_Label.words)).all() == ["kept"]
+    assert session.exec(select(_Sample.title)).all() == ["of the sample"]
+    session.add(_row(ShownLabel, sample_id=sample.id, label_text="a\ud83d"))
+    refusal = _refusal(session.flush)
+    assert _reasons(refusal) == {"label_text": _SENTENCE}
+    assert _logged(refusal) == {"table": "storable_label", "columns": ["label_text"]}
+
+
+def test_a_column_with_two_names_is_judged_at_the_field_that_fills_it(
+    session: Session, mappings: registry
+) -> None:
+    class Named(BaseTable):
+        """A sample whose title has another name as well."""
+
+    mappings.map_imperatively(Named, select(_SAMPLE, _SAMPLE.c.title.label("heading")).subquery())
+    session.add(_row(Named, **_REQUIRED, title="a\ud83d", heading="kept"))
+    assert _refusal(session.flush) is None
+    assert session.exec(select(_Sample.title)).all() == ["kept"]
+    session.add(_row(Named, **_REQUIRED, title="kept", heading="a\ud83d"))
+    refusal = _refusal(session.flush)
+    assert _reasons(refusal) == {"heading": _SENTENCE}
+    assert _logged(refusal) == {"table": "storable_sample", "columns": ["title"]}
 
 
 # --------------------------------------------------------------------------- #
