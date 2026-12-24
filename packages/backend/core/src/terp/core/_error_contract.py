@@ -1,9 +1,9 @@
 """What ``openapi.json`` says of an error answer (ADR 0277).
 
-FastAPI writes the document and knows one error, its own 422. Every other refusal of a Terp app
-has the form :func:`~terp.core.errors.build_error_envelope` gives, whatever raised it, so the
-document says that once for each operation of a module, under ``default``. It names no status:
-any service may raise any of them, and a list that is sometimes wrong is worse than none.
+FastAPI writes the document and knows one error, its own 422. The errors of a Terp app have the
+form :func:`~terp.core.errors.build_error_envelope` gives, so the document says that once for each
+operation of a module, under ``default``. It names no status: any service may raise any of them,
+and a list that is sometimes wrong is worse than none.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ def _error_schemas() -> dict[str, Any]:
         "TerpErrorAnswer": {
             "type": "object",
             "title": "TerpErrorAnswer",
-            "description": "The answer to every request that is refused or that fails.",
+            "description": "How the app answers a request that it refuses or that fails.",
             "required": ["code", "detail", "request_id"],
             "properties": {
                 "code": _text("Code", "Which error this is. It is stable: let a program decide by it."),

@@ -263,6 +263,22 @@ def test_an_app_without_modules_gets_no_schema_nobody_names() -> None:
     assert app.openapi() == _as_fastapi_writes_it(app)
 
 
+def test_a_422_that_is_made_right_brings_its_schemas() -> None:
+    """``openapi_extra`` is merged after FastAPI wrote its 422, so here a ``default`` is beside it."""
+    router = APIRouter()
+    own = {"description": "Said by the route."}
+
+    @router.get("/{number}", openapi_extra={"responses": {"default": own}})
+    def one(number: int) -> Thing:
+        return Thing(amount=number)
+
+    document = create_app([ModuleSpec(name="extra", router=router, policy=Policy.default())]).openapi()
+    answers = document["paths"]["/api/v1/extra/{number}"]["get"]["responses"]
+    assert answers["default"] == own
+    assert _schema(answers["422"]) == {"anyOf": [_FIELD_LIST, _ERROR]}
+    assert _ADDED_SCHEMAS <= document["components"]["schemas"].keys()
+
+
 def test_everything_else_in_the_document_is_what_fastapi_writes() -> None:
     app = _app()
     document = app.openapi()
