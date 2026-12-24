@@ -296,6 +296,13 @@ def test_the_spa_image_runs_as_nginx_and_turns_healthy(spa: tuple[str, int]) -> 
     assert status == "healthy", "the image's own HEALTHCHECK is what `docker compose up --wait` reads"
 
 
+def test_the_spa_image_runs_two_nginx_workers(spa: tuple[str, int]) -> None:
+    """Two, whatever the server has (ADR 0263): the base image starts one for every processor."""
+    name, _port = spa
+    listed = rl.run(["docker", "exec", name, "ps", "-o", "args"]).stdout.splitlines()
+    assert len([line for line in listed if line.startswith("nginx: worker process")]) == 2, listed
+
+
 def test_only_the_bundle_is_served(spa: tuple[str, int]) -> None:
     """The base image's ``50x.html`` is gone, so its path is one the bundle has no file for."""
     name, port = spa

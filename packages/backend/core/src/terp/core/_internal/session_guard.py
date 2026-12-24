@@ -59,14 +59,9 @@ from terp.core._lock_bulk import (
     same_physical_connection as same_physical_connection,
 )
 from terp.core._commit_validation import commit_validation
+from terp.core._statement_sql import _entities_in, _mapping_sql, _writes
 from terp.core.row_access import _reading_through
-from terp.core.scoping import (
-    _core_only_reads,
-    _entities_in,
-    _mapping_sql,
-    _writes,
-    apply_row_scope,
-)
+from terp.core.scoping import _core_only_reads, apply_row_scope
 
 
 def record_write(
