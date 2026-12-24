@@ -121,11 +121,24 @@ can route these clients privately while keeping the browser allowlist in place.
 Production is **fail-fast**: with `ENVIRONMENT=production` the app refuses to boot on a
 weak `SECRET_KEY`, `DEBUG=true`, SQLite, CORS `*`, or an insecure refresh cookie
 (`terp.core.config`, mirrored by the structure tests in
-`tests/architecture/test_prod_profile.py`).
+`tests/architecture/test_prod_profile.py`). A `SECRET_KEY` or `DATABASE_URL` it was not given
+is named first, as "not set".
+
+The profile and the generated image set `ENVIRONMENT` themselves. An app you host another way,
+such as a service on a server or an image of your own, has to be told where it runs (ADR 0270):
+
+- Without `ENVIRONMENT` it does not start on a database server. The refusal names
+  `ENVIRONMENT=production`, for where people use the app, and `ENVIRONMENT=local`, for where it
+  is developed.
+- With an `ENVIRONMENT` that is empty in the process, such as a form field left blank, and not
+  given in `.env`, it does not start on any database. The empty value would also hide the one an
+  image sets.
+- With `ENVIRONMENT=staging` it refuses a missing `SECRET_KEY` or `DATABASE_URL`, and an example
+  value as key. The other demands of production do not hold there.
 
 | Variable | Required | Notes |
 |---|---|---|
-| `ENVIRONMENT` | yes | `production` (set by the profile) |
+| `ENVIRONMENT` | yes | `production` (set by the profile and by the generated image); `staging` and `local` are the other two (ADR 0270) |
 | `SECRET_KEY` | yes | ≥ 32 chars; signs access tokens and seals values at rest, each through a key derived for that use (ADR 0055, 0189) |
 | `SECRET_KEY_FALLBACKS` | no | Previous keys, comma-separated, that only **verify** signatures, each for its own lifetime (ADR 0076, 0189); each ≥ 32 chars, never `SECRET_KEY` itself — see [Rotating `SECRET_KEY`](#rotating-secret_key) |
 | `SECRET_KEY_DECRYPT_FALLBACKS` | no | Previous keys, comma-separated, that only **decrypt** values sealed at rest, until `terp secrets reseal` has moved them (ADR 0189); same rules |
@@ -236,8 +249,11 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
   and the schema not behind the code where `migration_readiness` asks, ADR 0221) on
   the API. The profile probes the API on its liveness path and the web tier on its root, and
   a worker or a scheduler on the heartbeat its own loop writes, with `--wait`-able checks
-  and `restart: unless-stopped`. Workers stay out of readiness: a queue nobody drains is a
-  reason to page someone, not to take the API out of the load balancer.
+  and `restart: unless-stopped`. The API is checked every 30 seconds and is unhealthy after
+  three failures in a row. A heartbeat is checked every 15 seconds and is unhealthy after two,
+  so a stuck unit shows at most about 30 seconds after its heartbeat has gone out of date (ADR
+  0263). Workers stay out of readiness: a queue nobody drains is a reason to page someone, not
+  to take the API out of the load balancer.
 - **Stopping a worker or a scheduler:** `docker compose stop` sends SIGTERM; `terp jobs
   worker --forever` finishes the job it runs and gives the rest of its batch back, and
   `terp jobs scheduler` lets its ticks finish. A job that outlives the stop grace is killed
@@ -298,6 +314,17 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
   upload over 1 MiB in its `/tmp` until it is stored, on the container's own disk. If you run it
   with a read-only root, give it a writable `/tmp` with room for the uploads that arrive at one
   time; a `tmpfs` there counts as the container's memory.
+- **Connections at the web tier:** nginx runs two workers with 2,048 connections each, whatever
+  the server has (ADR 0263). A request that goes on to the API uses two, and so does an open
+  live-update stream, for as long as it is open. That is room for about 2,000 open streams. An
+  app with `"build": "own"` can raise it in one of two ways. The first is
+  `NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: "1"` under `web.environment` in its
+  `docker-compose.prod.yml`: nginx then starts one worker for every processor its container may
+  use, each with the same 2,048. That helps from three processors up. With two it changes nothing,
+  with one it halves the number, and with a read-only root it does nothing. The second is to raise
+  `worker_connections` and `worker_rlimit_nofile` in its own `frontend/Dockerfile.prod`, also in
+  the line there that checks the edit. A generated app has no setting for this. It goes to
+  `"build": "own"` first, with `uv run terp deployment adopt --build own`.
 - **Single sign-on:** a production boot with SSO configured refuses an empty
   `OIDC_ALLOWED_EMAIL_DOMAINS`, the email domains whose verified users get an account. Set it
   with the other `OIDC_*` values wherever the app runs as production; with SSO not configured,

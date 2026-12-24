@@ -26,6 +26,11 @@ from __future__ import annotations
 
 import pytest
 
+from terp.core.config import settings
+
+#: Whether this run was told its ENVIRONMENT, read before any test changes the settings.
+_ENVIRONMENT_WAS_GIVEN = "ENVIRONMENT" in settings.model_fields_set
+
 
 @pytest.fixture(autouse=True)
 def _isolate_terp_home(tmp_path_factory, monkeypatch):
@@ -49,3 +54,16 @@ def _no_operator_proxy(monkeypatch):
     """
     monkeypatch.delenv("HTTPS_PROXY", raising=False)
     monkeypatch.delenv("NO_PROXY", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _environment_is_not_left_as_given():
+    """Forget that an earlier test set ``ENVIRONMENT`` on the settings (ADR 0270).
+
+    ``monkeypatch`` puts a setting back by assigning it, and an assigned setting counts as
+    given for the rest of the process. A rig that names a database server and forgets
+    ``ENVIRONMENT`` would then pass or fail by its place in the run. This happens before each
+    test and not after it, because ``monkeypatch`` is undone later than this fixture is.
+    """
+    if not _ENVIRONMENT_WAS_GIVEN:
+        settings.model_fields_set.discard("ENVIRONMENT")

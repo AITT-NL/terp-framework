@@ -6,7 +6,9 @@
   record before the build found that it leaked personal data through filters, missed Core reads
   and froze a context-dependent answer in a cache. It also found claims the code did not
   support. Each finding is either fixed below or recorded as an open gap with its follow-up (see
-  *What the review changed*).
+  *What the review changed*). Decision 6 is amended by
+  [ADR 0266](0266-a-read-is-judged-once-for-each-shape-of-statement.md) (2026-12-24): what follows
+  from a statement's shape is judged once and remembered.
 - **Date:** 2026-11-06.
 - **Relates:** [ADR 0017](0017-non-overridable-scope-predicate-and-registry.md) (the row scope
   every read composes, and the `reads_use_base_query` rule that warns about a read that skips
@@ -253,6 +255,10 @@ reaches it, in that read's context. An owner scope with no actor is no scope, an
 of the process does not decide for the next. The table-to-model lookup is static and rebuilt only
 when a mapper is constructed. A bare `Session`, used for a migration, the CLI or a test, is left
 alone. A Core read of a table with no row scope is allowed.
+
+**Amended by [ADR 0266](0266-a-read-is-judged-once-for-each-shape-of-statement.md).** The session
+remembers per shape of statement which tables it reads past its entities. Whether they carry row
+scope is still asked at every read, in that read's context.
 
 The audit the owner asked for ran the framework's whole suite with the refusal on. No framework
 code path reads a row-scoped table through Core on a request session.

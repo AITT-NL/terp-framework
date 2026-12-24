@@ -5,7 +5,9 @@
   readiness also says when the schema is behind the code, and a store's probe is claimed before
   it waits for a thread) and by
   [ADR 0222](0222-a-refused-start-names-every-refusal-at-once.md) (the build-time half of a
-  schedule's missed-tick setting, `schedules_declare_misfire`). Held by `tests/architecture/test_readiness.py`,
+  schedule's missed-tick setting, `schedules_declare_misfire`). Amended on 2026-12-23 by
+  [ADR 0263](0263-a-health-check-costs-little-and-an-image-ships-pythons-library-compiled.md): the heartbeat
+  check starts with `python -I -S -c` and runs every 15 s with 2 retries (decision 3). Held by `tests/architecture/test_readiness.py`,
   `test_readiness_postgres.py` (the PostgreSQL lane), `test_realtime.py`,
   `test_schedule_misfire.py`, `test_scheduler_adapters.py`, `test_worker_lifecycle.py`,
   `test_worker_heartbeat.py`, `test_cli_jobs.py`, `test_jobs_celery.py`,

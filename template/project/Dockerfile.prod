@@ -85,6 +85,14 @@ ENV ENVIRONMENT=production \
 
 WORKDIR /srv
 
+# Python's own library, compiled like the rest: the official image carries it as source
+# alone, so every process and every health check compiled what it imports of it again (ADR
+# 0263). Python says where it is, because compileall on a directory that is not there does
+# nothing and succeeds. The app imports none of the four directories left out.
+RUN python -m compileall -q -j 0 --invalidation-mode checked-hash \
+    -x '/(site-packages|idlelib|tkinter|turtledemo)/' \
+    "$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')"
+
 # The user the process runs as, created before anything the app changes, so this layer is
 # reused as well. The runtime never writes to the image filesystem (read-only-FS safe).
 # `var/files`, the files capability's default storage root, is a mount point and not image
