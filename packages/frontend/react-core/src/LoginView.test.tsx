@@ -283,15 +283,18 @@ describe("LoginView says why the sign-in did not work", () => {
   });
 
   it("clears the message when the next try starts", async () => {
-    answerSignIn(TOO_MANY);
+    let answer: (response: Response) => void = () => {};
+    const login = vi
+      .fn<() => Promise<Response>>()
+      .mockImplementationOnce(TOO_MANY)
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    answerSignIn(login);
     renderLogin();
     expect(await signInAlert()).toBe(WAIT);
 
-    let answer: (response: Response) => void = () => {};
-    answerSignIn(() => new Promise<Response>((resolve) => (answer = resolve)));
     submit();
-    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    await waitFor(() => expect(login).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("alert")).toBeNull();
     answer(await WRONG_PAIR());
     expect((await screen.findByRole("alert")).textContent).toBe(FAILED);
   });
