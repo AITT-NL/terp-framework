@@ -43,9 +43,11 @@ far away: at least 150 seconds for mutmut, and 300 seconds more than Stryker exp
 reaches it is a very busy machine, or a test that waits for something that no longer comes.
 
 **3. The same holds for memory.** A test of a mutant may use 512 MiB more private memory than the
-untouched run needed at its peak. A loop that fills a list then gets a `MemoryError`, its test
-fails, and it is caught. A process that the system ended for lack of memory has no verdict. In the
-frontend each test process has a limit of its own, which Node sets. A process that reaches it ends
+untouched run needed at its peak. A program that a test starts inherits the limit, so where the
+largest such program needed more, its need counts. A loop that fills a list then gets a
+`MemoryError`, its test fails, and it is caught. The limit never goes above one the process already
+has, and where the system refuses it or does not say what a process uses, there is none. A process
+that the system ended for lack of memory has no verdict. In the frontend each test process has a limit of its own, which Node sets. A process that reaches it ends
 itself, which is a crash, and Stryker tries once more. Only a process that was killed from outside
 has no verdict.
 
@@ -53,8 +55,8 @@ has no verdict.
 
 **5. `diff-mutation` runs the mutants it judges, and no other.** It asks mutmut which mutants it
 makes and which lines each one changes, and names those that touch a changed line. When there is
-none, the check is not applicable and starts no test. The names are compared with mutmut's record
-afterwards: a mutant that was listed and has no verdict is red.
+none, the check is not applicable and starts no test. The number of them is compared with mutmut's
+record afterwards, and a listed mutant without a result is red.
 
 **6. It uses no more workers than there are CPUs for it**: the least of the CPUs the process may run
 on and each quota of its container, rounded down, and at least one. Stryker needs nothing here,
@@ -68,7 +70,10 @@ filter sent to the API, a sort order, a prefilled form.
 
 **8. A frontend mutant that the app's own type check refuses is answered, and counted apart.** The
 type check blocks in the same profile. The plugin asks the app's own `typescript` whether the
-changed file gets more errors than it had. **Where no test covers the mutant it stays red**, so a
+changed file gets more errors than it had. It puts the mutant's text in the place of the old, once
+as it is and once in brackets, and only an expression that gets errors both ways is refused: in
+`a ?? b ?? c` the mutant of the first two is `(a && b) ?? c`, which compiles, and without the
+brackets it does not. **Where no test covers the mutant it stays red**, so a
 new file without a test cannot pass because types refuse its mutants. When that TypeScript does not
 offer the service the plugin uses, every mutant goes to the tests.
 
@@ -82,6 +87,13 @@ An app installs nothing for this and edits nothing. Its counted markers keep wor
 
 - **Windows** has no timer on processor time and no such memory limit. A loop that never ends is
   red there as out of time, not caught.
+- **A system without `/proc`**, such as macOS, has the limit in processor time and not the one in
+  memory.
+- **A suite with a test that uses more than 30 seconds of processor time.** Each test may then use
+  more than 150 seconds, five times that, and the clock can end a loop that never ends first. The
+  check is then red without a verdict, not green. A limit in the test itself answers it.
+- **A program that a test starts and that sets far more memory aside than it uses**, over 512 MiB
+  more, can fail under the memory limit. What it used is known, and not what it set aside.
 - **A program that a test starts** is not counted in the test's processor time. When it never ends,
   the clock ends the test, and that is red.
 - **vitest has a limit of its own for each test**, 5 seconds on the clock by default. On a machine
@@ -113,15 +125,17 @@ An app installs nothing for this and edits nothing. Its counted markers keep wor
 - `terp.cli.diff_mutation` and `terp.cli.diff_mutation_frontend`, their shared report in
   `terp.cli.diff_mutation_report`, and `terp.cli.cpus`. Held by
   `tests/architecture/test_diff_mutation.py`, with the real mutmut: an endless loop, a loop that
-  fills a list in a test and in a fixture, a wait that never ends, a slow test on the untouched
-  code, the mutants that run and the workers, a change no mutant touches, texts, and thirty places
-  in a report. By `tests/architecture/test_diff_mutation_frontend.py`: every status Stryker gives,
+  fills a list in a test and in a fixture, a wait that never ends, also as the only answer, a slow
+  test on the untouched code, a test that starts a large program, a process with a memory limit of
+  its own, the mutants that run and the workers, a mutant that starts above the changed line, a
+  change no mutant touches, texts, and thirty places in a report. By `tests/architecture/test_diff_mutation_frontend.py`: every status Stryker gives,
   the configuration and the reports. By `tests/architecture/test_usable_cpus.py`: made-up container
   quotas.
 - `terp.core._testing_clock`, held by `tests/architecture/test_testing_clock.py`. Only this check
   loads it. An ordinary test run does not have it.
 - `terp_stryker.mjs`, run with the real Stryker by the template-acceptance job: a mutant the type
-  check refuses, an untested file, and a loop whose fault lies outside the loop.
+  check refuses, an untested file, a loop whose fault lies outside the loop, and faults inside a
+  chain of `??` and of `&&`, which the type check must not refuse.
 
 ## Not done
 

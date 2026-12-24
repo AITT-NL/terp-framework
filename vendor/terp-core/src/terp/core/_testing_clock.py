@@ -9,11 +9,13 @@ of that process, which inherits the notes, and there each test gets two limits:
   seconds. A test past it does not end, however busy the machine is, and the system ends its
   process with ``SIGPROF``. mutmut's own limit is on the clock and ends a process with
   ``SIGXCPU``, so the exit code says which of the two it was;
-- private memory: :data:`ROOM` bytes more than the untouched run needed at its peak. A loop that
-  fills a list then gets a ``MemoryError``, which fails its test, before it takes the memory
-  every other program on the machine needs.
+- private memory: :data:`ROOM` bytes more than the untouched run needed at its peak, or than the
+  largest program its tests started, which inherits the limit. A loop that fills a list then gets
+  a ``MemoryError``, which fails its test, before it takes the memory every other program on the
+  machine needs.
 
-Windows has neither limit, and a system without ``/proc`` has only the first.
+Windows has neither limit, and a system without ``/proc`` has only the first. A limit that cannot
+be set is left out: an error here would end the run as if a test had failed on the mutant.
 """
 
 import os
@@ -21,6 +23,7 @@ import re
 import signal
 import time
 from collections.abc import Callable, Generator
+from contextlib import suppress
 from functools import partial
 from pathlib import Path
 
@@ -40,6 +43,8 @@ ROOM = 512 * 1024 * 1024
 _untouched = os.getpid()
 _used: dict[str, float] = {}
 _began = 0.0
+#: The most memory a program the tests started has held on the untouched code, in bytes.
+_programs = 0
 _lift_memory_limit: Callable[[], None] | None = None
 
 
@@ -57,10 +62,14 @@ def _limit_memory() -> None:
     import resource  # not on Windows
 
     own, untouched = _memory(os.getpid()), _memory(_untouched)
-    if own and untouched:
-        room = ROOM + max(0, untouched["Peak"] - own["Size"])
-        hard = resource.getrlimit(resource.RLIMIT_DATA)[1]
-        resource.setrlimit(resource.RLIMIT_DATA, (own["Data"] + room, hard))
+    if not {"Data", "Size"} <= own.keys() or "Peak" not in untouched:
+        return
+    limit = ROOM + max(_programs, own["Data"] + max(0, untouched["Peak"] - own["Size"]))
+    hard = resource.getrlimit(resource.RLIMIT_DATA)[1]
+    if hard != resource.RLIM_INFINITY:
+        limit = min(limit, hard)
+    with suppress(OSError, ValueError):  # Python raises either where the system refuses it.
+        resource.setrlimit(resource.RLIMIT_DATA, (limit, hard))
         _lift_memory_limit = partial(resource.setrlimit, resource.RLIMIT_DATA, (hard, hard))
 
 
@@ -91,8 +100,13 @@ pytest_runtest_setup = pytest_runtest_call = pytest_runtest_teardown = _failing_
 
 def pytest_runtest_logfinish(nodeid: str) -> None:
     """Note what the test used on the untouched code; on a mutant, stop its limit."""
+    global _programs
     setitimer = getattr(signal, "setitimer", None)
     if os.getpid() == _untouched:
         _used[nodeid] = max(_used.get(nodeid, 0.0), time.process_time() - _began)
+        if setitimer:
+            import resource  # not on Windows
+
+            _programs = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * 1024
     elif setitimer:
         setitimer(signal.ITIMER_PROF, 0)

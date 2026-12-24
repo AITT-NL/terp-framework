@@ -101,8 +101,9 @@ _STATUS: dict[int | None, str] = {
 _UNTESTED = "could not find any test case for any mutant"
 
 #: What mutmut's own limit, on the clock, adds to the time a mutant's tests took: it allows 15
-#: times the sum, so at least 150 s. It is there for a test that waits; one that loops meets the
-#: limit in processor time first.
+#: times the sum, so at least 150 s. It is there for a test that waits. One that loops meets the
+#: limit in processor time first, unless some test of the suite uses more than 30 s of it: the
+#: least limit is five times that, and then the clock may end the loop, without a verdict.
 _CLOCK_S = 10.0
 
 #: The mutants not asked about: the ones that only change the wording of a text.

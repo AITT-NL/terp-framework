@@ -675,7 +675,7 @@ def test_a_wait_that_never_ends_has_no_verdict_and_says_what_to_do(
     assert "ran out of time or memory" in first
     assert "Ran out of time or memory, so nobody knows whether a test notices them:\n  app/calc.py: 10" in rest
     assert "`terp verify --profile full --only diff-mutation` again when less is running" in rest
-    assert rest.endswith("give\nthat wait or that loop a limit, so that the test fails.")
+    assert rest.endswith("fills the\nmemory: give that wait or that loop a limit, so that the test fails.")
     assert "waits for something that no longer comes, never ends, or fills the" in rest
     # Never called unnoticed: whatever else is on the line, this one is not in that list.
     unnoticed = sum(status == 0 for status in runs.codes.values())

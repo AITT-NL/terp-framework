@@ -88,16 +88,23 @@ function checker() {
     },
     async check(mutants) {
       const verdicts = {};
-      for (const { id, fileName: file, location, replacement } of mutants) {
+      for (const { id, fileName: file, location, mutatorName, replacement } of mutants) {
         verdicts[id] = { status: "passed" };
         if (!files?.has(file)) continue; // Not a file this tsconfig checks: the tests answer.
         if (!own.has(file)) own.set(file, { count: errors(file), source: service.getProgram().getSourceFile(file) });
         const { count, source } = own.get(file);
         const at = ({ line, column }) => source.getPositionOfLineAndCharacter(line, column);
-        const text = source.text.slice(0, at(location.start)) + replacement + source.text.slice(at(location.end));
-        edited = { file, text };
-        next(file);
-        if (errors(file) > count) verdicts[id] = { status: "compileError", reason: "refused by the type check" };
+        const [before, after] = [source.text.slice(0, at(location.start)), source.text.slice(at(location.end))];
+        // Stryker changes the syntax tree, and this pastes text. `a && b` for `a ?? b` in `a ?? b ?? c`
+        // is `(a && b) ?? c` there, and `a?.b.c` for `a?.b?.c` in `a?.b?.c.d` is still one chain, which
+        // brackets would break. So an expression is refused only when it is refused both ways.
+        const ways = mutatorName === "BlockStatement" ? [replacement] : [replacement, `(${replacement})`];
+        const refused = ways.every((way) => {
+          edited = { file, text: before + way + after };
+          next(file);
+          return errors(file) > count;
+        });
+        if (refused) verdicts[id] = { status: "compileError", reason: "refused by the type check" };
         edited = undefined;
         next(file);
       }

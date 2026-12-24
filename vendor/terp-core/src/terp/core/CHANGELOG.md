@@ -29,8 +29,9 @@ decision, 0001 onwards.
 - **The mutation checks no longer count a test that ran out of time as one that noticed.**
   `diff-mutation` and `frontend-diff-mutation` ask whether a test fails when a line you changed is
   wrong. On a busy machine tests ran out of time, and that counted as a yes. Now a test is limited
-  in the processor time and the memory it uses. A loop that never ends is still caught. What the
-  clock or the system stopped has no verdict: the check is red and says what to do (ADR 0258).
+  in the processor time it uses, and in `diff-mutation` also in the memory. A loop that never ends
+  is still caught. What the clock or the system stopped has no verdict: the check is red and says
+  what to do (ADR 0258).
 
 - **The mutation checks ask less.** `diff-mutation` runs only the mutants on the changed lines, on no
   more workers than the CPUs its container may use. A small change to a large function takes less

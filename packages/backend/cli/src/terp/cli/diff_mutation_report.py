@@ -64,8 +64,8 @@ def red_report(
             *_listed(unfinished),
             "Not finished is not noticed. If there are many, the machine was too busy or too small: run",
             f"`{command}` again when less is running. If the same",
-            "line comes back, its test waits for something that no longer comes, or fills the memory: give",
-            "that wait or that loop a limit, so that the test fails.",
+            "line comes back, its test waits for something that no longer comes, never ends, or fills the",
+            "memory: give that wait or that loop a limit, so that the test fails.",
         ]
     return "\n".join(report)
 
