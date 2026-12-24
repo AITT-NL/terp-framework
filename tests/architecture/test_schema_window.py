@@ -792,10 +792,12 @@ def _search_path(url: str) -> list[str] | None:
             ).first()
     finally:
         engine.dispose()
-    if row is None:
-        return None
-    (setting,) = [entry for entry in row[0] if entry.startswith("search_path=")]
-    return [part.strip().strip('"') for part in setting.removeprefix("search_path=").split(",")]
+    # The database holds other settings too (ADR 0275), so each one is looked at by its name.
+    for setting in row[0] if row is not None else []:
+        if setting.startswith("search_path="):
+            path = setting.removeprefix("search_path=")
+            return [part.strip().strip('"') for part in path.split(",")]
+    return None
 
 
 def test_a_per_module_rollback_writes_nothing_and_keeps_the_newer_schema_on_the_path(

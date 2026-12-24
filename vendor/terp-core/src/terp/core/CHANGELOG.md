@@ -272,6 +272,12 @@ decision, 0001 onwards.
   `tests/outside/`, with the rows each request changes. A change that alters an answer has that
   difference in its own diff (ADR 0273). No package changes.
 
+- **The database server's log is as short as the app's.** `terp migrate upgrade` sets PostgreSQL's
+  `log_error_verbosity` to `terse` for the app's database, once. A refused write is then one line
+  with the rule and one with the statement. The app's own record has the constraint, the table and
+  the column. A value you set yourself stays. A role that may not set it migrates as before, and
+  says once what an administrator can run (ADR 0275).
+
 - **A test run hashes each password once.** A password hash is slow on purpose, and tests use the same
   few passwords all the time. The pytest plugin now keeps what the real hasher answered until the
   run ends. Each hash of a password within one test is still a new one, and the next test gets the
@@ -525,6 +531,14 @@ decision, 0001 onwards.
   mocked 500 without a body.
 - **A sign-in screen of your own** needs no change. If it shows the `message` of the error, it now
   shows the server's sentence where it showed "login failed".
+- **PostgreSQL's own log has fewer lines after the next migration.** `DETAIL`, `HINT`, `QUERY` and
+  `CONTEXT` are left out for the app's database. If you or a tool reads them there, run
+  `ALTER DATABASE <name> SET log_error_verbosity TO 'default'` as a superuser, with the quotes. It
+  stays through every migration. On a managed database `terp migrate upgrade` may say once that its
+  role may not set this. Nothing is wrong then, and nothing has to be done.
+- **A `pg_restore --create` by a role that is no superuser** gets an error for this one setting, and
+  stops there with `--exit-on-error`. Restore as an administrator, or make the database first and
+  leave `--create` out.
 - **A test that compares the hash of a password with one that an earlier test stored** can find two
   equal hashes, and `terp verify` is then red in `backend-tests`. Within one test, and against the
   hash of a fixture of a module or a session, two hashes still differ. A suite that needs a new hash
