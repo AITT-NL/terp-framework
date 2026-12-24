@@ -165,11 +165,14 @@ def run_api_contract_check(project_root: pathlib.Path) -> tuple[int, str]:
 def export_for_client(root: pathlib.Path) -> tuple[int, str]:
     """Export an untracked contract without letting app output corrupt the verify report."""
     from terp.cli.openapi import export_openapi
+    from terp.core import ServiceDeclarationError
 
     try:
         with contextlib.chdir(root), contextlib.redirect_stdout(sys.stderr):
             written = export_openapi(out=CONTRACT_ARTIFACT, app_root=".")
     except SystemExit as refusal:
+        return 1, f"could not export the OpenAPI document: {refusal}"
+    except ServiceDeclarationError as refusal:  # the framework wrote it, so it holds no secret
         return 1, f"could not export the OpenAPI document: {refusal}"
     except Exception as exc:
         return 1, (
