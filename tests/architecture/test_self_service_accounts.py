@@ -10,6 +10,7 @@ expires, a closed account keeps no session, and a half-configured module is refu
 from __future__ import annotations
 
 import re
+import threading
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -19,10 +20,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from sqlalchemy import Column, ForeignKey, Integer, MetaData, Table
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from terp.core import (
+    AuditAction,
     InMemoryThrottleStore,
     InProcessJobQueue,
     JobCatalog,
@@ -36,6 +39,7 @@ from terp.core import (
 )
 from terp.core._internal.session_guard import WriteGuardedSession, record_write
 from terp.core.app import register_error_handlers
+from terp.core.audit import reset_audit_runtime, set_audit_sink
 from terp.core.db import get_session
 from terp.core.jobs import configure_jobs, reset_jobs_runtime
 
@@ -50,9 +54,9 @@ from terp.capabilities.users import (
     UsersService,
     build_accounts_module,
 )
-from terp.capabilities.users import account_tokens
+from terp.capabilities.users import account_tokens, accounts, service
 
-from .write_fixtures import seed_row
+from .write_fixtures import seed_row, seed_rows
 
 _PASSWORD = "a long and unremarkable passphrase"
 _SIGN_UP = "/api/v1/accounts/sign-up"
@@ -318,6 +322,128 @@ def test_a_reset_request_answers_the_same_for_any_address_and_sends_each_one_mes
     assert all(n["Subject"] == "No password to reset" and "#token=" not in n.get_content() for n in notices)
     rows = _rows(engine, AccountToken)
     assert [(row.purpose, row.used_at) for row in rows] == [("reset", None)] * 3, "the same row for every address"
+
+
+@pytest.mark.parametrize("path", [_SIGN_UP, _RESET])
+@pytest.mark.parametrize("email", ["member@example.test", "nobody@example.test"])
+def test_a_request_removes_the_tokens_that_expired_whatever_the_address(
+    engine: Any, mail: CapturingMailTransport, path: str, email: str
+) -> None:
+    """A request leaves a row, and takes away those no link can use any more (ADR 0267)."""
+    _user(engine, "member@example.test")
+    now = datetime.now(UTC)
+    kept = {"open": now + timedelta(minutes=1), "spent, not expired": now + timedelta(minutes=1)}
+    gone = {"expired": now - timedelta(seconds=1), "spent and expired": now - timedelta(days=1)}
+    with Session(engine) as session:
+        for name, expires_at in {**kept, **gone}.items():
+            used_at = now - timedelta(days=2) if name.startswith("spent") else None
+            seed_row(session, AccountToken(purpose="reset", token_hash=name, expires_at=expires_at, used_at=used_at))
+        session.commit()
+    recorded: list[tuple[AuditAction, str]] = []
+    set_audit_sink(lambda _session, record, _policy: recorded.append((record.action, record.target_type)))
+    try:
+        assert _client(engine).post(path, json={"email": email}).status_code == 202
+    finally:
+        reset_audit_runtime()
+
+    left = {row.token_hash for row in _rows(engine, AccountToken)}
+    new = account_tokens.account_token_digests(_token(mail))[0] if "#token=" in mail.sent[-1].get_content() else None
+    assert len(left) == 3 and set(kept) < left and (new is None or new in left)
+    assert recorded == [(AuditAction.CREATED, "AccountToken")], "the request is recorded, the clean-up is not"
+
+
+def test_one_request_removes_at_most_a_thousand_expired_tokens_and_the_oldest_first(
+    engine: Any, mail: CapturingMailTransport
+) -> None:
+    now = datetime.now(UTC)
+    with Session(engine) as session:
+        seed_rows(session, (
+            AccountToken(purpose="reset", token_hash=f"{age} minutes", expires_at=now - timedelta(minutes=age))
+            for age in range(1, 1002)
+        ))
+        session.commit()
+    client = _client(engine)
+
+    assert client.post(_RESET, json={"email": "nobody@example.test"}).status_code == 202
+    assert [row.token_hash for row in _rows(engine, AccountToken) if row.expires_at < now] == ["1 minutes"]
+
+    assert client.post(_RESET, json={"email": "nobody@example.test"}).status_code == 202
+    assert [row.token_hash for row in _rows(engine, AccountToken) if row.expires_at < now] == []
+
+
+@pytest.mark.parametrize("path", [_VERIFY, _CONFIRM])
+def test_a_link_that_expires_while_it_is_redeemed_still_works(
+    engine: Any, mail: CapturingMailTransport, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """Hashing the password takes a moment. In it the link expires, and somebody else's request
+    for a mail removes its row (ADR 0267)."""
+    client = _client(engine)
+    if path == _CONFIRM:
+        _user(engine, "late@example.test", password="an older passphrase of theirs")
+    client.post(_SIGN_UP if path == _VERIFY else _RESET, json={"email": "late@example.test"})
+    token = _token(mail)
+    others: list[int] = []
+
+    def somebody_else_asks_for_a_mail() -> None:
+        with Session(engine) as session:
+            for row in session.exec(select(AccountToken)).all():
+                row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+                session.add(row)
+                record_write(session, row, "fields", "expires_at")
+            session.commit()
+        others.append(client.post(_RESET, json={"email": "nobody@example.test"}).status_code)
+
+    def slowly(password: str) -> str:
+        other = threading.Thread(target=somebody_else_asks_for_a_mail)
+        other.start()
+        other.join(15)
+        return hash_password(password)
+
+    monkeypatch.setattr(accounts if path == _VERIFY else service, "hash_password", slowly)
+    answer = client.post(path, json={"token": token, "password": _PASSWORD})
+
+    assert others == [202]
+    assert answer.status_code == (201 if path == _VERIFY else 204), answer.text
+    (user,) = _rows(engine, User)
+    assert verify_password(_PASSWORD, user.hashed_password)
+    assert client.post(path, json={"token": token, "password": _PASSWORD}).status_code == 400
+
+
+def test_a_request_succeeds_while_a_table_of_the_app_refers_to_an_expired_token(
+    engine: Any, mail: CapturingMailTransport, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The database refuses the clean-up. The token stays, the log says why, and the mail goes out
+    all the same (ADR 0267)."""
+    expired = AccountToken(
+        purpose="reset", token_hash=uuid.uuid4().hex, expires_at=datetime.now(UTC) - timedelta(days=1)
+    )
+    with Session(engine, expire_on_commit=False) as session:
+        seed_row(session, expired)
+        session.commit()
+    note = Table(
+        "app_note",
+        MetaData(),
+        Column("id", Integer, primary_key=True),
+        Column("token_id", ForeignKey(AccountToken.__table__.c.id, name="app_note_token")),
+    )
+    with engine.connect() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys=ON")  # as the framework's own engine does
+    with engine.begin() as connection:
+        note.create(connection)
+        connection.execute(note.insert().values(token_id=expired.id))
+    client = _client(engine)
+
+    with caplog.at_level("WARNING", logger="terp.capabilities.identity.refresh"):
+        answers = [client.post(_RESET, json={"email": f"{name}@example.test"}) for name in ("a", "b", "c")]
+
+    assert [answer.status_code for answer in answers] == [202, 202, 202]
+    assert [sent["To"] for sent in mail.sent] == ["a@example.test", "b@example.test", "c@example.test"]
+    stored = {row.token_hash for row in _rows(engine, AccountToken)}
+    assert len(stored) == 4 and expired.token_hash in stored
+    warnings = [record for record in caplog.records if record.name == "terp.capabilities.identity.refresh"]
+    assert ["identity_account_token" in record.getMessage() for record in warnings] == [True] * 3
+    for value in (expired.id, expired.id.hex, expired.token_hash):
+        assert str(value) not in str([vars(record) for record in warnings])
 
 
 def test_a_relay_that_is_down_fails_every_reset_request_alike(engine: Any, mail: CapturingMailTransport) -> None:
