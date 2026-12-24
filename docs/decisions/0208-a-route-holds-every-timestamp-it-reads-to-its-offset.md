@@ -129,7 +129,8 @@ its place.
   not judge. Such a convertor is the app's own parser, as an early validator is. Starlette's own
   convertors hand a timestamp parameter text.
 - **A dependency put in place through `dependency_overrides`,** the principal provider
-  `create_app` installs that way included. FastAPI reads its parameters only at request time,
+  `create_app` installs that way included (it no longer does, since
+  [ADR 0276](0276-a-request-works-out-its-caller-once.md)). FastAPI reads its parameters only at request time,
   and a provider reads credentials, not timestamps. The `no_dependency_overrides` rule refuses
   the mechanism to an app's own code.
 

@@ -40,7 +40,7 @@ def prepare_idempotency_route(route: APIRoute) -> None:
     endpoint = route.endpoint
     authorizer = getattr(endpoint, _REPLAY_AUTHORIZER, None)
 
-    def check_mode(request: Request) -> None:
+    async def check_mode(request: Request) -> None:
         if getattr(endpoint, _NO_IDEMPOTENCY, False) and "idempotency-key" in request.headers:
             raise IdempotencyNotSupported()
         if replay_response.get() is not None and authorizer is None:

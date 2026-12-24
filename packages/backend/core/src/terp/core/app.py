@@ -5,8 +5,8 @@ Decision 4). An app declares ``ModuleSpec``s; ``create_app`` mounts each router
 behind a guard derived from its ``Policy`` and renders every ``AppError`` as the
 uniform envelope.
 
-Authentication is intentionally *not* here. ``get_principal`` is a seam that
-defaults to unauthenticated and is overridden by the auth capability (or tests);
+Authentication is intentionally *not* here. The policy guard records what the app's
+``principal_provider`` answered, and the ``get_principal`` seam reads that record;
 the kernel owns only the **authorization** check (role vs policy), consistent
 with it owning ``Policy`` / ``Roles``.
 """
@@ -86,7 +86,7 @@ from terp.core._internal.row_reader import bind_request_reader  # arch-allow-no-
 from terp.core.row_access import row_access_refusal
 from terp.core.module_spec import ModuleSpec, Policy, decide
 from terp.core.request_authorization import admit, retain_authorization
-from terp.core.request_authorization import _AUTHORIZATION_SCOPE_KEY, RequestAuthorization, declared_rank_only
+from terp.core.request_authorization import _AUTHORIZATION_SCOPE_KEY, RequestAuthorization, declared_rank_only, request_authorization
 from terp.core.decisions import decision_set_refusal
 from terp.core.passwords import configure_password_policy
 from terp.core.operations import OperationCatalog, OperationCoverage
@@ -160,13 +160,14 @@ class Principal:
         object.__setattr__(self, "role", as_role(self.role))
 
 
-def get_principal() -> Principal | None:
-    """Auth seam: the current principal, or ``None`` when unauthenticated.
+def get_principal(connection: HTTPConnection) -> Principal | None:
+    """Auth seam: the caller the policy guard decided on, or ``None`` when nobody is signed in.
 
-    Defaults to ``None``. The auth capability (or a test) overrides this FastAPI
-    dependency to supply a real principal.
+    The guard records what ``create_app``'s *principal_provider* answered, and this reads that
+    record (ADR 0276). ``None`` where no guard ran. A test may override this dependency.
     """
-    return None
+    context = request_authorization(connection)
+    return None if context is None else context.principal
 
 
 # An attribute stamped on a principal provider that re-validates the token against the
@@ -227,6 +228,7 @@ def build_guard(
         # Resolve the matched endpoint once. Both checks use this exact policy.
         scope = getattr(connection, "scope", None) or {}
         context = RequestAuthorization(
+            principal=principal,
             permission_model=permission_model,
             module_rank=(
                 None
@@ -1698,15 +1700,11 @@ def create_app(
     Every spec's declared ``requires`` are checked against the installed set and
     a missing dependency raises :class:`BootError` before any router is mounted.
 
-    A non-default *principal_provider* is also registered as a dependency
-    override for ``get_principal``, so route-level dependencies that read the
-    caller through the public seam (e.g. ``access.require_permission``) receive
-    the configured principal — not only the policy guard does. That registration
-    happens at composition: outside the ``local`` environment the returned app's
-    ``dependency_overrides`` map is frozen (any later write raises
-    :class:`BootError`, fail closed — the runtime half of the
-    ``no_dependency_overrides`` rule), while local development / test suites keep
-    the writable map as the sanctioned test-only seam.
+    The policy guard asks *principal_provider* once per request and records the caller;
+    ``get_principal`` gives that caller to every route and dependency (ADR 0276). The
+    returned app's ``dependency_overrides`` map is empty. Outside ``local`` it is frozen
+    (any later write raises :class:`BootError`, the runtime half of the
+    ``no_dependency_overrides`` rule); local development and tests may write to it.
 
     *audit_sink* installs the durable audit sink (e.g.
     ``terp.capabilities.audit.persist_audit``). When omitted, audit records are
@@ -2007,8 +2005,6 @@ def create_app(
         request_sizes_after_guard=_mounts_after_guard(collected),
         rate_limit_overrides=_rate_limit_override_map(collected, resolved_plane.security),
     )
-    if principal_provider is not get_principal:
-        app.dependency_overrides[get_principal] = principal_provider
 
     app.state.terp_transition_authority = TransitionAuthority(
         owners, resolved_plane.permissions, permission_enforcer, module_rank_resolver
