@@ -39,7 +39,7 @@ decision, 0001 onwards.
   error. It is now a 403 `undeclared_role`: "This account has a role that this app does not have. Ask
   an administrator to give it another role." The log names the rank and the declared ones. The users
   API, `terp user create` and `terp service-account create` refuse such a rank and list the declared
-  roles (ADR 0265).
+  roles. `terp grant add` warns that a grant to such an account has no effect yet (ADR 0265).
 
 - A file uploaded with only spaces for its name gets the default name, as a file without one does.
 

@@ -1,8 +1,9 @@
 # 0265 — A value that cannot be stored is refused at its field, and a late refusal is a conflict
 
 - **Status:** Proposed on 2026-12-24. Accepted when it is merged. Held by
-  `tests/architecture/test_request_values.py`, `test_storable_values.py`, `test_late_refusals.py`
-  and `test_undeclared_roles.py`, on SQLite and, where the databases differ, on PostgreSQL.
+  `tests/architecture/test_request_values.py`, `test_storable_values.py`, `test_late_refusals.py`,
+  `test_undeclared_roles.py` and `test_cli_grants.py`, on SQLite and, where the databases differ, on
+  PostgreSQL.
 - **Date:** 2026-12-24.
 - **Amends:**
   [ADR 0152](0152-a-json-body-carries-only-finite-numbers.md): its layer is now called
@@ -89,8 +90,9 @@ person who sent them could have put them right, had the answer said what to chan
    credential was checked. The log names the account, its rank and the declared ranks.
 10. **Such a rank is refused where it is given.** The users API answers with a 400 `validation_failed`
     and lists the declared roles in `details`, as the access API does for a permission. `terp user
-    create` and `terp service-account create` name them in their message. An app that was put
-    together without `create_app` has declared no roles to ask, and is not checked.
+    create` and `terp service-account create` name them in their message. `terp grant add` stores a
+    grant for an account that has such a rank already, and warns that it has no effect yet. An app
+    that was put together without `create_app` has declared no roles to ask, and is not checked.
 11. **An app that opens accounts by itself declares the role they get.** An account a visitor opens
     gets the viewer's rank, 10. If the app declares no role with that rank and admits new accounts
     without approval, `create_app` refuses to start and says what to declare. With
