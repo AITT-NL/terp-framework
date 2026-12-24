@@ -50,6 +50,8 @@ def test_the_first_example_fills_what_is_required_and_the_second_everything():
     ({"type": "string", "default": "EUR", "maxLength": 3}, "EUR"),
     ({"type": "string", "enum": ["draft", "sent"]}, "draft"),
     ({"$ref": "#/components/schemas/Status"}, "open"),
+    ({"oneOf": [{"$ref": "#/components/schemas/Status"}, {"type": "null"}]}, "open"),
+    ({"allOf": [{"$ref": "#/components/schemas/Choice"}], "examples": ["closed"]}, "closed"),
     ({"allOf": [{"$ref": "#/components/schemas/Status"}]}, "open"),
     ({"type": "boolean"}, False),
     ({"type": "object", "additionalProperties": {"type": "integer"}}, {}),
@@ -57,6 +59,8 @@ def test_the_first_example_fills_what_is_required_and_the_second_everything():
     ({"type": "string", "format": "email"}, "example2@example.com"),
     ({"type": "string", "format": "uri"}, "https://example.com/2"),
     ({"type": "string", "format": "duration"}, "PT1H"),
+    ({"type": "string", "format": "ipv4"}, "192.0.2.1"),
+    ({"type": "string", "format": "ipv6"}, "2001:db8::1"),
     ({"type": "string", "maxLength": 4}, "Exam"),
     ({"type": "string", "minLength": 12}, "Example 2xxx"),
     ({"type": "string", "pattern": r"^\d+\.\d{2}$"}, "2.00"),
@@ -66,7 +70,8 @@ def test_the_first_example_fills_what_is_required_and_the_second_everything():
     ({"type": "string", "pattern": r"\p{L}+"}, "Example 2"),
 ])
 def test_a_value_is_one_the_field_declares(schema, value):
-    schemas = {"Status": {"type": "string", "enum": ["open", "closed"]}}
+    status = {"type": "string", "enum": ["open", "closed"]}
+    schemas = {"Status": status, "Choice": {**status, "examples": ["open"]}}
     assert example({"field": schema}, schemas=schemas) == {"field": value}
 
 
@@ -112,6 +117,53 @@ def test_a_list_holds_one_and_a_schema_that_holds_itself_ends():
     assert "children" in example({"tree": {"$ref": "#/components/schemas/Node"}}, schemas={"Node": node})["tree"]
 
 
+PART = {"$ref": "#/components/schemas/Part"}
+PART_OR_NOTHING = {"anyOf": [PART, {"type": "null"}]}
+
+
+def _part(inner: dict[str, Any], *required: str) -> dict[str, Any]:
+    """A schema whose field ``inner`` holds the schema itself."""
+    return {"Part": {"type": "object", "properties": {"name": {"type": "string"}, "inner": inner}, "required": ["name", *required]}}
+
+
+def _ending(*args: Any, **options: Any) -> Any:
+    """The example, asserted to have an end."""
+    try:
+        return example(*args, **options)
+    except RecursionError:
+        raise AssertionError("the example has no end") from None
+
+
+def test_a_field_that_holds_its_own_schema_ends_where_it_may_be_left_out_or_empty():
+    for number, schemas in ((2, _part(PART_OR_NOTHING)), (1, _part(PART_OR_NOTHING, "inner")), (2, _part(PART_OR_NOTHING, "inner"))):
+        body = _ending({"part": PART}, number, required=("part",), schemas=schemas)
+        depth, part = 0, body["part"]
+        while part.get("inner"):
+            depth, part = depth + 1, part["inner"]
+        assert part["name"] == f"Example {number}" and depth < 10, body
+
+
+@pytest.mark.parametrize("inner", [PART, {"type": "array", "items": PART, "minItems": 1}], ids=["one", "a list"])
+def test_a_field_that_must_hold_its_own_schema_gets_no_example(inner):
+    with pytest.raises(LookupError, match="inner holds itself without an end") as unknown:
+        _ending({"part": PART}, required=("part",), schemas=_part(inner, "inner"))
+    assert unknown.type is _module().NoExample
+    # A field that may be left out is.
+    assert example({"part": PART}, schemas=_part(inner, "inner")) == {}
+
+
+def test_a_schema_that_is_deep_and_ends_is_filled():
+    names = [f"Level{number}" for number in range(9)]
+    schemas: dict[str, Any] = {"Level9": {"type": "string"}}
+    for number, name in enumerate(names):
+        inner = {"$ref": f"#/components/schemas/Level{number + 1}"}
+        schemas[name] = {"type": "object", "properties": {"inner": inner}, "required": ["inner"]}
+    body = example({"top": {"$ref": "#/components/schemas/Level0"}}, required=("top",), schemas=schemas)["top"]
+    for _ in names:
+        body = body["inner"]
+    assert body == "Example 2"
+
+
 @pytest.mark.parametrize("schema", [{}, {"type": "object"}, {"type": "object", "additionalProperties": True}])
 def test_a_field_that_takes_anything_gets_no_made_up_value(schema):
     """Nothing says what the app reads from it, so an error over it would be the example's."""
@@ -134,6 +186,16 @@ def test_a_reference_is_the_id_of_a_saved_row():
     assert example({"tool_id": REFERENCE, "tool_ids": many}, rows=rows) == {"tool_id": first, "tool_ids": [first]}
     # No foreign key says it, as between two modules; the name does.
     assert example({"customer_id": REFERENCE}, rows=rows) == {"customer_id": second}
+
+
+def test_a_name_that_fits_two_tables_takes_the_newest_row(monkeypatch):
+    metadata = sa.MetaData()
+    for name in ("crm_customer", "shop_customer"):
+        sa.Table(name, metadata, sa.Column("id", sa.Uuid, primary_key=True))
+    monkeypatch.setitem(globals(), "_tables", lambda: dict(metadata.tables))
+    old, new = str(uuid.uuid4()), str(uuid.uuid4())
+    for rows in ({"crm_customer": old, "shop_customer": new}, {"shop_customer": old, "crm_customer": new}):
+        assert example({"customer_id": REFERENCE}, rows=rows) == {"customer_id": new}
 
 
 def test_a_reference_waits_for_its_row_and_then_does_without():

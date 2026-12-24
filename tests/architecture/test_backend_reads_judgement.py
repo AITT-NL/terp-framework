@@ -377,8 +377,8 @@ def downgrade"""), encoding="utf-8")
      "the answer does not fit its response model: ticket.handled_by: Field required", ": latest"),
     ("GET /api/v1/desk/newest", "with nothing saved yet",
      "answers 400 Unknown sort field 'created_at'. Sortable fields: title.", "rows, total = Tickets().list("),
-    ("GET /api/v1/desk/broken", "with nothing saved yet", "answers 500 it broke", ""),
-    ("GET /api/v1/desk/stuck", "with nothing saved yet", "no answer within 3 seconds", ""),
+    ("GET /api/v1/desk/broken", "with nothing saved yet", "answers 500 it broke", ": broken"),
+    ("GET /api/v1/desk/stuck", "with nothing saved yet", "no answer within 3 seconds", ": stuck"),
     ("GET /api/v1/desk/forgotten", "with nothing saved yet", "no such table: never_migrated", "session.exec("),
     ("POST /api/v1/desk/invoices", 'for the example {"amount": 1}', "IndexError: list index out of range",
      "return Figure(value=[10][data.amount])"),
@@ -387,7 +387,7 @@ def test_what_fails_whoever_asks_is_red_with_the_apps_own_line(operation, when, 
     code, output, _ = desk()
     said = entry(split(output)[0], operation)
     assert code == 1 and f"{operation} {when}: " in said and error in said, output
-    assert not line or ("app/modules/desk/module.py:" in said and line in said), output
+    assert "app/modules/desk/module.py:" in said and line in said, output
 
 
 @pytest.mark.parametrize(("operation", "reason"), [
@@ -402,7 +402,6 @@ def test_what_fails_whoever_asks_is_red_with_the_apps_own_line(operation, when, 
     ("GET /api/v1/desk/words", "SQLite, the database this check runs on, cannot do this: "),
     ("GET /api/v1/desk/series", "cannot do this: no such table: generate_series"),
     ("GET /api/v1/desk/search", "cannot do this: no such table: ticket_search"),
-    ("GET /api/v1/desk/length", "cannot do this: unsupported operand type(s) for *: 'float' and 'decimal.Decimal'"),
     ("GET /api/v1/desk/age", "cannot do this: can't subtract offset-naive and offset-aware datetimes"),
     ("GET /api/v1/desk/licence", "this machine lacks what it uses: the variable EXAMPLE_LICENCE is not set"),
     ("GET /api/v1/desk/months/{month}", "it needs month"),
@@ -426,12 +425,13 @@ def test_what_can_be_right_is_named_and_not_red(operation, reason):
 
 def test_what_opens_is_not_named():
     """The list, the detail of a saved row, also one whose create then calls out, an answer that
-    has no end, a read that does without the host it could not reach, a field that brings its own
-    example, an operation that takes one of the two examples, and an action, which is never
+    has no end, a read that does without the host it could not reach, an average that is multiplied
+    by an amount, a field that brings its own example, an operation that takes one of the two examples, and an action, which is never
     pressed."""
     code, output, _ = desk()
     assert code == 1, output
     for operation in ("GET :", "GET {ticket_id}:", "GET export", "GET letters/{letter_id}", "GET cached-rates",
+                      "GET length",
                       "POST :", "POST seasons", "POST visits", "POST refresh"):
         assert operation.replace(" ", " /api/v1/desk/") not in output, output
     assert "with 6 example row(s)" in output, output
