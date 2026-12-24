@@ -326,7 +326,7 @@ def _asked(tmp_path: pathlib.Path, mutmut: _Mutmut, lines: int, *, places=(), ne
 
 @pytest.fixture
 def _scratch_contracts(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(tool, "_contracts_in", lambda root: pathlib.Path("packages/spec/src"))
+    monkeypatch.setattr(tool, "_contracts_in", lambda root: pathlib.Path("contracts"))
 
 
 @pytest.mark.usefixtures("_scratch_contracts")
@@ -460,7 +460,7 @@ def _really_asked(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, files
     _project(tmp_path / "repo", files)
     monkeypatch.setattr(tool, "TESTS", ("tests",))
     monkeypatch.setattr(tool, "CAP", 1)  # a whole package has no limit
-    monkeypatch.setattr(tool, "_contracts_in", lambda root: pathlib.Path("packages/spec/src"))
+    monkeypatch.setattr(tool, "_contracts_in", lambda root: pathlib.Path("contracts"))
     return ask(tmp_path / "repo", tmp_path / "work", "arch", since=None, children=2)
 
 
