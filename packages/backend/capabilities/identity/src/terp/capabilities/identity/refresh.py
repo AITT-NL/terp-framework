@@ -23,7 +23,8 @@ import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete
+from sqlalchemy import ColumnElement, delete
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
 from terp.capabilities.auth import (
@@ -55,6 +56,14 @@ def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
+def _delete(
+    session: Session, model: type[RefreshToken] | type[AccountToken], rows: ColumnElement[bool]
+) -> int:
+    with enter_write_unit():
+        result = session.execute(delete(model).where(rows), execution_options={"synchronize_session": False})  # arch-allow-mutations-emit-audit: removes token rows that ended, session infra without an audit record of its own; rides enter_write_unit, not BaseService
+    return int(result.rowcount)
+
+
 def remove_expired(
     session: Session,
     model: type[RefreshToken] | type[AccountToken],
@@ -68,19 +77,37 @@ def remove_expired(
     it has expired.
 
     At most *limit* rows go, the ones that ended first. A row another transaction holds is
-    left for the next call, so two sign-ins never wait for each other. With ``None`` every
-    ended row goes, and one that is held is waited for.
+    left for the next call, so two sign-ins never wait for each other. When the database
+    refuses the statement, as for a reference from a table of the app that has no ``ON DELETE
+    CASCADE`` or ``SET NULL``, they all stay and the log says so: the caller's own write does
+    not depend on it.
+
+    With ``None`` every ended row goes, one that is held is waited for, and a refusal is raised.
 
     It joins the caller's write and never commits: a caller that rolls back keeps the rows.
     """
     ends_at = col(_ENDS_AT[model])
     ended = ends_at <= datetime.now(UTC)
-    if limit is not None:
-        oldest = select(model.id).where(ended).order_by(ends_at).limit(limit)
-        ended = col(model.id).in_(oldest.with_for_update(skip_locked=True))
-    with enter_write_unit():
-        result = session.execute(delete(model).where(ended), execution_options={"synchronize_session": False})  # arch-allow-mutations-emit-audit: removes token rows that ended, session infra without an audit record of its own; rides enter_write_unit, not BaseService
-    return int(result.rowcount)
+    if limit is None:
+        return _delete(session, model, ended)
+    oldest = select(model.id).where(ended).order_by(ends_at).limit(limit)
+    # This first writes what waits in the session, so it stays outside the ``try``: a refusal
+    # of that is about the caller's own row, and the caller hears it.
+    savepoint = session.begin_nested()
+    try:
+        with savepoint:
+            return _delete(session, model, col(model.id).in_(oldest.with_for_update(skip_locked=True)))
+    except IntegrityError as exc:
+        # The constraint's name and nothing else: the driver's text may repeat a row (ADR 0253).
+        constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        _logger.warning(
+            "expired_rows_kept: %s keeps rows that ended, because the database refused to delete "
+            "them (constraint %s). A reference to this table needs ON DELETE CASCADE or SET NULL "
+            "(ADR 0267)",
+            model.__tablename__,
+            constraint or "not named by the database",
+        )
+        return 0
 
 
 class RefreshTokenService:
@@ -128,9 +155,12 @@ class RefreshTokenService:
             ).first()
             if row is None:
                 return None
+            # Read once, here: the commit below expires the row, and as soon as it has released
+            # the lock another person's sign-in may remove it (ADR 0267).
+            user_id, family_id = row.user_id, row.family_id
             family_revoked = session.exec(
                 select(RefreshToken.id).where(
-                    RefreshToken.family_id == row.family_id,
+                    RefreshToken.family_id == family_id,
                     RefreshToken.revoked_at.is_not(None),  # type: ignore[attr-defined]
                 ).limit(1)
             ).first() is not None
@@ -143,13 +173,13 @@ class RefreshTokenService:
                 # A revoked family or spent token replayed outside the race window —
                 # the theft signal. Kill the whole family and surface it to operators: this is a
                 # security event, not a routine 401.
-                self._revoke_family(session, row.family_id, now)
+                self._revoke_family(session, family_id, now)
                 self._commit_if_outermost(session, outermost)
                 _logger.warning(
                     "refresh_token_reuse_detected: revoked refresh-token family "
                     "%s for user %s (ADR 0054 reuse-detection)",
-                    row.family_id,
-                    row.user_id,
+                    family_id,
+                    user_id,
                 )
                 return None
             if _as_utc(row.expires_at) <= now or _as_utc(row.family_expires_at) <= now:
@@ -160,12 +190,12 @@ class RefreshTokenService:
                 # Capture before minting/resolving a principal: reading a new epoch
                 # afterwards would let a concurrent reset reopen the session.
                 token_version = session.exec(
-                    select(User.token_version).where(User.id == row.user_id, User.is_active)
+                    select(User.token_version).where(User.id == user_id, User.is_active)
                 ).first()
             if token_version is None or not self._epoch_is_current(
-                session, row.user_id, token_version
+                session, user_id, token_version
             ):
-                self._revoke_family(session, row.family_id, now)
+                self._revoke_family(session, family_id, now)
                 self._commit_if_outermost(session, outermost)
                 return None
             if row.used_at is None:
@@ -173,11 +203,10 @@ class RefreshTokenService:
                 session.add(row)  # arch-allow-mutations-emit-audit: refresh-token session infra (like the outbox) rides enter_write_unit, not BaseService — it is not a BaseTable domain aggregate
                 record_write(session, row, "fields", "used_at")
             new_raw = self._mint(
-                session, row.user_id, row.family_id, _as_utc(row.family_expires_at), now,
-                token_version,
+                session, user_id, family_id, _as_utc(row.family_expires_at), now, token_version
             )
             self._commit_if_outermost(session, outermost)
-            return RefreshRotation(user_id=row.user_id, token=new_raw, token_version=token_version)
+            return RefreshRotation(user_id=user_id, token=new_raw, token_version=token_version)
 
     def revoke_presented(self, session: Session, raw_token: str) -> None:
         """Revoke the presented token's entire family, including live successors.
@@ -221,7 +250,8 @@ class RefreshTokenService:
         family cap is refused as expired before the spent-token check matters). Spent and
         revoked rows *inside* a live family are deliberately kept — they are the tripwire
         reuse-detection fires on. Nothing has to call this: every sign-in removes up to 1,000
-        of these rows (ADR 0267). It empties an old table in one go.
+        of these rows (ADR 0267). It empties an old table in one go, and raises when the
+        database refuses that.
         """
         with enter_write_unit() as outermost:
             removed = remove_expired(session, RefreshToken, limit=None)
