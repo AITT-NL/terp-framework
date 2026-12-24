@@ -19,8 +19,8 @@ literal, and a declared permission is the only kind ``terp grant`` can offer or 
 this docstring once showed is rejected by ``Permission``'s own validator.
 
 It reads the caller through the kernel's public ``get_principal`` seam, which
-``create_app`` points at the configured provider (e.g. the auth capability), so
-this capability never imports auth.
+gives the caller the policy guard decided on, whichever provider the app has (e.g. the
+auth capability), so this capability never imports auth.
 """
 
 from __future__ import annotations

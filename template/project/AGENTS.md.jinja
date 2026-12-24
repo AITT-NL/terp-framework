@@ -28,7 +28,8 @@ row scoping for you, with precise, fixable messages.
 {%- else -%}
 - **Layout: blank shell** — no starter module; `frontend/src/modules/home` renders a
   welcome page at `/`. Build the first real module with `uv run terp new module <name>`
-  and replace the welcome page (or point `/` at your first real screen).
+  and replace the welcome page and its test, `Home.test.tsx` (or point `/` at your first
+  real screen).
 {%- endif %}
 {%- else -%}
 - **API only** (ADR 0202) — this app has no frontend of its own: its clients are a native
