@@ -1,0 +1,406 @@
+{
+  "cases": [
+    {
+      "name": "the list says what the reader may do next",
+      "steps": [
+        {
+          "as": "editor2",
+          "call": "GET /api/v1/quotes/",
+          "answer": {
+            "status": 200,
+            "body": {
+              "items": [
+                {
+                  "id": "<quote 1>",
+                  "tenant_id": "<tenant acme>",
+                  "created_at": "2026-01-05T09:22:00Z",
+                  "updated_at": "2026-01-05T09:22:00Z",
+                  "version": 1,
+                  "note": "draft",
+                  "status": "draft",
+                  "discount_pct": "0.00",
+                  "revenue": "100.00",
+                  "material_cost": "40.00",
+                  "labour_cost": "20.00",
+                  "margin": "40.00",
+                  "available_transitions": ["approved"]
+                },
+                {
+                  "id": "<quote 2>",
+                  "tenant_id": "<tenant acme>",
+                  "created_at": "2026-01-05T09:23:00Z",
+                  "updated_at": "2026-01-05T09:23:00Z",
+                  "version": 1,
+                  "note": "approved",
+                  "status": "approved",
+                  "discount_pct": "0.00",
+                  "revenue": "100.00",
+                  "material_cost": "40.00",
+                  "labour_cost": "20.00",
+                  "margin": "40.00",
+                  "available_transitions": ["draft"]
+                },
+                {"id": "<quote 3>", "tenant_id": "<tenant acme>", "created_at": "2026-01-05T09:24:00Z", "updated_at": "2026-01-05T09:24:00Z", "version": 1, "note": "ordered", "status": "ordered", "discount_pct": "0.00", "revenue": "100.00", "material_cost": "40.00", "labour_cost": "20.00", "margin": "40.00", "available_transitions": []}
+              ],
+              "total": 3,
+              "skip": 0,
+              "limit": 50
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "the list of another organisation",
+      "steps": [
+        {
+          "as": "elsewhere",
+          "call": "GET /api/v1/quotes/",
+          "answer": {
+            "status": 200,
+            "body": {
+              "items": [
+                {"id": "<quote 4>", "tenant_id": "<tenant globex>", "created_at": "2026-01-05T09:25:00Z", "updated_at": "2026-01-05T09:25:00Z", "version": 1, "note": "draft", "status": "draft", "discount_pct": "0.00", "revenue": "100.00", "material_cost": "40.00", "labour_cost": "20.00", "margin": "40.00", "available_transitions": []}
+              ],
+              "total": 1,
+              "skip": 0,
+              "limit": 50
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a new one has its margin worked out",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "POST /api/v1/quotes/",
+          "body": {"note": "New", "revenue": "100.50", "material_cost": "40", "labour_cost": "20.25"},
+          "answer": {
+            "status": 201,
+            "body": {"id": "<id 1>", "tenant_id": "<tenant acme>", "created_at": "<now>", "updated_at": "<now>", "version": 1, "note": "New", "status": "draft", "discount_pct": "0.00", "revenue": "100.50", "material_cost": "40.00", "labour_cost": "20.25", "margin": "40.25", "available_transitions": []}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {
+              "rules": {"quotes.margin": "sha256:98827faef0bd8e71d3af05941a9cc025812eca4abaddfdaf247f41c8810dbf63", "quotes.status-flow": "sha256:ad50161fd1a3344601244e5fa8662dd9aeda25bc74bafc7b26e6a14ada6cb944", "quotes.draft-archive": "sha256:85c361c67db87903033471a0b3b1e7d8af4d7b530bb7c6729bd440f08612d6f2", "quotes.discount-ceiling": "sha256:0a95599efee24e373d6d1b6aa420c01f5f5a95f76976a2c3ec3ac7138cf4015d"},
+              "action": "created",
+              "actor_id": "<editor>",
+              "target_id": "<id 1>",
+              "created_at": "<now>",
+              "request_id": "<request 1>",
+              "target_type": "Quote"
+            }
+          }
+        ],
+        "sales_quote": [
+          {
+            "new": {"id": "<id 1>", "note": "New", "margin": 40.25, "status": "draft", "revenue": 100.5, "version": 1, "tenant_id": "<tenant acme>", "created_at": "<now>", "updated_at": "<now>", "labour_cost": 20.25, "discount_pct": 0.0, "material_cost": 40.0}
+          }
+        ]
+      }
+    },
+    {
+      "name": "a margin that is sent",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "POST /api/v1/quotes/",
+          "body": {"note": "New", "margin": "99"},
+          "answer": {
+            "status": 422,
+            "body": {
+              "detail": [
+                {
+                  "type": "extra_forbidden",
+                  "loc": ["body", "margin"],
+                  "msg": "Extra inputs are not permitted",
+                  "input": "99"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "too much discount",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "POST /api/v1/quotes/",
+          "body": {"note": "New", "discount_pct": "25.01"},
+          "answer": {
+            "status": 400,
+            "body": {
+              "code": "validation_failed",
+              "detail": "The submitted data is invalid.",
+              "request_id": "<request 1>",
+              "details": [
+                {"code": "quotes.discount-ceiling", "loc": "discount_pct", "msg": "A discount above 25% is refused."}
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a new one that is approved already",
+      "steps": [
+        {
+          "as": "editor2",
+          "call": "POST /api/v1/quotes/",
+          "body": {"note": "New", "status": "approved"},
+          "answer": {
+            "status": 400,
+            "body": {
+              "code": "validation_failed",
+              "detail": "The submitted data is invalid.",
+              "request_id": "<request 1>",
+              "details": [
+                {"code": "quotes.status-flow", "loc": "status", "msg": "A quote starts in draft and needs approval before it can be ordered."}
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "other costs give another margin",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "PATCH /api/v1/quotes/<quote 1>",
+          "body": {"version": 1, "labour_cost": "30"},
+          "answer": {
+            "status": 200,
+            "body": {"id": "<quote 1>", "tenant_id": "<tenant acme>", "created_at": "2026-01-05T09:22:00Z", "updated_at": "<now>", "version": 2, "note": "draft", "status": "draft", "discount_pct": "0.00", "revenue": "100.00", "material_cost": "40.00", "labour_cost": "30.00", "margin": "30.00", "available_transitions": []}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {
+              "rules": {"quotes.margin": "sha256:98827faef0bd8e71d3af05941a9cc025812eca4abaddfdaf247f41c8810dbf63"},
+              "action": "updated",
+              "actor_id": "<editor>",
+              "target_id": "<quote 1>",
+              "created_at": "<now>",
+              "request_id": "<request 1>",
+              "target_type": "Quote"
+            }
+          }
+        ],
+        "sales_quote": [
+          {
+            "changed": "<quote 1>",
+            "margin": [40.0, 30.0],
+            "version": [1, 2],
+            "updated_at": ["2026-01-05T09:22:00+00:00", "<now>"],
+            "labour_cost": [20.0, 30.0]
+          }
+        ]
+      }
+    },
+    {
+      "name": "approving without the right",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "PATCH /api/v1/quotes/<quote 1>",
+          "body": {"version": 1, "status": "approved"},
+          "answer": {
+            "status": 403,
+            "body": {
+              "code": "permission_denied",
+              "detail": "You do not have permission to perform this action.",
+              "request_id": "<request 1>",
+              "details": [
+                {"code": "quotes.status-flow", "loc": "status", "msg": "A quote starts in draft and needs approval before it can be ordered."}
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "approving and opening again",
+      "steps": [
+        {
+          "as": "editor2",
+          "call": "PATCH /api/v1/quotes/<quote 1>",
+          "body": {"version": 1, "status": "approved"},
+          "answer": {
+            "status": 200,
+            "body": {
+              "id": "<quote 1>",
+              "tenant_id": "<tenant acme>",
+              "created_at": "2026-01-05T09:22:00Z",
+              "updated_at": "<now>",
+              "version": 2,
+              "note": "draft",
+              "status": "approved",
+              "discount_pct": "0.00",
+              "revenue": "100.00",
+              "material_cost": "40.00",
+              "labour_cost": "20.00",
+              "margin": "40.00",
+              "available_transitions": ["draft"]
+            }
+          }
+        },
+        {
+          "as": "editor2",
+          "call": "PATCH /api/v1/quotes/<quote 1>",
+          "body": {"version": 2, "status": "draft"},
+          "answer": {
+            "status": 200,
+            "body": {
+              "id": "<quote 1>",
+              "tenant_id": "<tenant acme>",
+              "created_at": "2026-01-05T09:22:00Z",
+              "updated_at": "<now>",
+              "version": 3,
+              "note": "draft",
+              "status": "draft",
+              "discount_pct": "0.00",
+              "revenue": "100.00",
+              "material_cost": "40.00",
+              "labour_cost": "20.00",
+              "margin": "40.00",
+              "available_transitions": ["approved"]
+            }
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {
+              "rules": {"quotes.status-flow": "sha256:ad50161fd1a3344601244e5fa8662dd9aeda25bc74bafc7b26e6a14ada6cb944", "quotes.draft-archive": "sha256:85c361c67db87903033471a0b3b1e7d8af4d7b530bb7c6729bd440f08612d6f2"},
+              "action": "updated",
+              "actor_id": "<editor2>",
+              "target_id": "<quote 1>",
+              "created_at": "<now>",
+              "request_id": "<request 1>",
+              "target_type": "Quote"
+            }
+          },
+          {
+            "new": {
+              "rules": {"quotes.status-flow": "sha256:ad50161fd1a3344601244e5fa8662dd9aeda25bc74bafc7b26e6a14ada6cb944", "quotes.draft-archive": "sha256:85c361c67db87903033471a0b3b1e7d8af4d7b530bb7c6729bd440f08612d6f2"},
+              "action": "updated",
+              "actor_id": "<editor2>",
+              "target_id": "<quote 1>",
+              "created_at": "<now>",
+              "request_id": "<request 2>",
+              "target_type": "Quote"
+            }
+          }
+        ],
+        "sales_quote": [
+          {
+            "changed": "<quote 1>",
+            "version": [1, 3],
+            "updated_at": ["2026-01-05T09:22:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ordering without the right",
+      "steps": [
+        {
+          "as": "editor2",
+          "call": "PATCH /api/v1/quotes/<quote 2>",
+          "body": {"version": 1, "status": "ordered"},
+          "answer": {
+            "status": 403,
+            "body": {
+              "code": "permission_denied",
+              "detail": "You do not have permission to perform this action.",
+              "request_id": "<request 1>",
+              "details": [
+                {"code": "quotes.status-flow", "loc": "status", "msg": "A quote starts in draft and needs approval before it can be ordered."}
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a draft is archived and gone from the list",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "DELETE /api/v1/quotes/<quote 1>",
+          "answer": {"status": 204}
+        },
+        {
+          "as": "editor",
+          "call": "GET /api/v1/quotes/<quote 1>",
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {
+              "rules": {"quotes.draft-archive": "sha256:85c361c67db87903033471a0b3b1e7d8af4d7b530bb7c6729bd440f08612d6f2"},
+              "action": "deleted",
+              "actor_id": "<editor>",
+              "target_id": "<quote 1>",
+              "created_at": "<now>",
+              "request_id": "<request 1>",
+              "target_type": "Quote"
+            }
+          }
+        ],
+        "sales_quote": [
+          {
+            "changed": "<quote 1>",
+            "version": [1, 2],
+            "deleted_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:22:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an approved one is not archived",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "DELETE /api/v1/quotes/<quote 2>",
+          "answer": {
+            "status": 400,
+            "body": {
+              "code": "validation_failed",
+              "detail": "The submitted data is invalid.",
+              "request_id": "<request 1>",
+              "details": [
+                {"code": "quotes.draft-archive", "loc": "deleted_at", "msg": "Only a draft quote can be archived."}
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    }
+  ]
+}

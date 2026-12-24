@@ -340,6 +340,8 @@ jobs:
           tests/architecture/test_sync_custody.py
           tests/architecture/test_cli_reseal_json.py
           tests/architecture/test_cli_reseal_batches.py
+          tests/outside/test_recorded_answers.py
+          tests/outside/test_same_moment.py
 
   # The signer image (ADR 0187 decision 6): the operator's own toolchain `terp release sign`
   # runs from, built from this commit's wheels and the lock's hashes, and run. Nothing here
