@@ -17,7 +17,7 @@ import base64
 import datetime
 import enum
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final
 
 import jwt
@@ -85,6 +85,9 @@ class AccessTokenClaims:
     #: when a second factor was also proved. Empty for a token minted before this
     #: claim existed, which is the honest answer rather than a guessed one.
     amr: tuple[str, ...] = ()
+    #: The token's ``exp``, in seconds since 1970. It says how long the claims may be used
+    #: and nothing about the subject, so it takes no part in comparing two of them.
+    expires_at: int = field(default=0, compare=False)
 
 
 def create_access_token(
@@ -241,6 +244,7 @@ def decode_access_token(token: str) -> AccessTokenClaims:
             # nothing about how it was obtained, and reading that silence as "password"
             # would invent a fact the signature does not carry.
             amr=tuple(str(method) for method in payload.get("amr", ())),
+            expires_at=int(payload["exp"]),
         )
     except (KeyError, ValueError, TypeError) as exc:
         raise AuthenticationError() from exc

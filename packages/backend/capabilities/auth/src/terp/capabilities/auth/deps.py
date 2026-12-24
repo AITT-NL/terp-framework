@@ -20,6 +20,7 @@ Two providers are offered:
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections.abc import Callable
 
@@ -38,6 +39,7 @@ from terp.core import (
 from terp.capabilities.auth.tokens import AccessTokenClaims, decode_access_token
 
 _BEARER_PREFIX = "bearer "
+_CLAIMS_SCOPE_KEY = "terp.auth.claims"
 
 # The app-wired validity check the revocable provider consults every request: given the
 # request session and the decoded claims, return whether the token is still valid (the
@@ -55,6 +57,21 @@ def _bearer_token(connection: HTTPConnection) -> str | None:
     return header[len(_BEARER_PREFIX):].strip()
 
 
+def _claims(connection: HTTPConnection, token: str) -> AccessTokenClaims:
+    """The claims of *token*, checked once per request (ADR 0276).
+
+    The tenant middleware and the provider both need them. A checked token's claims stay on
+    the request's scope, for that same token and until it expires, and go with the request.
+    A refused token raises :class:`AuthenticationError` and leaves nothing behind.
+    """
+    known = connection.scope.get(_CLAIMS_SCOPE_KEY)
+    if known is not None and known[0] == token and known[1].expires_at > time.time():
+        return known[1]
+    claims = decode_access_token(token)
+    connection.scope[_CLAIMS_SCOPE_KEY] = (token, claims)
+    return claims
+
+
 def get_principal(connection: HTTPConnection) -> Principal | None:
     """Extract the caller's principal from the ``Authorization: Bearer`` header.
 
@@ -66,7 +83,7 @@ def get_principal(connection: HTTPConnection) -> Principal | None:
     if token is None:
         return None
     try:
-        claims = decode_access_token(token)
+        claims = _claims(connection, token)
     except AuthenticationError:
         return None
     return Principal(id=claims.subject, role=claims.role, kind=str(claims.kind))
@@ -95,7 +112,7 @@ def build_get_principal(
         if token is None:
             return None
         try:
-            claims = decode_access_token(token)
+            claims = _claims(connection, token)
         except AuthenticationError:
             return None
         if token_validator is not None:
@@ -145,7 +162,7 @@ def tenant_from_bearer(request: Request) -> uuid.UUID | None:
     if token is None:
         return None
     try:
-        return decode_access_token(token).tenant
+        return _claims(request, token).tenant
     except AuthenticationError:
         return None
 
