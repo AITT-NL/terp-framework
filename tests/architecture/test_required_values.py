@@ -24,12 +24,13 @@ from sqlalchemy import (
     String,
     Uuid,
     event,
+    func,
     inspect,
     text,
     union_all,
 )
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import configure_mappers, registry, relationship
+from sqlalchemy.orm import column_property, configure_mappers, registry, relationship
 from sqlalchemy.orm.attributes import set_attribute
 from sqlalchemy.schema import CreateTable
 from sqlalchemy.types import TypeDecorator
@@ -477,11 +478,35 @@ def test_a_column_the_framework_fills_is_never_asked_of_the_caller(session: Sess
     assert isinstance(refusal, ConflictError)
 
 
+@pytest.mark.usefixtures("deployed")
+def test_a_row_stored_empty_before_the_field_was_required_can_still_change(tmp_path: Any) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'older.db'}")
+    ddl = str(CreateTable(_Hooked.__table__).compile(engine))
+    with engine.begin() as connection:
+        connection.execute(text(ddl.replace("slug VARCHAR(40) NOT NULL", "slug VARCHAR(40)")))
+    with Session(engine) as session:
+        row = _HookedRows()._save(session, _Hooked(label="Desk"), AuditAction.CREATED)
+        row_id = row.id
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE required_hooked SET slug = NULL"))
+    with Session(engine) as session:
+        row = _HookedRows().get(session, row_id)
+        assert row.slug is None
+        row.label, row.slug = "Chair", None
+        saved = _HookedRows()._save(session, row, AuditAction.UPDATED)
+        assert (saved.label, saved.slug) == ("Chair", None)
+    engine.dispose()
+
+
 # --------------------------------------------------------------------------- #
 # a class that an app maps itself
 # --------------------------------------------------------------------------- #
 _LARGE = select(_Order.__table__).where(_Order.__table__.c.amount > 10)
 _SHOWN = [_LARGE.subquery(), _LARGE.cte(), _Order.__table__.alias()]
+_OF_TWO_TABLES = union_all(
+    select(_Order.__table__.c.id, _Order.__table__.c.number),
+    select(_Line.__table__.c.id, _Line.__table__.c.label_text),
+).subquery()
 
 
 @pytest.fixture
@@ -491,11 +516,19 @@ def mappings() -> Iterator[registry]:
     own.dispose()
 
 
+def _row(model: type, **values: Any) -> Any:
+    """A new row of a class that is not a SQLModel table, as the ORM makes one."""
+    row = inspect(model).class_manager.new_instance()
+    for field, value in values.items():
+        set_attribute(row, field, value)
+    return row
+
+
 @pytest.mark.parametrize(
     "rows",
     [
         *_SHOWN,
-        union_all(_LARGE, _LARGE.where(_Order.__table__.c.amount > 99)).subquery(),
+        _OF_TWO_TABLES,
         text("SELECT id, number FROM required_order WHERE amount > 10")
         .columns(Column("id", Uuid, primary_key=True), Column("number", String, nullable=False))
         .subquery(),
@@ -525,12 +558,38 @@ def test_a_row_written_through_a_query_is_refused_at_its_field(
 
     mappings.map_imperatively(Large, rows)
     assert _refusal(configure_mappers) is None
-    row = inspect(Large).class_manager.new_instance()
-    set_attribute(row, "amount", 20)
-    session.add(row)
+    session.add(_row(Large, amount=20))
     refusal = _refusal(session.flush)
     assert _fields(refusal) == ["number"]
     assert refusal.log_context == {"table": "required_order", "columns": ["number"]}
+
+
+def test_a_value_for_two_tables_at_once_is_left_to_the_database(
+    session: Session, mappings: registry
+) -> None:
+    class Text(BaseTable):
+        """The number of an order or the label of a line."""
+
+    mappings.map_imperatively(Text, _OF_TWO_TABLES)
+    assert _refusal(configure_mappers) is None
+    session.add(_row(Text))
+    assert isinstance(_refusal(session.flush), IntegrityError)
+
+
+def test_a_field_the_database_works_out_is_never_asked_of_the_caller(
+    session: Session, mappings: registry
+) -> None:
+    class Loud(BaseTable):
+        """An order with its number in capitals."""
+
+    order = _Order.__table__
+    in_capitals = column_property(func.upper(order.c.number))
+    mappings.map_imperatively(Loud, order, properties={"in_capitals": in_capitals})
+    assert _refusal(configure_mappers) is None
+    row = _row(Loud, number="a-1", amount=1, options={})
+    session.add(row)
+    assert _refusal(session.flush) is None
+    assert row.in_capitals == "A-1"
 
 
 def test_a_row_of_a_join_is_refused_by_the_table_of_the_field(
@@ -549,33 +608,10 @@ def test_a_row_of_a_join_is_refused_by_the_table_of_the_field(
         | {"id": [order.c.id, line.c.order_id], "label": line.c.label_text},
     )
     configure_mappers()
-    row = inspect(OrderedLine).class_manager.new_instance()
-    set_attribute(row, "number", "A-1")
-    set_attribute(row, "amount", 1)
-    session.add(row)
+    session.add(_row(OrderedLine, number="A-1", amount=1, options={}))
     refusal = _refusal(session.flush)
     assert _fields(refusal) == ["label"]
     assert refusal.log_context == {"table": "required_line", "columns": ["label_text"]}
-
-
-@pytest.mark.usefixtures("deployed")
-def test_a_row_stored_empty_before_the_field_was_required_can_still_change(tmp_path: Any) -> None:
-    engine = create_engine(f"sqlite:///{tmp_path / 'older.db'}")
-    ddl = str(CreateTable(_Hooked.__table__).compile(engine))
-    with engine.begin() as connection:
-        connection.execute(text(ddl.replace("slug VARCHAR(40) NOT NULL", "slug VARCHAR(40)")))
-    with Session(engine) as session:
-        row = _HookedRows()._save(session, _Hooked(label="Desk"), AuditAction.CREATED)
-        row_id = row.id
-    with engine.begin() as connection:
-        connection.execute(text("UPDATE required_hooked SET slug = NULL"))
-    with Session(engine) as session:
-        row = _HookedRows().get(session, row_id)
-        assert row.slug is None
-        row.label, row.slug = "Chair", None
-        saved = _HookedRows()._save(session, row, AuditAction.UPDATED)
-        assert (saved.label, saved.slug) == ("Chair", None)
-    engine.dispose()
 
 
 # --------------------------------------------------------------------------- #

@@ -41,18 +41,26 @@ class RequiredValueError(ValidationFailedError):
         )
 
 
-def _required_columns(mapper: Mapper) -> dict[str, Column]:
-    """The mapped columns that may not be empty and that the framework does not fill, by field.
+def _stored(mapped: object) -> Column | None:
+    """The column of a table that a mapped column fills.
 
-    A class mapped to a query has none: its columns stand in no table, and no row of it is written.
+    A class may be mapped to a query or an alias: the ORM writes its rows to the table behind it.
+    None where that is not one column: an expression, plain SQL, or a union of two tables.
     """
+    if not isinstance(mapped, Column):
+        return None
+    columns = [column for column in mapped.base_columns if isinstance(column.table, Table)]
+    return columns[0] if len(columns) == 1 else None
+
+
+def _required_columns(mapper: Mapper) -> dict[str, Column]:
+    """The columns that may not be empty and that the framework does not fill, by field."""
     return {
         prop.key: column
         for prop in mapper.column_attrs
-        if isinstance(column := prop.columns[0], Column)
-        and isinstance(column.table, Table)
+        if prop.key not in _MANAGED_INPUT_COLUMNS
+        and (column := _stored(prop.columns[0])) is not None
         and not column.nullable
-        and prop.key not in _MANAGED_INPUT_COLUMNS
     }
 
 
