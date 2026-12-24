@@ -156,18 +156,22 @@ def test_the_apps_own_modules_are_the_specs_its_loaded_manifests_define(tmp_path
 def test_a_manifest_that_imports_another_spec_does_not_take_its_folder(tmp_path, monkeypatch, folder):
     package = "decision_folders_app"
     imports = f"from {package}.modules.{folder}.module import module as bookings\n"
-    manifests = {folder: ("bookings", ""), "loans": ("loans", imports), "archive": ("archive", imports)}
-    for name, (spec, imported) in manifests.items():
+    manifests = {
+        folder: ("module", "bookings", ""),
+        "loans": ("module", "loans", imports),
+        "archive": ("spec", "archive", imports),  # nor need it be called `module`
+    }
+    for name, (variable, spec, imported) in manifests.items():
         (tmp_path / package / "modules" / name).mkdir(parents=True)
         (tmp_path / package / "modules" / name / "module.py").write_text(
-            f"from terp.core import ModuleSpec\n\n{imported}module = ModuleSpec(name='{spec}')\n", encoding="utf-8"
+            f"from terp.core import ModuleSpec\n\n{imported}{variable} = ModuleSpec(name='{spec}')\n", encoding="utf-8"
         )
     monkeypatch.setattr(sys, "path", [str(tmp_path), *sys.path])
     try:
         for name in ("loans", folder, "archive"):  # one is loaded before the manifest it imports, one after
             importlib.import_module(f"{package}.modules.{name}.module")
         assert decisions_module.app_module_folders(tmp_path) == {
-            spec: tmp_path / package / "modules" / name for name, (spec, _) in manifests.items()
+            spec: tmp_path / package / "modules" / name for name, (_, spec, _) in manifests.items()
         }
     finally:
         _forget(package)
