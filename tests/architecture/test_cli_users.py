@@ -145,6 +145,30 @@ def test_create_user_rejects_a_weak_password(tmp_path: pathlib.Path) -> None:
         )
 
 
+def test_create_user_refuses_a_role_the_app_does_not_declare(tmp_path: pathlib.Path) -> None:
+    """The first administrator of an app with roles of its own can sign in (ADR 0265)."""
+    name = _write_app(tmp_path)
+    asked: list[str] = []
+
+    def _password(env: str) -> str:
+        asked.append(env)
+        return _STRONG_PASSWORD
+
+    said = ""
+    try:
+        said = create_user_command(
+            "lead@acme.test", role="55", app_ref=f"{name}:app", app_root=tmp_path, password_reader=_password
+        )
+    except SystemExit as exc:
+        said = f"refused: {exc}"
+
+    assert said == (
+        "refused: this app declares no role with rank 55; "
+        "it declares 'viewer' (10), 'editor' (20), 'admin' (30)"
+    )
+    assert asked == [], "no password is asked for an account that cannot be made"
+
+
 def test_cli_user_create_dispatch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
