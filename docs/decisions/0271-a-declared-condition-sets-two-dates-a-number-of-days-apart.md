@@ -29,8 +29,10 @@ repeated in `create` and in `update`.
    column on the left. The result is a comparison like any other: it joins with `&`, `|` and `~`,
    and a nullable column still needs its `.is_null()` test.
 
-2. **One rule has one record.** The moved column always stands right in the record, however the
-   author wrote it. A distance of no days is the plain comparison. The record uses the published
+2. **The moved column always stands right in the record**, so writing it on the left or on the
+   right gives one record and one hash. Moving the other column the other way
+   (`starts_on <= ends_on - 2 days`) means the same and is another record, as `a < b` and `b > a`
+   already are. A distance of no days is the plain comparison. The record uses the published
    grammar as it is: `{"op": "+", "left": <column>, "right": {"op": "integer", "value": 2}}`, with
    `-` for a date that many days earlier. A rule without a distance keeps its record and its hash,
    and `semanticsVersion` stays 1.

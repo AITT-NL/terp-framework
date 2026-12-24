@@ -132,8 +132,8 @@ decision, 0001 onwards.
   is `col("ends_on") >= col("starts_on") + timedelta(days=2)` on the table, where it had to be a
   check in the service. `<`, `<=`, `>` and a minus work too. It takes whole days between two date
   columns. The refusal over HTTP, the examples `terp verify` asks for, `terp rules check-data` and
-  the review work as for every rule, and print the days. A rule about today or about hours stays in
-  the service (ADR 0271).
+  the review work as for every rule. The examples and the review print the days. A rule about today
+  or about hours stays in the service (ADR 0271).
 
 ### Upgrade notes
 

@@ -15,6 +15,7 @@ from decimal import (
     Context,
     Decimal,
 )
+from typing import overload
 
 from sqlalchemy import (
     NVARCHAR,
@@ -187,7 +188,9 @@ class _Operand:
 
     def __sub__(self, other: Formula) -> Subtraction:
         if _is_distance(other):
-            raise TypeError(f"Only a date column moves by days. {_DISTANCE}")
+            raise TypeError(
+                f"Only a date column moves by days, and a formula subtracts columns. {_DISTANCE}"
+            )
         if not isinstance(other, (ColumnRef, Subtraction, Rounded)):
             raise TypeError("A declared subtraction needs two column expressions")
         return Subtraction(self, other)
@@ -195,7 +198,7 @@ class _Operand:
 
 #: The form each refusal of another spelling of a distance ends with.
 _DISTANCE = (
-    'Write a distance between two dates as col("ends_on") >= col("starts_on") + '
+    'For days between two dates, write col("ends_on") >= col("starts_on") + '
     "timedelta(days=2)."
 )
 #: The most days two dates can be apart.
@@ -208,12 +211,13 @@ def _is_distance(value: object) -> bool:
     return isinstance(value, timedelta) or type(value) is int
 
 
-def _whole_days(value: object) -> int:
-    if (
-        not isinstance(value, timedelta)
-        or value != timedelta(days=value.days)
-        or abs(value.days) > _FARTHEST
-    ):
+def _whole_days(value: int | timedelta) -> int:
+    if not isinstance(value, timedelta):
+        raise TypeError(
+            f"The number {value} cannot be added to a column or taken from it: a formula subtracts "
+            f"columns, and a date moves by whole days. {_DISTANCE}"
+        )
+    if value != timedelta(days=value.days) or abs(value.days) > _FARTHEST:
         raise TypeError(
             f"A date moves by whole days, at most {_FARTHEST} of them; got {value!r}. {_DISTANCE}"
         )
@@ -232,7 +236,7 @@ class ShiftedDate:
         raise TypeError("A declared expression cannot run as a Python truth test.")
 
     def _turned(self, operator: str, value: object) -> Comparison:
-        # The moved column stands right however the author writes it, so one rule has one record.
+        # The moved column stands right in the record, on whichever side the author writes it.
         if not isinstance(value, ColumnRef):
             raise TypeError(f"A moved date is compared with another date column. {_DISTANCE}")
         return Comparison(value.field, operator, ColumnRef(self.field), self.days)
@@ -261,6 +265,13 @@ class ColumnRef(_Operand):
         return ShiftedDate(self.field, days) if days else self
 
     __radd__ = __add__
+
+    # A type checker reads these two: a subtraction of columns is a formula, a moved date is not.
+    @overload
+    def __sub__(self, other: Formula) -> Subtraction: ...
+
+    @overload
+    def __sub__(self, other: timedelta) -> ColumnRef | ShiftedDate: ...
 
     def __sub__(self, other: Formula | timedelta) -> Subtraction | ColumnRef | ShiftedDate:
         if _is_distance(other):
