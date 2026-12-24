@@ -230,7 +230,7 @@ def _serve(row: File, request: Request, *, inline: bool = False) -> Response:
 
 
 # What ``_serve`` answers to a range, beside the whole file: neither is the platform's error
-# form, which the document names for every status a route does not declare (ADR 0277).
+# form, which the document names for every status a route does not declare (ADR 0278).
 _RANGE_ANSWERS: Final[dict[int | str, dict[str, Any]]] = {
     206: {"description": "The part of the file that was asked for."},
     416: {"description": "The file has no such part."},

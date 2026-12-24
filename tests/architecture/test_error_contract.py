@@ -1,4 +1,4 @@
-"""The exported contract says how an error looks (ADR 0277).
+"""The exported contract says how an error looks (ADR 0278).
 
 Every error of an app has one form, and ``openapi.json`` has to say so: a client built from
 the document alone reads its errors from there. The first part holds what the document says

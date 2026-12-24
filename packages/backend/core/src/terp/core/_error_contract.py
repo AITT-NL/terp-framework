@@ -1,4 +1,4 @@
-"""What ``openapi.json`` says of an error answer (ADR 0277).
+"""What ``openapi.json`` says of an error answer (ADR 0278).
 
 FastAPI writes the document and knows one error, its own 422. The errors of a Terp app have the
 form :func:`~terp.core.errors.build_error_envelope` gives, so the document says that once for each

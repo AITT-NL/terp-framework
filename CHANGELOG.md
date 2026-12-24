@@ -192,7 +192,7 @@ decision, 0001 onwards.
   other error, and the typed client gave `error.detail` the type of a list where a sentence can
   come. What a route declares itself in `responses=` stays as it is. The two download routes of the
   files module now declare their 206, a part of the file, and their 416. No answer of the app
-  changes (ADR 0277).
+  changes (ADR 0278).
 
 ### Upgrade notes
 

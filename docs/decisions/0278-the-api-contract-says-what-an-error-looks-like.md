@@ -1,4 +1,4 @@
-# 0277 — The API contract says what an error looks like
+# 0278 — The API contract says what an error looks like
 
 - **Status:** Proposed on 2026-12-24. Accepted when it is merged. Held by
   `tests/architecture/test_error_contract.py`.

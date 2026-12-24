@@ -352,7 +352,7 @@ def test_the_authenticated_content_route_honours_a_range_too(engine: Any, sessio
 def test_the_document_names_the_answers_to_a_range(
     engine: Any, session: Session, storage_root: Path, path: str
 ) -> None:
-    """Every answer the document does not name is an error with the platform's form (ADR 0277).
+    """Every answer the document does not name is an error with the platform's form (ADR 0278).
     A part of a file is no error, and a range the file does not have gets an empty body."""
     row = _store(FileService(), session)
     client = _client(engine)
