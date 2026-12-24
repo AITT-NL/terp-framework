@@ -36,8 +36,27 @@ decision, 0001 onwards.
   the whole engine, which had nothing to fire. The log now says that no schedule is declared (ADR
   0262).
 
+- **A sign-in removes the sessions that ended.** Every sign-in and every renewal stores a row, and
+  nothing removed them, so the table grew for as long as the app lived. A sign-in now deletes up to
+  1,000 rows of sessions that ended, the oldest first, in its own transaction. The rows of a running
+  session stay, also the used and revoked ones, because they show that a used token came back. A
+  request for a sign-up or reset mail does the same for account tokens that expired. There is
+  nothing to configure (ADR 0267).
+
+- `RefreshTokenService.purge_expired` sends one `DELETE` instead of loading every row. Its name and
+  its result are the same.
+
 ### Upgrade notes
 
+- **A migration adds an index** to `identity_refresh_token`. It runs with `terp migrate upgrade` and
+  took 0.1 second on 500,000 rows. Sign-ins and renewals wait while it runs.
+- **An old table of sessions empties by itself**, 1,000 rows with each sign-in. PostgreSQL uses the
+  space again for new rows. The file on the disk does not get smaller by itself. `VACUUM FULL` does
+  that, and it locks the table while it runs.
+- **A job of your own that calls `purge_expired`** can stay or go. It finds little to do.
+- **A search in the log for `refresh_token_reuse_detected`** finds fewer lines. A used token that
+  comes back after its session ended is still refused with a 401, but it is not logged as such once
+  its row is gone.
 - **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
   `terp openapi` and regenerate the client typed from it. The tool calls these lines breaking. A
   request with such a `null` was already refused, with a 409. Python code that builds one of these
