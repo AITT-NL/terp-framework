@@ -19,6 +19,7 @@ from sqlalchemy.pool import NullPool
 
 from terp.migrations import (
     OrphanedRevisionsError,
+    database_log,
     grant_runtime_role,
     migrate_main,
     orchestrate,
@@ -57,7 +58,7 @@ def _run(url: str, *statements: str) -> None:
     engine = create_engine(url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
     with engine.connect() as connection:
         for statement in statements:
-            connection.exec_driver_sql(statement)
+            connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
 
 
 def _verbosity(url: str) -> str:
@@ -198,8 +199,44 @@ def test_a_server_of_any_version_is_asked_what_it_can_answer(
             upgrade(owner_url)
         assert len(_notes(caplog)) == 1
         assert any("has_parameter_privilege" in one for one in seen) is (version >= (15,))
+        assert not [one for one in seen if one.startswith("ALTER DATABASE")]  # it asked first
         upgrade(terp_pg_url)
         assert _verbosity(owner_url) == "terse"
+
+
+def test_a_database_with_any_name_gets_the_setting_and_the_note_once(
+    terp_pg_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The name needs its quotes, and a driver may read "%b" as the place of a parameter.
+    name = f"Terp 50%b {uuid.uuid4().hex[:10]}"
+    url = make_url(terp_pg_url).set(database=name).render_as_string(hide_password=False)
+    _run(terp_pg_url, f'CREATE DATABASE "{name}"')
+    try:
+        with _owner(url) as owner_url:
+            upgrade(owner_url)
+            notes = _notes(caplog)
+            assert len(notes) == 1
+            assert f'ALTER DATABASE "{name}" {SHORT}' in notes[0]
+            upgrade(owner_url)
+            assert _notes(caplog) == []
+        upgrade(url)
+        assert _notes(caplog) == []
+        assert _verbosity(url) == "terse"
+    finally:
+        _run(terp_pg_url, f'DROP DATABASE "{name}" WITH (FORCE)')
+
+
+@pytest.mark.parametrize("source", ["configuration file", "command line"])
+def test_a_value_somebody_chose_for_the_server_stays(
+    terp_pg_url: str, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    # Tests that run side by side share the server, so only its answer is changed here.
+    found = database_log._FOUND.text.replace("s.source", f"'{source}'")
+    monkeypatch.setattr(database_log, "_FOUND", text(found))
+    with _statements() as seen:
+        upgrade(terp_pg_url)
+    assert _settings(seen) == []
+    assert _verbosity(terp_pg_url) == "default"
 
 
 @pytest.mark.parametrize("whose", ["DATABASE", "ROLE"])
