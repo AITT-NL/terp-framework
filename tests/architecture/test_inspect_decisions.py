@@ -152,6 +152,27 @@ def test_the_apps_own_modules_are_the_specs_its_loaded_manifests_define(tmp_path
         _forget("decision_names_app")
 
 
+@pytest.mark.parametrize("folder", ["bookings", "stays"])  # a spec's name need not be its folder's
+def test_a_manifest_that_imports_another_spec_does_not_take_its_folder(tmp_path, monkeypatch, folder):
+    package = "decision_folders_app"
+    imports = f"from {package}.modules.{folder}.module import module as bookings\n"
+    manifests = {folder: ("bookings", ""), "loans": ("loans", imports), "archive": ("archive", imports)}
+    for name, (spec, imported) in manifests.items():
+        (tmp_path / package / "modules" / name).mkdir(parents=True)
+        (tmp_path / package / "modules" / name / "module.py").write_text(
+            f"from terp.core import ModuleSpec\n\n{imported}module = ModuleSpec(name='{spec}')\n", encoding="utf-8"
+        )
+    monkeypatch.setattr(sys, "path", [str(tmp_path), *sys.path])
+    try:
+        for name in ("loans", folder, "archive"):  # one is loaded before the manifest it imports, one after
+            importlib.import_module(f"{package}.modules.{name}.module")
+        assert decisions_module.app_module_folders(tmp_path) == {
+            spec: tmp_path / package / "modules" / name for name, (spec, _) in manifests.items()
+        }
+    finally:
+        _forget(package)
+
+
 def test_the_cli_dispatches_the_inspection(project, capsys, monkeypatch):
     monkeypatch.chdir(project)
     with pytest.raises(SystemExit) as done:
@@ -356,6 +377,47 @@ def test_a_place_that_an_entry_describes_says_which(tmp_path):
     # Every place is described, so the check has nothing to add.
     code, output, _ = verify_decisions(tmp_path, NOTE, app_ref=app)
     assert code == 0 and output.endswith("the 2 decision(s) they name match the rules their tables declare")
+
+
+def test_two_entries_on_one_function_are_both_named(project, capsys, monkeypatch):
+    from decision_fixture_app import main as fixture_main
+    from terp.core import Custom, Decisions
+
+    orders, freight = fixture_main.orders, fixture_main.FREIGHT
+    rounded = Custom("orders.freight-rounding", says="Freight is a whole number.",
+                     operation=fixture_main.ESTIMATE, implementation=freight.implementation)
+    both = Decisions("orders.discount-ceiling", "orders.margin", freight, rounded)
+    monkeypatch.setattr(fixture_main, "orders", replace(orders, decisions=both))
+    code, view = inspect(project, capsys)
+    assert code == 0
+    assert view["modules"][0]["code"][0]["describedBy"] == ["orders.freight-estimate", "orders.freight-rounding"]
+    _, text = inspect(project, capsys, fmt="text")
+    assert " (described by orders.freight-estimate, orders.freight-rounding)\n" in text
+
+
+def test_the_check_names_a_module_with_code_that_states_no_level(project, tmp_path):
+    rates = project / "decision_fixture_app/modules/pricing/rates.py"
+    rates.write_text("def rate(weight):\n    return weight * 3\n", encoding="utf-8")
+    code, output, _ = verify_decisions(project, NOTE, app_ref=APP)
+    assert code == 0 and output.startswith("1 module(s) state their level")
+    assert output.endswith(
+        "declare. 2 module(s) have code of their own that no decision names (orders, price_list): "
+        "terp inspect decisions lists the places"
+    )
+    # An app from before the levels: no module states one and the project records none.
+    older = tmp_path / "older"
+    app = _bookings(older, "decision_older_app")
+    for name in ("bookings", "rooms"):
+        manifest = older / f"decision_older_app/modules/{name}/module.py"
+        source = manifest.read_text(encoding="utf-8")
+        assert source.count("    decisions=Decisions(),\n") == 1
+        manifest.write_text(source.replace("    decisions=Decisions(),\n", ""), encoding="utf-8")
+    code, output, _ = verify_decisions(older, NOTE, app_ref=app)
+    assert (code, output) == (0, (
+        f"{NOTE}no module declares a decision set and pyproject.toml records no [tool.terp] decisions, "
+        "so there is nothing to hold (terp guide business-rules). 1 module(s) have code of their own "
+        "that no decision names (bookings): terp inspect decisions lists the places"
+    ))
 
 
 def test_the_code_of_the_fixture_is_named_whatever_the_level(project, capsys, monkeypatch):

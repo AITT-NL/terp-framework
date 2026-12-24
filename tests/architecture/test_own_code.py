@@ -235,11 +235,12 @@ def test_the_places_stand_in_the_order_of_file_and_line(tmp_path):
     ]
 
 
-def test_a_migration_and_a_lambda_that_returns_a_constant_are_not_on_the_list(tmp_path):
+def test_a_migration_a_test_and_a_lambda_that_returns_a_constant_are_not_on_the_list(tmp_path):
     write(
         tmp_path,
         {
             "migrations/versions/0001_initial.py": "def upgrade(): ...\n",
+            "tests/test_service.py": "def test_a_booking_is_made(): ...\n",
             "schemas.py": "class BookingUpdate(BaseUpdateSchema):\n"
             "    name: str = Field(default_factory=lambda: None)\n"
             "    nights: int = Field(default_factory=lambda: nights_of(TODAY))\n",
@@ -326,8 +327,9 @@ def test_the_parts_of_the_app_that_a_module_imports_are_named(tmp_path):
 def test_a_file_that_cannot_be_read_is_named_and_the_others_are_read(tmp_path):
     write(tmp_path, {"draft.py": "def broken(:\n", "service.py": "def helper(): ...\n"})
     (tmp_path / FOLDER / "old.py").write_bytes(b"name = '\xe9'\n")
+    (tmp_path / FOLDER / "gone.py").symlink_to("nowhere.py")
     view = read(tmp_path)
-    assert view["unread"] == [f"{FOLDER}/draft.py", f"{FOLDER}/old.py"]
+    assert view["unread"] == [f"{FOLDER}/draft.py", f"{FOLDER}/gone.py", f"{FOLDER}/old.py"]
     assert [place["name"] for place in view["code"]] == ["helper"]
 
 
