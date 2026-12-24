@@ -77,7 +77,7 @@ def _relative(source: str, root: pathlib.Path) -> str:
 
 def decisions_view(specs: list[Any], root: pathlib.Path) -> dict[str, Any]:
     """The view of *specs*, the composed app's modules, as JSON-ready data."""
-    from terp.cli.own_code import own_code  # reads with terp-arch, which `terp new module` never needs
+    from terp.cli.own_code import own_code  # lazy: it reads the source with terp-arch
     from terp.core._transition_authority import _model_modules
     from terp.core.rules import declared_rules
 
@@ -157,7 +157,7 @@ def render_decisions(view: dict[str, Any]) -> str:
             entries = f" (described by {', '.join(place['describedBy'])})" if place["describedBy"] else ""
             lines.append(f"    {place['name']}  {place['source']}{entries}")
         if module.get("uses"):
-            lines.append(f"  imports from outside its folder: {', '.join(module['uses'])}")
+            lines.append(f"  imports from the rest of the app: {', '.join(module['uses'])}")
         for path in module.get("unread", ()):
             lines.append(f"  could not be read: {path}")
     if not view["modules"]:

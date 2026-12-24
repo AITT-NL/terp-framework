@@ -402,7 +402,7 @@ def test_the_imports_and_a_file_that_cannot_be_read_are_in_the_view(project, cap
     assert text.rstrip().endswith(
         "price_list: selective (no level declared, and none in [tool.terp] decisions)\n"
         "  names no business decision\n"
-        "  imports from outside its folder: decision_fixture_app.shared\n"
+        "  imports from the rest of the app: decision_fixture_app.shared\n"
         "  could not be read: decision_fixture_app/modules/pricing/draft.py"
     )
 
