@@ -26,6 +26,7 @@ from terp.arch.deployment._generator_text import (
     MIGRATION_STEP,
     MOUNT_PATH,
     NO_DATABASE_URL,
+    PROBE_PYTHON,
     migration_url,
     RELEASE_TAG_SEAM,
     SITE_DOCKERFILE,
@@ -231,12 +232,12 @@ Probe = tuple[tuple[str, ...], tuple[str, ...]]
 
 def api_probe(unit: Unit) -> Probe:
     """An api unit's probe: its liveness path, asked over HTTP from inside the container."""
-    return ("CMD", "python", "-c", HEALTH_PROBE, str(unit.liveness_path)), _TIMING
+    return ("CMD", *PROBE_PYTHON, HEALTH_PROBE, str(unit.liveness_path)), _TIMING
 
 
 def heartbeat_probe(heartbeat: str) -> Probe:
     """A loop's probe: the heartbeat file its command writes is fresh (ADR 0191)."""
-    return ("CMD", "python", "-c", HEARTBEAT_PROBE, heartbeat), _HEARTBEAT_TIMING
+    return ("CMD", *PROBE_PYTHON, HEARTBEAT_PROBE, heartbeat), _HEARTBEAT_TIMING
 
 
 def probe_of(plan: _Plan, unit: Unit) -> Probe | None:
