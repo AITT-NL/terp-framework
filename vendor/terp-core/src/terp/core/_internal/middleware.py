@@ -395,6 +395,9 @@ class IdempotencyMiddleware:
       ``Retry-After``, never a second execution.
     - Only completed non-5xx responses are stored; a crash, a 5xx or a 499 (the client left
       first) releases the key so the retry re-executes (at-least-once, like the platform's jobs).
+    - The key is settled before the last part of the answer goes out, so a client that has the
+      whole answer and asks again finds it stored. An exception after that, from work that goes
+      on behind the answer, still releases the key.
     - The store failing on claim is **fail closed** (typed 503): without the dedup
       guarantee the mutation is refused, never silently double-executable.
 
@@ -617,9 +620,25 @@ class IdempotencyMiddleware:
         chunks = bytearray()
         storable = True
         completed = False
+        failure: Exception | None = None
+
+        def settle() -> None:
+            if storable and status is not None and status < 500 and status != 499:
+                self._store.complete(
+                    store_key,
+                    lease,
+                    StoredResponse(
+                        status_code=status, headers=response_headers, body=bytes(chunks)
+                    ),
+                    ttl_seconds=self._replay_ttl,
+                )
+            else:
+                # An over-large, 5xx or 499 (the client left first) response is never replayed:
+                # drop the claim so the client's retry re-executes (at-least-once).
+                self._store.release(store_key, lease)
 
         async def capturing_send(message: Message) -> None:
-            nonlocal status, response_headers, storable, completed
+            nonlocal status, response_headers, storable, completed, failure
             if message["type"] == "http.response.start":
                 status = message["status"]
                 response_headers = tuple(
@@ -634,6 +653,11 @@ class IdempotencyMiddleware:
                         chunks.clear()
                 if not message.get("more_body", False):
                     completed = True
+                    try:
+                        settle()
+                    except Exception as error:
+                        # The answer is made, so the client gets it. The server is told below.
+                        failure = error
             await send(message)
 
         try:
@@ -641,19 +665,10 @@ class IdempotencyMiddleware:
         except BaseException:
             self._store.release(store_key, lease)
             raise
-        if completed and storable and status is not None and status < 500 and status != 499:
-            self._store.complete(
-                store_key,
-                lease,
-                StoredResponse(
-                    status_code=status, headers=response_headers, body=bytes(chunks)
-                ),
-                ttl_seconds=self._replay_ttl,
-            )
-        else:
-            # An incomplete, over-large, 5xx or 499 (the client left first) response is never
-            # replayed: drop the claim so the client's retry re-executes (at-least-once).
+        if not completed:
             self._store.release(store_key, lease)
+        if failure is not None:
+            raise failure
 
 
 def _replay_receive(buffered: list[Message], receive: Receive) -> Receive:
