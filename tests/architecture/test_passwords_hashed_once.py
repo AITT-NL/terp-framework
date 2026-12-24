@@ -1,0 +1,263 @@
+"""A test run asks the password hasher once for each password (ADR 0261).
+
+Argon2 is slow on purpose, and an app's tests use the same few passwords all the time. For the
+length of a test session the shipped plugin keeps what the real hasher answered. No answer and
+no stored hash is another one than a deployment gets, and only a test session does it.
+
+Most of it runs in a subprocess against a throwaway project, as ``test_signing_key_fixture``
+does: what is under test is what the plugin does to *another* run, from the start of its
+session to the end.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import secrets
+import subprocess
+import sys
+from importlib.metadata import entry_points
+from typing import Any
+
+import pytest
+from argon2 import extract_parameters
+
+from terp.capabilities.auth import hashing
+
+_PLUGIN = "terp.core.testing"
+_FIXTURE = "terp_passwords_hashed_once"
+_CONTEXT = "asked_once_for_tests"
+_ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+# Same rule as the repo-root conftest: installed, the entry point loads the plugin; from
+# source it has to be named, and naming it twice makes pytest refuse to start.
+_NAME_THE_PLUGIN = (
+    ()
+    if any(ep.value == _PLUGIN for ep in entry_points(group="pytest11"))
+    else ("-p", _PLUGIN)
+)
+
+_COUNTS = '''\
+"""Counts how often the real hasher is asked, and writes it down once the session is over."""
+
+import json
+import pathlib
+
+from terp.capabilities.auth import hashing
+
+
+class Counted:
+    def __init__(self, real):
+        self.real, self.hashes, self.checks = real, 0, 0
+
+    def hash(self, password):
+        self.hashes += 1
+        return self.real.hash(password)
+
+    def verify(self, password, stored):
+        self.checks += 1
+        return self.real.verify(password, stored)
+
+
+counted = hashing._password_hash = Counted(hashing._password_hash)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    pathlib.Path("asked.json").write_text(json.dumps({
+        "hashes": counted.hashes,
+        "checks": counted.checks,
+        "the real hasher is back": hashing._password_hash is counted,
+    }), encoding="utf-8")
+'''
+
+_TWO_ACCOUNTS = '''\
+import json
+import pathlib
+
+from terp.capabilities.auth import hash_password, verify_password
+
+
+def test_an_account_signs_in():
+    stored = hash_password("one password")
+    assert verify_password("one password", stored) is True
+    pathlib.Path("stored.txt").write_text(stored, encoding="utf-8")
+
+
+def test_another_account_with_the_same_password_signs_in_and_mistypes_it():
+    stored = hash_password("one password")
+    assert verify_password("one password", stored) is True
+    assert verify_password("another password", stored) is False
+'''
+
+_UNKNOWN_ACCOUNT = '''\
+import pytest
+
+from terp.capabilities.auth import verify_password_dummy
+
+
+@pytest.mark.parametrize("attempt", range(3))
+def test_a_sign_in_of_an_unknown_account(attempt):
+    verify_password_dummy()
+'''
+
+
+def _python(*arguments: str, cwd: pathlib.Path, **env: str) -> str:
+    """What a new process prints. It has to end well."""
+    result = subprocess.run(
+        [sys.executable, *arguments],
+        cwd=cwd, capture_output=True, text=True, check=False, env=os.environ | env,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout
+
+
+def _suite(root: pathlib.Path, test: str, conftest: str = _COUNTS) -> None:
+    """Run a throwaway suite green."""
+    root.joinpath("conftest.py").write_text(conftest, encoding="utf-8")
+    root.joinpath("test_accounts.py").write_text(test, encoding="utf-8")
+    _python("-m", "pytest", *_NAME_THE_PLUGIN, "-q", "-p", "no:cacheprovider", cwd=root)
+
+
+def _asked(root: pathlib.Path) -> dict[str, Any]:
+    return json.loads(root.joinpath("asked.json").read_text(encoding="utf-8"))
+
+
+# --------------------------------------------------------------------------- #
+# In a test session
+# --------------------------------------------------------------------------- #
+
+
+def test_a_session_asks_the_hasher_once_for_each_password_and_puts_it_back(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Two hashes and three checks, over two tests: one hash, a right and a wrong check."""
+    _suite(tmp_path, _TWO_ACCOUNTS)
+    assert _asked(tmp_path) == {"hashes": 1, "checks": 2, "the real hasher is back": True}
+
+
+def test_the_check_for_an_unknown_account_is_made_once(tmp_path: pathlib.Path) -> None:
+    """A refusal costs what a real check costs, and in a test run that is paid once too."""
+    _suite(tmp_path, _UNKNOWN_ACCOUNT)
+    assert _asked(tmp_path) == {"hashes": 1, "checks": 1, "the real hasher is back": True}
+
+
+def test_what_a_suite_stores_is_a_hash_as_a_deployment_makes_it(tmp_path: pathlib.Path) -> None:
+    """A process without pytest accepts it, and makes its own with the same parameters."""
+    _suite(tmp_path, _TWO_ACCOUNTS)
+    stored = tmp_path.joinpath("stored.txt").read_text(encoding="utf-8")
+    accepted, own = _python(
+        "-c",
+        "import sys\n"
+        "from terp.capabilities.auth import hash_password, verify_password\n"
+        "print(verify_password('one password', sys.argv[1]), hash_password('one password'))",
+        stored,
+        cwd=tmp_path,
+    ).split()
+    assert accepted == "True"
+    assert extract_parameters(stored) == extract_parameters(own)
+
+
+def test_a_suite_turns_it_off_with_a_fixture_of_the_same_name(tmp_path: pathlib.Path) -> None:
+    own = (
+        "\n\nimport pytest\n\n\n"
+        '@pytest.fixture(autouse=True, scope="session")\n'
+        f"def {_FIXTURE}():\n"
+        '    """This suite wants a new hash every time."""\n'
+    )
+    _suite(tmp_path, _TWO_ACCOUNTS, _COUNTS + own)
+    assert _asked(tmp_path) == {"hashes": 2, "checks": 3, "the real hasher is back": True}
+
+
+def test_a_project_without_the_auth_capability_notices_nothing(tmp_path: pathlib.Path) -> None:
+    """The fixture is there and finds no provider, so nothing is imported for it."""
+    without = (
+        "import importlib.metadata as metadata\n\n"
+        "every = metadata.entry_points\n"
+        "metadata.entry_points = lambda **asked: (\n"
+        f'    [] if asked.get("name") == "{_FIXTURE}" else every(**asked)\n'
+        ")\n"
+    )
+    suite = (
+        "import sys\n\n\n"
+        "def test_the_session_starts(request):\n"
+        f'    assert "{_FIXTURE}" in request.fixturenames\n'
+        '    assert "terp.capabilities.auth" not in sys.modules\n'
+    )
+    _suite(tmp_path, suite, without)
+
+
+def test_the_real_hasher_is_back_when_the_block_ends_with_an_error() -> None:
+    context = getattr(hashing, _CONTEXT, None)
+    assert context is not None, "nothing keeps the hasher's answers"
+    before = hashing._password_hash
+    with pytest.raises(RuntimeError, match="the session broke"), context():
+        assert hashing._password_hash is not before
+        raise RuntimeError("the session broke")
+    assert hashing._password_hash is before
+
+
+# --------------------------------------------------------------------------- #
+# Everywhere else
+# --------------------------------------------------------------------------- #
+
+
+def test_a_production_process_does_nothing_even_when_it_is_asked_to(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A server never keeps a plain password in memory."""
+    printed = _python(
+        "-c",
+        "from terp.capabilities.auth import hashing\n"
+        f"context = getattr(hashing, '{_CONTEXT}', None)\n"
+        "if context is None:\n"
+        "    print('nothing to open')\n"
+        "else:\n"
+        "    real = hashing._password_hash\n"
+        "    with context():\n"
+        "        two = {hashing.hash_password('one password') for _ in range(2)}\n"
+        "        print(len(two), hashing._password_hash is real)\n",
+        cwd=tmp_path,
+        ENVIRONMENT="production",
+        SECRET_KEY=secrets.token_urlsafe(48),
+        DATABASE_URL="postgresql+psycopg://db.invalid/app",
+    )
+    assert printed.split() == ["2", "True"]
+
+
+def test_a_process_that_serves_an_app_makes_a_new_hash_every_time() -> None:
+    """Also on a developer's machine, and also when something imports the pytest plugin."""
+    printed = _python(
+        "-c",
+        "import terp.core.testing\n"
+        "from fastapi.testclient import TestClient\n"
+        "from app.main import app\n"
+        "from terp.capabilities.auth import hash_password\n"
+        "with TestClient(app) as client:\n"
+        "    assert client.get('/health/live').status_code == 200\n"
+        "    print(len({hash_password('one password') for _ in range(2)}))\n",
+        cwd=_ROOT / "apps" / "example",
+        ENVIRONMENT="local",
+    )
+    assert printed.split()[-1] == "2"
+
+
+def test_only_the_entry_point_names_the_context() -> None:
+    """No code of the platform calls it, and the package does not offer it to an app."""
+    named = {
+        path.relative_to(_ROOT).as_posix()
+        for pattern in ("*.py", "pyproject.toml")
+        for path in (_ROOT / "packages" / "backend").rglob(pattern)
+        if _CONTEXT in path.read_text(encoding="utf-8")
+    }
+    auth = "packages/backend/capabilities/auth"
+    assert named == {f"{auth}/pyproject.toml", f"{auth}/src/terp/capabilities/auth/hashing.py"}
+    assert _CONTEXT not in hashing.__all__
+
+
+def test_the_installed_auth_package_declares_the_provider() -> None:
+    """In the group that the plugin reads when a session starts, as terp-cli declares its two."""
+    declared = {
+        ep.name: ep.value for ep in entry_points(group="terp.testing") if "auth" in ep.value
+    }
+    assert declared == {_FIXTURE: f"terp.capabilities.auth.hashing:{_CONTEXT}"}
