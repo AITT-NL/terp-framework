@@ -14,6 +14,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
@@ -24,8 +25,8 @@ from typing import Any
 import pytest
 from sqlalchemy import func, literal, text
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import aliased
-from sqlmodel import Field, Session, SQLModel, create_engine
+from sqlalchemy.orm import aliased, relationship
+from sqlmodel import Field, Relationship, Session, SQLModel, create_engine, select
 
 import terp.core
 from terp.capabilities.eventbus import LifecycleEventMap
@@ -37,11 +38,14 @@ from terp.core import (
     BaseUpdateSchema,
     FilterField,
     Measure,
+    OnDelete,
+    Ref,
     SortField,
 )
 from tests.architecture.deployment_fixtures import project, seed
 
 from .quote_rules.quote_app.modules.quotes.models import RuleQuote
+from .write_fixtures import seed_rows
 
 
 class _Loan(BaseTable, table=True):
@@ -53,6 +57,14 @@ class _Loan(BaseTable, table=True):
 
 
 _Loan.initial = hybrid_property(lambda self: self.title[:1], expr=lambda cls: func.substr(cls.title, 1, 1))
+
+
+class _Reminder(BaseTable, table=True):
+    __tablename__ = "read_declaration_reminder"
+
+    title: str = Field(max_length=50)
+    loan_id: uuid.UUID = Ref("read_declaration_loan.id", on_delete=OnDelete.RESTRICT)
+    loan: _Loan | None = Relationship(sa_relationship=relationship(_Loan))
 
 
 class _LoanCreate(BaseSchema):
@@ -205,6 +217,60 @@ def test_an_item_that_is_no_field_is_refused(declared, sentence) -> None:
 )
 def test_a_column_that_is_no_column_expression_is_refused(declared, sentence) -> None:
     assert _refusal(**declared) == _says(sentence)
+
+
+@pytest.mark.parametrize(
+    ("declared", "sentence"),
+    [
+        (
+            {"sortable": ("loan",)},
+            "sortable holds 'loan', which is not a SortField: "
+            'write one such as SortField("created_at", _Reminder.created_at)',
+        ),
+        (
+            {"filterable": ("loan",)},
+            "filterable holds 'loan', which is not a FilterField: "
+            'write one such as FilterField("created_at", _Reminder.created_at)',
+        ),
+        (
+            {"default_sort": ("-loan",)},
+            "default_sort names 'loan', which sortable does not declare (it declares nothing): "
+            "remove it, or declare it in sortable",
+        ),
+        (
+            {"sortable": (SortField("loan", _Reminder.loan),), "default_sort": ("-loan",)},
+            "sortable gives 'loan' the column _Reminder.loan, which is no column expression: "
+            "write one such as _Reminder.created_at in its place",
+        ),
+        (
+            {"sortable": (SortField("loan", aliased(_Reminder).loan),)},
+            "sortable gives 'loan' the column _Reminder.loan, which is no column expression: "
+            "write one such as _Reminder.created_at in its place",
+        ),
+    ],
+    ids=["a sort's name", "a filter's name", "the default order", "a sort", "a sort by an alias"],
+)
+def test_no_list_can_be_ordered_by_a_relationship(declared, sentence) -> None:
+    """The line to write is never the relationship either: whoever follows it gets a list that opens."""
+    assert _refusal(model=_Reminder, **declared) == _says(sentence)
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        _Loan.due_on.desc(),
+        _Loan.due_on.asc(),
+        _Loan.due_on.nulls_last(),
+        _Loan.__table__.c.due_on.desc().nulls_first(),
+    ],
+    ids=["descending", "ascending", "nulls last", "both, on the table"],
+)
+def test_a_sort_whose_column_carries_an_order_is_refused(column) -> None:
+    """The list adds the order that was asked for, and the database reads no second one."""
+    assert _refusal(sortable=(SortField("due", column),), default_sort=("-due",)) == _says(
+        "sortable gives 'due' a column with an order of its own: write the column without .asc(), "
+        ".desc(), .nulls_first() or .nulls_last(), because the request or default_sort says the order"
+    )
 
 
 def test_a_name_and_a_column_that_changed_places_are_both_named() -> None:
@@ -416,7 +482,7 @@ def test_a_value_that_needs_an_instance_is_not_judged(session, kind) -> None:
 @pytest.fixture
 def session() -> Iterator[Session]:
     engine = create_engine("sqlite://")
-    SQLModel.metadata.create_all(engine, tables=[_Loan.__table__])
+    SQLModel.metadata.create_all(engine, tables=[_Loan.__table__, _Reminder.__table__])
     service = _service()()
     with Session(engine) as open_session:
         for title, status, day in (("b", "closed", 3), ("a", "open", 2), ("c", "open", 1)):
@@ -477,6 +543,20 @@ def test_no_default_order_is_oldest_first(session) -> None:
 def test_a_filter_with_a_comparison_of_its_own_needs_no_column(session) -> None:
     late = _service(filterable=(_Overdue("overdue", None),))
     assert _titles(session, late, filters={"overdue": date(2026, 1, 2)}) == ["c"]
+
+
+def test_a_filter_by_a_related_row_is_accepted(session) -> None:
+    """A service's own code may pass the row itself, which a relationship is compared with."""
+    first, second = session.exec(select(_Loan).order_by(_Loan.title)).all()[:2]
+    seed_rows(
+        session,
+        [
+            _Reminder(title="call", loan_id=first.id),
+            _Reminder(title="write", loan_id=second.id),
+        ],
+    )
+    related = _service(model=_Reminder, filterable=(FilterField("loan", _Reminder.loan),))
+    assert _titles(session, related, filters={"loan": second}) == ["write"]
 
 
 def test_a_column_of_another_table_is_accepted() -> None:
