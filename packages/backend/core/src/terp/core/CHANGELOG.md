@@ -178,6 +178,10 @@ decision, 0001 onwards.
   gives its key back at the same moment. An error in the work behind the answer still gives the key
   back.
 
+- For people who work on the framework: what the example app answers over HTTP is now recorded in
+  `tests/outside/`, with the rows each request changes. A change that alters an answer has that
+  difference in its own diff (ADR 0273). No package changes.
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
