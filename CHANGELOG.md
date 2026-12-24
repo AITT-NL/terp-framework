@@ -204,6 +204,25 @@ decision, 0001 onwards.
   files module now declare their 206, a part of the file, and their 416. No answer of the app
   changes (ADR 0278).
 
+- **`terp guide business-rules` starts with a table: your rule, and the line to write.** A number within
+  limits, two dates in order or days apart, a field that is needed in some states, a status move and
+  who may make it, a calculated column. It also says what is no rule on a table, and where that goes.
+  What the examples of a rule look like is a topic of its own, `terp guide rule-examples`. New there:
+  a checklist and five complete records for two dates of which one may be empty.
+
+- **A new module says where a rule goes, in the file where it is written.** `models.py` shows a rule as
+  a comment, which works once its marks are gone and its names are imported. `service.py` says which rule belongs on the
+  table and which one there. `module.py` has one line about naming them. A module made with
+  `--decisions code-only` shows no rule.
+
+- **`terp guide frontend` says how a screen leaves out what a person may not do**: the role of a
+  route, `Authorized` around a button or a link, and `useCan` in a condition. It also shows where a
+  parameter of a typed client call goes.
+
+- `terp guide module` prints an update that refuses `null` for a required column, beside a field that
+  may be emptied. `terp guide service` prints `self._save` with all its arguments and its import. The
+  template's `AGENTS.md` begins its point about rules with what to do, and has a point about rights.
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
@@ -426,6 +445,12 @@ decision, 0001 onwards.
   in `__init__`, in a subclass, or by an assignment after the class. Such a list worked, but the
   class itself declares no such field. Declare both in the body of the same class, or make `sortable`
   a `property`. A shared base that only names the order can leave `model` to its subclasses.
+- **`terp rules exact-filter` and `terp rules order-number` answer `custom` for a module that an earlier
+  release wrote.** They compare its files with what `terp new module` writes today, and the comments
+  in there changed. Such a module keeps working. Declare the filter yourself (`terp guide service`),
+  or add the field with its migration (`terp guide migrations`). `terp rules date-order` works as before.
+- **The part about examples moved** from `terp guide business-rules` to `terp guide rule-examples`. Change
+  the name where a text of your own sends somebody there.
 
 ## 0.54.0 — 2026-12-23
 
