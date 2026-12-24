@@ -105,6 +105,45 @@ def test_a_sign_in_of_an_unknown_account(attempt):
     verify_password_dummy()
 '''
 
+# What `terp guide testing` tells an app to write, on a seed that sets its code again each time.
+_A_SEED_THAT_WRITES_ON_EVERY_RUN = '''\
+import pathlib
+
+import sqlalchemy as sa
+
+from terp.capabilities.auth import hash_password
+from terp.core.testing import seed_checksum
+
+METADATA = sa.MetaData()
+KIOSK = sa.Table("kiosk", METADATA, sa.Column("code", sa.String(200)))
+
+
+def run_the_seed(engine):
+    with engine.begin() as connection:
+        connection.execute(KIOSK.delete())
+        connection.execute(KIOSK.insert().values(code=hash_password("a code of the seed")))
+
+
+def test_the_second_run_is_a_no_op(tmp_path):
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'seed.db'}")
+    METADATA.create_all(engine)
+    run_the_seed(engine)
+    stored = seed_checksum(engine, metadata=METADATA, generated=True)
+    run_the_seed(engine)
+    seen = seed_checksum(engine, metadata=METADATA, generated=True) != stored
+    pathlib.Path("seen.txt").write_text(str(seen), encoding="utf-8")
+'''
+
+_WHAT_IS_LEFT = '''
+
+from terp.core import _seed_checksum
+
+
+def pytest_unconfigure(config):
+    left = len(getattr(_seed_checksum, "_before_stored", ()))
+    pathlib.Path("left.txt").write_text(str(left), encoding="utf-8")
+'''
+
 
 def _python(*arguments: str, cwd: pathlib.Path, **env: str) -> str:
     """What a new process prints. It has to end well."""
@@ -160,6 +199,18 @@ def test_what_a_suite_stores_is_a_hash_as_a_deployment_makes_it(tmp_path: pathli
     ).split()
     assert accepted == "True"
     assert extract_parameters(stored) == extract_parameters(own)
+
+
+def test_a_seed_that_hashes_again_on_every_run_is_still_seen(tmp_path: pathlib.Path) -> None:
+    """A checksum of everything stored forgets the hashes, so the next one has a new salt.
+
+    With the hash of the first run, the second would store the same row, and the test that a
+    second seed run writes nothing would be green over a seed that writes on every boot.
+    """
+    _suite(tmp_path, _A_SEED_THAT_WRITES_ON_EVERY_RUN, _COUNTS + _WHAT_IS_LEFT)
+    assert tmp_path.joinpath("seen.txt").read_text(encoding="utf-8") == "True"
+    assert _asked(tmp_path) == {"hashes": 2, "checks": 0, "the real hasher is back": True}
+    assert tmp_path.joinpath("left.txt").read_text(encoding="utf-8") == "0"
 
 
 def test_a_suite_turns_it_off_with_a_fixture_of_the_same_name(tmp_path: pathlib.Path) -> None:
