@@ -1034,6 +1034,16 @@ def test_a_name_a_column_and_a_step_that_are_no_text_do_not_break_the_command() 
     assert "    sorts: <not readable> on email; a on keyed\n" in text
 
 
+def test_a_dimension_where_a_time_bucket_belongs_does_not_break_the_command() -> None:
+    from terp.capabilities.identity import User
+    from terp.core.aggregation import Dimension
+
+    graph = _listed_graph(time_buckets=(Dimension("joined", User.created_at),))
+    offers = json.loads(render_access_graph(graph, "json"))["modules"][0]["models"][0]["list"]
+    assert offers["time_buckets"] == [{"name": None, "column": None, "steps": []}]
+    assert "    figures over time: <not readable>\n" in render_access_graph(graph)
+
+
 def test_a_service_of_another_kind_claims_no_list() -> None:
     from terp.cli.access import _model_json
 

@@ -34,7 +34,7 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from starlette.routing import Mount, Route
 
-from terp.cli.service_lists import list_json, list_lines
+from terp.cli.service_lists import append_only_json, list_json, list_lines
 from terp.core import (
     ActorStampedMixin,
     ControlPlane,
@@ -106,7 +106,7 @@ def _model_json(service: type) -> dict[str, object] | None:
         "read_scope": read_scope,
         "write_authority": write_authority,
         "list": list_json(service),
-        "append_only": bool(getattr(service, "append_only", False)),
+        "append_only": append_only_json(service),
     }
 
 

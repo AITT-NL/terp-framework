@@ -10,7 +10,8 @@ from collections.abc import Callable, Iterable
 from functools import cached_property
 from typing import Any
 
-from terp.core import BaseService
+from terp.core import BaseService, FilterField, SortField
+from terp.core.aggregation import Dimension, Measure, TimeBucket
 
 #: The order a list has when its service declares none (``BaseService.list``).
 _ORDER_WITHOUT_ONE = ["created_at", "id"]
@@ -18,21 +19,26 @@ _ORDER_WITHOUT_ONE = ["created_at", "id"]
 _IN_CODE = "worked out in code"
 
 
+def _text(item: object, name: str) -> str | None:
+    """The text *item* holds under *name*, or ``None`` when it holds none there."""
+    value = getattr(item, name, None)
+    return value if isinstance(value, str) else None
+
+
 def _column(item: object) -> str | None:
     """The column *item* names; an expression that has no name is shown as its SQL text."""
     column = getattr(item, "column", None)
     if column is None:
         return None
-    return getattr(column, "key", None) or str(column)
+    return _text(column, "key") or str(column)
 
 
 def _named(item: object) -> dict[str, object]:
-    """An item's name and column. A declaration of another kind shows ``None`` for both."""
-    return {"name": getattr(item, "name", None), "column": _column(item)}
+    return {"name": _text(item, "name"), "column": _column(item)}
 
 
 def _compared(item: object) -> dict[str, object]:
-    return {**_named(item), "op": getattr(item, "op", None)}
+    return {**_named(item), "op": _text(item, "op")}
 
 
 def _filter(item: object) -> dict[str, object]:
@@ -40,32 +46,55 @@ def _filter(item: object) -> dict[str, object]:
     return _compared(item) if zone is None else {**_compared(item), "zone": zone}
 
 
-def _bucket(item: Any) -> dict[str, object]:
-    return {**_named(item), "steps": list(item.steps)}
+def _bucket(item: object) -> dict[str, object]:
+    return {**_named(item), "steps": [str(step) for step in getattr(item, "steps", ())]}
 
 
-def _declared(service: type, name: str, shown: Callable[[Any], object]) -> list[object] | None:
-    """Each item *service* declares under *name*, or ``None`` when code works the value out."""
+def _in_code(value: object) -> bool:
+    return isinstance(value, (property, cached_property))
+
+
+def _declared(
+    service: type, name: str, kind: type, shown: Callable[[Any], object]
+) -> list[object] | None:
+    """Each item *service* declares under *name*, or ``None`` when code works the value out.
+
+    An item that is not a *kind* is a mistake in the app. It is shown with ``None`` for all it
+    should say: a model column, for one, has a ``name`` and an ``op`` that mean something else.
+    """
     value = getattr(service, name)
-    if isinstance(value, (property, cached_property)):
+    if _in_code(value):
         return None
     if isinstance(value, str) or not isinstance(value, Iterable):
         value = (value,)
-    return [shown(item) for item in value]
+    return [shown(item if isinstance(item, kind) else None) for item in value]
+
+
+def _order(service: type[BaseService]) -> list[object] | None:
+    """The order when nobody asks for one; ``None`` declared is the same as nothing declared."""
+    if service.default_sort is None:
+        return list(_ORDER_WITHOUT_ONE)
+    order = _declared(service, "default_sort", object, str)
+    return list(_ORDER_WITHOUT_ONE) if order == [] else order
+
+
+def append_only_json(service: type) -> bool | None:
+    """Whether a row is never changed or deleted, or ``None`` when code works it out."""
+    value = getattr(service, "append_only", False)
+    return None if _in_code(value) else bool(value)
 
 
 def list_json(service: type) -> dict[str, object] | None:
     """What *service*'s list offers, or ``None`` for a service without the framework's list."""
     if not issubclass(service, BaseService):
         return None
-    order = _declared(service, "default_sort", str)
     return {
-        "filters": _declared(service, "filterable", _filter),
-        "sort": _declared(service, "sortable", _named),
-        "default_sort": list(_ORDER_WITHOUT_ONE) if order == [] else order,
-        "measures": _declared(service, "measures", _compared),
-        "dimensions": _declared(service, "dimensions", _named),
-        "time_buckets": _declared(service, "time_buckets", _bucket),
+        "filters": _declared(service, "filterable", FilterField, _filter),
+        "sort": _declared(service, "sortable", SortField, _named),
+        "default_sort": _order(service),
+        "measures": _declared(service, "measures", Measure, _compared),
+        "dimensions": _declared(service, "dimensions", Dimension, _named),
+        "time_buckets": _declared(service, "time_buckets", TimeBucket, _bucket),
     }
 
 
@@ -102,9 +131,11 @@ def list_lines(entry: dict[str, Any]) -> list[str]:
             elif items:
                 shown = [item if isinstance(item, str) else _words(item) for item in items]
                 lines.append(f"    {label}: {between.join(shown)}")
-    if entry["append_only"]:
+    if entry["append_only"] is None:
+        lines.append(f"    append-only: {_IN_CODE}")
+    elif entry["append_only"]:
         lines.append("    append-only: a row is never changed or deleted")
     return lines
 
 
-__all__ = ["list_json", "list_lines"]
+__all__ = ["append_only_json", "list_json", "list_lines"]

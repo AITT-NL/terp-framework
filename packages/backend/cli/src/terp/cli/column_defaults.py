@@ -8,12 +8,15 @@ from typing import Any
 
 
 def _plain(value: object) -> object:
-    """*value* as JSON holds it: an enum gives its value, any other type its text."""
+    """*value* as JSON holds it: an enum gives its value, any other type its text.
+
+    An infinite number and a not-a-number become text too: JSON has no way to write them.
+    """
     if isinstance(value, enum.Enum):
         value = value.value
     try:
-        json.dumps(value)
-    except TypeError:
+        json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError):
         return str(value)
     return value
 
@@ -21,10 +24,12 @@ def _plain(value: object) -> object:
 def _function_name(function: Any) -> str:
     """The name in the source, with its class: ``datetime.now``.
 
-    SQLAlchemy wraps an object that can be called and has no name of its own, such as a
-    ``partial``. It gives the wrapper the name of the object's class, and only as ``__name__``.
+    An object that can be called and has no name of its own, such as a ``partial``, shows the
+    name of its class. SQLAlchemy wraps most of them and gives the wrapper that name, only as
+    ``__name__``; one that takes the context it keeps as it is.
     """
-    name, full = function.__name__, function.__qualname__
+    name = getattr(function, "__name__", type(function).__name__)
+    full = getattr(function, "__qualname__", name)
     return full if full.endswith(name) else name
 
 
