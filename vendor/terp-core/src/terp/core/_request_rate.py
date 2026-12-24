@@ -3,22 +3,38 @@
 The app's general limit is ``SecurityConfig.rate_limit``. A path family can have its own beside
 it, with a counter of its own (ADR 0115). The counters live in the app's
 :class:`~terp.core.throttling.ThrottleStore`, which several instances may share (ADR 0036).
+
+How a middleware changes the headers of an answer is defined here too, below the middlewares
+that do it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
 
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
-from starlette.types import ASGIApp
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from terp.core._request_size import _envelope
 from terp.core.security import client_ip
 from terp.core.throttling import InMemoryThrottleStore, ThrottleStore
 
-_CallNext = Callable[[Request], Awaitable[Response]]
+
+def _on_start(send: Send, change: Callable[[MutableHeaders], None]) -> Send:
+    """*send*, with *change* applied to the headers of the answer when it starts.
+
+    Everything else passes as it comes: a part of the body goes out before the next is made,
+    and an answer that breaks off stays without an end, so the server cuts the connection.
+    """
+
+    async def changed(message: Message) -> None:
+        if message["type"] == "http.response.start":
+            change(MutableHeaders(scope=message))
+        await send(message)
+
+    return changed
 
 
 def _rate_limit_key(request: Request) -> str:
@@ -71,7 +87,7 @@ class _RateLimits:
 _HEALTH_PREFIX = "/health"
 
 
-class RateLimitMiddleware(BaseHTTPMiddleware):
+class RateLimitMiddleware:
     """Reject a caller exceeding the configured request rate (HTTP 429).
 
     Counter state lives in the pluggable :class:`~terp.core.throttling.ThrottleStore`
@@ -96,7 +112,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         overrides: Mapping[str, tuple[int, int]] | None = None,
         store: ThrottleStore | None = None,
     ) -> None:
-        super().__init__(app)
+        self.app = app
         self._limits = _RateLimits(limit, window, overrides)
         self._store = store if store is not None else InMemoryThrottleStore()
 
@@ -117,12 +133,17 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return False, 0, reset
         return True, limit - count, reset
 
-    async def dispatch(self, request: Request, call_next: _CallNext) -> Response:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
         bucket, limit, window = self._limits.for_path(request.url.path)
         if limit <= 0:
             # An override may declare a path family unlimited. The production guardrail
             # refuses that config; a development app is allowed to mean it.
-            return await call_next(request)
+            await self.app(scope, receive, send)
+            return
         path = request.url.path
         allowed, remaining, reset = self._check(
             bucket,
@@ -132,7 +153,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             health=path == _HEALTH_PREFIX or path.startswith(_HEALTH_PREFIX + "/"),
         )
         if not allowed:
-            return JSONResponse(
+            refusal = JSONResponse(
                 status_code=429,
                 content=_envelope("rate_limited", "Too many requests; please retry later."),
                 headers={
@@ -142,11 +163,15 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                     "X-RateLimit-Reset": str(reset),
                 },
             )
-        response = await call_next(request)
+            await refusal(scope, receive, send)
+            return
+
         # The headers name the limit that actually applied, not the global one: a
         # client that reads them to pace itself must be told about the bucket it is
         # in, or a scoped limit is invisible until it fires.
-        response.headers["X-RateLimit-Limit"] = str(limit)
-        response.headers["X-RateLimit-Remaining"] = str(remaining)
-        response.headers["X-RateLimit-Reset"] = str(reset)
-        return response
+        def name_the_limit(headers: MutableHeaders) -> None:
+            headers["X-RateLimit-Limit"] = str(limit)
+            headers["X-RateLimit-Remaining"] = str(remaining)
+            headers["X-RateLimit-Reset"] = str(reset)
+
+        await self.app(scope, receive, _on_start(send, name_the_limit))

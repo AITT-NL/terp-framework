@@ -9,6 +9,10 @@ always the one central declaration.
 Order (outermost → innermost), so each response — including a CORS preflight —
 carries every control: request-id · access-log · security-headers · CORS · client-ip ·
 rate-limit · request-size-limit · idempotency · non-finite-json · app.
+
+Every layer is plain ASGI. ``BaseHTTPMiddleware`` runs what is inside it in a task of its own
+and passes the answer on as a stream it ends itself: an answer that breaks off halfway then
+reaches the client as a complete one, and a route never sees that its client has gone.
 """
 
 from __future__ import annotations
@@ -20,19 +24,18 @@ import logging
 import math
 import re
 import uuid
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Collection, Mapping
 from typing import NoReturn
 
 from fastapi import FastAPI
+from starlette.datastructures import MutableHeaders
 from starlette.middleware import Middleware
-from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
-from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from terp.core._request_log import AccessLogMiddleware
-from terp.core._request_rate import RateLimitMiddleware
+from terp.core._request_rate import RateLimitMiddleware, _on_start
 from terp.core._request_size import (
     RequestSizeLimitMiddleware,
     _RequestSizeCaps,
@@ -46,26 +49,29 @@ from terp.core.routing import MUTATING_METHODS
 from terp.core.security import SecurityConfig, SecurityHeaders
 from terp.core.throttling import ThrottleStore
 
-_CallNext = Callable[[Request], Awaitable[Response]]
-
 _logger = logging.getLogger("terp.core")
 
 
-class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+class SecurityHeadersMiddleware:
     """Set the configured security headers on every response (without clobbering)."""
 
     def __init__(self, app: ASGIApp, *, headers: SecurityHeaders, include_hsts: bool) -> None:
-        super().__init__(app)
+        self.app = app
         self._headers = headers.as_headers(include_hsts=include_hsts)
 
-    async def dispatch(self, request: Request, call_next: _CallNext) -> Response:
-        response = await call_next(request)
-        for header, value in self._headers.items():
-            response.headers.setdefault(header, value)
-        return response
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        def add(headers: MutableHeaders) -> None:
+            for header, value in self._headers.items():
+                headers.setdefault(header, value)
+
+        await self.app(scope, receive, _on_start(send, add))
 
 
-class RequestIdMiddleware(BaseHTTPMiddleware):
+class RequestIdMiddleware:
     """Stamp every request with a correlation id and propagate it.
 
     Honours a **well-formed** inbound id header (so an upstream proxy / SDK retry
@@ -80,21 +86,27 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
     _VALID_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
     def __init__(self, app: ASGIApp, *, header_name: str) -> None:
-        super().__init__(app)
+        self.app = app
         self._header_name = header_name
 
-    async def dispatch(self, request: Request, call_next: _CallNext) -> Response:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
         inbound = request.headers.get(self._header_name)
         if inbound is None or not self._VALID_ID.fullmatch(inbound):
             request_id = uuid.uuid4().hex
         else:
             request_id = inbound
         request.state.request_id = request_id
+
+        def echo(headers: MutableHeaders) -> None:
+            headers[self._header_name] = request_id
+
         token = request_id_ctx.set(request_id)
         try:
-            response = await call_next(request)
-            response.headers[self._header_name] = request_id
-            return response
+            await self.app(scope, receive, _on_start(send, echo))
         finally:
             request_id_ctx.reset(token)
 
@@ -123,7 +135,7 @@ def _forwarded_client_ip(request: Request, *, trusted_hops: int) -> str | None:
         return None
 
 
-class ClientIpMiddleware(BaseHTTPMiddleware):
+class ClientIpMiddleware:
     """Resolve the caller's client IP once, honouring the trusted-proxy declaration.
 
     Stashes the resolved address on ``request.state.client_ip``, where the public
@@ -138,7 +150,7 @@ class ClientIpMiddleware(BaseHTTPMiddleware):
     """
 
     def __init__(self, app: ASGIApp, *, trusted_proxy_hops: int) -> None:
-        super().__init__(app)
+        self.app = app
         self._trusted_proxy_hops = trusted_proxy_hops
         self._warned_about_forwarding = False
 
@@ -175,7 +187,11 @@ class ClientIpMiddleware(BaseHTTPMiddleware):
             "will not repeat."
         )
 
-    async def dispatch(self, request: Request, call_next: _CallNext) -> Response:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
         resolved: str | None = None
         if self._trusted_proxy_hops > 0:
             resolved = _forwarded_client_ip(request, trusted_hops=self._trusted_proxy_hops)
@@ -184,7 +200,7 @@ class ClientIpMiddleware(BaseHTTPMiddleware):
         if resolved is None:
             resolved = request.client.host if request.client is not None else "anonymous"
         request.state.client_ip = resolved
-        return await call_next(request)
+        await self.app(scope, receive, send)
 
 
 class NonFiniteJsonMiddleware:
