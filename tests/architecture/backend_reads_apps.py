@@ -200,3 +200,40 @@ module = ModuleSpec(name="figures", router=router, policy=Policy.default())
 
 def figures(root: pathlib.Path, more: str = "") -> pathlib.Path:
     return project(root, {"figures": ("figure", FIGURE.replace("{more}", more), "")})
+
+
+#: A module whose routes the framework's CRUD factory writes: name of the table, code, columns.
+TOOLS = ("tool", '''
+class Tool(BaseTable, table=True):
+    __tablename__ = "tool"
+    row_access: ClassVar[RowAccess] = SHARED
+    name: str = Field(max_length=80)
+    price: decimal.Decimal | None = Field(default=None, max_digits=8, decimal_places=2)
+    code: str = Field(max_length=8)
+
+
+class ToolCreate(BaseSchema):
+    name: str = Field(max_length=80)
+    price: decimal.Decimal | None = Field(default=None, ge=0, max_digits=8, decimal_places=2)
+    code: str = Field(max_length=8, regex="^[A-Z]{2}[0-9]{4}$")
+
+
+class ToolUpdate(BaseUpdateSchema):
+    name: str | None = Field(default=None, max_length=80)
+
+
+class ToolRead(BaseSchema):
+    id: uuid.UUID
+    name: str
+    price: decimal.Decimal | None
+
+
+class Tools(BaseService[Tool, ToolCreate, ToolUpdate]):
+    model = Tool
+
+
+router = build_crud_router(Tools(), read_schema=ToolRead, create_schema=ToolCreate, update_schema=ToolUpdate)
+module = ModuleSpec(name="tools", router=router, services=(Tools,), policy=Policy.default())
+''', '''sa.Column("name", sa.String(80), nullable=False),
+        sa.Column("price", sa.Numeric(8, 2)),
+        sa.Column("code", sa.String(8), nullable=False),''')

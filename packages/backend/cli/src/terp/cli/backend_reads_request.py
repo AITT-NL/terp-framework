@@ -37,6 +37,7 @@ _OUTWARD = {
     "socket.getaddrinfo": 0,
     "socket.gethostbyname": 0,
     "socket.gethostbyaddr": 0,
+    "socket.getnameinfo": 0,
 }
 
 
@@ -121,9 +122,11 @@ def outside_requests() -> Iterator[Answer]:
 
 
 async def ask(
-    app: FastAPI, method: str, path: str, *, token: str | None, seconds: float, body: Any = None, turn: int = 0
+    app: FastAPI, method: str, path: str, *, token: str | None, seconds: float, body: Any = None, turn: int = 0,
+    keyed: bool = False,
 ) -> Answer:
-    """One request, handed to the app as a server hands it, with a limit on its time."""
+    """One request, handed to the app as a server hands it, with a limit on its time. It has an
+    idempotency key where it is *keyed*: some operations need one, and some refuse it."""
     answer = Answer()
     endless, gone = asyncio.Event(), asyncio.Event()
     begun: list[asyncio.TimerHandle] = []
@@ -132,10 +135,11 @@ async def ask(
     if token:
         headers.append((b"authorization", f"Bearer {token}".encode()))
     if method != "GET":
-        headers += [(b"content-type", b"application/json"), (b"idempotency-key", uuid.uuid4().hex.encode())]
+        headers.append((b"content-type", b"application/json"))
+    if keyed:
+        headers.append((b"idempotency-key", uuid.uuid4().hex.encode()))
     # An address of its own for each request, so the app's limit per caller is never what answers.
     caller = f"10.{turn >> 16 & 255}.{turn >> 8 & 255}.{turn & 255}"
-    headers.append((b"x-forwarded-for", caller.encode()))
     scope = {
         "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method,
         "scheme": "http", "path": path, "raw_path": path.encode(), "query_string": b"", "root_path": "",

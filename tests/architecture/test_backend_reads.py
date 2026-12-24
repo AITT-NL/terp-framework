@@ -17,46 +17,11 @@ import tempfile
 import pytest
 
 from terp.cli.verify import PROFILES
-from tests.architecture.backend_reads_apps import entry, figures, project, reads
+from tests.architecture.backend_reads_apps import TOOLS, figures, project, reads
 
 # --------------------------------------------------------------------------- #
 # an app that works
 # --------------------------------------------------------------------------- #
-TOOLS = ("tool", '''
-class Tool(BaseTable, table=True):
-    __tablename__ = "tool"
-    row_access: ClassVar[RowAccess] = SHARED
-    name: str = Field(max_length=80)
-    price: decimal.Decimal | None = Field(default=None, max_digits=8, decimal_places=2)
-    code: str = Field(max_length=8)
-
-
-class ToolCreate(BaseSchema):
-    name: str = Field(max_length=80)
-    price: decimal.Decimal | None = Field(default=None, ge=0, max_digits=8, decimal_places=2)
-    code: str = Field(max_length=8, regex="^[A-Z]{2}[0-9]{4}$")
-
-
-class ToolUpdate(BaseUpdateSchema):
-    name: str | None = Field(default=None, max_length=80)
-
-
-class ToolRead(BaseSchema):
-    id: uuid.UUID
-    name: str
-    price: decimal.Decimal | None
-
-
-class Tools(BaseService[Tool, ToolCreate, ToolUpdate]):
-    model = Tool
-
-
-router = build_crud_router(Tools(), read_schema=ToolRead, create_schema=ToolCreate, update_schema=ToolUpdate)
-module = ModuleSpec(name="tools", router=router, services=(Tools,), policy=Policy.default())
-''', '''sa.Column("name", sa.String(80), nullable=False),
-        sa.Column("price", sa.Numeric(8, 2)),
-        sa.Column("code", sa.String(8), nullable=False),''')
-
 LOANS = ("loan", '''
 from fastapi.responses import StreamingResponse
 
@@ -240,42 +205,6 @@ def test_every_profile_runs_it():
         assert [(check.category, check.command) for check in found] == [
             ("backend-tests", "terp verify --only backend-reads")
         ], name
-
-
-def test_who_asks_is_an_administrator_the_app_knows(tmp_path):
-    """``/me`` looks the caller up, and a guarded route asks the highest role and the grants."""
-    code = '''
-from fastapi import Depends
-
-from terp.capabilities.access import require_permission
-from terp.core import Roles
-
-
-class Seen(BaseSchema):
-    ok: bool
-
-
-@router.get("/", response_model=Seen, dependencies=[Depends(require_permission("vault.open"))])
-def inside() -> Seen:
-    raise RuntimeError("somebody came in")
-
-
-module = ModuleSpec(name="vault", router=router, policy=Policy(read=Roles.ADMIN, write=Roles.ADMIN))
-'''
-    root = project(tmp_path, {"vault": ("vault", code, "")})
-    result, output = reads(root)
-    assert result == 1 and "RuntimeError: somebody came in" in entry(output, "GET /api/v1/vault/"), output
-    assert "GET /api/v1/me" not in output, output
-
-
-def test_a_module_the_framework_writes_the_routes_of_is_the_apps_own(tmp_path):
-    """The factory's functions live in the framework: the module that mounted them is what counts,
-    and an answer that lacks a field is red though no line of the app is in the error."""
-    table, code, columns = TOOLS
-    code = code.replace("    price: decimal.Decimal | None\n\n\nclass Tools(", "    maker: str\n\n\nclass Tools(")
-    code, output = reads(project(tmp_path, {"tools": (table, code, columns)}))
-    assert code == 1, output
-    assert "maker: Field required" in entry(output, "POST /api/v1/tools/"), output
 
 
 def test_the_command_line_reports_it(tmp_path, capsys):

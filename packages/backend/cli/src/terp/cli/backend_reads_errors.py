@@ -2,12 +2,13 @@
 
 :func:`own_line` finds the app's own code in a traceback, :func:`described` and :func:`said` put
 an error and a refusal into one line, and :func:`beyond_sqlite` tells an app's mistake from
-something only the database the app is deployed on can do. :func:`missing_here` tells it from
-something this machine lacks.
+something only the database the app is deployed on can do. :func:`type_functions` makes such
+cases fewer. :func:`missing_here` tells a mistake from something this machine lacks.
 """
 
 from __future__ import annotations
 
+import errno
 import json
 import pathlib
 import re
@@ -25,22 +26,43 @@ _SQLITE_CANNOT = re.compile(
 
 #: What Python says of a moment without its zone, or a date or an id that is still text: SQLite
 #: has no type for them, and a column or a statement of the app's own may read them as they are.
-#: An average is a plain float there.
 _SQLITE_VALUE = re.compile(
     r"offset-naive and offset-aware|'str' and 'datetime\.|'datetime\.\w+' and 'str'"
-    r"|'float' object has no attribute 'quantize'|'str' object has no attribute "
+    r"|'str' object has no attribute "
     r"'(date|day|hex|hour|isoformat|month|strftime|time|timestamp|total_seconds|tzinfo|weekday|year)'"
 )
 
-#: An amount beside a float, which is the app's own mistake unless the float is an SQL function's.
-_AMOUNT_AND_FLOAT = re.compile(r"'decimal\.Decimal' and 'float'|'float' and 'decimal\.Decimal'")
-_FLOAT_FUNCTION = re.compile(r"\bfunc\.(abs|avg|ceil|floor|round)\b")
+#: The functions that give what they are given. SQLAlchemy knows it of max, min, sum and coalesce.
+_SAME_TYPE = ("abs", "ceil", "first_value", "floor", "lag", "last_value", "lead", "nullif", "round")
 
 #: Errors in the app's own code, whichever database their words name.
 _CODE_ERRORS = (AttributeError, ImportError, NameError)
 
 #: Where SQLAlchemy turns a value into what SQLite stores, and back.
 _DRIVER = ("/sqlalchemy/engine/", "/sqlalchemy/dialects/sqlite/")
+
+
+def type_functions() -> None:
+    """Give SQL functions the type PostgreSQL gives them, in the process that opens the app's reads.
+
+    SQLite answers ``func.date`` with a text and ``func.avg`` with a float. Where the statement
+    says what they are, SQLAlchemy reads a date and an exact number, as the app does when it is
+    deployed. An average over a float stays a float, there as here.
+    """
+    from sqlalchemy import Date, Float, Numeric
+    from sqlalchemy.sql.functions import GenericFunction, ReturnTypeFromArgs
+
+    class avg(ReturnTypeFromArgs):
+        inherit_cache = True
+
+        def __init__(self, *args: Any, **options: Any) -> None:
+            super().__init__(*args, **options)
+            if "type_" not in options and not isinstance(getattr(self.type, "impl", self.type), Float):
+                self.type = Numeric()
+
+    type("date", (GenericFunction,), {"type": Date(), "inherit_cache": True})
+    for name in _SAME_TYPE:
+        type(name, (ReturnTypeFromArgs,), {"inherit_cache": True})
 
 
 def _chain(error: BaseException | None) -> Iterator[BaseException]:
@@ -75,25 +97,30 @@ def beyond_sqlite(error: BaseException | None, root: pathlib.Path) -> str:
     """What the scratch database cannot do for the app at *root*, or ``""`` where the app failed.
 
     The app runs on PostgreSQL. A missing table or column is a migration somebody forgot there
-    too; a function, a lock or a type SQLite lacks says nothing about the app.
+    too; a function, a lock or a type SQLite lacks says nothing about the app. What the database
+    itself said decides, and not an error of the app's own that repeats its words.
     """
     from sqlalchemy.exc import CompileError, DBAPIError
 
+    refused = any(isinstance(link, DBAPIError) for link in _chain(error))
     for link in _chain(error):
         if isinstance(link, DBAPIError):
             if _SQLITE_CANNOT.search(str(link.orig)) or _made_elsewhere(link, root):
                 return short(link.orig)
         elif (
-            isinstance(link, CompileError)
+            (isinstance(link, CompileError) and not str(link).startswith("Unconsumed column names"))
             or (isinstance(link, TypeError | ValueError) and _raised_in(link, *_DRIVER))
             or (isinstance(link, TypeError | AttributeError) and _SQLITE_VALUE.search(str(link)))
-            or (isinstance(link, TypeError) and _float_from_sql(link, root))
-            or (re.search("sqlite|postgres", str(link), re.IGNORECASE) and not isinstance(link, _CODE_ERRORS))
+            or (not refused and _names_a_database(link))
         ):
             return short(link)
         elif _lacks_only_a_zone(link):
             return described(link)
     return ""
+
+
+def _names_a_database(error: BaseException) -> bool:
+    return bool(re.search("sqlite|postgres", str(error), re.IGNORECASE)) and not isinstance(error, _CODE_ERRORS)
 
 
 def _made_elsewhere(error: Any, root: pathlib.Path) -> bool:
@@ -103,17 +130,15 @@ def _made_elsewhere(error: Any, root: pathlib.Path) -> bool:
     if found is None:
         return False
     name = re.compile(rf"\b{found[1].rpartition('.')[2]}\b")
-    if re.search(rf"{name.pattern}\(", error.statement or ""):
+    # It stands where a table is read, never behind INSERT INTO.
+    if re.search(rf"(\b(from|join|lateral)|,)\s+(\w+\.)?{name.pattern}\(", error.statement or "", re.IGNORECASE):
         return True
-    migrations = (file.read_text(encoding="utf-8") for file in root.glob("app/**/migrations/**/*.py"))
+    migrations = map(_text, root.glob("app/**/migrations/**/*.py"))
     return any("dialect" in text and name.search(text) for text in migrations)
 
 
-def _float_from_sql(error: BaseException, root: pathlib.Path) -> bool:
-    if not _AMOUNT_AND_FLOAT.search(str(error)):
-        return False
-    own = {frame.filename for frame in traceback.extract_tb(error.__traceback__) if own_file(frame.filename, root)}
-    return any(_FLOAT_FUNCTION.search(pathlib.Path(file).read_text(encoding="utf-8")) for file in own)
+def _text(file: pathlib.Path) -> str:
+    return file.read_text(encoding="utf-8", errors="replace")
 
 
 def _lacks_only_a_zone(error: BaseException) -> bool:
@@ -125,8 +150,21 @@ def _lacks_only_a_zone(error: BaseException) -> bool:
     return all(problem["type"] == "timezone_aware" for problem in error.errors())
 
 
+def no_room(error: BaseException | None) -> str:
+    """What was said where the disk of this machine is full."""
+    from sqlalchemy.exc import DBAPIError
+
+    for link in _chain(error):
+        said_so = isinstance(link, DBAPIError) and re.search("disk I/O error|disk is full", str(link.orig))
+        if said_so or (isinstance(link, OSError) and link.errno == errno.ENOSPC):
+            return f"this machine has no room left: {short(getattr(link, 'orig', link))}"
+    return ""
+
+
 def missing_here(error: BaseException | None) -> str:
-    """What this machine lacks and the app's own may have: a variable, a program, a library."""
+    """What this machine lacks and the app's own may have: room, a variable, a program, a library."""
+    if full := no_room(error):
+        return full
     for link in _chain(error):
         if isinstance(link, KeyError) and _raised_in(link, "<frozen os>", "/os.py"):
             return f"the variable {link.args[0]} is not set"
@@ -185,4 +223,6 @@ def said(status: int | None, body: bytes) -> str:
     return f"{status} {short(words, 200)}"
 
 
-__all__ = ["beyond_sqlite", "described", "missing_here", "own_file", "own_line", "said", "short"]
+__all__ = [
+    "beyond_sqlite", "described", "missing_here", "no_room", "own_file", "own_line", "said", "short", "type_functions",
+]

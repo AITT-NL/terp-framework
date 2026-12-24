@@ -18,6 +18,9 @@ from typing import Any
 #: How deep a body nests before only its required fields are filled: a schema may hold itself.
 _DEPTH = 4
 
+#: How deep it nests before it is taken to have no end: a schema may have to hold itself.
+_DEEPEST = 20
+
 #: Texts to try against a field's pattern, after the ones that hold the example's number.
 _FAMILIAR = ("EUR", "NL", "nl", "09:00", "#1a2b3c", "1234 AB", "+31201234567")
 
@@ -27,7 +30,7 @@ class NoRowYet(LookupError):
 
 
 class NoExample(LookupError):
-    """The field takes any value, so nothing says what the app reads from it."""
+    """Nothing says what the app reads from the field, or an example of it would have no end."""
 
 
 def references(tables: Mapping[str, Any]) -> dict[str, set[str]]:
@@ -102,8 +105,12 @@ class ExampleBodies:
                 return declared["default"]
         if "enum" in schema:
             return schema["enum"][0]
+        if depth > _DEPTH and {"type": "null"} in field.get("anyOf", ()):
+            return None
         kind = schema.get("type")
         if "properties" in schema or (kind == "object" and isinstance(schema.get("additionalProperties"), Mapping)):
+            if depth > _DEEPEST:
+                raise NoExample(f"{name} holds itself without an end")
             return self._object(schema, number, depth)
         if kind == "array":
             return self._list(name, schema, number, depth)
@@ -112,7 +119,7 @@ class ExampleBodies:
         if kind in ("integer", "number"):
             return _number(schema, kind == "integer")
         if kind != "string":
-            raise NoExample(name)
+            raise NoExample(f"{name or 'the body'} takes any value")
         return self._text(name, schema, number)
 
     def _list(self, name: str, schema: Mapping[str, Any], number: int, depth: int) -> list[Any]:

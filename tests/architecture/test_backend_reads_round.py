@@ -12,7 +12,7 @@ import tempfile
 
 import pytest
 
-from tests.architecture.backend_reads_apps import entry, figures, project, reads, split, write
+from tests.architecture.backend_reads_apps import TOOLS, entry, figures, project, reads, split, write
 
 # --------------------------------------------------------------------------- #
 # what is asked, and what is sent
@@ -184,7 +184,7 @@ def knot(data: Knot):
 
 
 class Weight(BaseSchema):
-    grams: int = Field(schema_extra={"minimum": "a few"})
+    grams: float = Field(multiple_of=5e-324)
 
 
 @router.post("/weights", response_model=Figure)
@@ -193,7 +193,7 @@ def weigh(data: Weight):
 
 
 class Parcel(Label):
-    grams: int | None = Field(default=None, schema_extra={"minimum": "a few"})
+    grams: float | None = Field(default=None, multiple_of=5e-324)
 
 
 @router.post("/parcels", response_model=Figure)
@@ -202,6 +202,25 @@ def pack(data: Parcel):
 
 
 module = ModuleSpec(name="held", router=router, services=(Places,), policy=Policy.default())
+'''
+
+VAULT = '''
+from fastapi import Depends
+
+from terp.capabilities.access import require_permission
+from terp.core import Roles
+
+
+class Seen(BaseSchema):
+    ok: bool
+
+
+@router.get("/", response_model=Seen, dependencies=[Depends(require_permission("vault.open"))])
+def inside() -> Seen:
+    raise RuntimeError("somebody came in")
+
+
+module = ModuleSpec(name="vault", router=router, policy=Policy(read=Roles.ADMIN, write=Roles.ADMIN))
 '''
 
 KEEPER = 'sa.Column("keeper_id", sa.Uuid(), sa.ForeignKey("identity_user.id", ondelete="RESTRICT"), nullable=False),'
@@ -213,16 +232,33 @@ OTHERS = 10
 
 @functools.cache
 def held() -> tuple[str, str, str]:
-    """One round: what failed, what was not opened, and the whole text."""
+    """One round over three modules: what failed, what was not opened, and the whole text."""
+    table, code, columns = TOOLS
+    code = code.replace("    price: decimal.Decimal | None\n\n\nclass Tools(", "    maker: str\n\n\nclass Tools(")
+    modules = {"held": ("place", HELD, KEEPER), "tools": (table, code, columns), "vault": ("vault", VAULT, "")}
     with tempfile.TemporaryDirectory() as folder:
-        code, output = reads(project(pathlib.Path(folder), {"held": ("place", HELD, KEEPER)}), answer=5)
+        code, output = reads(project(pathlib.Path(folder), modules), answer=5)
     assert code == 1, output
     return *split(output), output
 
 
+def test_who_asks_is_an_administrator_the_app_knows():
+    """``/me`` looks the caller up, and a guarded route asks the highest role and the grants."""
+    red, _, output = held()
+    assert "RuntimeError: somebody came in" in entry(red, "GET /api/v1/vault/"), output
+    assert "GET /api/v1/me" not in output, output
+
+
+def test_a_module_the_framework_writes_the_routes_of_is_the_apps_own():
+    """The factory's functions live in the framework: the module that mounted them is what counts,
+    and an answer that lacks a field is red though no line of the app is in the error."""
+    red, _, output = held()
+    assert "maker: Field required" in entry(red, "POST /api/v1/tools/"), output
+
+
 def test_a_reference_to_a_person_is_the_administrator():
     _, left, output = held()
-    assert "POST /api/v1/held/:" not in left and "with 1 example row(s)" in output, output
+    assert "POST /api/v1/held/:" not in left and "with 2 example row(s)" in output, output
 
 
 def test_a_path_value_that_is_an_id_by_name_is_opened():
@@ -276,7 +312,7 @@ def test_a_required_field_that_may_be_empty_and_holds_its_own_schema_is_sent():
 
 @pytest.mark.parametrize(("path", "reason"), [
     ("knots", "inner holds itself without an end, so no example row was saved (give the field an example"),
-    ("weights", "this check cannot read what it takes (TypeError: "),
+    ("weights", "this check cannot read what it takes (OverflowError: "),
 ])
 def test_what_no_example_can_be_made_for_is_named_and_the_round_goes_on(path, reason):
     _, left, output = held()
@@ -302,8 +338,8 @@ def test_what_is_red_is_not_also_named_as_not_opened():
 
 def test_a_read_counts_as_opened_only_when_it_opened_both_times():
     """The detail opens. One fails and one calls out from the first row on, one has a row and then
-    fails, one tried to leave, and one is always wrong."""
-    assert "\n1 of the app's 6 reads and " in held()[2], held()[2]
+    fails, one tried to leave, and one is always wrong. Of the two other modules only the empty list of tools opens."""
+    assert "\n2 of the app's 9 reads and " in held()[2], held()[2]
 
 
 def test_the_frameworks_read_of_one_person_is_asked_too():

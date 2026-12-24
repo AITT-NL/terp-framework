@@ -4,7 +4,8 @@ The other checks read the source, and the app's own tests ask what somebody thou
 starts the app in a process of its own (:mod:`terp.cli.backend_reads_child`), on a scratch SQLite
 database made by the app's own migrations, and asks every GET operation of its API description
 once: first with nothing saved, then with example rows saved through the app's own POST
-operations. It writes nothing in the project, reaches no other host, and leaves nothing behind.
+operations. The check writes nothing in the project and lets nothing reach another host. What the
+app's own code writes outside its database and its file store stays where the app puts it.
 
 Red is only what is wrong whoever asks: an error nobody handled, a 500, a page that refuses the
 sort or filter the app itself declares, no answer in time. A read that was not opened for another
@@ -13,13 +14,17 @@ reason, such as one that needs a value the caller must choose, is named in a not
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import tempfile
 from typing import Any
+
+from sqlalchemy import URL
 
 from terp.cli.backend_reads_errors import own_file
 from terp.cli.decisions import run_python
@@ -28,30 +33,51 @@ from terp.cli.decisions import run_python
 ANSWER_SECONDS = 20.0
 ROUND_SECONDS = 120.0
 
-_CHILD = "from terp.cli.backend_reads_child import main; main()"
-
-
+#: The child, its own clock and its process number first: nothing else ends it if this process is
+#: killed, and whatever it starts is in the group of that number.
+_CHILD = """
+import faulthandler, os, sys
+faulthandler.dump_traceback_later(float(sys.argv[3]), exit=True)
+with open(sys.argv[1] + ".pid", "w") as file:
+    file.write(str(os.getpid()))
+from terp.cli.backend_reads_child import main
+main()
+"""
 def _run_child(root: pathlib.Path, scratch: pathlib.Path, answer: float, limit: float) -> tuple[dict[str, Any], str]:
     """What the child reported, and how it ended: a sentence, or "" where the time was over."""
-    report = scratch / "report.json"
+    report, printed = scratch / "report.json", scratch / "printed.txt"
+    database = URL.create("sqlite", database=(scratch / "reads.db").as_posix())
     environment = {
         **os.environ,
-        "DATABASE_URL": f"sqlite:///{(scratch / 'reads.db').as_posix()}",
+        "DATABASE_URL": database.render_as_string(hide_password=False),
         "DB_SCHEMA_LAYOUT": "flat",
         "ENVIRONMENT": "local",
     }
+    # The output goes to a file: a program the app leaves running would keep a pipe open. The
+    # child's own clock is a little longer than this one, which is the one that tells.
+    options: dict[str, Any] = {"capture_output": False, "stdin": subprocess.DEVNULL, "stderr": subprocess.STDOUT}
     try:
-        done = run_python(
-            root, "-P", "-c", _CHILD, str(report), str(answer), env=environment, errors="replace", timeout=limit
-        )
-        printed = (done.stdout + done.stderr).strip()[-2000:]
-        ended = f"the app's process ended by itself (exit {done.returncode})\n{printed}".strip()
+        with printed.open("wb") as output:
+            done = run_python(
+                root, "-P", "-c", _CHILD, str(report), str(answer), str(limit + 2),
+                env=environment, timeout=limit, stdout=output, start_new_session=True, **options,
+            )
+        ended = f"the app's process ended by itself (exit {done.returncode})\n{_read(printed).strip()[-2000:]}".strip()
         if held := _read(scratch / "held.txt"):
             ended = f"no answer within {answer:g} seconds, and nothing else could be asked while it ran"
             ended += _held_line(held, root)
     except subprocess.TimeoutExpired:
         ended = ""
+    finally:
+        _end_group(_read(scratch / "report.json.pid"))
     return json.loads(_read(report) or "{}"), ended
+
+
+def _end_group(number: str) -> None:
+    """End what the app started and left running. Windows has no such groups."""
+    if number and hasattr(os, "killpg"):
+        with contextlib.suppress(ProcessLookupError):  # nothing is left
+            os.killpg(int(number), signal.SIGKILL)
 
 
 def _read(file: pathlib.Path) -> str:
@@ -109,6 +135,7 @@ def verify_backend_reads(
     """``terp verify --only backend-reads`` over the app at *root*."""
     if not (root / "app" / "main.py").is_file():
         return 0, "no app/main.py - backend-reads not applicable", {}
+    # A file the app still holds open cannot be removed on Windows. That says nothing about its reads.
     with tempfile.TemporaryDirectory(prefix="terp-backend-reads-", ignore_cleanup_errors=True) as scratch:
         found, ended = _run_child(root, pathlib.Path(scratch).resolve(), answer, limit)
     code, text = judge(found, ended, limit)

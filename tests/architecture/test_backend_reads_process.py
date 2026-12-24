@@ -142,19 +142,13 @@ def kills():
     assert list(scratch.iterdir()) == []
 
 
-@pytest.mark.parametrize("held", ["def", "async def"], ids=["its own thread", "the only loop"])
-def test_a_read_that_holds_its_thread_is_red_and_the_others_are_still_reported(tmp_path, held):
-    root = figures(tmp_path, f'''
-@router.get("/holds", response_model=Figure)
-{held} holds():
-    while True:
-        time.sleep(0.01)
-''')
+def test_a_read_that_holds_the_only_loop_is_red_and_the_others_are_still_reported(tmp_path):
+    root = figures(tmp_path, HOLDING.format(how="async def"))
     started = time.monotonic()
     code, output = reads(root, answer=1)
-    assert code == 1 and "GET /api/v1/figures/holds" in output, output
-    assert "no answer within 1 seconds" in output and "ZeroDivisionError" in output, output
-    assert held == "def" or "app/modules/figures/module.py:" in entry(output, "GET /api/v1/figures/holds"), output
+    assert code == 1 and "ZeroDivisionError" in output, output
+    said = entry(output, "GET /api/v1/figures/holds")
+    assert "no answer within 1 seconds" in said and "app/modules/figures/module.py:" in said, output
     assert time.monotonic() - started < 60
 
 
@@ -168,9 +162,9 @@ async def slow():
 ''')
     write(root, {"app/modules/figures/module.py": (root / "app/modules/figures/module.py").read_text(encoding="utf-8")
                  .replace("value=1 / 0", "value=1")})
-    code, output = reads(root, answer=300, limit=12)
+    code, output = reads(root, answer=300, limit=10)
     assert code == 0 and output.startswith("note: "), output
-    assert "every operation after GET /api/v1/figures/slow: 12 seconds were over" in output, output
+    assert "every operation after GET /api/v1/figures/slow: 10 seconds were over" in output, output
 
 
 def test_an_app_that_never_finishes_composing_is_red(tmp_path):
@@ -202,10 +196,19 @@ def _process(file: pathlib.Path) -> int:
     raise AssertionError(f"nothing wrote {file.name}")
 
 
+HOLDING = '''
+@router.get("/holds", response_model=Figure)
+{how} holds():
+    while True:
+        time.sleep(0.01)
+'''
+
+
 def test_what_the_app_leaves_running_ends_with_the_check(tmp_path):
-    """Neither a thread nor a program the app started takes the whole round's time, nor its result."""
+    """A read that holds its thread, a thread of the app's own, and a program it started. None of
+    them takes the whole round's time, nor its result."""
     left = tmp_path / "left.pid"
-    root = figures(tmp_path / "project")
+    root = figures(tmp_path / "project", HOLDING.format(how="def"))
     control_plane = (root / "control_plane/__init__.py").read_text(encoding="utf-8")
     write(root, {"control_plane/__init__.py": f'''
 import pathlib
@@ -217,8 +220,10 @@ threading.Thread(target=time.sleep, args=(600,)).start()
 pathlib.Path({str(left)!r}).write_text(str(subprocess.Popen(["sleep", "600"]).pid))
 {control_plane}'''})
     started = time.monotonic()
-    code, output = reads(root, answer=100)
-    assert code == 1 and output.startswith("1 operation(s) of the app fail"), output
+    code, output = reads(root, answer=1)
+    assert code == 1 and output.startswith("2 operation(s) of the app fail"), output
+    assert "no answer within 1 seconds" in entry(output, "GET /api/v1/figures/holds"), output
+    assert "ZeroDivisionError" in entry(output, "GET /api/v1/figures/fails"), output
     assert time.monotonic() - started < 60
     program = _process(left)
     if not (ended := _gone(program, 5)):
@@ -257,7 +262,7 @@ def test_an_interrupt_of_terp_verify_ends_the_apps_process(tmp_path):
 
 def test_the_apps_process_ends_by_itself_when_terp_verify_was_killed(tmp_path):
     """While the app is composed, and while it answers a read that has much longer."""
-    limit = 6
+    limit = 5
     running: list[tuple[str, subprocess.Popen[bytes], Callable[[], int]]] = []
     for name in ("composing", "answering"):
         file = tmp_path / f"{name}.pid"

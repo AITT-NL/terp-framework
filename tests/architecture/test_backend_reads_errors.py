@@ -69,8 +69,6 @@ def beyond_sqlite(error: BaseException | None, root: pathlib.Path) -> str:
     RuntimeError("This app runs on PostgreSQL only."),
     TypeError("Invalid argument(s) 'pool_timeout' sent to create_engine(), using configuration SQLiteDialect"),
     AttributeError("'str' object has no attribute 'isoformat'"),
-    AttributeError("'float' object has no attribute 'quantize'"),
-    AttributeError("'int' object has no attribute 'quantize'"),
     TypeError("'<' not supported between instances of 'str' and 'datetime.date'"),
     TypeError("unsupported operand type(s) for -: 'datetime.date' and 'str'"),
     *(AttributeError(f"'str' object has no attribute '{name}'") for name in (
@@ -87,6 +85,7 @@ def test_what_only_sqlite_cannot_do_is_no_fault_of_the_app(tmp_path, excused):
     ValueError("a wrong date"),
     ImportError("cannot import name 'JSONC' from 'sqlalchemy.dialects.postgresql'"),
     AttributeError("'str' object has no attribute 'name'"),
+    AttributeError("'float' object has no attribute 'quantize'"),
     AttributeError("module 'sqlite3' has no attribute 'conect'"),
     NameError("name 'postgresql' is not defined"),
     TypeError("unsupported operand type(s) for *: 'decimal.Decimal' and 'float'"),
@@ -186,24 +185,6 @@ def test_a_value_for_a_column_that_is_not_there_is_a_fault_of_the_app(tmp_path, 
 
 def test_a_part_of_a_moment_only_postgresql_has_is_no_fault_of_the_app(tmp_path):
     assert beyond_sqlite(_uncompiled(sa.select(sa.extract("isodow", sa.func.current_timestamp()))), tmp_path)
-
-
-AMOUNT_AND_FLOAT = "import decimal\n# {read}\ndecimal.Decimal(1) * 1.0\n"
-
-
-def test_an_amount_and_a_float_are_a_fault_of_the_app_unless_sql_text_reads_them(tmp_path):
-    """A function carries the type PostgreSQL gives it. SQL text carries none, in any file of the module."""
-    module = tmp_path / "app/modules/sales"
-    error = _raised(module, AMOUNT_AND_FLOAT.format(read="select(func.avg(price))"))
-    assert beyond_sqlite(error, tmp_path) == ""
-    write(tmp_path, {"app/modules/rates/queries.py": 'text("SELECT avg(price) FROM sale")'})
-    assert beyond_sqlite(error, tmp_path) == ""
-    write(module, {"queries/means.py": 'text("SELECT avg(price) FROM sale")'})
-    assert "'decimal.Decimal' and 'float'" in beyond_sqlite(error, tmp_path)
-    for code in ("{}.titel", "1 + None"):
-        assert beyond_sqlite(_raised(module, code), tmp_path) == "", code
-    (module / "queries/means.py").write_text('literal_column("avg(price)")', encoding="utf-8")
-    assert beyond_sqlite(error, tmp_path)
 
 
 def test_two_errors_that_name_each_other_end(tmp_path):

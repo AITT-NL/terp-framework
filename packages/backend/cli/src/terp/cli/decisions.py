@@ -217,10 +217,11 @@ def run_python(root: pathlib.Path, *args: str, **options: Any) -> subprocess.Com
     """This interpreter run on *args* at *root*, in a process of its own, its output captured.
 
     The app's imports and state never reach the process that asks; ``terp verify`` reads only
-    what the child prints or writes. *options* are ``subprocess.run``'s: an environment, a limit.
+    what the child prints or writes. *options* are ``subprocess.run``'s: an environment, a limit,
+    another place for the output.
     """
     return subprocess.run(  # noqa: S603 - fixed interpreter and internal command; root sets only cwd
-        [sys.executable, *args], cwd=root, text=True, capture_output=True, check=False, **options,
+        [sys.executable, *args], cwd=root, text=True, check=False, **{"capture_output": True} | options,
     )
 
 

@@ -13,6 +13,7 @@ the engine refuses every database but SQLite, because a driver written in C open
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import faulthandler
 import importlib
 import inspect
@@ -22,6 +23,7 @@ import pathlib
 import re
 import secrets
 import sys
+import time
 import traceback
 import uuid
 from collections.abc import Mapping
@@ -32,7 +34,17 @@ from fastapi import FastAPI
 
 from terp.cli._engine import cli_engine, cli_session
 from terp.cli._appref import load_app, push_app_root
-from terp.cli.backend_reads_errors import beyond_sqlite, described, missing_here, own_file, own_line, said, short
+from terp.cli.backend_reads_errors import (
+    beyond_sqlite,
+    described,
+    missing_here,
+    no_room,
+    own_file,
+    own_line,
+    said,
+    short,
+    type_functions,
+)
 from terp.cli.backend_reads_request import (
     Answer,
     RefusalWitness,
@@ -101,15 +113,17 @@ class Report:
 
     A read is given up on by the loop that asks. What that loop cannot end, a clock outside
     Python's own threads does: code that never lets the loop run again, and a thread of the app's
-    own that keeps a finished process alive. It writes to ``held.txt`` where each thread was.
+    own that keeps a finished process alive. It writes to ``held.txt`` where each thread was. It
+    never waits longer than the round has left, so this process ends also when nobody waits for it.
     """
 
-    def __init__(self, path: pathlib.Path, seconds: float) -> None:
+    def __init__(self, path: pathlib.Path, seconds: float, limit: float) -> None:
         self.path = path
         self.found: dict[str, Any] = {
             "done": False, "asking": "", "reads": 0, "own": 0, "others": 0, "rows": 0, "red": [], "left": {},
         }
         self._seconds = seconds
+        self._over = time.monotonic() + limit
         self._held = path.with_name("held.txt").open("w", encoding="utf-8")
 
     def write(self, **changes: Any) -> None:
@@ -128,7 +142,8 @@ class Report:
         self._end_after(_ENDING_SECONDS)
 
     def _end_after(self, seconds: float) -> None:
-        faulthandler.dump_traceback_later(seconds, exit=True, file=self._held)
+        left = max(self._over - time.monotonic(), 0.1)
+        faulthandler.dump_traceback_later(min(seconds, left), exit=True, file=self._held)
 
 
 class Round:
@@ -153,6 +168,10 @@ class Round:
             self._rows["identity_user"] = str(admin.id)
             self.saved["/api/v1/users/"] = str(admin.id)
         self._bodies = ExampleBodies(self._document, self._tables, self._rows, str(admin.id))
+        self._keyed = {
+            (method, path) for method in ("get", "post") for path, described_as in self._operations(method)
+            if any(told["name"].lower() == "idempotency-key" for told in described_as.get("parameters", ()))
+        }
         self._turn = 0
         self._opened: set[str] = set()
         self._red: dict[str, dict[str, str]] = {}
@@ -192,7 +211,7 @@ class Round:
             # What already failed, or already tried to leave, does the same again.
             if operation not in self._red and "it calls " not in self._left.get(operation, ""):
                 answer = await self._ask(operation, "GET", url)
-                self._judge(answer, operation, when, listed="{" not in path and self._is_page(described_as))
+                self._judge(answer, operation, when, listed=self._is_page(described_as))
 
     def _url(self, path: str) -> str | None:
         """*path* with an example row's id in its one gap, or ``None`` where there is none."""
@@ -219,7 +238,8 @@ class Round:
         self._report.ask(operation)
         self._turn += 1
         return await ask(
-            self._app, method, url, token=self._admin.token, seconds=self._seconds, body=body, turn=self._turn
+            self._app, method, url, token=self._admin.token, seconds=self._seconds, body=body, turn=self._turn,
+            keyed=(method.lower(), operation.partition(" ")[2]) in self._keyed,
         )
 
     def _judge(self, answer: Answer, operation: str, when: str, *, listed: bool = False) -> bool:
@@ -237,11 +257,9 @@ class Round:
         elif lacks := missing_here(error):
             self._leave(operation, f"this machine lacks what it uses: {lacks}")
         elif answer.unhandled is not None:
-            line = own_line(answer.unhandled, self._root) or self._handler(operation)
-            self._fail(operation, when, described(answer.unhandled), line)
+            self._fail(operation, when, described(answer.unhandled), answer.unhandled)
         elif answer.status == 500 or (listed and _declared_wrongly(answer)):
-            self._fail(operation, when, f"answers {said(answer.status, answer.body)}",
-                       own_line(error, self._root) if error else "")
+            self._fail(operation, when, f"answers {said(answer.status, answer.body)}", error)
         else:
             self._leave(operation, f"it answers {said(answer.status, answer.body)}")
         opened = [name.partition(" ")[2] for name in self._opened if name.startswith("GET ")]
@@ -254,20 +272,22 @@ class Round:
         if operation not in self._red and self.is_own(operation.partition(" ")[2]):
             self._left[operation] = reason
 
-    def _fail(self, operation: str, when: str, error: str, line: str = "") -> None:
+    def _fail(self, operation: str, when: str, error: str, raised: BaseException | None = None) -> None:
+        line = (own_line(raised, self._root) if raised else "") or self._handler(operation)
         self._opened.discard(operation)
         self._left.pop(operation, None)
         self._red[operation] = {"operation": operation, "when": when, "error": error, "line": line}
 
     def _handler(self, operation: str) -> str:
-        """Where the app's own function for *operation* starts: a wrong answer fails after it."""
+        """Where the app's own function for *operation* starts, for a red that no error has a line for."""
         from fastapi.routing import iter_route_contexts
 
         method, _, path = operation.partition(" ")
         for context in iter_route_contexts(self._app.routes):
             if context.path == path and method in (context.methods or ()):
-                code = inspect.unwrap(context.original_route.endpoint).__code__
-                if file := own_file(code.co_filename, self._root):
+                # An object that is called, or a partial, has no code of its own.
+                code = getattr(inspect.unwrap(context.original_route.endpoint), "__code__", None)
+                if code and (file := own_file(code.co_filename, self._root)):
                     return f"{file}:{code.co_firstlineno}: {code.co_name}"
         return ""
 
@@ -290,14 +310,11 @@ class Round:
             for path, schema, number in waiting:
                 try:
                     body = self._bodies.body(schema, number)
-                except NoRowYet as missing:
-                    later.append((path, schema, number))
+                except Exception as unmade:  # what this check cannot make is no fault of the app
+                    if isinstance(unmade, NoRowYet):
+                        later.append((path, schema, number))
                     if f"POST {path}" not in self._opened:
-                        self._leave(f"POST {path}", f"{missing} needs a row that no operation here saves")
-                    continue
-                except NoExample as unknown:
-                    if f"POST {path}" not in self._opened:
-                        self._leave(f"POST {path}", f"{str(unknown) or 'the body'} takes any value, so no example row was saved ({_HINT})")
+                        self._leave(f"POST {path}", _unmade(unmade))
                     continue
                 count += await self._save(path, body)
             if len(later) == len(waiting):
@@ -334,14 +351,25 @@ class Round:
     def _holding(self, key: uuid.UUID) -> dict[str, str]:
         """The table that holds the row *key*, whichever operation saved it."""
         from sqlalchemy import Uuid, select
+        from sqlalchemy.exc import DBAPIError
 
+        found = {}
         with cli_engine().connect() as connection:
-            return {
-                table.name: str(key)
-                for table in self._tables.values()
-                if "id" in table.c and isinstance(table.c.id.type, Uuid)
-                and connection.execute(select(table.c.id).where(table.c.id == key)).first()
-            }
+            for table in self._tables.values():
+                if "id" in table.c and isinstance(table.c.id.type, Uuid):
+                    # A table that no migration made here is not where the row went.
+                    with contextlib.suppress(DBAPIError):
+                        if connection.execute(select(table.c.id).where(table.c.id == key)).first():
+                            found[table.name] = str(key)
+        return found
+
+
+def _unmade(error: Exception) -> str:
+    """Why an operation got no example."""
+    if isinstance(error, NoRowYet):
+        return f"{error} needs a row that no operation here saves"
+    why = str(error) if isinstance(error, NoExample) else f"this check cannot read what it takes ({described(error)})"
+    return f"{why}, so no example row was saved ({_HINT})"
 
 
 def _needs(described_as: Mapping[str, Any]) -> list[str]:
@@ -391,12 +419,13 @@ def _keep_files_in(scratch: pathlib.Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """``REPORT ANSWER``: compose the app, sign in, open every read, and end."""
-    file, seconds = argv or sys.argv[1:]
-    root, report = pathlib.Path.cwd().resolve(), Report(pathlib.Path(file), float(seconds))
+    """``REPORT ANSWER LIMIT``: compose the app, sign in, open every read, and end."""
+    file, seconds, limit = argv or sys.argv[1:]
+    root, report = pathlib.Path.cwd().resolve(), Report(pathlib.Path(file), float(seconds), float(limit))
     loop = asyncio.new_event_loop()  # before the hook: on Windows a loop connects to itself
     sys.addaudithook(refuse_connections)
     refuse_databases()
+    type_functions()
     app, admin = _prepare(root, report)
     if app is not None:
         errors = logging.getLogger("terp.errors")
@@ -425,7 +454,7 @@ def _prepare(root: pathlib.Path, report: Report) -> tuple[FastAPI, Administrator
             return app, sign_in(app)
         except (Exception, SystemExit) as error:
             # An administrator this check cannot make is its own limit, not a fault in the app.
-            excused = beyond_sqlite(error, root) or (described(error) if "sign in" in step else "")
+            excused = beyond_sqlite(error, root) or no_room(error) or (described(error) if "sign in" in step else "")
             if outside.hosts:
                 excused = f"the app calls {outside.hosts[0]} before it serves, and this check opens no connection"
             said_in_full = described(error, most=2000)

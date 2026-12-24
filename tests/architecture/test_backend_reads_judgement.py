@@ -13,8 +13,6 @@ import tempfile
 import threading
 from typing import Any
 
-import pytest
-
 from tests.architecture.backend_reads_apps import entry, project, reads, split
 
 DESK = '''
@@ -371,7 +369,9 @@ def downgrade"""), encoding="utf-8")
             thread.join()
 
 
-@pytest.mark.parametrize(("operation", "when", "error", "line"), [
+#: Two tables, each held by one test: xdist would share out one test for each line over its
+#: processes, and each process starts the app for itself.
+RED = (
     ("GET /api/v1/desk/average", "with nothing saved yet", "ZeroDivisionError: ", "return Figure(value=sum("),
     ("GET /api/v1/desk/latest", "with example rows",
      "the answer does not fit its response model: ticket.handled_by: Field required", ": latest"),
@@ -382,15 +382,9 @@ def downgrade"""), encoding="utf-8")
     ("GET /api/v1/desk/forgotten", "with nothing saved yet", "no such table: never_migrated", "session.exec("),
     ("POST /api/v1/desk/invoices", 'for the example {"amount": 1}', "IndexError: list index out of range",
      "return Figure(value=[10][data.amount])"),
-])
-def test_what_fails_whoever_asks_is_red_with_the_apps_own_line(operation, when, error, line):
-    code, output, _ = desk()
-    said = entry(split(output)[0], operation)
-    assert code == 1 and f"{operation} {when}: " in said and error in said, output
-    assert "app/modules/desk/module.py:" in said and line in said, output
+)
 
-
-@pytest.mark.parametrize(("operation", "reason"), [
+NAMED = (
     ("GET /api/v1/desk/of-a-colleague", "it answers 400 Choose a colleague first."),
     ("GET /api/v1/desk/ledger", "it answers 503 The ledger does not answer."),
     ("GET /api/v1/desk/by-day", "it needs day"),
@@ -415,12 +409,24 @@ def test_what_fails_whoever_asks_is_red_with_the_apps_own_line(operation, when, 
     ("POST /api/v1/desk/hooks", "the body takes any value, so no example row was saved"),
     ("POST /api/v1/desk/scans", "it takes a file or a form, so no example row was saved"),
     ("POST /api/v1/desk/exports", "it needs kind"),
-])
-def test_what_can_be_right_is_named_and_not_red(operation, reason):
+)
+
+
+def test_what_fails_whoever_asks_is_red_with_the_apps_own_line():
+    code, output, _ = desk()
+    red = split(output)[0]
+    said = {operation: (f"{operation} {when}: ", error, "app/modules/desk/module.py:", line) for operation, when, error, line in RED}
+    wrong = {operation: [part for part in parts if part not in entry(red, operation)] for operation, parts in said.items()}
+    assert code == 1 and not any(wrong.values()), f"{wrong}\n{output}"
+    assert red.startswith(f"{len(RED)} operation(s) "), output
+
+
+def test_what_can_be_right_is_named_and_not_red():
     _, output, _ = desk()
-    red, left = split(output)
-    assert reason in entry(left, operation), output
-    assert not entry(red, operation), output
+    left = split(output)[1]
+    wrong = {operation: reason for operation, reason in NAMED if reason not in entry(left, operation)}
+    assert not wrong, f"{wrong}\n{output}"
+    assert left.count("\n  - ") + 1 == len(NAMED), output
 
 
 def test_what_opens_is_not_named():
