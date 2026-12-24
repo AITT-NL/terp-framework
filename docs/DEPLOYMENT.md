@@ -130,8 +130,9 @@ such as a service on a server or an image of your own, has to be told where it r
 - Without `ENVIRONMENT` it does not start on a database server. The refusal names
   `ENVIRONMENT=production`, for where people use the app, and `ENVIRONMENT=local`, for where it
   is developed.
-- With an empty `ENVIRONMENT`, such as a form field left blank, it does not start on any
-  database. The empty value would also hide the one an image sets.
+- With an `ENVIRONMENT` that is empty in the process, such as a form field left blank, and not
+  given in `.env`, it does not start on any database. The empty value would also hide the one an
+  image sets.
 - With `ENVIRONMENT=staging` it refuses a missing `SECRET_KEY` or `DATABASE_URL`, and an example
   value as key. The other demands of production do not hold there.
 

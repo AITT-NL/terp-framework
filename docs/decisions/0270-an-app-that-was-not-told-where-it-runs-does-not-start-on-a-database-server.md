@@ -8,7 +8,8 @@
   [ADR 0069](0069-verified-database-dialects-and-schema-direction.md) describe them. Everything
   production refused, it still refuses.
 - **Relates:** [ADR 0222](0222-a-refused-start-names-every-refusal-at-once.md), whose list of refusals gets
-  one more.
+  one more. [ADR 0184](0184-a-deployment-declares-its-units.md) leaves open what `staging`
+  guarantees. Decision 4 here is a part of that answer. The rest stays open there.
 
 ## Context
 
@@ -39,7 +40,8 @@ that somebody starts by hand, an image of its own, a form in a hosting panel wit
    use the app, `ENVIRONMENT=local` where it is developed. A line in `.env` counts as given.
 2. **`create_app` refuses when the process has an empty `ENVIRONMENT`**, whatever the database. The
    settings skip an empty value, so it also hides the one an image sets. Where `.env` does give a
-   value, the app was told, and it starts on that value.
+   value, the app was told, and it starts on that value. A value that enters the process after the
+   settings were read, as a test's `conftest.py` gives it, is not read, and is not called empty.
 3. **Both are ordinary boot refusals** (ADR 0222): a `BootError`, reported together with the
    others, before the database is looked at. They hold for every process that builds the app: the
    API, a worker, a scheduler, and a command such as `terp secrets reseal`.
@@ -47,7 +49,8 @@ that somebody starts by hand, an image of its own, a form in a hosting panel wit
    that is empty or an example value.** A short key of its own, SQLite by name and `DEBUG` stay
    allowed there.
 5. **`production` names what was not given first**, as "SECRET_KEY is not set" and "DATABASE_URL is
-   not set", in the one sentence it already had. It no longer judges the value it fell back to.
+   not set", in the one sentence it already had. It no longer judges the value it fell back to,
+   and does not compare the lists of previous keys with it.
 6. **Only names are printed, never a value.**
 
 The database is the sign, and not a new setting. A process on a database server is not a fresh
@@ -63,11 +66,14 @@ which serve nobody. `staging` stands in the settings, beside `production`: a pro
 
 - An app that is hosted another way without `ENVIRONMENT` does not start after the upgrade until the
   line is there. That is meant. The upgrade notes name the lines to add, and how to seal stored
-  values again when the app gets its first key of its own.
+  values again when the app gets a new key.
 - A developer who works on a database server of their own, also one on the same machine, adds
   `ENVIRONMENT=local` to `.env` once.
 - A test that starts an app with only `ENVIRONMENT=staging`, or with the address of a server and no
-  `ENVIRONMENT`, gives the missing setting. Three of this repository's own tests did.
+  `ENVIRONMENT`, gives the missing setting. Six of this repository's own test files did. Three of
+  them put the address on the settings object, so they were red only where a PostgreSQL server is
+  given. The suite now forgets before each test that an earlier one set `ENVIRONMENT`. Otherwise
+  such a test passes or fails by its place in the run.
 - An app's own tests, `terp dev`, `terp verify` and the other commands do not change in a checkout
   that follows the README.
 - `terp migrate` still runs on a server without `ENVIRONMENT`. It builds no app.
