@@ -233,12 +233,11 @@ A PASSWORD IS HASHED ONCE IN A RUN. Argon2 is slow on purpose: a hash or a check
 `terp_passwords_hashed_once` fixture (autouse, once per session) keeps what the real hasher
 answered. So a password that many tests use is hashed once per worker, and each pair of a
 password and a stored hash is checked once. What a test stores is a normal hash, so never
-put a cheaper hasher in place. Two hashes of one password are equal within a run, so a
-second write of one leaves the row as it is, and a comparison of your own does not see it.
-`seed_checksum(engine, generated=True)` does: it makes the session forget the hashes, and a
-seed that hashes again on its next run stores another one. A suite that needs a new hash
-every time turns the fixture off, in a conftest.py at the PROJECT ROOT (one in tests/ does
-not reach app/tests):
+put a cheaper hasher in place. Each hash of a password within one test is a new one, as in
+a deployment, so a test sees code that hashes again. The next test gets the same ones
+again; no test gets the hash that a fixture of a module or a session stored. A suite that
+needs a new hash every time turns it off in the conftest.py in the PROJECT ROOT (one in
+tests/ does not cover app/tests):
 
       @pytest.fixture(autouse=True, scope="session")
       def terp_passwords_hashed_once():

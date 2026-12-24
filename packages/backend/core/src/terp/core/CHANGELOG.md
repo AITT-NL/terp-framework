@@ -244,9 +244,10 @@ decision, 0001 onwards.
 
 - **A test run hashes each password once.** A password hash is slow on purpose, and tests use the same
   few passwords all the time. The pytest plugin now keeps what the real hasher answered until the
-  run ends. Each hash or check that is not repeated saves 0.1 to 0.2 second of processor time. A
-  suite that hashes no password gains nothing. A hash that a test stores is a normal one. An app
-  that is served makes a new hash every time, as before (ADR 0261).
+  run ends. Each hash of a password within one test is still a new one, and the next test gets the
+  same ones again. Each hash or check that is not repeated saves 0.1 to 0.2 second of processor
+  time. A suite that hashes no password gains nothing. A hash that a test stores is a normal one.
+  An app that is served makes a new hash every time, as before (ADR 0261).
 
 - `terp guide testing` shows how a suite that builds its app for every test builds it once: two
   fixtures change, and no test.
@@ -494,23 +495,17 @@ decision, 0001 onwards.
   mocked 500 without a body.
 - **A sign-in screen of your own** needs no change. If it shows the `message` of the error, it now
   shows the server's sentence where it showed "login failed".
-- **A test that expects two different hashes of one password** fails, because within a test run they
-  are equal now, and `terp verify` is red in `backend-tests`. Turn it off for the suite in a
-  `conftest.py` at the root of the project (one in `tests/` does not reach `app/tests`):
+- **A test that compares the hash of a password with one that an earlier test stored** can find two
+  equal hashes, and `terp verify` is then red in `backend-tests`. Within one test, and against the
+  hash of a fixture of a module or a session, two hashes still differ. A suite that needs a new hash
+  every time has this in the `conftest.py` in the root of the project (one in `tests/` does not cover
+  `app/tests`):
 
   ```python
   @pytest.fixture(autouse=True, scope="session")
   def terp_passwords_hashed_once():
       pass  # this suite wants a new hash every time
   ```
-
-  A hash that is made while the test files are collected, such as one in a constant, is made before
-  this starts. It works as before, and its first check takes as long as it did.
-- **A test that proves that code does not hash a password again** can stay green where it was red,
-  because the second hash is the same one. The seed test of `terp guide testing` still sees it:
-  `seed_checksum(engine, generated=True)` makes the run forget the hashes it kept. A test that
-  compares the stored hash itself takes that checksum between the two runs, or the suite turns the
-  fixture off as above.
 
 ## 0.54.0 — 2026-12-23
 
