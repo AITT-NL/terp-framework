@@ -268,6 +268,10 @@ decision, 0001 onwards.
 - `auth.login` rejects with an `ApiError` when the server refused, so a sign-in screen of your own
   can read its `code`. It was an `Error` that only said "login failed".
 
+- For people who work on the framework: what the example app answers over HTTP is now recorded in
+  `tests/outside/`, with the rows each request changes. A change that alters an answer has that
+  difference in its own diff (ADR 0273). No package changes.
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
