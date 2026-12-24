@@ -9,6 +9,10 @@ silently dropped. The example app is the canonical all-green fixture.
 
 from __future__ import annotations
 
+import datetime
+import decimal
+import enum
+import functools
 import json
 import pathlib
 import subprocess
@@ -16,6 +20,7 @@ import sys
 import types
 
 import pytest
+import sqlalchemy as sa
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _CLI_SRC = _REPO_ROOT / "packages" / "backend" / "cli" / "src"
@@ -122,6 +127,7 @@ class _FakeColumn:
         self.nullable = False
         self.primary_key = primary_key
         self.unique = False
+        self.default = self.server_default = self.identity = self.computed = None
 
 
 class _FakeTable:
@@ -286,3 +292,139 @@ def test_declared_rules_reject_an_unknown_kind_before_publication(monkeypatch):
     monkeypatch.setitem(rules._bound, model, (binding,))
     with pytest.raises(ValueError, match="Unsupported rule kind.*notes.future"):
         rules.declared_rules(model)
+
+
+def _utc_now() -> datetime.datetime:
+    return datetime.datetime.now(datetime.UTC)
+
+
+class _FromContext:
+    """A default SQLAlchemy calls with its context, so it keeps the object as it is."""
+
+    def __call__(self, context: object) -> str:  # never called
+        return ""
+
+
+class _Stage(enum.Enum):
+    OPEN = "open"
+
+
+def _default(column: sa.Column) -> object:
+    """The ``default`` the graph shows for *column*, on a table outside the shared metadata."""
+    table = sa.Table("ledger", sa.MetaData(), column)
+    graph = build_schema_graph(
+        _TREES, mappers=[_mapper(table, _model("Ledger", "app.modules.notes.models"))],
+        metadata_tables=[],
+    )
+    (shown,) = graph["tables"][0]["columns"]
+    assert "default" in shown, f"the column shows only {sorted(shown)}"
+    json.dumps(shown, allow_nan=False)  # what a strict reader, such as JavaScript, takes
+    return shown["default"]
+
+
+@pytest.mark.parametrize(
+    ("column", "default"),
+    [
+        (sa.Column("a", sa.Text), None),
+        (sa.Column("a", sa.Text, default="open"), {"value": "open"}),
+        (sa.Column("a", sa.Integer, default=0), {"value": 0}),
+        (sa.Column("a", sa.Boolean, default=False), {"value": False}),
+        (sa.Column("a", sa.Enum(_Stage), default=_Stage.OPEN), {"value": "open"}),
+        (sa.Column("a", sa.Numeric, default=decimal.Decimal("1.50")), {"value": "1.50"}),
+        (sa.Column("a", sa.DateTime, default=_utc_now), {"computed": "_utc_now"}),
+        (sa.Column("a", sa.DateTime, default=datetime.datetime.now), {"computed": "datetime.now"}),
+        (sa.Column("a", sa.Integer, default=functools.partial(int, "1")), {"computed": "partial"}),
+        (sa.Column("a", sa.Text, default=_FromContext()), {"computed": "_FromContext"}),
+        (sa.Column("a", sa.Float, default=float("inf")), {"value": "inf"}),
+        (sa.Column("a", sa.JSON, default={"a": float("nan")}), {"value": "{'a': nan}"}),
+        (sa.Column("a", sa.DateTime, default=sa.func.now()), {"database": "now()"}),
+        (sa.Column("a", sa.DateTime, server_default=sa.text("now()")), {"database": "now()"}),
+        (sa.Column("a", sa.Text, server_default="open"), {"database": "open"}),
+        (sa.Column("a", sa.Integer, sa.Sequence("ledger_no")), {"database": "sequence ledger_no"}),
+        (sa.Column("a", sa.Integer, sa.Identity()), {"database": "identity"}),
+        (sa.Column("a", sa.Integer, sa.Computed("1 + 1")), {"database": "1 + 1"}),
+        (sa.Column("a", sa.Text, default="app", server_default="db"), {"value": "app"}),
+    ],
+    ids=[
+        "none", "text", "number", "false", "enum", "decimal", "function", "method", "callable",
+        "callable-with-context", "infinite", "not-a-number", "sql-in-the-insert",
+        "server", "server-text", "sequence", "identity", "generated", "the-apps-goes-first",
+    ],
+)
+def test_a_column_shows_what_it_gets_when_nobody_gives_a_value(
+    column: sa.Column, default: object
+) -> None:
+    assert _default(column) == default
+
+
+def test_the_example_app_shows_the_defaults_of_its_columns() -> None:
+    by_name = {table["name"]: table for table in _example_graph()["tables"]}
+    columns = {column["name"]: column for column in by_name["sales_quote"]["columns"]}
+    assert set(columns["id"]) == {
+        "name", "type", "nullable", "primary_key", "unique", "default",
+    }
+    assert columns["id"]["default"] == {"computed": "uuid4"}
+    assert columns["status"]["default"] == {"value": "draft"}
+
+
+def test_the_text_form_shows_the_defaults_of_a_table_on_one_line() -> None:
+    table = sa.Table(
+        "ledger", sa.MetaData(),
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("stage", sa.Text, default="open"),
+        sa.Column("at", sa.DateTime, default=_utc_now),
+        sa.Column("no", sa.Integer, server_default=sa.text("nextval('ledger_no')")),
+        sa.Column("touched", sa.DateTime, server_default=sa.FetchedValue()),
+    )
+    text = render_schema_graph(
+        build_schema_graph(
+            _TREES, mappers=[_mapper(table, _model("Ledger", "app.modules.notes.models"))],
+            metadata_tables=[],
+        )
+    )
+    assert (
+        '    defaults: stage "open"; at _utc_now(); no database nextval(\'ledger_no\'); '
+        "touched database\n"
+    ) in text + "\n"
+
+
+def test_a_table_without_defaults_has_no_line_for_them() -> None:
+    table = sa.Table("ledger", sa.MetaData(), sa.Column("id", sa.Integer, primary_key=True))
+    graph = build_schema_graph(
+        _TREES, mappers=[_mapper(table, _model("Ledger", "app.modules.notes.models"))],
+        metadata_tables=[],
+    )
+    assert graph["tables"][0]["columns"][0].get("default", "missing") is None
+    assert "defaults:" not in render_schema_graph(graph)
+
+
+@pytest.mark.parametrize("told", ["no-default", "no-columns"])
+def test_a_document_an_earlier_release_wrote_is_still_shown_as_text(told: str) -> None:
+    graph = _example_graph()
+    shown = render_schema_graph(graph)
+    for table in graph["tables"]:
+        if told == "no-columns":
+            del table["columns"]
+        else:
+            for column in table["columns"]:
+                del column["default"]
+    try:
+        text = render_schema_graph(graph)
+    except KeyError as missing:
+        raise AssertionError(f"the text form needs {missing}") from missing
+    without = [line for line in shown.splitlines() if not line.startswith("    defaults: ")]
+    assert text.splitlines() == without != shown.splitlines()
+
+
+def test_the_rule_record_of_the_example_app_does_not_change() -> None:
+    """``--format surface`` is a committed record its owner approved: byte for byte the same."""
+    shown = subprocess.run(  # fixed argv, no shell
+        [
+            sys.executable, "-c",
+            "from terp.cli import main; main(['inspect', 'schema', '--format', 'surface'])",
+        ],
+        cwd=_EXAMPLE,
+        capture_output=True,
+        check=True,
+    )
+    assert shown.stdout == (_EXAMPLE / "rules-surface.json").read_bytes()

@@ -1,6 +1,8 @@
 """The `terp guide testing` topic."""
 
-TOPIC = """\
+from terp.cli.guide_backend_reads import PARAGRAPH
+
+TOPIC = "\n".join(("""\
 Testing a Terp app (process-global runtime isolation)
 
 START HERE: TEST A MODULE THROUGH ITS ROUTES. `terp new module invoices` writes
@@ -127,7 +129,7 @@ code looks wrong, every test passes -- until the table has real data in it.
   is a claim about the SHAPE of the query, and the claim is that adding a row to the
   fixture must not change it -- so write the test with several rows in the fixture, or
   it cannot tell the two apart.
-
+""", PARAGRAPH, """\
 PROVE THE SEED IS DETERMINISTIC. `terp seed` may run on every boot and a fresh
 environment is seeded from nothing, so a seed owes two things: a second run on the same
 database writes NOTHING, and two fresh databases it seeds hold the SAME data. Comparing
@@ -491,4 +493,4 @@ that installs a recording dispatcher after the catalog fixture must DEPEND on it
           ...
 Getting it the wrong way round is silent: the tap installs first, the catalog fixture
 overwrites it, and the recorder simply records nothing.
-"""
+"""))
