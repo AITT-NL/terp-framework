@@ -79,7 +79,9 @@ decision, 0001 onwards.
 - **An old table of sessions empties by itself**, 1,000 rows with each sign-in. PostgreSQL uses the
   space again for new rows. The file on the disk does not get smaller by itself. `VACUUM FULL` does
   that, and it locks the table while it runs.
-- **A job of your own that calls `purge_expired`** can stay or go. It finds little to do.
+- **A job of your own that calls `purge_expired`** can stay or go. It finds little to do. A test of
+  that job fails when it signs somebody in after the session ended, because the sign-in removes the
+  row. Let the test store the ended row after its last sign-in.
 - **A table of your own that refers to `identity_refresh_token` or `identity_account_token`** needs
   `ON DELETE CASCADE` or `SET NULL` on that reference. Without it the ended rows stay, and each
   sign-in or request for a mail logs the warning `expired_rows_kept`. A reference that is checked
