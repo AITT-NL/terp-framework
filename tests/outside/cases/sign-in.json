@@ -1,0 +1,614 @@
+{
+  "cases": [
+    {
+      "name": "somebody signs in and asks who they are",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/login",
+          "body": {"email": "editor@acme.test", "password": "Outside-tests-2026"},
+          "answer": {
+            "status": 200,
+            "headers": {"set-cookie": "terp_refresh=<secret 1>; HttpOnly; Max-Age=1209600; Path=/api/v1/auth; SameSite=strict; Secure", "x-ratelimit-limit": "30"},
+            "body": {"access_token": "<signed token>", "token_type": "bearer"}
+          }
+        },
+        {
+          "call": "GET /api/v1/me/",
+          "headers": {"Authorization": "Bearer {1.access_token}"},
+          "answer": {
+            "status": 200,
+            "body": {"id": "<editor>", "email": "editor@acme.test", "role_rank": 20, "role_name": "editor", "permissions": [], "module_ranks": {}}
+          }
+        }
+      ],
+      "rows": {
+        "identity_refresh_token": [
+          {
+            "new": {"user_id": "<editor>", "version": 1, "family_id": "<id 1>", "created_at": "<now>", "expires_at": "<now+10080min>", "token_hash": "<secret 2>", "updated_at": "<now>", "token_version": 0, "family_expires_at": "<now+20160min>"}
+          },
+          {"gone": "<token 6>"}
+        ]
+      }
+    },
+    {
+      "name": "a wrong password",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/login",
+          "body": {"email": "editor@acme.test", "password": "Not-the-password-1"},
+          "answer": {
+            "status": 401,
+            "headers": {"x-ratelimit-limit": "30"},
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "an address nobody has",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/login",
+          "body": {"email": "nobody@acme.test", "password": "Outside-tests-2026"},
+          "answer": {
+            "status": 401,
+            "headers": {"x-ratelimit-limit": "30"},
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a closed account",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/login",
+          "body": {"email": "gone@acme.test", "password": "Outside-tests-2026"},
+          "answer": {
+            "status": 401,
+            "headers": {"x-ratelimit-limit": "30"},
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "no password sent",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/login",
+          "body": {"email": "editor@acme.test"},
+          "answer": {
+            "status": 422,
+            "headers": {"x-ratelimit-limit": "30"},
+            "body": {
+              "detail": [
+                {
+                  "type": "missing",
+                  "loc": ["body", "password"],
+                  "msg": "Field required",
+                  "input": {"email": "editor@acme.test"}
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a body that is not JSON",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/login",
+          "body": "{",
+          "answer": {
+            "status": 422,
+            "headers": {"x-ratelimit-limit": "30"},
+            "body": {
+              "detail": [
+                {
+                  "type": "json_invalid",
+                  "loc": ["body", 1],
+                  "msg": "JSON decode error",
+                  "input": {},
+                  "ctx": {"error": "Expecting property name enclosed in double quotes"}
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a running session is renewed",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/refresh",
+          "headers": {"Cookie": "terp_refresh=outside-session-open"},
+          "answer": {
+            "status": 200,
+            "headers": {"set-cookie": "terp_refresh=<secret 1>; HttpOnly; Max-Age=1209600; Path=/api/v1/auth; SameSite=strict; Secure"},
+            "body": {"access_token": "<signed token>", "token_type": "bearer"}
+          }
+        }
+      ],
+      "rows": {
+        "identity_refresh_token": [
+          {
+            "new": {"user_id": "<editor>", "version": 1, "family_id": "<session 1>", "created_at": "<now>", "expires_at": "<now+10080min>", "token_hash": "<secret 2>", "updated_at": "<now>", "token_version": 0, "family_expires_at": "2126-01-05T09:00:00+00:00"}
+          },
+          {
+            "changed": "<token 1>",
+            "used_at": [null, "<now>"],
+            "version": [1, 2],
+            "updated_at": ["2026-01-05T09:35:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "the renewed session is renewed again",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/refresh",
+          "headers": {"Cookie": "terp_refresh=outside-session-open"},
+          "answer": {
+            "status": 200,
+            "headers": {"set-cookie": "terp_refresh=<secret 1>; HttpOnly; Max-Age=1209600; Path=/api/v1/auth; SameSite=strict; Secure"},
+            "body": {"access_token": "<signed token>", "token_type": "bearer"}
+          }
+        },
+        {
+          "call": "POST /api/v1/auth/refresh",
+          "headers": {"Cookie": "terp_refresh={1.cookie.terp_refresh}"},
+          "answer": {
+            "status": 200,
+            "headers": {"set-cookie": "terp_refresh=<secret 2>; HttpOnly; Max-Age=1209600; Path=/api/v1/auth; SameSite=strict; Secure"},
+            "body": {"access_token": "<signed token>", "token_type": "bearer"}
+          }
+        }
+      ],
+      "rows": {
+        "identity_refresh_token": [
+          {
+            "new": {"used_at": "<now>", "user_id": "<editor>", "version": 2, "family_id": "<session 1>", "created_at": "<now>", "expires_at": "<now+10080min>", "token_hash": "<secret 3>", "updated_at": "<now>", "token_version": 0, "family_expires_at": "2126-01-05T09:00:00+00:00"}
+          },
+          {
+            "new": {"user_id": "<editor>", "version": 1, "family_id": "<session 1>", "created_at": "<now>", "expires_at": "<now+10080min>", "token_hash": "<secret 4>", "updated_at": "<now>", "token_version": 0, "family_expires_at": "2126-01-05T09:00:00+00:00"}
+          },
+          {
+            "changed": "<token 1>",
+            "used_at": [null, "<now>"],
+            "version": [1, 2],
+            "updated_at": ["2026-01-05T09:35:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a spent token ends its whole session",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/refresh",
+          "headers": {"Cookie": "terp_refresh=outside-session-spent"},
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 1>"}
+          }
+        },
+        {
+          "call": "POST /api/v1/auth/refresh",
+          "headers": {"Cookie": "terp_refresh=outside-session-spent-next"},
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "identity_refresh_token": [
+          {
+            "changed": "<token 2>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:36:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 3>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:37:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an expired token",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/refresh",
+          "headers": {"Cookie": "terp_refresh=outside-session-expired"},
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a revoked token",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/refresh",
+          "headers": {"Cookie": "terp_refresh=outside-session-revoked"},
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a token of a session that has ended",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/refresh",
+          "headers": {"Cookie": "terp_refresh=outside-session-ended"},
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a session of a closed account",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/refresh",
+          "headers": {"Cookie": "terp_refresh=outside-session-of-a-closed-account"},
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {
+        "identity_refresh_token": [
+          {
+            "changed": "<token 7>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:41:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a session from before the password was reset",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/refresh",
+          "headers": {"Cookie": "terp_refresh=outside-session-from-before-a-reset"},
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {
+        "identity_refresh_token": [
+          {
+            "changed": "<token 8>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:42:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "no session to renew",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/refresh",
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "signing out ends every session of the person",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "POST /api/v1/auth/logout",
+          "answer": {
+            "status": 204,
+            "headers": {"set-cookie": "terp_refresh=\"\"; expires=<now>; HttpOnly; Max-Age=0; Path=/api/v1/auth; SameSite=strict; Secure"}
+          }
+        },
+        {
+          "as": "editor",
+          "call": "GET /api/v1/me/",
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 2>"}
+          }
+        },
+        {
+          "call": "POST /api/v1/auth/refresh",
+          "headers": {"Cookie": "terp_refresh=outside-session-open"},
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 3>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "updated", "actor_id": "<editor>", "target_id": "<editor>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "User"}
+          }
+        ],
+        "identity_refresh_token": [
+          {
+            "changed": "<token 1>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:35:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 2>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:36:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 3>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:37:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 4>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:38:00+00:00", "<now>"]
+          },
+          {
+            "changed": "<token 6>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:40:00+00:00", "<now>"]
+          }
+        ],
+        "identity_user": [
+          {
+            "changed": "<editor>",
+            "version": [1, 2],
+            "updated_at": ["2026-01-05T09:02:00+00:00", "<now>"],
+            "token_version": [0, 1]
+          }
+        ]
+      }
+    },
+    {
+      "name": "signing out with the cookie alone ends that session",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/logout",
+          "headers": {"Cookie": "terp_refresh=outside-session-open"},
+          "answer": {
+            "status": 204,
+            "headers": {"set-cookie": "terp_refresh=\"\"; expires=<now>; HttpOnly; Max-Age=0; Path=/api/v1/auth; SameSite=strict; Secure"}
+          }
+        },
+        {
+          "call": "POST /api/v1/auth/refresh",
+          "headers": {"Cookie": "terp_refresh=outside-session-open"},
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 2>"}
+          }
+        },
+        {
+          "as": "editor",
+          "call": "GET /api/v1/me/",
+          "answer": {
+            "status": 200,
+            "body": {"id": "<editor>", "email": "editor@acme.test", "role_rank": 20, "role_name": "editor", "permissions": [], "module_ranks": {}}
+          }
+        }
+      ],
+      "rows": {
+        "identity_refresh_token": [
+          {
+            "changed": "<token 1>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:35:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a native app signs in and renews",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/native/login",
+          "body": {"email": "viewer@acme.test", "password": "Outside-tests-2026"},
+          "answer": {
+            "status": 200,
+            "headers": {"x-ratelimit-limit": "30"},
+            "body": {"access_token": "<signed token>", "token_type": "bearer", "refresh_token": "<secret 1>"}
+          }
+        },
+        {
+          "call": "POST /api/v1/auth/native/refresh",
+          "body": {"refresh_token": "{1.refresh_token}"},
+          "answer": {
+            "status": 200,
+            "body": {"access_token": "<signed token>", "token_type": "bearer", "refresh_token": "<secret 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "identity_refresh_token": [
+          {
+            "new": {"used_at": "<now>", "user_id": "<viewer>", "version": 2, "family_id": "<id 1>", "created_at": "<now>", "expires_at": "<now+10080min>", "token_hash": "<secret 3>", "updated_at": "<now>", "token_version": 0, "family_expires_at": "<now+20160min>"}
+          },
+          {
+            "new": {"user_id": "<viewer>", "version": 1, "family_id": "<id 1>", "created_at": "<now>", "expires_at": "<now+10080min>", "token_hash": "<secret 4>", "updated_at": "<now>", "token_version": 0, "family_expires_at": "<now+20160min>"}
+          },
+          {"gone": "<token 6>"}
+        ]
+      }
+    },
+    {
+      "name": "a browser may not sign in as a native app",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/native/login",
+          "body": {"email": "viewer@acme.test", "password": "Outside-tests-2026"},
+          "headers": {"Origin": "https://app.example.invalid"},
+          "answer": {
+            "status": 403,
+            "headers": {"x-ratelimit-limit": "30"},
+            "body": {"code": "native_client_only", "detail": "This sign-in route is for native applications. A browser signs in through the standard routes, which keep the session in a cookie page script cannot read.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a native app signs out",
+      "steps": [
+        {
+          "call": "POST /api/v1/auth/native/logout",
+          "body": {"refresh_token": "outside-session-open"},
+          "answer": {"status": 204}
+        },
+        {
+          "call": "POST /api/v1/auth/native/refresh",
+          "body": {"refresh_token": "outside-session-open"},
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "identity_refresh_token": [
+          {
+            "changed": "<token 1>",
+            "version": [1, 2],
+            "revoked_at": [null, "<now>"],
+            "updated_at": ["2026-01-05T09:35:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a token that is none",
+      "steps": [
+        {
+          "call": "GET /api/v1/me/",
+          "headers": {"Authorization": "Bearer nonsense"},
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "who I am, without signing in",
+      "steps": [
+        {
+          "call": "GET /api/v1/me/",
+          "answer": {
+            "status": 401,
+            "body": {"code": "authentication_required", "detail": "Authentication is required.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "who I am, with a right through a group",
+      "steps": [
+        {
+          "as": "member",
+          "call": "GET /api/v1/me/",
+          "answer": {
+            "status": 200,
+            "body": {
+              "id": "<member>",
+              "email": "member@acme.test",
+              "role_rank": 20,
+              "role_name": "editor",
+              "permissions": ["notes.delete"],
+              "module_ranks": {}
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "who I am, with a role in one module",
+      "steps": [
+        {
+          "as": "writer",
+          "call": "GET /api/v1/me/",
+          "answer": {
+            "status": 200,
+            "body": {
+              "id": "<writer>",
+              "email": "writer@acme.test",
+              "role_rank": 10,
+              "role_name": "viewer",
+              "permissions": [],
+              "module_ranks": {"notes": 20}
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "who I am, with a role in one module through a group",
+      "steps": [
+        {
+          "as": "planner",
+          "call": "GET /api/v1/me/",
+          "answer": {
+            "status": 200,
+            "body": {
+              "id": "<planner>",
+              "email": "planner@acme.test",
+              "role_rank": 10,
+              "role_name": "viewer",
+              "permissions": [],
+              "module_ranks": {"projects": 20}
+            }
+          }
+        }
+      ],
+      "rows": {}
+    }
+  ]
+}
