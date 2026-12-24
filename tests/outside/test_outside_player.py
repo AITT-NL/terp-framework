@@ -11,12 +11,15 @@ from typing import Any
 
 import pytest
 
+import outside_player
+from outside_app import Answer, fixed_id
 from outside_player import (
     CASES,
     COMMAND,
     NOT_RECORDED,
     Book,
     Names,
+    Player,
     differences,
     kind_of,
     report,
@@ -104,6 +107,103 @@ def test_a_secret_of_the_starting_rows_that_comes_back_is_shown() -> None:
 )
 def test_no_case_begins_just_before_midnight(now: datetime, seconds: float) -> None:
     assert seconds_until_a_case_may_begin(now) == seconds
+
+
+# -- one case -------------------------------------------------------------------------------------
+
+
+class SmallApp:
+    """Stands for the running app: one table, and answers that are given beforehand."""
+
+    def __init__(self, answers: list[Answer], after: dict[str, dict]) -> None:
+        tenant = {"tenant_id": ONE}
+        self.start = {
+            "project": {fixed_id("project", 1): tenant, fixed_id("project", 3): {"tenant_id": TWO}},
+            "note": {fixed_id("note", n): {"id": fixed_id("note", n), "title": "Old", "body": "s"} for n in (1, 2)},
+        }
+        self._after = self.start | {"note": after}
+        self._answers = iter(answers)
+        self.asked: list[tuple] = []
+        self.put_back_times = 0
+
+    def new_address(self) -> str:
+        return "10.0.0.1"
+
+    def send(self, method: str, path: str, body: Any, headers: dict, *, person: str | None, address: str) -> Answer:
+        self.asked.append((method, path, body, headers, person, address))
+        return next(self._answers)
+
+    def rows(self) -> dict:
+        return self._after
+
+    def put_back(self) -> None:
+        self.put_back_times += 1
+
+
+def note(key: str, made: str | None = None, **more: Any) -> dict:
+    return {"id": key, "title": "Old", "body": "s"} | more | ({"created_at": made} if made else {})
+
+
+def test_a_step_can_use_what_an_earlier_answer_gave() -> None:
+    first = Answer(200, [("set-cookie", 'c="abc"; Path=/')], {"id": 7, "items": [{"n": "x"}]}, True)
+    app = SmallApp([first, first, Answer(204, [], "", False)], {})
+    second = {
+        "as": "editor",
+        "call": "PUT /a/<note 1>/{1.items.0.n}",
+        "body": {"n": "{1.id}", "who": ["<editor>"]},
+        "headers": {"Cookie": "c={1.cookie.c}", "Key": "{key}"},
+    }
+    Player(app).play({"steps": [{"call": "GET /a", "times": 2}, second]})
+    assert [asked[:2] for asked in app.asked[:2]] == [("GET", "/a")] * 2
+    body = {"n": 7, "who": [fixed_id("person", 3)]}
+    headers = {"Cookie": "c=abc", "Key": "key-10.0.0.1"}
+    assert app.asked[2] == ("PUT", f"/a/{fixed_id('note', 1)}/x", body, headers, "editor", "10.0.0.1")
+    assert app.put_back_times == 1
+
+
+def test_an_answer_shows_the_headers_that_are_not_on_every_answer() -> None:
+    every = [("content-type", "application/json"), ("x-frame-options", "DENY"), ("x-request-id", TWO), ("date", "now")]
+    other = [("x-frame-options", "DENY"), ("x-request-id", ONE), ("retry-after", "7"), ("vary", "a"), ("vary", "b")]
+    app = SmallApp([Answer(200, every, {}, True), Answer(429, other, "", False), Answer(500, other[1:2], {"r": ONE}, True)], {})
+    player = Player(app)
+    assert player.every_answer({"call": "GET /me"}) == {
+        "content-type": "application/json",
+        "x-frame-options": "DENY",
+        "x-request-id": "<request>",
+    }
+    assert player.play({"steps": [{"call": "GET /a"}, {"call": "GET /b"}]})["answers"] == [
+        {"status": 429, "headers": {"retry-after": "<seconds>", "vary": "a, b"}},
+        {
+            "status": 500,
+            "headers": {"content-type": "missing", "x-frame-options": "missing"},
+            "body": {"r": "<request 2>"},
+        },
+    ]
+
+
+def test_the_rows_say_what_is_new_changed_and_gone() -> None:
+    """New rows come in the order they were made; an id that nothing else mentions is left out."""
+    after = {
+        ONE: note(ONE, "2026-02-01T10:00:02+00:00", body=None),
+        TWO: note(TWO, "2026-02-01T10:00:01+00:00", title=f"after {ONE}"),
+        fixed_id("note", 2): note(fixed_id("note", 2), title="New"),
+    }
+    app = SmallApp([Answer(204, [], "", False)], after)
+    app.start["project"][fixed_id("project", 1)]["tenant_id"] = fixed_id("group", 9)
+    app.start["project"][fixed_id("project", 3)]["tenant_id"] = fixed_id("group", 8)
+    rows = Player(app).play({"steps": [{"call": "GET /a"}]})["rows"]["note"]
+    assert [list(line) for line in rows] == [["new"], ["new"], ["gone"], ["changed", "title"]]
+    assert rows[0]["new"]["title"] == "after <id 1>" and "id" not in rows[0]["new"]
+    assert rows[1]["new"]["id"] == "<id 1>" and "body" not in rows[1]["new"]
+    assert rows[2:] == [{"gone": "<note 1>"}, {"changed": "<note 2>", "title": ["Old", "New"]}]
+
+
+def test_a_case_waits_for_midnight_to_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    waited: list[float] = []
+    monkeypatch.setattr(outside_player, "seconds_until_a_case_may_begin", lambda now: 3.0)
+    monkeypatch.setattr(outside_player.time, "sleep", waited.append)
+    Player(SmallApp([Answer(204, [], "", False)], {})).play({"steps": [{"call": "GET /a"}]})
+    assert waited == [3.0]
 
 
 # -- kinds of difference --------------------------------------------------------------------------
