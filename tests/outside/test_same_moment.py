@@ -4,13 +4,17 @@ The test holds the table that the requests write. Reads go on, so every request 
 judges, and then waits. When all of them wait, the test lets go. So they meet each time, on a fast
 machine and on a slow one. What is asserted is a rule about the rows and the answers, never the
 order in which they went.
+
+Where a request looks once more just before it commits, it is held at the commit instead: only
+then have all of them passed every check.
 """
 
 from __future__ import annotations
 
+import contextlib
 import pathlib
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, NamedTuple
 
@@ -35,23 +39,57 @@ class Asked(NamedTuple):
     headers: dict[str, str] | None = None
 
 
-def meet(app: ExampleApp, table: str, asked: list[Asked], *, instances: int = 2, waiting: int | None = None) -> list[int]:
-    """Send *asked* so that they all wait to write *table* at one moment; the status of each.
+@contextlib.contextmanager
+def writes_held(app: ExampleApp, table: str) -> Iterator[Callable[[], None]]:
+    """Every write to *table* waits until the given function is called."""
+    with app.another_connection() as holder:
+        holder.execute(sql.SQL("LOCK TABLE {} IN EXCLUSIVE MODE").format(sql.Identifier(table)))
+        yield holder.rollback
+
+
+@contextlib.contextmanager
+def commits_held(app: ExampleApp, table: str) -> Iterator[Callable[[], None]]:
+    """Every transaction that updated *table* waits in its commit until the given function is called."""
+    app.database.execute(
+        "CREATE FUNCTION wait_in_the_commit() RETURNS trigger LANGUAGE plpgsql AS"
+        " 'BEGIN PERFORM pg_advisory_xact_lock_shared(273); RETURN NULL; END'"
+    )
+    trigger = sql.SQL(
+        "CREATE CONSTRAINT TRIGGER wait_in_the_commit AFTER UPDATE ON {}"
+        " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION wait_in_the_commit()"
+    )
+    try:
+        app.database.execute(trigger.format(sql.Identifier(table)))
+        with app.another_connection() as holder:
+            holder.execute("SELECT pg_advisory_xact_lock(273)")
+            yield holder.rollback
+    finally:
+        app.database.execute("DROP FUNCTION wait_in_the_commit() CASCADE")
+
+
+def meet(
+    app: ExampleApp,
+    table: str,
+    asked: list[Asked],
+    *,
+    instances: int = 2,
+    waiting: int | None = None,
+    held: Callable[[ExampleApp, str], contextlib.AbstractContextManager[Callable[[], None]]] = writes_held,
+) -> list[int]:
+    """Send *asked* so that they all wait for *table* at one moment; the status of each.
 
     They go to the instances by turns. *waiting* is how many must have waited together: all of
     them, unless some are meant to be answered before.
     """
     address = app.new_address()
     needed = len(asked) if waiting is None else waiting
-    lock = sql.SQL("LOCK TABLE {} IN EXCLUSIVE MODE").format(sql.Identifier(table))
 
     def send(turn: int, one: Asked) -> int:
         method, path = one.call.split(" ")
         instance = turn % instances
         return app.send(method, path, one.body, one.headers, person=one.person, address=address, instance=instance).status
 
-    with ThreadPoolExecutor(len(asked)) as pool, app.another_connection() as holder:
-        holder.execute(lock)
+    with ThreadPoolExecutor(len(asked)) as pool, held(app, table) as let_go:
         sent = [pool.submit(send, turn, one) for turn, one in enumerate(asked)]
         until = time.monotonic() + PATIENCE
         blocked = done = 0
@@ -63,7 +101,7 @@ def meet(app: ExampleApp, table: str, asked: list[Asked], *, instances: int = 2,
                 " WHERE datname = current_database() AND wait_event_type = 'Lock'",
             )
             done = sum(future.done() for future in sent)
-        holder.rollback()
+        let_go()
         statuses = [future.result() for future in sent]
     assert blocked >= needed, f"{blocked} of {len(asked)} requests waited together: {statuses}"
     return statuses
@@ -97,11 +135,12 @@ def one_repeat_key_comes_five_times(app: ExampleApp) -> None:
 
 
 def two_administrators_close_each_other(app: ExampleApp) -> None:
+    """Held in the commit: just before it, each looks once more whether its caller's account is open."""
     asked = [
         Asked("admin", f"POST /api/v1/users/{WHO['admin2']}/deactivate"),
         Asked("admin2", f"POST /api/v1/users/{WHO['admin']}/deactivate"),
     ]
-    statuses = meet(app, "identity_user", asked)
+    statuses = meet(app, "identity_user", asked, held=commits_held)
     assert max(statuses) < 500, statuses
     assert _one(app, "SELECT count(*) FROM identity_user WHERE role = 30 AND is_active") == 1
 
@@ -159,17 +198,16 @@ def the_database_closes_every_connection(app: ExampleApp) -> None:
     assert [app.send(*read, person="editor", instance=turn % 2).status for turn in range(10)] == [200] * 10
 
 
-#: Each situation with the number of times it is played.
-SITUATIONS: list[tuple[Callable[[ExampleApp], None], int]] = [
-    (six_people_save_the_same_note, 1),
-    (one_address_is_made_five_times, 1),
-    (one_repeat_key_comes_five_times, 1),
-    (two_administrators_close_each_other, 5),
-    (one_session_is_renewed_five_times, 1),
-    (a_draft_is_approved_and_archived, 1),
-    (one_member_is_added_four_times, 1),
-    (a_group_goes_while_a_member_is_added, 1),
-    (the_database_closes_every_connection, 1),
+SITUATIONS = [
+    six_people_save_the_same_note,
+    one_address_is_made_five_times,
+    one_repeat_key_comes_five_times,
+    two_administrators_close_each_other,
+    one_session_is_renewed_five_times,
+    a_draft_is_approved_and_archived,
+    one_member_is_added_four_times,
+    a_group_goes_while_a_member_is_added,
+    the_database_closes_every_connection,
 ]
 
 
@@ -178,10 +216,9 @@ def test_requests_that_meet_keep_the_rules(
 ) -> None:
     """One test for all situations: they share the two instances, which take seconds to start."""
     with started(terp_pg_url, tmp_path, instances=2) as app:
-        for situation, times in SITUATIONS:
-            for played in range(1, times + 1):
-                with subtests.test(msg=situation.__name__.replace("_", " "), played=played):
-                    try:
-                        situation(app)
-                    finally:
-                        app.put_back()
+        for situation in SITUATIONS:
+            with subtests.test(msg=situation.__name__.replace("_", " ")):
+                try:
+                    situation(app)
+                finally:
+                    app.put_back()
