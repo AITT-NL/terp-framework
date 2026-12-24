@@ -1,0 +1,84 @@
+// What `vitest.screens.config.ts` takes from an app's own configuration, and what it leaves (ADR 0257).
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+let app: string;
+
+beforeEach(() => {
+  app = mkdtempSync(join(tmpdir(), "terp-screens-"));
+  vi.spyOn(process, "cwd").mockReturnValue(app);
+  vi.stubEnv("TERP_SCREENS", join(app, "given.json"));
+  vi.resetModules();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  rmSync(app, { recursive: true });
+});
+
+const GIVEN = { report: "/scratch/vitest.json", cache: "/scratch/vite", screens: { port: 1, token: "t", limit: 9 } };
+
+/** The configuration for an app with *files*. */
+async function config(files: Record<string, string>) {
+  for (const [name, text] of Object.entries({ "given.json": JSON.stringify(GIVEN), ...files })) {
+    mkdirSync(dirname(join(app, name)), { recursive: true });
+    writeFileSync(join(app, name), text);
+  }
+  const loaded = await import("./vitest.screens.config").catch((error: unknown) => ({ default: () => ({ error }) }));
+  const made = await (loaded.default as (env: unknown) => Promise<any>)({ command: "serve", mode: "test" });
+  expect(made.error, "nothing opens the screens of an app").toBeUndefined();
+  return made;
+}
+
+it("reads the app's code as its build does, without the server and the build", async () => {
+  const made = await config({
+    "vite.config.ts": `export default ({ mode }: { mode: string }) => ({
+      define: { __MODE__: JSON.stringify(mode) }, resolve: { alias: { "@orders": "/orders" } },
+      server: { port: 5173 }, preview: { port: 4173 }, build: { outDir: "out" }, cacheDir: "own",
+    });`,
+  });
+  expect(made).toMatchObject({
+    define: { __MODE__: '"test"' }, resolve: { alias: { "@orders": "/orders" } }, root: app, cacheDir: "/scratch/vite",
+  });
+  expect(made).not.toHaveProperty("server");
+  expect(made).not.toHaveProperty("preview");
+  expect(made).not.toHaveProperty("build");
+});
+
+it("takes the setup files of the app's tests, and nothing else of them", async () => {
+  const { test } = await config({
+    "vite.config.ts": 'export default { test: { setupFiles: "./not-this-one.ts" } };',
+    "vitest.config.ts": `export default { define: { not: "this" }, test: {
+      setupFiles: ["./one.ts", "./two.ts"], include: ["src/**/*.test.ts"], reporters: ["dot"], environment: "node",
+      coverage: { enabled: true }, projects: [{ test: { name: "one" } }], pool: "forks",
+    } };`,
+  });
+  // The first one keeps the real fetch, before a stand-in of the app is in its place.
+  expect(test.setupFiles.map((file: string) => file.replace(/.*src\/screens\//, ""))).toEqual([
+    "servedApi.ts", "./one.ts", "./two.ts",
+  ]);
+  expect(test.include).toEqual([expect.stringMatching(/src\/screens\/screens\.tsx$/)]);
+  // The test stands in node_modules, which Vitest leaves out by itself.
+  expect(test.exclude).toEqual([]);
+  expect(test).toMatchObject({
+    environment: "jsdom", reporters: ["json"], outputFile: "/scratch/vitest.json",
+    provide: { terpScreens: { port: 1, token: "t", limit: 9, root: app } },
+  });
+  expect(test).not.toHaveProperty("coverage");
+  expect(test).not.toHaveProperty("projects");
+});
+
+it("finds the setup files in vite.config.ts where that is the only one, and does without any", async () => {
+  const one = await config({ "vite.config.mjs": 'export default { test: { setupFiles: "./setup.ts" } };' });
+  expect(one.test.setupFiles.slice(1)).toEqual(["./setup.ts"]);
+  expect((await config({ "vite.config.mjs": "export default {};" })).test.setupFiles).toHaveLength(1);
+});
+
+it("leaves nothing in the app, and nothing of it goes on when Vitest is ended", async () => {
+  const { test } = await config({});
+  expect(test).toMatchObject({ pool: "threads", fsModuleCache: false, watch: false });
+});

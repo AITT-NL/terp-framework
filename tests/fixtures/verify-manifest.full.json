@@ -329,6 +329,18 @@
       ]
     },
     {
+      "id": "frontend-screens",
+      "category": "frontend-tests",
+      "command": "terp verify --profile full --only frontend-screens",
+      "scope": [
+        "frontend/**",
+        "app/**",
+        "**/*.py",
+        "pyproject.toml",
+        "uv.lock"
+      ]
+    },
+    {
       "id": "frontend-build",
       "category": "build",
       "command": "npm --prefix frontend run build",
