@@ -1,6 +1,6 @@
 """The installed authoring recipe for declared business rules."""
 
-from terp.cli.guide_rule_examples import EXAMPLES
+from terp.cli.guide_rule_examples import EXAMPLES, MEASURE
 
 _DECLARE = """\
 Declared business rules
@@ -266,36 +266,9 @@ holds that. A refusal's log line names the revision of each rule whose verdict i
 under "context"; its response does not. A value its column cannot hold is no rule's
 verdict, and its refusal names none.
 
-Measure the examples for a changed rule
+"""
 
-    uv run terp rules mutate --rule quotes.margin --format json
-    uv run terp rules mutate --compare-rules previous-surface.json
-
-The advisory pilot runs typed examples against one edited expression at a time.
-Read baselineDisagreements first. A detection names the proposed and confirmed
-examples separately. Surviving edits with a witness give synthetic inputs for
-the owner to decide. Equivalent and duplicate edits do not count as detections.
-Unresolved means the analysis could not establish a difference. A move edit is
-graded against the rule's update examples where the declaration alone decides
-the step: an undeclared move conflicts, and a missing grant is
-permission_denied. A writer refused while holding the grant met the
-permission's role floor, so that example settles no edit. A move edit no
-example tells apart is operation_required, with the question an example would
-answer: add that example, or name an operation test. Stateful effects need an
-operation test. Run the app's normal pytest setup on a
-disposable test database. Pass an app-relative file or test function that takes the
-unchanged example record as a pytest parameter. From the worked quote app run
-
-    uv run terp rules mutate --rule quotes.status-flow --operation-test tests/test_quotes_rules.py::test_rule_example --format json
-
-The worker selects cases for that rule and checks the original first. It installs
-one edited validator in a fresh pytest process for writes matching the recorded
-operation, prior values and normalized changes. A move without a matching replay
-is unresolved. Each application test supplies the grants and asserts the outcome.
-Read operationEvidence for the exact tests that detected the edit, passed, were
-skipped or could not establish a result. Only a failing assertion after a changed
-service decision can detect an edit. Collection and fixture failures stay visible.
-
+_DATA = """\
 Check existing data
 
     uv run terp rules check-data --format json
@@ -306,4 +279,4 @@ findings, and 2 means an incomplete scan. This reads stored values including
 archived rows. Exercise transition history and grants through write requests.
 """
 
-TOPIC = _DECLARE + EXAMPLES + _REVIEW
+TOPIC = _DECLARE + EXAMPLES + _REVIEW + MEASURE + _DATA
