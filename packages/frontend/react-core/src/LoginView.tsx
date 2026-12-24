@@ -3,12 +3,14 @@ import type { FormEvent, ReactNode } from "react";
 
 import { BrandMark } from "./BrandMark";
 import type { UiText } from "./uiText";
+import { useErrorMessage } from "./errorMessages";
 import { useAuth, useSso } from "./TerpProvider";
 import { useStrings, useUiText } from "./uiText";
 import { Button } from "./ui/Button";
 import { Field } from "./Field";
 import { Input } from "./ui/Input";
 import type { SsoProvider } from "./sso";
+import { ApiError } from "./unwrap";
 
 export interface LoginViewProps {
   /** The product identity displayed on the signed-out screen. */
@@ -37,9 +39,22 @@ export interface DevCredentials {
 }
 
 /**
+ * True when a request ended without an answer: `fetch` rejects with a `TypeError` when the
+ * connection failed, and with a `TimeoutError` when the wait was cut off.
+ */
+function gotNoAnswer(error: unknown): boolean {
+  return ["TypeError", "TimeoutError"].includes((error as Error).name);
+}
+
+/**
  * The default signed-out screen: collects credentials and calls the auth session. Used by
  * {@link renderTerpApp}/`RequireAuth` unless an app supplies its own login view. Pass
  * {@link LoginViewProps.ssoProviders} to add SSO provider buttons under the form.
+ *
+ * A sign-in that did not work says why: the wording of the answer's code (`useErrorMessage`, so an
+ * app's own words win), else the server's sentence for a code without one, else that the server
+ * cannot be reached. A wrong address or password always reads "Check your credentials", and so do
+ * another 401 without a wording and an answer without a code.
  *
  * It renders no inline styles: the full-viewport page, the card, the brand row, both button
  * groups, the separator and the error line take their geometry and ink from the injected
@@ -66,10 +81,27 @@ export function LoginView({ title, logo, logoDark, ssoProviders = [], devCredent
   const sso = useSso();
   const strings = useStrings();
   const resolve = useUiText();
+  const messageForCode = useErrorMessage();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  /** The wording for the failure's code, except for the refusal every wrong credential gets. */
+  function codeWording(failure: unknown): string | null {
+    // The platform's words for this code ("Sign in to continue.") are for a session that ended.
+    const refused = failure instanceof ApiError && failure.code === "authentication_required";
+    return refused ? null : messageForCode(failure);
+  }
+
+  function signInFailure(failure: unknown): string {
+    const wording = codeWording(failure);
+    if (wording !== null) return wording;
+    if (failure instanceof ApiError && failure.code !== undefined && failure.status !== 401) {
+      return failure.message;
+    }
+    return gotNoAnswer(failure) ? strings.backendUnreachableTitle : strings.signInFailed;
+  }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -77,8 +109,8 @@ export function LoginView({ title, logo, logoDark, ssoProviders = [], devCredent
     setBusy(true);
     try {
       await auth.login({ email, password });
-    } catch {
-      setError(strings.signInFailed);
+    } catch (failure) {
+      setError(signInFailure(failure));
     } finally {
       setBusy(false);
     }
@@ -90,13 +122,16 @@ export function LoginView({ title, logo, logoDark, ssoProviders = [], devCredent
     try {
       // Navigates away on success; only a failed authorize fetch reaches the catch.
       await sso.begin(provider.name);
-    } catch {
-      setError(strings.ssoFailed);
+    } catch (failure) {
+      setError(codeWording(failure) ?? strings.ssoFailed);
       setBusy(false);
     }
   }
 
-  const ssoError = sso.error !== null && sso.error !== undefined ? strings.ssoFailed : null;
+  const ssoError =
+    sso.error !== null && sso.error !== undefined
+      ? (codeWording(sso.error) ?? strings.ssoFailed)
+      : null;
 
   return (
     <main data-terp="login-view">
