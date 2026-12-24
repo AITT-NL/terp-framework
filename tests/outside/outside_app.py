@@ -245,4 +245,3 @@ def started(url: str, folder: pathlib.Path, *, instances: int = 1) -> Iterator[E
             assert ready == 200, log.read_text(encoding="utf-8")
         app.sign_everybody_in()
         yield app
-
