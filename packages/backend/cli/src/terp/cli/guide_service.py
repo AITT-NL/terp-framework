@@ -19,17 +19,20 @@ For fields that nobody may change in some states, such as after approval, see te
 - A bespoke mutation must route through self._save(...) / self._remove(...) (never a
   raw session write), so it stays audited.
 - A rule about which rows may go overrides delete: read the row, refuse, else call super().
-  A rule about a change does the same in update:
+  A rule about a change does the same in update, where the version that is sent decides:
       def delete(self, session, entity_id):
           if self.get(session, entity_id).status == "paid":
               raise ConflictError("A paid invoice stays.")
           super().delete(session, entity_id)
   Somebody can save the row between that check and the removal. The removal is then refused
   with a 409 stale_data, because get and find note the version of the row they hand out.
-  They note it until the transaction ends, so keep the check and the write in one. Other
-  reads (a list, base_query()) note nothing: hold such a row in a variable until the write.
-  To decide on the newest row while others wait, lock it with with_for_update() and check it
-  then: what you read under the lock counts as checked, also when you read the row before.
+  They note it until the transaction ends, so keep the check and the removal in one. Other
+  reads (a list, base_query(), a get of your own without super()) note nothing: hold such a
+  row in a variable until the removal.
+  The FIRST read by id in a transaction counts, and a job is one transaction. To remove a
+  row that somebody else saved since then, call session.refresh(row) on the row in hand and
+  check it again; or lock it, select(...).with_for_update(), and read it by id after that;
+  or catch the 409 and look again. A second get or a list is not enough.
 - A rule that counts OTHER rows ("a tool with an open loan stays") needs more, because a
   loan can arrive after the count. If the tool is really removed, let the reference refuse:
   declared RESTRICT or NO_ACTION (terp guide references), it answers 409 conflict.

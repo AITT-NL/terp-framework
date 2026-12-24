@@ -24,57 +24,60 @@ the service refuses to remove a paid bill. In a small app on PostgreSQL, with on
 pays a bill and one that removes it at the same moment, that happened in one of ten rounds (see
 *Measured*).
 
-A change through the API seldom has this problem, because the caller sends the version it saw. A
-removal sends none. A service that checks a row and then reads its version for a call to `update`
-has the same problem as a removal.
+A change does not have this problem. It sends the version that the caller saw, and `update` refuses
+any other. A removal sends none.
 
 ## Decision
 
 1. **`get` and `find` note the version of the row they hand out, until the transaction ends.**
-   `update` and `delete` compare it with the row they are about to write, and answer 409
-   `stale_data` when it is another one. This holds for a row that is removed and for a
-   `SoftDeleteMixin` row that is stamped. No app has to change for it. A service with an `update`
-   or a `delete` of its own that does not call `super()` compares only what it compares itself.
-   In the framework that is the users service: its `update` compares the version that the client
-   sent.
-2. **The first version read in a transaction counts.** A service can check a row in one helper
-   and read it again in the next, for something else. The second read does not replace the check.
+   `delete` compares it with the row it is about to remove, and answers 409 `stale_data` when it is
+   another one. This holds for a row that is removed and for a `SoftDeleteMixin` row that is
+   stamped. A service with a `get` or `find` of its own that does not call `super()` notes nothing,
+   and one with such a `delete` compares nothing.
+2. **The first version read in a transaction counts.** A service can check a row in one helper, and
+   read it again in the next one for another rule. The second read does not replace the check. A
+   row that is gone cannot be brought back, and a refusal can be repeated.
 3. **What the unit of work did or knows is no reason to refuse.**
    - It saves the row itself: the new version is the known one. This includes a change that waits
      on the row until the removal reads it, and a row that the unit removes and creates again
      under the same id. A savepoint that is rolled back takes all of that back.
+   - It changes the row through `update`: the version that was sent and accepted is the known one.
    - The app holds the row and has it loaded again, with `session.refresh`, `session.expire` or
      `populate_existing`: the version it then sees is the known one. What `update` and `delete`
      load again themselves does not count as asked for.
-   - It locks a row with `SELECT ... FOR UPDATE`: a row that this statement loads counts as read
+   - It takes a lock with `with_for_update()`: a row that this statement loads counts as read
      again, and so does the first read by id after it, of any row. Whoever locks and reads again
-     has asked for the newest row on purpose. A first version of this change did not have this
-     rule. With eight people at one row, each of whom read it by id, locked it, decided and saved,
-     it refused 698 of 800 saves. Now all 800 go through, as before this ADR. A second read by id
-     after the lock replaces nothing, as in decision 2. A check before the lock, with no read
-     after it, is held to the version it saw.
-   - It was refused: the caller has been told, and can check the new row and go on. The same holds
-     when `update` refuses the version that the client sent.
-4. **Only the version is kept, not the row.** One dict holds it, by a 64-bit hash of the row's
-   identity. That takes 67 to 91 bytes a row, however often the row is read. All of it goes when the
-   transaction ends, by a commit or a rollback, and nothing is dropped before that. So `get` and
-   `find` return exactly what they returned before: a row that nobody holds is read again, and an
-   app that polls in one transaction sees the newest state. In a transaction that reads a million
-   rows, the chance that two of them share a hash is less than one in four million. The second would
-   then be compared with the version of the first.
-5. **Only `get` and `find` count,** and what calls them. A row from `list`, from a query on
+     has asked for the newest row on purpose. A second read by id after the lock replaces nothing,
+     as in decision 2. A check before the lock, with no read after it, is held to the version it saw.
+   - It was refused: the caller has been told, and the next version it reads by id counts.
+4. **A change is judged by the version that is sent, and by nothing else, as before.** An earlier
+   version of this change also compared the version that was read first. That refused a correct
+   job: it reads a row, works for a while, reads the row again for its newest version and saves. As
+   a job is one transaction, all its other work was lost as well.
+5. **Only the version is kept, not the row.** One dict holds it, by a 64-bit hash of the row's
+   identity. That takes 65 to 91 bytes a row, however often the row is read, and 117 to 172 in a transaction
+   that takes a lock first. All of it goes when the transaction ends, by a commit or a rollback,
+   and nothing is dropped before that. So `get` and `find` return exactly what
+   they returned before: a row that nobody holds is read again, and an app that polls in one
+   transaction sees the newest state. In a transaction that reads a million rows, the chance that
+   two of them share a hash is less than one in four million. The second would then be compared
+   with the version of the first.
+6. **Only `get` and `find` count,** and what calls them. A row from `list`, from a query on
    `base_query()` or from `session.get` is not noted. An app that keeps such a row in a variable
    until the write is safe already, because the session then does not read it again. A service
    whose `base_query()` leaves the version out, with `load_only` for example, notes nothing either.
+   A note belongs to one session, also when another is made with its `info`.
 
 ## Other ways that were weighed
 
+- **The last read counts, not the first.** A job that looks again just before it removes would then
+  never be refused. But two helpers that each read the row are ordinary code, and the second one
+  would replace the check of the first.
 - **Keep every row that was handed out.** The session would then never read it again. A job that
   reads 100,000 rows one by one would hold them all (see *Measured*).
-- **Keep the last rows only, some hundred of them.** A check before that many other reads would
-  silently not count. Refusing instead would stop a correct job every time it runs: one that
-  first reads thousands of rows, and then removes some of them.
-- **Keep the last versions only.** The same two problems.
+- **Keep the last rows only, or the last versions, some hundred of them.** A check before that many
+  other reads would silently not count. Refusing instead would stop a correct job every time it
+  runs: one that first reads thousands of rows, and then removes some of them.
 - **Keep the versions in packed arrays.** They take 16 bytes a row. A read of a million rows would
   then hold 65 MiB less. But noting a read takes seven to ten times as long, and packing, merging
   and searching need code and tests of their own.
@@ -84,30 +87,45 @@ has the same problem as a removal.
 
 ## Consequences
 
-- A removal or a change that went through before can now be refused with 409 `stale_data`. This
-  happens when somebody else saved the row after the transaction first read it by id. The same
-  request again reads the new row, and checks that one.
-- A job that reads a row, works for a long time and removes the row in one transaction meets this
-  more often than a request does. So does one that reads a row again and again in one transaction
-  until it may act. It can end the transaction after each row, lock the row, or handle the 409.
+- A removal that went through before can now be refused with 409 `stale_data`. This happens when
+  somebody else saved the row after the transaction first read it by id. The same request again
+  reads the new row, and checks that one.
+- **A job or a script that waits, in one transaction, until somebody else has changed a row, and
+  then removes it, is refused every time.** Code that reads the row again just before it removes it
+  is refused when somebody saved the row in between, also when it looked at the new row.
+  - What works: `session.refresh(row)` on the row in hand, or a lock with `with_for_update()` and a
+    read by id after it, or catching the 409 and looking again.
+  - What is not enough: a second `get`, a `list`, or `session.expire_all()` and a `get` when no
+    variable holds the row.
+  - The worker starts a failed job again, so what the job did outside the database is done twice.
 - The transaction is the limit. A check, a commit and then a removal are two transactions, and
   the removal is not held to the check. `write_transaction` and `WriteSessionDep` keep them in
   one.
-- The lock is seen in a statement of SQLAlchemy, and not in one that is written as text. SQLAlchemy
-  has no public name for it, so `_checked_versions.py` reads a private one in one place. The tests
-  for a locked row fail if a later version no longer has it.
+- A lock is seen on the outermost `SELECT` that the session runs, and with `session.get`. It is not
+  seen inside a subquery or a CTE, in `from_statement`, on `session.connection()`, in SQL that is
+  written as text, or as `LOCK TABLE` or an advisory lock. The removal is then refused if somebody
+  saved the row between the first read and the removal, and the same call again works.
+- SQLAlchemy has no public name for the lock on a statement, so `_checked_versions.py` reads a
+  private one in one place. The tests for a locked row fail if a later version no longer has it.
+- To see that lock, the session looks at the statement for every row that a query loads. That takes
+  0.3 µs a row, where loading a small row takes about 7 µs.
 - `_save` writes the row that the caller holds, and the database compares its version. A change of
   your own is therefore safe when it checks that same row, and not another copy of it.
 - `StaleDataError` is a kind of `ConflictError`. Code that catches a conflict around a removal, to
   do something else when a reference refuses, has to let `StaleDataError` pass. Closing an account
   did not. When the account was saved in that moment, the users service took the refusal for one by
   a reference: it kept the row, cleared the address and the password, and logged the wrong cause.
-  It now answers the 409, and the same request again deletes the row.
-- A script can write many rows with one `UPDATE` statement in a session of its own. If that leaves
-  `version` alone, nothing changes. If it raises `version`, a row that was read by id before it and
-  that nobody holds is refused afterwards, although nobody else saved it. SQLAlchemy's bulk update
-  by key raises `version` itself when the rows carry it. Run such a statement before the rows are
-  read by id, or end the transaction in between.
+  It now lets the 409 pass, and the same request again closes the account. The framework's own
+  sign-in refuses such a request earlier: an account that was saved in that moment, by a sign-out on
+  another device for example, gets a 403 `permission_denied` and is left as it was, and the person
+  signs in again. That is as before.
+- A statement that raises `version` itself is not the unit's own save. When a script runs such an
+  `UPDATE`, or SQLAlchemy's bulk update by key with `version` in the rows, a removal of a row that
+  was read by id before it is refused, although nobody else saved the row. So is a removal after a
+  savepoint around such a statement was rolled back, or after the row was removed and an `INSERT`
+  statement made it again under the same id. Two sessions on one connection count as two people.
+  Run such a statement before the rows are read by id, or end the transaction in between. An
+  `UPDATE` that leaves `version` alone changes nothing.
 - A rule that counts other rows is not covered: a loan can arrive after the open loans were
   counted. When the tool is really removed, a reference that is declared `RESTRICT` or
   `NO_ACTION` lets the database refuse. When it is stamped, or the reference cascades, the fact
@@ -140,6 +158,7 @@ then. If the session kept the 98,000 rows themselves, that would take 154 MiB.
 
 `_checked_versions.py` in `terp.core` holds the versions, and `BaseService` uses it in `find`,
 `update` and `delete`. `tests/architecture/test_checked_row.py` holds every decision above, on
-SQLite and on PostgreSQL, with the other save exactly between the check and the write. The test for
+SQLite and on PostgreSQL, with the other save exactly between the check and the write. It also runs
+each way for a job to look again, those that work and those that are not enough. The test for
 closing an account is in `test_self_service_accounts.py`. To make room in `base_service.py`, the
 query for one page after a cursor moved to `pagination.py`, unchanged.
