@@ -28,6 +28,8 @@ class _Limits:
         self.plugin: types.ModuleType = importlib.import_module(name)
         self.timer: list[float] = []
         self.memory: list[tuple[int, int]] = []
+        #: The most memory a program the tests started has held, in the unit the system counts in.
+        self.programs_kib = 0
         self._monkeypatch = monkeypatch
         self._now = 0.0
         for attribute, value in (
@@ -35,6 +37,7 @@ class _Limits:
             ("_memory", {os.getpid(): {"Peak": 900 * MIB, "Size": 500 * MIB, "Data": 200 * MIB}}.get),
         ):
             monkeypatch.setattr(self.plugin, attribute, value)
+        monkeypatch.setattr(self.plugin, "_programs", 0, raising=False)
         monkeypatch.setattr(self.plugin.time, "process_time", lambda: self._now)
         monkeypatch.setattr(signal, "setitimer", lambda which, seconds: self.timer.append(seconds), raising=False)
 
@@ -55,6 +58,7 @@ def _limits(monkeypatch: pytest.MonkeyPatch) -> _Limits:
     found = _Limits(monkeypatch)
     monkeypatch.setattr(resource, "getrlimit", lambda which: (-1, 8192 * MIB))
     monkeypatch.setattr(resource, "setrlimit", lambda which, limit: found.memory.append(limit))
+    monkeypatch.setattr(resource, "getrusage", lambda who: types.SimpleNamespace(ru_maxrss=found.programs_kib))
     return found
 
 
@@ -100,6 +104,75 @@ def test_a_mutant_that_holds_more_than_the_peak_still_gets_the_room(monkeypatch:
     limits.fork({"Peak": 950 * MIB, "Size": 950 * MIB, "Data": 300 * MIB})
     limits.run("test_a", 0.0)
     assert limits.memory == [((300 + 512) * MIB, 8192 * MIB)]
+
+
+@pytest.mark.parametrize(("program", "limit"), [(100, 200 + 400 + 512), (700, 700 + 512)])
+def test_a_program_a_test_starts_gets_what_it_needed_untouched_and_the_same_room(
+    monkeypatch: pytest.MonkeyPatch, program: int, limit: int
+) -> None:
+    """The program inherits the limit, so the larger of the two needs counts."""
+    limits = _limits(monkeypatch)
+    limits.programs_kib = program * 1024
+    limits.run("test_starts_a_program", 0.0)
+    limits.programs_kib = 0  # a mutant's process has started none
+    limits.fork({"Peak": 600 * MIB, "Size": 500 * MIB, "Data": 200 * MIB})
+    limits.run("test_starts_a_program", 0.0)
+    assert limits.memory == [(limit * MIB, 8192 * MIB)]
+
+
+@pytest.mark.parametrize(
+    ("hard", "limit"), [(700 * MIB, 700 * MIB), (resource.RLIM_INFINITY, (200 + 400 + 512) * MIB)]
+)
+def test_a_limit_the_process_already_has_is_never_passed(
+    monkeypatch: pytest.MonkeyPatch, hard: int, limit: int
+) -> None:
+    limits = _limits(monkeypatch)
+    monkeypatch.setattr(resource, "getrlimit", lambda which: (hard, hard))
+    limits.fork({"Peak": 600 * MIB, "Size": 500 * MIB, "Data": 200 * MIB})
+    limits.run("test_a", 0.0)
+    assert limits.memory == [(limit, hard)]
+
+
+def _raised(limits: _Limits) -> str:
+    """What the plugin raised around a test. pytest would end with its internal error, exit code 3."""
+    try:
+        limits.run("test_a", 0.0)
+    except Exception as exc:
+        return repr(exc)
+    return ""
+
+
+@pytest.mark.parametrize("error", [OSError("not permitted"), ValueError("not allowed to raise maximum limit")])
+def test_a_system_that_refuses_the_memory_limit_has_the_timer_only(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    limits = _limits(monkeypatch)
+
+    def refuse(which: int, limit: tuple[int, int]) -> None:
+        raise error
+
+    monkeypatch.setattr(resource, "setrlimit", refuse)
+    limits.fork({"Peak": 600 * MIB, "Size": 500 * MIB, "Data": 200 * MIB})
+    assert _raised(limits) == ""
+    assert limits.timer == [10.0, 0]
+
+
+@pytest.mark.parametrize(
+    ("own", "untouched"),
+    [
+        ({"Size": 500 * MIB}, {"Peak": 900 * MIB, "Size": 500 * MIB, "Data": 200 * MIB}),
+        ({"Data": 200 * MIB}, {"Peak": 900 * MIB, "Size": 500 * MIB, "Data": 200 * MIB}),
+        ({"Peak": 600 * MIB, "Size": 500 * MIB, "Data": 200 * MIB}, {"Size": 500 * MIB, "Data": 200 * MIB}),
+    ],
+)
+def test_a_system_that_leaves_a_number_out_has_the_timer_only(
+    monkeypatch: pytest.MonkeyPatch, own: dict[str, int], untouched: dict[str, int]
+) -> None:
+    limits = _limits(monkeypatch)
+    monkeypatch.setattr(limits.plugin, "_memory", {os.getpid(): untouched}.get)
+    limits.fork(own)
+    assert _raised(limits) == ""
+    assert (limits.timer, limits.memory) == ([10.0, 0], [])
 
 
 @pytest.mark.parametrize("phase", ["setup", "call", "teardown"])
