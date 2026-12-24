@@ -43,8 +43,8 @@ in, pays that every time, and a suite uses the same two or three passwords in al
 
 ## Consequences
 
-- The Framework's own 29 test files that hash a password or sign in took 110 CPU-seconds in one
-  process, and take 49 now (median of three rounds, SQLite). An app gains 0.1 to 0.2 second for each
+- The Framework's own 29 test files that hash a password or sign in took 116 CPU-seconds in one
+  process, and take 52 now (median of three rounds, SQLite). An app gains 0.1 to 0.2 second for each
   hash or check that is not repeated.
 - Most small apps gain nothing, because their tests make an account without a password.
 - Code that hashes a password again is seen by a test, as it would be in a deployment. The test of
