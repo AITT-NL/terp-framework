@@ -123,6 +123,8 @@ def _keyed_in_full(class_: type) -> bool:
 
     SQLAlchemy's and SQLModel's own do, but for a lambda, which can leave out what it takes from
     around it. A class of any other package says itself what its key holds, and can be wrong.
+    Its bases are asked too: the ORM puts a copy of such an element into a join, of a class that
+    SQLAlchemy makes from the app's own.
     """
     packages = {base.__module__.partition(".")[0] for base in class_.__mro__}
     return packages <= _KEYED_PACKAGES and not issubclass(class_, LambdaElement)

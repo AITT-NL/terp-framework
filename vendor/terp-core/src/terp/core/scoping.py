@@ -232,11 +232,12 @@ def _reset_scope_predicates() -> None:
 # only through Core offers no entity to attach it to, so the hook asks for those SELECTs
 # here and refuses the read before it runs (UnscopedReadError in the session guard).
 
-# What follows from the mapped classes: every mapped table, by Table and by name ("tables"), and
-# what each shape of a statement reads past its entities ("shapes", ADR 0266). A new mapper
-# starts another dict, so an answer that is being worked out at that moment ends up in the old
-# one. Whether a table carries row scope is NOT kept here: a predicate can depend on the context
-# (the owner scope needs an actor), so that is asked of the table at every read.
+# What follows from the mapped classes: every mapped table, by Table and by name ("tables"), the
+# mappers and their relationships ("mappers", "relationships"), and what each shape of a
+# statement reads past its entities ("shapes", ADR 0266). A new mapper starts another dict, so
+# an answer that is being worked out at that moment ends up in the old one. Whether a table
+# carries row scope is NOT kept here: a predicate can depend on the context (the owner scope
+# needs an actor), so that is asked of the table at every read.
 _mapped: dict[str, Any] = {}
 
 #: How many shapes are remembered. At the limit all are forgotten, and each is judged again.
@@ -367,23 +368,57 @@ def _core_only_reads(statement: Any, mappers: Collection[Any] = ()) -> list[str]
     return sorted(found)
 
 
+def _relationships() -> tuple[frozenset[Any], Collection[Any]]:
+    """The relationships that all mapped classes have now, and the mappers they are enough for.
+
+    A joined relationship brings its tables into a read that names only another model. Which
+    models a read reaches that way hangs on the relationships of other models too, so all of
+    them count, as one object while they stay the same. SQLAlchemy makes a model's collection
+    anew when the model or a subclass gets another property. Asking for it sets up every mapped
+    class, as a read of a model does and a read through Core does not.
+
+    They are those of the classes in SQLModel's registry. That is not enough for a model from
+    which a relationship or a subclass leads, in one step or more, to a class of another one.
+    """
+    mapped = _mapped
+    if "mappers" not in mapped:
+        mapped["mappers"] = tuple(default_registry.mappers)
+    now = frozenset(mapper.relationships for mapper in mapped["mappers"])
+    kept, enough_for = mapped.get("relationships", (None, ()))
+    if now != kept:
+        leads_to = {
+            mapper: {*mapper.self_and_descendants, *(relation.mapper for relation in mapper.relationships)}
+            for mapper in mapped["mappers"]
+        }
+        kept, enough_for = now, set(leads_to)
+        while outside := {mapper for mapper in enough_for if not leads_to[mapper] <= enough_for}:
+            enough_for -= outside
+        mapped["relationships"] = kept, enough_for
+    return kept, enough_for
+
+
 def _reads_past_entities(statement: Any, mappers: Collection[Any]) -> frozenset[_Past]:
     """What *statement* reads past its entities, judged once for each shape (ADR 0266).
 
     The shape is SQLAlchemy's cache key, by which it sends SQL it compiled for an earlier
     statement: same key, same tables. The key names a model and not what the model writes into
-    a read, so its column properties' SQL and its relationships (a joined one brings tables)
-    stand beside it; SQLAlchemy makes that collection anew when the model or a subclass gets
-    another property.
-    A statement whose key is missing, or can leave something out, is judged at every read.
+    a read, so the SQL of the reached models' column properties and the relationships of all
+    models stand beside it.
+    A statement whose key is missing, cannot be looked up or can leave something out, or that
+    can reach a model of another registry, is judged at every read.
     """
     shapes = _mapped.setdefault("shapes", {})  # taken first: see _mapped
     mapped_sql = frozenset(sql for mapper in mappers for sql in _mapping_sql(mapper))
     key = statement._generate_cache_key()
     shape = None
     if key is not None and all(option._is_has_cache_key for option in statement._with_options):
-        shape = key.key, mapped_sql, frozenset(mapper.relationships for mapper in mappers)
-    past = shapes.get(shape)
+        relationships, enough_for = _relationships() if mappers else (None, ())
+        if all(mapper in enough_for for mapper in mappers):
+            shape = key.key, mapped_sql, relationships
+    try:
+        past = shapes.get(shape)
+    except TypeError:  # a type of the app's own can put a list into the key
+        shape = past = None
     if past is None:
         sources = [(statement, None), *mapped_sql]
         elements = [found for source, place in sources for found in _elements(source, place)]
