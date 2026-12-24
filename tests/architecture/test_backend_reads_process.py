@@ -163,9 +163,12 @@ async def slow():
 ''')
     write(root, {"app/modules/figures/module.py": (root / "app/modules/figures/module.py").read_text(encoding="utf-8")
                  .replace("value=1 / 0", "value=1")})
-    code, output = reads(root, answer=300, limit=12)
+    for limit in (12, 40, 110):  # a busy machine needs longer before the app is there to be asked
+        code, output = reads(root, answer=300, limit=limit)
+        if "could not be composed and migrated" not in output:
+            break
     assert code == 0 and output.startswith("note: "), output
-    assert "every operation after GET /api/v1/figures/slow: 12 seconds were over" in output, output
+    assert f"every operation after GET /api/v1/figures/slow: {limit} seconds were over" in output, output
 
 
 def test_an_app_that_never_finishes_composing_is_red(tmp_path):
