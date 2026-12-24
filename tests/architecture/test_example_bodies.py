@@ -135,7 +135,9 @@ def _ending(*args: Any, **options: Any) -> Any:
 
 
 def test_a_field_that_holds_its_own_schema_ends_where_it_may_be_left_out_or_empty():
-    for number, schemas in ((2, _part(PART_OR_NOTHING)), (1, _part(PART_OR_NOTHING, "inner")), (2, _part(PART_OR_NOTHING, "inner"))):
+    may_be_left_out = [(2, _part(PART)), (2, _part(PART_OR_NOTHING))]
+    may_be_empty = [(number, _part(PART_OR_NOTHING, "inner")) for number in (1, 2)]
+    for number, schemas in may_be_left_out + may_be_empty:
         body = _ending({"part": PART}, number, required=("part",), schemas=schemas)
         depth, part = 0, body["part"]
         while part.get("inner"):

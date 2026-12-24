@@ -131,7 +131,7 @@ def _made_elsewhere(error: Any, root: pathlib.Path) -> bool:
         return False
     name = re.compile(rf"\b{found[1].rpartition('.')[2]}\b")
     # It stands where a table is read, never behind INSERT INTO.
-    if re.search(rf"(\b(from|join|lateral)|,)\s+(\w+\.)?{name.pattern}\(", error.statement or "", re.IGNORECASE):
+    if re.search(rf"(\b(from|join|lateral)|,)\s+{name.pattern}\(", error.statement or "", re.IGNORECASE):
         return True
     migrations = map(_text, root.glob("app/**/migrations/**/*.py"))
     return any("dialect" in text and name.search(text) for text in migrations)
