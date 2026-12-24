@@ -1,6 +1,8 @@
 # 0069 - Verified database dialects and the per-module schema direction
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended on 2026-12-24 by
+  [ADR 0270](0270-an-app-that-was-not-told-where-it-runs-does-not-start-on-a-database-server.md):
+  production names a `DATABASE_URL` that is missing, and still refuses SQLite by name
 - **Date:** 2026-07-05
 - **Context phase:** Post-Tier-1 hardening — making the implicit database support
   matrix explicit and testable

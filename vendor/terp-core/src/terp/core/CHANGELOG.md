@@ -36,6 +36,16 @@ decision, 0001 onwards.
   the whole engine, which had nothing to fire. The log now says that no schedule is declared (ADR
   0262).
 
+- **An app that was not told where it runs does not start on a database server.** `ENVIRONMENT` is
+  `local` when nobody sets it, so an app without its settings used development defaults on a real
+  database. It now says what is missing and does not start. An empty `ENVIRONMENT` is refused on
+  any database. A checkout without settings, or with SQLite, starts as before (ADR 0270).
+
+- **`staging` and `production` name the settings that are missing.** `staging` now refuses a
+  `SECRET_KEY` or `DATABASE_URL` it was not given, and an example value as key. `production`
+  already refused, and now says "DATABASE_URL is not set" where it said that SQLite is not allowed
+  (ADR 0270).
+
 ### Upgrade notes
 
 - **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
@@ -65,6 +75,33 @@ decision, 0001 onwards.
 - **Python code that calls `run_worker_command` or `run_scheduler_command`** keeps its own process.
   `run_scheduler_command` without a schedule now returns "scheduler idled until stopped" where an
   installed engine used to run.
+- **An app that you host yourself, without our image or our production profile,** needs two lines
+  in its environment or its `.env`, if they are not there yet:
+
+  ```bash
+  ENVIRONMENT=production
+  SECRET_KEY=<at least 32 characters, for example from: openssl rand -hex 32>
+  ```
+
+  Without the first it no longer starts on a database server. An app that is deployed with our
+  image, our compose profile or Terp Studio has both already.
+  - A new `SECRET_KEY` ends every session. People sign in again.
+  - If the app ran without a `SECRET_KEY` and keeps sealed values (two-factor sign-in, webhook
+    secrets, sealed configuration), seal them again before it starts with the new key. Run this
+    once, with the app's `DATABASE_URL` set:
+
+    ```bash
+    ENVIRONMENT=local SECRET_KEY=<new> SECRET_KEY_DECRYPT_FALLBACKS=<old> terp secrets reseal
+    ```
+
+    `<old>` is the default of `SECRET_KEY` in `terp.core.config`. The command says `local`
+    because production refuses a key that short, also in this list.
+- **A checkout with a database server of your own** needs `ENVIRONMENT=local` in `.env`. The
+  Compose workbench, and a checkout without a database or with SQLite, need nothing.
+- **An empty `ENVIRONMENT`** has to get a value, or go.
+- **A test or a script that starts the app** with only `ENVIRONMENT=staging` also gives it a
+  `SECRET_KEY` and a `DATABASE_URL`. One that gives the address of a database server also says
+  `ENVIRONMENT`.
 
 ## 0.54.0 — 2026-12-23
 

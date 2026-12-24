@@ -1,6 +1,9 @@
 # 0062 - Production deployment profile (Phase G completion)
 
-- **Status:** Accepted; amended 2026-10-21 (the template's images install the committed locks, in layers)
+- **Status:** Accepted; amended 2026-10-21 (the template's images install the committed locks, in layers);
+  amended 2026-12-24 by [ADR 0270](0270-an-app-that-was-not-told-where-it-runs-does-not-start-on-a-database-server.md):
+  the guardrails name a setting that is missing, `staging` has two of its own, and an app that
+  was not told where it runs does not start on a database server
 - **Date:** 2026-07-03
 - **Context phase:** Phase G (deployment to containers) — the prod-profile half left
   open by [ADR 0053](0053-dev-workbench-and-seed-seam.md) (the dev-workbench slice)
