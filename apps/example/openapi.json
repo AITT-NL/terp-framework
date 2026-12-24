@@ -3910,6 +3910,12 @@
             },
             "description": "Successful Response"
           },
+          "206": {
+            "description": "The part of the file that was asked for."
+          },
+          "416": {
+            "description": "The file has no such part."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -4146,6 +4152,12 @@
               }
             },
             "description": "Successful Response"
+          },
+          "206": {
+            "description": "The part of the file that was asked for."
+          },
+          "416": {
+            "description": "The file has no such part."
           },
           "422": {
             "content": {
