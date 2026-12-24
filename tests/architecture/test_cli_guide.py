@@ -15,7 +15,7 @@ import sys
 import pytest
 
 from terp.core import RateLimit
-from terp.core._internal.middleware import _RateLimits
+from terp.core._request_rate import _RateLimits
 from terp.core.app import _rate_limit_override_map
 
 # terp-cli is not pip-installed in the dev venv; inject its src (as test_cli_inspect does).
