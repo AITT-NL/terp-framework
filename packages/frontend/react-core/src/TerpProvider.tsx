@@ -33,6 +33,7 @@ import {
   parseSsoCallback,
   type SsoCallbackParams,
 } from "./sso";
+import { unwrap } from "./unwrap";
 
 /**
  * The SSO login session (ADR 0058): `begin` opens a provider flow (navigates the
@@ -97,11 +98,11 @@ function bootTimeout(): AbortSignal | undefined {
 }
 
 async function loadCurrentUser(client: TerpClient): Promise<CurrentUser> {
-  const { data, error } = await client.GET("/api/v1/me/", { signal: bootTimeout() });
-  if (error || !data) {
+  const user = unwrap(await client.GET("/api/v1/me/", { signal: bootTimeout() }));
+  if (!user) {
     throw new Error("failed to load the current user");
   }
-  return data;
+  return user;
 }
 
 /**
@@ -209,13 +210,11 @@ export function TerpProvider({
 
   const login = useCallback(
     async (credentials: Credentials): Promise<CurrentUser> => {
-      const { data, error } = await client.POST("/api/v1/auth/login", {
-        body: credentials,
-      });
-      if (error || !data) {
+      const token = unwrap(await client.POST("/api/v1/auth/login", { body: credentials }));
+      if (!token) {
         throw new Error("login failed");
       }
-      tokenRef.current = data.access_token;
+      tokenRef.current = token.access_token;
       const me = await loadCurrentUser(client);
       setUnreachable(false);
       setUser(me);

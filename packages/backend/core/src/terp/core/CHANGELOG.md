@@ -233,6 +233,15 @@ decision, 0001 onwards.
   The check itself writes nothing in the project; a file that the app's own code writes there stays
   (ADR 0257).
 
+- **The sign-in screen says why it did not work.** It told everybody to check their credentials,
+  also after too many attempts, when the server failed and when no answer came. It now says to wait
+  a moment, that something went wrong on the server, or that the server cannot be reached, in the
+  language of the app. A wrong address or password reads as before. The app's own words for a code
+  (`errorMessages`) are used here too. Single sign-on does the same for a code that has a wording.
+
+- `auth.login` rejects with an `ApiError` when the server refused, so a sign-in screen of your own
+  can read its `code`. It was an `Error` that only said "login failed".
+
 - **A test run hashes each password once.** A password hash is slow on purpose, and tests use the same
   few passwords all the time. The pytest plugin now keeps what the real hasher answered until the
   run ends. Each hash or check that is not repeated saves 0.1 to 0.2 second of processor time. A
@@ -477,6 +486,14 @@ decision, 0001 onwards.
   Give the field an example: `Field(schema_extra={"examples": ["NL-2024"]})`.
 - **A read that cannot answer without another system** answers with a declared error when that system
   is away or not configured, not with an unhandled one. The unhandled one is a 500 in production too.
+- **A frontend test of your own that expects "Sign-in failed. Check your credentials."** after no
+  answer, or after a refusal with a code such as a 429 or a 500 of the API, now finds the sentence
+  for it. After a 429 it is "Too many requests at once. Wait a moment and try again." Keep the old
+  sentence after a wrong address or password, after `mfa_required` (unless your app has words of its
+  own for that code), and after an answer without a code, such as the error page of a proxy or a
+  mocked 500 without a body.
+- **A sign-in screen of your own** needs no change. If it shows the `message` of the error, it now
+  shows the server's sentence where it showed "login failed".
 - **A test that expects two different hashes of one password** fails, because within a test run they
   are equal now, and `terp verify` is red in `backend-tests`. Turn it off for the suite in
   `tests/conftest.py`:
