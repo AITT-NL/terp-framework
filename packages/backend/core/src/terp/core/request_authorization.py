@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Callable, Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlmodel import Session
 from starlette.requests import HTTPConnection
@@ -14,20 +14,27 @@ from starlette.requests import HTTPConnection
 from terp.core.errors import PermissionDeniedError
 from terp.core.permissions import PermissionModel
 
+if TYPE_CHECKING:
+    from terp.core.app import Principal
+
 _AUTHORIZATION_SCOPE_KEY = "terp.authorization_context"
 
 
 @dataclass(frozen=True)
 class RequestAuthorization:
-    """The mounted module's model and already constrained rank resolver.
+    """The caller the guard decided on, the module's model and its constrained rank resolver.
 
     The composition root binds this before route dependencies execute. A module
     that has not opted into assignment supplies no resolver. A permission's
     dotted name does not select a module or confer assignment authority.
+
+    ``principal`` is what ``terp.core.get_principal`` gives a route: the answer the app's
+    provider gave the guard, or ``None`` when nobody is signed in (ADR 0276).
     """
 
     permission_model: PermissionModel | None
     module_rank: Callable[[Session, uuid.UUID], int] | None = None
+    principal: Principal | None = None
 
 
 def request_authorization(
