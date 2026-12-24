@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import threading
 import time
+import uuid
+from datetime import UTC, datetime, timedelta
 from queue import Queue
 
 import pytest
@@ -127,4 +129,40 @@ def test_cookie_logout_refuses_a_successor_inserted_while_revocation_waits(
         rotating.join(10)
         if logging_out.ident is not None:
             logging_out.join(10)
+        engine.dispose()
+
+
+def test_a_sign_in_leaves_an_ended_row_another_transaction_holds_and_does_not_wait(
+    terp_pg_url: str,
+) -> None:
+    """Two sign-ins at the same moment never wait for each other's clean-up (ADR 0267)."""
+    engine = create_engine(terp_pg_url, connect_args={"options": "-c lock_timeout=2000"})
+    SQLModel.metadata.create_all(engine, tables=[User.__table__, RefreshToken.__table__])
+    refresh = RefreshTokenService()
+    ended = datetime.now(UTC) - timedelta(days=1)
+
+    def stored() -> set[str]:
+        with Session(engine) as session:
+            hashes = session.exec(select(RefreshToken.token_hash)).all()
+        return {digest for digest in hashes if digest in {"held", "free"}}
+
+    try:
+        with Session(engine) as session:
+            for digest in ("held", "free"):
+                seed_row(session, RefreshToken(
+                    user_id=uuid.uuid4(), family_id=uuid.uuid4(), token_hash=digest,
+                    expires_at=ended, family_expires_at=ended,
+                ))
+            session.commit()
+        with Session(engine) as holder:
+            holder.exec(
+                select(RefreshToken.id).where(RefreshToken.token_hash == "held").with_for_update()
+            ).one()
+            with Session(engine) as session:
+                refresh.issue(session, uuid.uuid4())
+            assert stored() == {"held"}
+        with Session(engine) as session:
+            refresh.issue(session, uuid.uuid4())
+        assert stored() == set()
+    finally:
         engine.dispose()

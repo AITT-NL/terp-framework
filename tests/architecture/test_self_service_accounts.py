@@ -23,6 +23,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from terp.core import (
+    AuditAction,
     InMemoryThrottleStore,
     InProcessJobQueue,
     JobCatalog,
@@ -35,6 +36,7 @@ from terp.core import (
 )
 from terp.core._internal.session_guard import WriteGuardedSession, record_write
 from terp.core.app import register_error_handlers
+from terp.core.audit import reset_audit_runtime, set_audit_sink
 from terp.core.db import get_session
 from terp.core.jobs import configure_jobs, reset_jobs_runtime
 
@@ -317,6 +319,34 @@ def test_a_reset_request_answers_the_same_for_any_address_and_sends_each_one_mes
     assert all(n["Subject"] == "No password to reset" and "#token=" not in n.get_content() for n in notices)
     rows = _rows(engine, AccountToken)
     assert [(row.purpose, row.used_at) for row in rows] == [("reset", None)] * 3, "the same row for every address"
+
+
+@pytest.mark.parametrize("path", [_SIGN_UP, _RESET])
+@pytest.mark.parametrize("email", ["member@example.test", "nobody@example.test"])
+def test_a_request_removes_the_tokens_that_expired_whatever_the_address(
+    engine: Any, mail: CapturingMailTransport, path: str, email: str
+) -> None:
+    """A request leaves a row, and takes away those no link can use any more (ADR 0267)."""
+    _user(engine, "member@example.test")
+    now = datetime.now(UTC)
+    kept = {"open": now + timedelta(minutes=1), "spent, not expired": now + timedelta(minutes=1)}
+    gone = {"expired": now - timedelta(seconds=1), "spent and expired": now - timedelta(days=1)}
+    with Session(engine) as session:
+        for name, expires_at in {**kept, **gone}.items():
+            used_at = now - timedelta(days=2) if name.startswith("spent") else None
+            seed_row(session, AccountToken(purpose="reset", token_hash=name, expires_at=expires_at, used_at=used_at))
+        session.commit()
+    recorded: list[tuple[AuditAction, str]] = []
+    set_audit_sink(lambda _session, record, _policy: recorded.append((record.action, record.target_type)))
+    try:
+        assert _client(engine).post(path, json={"email": email}).status_code == 202
+    finally:
+        reset_audit_runtime()
+
+    left = {row.token_hash for row in _rows(engine, AccountToken)}
+    new = account_tokens.account_token_digests(_token(mail))[0] if "#token=" in mail.sent[-1].get_content() else None
+    assert len(left) == 3 and set(kept) < left and (new is None or new in left)
+    assert recorded == [(AuditAction.CREATED, "AccountToken")], "the request is recorded, the clean-up is not"
 
 
 def test_a_relay_that_is_down_fails_every_reset_request_alike(engine: Any, mail: CapturingMailTransport) -> None:
