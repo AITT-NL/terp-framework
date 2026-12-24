@@ -372,6 +372,19 @@ def test_an_unexpected_error_is_answered_through_the_layers(answers: FastAPI) ->
     assert "a bug of the app" in error["exc_info"]
 
 
+def test_a_second_error_of_a_request_has_a_record_of_its_own(answers: FastAPI) -> None:
+    """The connection breaks while the answer to the first one is sent."""
+
+    def breaks(part: bytes) -> None:
+        raise BrokenPipeError("nobody reads this")
+
+    with captured() as lines:
+        got = _ask(answers, f"{_PROBE}/boom", on_part=breaks)
+    assert isinstance(got.raised, BrokenPipeError), repr(got.raised)
+    errors = _events(lines, "error.unhandled")
+    assert [error["error"]["type"] for error in errors] == ["RuntimeError", "BrokenPipeError"]
+
+
 class _StoreThatFails(InMemoryIdempotencyStore):
     """A store that is away when the layer gives a key back."""
 

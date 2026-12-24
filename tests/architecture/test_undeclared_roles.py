@@ -50,6 +50,7 @@ from terp.capabilities.users import (
 )
 from terp.capabilities.users.router import module as users_module
 from terp.core import (
+    AuditAction,
     BootError,
     ControlPlane,
     InMemoryThrottleStore,
@@ -348,13 +349,15 @@ def test_an_app_put_together_by_hand_has_no_roles_to_ask(engine: Engine) -> None
 # --------------------------------------------------------------------------- #
 # An app whose visitors open their own accounts
 # --------------------------------------------------------------------------- #
-def _composed(engine: Engine, model: PermissionModel, *, requires_approval: bool) -> FastAPI:
+def _composed(
+    engine: Engine, model: PermissionModel, *, requires_approval: bool, users: type[UsersService] = UsersService
+) -> FastAPI:
     return create_app(
         [
             build_accounts_module(
                 SelfService(
                     reason="members open their own accounts",
-                    users=UsersService(refresh_revoker=RefreshTokenService().revoke_all_for_user),
+                    users=users(refresh_revoker=RefreshTokenService().revoke_all_for_user),
                     throttle_store=InMemoryThrottleStore(),
                     link_base="https://app.example.test",
                     requires_approval=requires_approval,
@@ -370,11 +373,27 @@ def _composed(engine: Engine, model: PermissionModel, *, requires_approval: bool
     )
 
 
+class _Renamed(UsersService):
+    """An app's own service that opens accounts as the framework does."""
+
+
+class _Members(UsersService):
+    """An app's own service that gives a visitor a role of the app."""
+
+    def create_verified(self, session: Session, *, email: str, hashed_password: str, active: bool) -> User:
+        user = super().create_verified(session, email=email, hashed_password=hashed_password, active=active)
+        user.role = 15
+        return self._save(session, user, AuditAction.UPDATED)
+
+
 @pytest.mark.usefixtures("mail")
-def test_an_app_that_opens_accounts_by_itself_declares_the_role_they_get(engine: Engine) -> None:
+@pytest.mark.parametrize("users", [UsersService, _Renamed])
+def test_an_app_that_opens_accounts_by_itself_declares_the_role_they_get(
+    engine: Engine, users: type[UsersService]
+) -> None:
     refusal = ""
     try:
-        _composed(engine, _OWN, requires_approval=False)
+        _composed(engine, _OWN, requires_approval=False, users=users)
     except BootError as exc:
         refusal = str(exc)
 
@@ -396,3 +415,19 @@ def test_an_app_whose_new_accounts_get_a_role_starts(
     app = _composed(engine, model, requires_approval=requires_approval)
 
     assert "/api/v1/accounts/verify" in app.openapi()["paths"]
+
+
+@pytest.mark.usefixtures("mail")
+def test_an_app_that_gives_new_accounts_a_role_itself_is_not_asked_for_another(engine: Engine) -> None:
+    """Its own service names the role, so the start does not judge it by the framework's."""
+    refusal = None
+    try:
+        _composed(engine, _OWN, requires_approval=False, users=_Members)
+    except BootError as exc:
+        refusal = str(exc)
+    assert refusal is None
+
+    with WriteGuardedSession(engine) as session:
+        _Members().create_verified(session, email=_EMAIL, hashed_password=hash_password(_PASSWORD), active=True)
+        signed_in = IdentityService(_OWN).authenticate(session, _EMAIL, _PASSWORD)
+    assert signed_in is not None and signed_in.role == Role("member", rank=15)

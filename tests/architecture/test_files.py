@@ -776,7 +776,8 @@ def test_upload_defaults_a_missing_filename_and_content_type(
 def test_upload_reads_a_blank_filename_and_content_type_as_a_missing_one(
     session: Session, storage_root: Path
 ) -> None:
-    request = _multipart_request(_CONTENT, filename=" ", content_type=" ")
+    # The parser drops the spaces in front of a header's value, and keeps a tab.
+    request = _multipart_request(_CONTENT, filename=" ", content_type="\t")
     try:
         read = asyncio.run(upload_file(request, session))
     except Exception as exc:

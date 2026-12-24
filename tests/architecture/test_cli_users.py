@@ -12,6 +12,7 @@ import pathlib
 import sys
 
 import pytest
+from fastapi import FastAPI
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _CLI_SRC = _REPO_ROOT / "packages" / "backend" / "cli" / "src"
@@ -21,7 +22,7 @@ from terp.core import Roles, settings
 from terp.core._internal.engine import reset_engine
 
 from terp.cli import main
-from terp.cli.users import create_user_command, read_password, resolve_role
+from terp.cli.users import create_user_command, read_password, refuse_undeclared_role, resolve_role
 
 # A synthetic app that registers the identity `User` table and creates the schema, so the
 # command has a real store to write to (mirrors the terp jobs CLI test's app module).
@@ -167,6 +168,11 @@ def test_create_user_refuses_a_role_the_app_does_not_declare(tmp_path: pathlib.P
         "it declares 'viewer' (10), 'editor' (20), 'admin' (30)"
     )
     assert asked == [], "no password is asked for an account that cannot be made"
+
+
+def test_an_app_put_together_by_hand_has_no_roles_to_ask() -> None:
+    """It has declared none, so no rank is wrong there (ADR 0265)."""
+    assert refuse_undeclared_role(FastAPI(), 55) is None
 
 
 def test_cli_user_create_dispatch(

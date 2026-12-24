@@ -230,6 +230,8 @@ def test_a_number_without_a_limit_has_none(session: Session, deployed: None) -> 
     """A column without digits, a floating point column and a calculation in the database."""
     row = _saved(session, free=Decimal("1E+15"), measure=1e30, count=1)
     assert row.free == Decimal("1E+15")
+    # Its precision counts bits, and a whole number may be written to it as well.
+    assert _saved(session, measure=10**6).measure == 10**6
     row.count = _Sample.count + 1
     row.amount = _Sample.amount + 1
     changed = _Samples()._save(session, row, AuditAction.UPDATED)
