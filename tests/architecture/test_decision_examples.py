@@ -246,7 +246,7 @@ RECIPE = Path(__file__).parents[1] / "fixtures" / "decision-examples" / "rules-e
 
 @pytest.mark.parametrize("example", decision_examples(RECIPE))
 def test_decision_example(example, app):
-    """`terp guide business-rules` as written: one test, parametrized with every decision
+    """`terp guide rule-examples` as written: one test, parametrized with every decision
     example, runs each through the app's routes with one caller."""
     run_decision_example(app, TestClient(app), example, grant=GRANTED.add)
 
@@ -294,7 +294,7 @@ def test_the_given_steps_set_the_example_up_through_their_own_operations(app):
 @pytest.mark.parametrize(
     ("record", "grant", "says"),
     [
-        ({"grants": ["quotes.place"]}, None, r"grants its caller \['quotes.place'\]: pass grant="),
+        ({"grants": ["quotes.place"]}, None, r"grants its caller \['quotes.place'\]: pass grant=.*terp guide rule-examples"),
         ({"given": [{"operation": "quotes.order", "request": {"path": {"quote_id": "x"}}}]}, None,
          r"given step 0 \(quotes.order\) must be accepted to set the example up, and it answered 403 "
          r"\(permission_denied\)"),

@@ -11,8 +11,10 @@ import pathlib
 import re
 import runpy
 import sys
+import textwrap
 
 import pytest
+from pydantic import ValidationError
 
 from terp.core import RateLimit
 from terp.core._request_rate import _RateLimits
@@ -659,6 +661,55 @@ def test_the_module_recipe_says_to_mount_the_module() -> None:
     assert "app/main.py" in text, "the recipe must name the composition root"
     assert "create_app" in text, "the recipe must show the module being registered"
     assert "serves no routes" in text, "the recipe must say what happens if you skip it"
+
+
+def test_the_module_recipe_updates_a_required_column_and_one_that_may_be_emptied(tmp_path: pathlib.Path) -> None:
+    """The printed update schema refuses ``null`` for a column the row requires, and takes it for ``note``.
+
+    A field typed ``int | None`` tells the client that ``null`` is fine, and the row then refuses it
+    (ADR 0253). The recipe prints the two forms side by side, so an author copies the right one.
+    """
+    text = guide("module")
+    printed = re.search(r"^     class InvoiceUpdate\(BaseUpdateSchema\):.*?(?=^     class )", text, re.MULTILINE | re.DOTALL)
+    assert printed, "the recipe prints no update schema"
+    schemas = tmp_path / "schemas.py"
+    schemas.write_text(
+        "from sqlmodel import Field\nfrom terp.core import BaseUpdateSchema\n\n" + textwrap.dedent(printed[0]),
+        encoding="utf-8",
+    )
+    update = runpy.run_path(str(schemas))["InvoiceUpdate"]
+    assert set(update.model_fields) == {"version", "amount_cents", "note"}
+    assert update(version=1).model_dump(exclude_unset=True) == {"version": 1}
+    assert update(version=1, amount_cents=5, note=None).note is None
+    with pytest.raises(ValidationError):
+        update(version=1, amount_cents=None)
+    with pytest.raises(ValidationError):
+        update(version=1, note="x" * 81)
+
+
+def test_the_service_recipe_saves_with_every_argument_and_names_the_import() -> None:
+    text = guide("service")
+    assert "self._save(session, row, AuditAction.UPDATED)" in text
+    assert "AuditAction from terp.core" in " ".join(text.split())
+    assert "an empty list of ids" in " ".join(text.split())
+
+
+def test_the_frontend_guide_says_not_to_offer_what_a_person_may_not_do() -> None:
+    """The code itself is compiled: see test_guide_snippets.py."""
+    heading = "What a person may not do is not offered"
+    text = guide("frontend")
+    assert heading in text.splitlines()
+    part = text.split(f"{heading}\n", 1)[1]
+    for named in ("Authorized", 'role: "editor"', "useCan(", 'permission="invoices.approve"', "ResourceList", "Link", "Button"):
+        assert named in part, f"terp guide frontend does not name {named}"
+    for topic in ("forms", "permissions"):
+        assert f'"{heading}"' in guide(topic) and "terp guide frontend" in guide(topic)
+
+
+def test_the_frontend_guide_types_a_client_call_instead_of_casting_it() -> None:
+    text = " ".join(guide("frontend").split())
+    assert "Never write `as any` on a client call" in text
+    assert "params: { path: { item_id: id }, query: { " in text
 
 
 def test_the_module_recipe_carries_the_codegen_chain_in_order() -> None:

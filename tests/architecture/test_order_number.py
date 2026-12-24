@@ -18,7 +18,7 @@ from tests.architecture.test_exact_filter import (
     run,
 )
 from tests.architecture.test_exact_filter import proposal as exact_filter
-from tests.architecture.module_shape_fixtures import assert_registry_kept, other_shape
+from tests.architecture.module_shape_fixtures import as_release_054, assert_registry_kept, other_shape
 
 VERSIONS = Path("app/modules/tickets/migrations/versions")
 
@@ -154,6 +154,31 @@ def test_refuse_drift_or_ambiguous_migration_history(initial, tmp_path):
     path.write_text(path.read_text().replace("length=64", "length=8"))
     with pytest.raises(ValueError, match="history"):
         proposal()
+
+
+@pytest.mark.parametrize("file", ["models.py", "service.py", "module.py"])
+def test_a_file_of_an_earlier_release_is_not_rewritten(tmp_path, monkeypatch, file):
+    """The command writes a file from its own text, so one whose comments differ is left to its author."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    project()
+    migrate("make", "tickets")
+    as_release_054("tickets", file)
+    commit()
+    with pytest.raises(ValueError, match="custom"):
+        proposal()
+
+
+@pytest.mark.parametrize("level", ["selective", "code-only"])
+def test_a_module_of_another_decision_level_is_recognised(tmp_path, monkeypatch, level):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    Path("pyproject.toml").write_text(f'[tool.terp]\ndecisions = "{level}"\n')
+    project()
+    migrate("make", "tickets")
+    commit()
+    assert proposal(proposal()["revision"])["status"] == "applied"
+    assert proposal()["status"] == "unchanged"
 
 
 def test_localized_labels_and_invalid_requests(initial):

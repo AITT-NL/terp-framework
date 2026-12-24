@@ -11,6 +11,7 @@ import pytest
 from terp.cli import date_order, main
 from terp.core.rules import example_content_hash
 from tests.architecture.module_shape_fixtures import (
+    as_release_054,
     assert_registry_kept,
     control_plane,
     other_shape,
@@ -138,6 +139,16 @@ def test_preview_is_read_only_bound_to_tree_and_exact_parameters(fixture):
     assert propose()["status"] == "unchanged" and not propose()["diff"]
     with pytest.raises(ValueError, match="conflict"):
         propose(empty_end="reject")
+
+
+def test_a_module_of_an_earlier_release_still_takes_the_rule(fixture):
+    """0.54.0 wrote no comment in service.py and another one in module.py. The command reads neither."""
+    as_release_054("bookings", "service.py", "module.py")
+    service = fixture.with_name("service.py").read_text()
+    assert set(propose()["paths"]) == {str(fixture), str(fixture.with_name("module.py"))}
+    assert install()["status"] == "applied"
+    assert fixture.with_name("service.py").read_text() == service
+    assert 'Decisions("bookings.date-order")' in fixture.with_name("module.py").read_text()
 
 
 def test_cli_checks_deletions_and_requires_both_policy_choices(fixture, capsys):

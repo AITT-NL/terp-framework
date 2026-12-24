@@ -1,5 +1,7 @@
 """The two stock shapes `terp new module` writes: unregistered, and registered by the app."""
 
+import hashlib
+import re
 import shutil
 from pathlib import Path
 
@@ -17,6 +19,35 @@ def control_plane():
     Path("control_plane/__init__.py").touch()
     Path("control_plane/modules/__init__.py").touch()
     shutil.copyfile(TEMPLATE / "app_modules.py", "control_plane/app_modules.py")
+
+
+#: What `terp new module` 0.54.0 wrote for these two modules, plain, declaration-first.
+RELEASE_054 = {
+    ("bookings", "models.py"): "a0c301d850be54c1f720020c0d39a0e6c17c86a0b703c11bc4df4bb9304e067b",
+    ("bookings", "service.py"): "2c50c22678146e5ab7465f4f5847dff17a1770357bcf710d5ed6a99c84b9cdf1",
+    ("bookings", "module.py"): "02e5e610951d869d033dba28ba8fed8aa3ee81e279ca5f130a65b00ca6625af8",
+    ("tickets", "models.py"): "55418519b02e47d43c300b9b017d88f1f8f56454a13a1975c6cb934dda8b4079",
+    ("tickets", "service.py"): "35b72ffb1cc0b263949842fef658c27327beaef059ed11da139fc2b952786240",
+    ("tickets", "module.py"): "d343a68c85365db705023c0eac755e472e0ddd70a5f2086e1a0f308d003b45aa",
+}
+_MANIFEST_054 = '''\
+    # Declaration-first (`terp guide business-rules`). For example, on a table with
+    # a decimal discount_pct, import Invariant, Rules and col from terp.core in models.py.
+    # rules: ClassVar[Rules] = Rules(
+    #     Invariant("quotes.discount", col("discount_pct") <= 25, says="Discounts cannot exceed 25%."),
+    # )
+    # List each rule ID here as in Decisions("quotes.discount"). Use Custom(...) for code decisions.
+'''
+
+
+def as_release_054(name, *files):
+    """Give these files of a new module the text 0.54.0 wrote, and hold it to that release's output."""
+    for file in files:
+        path = Path("app/modules", name, file)
+        source = re.sub(r"^    # A rule about one row.*\n(?:    # .*\n)*", "", path.read_text(), flags=re.MULTILINE)
+        source = re.sub(r"^    # Name the id of each rule.*\n", lambda _: _MANIFEST_054, source, flags=re.MULTILINE)
+        assert hashlib.sha256(source.encode()).hexdigest() == RELEASE_054[name, file], file
+        path.write_text(source)
 
 
 def other_shape(file, registered, name, profile):

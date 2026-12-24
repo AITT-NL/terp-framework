@@ -1,6 +1,7 @@
 """An exact name query starts from a supported scaffold and stays on the scoped service."""
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +14,7 @@ from terp.cli.profiles import PROFILES
 from terp.cli.scaffold import new_module
 from terp.cli.scaffold_frontend import frontend_files
 from tests.architecture.module_shape_fixtures import (
+    as_release_054,
     assert_registry_kept,
     control_plane,
     other_shape,
@@ -99,6 +101,37 @@ def test_preserves_each_access_profile_and_only_changes_reviewed_files(
     assert proposal()["diff"] == ""
     with pytest.raises(ValueError, match="stale"):
         proposal(preview["revision"])
+
+
+@pytest.mark.parametrize("file", ["models.py", "service.py", "module.py"])
+def test_a_file_of_an_earlier_release_is_not_rewritten(tmp_path, monkeypatch, file):
+    """The command writes a file from its own text, so one whose comments differ is left to its author."""
+    monkeypatch.chdir(tmp_path)
+    project()
+    as_release_054("tickets", file)
+    commit()
+    with pytest.raises(ValueError, match="custom"):
+        proposal()
+    assert not run("git", "status", "--porcelain")
+
+
+@pytest.mark.parametrize("level", ["selective", "code-only"])
+def test_a_module_of_another_decision_level_is_recognised(tmp_path, monkeypatch, level):
+    monkeypatch.chdir(tmp_path)
+    Path("pyproject.toml").write_text(f'[tool.terp]\ndecisions = "{level}"\n')
+    project()
+    commit()
+    preview = proposal()
+    assert proposal(preview["revision"])["status"] == "applied"
+    assert proposal()["diff"] == ""
+    # A table of one level with the manifest of another is no scaffold's.
+    manifest = Path("app/modules/tickets/module.py")
+    other = {"selective": "Decisions.code_only()", "code-only": "Decisions.selective()"}[level]
+    source = manifest.read_text()
+    (said,) = re.findall(r"^    decisions=(.*),$", source, re.MULTILINE)
+    manifest.write_text(source.replace(said, other))
+    with pytest.raises(ValueError, match="custom"):
+        proposal()
 
 
 @pytest.mark.parametrize("registered", [False, True], ids=["plain", "registered"])
