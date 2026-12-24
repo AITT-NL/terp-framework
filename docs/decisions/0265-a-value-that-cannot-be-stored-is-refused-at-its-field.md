@@ -108,6 +108,10 @@ person who sent them could have put them right, had the answer said what to chan
   `ConflictError` instead.
 - A clean JSON body costs one search through its bytes. Only a body that may hold such a character
   is walked to find the place.
+- An ordinary request costs the same. A create over HTTP takes 10.5 ms of processor time against
+  10.7 ms before, and a list with one filter 12.5 ms against 12.4 ms. That is the median of five
+  processes before and after by turns, against PostgreSQL. The turns of one kind differ by up to
+  1.2 ms.
 - There is no setting to turn it off, and no migration.
 
 ## Alternatives considered
