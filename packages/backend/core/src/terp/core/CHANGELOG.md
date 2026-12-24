@@ -228,7 +228,7 @@ decision, 0001 onwards.
   `quick`, `full` and `release`. It is red for a call that leaves out an argument, passes one too
   many, names one the function does not have, or gives one twice, such as `self._save(session, row)`
   without its action. Such a line fails each time it runs, and nothing said so until somebody pressed
-  the button. A file that is no valid Python is red too. The check takes about 0.2 seconds. It does
+  the button. A file that is no valid Python is red too. The check takes 0.2 to 0.3 seconds. It does
   not check types: a wrong type of argument, or a schema made without a required field, passes
   (ADR 0256).
 
@@ -482,6 +482,8 @@ decision, 0001 onwards.
 - **A comment `# ty: ignore` without a rule is red in the same check**, and so is one that names a rule
   of the check, and `no_type_check`. Remove it, or name the other rule it is there for:
   `# ty: ignore[invalid-assignment]`. Your own `[tool.ty]` stays for your editor.
+- **An import of a module of `terp` that is not installed is red there too**, also inside a `try`: the
+  check cannot judge a call to it. Add the package to the dependencies, or remove the import.
 - **If the check is wrong about a call that works**, write `cast(Any, function)(...)`, with
   `from typing import Any, cast`.
 - **`terp verify` turns red in the new check `backend-reads` when a read does not open**, or when a
