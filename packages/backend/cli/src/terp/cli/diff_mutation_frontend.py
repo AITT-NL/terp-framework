@@ -18,12 +18,21 @@ the tests vitest finds related to the changed files, so a file no test imports i
 about) and selects, for each mutant, the tests that cover it. The check then reads Stryker's
 JSON report and judges each mutant:
 
-- killed by a test, timed out, or an error in the test run it caused: detected;
+- killed by a test, an error in the test run it caused, or a test that never ends: detected.
+  Never ends is judged on the processor time the test uses, which a busy machine does not change
+  (``terp_stryker.mjs`` beside this module, ADR 0258);
 - survived every test that covers it, or covered by no test: red;
+- ran out of time on the clock, or its test process was ended from outside, as a system out of
+  memory does: red as well, and named apart, because it says nothing about the tests;
+- refused by the frontend's own type check, which runs in the same profile: answered, and
+  counted. Where no test covers it, it is red as any other: the types say nothing about whether
+  a test would notice;
 - ignored, because a ``// Stryker disable`` comment names it: excused, and counted, because the
   ``no-mutation-pragmas`` frontend rule lets that comment stand only beside a counted marker;
-- anything else (caught only by a type check, never run): red, because a verdict this check
-  cannot read is not a pass.
+- anything else (never run): red, because a verdict this check cannot read is not a pass.
+
+The wording of a text is not asked about (ADR 0258): Stryker leaves every string out, and the
+report says how many.
 
 When the frontend has no test at all, nothing can detect a mutant, and that is red too.
 """
@@ -38,6 +47,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+from typing import NamedTuple
 
 from terp.cli.diff_mutation_lines import (
     MutationError,
@@ -45,6 +55,8 @@ from terp.cli.diff_mutation_lines import (
     code_lines,
     written_lines,
 )
+from terp.cli.diff_mutation_report import SHOWN, red_report
+from terp.cli.verify_checks import FRONTEND_DIFF_MUTATION
 
 #: The Stryker major this check is built and tested against: it reads Stryker's JSON report
 #: (the mutation-testing-report schema) and its ``mutate`` range syntax.
@@ -55,19 +67,29 @@ STRYKER_INSTALL = (
     f'"@stryker-mutator/vitest-runner@{STRYKER_SUPPORTED}"'
 )
 
-#: Stryker's statuses for a mutant the tests noticed.
+#: Stryker's statuses for a mutant the tests noticed, unless :func:`_unfinished` says otherwise.
 _DETECTED = frozenset({"Killed", "Timeout", "RuntimeError"})
+
+#: How Stryker words a test process that something outside it ended, twice in a row. A process
+#: that ends itself, also for reaching its own memory limit, has an exit code and no signal.
+_KILLED_FROM_OUTSIDE = re.compile(r"^Test runner crashed\..*exited unexpectedly with exit code null \(SIGKILL\)", re.DOTALL)
+
+#: How Stryker words a mutant left out by ``excludedMutations``, beside one a comment names.
+_LEFT_OUT = "Ignored because of excluded mutation"
 
 #: What the rest are called in a finding. A status outside this map is named as Stryker names it.
 _STATUS = {
     "Survived": "survived every test that covers it",
     "NoCoverage": "no test covers it",
-    "CompileError": "was caught only by a type check",
     "Pending": "was not run",
 }
 
-#: How many findings are shown with their diff; the rest are counted.
-_SHOWN = 10
+#: Stryker's plugin with Terp's limit in processor time and its type check, named by its path.
+_PLUGIN = pathlib.Path(__file__).with_name("terp_stryker.mjs")
+
+#: What Stryker's own limit, on the clock, adds to the time it expects a mutant's tests to take.
+#: It is there for a test that waits; one that loops meets the plugin's limit first.
+_CLOCK_MS = 300_000
 
 #: The source files Stryker mutates, less what is not the app's own code to judge: declaration
 #: files, which hold no code, and tests, named as the template's vitest.config.ts collects them.
@@ -174,8 +196,11 @@ def _stryker(frontend: pathlib.Path) -> pathlib.Path:
 def _config(where: pathlib.Path, mutate: list[str]) -> pathlib.Path:
     """Terp's one Stryker configuration, written outside the project it is about."""
     config = {
-        "testRunner": "vitest",
-        "plugins": ["@stryker-mutator/vitest-runner"],
+        "testRunner": "terp",
+        "checkers": ["terp"],
+        "plugins": ["@stryker-mutator/vitest-runner", str(_PLUGIN)],
+        "timeoutMS": _CLOCK_MS,
+        "mutator": {"excludedMutations": ["StringLiteral"]},
         # The whole suite, not only the tests vitest finds related to the mutated files: a file
         # no test imports is still asked about, and its mutants are found uncovered.
         "vitest": {"configFile": "vitest.config.ts", "related": False},
@@ -206,17 +231,39 @@ def _shown(source: str, mutant: dict) -> str:
     return "\n".join(f"      {line}" for line in diff[:12])
 
 
-def judge(
-    report: dict, written: dict[str, set[int]]
-) -> tuple[int, int, set[tuple[str, int]], list[tuple[str, int, str, str]]]:
+def _unfinished(status: str | None, reason: str) -> bool:
+    """Whether the machine, and not a test, ended this mutant's run.
+
+    A time-out carries a reason when the mutant never ends (Stryker counts how often a mutant is
+    reached, and Terp's plugin the processor time it uses), and none when the clock ran out.
+    """
+    return (status == "Timeout" and not reason) or (
+        status == "RuntimeError" and _KILLED_FROM_OUTSIDE.search(reason) is not None
+    )
+
+
+class Judged(NamedTuple):
+    """What :func:`judge` read: ``judged`` mutants asked of the tests, and the rest apart."""
+
+    judged: int
+    #: Named by a counted disable comment, a text left out, and refused by the type check.
+    excused: int
+    texts: int
+    refused: int
+    #: Each ``(path, line)`` a mutant lies on.
+    touched: set[tuple[str, int]]
+    #: Each mutant no test notices, as ``(path, line, name, shown)``.
+    findings: list[tuple[str, int, str, str]]
+    #: The place of each mutant whose tests did not finish.
+    unfinished: list[tuple[str, int]]
+
+
+def judge(report: dict, written: dict[str, set[int]]) -> Judged:
     """Judge each mutant Stryker made on a written line, from its JSON *report*.
 
-    Returns ``(judged, excused, touched, findings)``: the mutants judged, the ones a counted
-    disable comment excuses, each ``(path, line)`` a mutant lies on, and each red mutant as
-    ``(path, line, name, shown)``. Paths in *written* are the project's (``frontend/src/...``);
-    Stryker's are the frontend's.
+    Paths in *written* are the project's (``frontend/src/...``); Stryker's are the frontend's.
     """
-    judged, excused, touched, findings = 0, 0, set(), []
+    judged, excused, texts, refused, touched, findings, unfinished = 0, 0, 0, 0, set(), [], []
     for name, record in sorted(report.get("files", {}).items()):
         path = f"frontend/{name}"
         lines = written.get(path)
@@ -227,19 +274,27 @@ def judge(
             if not set(range(first, last + 1)) <= lines:
                 continue
             touched.update((path, line) for line in range(first, last + 1))
-            status = mutant.get("status")
+            status, reason = mutant.get("status"), mutant.get("statusReason") or ""
+            covered = bool(mutant.get("coveredBy") or mutant.get("static"))
             if status == "Ignored":
-                excused += 1
+                left_out = reason.startswith(_LEFT_OUT)
+                texts, excused = texts + left_out, excused + (not left_out)
+                continue
+            if status == "CompileError" and covered:
+                refused += 1
                 continue
             judged += 1
-            if status not in _DETECTED:
+            if _unfinished(status, reason):
+                unfinished.append((path, first))
+            elif status not in _DETECTED:
                 said = _STATUS.get(status, f"was {status}")
-                if status == "Survived" and not mutant.get("coveredBy") and not mutant.get("static"):
-                    # A file no test loads: every test ran, and none reached the mutant.
+                if status in ("Survived", "CompileError") and not covered:
+                    # A file no test loads: every test ran, and none reached the mutant. The type
+                    # check is asked before Stryker looks at who covers what.
                     said = _STATUS["NoCoverage"]
                 findings.append((path, first, f"{mutant.get('mutatorName')} {said}",
                                  _shown(record.get("source", ""), mutant)))
-    return judged, excused, touched, findings
+    return Judged(judged, excused, texts, refused, touched, findings, unfinished)
 
 
 def _unasked(why: str) -> str:
@@ -318,40 +373,50 @@ def run_frontend_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, 
                     "vitest.config.ts; a test that fails there fails before any mutant does. "
                     "Stryker said:\n" + (ran.stdout + ran.stderr)[-2000:]
                 )
-        judged, excused, touched, findings = judge(report, written)
+        found = judge(report, written)
     except MutationError as exc:
         return 1, f"frontend-diff-mutation cannot judge this change: {exc}", {}
     lines = sum(map(len, handed.values()))
-    if not judged:
+    aside = f"; {found.refused} refused by the type check" if found.refused else ""
+    if found.texts:
+        aside += f"; {found.texts} text(s) not asked"
+    if found.excused:
+        aside += f"; {found.excused} excused by a counted `// Stryker disable` comment"
+    if not found.judged and not found.refused:
         return 0, _unasked(
             f"no mutant Stryker makes lies within the {lines} changed line(s) under frontend/src "
-            f"(change base {base[:12]}"
-            + (f"; {excused} excused by a counted `// Stryker disable` comment" if excused else "")
-            + ")"
+            f"(change base {base[:12]}{aside})"
         ), {"applicable": False}
-    elapsed = f"{time.monotonic() - started:.0f}s"
-    bare = sum(1 for path, numbers in code.items() for n in numbers if (path, n) not in touched)
+    bare = sum(1 for path, numbers in code.items() for n in numbers if (path, n) not in found.touched)
     unasked = f"; {bare} changed line(s) carry no mutant" if bare else ""
-    if excused:
-        unasked += f"; {excused} excused by a counted `// Stryker disable` comment"
-    if not findings:
+    notes = f"change base {base[:12]}, {time.monotonic() - started:.0f}s{unasked}{aside}"
+    if not found.judged:
         return 0, (
-            f"{judged} mutant(s) on the lines this change writes in {len(handed)} frontend file(s), "
-            f"each detected by a test (change base {base[:12]}, {elapsed}{unasked})"
+            f"every mutant on the lines this change writes in {len(handed)} frontend file(s) is refused "
+            f"by the type check, so none is left for a test ({notes})"
         ), {}
-    shown = [f"  {path}:{line}: {name}\n{diff}" for path, line, name, diff in findings[:_SHOWN]]
-    more = f"\n  ... and {len(findings) - _SHOWN} more" if len(findings) > _SHOWN else ""
-    return 1, (
-        f"{len(findings)} of {judged} mutant(s) on the frontend lines this change writes went "
-        f"unnoticed by every test (change base {base[:12]}, {elapsed}{unasked}):\n"
-        + "\n".join(shown) + more + "\n"
-        "Each is a change to a line this change wrote that no test fails on. Write the test that "
-        "tells the two apart. If they cannot be told apart (an equivalent mutant), first write "
-        "the line so the two are not two ways of saying one thing; only where that is impossible "
-        "may a person add `// Stryker disable next-line <mutator>: <why>` with "
-        "`// terp-allow-no-mutation-pragmas: <why the two are equivalent>`, counted in "
-        "frontend/escape-hatch-budget.json. That is a person's decision, never an agent's "
-        "(`terp guide testing`)."
+    if not found.findings and not found.unfinished:
+        return 0, (
+            f"{found.judged} mutant(s) on the lines this change writes in {len(handed)} frontend file(s), "
+            f"each detected by a test ({notes})"
+        ), {}
+    return 1, red_report(
+        found.judged,
+        [(path, line) for path, line, _name, _diff in found.findings],
+        found.unfinished,
+        lines="frontend lines",
+        notes=notes,
+        shown=[f"  {path}:{line}: {name}\n{diff}" for path, line, name, diff in found.findings[:SHOWN]],
+        remedy=(
+            "Each is a change to a line this change wrote that no test fails on. Write the test that "
+            "tells the two apart. If they cannot be told apart (an equivalent mutant), first write "
+            "the line so the two are not two ways of saying one thing; only where that is impossible "
+            "may a person add `// Stryker disable next-line <mutator>: <why>` with "
+            "`// terp-allow-no-mutation-pragmas: <why the two are equivalent>`, counted in "
+            "frontend/escape-hatch-budget.json. That is a person's decision, never an agent's "
+            "(`terp guide testing`)."
+        ),
+        command=FRONTEND_DIFF_MUTATION.command,
     ), {}
 
 
