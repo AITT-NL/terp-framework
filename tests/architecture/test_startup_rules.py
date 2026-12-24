@@ -129,7 +129,12 @@ def _start(root: pathlib.Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-I", "-c", _START],
         cwd=root,
-        env={**os.environ, "ENVIRONMENT": "staging"},
+        env={
+            **os.environ,
+            "ENVIRONMENT": "staging",
+            "SECRET_KEY": "x" * 40,
+            "DATABASE_URL": "sqlite://",
+        },
         text=True,
         capture_output=True,
         check=False,

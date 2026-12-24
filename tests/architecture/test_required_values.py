@@ -242,6 +242,7 @@ def _principal(connection: HTTPConnection) -> Principal:
 @pytest.fixture
 def client(terp_db_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setattr(settings, "DATABASE_URL", terp_db_url)
+    monkeypatch.setattr(settings, "ENVIRONMENT", "local")
     reset_engine()
     SQLModel.metadata.create_all(get_engine(), tables=_TABLES)
     router = APIRouter()
