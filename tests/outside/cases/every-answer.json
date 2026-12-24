@@ -1,0 +1,18 @@
+{
+  "asked": {
+    "as": "viewer",
+    "call": "GET /api/v1/me/"
+  },
+  "headers": {
+    "content-type": "application/json",
+    "x-ratelimit-limit": "1200",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "permissions-policy": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
+    "content-security-policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+    "cache-control": "no-store",
+    "strict-transport-security": "max-age=63072000; includeSubDomains; preload",
+    "x-request-id": "<request>"
+  }
+}
