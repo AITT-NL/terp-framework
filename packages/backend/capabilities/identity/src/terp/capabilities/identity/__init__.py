@@ -30,7 +30,7 @@ from terp.capabilities.identity.models import (
     ServiceAccount,
     User,
 )
-from terp.capabilities.identity.refresh import RefreshTokenService
+from terp.capabilities.identity.refresh import RefreshTokenService, remove_expired
 from terp.capabilities.identity.schemas import ServiceAccountRead, UserRead
 from terp.capabilities.identity.service import IdentityService
 from terp.capabilities.identity.service_accounts import ServiceAccountService
@@ -60,4 +60,6 @@ __all__ = [
     "ServiceAccountService",
     "User",
     "UserRead",
+    # Removes token rows that ended, and only from this package's two token tables (ADR 0267).
+    "remove_expired",
 ]

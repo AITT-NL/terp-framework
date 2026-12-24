@@ -215,10 +215,10 @@ def test_both_profiles_run_a_worker_and_one_scheduler_on_the_backend_image() -> 
             }, f"{name} starts after the schema is at head"
             assert service["logging"] == services["api"]["logging"], name
             assert service["healthcheck"] == {
-                "test": ["CMD", "python", "-c", HEARTBEAT_PROBE, name],
-                "interval": "10s",
+                "test": ["CMD", "python", "-I", "-S", "-c", HEARTBEAT_PROBE, name],
+                "interval": "15s",
                 "timeout": "5s",
-                "retries": 3,
+                "retries": 2,
                 "start_period": "30s",
             }, f"{name} is healthy while its heartbeat is fresh, never by an HTTP probe"
             assert "ports" not in service, f"{name} serves nothing"
@@ -240,6 +240,45 @@ def test_both_profiles_run_a_worker_and_one_scheduler_on_the_backend_image() -> 
             for name in _JOB_UNITS:
                 assert units[name]["dependsOn"] == ["db", "migrate"], name
                 assert "command" not in units[name], f"{name} runs its role's own command"
+
+
+def test_both_profiles_ask_the_api_with_the_generator_s_check() -> None:
+    """The example is written by hand, and carries the text and the timing the generator
+    renders (ADR 0263), so what holds for one check holds for both."""
+    from terp.arch.deployment.generator import HEALTH_PROBE
+
+    for data in _both_composes():
+        assert data["services"]["api"]["healthcheck"] == {
+            "test": ["CMD", "python", "-I", "-S", "-c", HEALTH_PROBE, "/health/live"],
+            "interval": "30s",
+            "timeout": "5s",
+            "retries": 3,
+            "start_period": "30s",
+        }
+
+
+def test_the_example_s_image_ships_its_bytecode_compiled_too() -> None:
+    """The example's image installs its packages into the interpreter's own library, so one step
+    compiles both, and a second one the app (ADR 0263). What is measured on it is then what a
+    generated app gets."""
+    text = _PROD_DOCKERFILE.read_text(encoding="utf-8")
+    runtime = re.sub(r"\s*\\\n\s*", " ", text.rsplit("\nFROM ", 1)[1])
+    lines = [line for line in runtime.splitlines() if not line.startswith("#")]
+    compiled = [line for line in lines if "compileall" in line]
+    assert compiled == [
+        "RUN python -m compileall -q -j 0 --invalidation-mode checked-hash "
+        "-x '/(idlelib|tkinter|turtledemo)/' "
+        "\"$(python -c 'import sysconfig; print(sysconfig.get_path(\"stdlib\"))')\"",
+        "RUN python -m compileall -q -j 0 --invalidation-mode checked-hash app control_plane",
+    ]
+    (install,) = [line for line in lines if line.startswith("RUN uv pip install")]
+    order = [lines.index(line) for line in (install, compiled[0], "COPY apps/example/app app")]
+    assert order == sorted(order), "the packages' bytecode is reused until a package changes"
+    order = [
+        lines.index(line)
+        for line in ("COPY apps/example/control_plane control_plane", compiled[1], "USER terp")
+    ]
+    assert order == sorted(order)
 
 
 def test_prod_long_running_services_restart_and_healthcheck() -> None:

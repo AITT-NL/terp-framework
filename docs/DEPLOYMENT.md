@@ -139,7 +139,7 @@ weak `SECRET_KEY`, `DEBUG=true`, SQLite, CORS `*`, or an insecure refresh cookie
 | `HTTPS_PROXY` | no | The forward proxy a host whose only way out is one sends outbound `https` through, set by the deploy tool: `http://host:port`, or `http://user:password@host:port` where the proxy asks for credentials. The egress client tunnels each declared request through it with `CONNECT`, and the proxy resolves the name (ADR 0242). A value it cannot read refuses the boot. Executor-owned: a release may not set it, in either spelling. On Linux only this spelling is read, never `https_proxy`; on Windows, whose environment ignores case, the two are one variable |
 | `NO_PROXY` | no | The destinations reached directly beside `HTTPS_PROXY`: `*`, host names, domains (`.example.com`), IPv4 and IPv6 addresses and CIDR networks, comma-separated, each but `*` with an optional `:port`, by the grammar terp-spec states in `docs/proxy-variables.md`. Loopback is always direct. An entry the client cannot read refuses the boot (ADR 0242). Executor-owned |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` / `DB_POOL_TIMEOUT` / `DB_POOL_RECYCLE` | no | Pool tuning (ADR 0024) |
-| `REFRESH_TOKEN_TTL_SECONDS` / `REFRESH_FAMILY_TTL_SECONDS` | no | Session windows (ADR 0054) |
+| `REFRESH_TOKEN_TTL_SECONDS` / `REFRESH_FAMILY_TTL_SECONDS` | no | Session windows (ADR 0054). A later sign-in removes the rows of a session that ended, so no job has to (ADR 0267) |
 | `REFRESH_COOKIE_SECURE` | no | Derived on in production; do not disable |
 | `PASSWORD_HASH_CONCURRENCY` | no | How many passwords one API process checks at once (default 2, ADR 0250). Each takes 64 MiB. A value below 1 refuses the boot. See *Sign-ins and memory* below |
 | `DB_SCHEMA_LAYOUT` | no | `per-module` places each package's tables in its own PostgreSQL schema (ADR 0070) |
@@ -236,8 +236,11 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
   and the schema not behind the code where `migration_readiness` asks, ADR 0221) on
   the API. The profile probes the API on its liveness path and the web tier on its root, and
   a worker or a scheduler on the heartbeat its own loop writes, with `--wait`-able checks
-  and `restart: unless-stopped`. Workers stay out of readiness: a queue nobody drains is a
-  reason to page someone, not to take the API out of the load balancer.
+  and `restart: unless-stopped`. The API is checked every 30 seconds and is unhealthy after
+  three failures in a row. A heartbeat is checked every 15 seconds and is unhealthy after two,
+  so a stuck unit shows at most about 30 seconds after its heartbeat has gone out of date (ADR
+  0263). Workers stay out of readiness: a queue nobody drains is a reason to page someone, not
+  to take the API out of the load balancer.
 - **Stopping a worker or a scheduler:** `docker compose stop` sends SIGTERM; `terp jobs
   worker --forever` finishes the job it runs and gives the rest of its batch back, and
   `terp jobs scheduler` lets its ticks finish. A job that outlives the stop grace is killed
@@ -298,6 +301,17 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
   upload over 1 MiB in its `/tmp` until it is stored, on the container's own disk. If you run it
   with a read-only root, give it a writable `/tmp` with room for the uploads that arrive at one
   time; a `tmpfs` there counts as the container's memory.
+- **Connections at the web tier:** nginx runs two workers with 2,048 connections each, whatever
+  the server has (ADR 0263). A request that goes on to the API uses two, and so does an open
+  live-update stream, for as long as it is open. That is room for about 2,000 open streams. An
+  app with `"build": "own"` can raise it in one of two ways. The first is
+  `NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: "1"` under `web.environment` in its
+  `docker-compose.prod.yml`: nginx then starts one worker for every processor its container may
+  use, each with the same 2,048. That helps from three processors up. With two it changes nothing,
+  with one it halves the number, and with a read-only root it does nothing. The second is to raise
+  `worker_connections` and `worker_rlimit_nofile` in its own `frontend/Dockerfile.prod`, also in
+  the line there that checks the edit. A generated app has no setting for this. It goes to
+  `"build": "own"` first, with `uv run terp deployment adopt --build own`.
 - **Single sign-on:** a production boot with SSO configured refuses an empty
   `OIDC_ALLOWED_EMAIL_DOMAINS`, the email domains whose verified users get an account. Set it
   with the other `OIDC_*` values wherever the app runs as production; with SSO not configured,

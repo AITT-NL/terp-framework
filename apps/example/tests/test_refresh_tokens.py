@@ -10,16 +10,20 @@ so a revoked session cannot refresh its way back in.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine, event, inspect, text
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from identity_fixtures import refresh_row
-from terp.capabilities.identity import RefreshToken, RefreshTokenService
+from terp.capabilities.identity import RefreshToken, RefreshTokenService, User, remove_expired
 from terp.capabilities.users import UsersService
-from terp.core import Roles, settings
+from terp.core import AuthenticationError, Roles, settings, write_transaction
 
 _COOKIE = "terp_refresh"
 
@@ -217,20 +221,217 @@ def test_rotate_refuses_a_token_at_the_family_absolute_cap(
     assert service.rotate(db_session, successor.token) is None
 
 
-def test_purge_expired_deletes_only_dead_families(db_session, make_user, advance_refresh_clock) -> None:
+# --- the rows of ended sessions (ADR 0267) ------------------------------------ #
+def _store_sessions_ending_at(engine: Engine, moments: Iterable[datetime]) -> list[str]:
+    """One stored token for each moment, each a session of its own; their digests, in order."""
+    rows = [
+        {
+            "id": uuid.uuid4(), "created_at": moment, "updated_at": moment, "version": 1,
+            "user_id": uuid.uuid4(), "family_id": uuid.uuid4(), "token_hash": uuid.uuid4().hex,
+            "expires_at": moment, "family_expires_at": moment,
+        }
+        for moment in moments
+    ]
+    with engine.begin() as connection:
+        connection.execute(RefreshToken.__table__.insert(), rows)
+    return [row["token_hash"] for row in rows]
+
+
+def _stored(engine: Engine) -> set[str]:
+    with Session(engine) as session:
+        return set(session.exec(select(RefreshToken.token_hash)).all())
+
+
+def _one_session_of_each_kind(
+    service: RefreshTokenService, session: Session, user_id: uuid.UUID
+) -> list[str]:
+    """A session with a used and an unused token, and one that was signed out; their digests."""
+    first = service.issue(session, user_id)
+    rotation = service.rotate(session, first)
+    assert rotation is not None
+    signed_out = service.issue(session, user_id)
+    service.revoke_presented(session, signed_out)
+    rows = [refresh_row(session, raw) for raw in (first, rotation.token, signed_out)]
+    assert [(row.used_at is None, row.revoked_at is None) for row in rows] == [
+        (False, True), (True, True), (True, False),
+    ]
+    return [row.token_hash for row in rows]
+
+
+def test_a_sign_in_removes_the_sessions_that_ended_and_no_row_of_a_running_one(
+    app_db: FastAPI, db_engine: Engine, db_session: Session, make_user, advance_refresh_clock
+) -> None:
+    user_id = make_user("returns@example.test", "correct horse battery")
     service = RefreshTokenService()
-    dead_raw = service.issue(db_session, uuid.uuid4())
-    dead_hash = refresh_row(db_session, dead_raw).token_hash
-    advance_refresh_clock(settings.REFRESH_FAMILY_TTL_SECONDS + 1)
+    ended = _one_session_of_each_kind(service, db_session, user_id)
+    advance_refresh_clock(settings.REFRESH_FAMILY_TTL_SECONDS // 2)
+    running = _one_session_of_each_kind(service, db_session, user_id)
+    advance_refresh_clock(settings.REFRESH_FAMILY_TTL_SECONDS // 2 + 1)
+    assert _stored(db_engine) == {*ended, *running}
+
+    client = _login(app_db, "returns@example.test", "correct horse battery")
+
+    signed_in = refresh_row(db_session, client.cookies[_COOKIE]).token_hash
+    assert _stored(db_engine) == {*running, signed_in}
+
+
+def test_a_session_is_removed_from_the_moment_it_ends_and_not_before(
+    db_engine: Engine, db_session: Session, advance_refresh_clock
+) -> None:
+    service = RefreshTokenService()
+    ends_at = advance_refresh_clock(0) + timedelta(hours=1)
+    (digest,) = _store_sessions_ending_at(db_engine, [ends_at])
+
+    assert advance_refresh_clock(3599) < ends_at
+    service.issue(db_session, uuid.uuid4())
+    assert digest in _stored(db_engine)
+
+    assert advance_refresh_clock(1) == ends_at
+    service.issue(db_session, uuid.uuid4())
+    assert digest not in _stored(db_engine)
+
+
+def test_one_sign_in_removes_at_most_a_thousand_rows_and_the_oldest_first(
+    db_engine: Engine, db_session: Session, advance_refresh_clock
+) -> None:
+    service = RefreshTokenService()
+    now = advance_refresh_clock(0)
+    # Stored with the youngest first, so the order of the table is not the order wanted.
+    digests = _store_sessions_ending_at(
+        db_engine, (now - timedelta(minutes=age) for age in range(1, 1002))
+    )
+
+    service.issue(db_session, uuid.uuid4())
+    left = _stored(db_engine) & set(digests)
+    assert len(left) == 1
+    assert left == {digests[0]}
+
+    service.issue(db_session, uuid.uuid4())
+    assert len(_stored(db_engine) & set(digests)) == 0
+
+
+def test_a_used_token_of_a_running_session_is_still_noticed_after_other_sign_ins(
+    db_engine: Engine, db_session: Session, make_user, advance_refresh_clock
+) -> None:
+    service = RefreshTokenService()
+    used = service.issue(db_session, make_user("keeps@example.test", "correct horse battery"))
+    rotation = service.rotate(db_session, used)
+    assert rotation is not None
+    now = advance_refresh_clock(settings.REFRESH_ROTATION_GRACE_SECONDS + 1)
+    (ended,) = _store_sessions_ending_at(db_engine, [now])
+    service.issue(db_session, uuid.uuid4())
+    assert ended not in _stored(db_engine)
+
+    assert service.rotate(db_session, used) is None
+
+    successor = refresh_row(db_session, rotation.token)
+    db_session.refresh(successor)
+    assert successor.revoked_at is not None
+
+
+def test_a_sign_in_that_is_refused_removes_nothing(
+    db_engine: Engine, db_session: Session, make_user
+) -> None:
+    user_id = make_user("changed@example.test", "correct horse battery")
+    before = _store_sessions_ending_at(db_engine, [datetime.now(UTC) - timedelta(days=1)])
+
+    with pytest.raises(AuthenticationError):
+        RefreshTokenService().issue(db_session, user_id, token_version=7)
+    db_session.commit()
+
+    assert _stored(db_engine) == set(before)
+
+
+def test_a_sign_in_that_is_rolled_back_puts_the_rows_back(
+    db_engine: Engine, db_session: Session
+) -> None:
+    before = _store_sessions_ending_at(db_engine, [datetime.now(UTC) - timedelta(days=1)])
+    counted: list[int] = []
+
+    with pytest.raises(RuntimeError, match="the rest of the sign-in failed"):
+        with write_transaction(db_session):
+            RefreshTokenService().issue(db_session, uuid.uuid4())
+            counted.append(len(db_session.exec(select(RefreshToken.id)).all()))
+            raise RuntimeError("the rest of the sign-in failed")
+
+    assert counted == [1], "the new row, and no longer the ended one"
+    assert _stored(db_engine) == set(before)
+
+
+def test_a_refused_row_of_the_caller_is_not_taken_for_a_refused_removal(
+    db_engine: Engine, db_session: Session, caplog
+) -> None:
+    """What waits in the session is written first. When the database refuses that, the caller
+    hears it: only the removal itself may fail without a word to them."""
+    ends_at = datetime.now(UTC) + timedelta(days=1)
+    (digest,) = _store_sessions_ending_at(db_engine, [ends_at])
+    db_session.add(RefreshToken(
+        user_id=uuid.uuid4(), family_id=uuid.uuid4(), token_hash=digest,
+        expires_at=ends_at, family_expires_at=ends_at,
+    ))
+
+    with pytest.raises(IntegrityError, match="token_hash"):
+        remove_expired(db_session, RefreshToken)
+    assert caplog.records == []
+
+
+def test_only_rows_of_the_two_token_tables_can_be_removed(db_session: Session, make_user) -> None:
+    """The removal writes no audit record, so it is no way to delete anything else."""
+    make_user("stays@example.test", "correct horse battery")
+    with pytest.raises(KeyError):
+        remove_expired(db_session, User)
+    assert len(db_session.exec(select(User.id)).all()) == 1
+
+
+def test_purge_expired_removes_every_ended_row_at_once_and_returns_how_many(
+    db_engine: Engine, db_session: Session, make_user
+) -> None:
+    service = RefreshTokenService()
     user_id = make_user("retained-family@example.test", "correct horse battery")
     live_raw = service.issue(db_session, user_id)
+    now = datetime.now(UTC)
+    _store_sessions_ending_at(db_engine, (now - timedelta(minutes=age) for age in range(1001)))
 
-    assert service.purge_expired(db_session) == 1
+    assert service.purge_expired(db_session) == 1001
 
-    # The dead family's row is gone; the live family is untouched and still rotates.
-    remaining = db_session.exec(select(RefreshToken)).all()
-    assert dead_hash not in {row.token_hash for row in remaining}
+    # The rows are gone for every other session too, and the running session still rotates.
+    assert _stored(db_engine) == {refresh_row(db_session, live_raw).token_hash}
     assert service.rotate(db_session, live_raw) is not None
+    assert service.purge_expired(db_session) == 0
+
+
+def test_purge_expired_sends_one_delete_and_reads_no_row(
+    db_engine: Engine, db_session: Session
+) -> None:
+    now = datetime.now(UTC)
+    _store_sessions_ending_at(db_engine, [now - timedelta(days=1), now - timedelta(days=2)])
+    sent: list[str] = []
+
+    def record(conn, cursor, statement, parameters, context, executemany) -> None:
+        sent.append(statement.split()[0].upper())
+
+    event.listen(db_engine, "before_cursor_execute", record)
+    try:
+        RefreshTokenService().purge_expired(db_session)
+    finally:
+        event.remove(db_engine, "before_cursor_execute", record)
+
+    assert sent == ["DELETE"]
+    assert _stored(db_engine) == set()
+
+
+def test_the_moment_a_session_ends_is_indexed_in_the_migrated_database(db_engine: Engine) -> None:
+    indexes = inspect(db_engine).get_indexes("identity_refresh_token")
+    assert ["family_expires_at"] in [index["column_names"] for index in indexes]
+
+
+def test_the_release_before_runs_on_the_database_with_that_index(db_engine: Engine) -> None:
+    """The upgrade recorded the revision as one that only adds (ADR 0185)."""
+    with db_engine.connect() as connection:
+        kind = connection.execute(
+            text("SELECT kind FROM terp_migration_window WHERE revision = '5e7a1c93d0b6'")
+        ).scalar_one()
+    assert kind == "expand"
 
 
 def test_refresh_revoker_failure_rolls_back_the_user_epoch(db_session: Session, make_user) -> None:
@@ -248,8 +449,6 @@ def test_refresh_revoker_failure_rolls_back_the_user_epoch(db_session: Session, 
         raise AssertionError("broken refresh revoker should abort the user update")
 
     db_session.rollback()
-    from terp.capabilities.identity import User
-
     user = db_session.get(User, uid)
     assert user is not None
     assert user.token_version == 0

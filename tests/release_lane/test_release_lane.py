@@ -309,6 +309,36 @@ def test_the_image_ships_exactly_the_lock_s_runtime_set(lane: Lane) -> None:
     assert installed == {**expected, rl.normalise(lane.name): "0.1.0"}
 
 
+#: Which files of Python's own library the image ships without checked-hash bytecode, and how
+#: many it ships with. A ``.pyc`` whose flags word is 3 records its source's hash and is checked.
+LIBRARY = """
+import importlib.util, json, pathlib, sysconfig
+root, held, missing = pathlib.Path(sysconfig.get_path("stdlib")), 0, []
+for source in root.rglob("*.py"):
+    name = source.relative_to(root)
+    if {"site-packages", "idlelib", "tkinter", "turtledemo"} & set(name.parts):
+        continue
+    compiled = pathlib.Path(importlib.util.cache_from_source(str(source)))
+    if compiled.is_file() and compiled.read_bytes()[4:8] == b"\\x03\\0\\0\\0":
+        held += 1
+    else:
+        missing.append(str(name))
+print(json.dumps({"held": held, "missing": missing}))
+"""
+
+
+def test_the_image_ships_python_s_own_library_compiled(lane: Lane) -> None:
+    """ADR 0263: the official base image carries it as source alone, and the user the app runs as
+    cannot write bytecode beside it, so every process start and every health check compiled
+    what it imports."""
+    backend = lane.releases["c"].image(web=False)
+    reference = f"{backend['repository']}@{backend['digest']}"
+    rl.run(["docker", "pull", "-q", reference])
+    found = json.loads(rl.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "python", reference,
+                                "-I", "-c", LIBRARY]).stdout)
+    assert found["missing"] == [] and found["held"] > 300, found
+
+
 # --------------------------------------------------------------------------- #
 # sign                                                                         #
 # --------------------------------------------------------------------------- #
