@@ -8,7 +8,8 @@ _DECLARE = """\
 Declared business rules
 
 Find your rule, and copy its line into Rules(...) on the table in models.py. Every write then keeps
-it. Import the names from terp.core. Name the rule's id in Decisions(...) in module.py.
+it. Import the names from terp.core, and timedelta from datetime. Name the rule's id in
+Decisions(...) in module.py.
 
 A number within limits
     Invariant("stays.hours", (col("hours") >= 1) & (col("hours") <= 12), says="A stay is 1 to 12 hours.")
