@@ -29,7 +29,7 @@ from terp.capabilities.users import (
     UsersService,
     build_accounts_module,
 )
-from terp.core import InMemoryThrottleStore, InProcessJobQueue, JobCatalog, Roles
+from terp.core import ConflictError, InMemoryThrottleStore, InProcessJobQueue, JobCatalog, Roles
 from terp.core._internal.session_guard import WriteGuardedSession
 from terp.core.jobs import reset_jobs_runtime
 
@@ -198,6 +198,37 @@ def test_sessions_that_cannot_be_ended_keep_the_account(
     assert raised == ["the store of the sessions is not there"]
     assert before == (_account(db_engine, leaving), _sessions(db_engine, leaving), _audited(db_engine, leaving))
     assert device.get("/api/v1/me/").status_code == 200
+
+
+@pytest.mark.parametrize("times", [2, 1], ids=["every time", "once"])
+def test_the_log_says_scrubbed_only_when_it_was_and_blames_no_reference_alone(
+    db_engine: Engine, make_user, caplog: pytest.LogCaptureFixture, times: int
+) -> None:
+    """The app's own ``refresh_revoker`` raises the conflict here; no reference refused."""
+    leaving = make_user(_LEAVING, _PASSWORD)
+    before = (_account(db_engine, leaving), _audited(db_engine, leaving))
+    called: list[uuid.UUID] = []
+
+    def in_conflict(session: Session, user_id: uuid.UUID) -> None:
+        called.append(user_id)
+        if len(called) <= times:
+            raise ConflictError("the store of the sessions is busy")
+
+    refused = False
+    with caplog.at_level("WARNING", logger="terp.capabilities.users.service"):
+        with WriteGuardedSession(db_engine) as session:
+            try:
+                UsersService(refresh_revoker=in_conflict).close_account(session, leaving, remove=True)
+            except ConflictError:
+                refused = True
+
+    said = [r.getMessage() for r in caplog.records if r.name == "terp.capabilities.users.service"]
+    if times == 2:
+        assert refused and before == (_account(db_engine, leaving), _audited(db_engine, leaving))
+        assert said == []
+    else:
+        assert not refused and _account(db_engine, leaving) == _scrubbed(leaving)
+        assert len(said) == 1 and "refresh_revoker" in said[0] and "scrubbed instead" in said[0]
 
 
 def test_a_new_account_has_no_sessions_to_end(db_session: Session) -> None:
