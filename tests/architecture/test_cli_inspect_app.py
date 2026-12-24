@@ -108,12 +108,14 @@ def _refusal(*args: str) -> str:
     return str(refused.value)
 
 
-def _in_the_example(script: str, **settings: str) -> subprocess.CompletedProcess[str]:
-    """Run *script* at the example app's root, in a process that has only *settings*."""
+def _in_the_example(
+    script: str, *flags: str, folder: pathlib.Path = _EXAMPLE, **settings: str
+) -> subprocess.CompletedProcess[str]:
+    """Run *script* in *folder*, the example app's root, in a process that has only *settings*."""
     kept = {name: os.environ[name] for name in ("PATH", "HOME", "LANG") if name in os.environ}
     return subprocess.run(  # fixed argv, no shell
-        [sys.executable, "-c", script],
-        cwd=_EXAMPLE,
+        [sys.executable, *flags, "-c", script],
+        cwd=folder,
         env={**kept, **settings},
         capture_output=True,
         text=True,
@@ -141,6 +143,26 @@ def test_the_composed_app_shows_every_module_it_mounts() -> None:
     assert sizes["/api/v1/auth"] == 65_536
     assert sizes["/api/v1/files"] > document["security"]["max_request_bytes"]
     assert document["files"] == {"allowed_content_types": None}
+
+
+@pytest.mark.parametrize("elsewhere", [False, True], ids=["at-the-root", "from-another-folder"])
+def test_the_command_finds_the_app_at_the_root_it_is_given(
+    elsewhere: bool, tmp_path: pathlib.Path
+) -> None:
+    """As the installed ``terp`` runs: Python does not put the working folder on its path.
+
+    ``-P`` gives the same; without it ``python -c`` would find the app by itself.
+    """
+    root = ["--app-root", str(_EXAMPLE)] if elsewhere else []
+    command = ["inspect", "control-plane", "--app", "app.main:build", "--format", "json", *root]
+    ran = _in_the_example(
+        f"from terp.cli import main\nmain({command!r})",
+        "-P",
+        folder=tmp_path if elsewhere else _EXAMPLE,
+        ENVIRONMENT="local",
+    )
+    assert ran.returncode == 0, ran.stderr[-600:]
+    assert "notes" in {module["name"] for module in json.loads(ran.stdout)["modules"]}
 
 
 def test_a_limit_the_document_names_is_the_one_a_caller_meets(compose, shown) -> None:

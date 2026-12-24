@@ -298,6 +298,13 @@ def _utc_now() -> datetime.datetime:
     return datetime.datetime.now(datetime.UTC)
 
 
+class _FromContext:
+    """A default SQLAlchemy calls with its context, so it keeps the object as it is."""
+
+    def __call__(self, context: object) -> str:  # never called
+        return ""
+
+
 class _Stage(enum.Enum):
     OPEN = "open"
 
@@ -311,7 +318,7 @@ def _default(column: sa.Column) -> object:
     )
     (shown,) = graph["tables"][0]["columns"]
     assert "default" in shown, f"the column shows only {sorted(shown)}"
-    json.dumps(shown)
+    json.dumps(shown, allow_nan=False)  # what a strict reader, such as JavaScript, takes
     return shown["default"]
 
 
@@ -327,6 +334,9 @@ def _default(column: sa.Column) -> object:
         (sa.Column("a", sa.DateTime, default=_utc_now), {"computed": "_utc_now"}),
         (sa.Column("a", sa.DateTime, default=datetime.datetime.now), {"computed": "datetime.now"}),
         (sa.Column("a", sa.Integer, default=functools.partial(int, "1")), {"computed": "partial"}),
+        (sa.Column("a", sa.Text, default=_FromContext()), {"computed": "_FromContext"}),
+        (sa.Column("a", sa.Float, default=float("inf")), {"value": "inf"}),
+        (sa.Column("a", sa.JSON, default={"a": float("nan")}), {"value": "{'a': nan}"}),
         (sa.Column("a", sa.DateTime, default=sa.func.now()), {"database": "now()"}),
         (sa.Column("a", sa.DateTime, server_default=sa.text("now()")), {"database": "now()"}),
         (sa.Column("a", sa.Text, server_default="open"), {"database": "open"}),
@@ -336,7 +346,8 @@ def _default(column: sa.Column) -> object:
         (sa.Column("a", sa.Text, default="app", server_default="db"), {"value": "app"}),
     ],
     ids=[
-        "none", "text", "number", "false", "enum", "decimal", "function", "method", "callable", "sql-in-the-insert",
+        "none", "text", "number", "false", "enum", "decimal", "function", "method", "callable",
+        "callable-with-context", "infinite", "not-a-number", "sql-in-the-insert",
         "server", "server-text", "sequence", "identity", "generated", "the-apps-goes-first",
     ],
 )

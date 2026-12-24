@@ -952,6 +952,18 @@ def test_a_service_that_declares_nothing_shows_empty_lists_and_the_order_it_give
     assert _listed(append_only=True)["append_only"] is True
 
 
+def test_no_default_sort_at_all_is_the_order_the_service_gives() -> None:
+    assert _listed(default_sort=None)["list"] == _NOTHING_DECLARED
+
+
+def test_an_append_only_that_code_works_out_is_null_and_the_text_says_so() -> None:
+    declared = {"append_only": property(lambda self: False)}
+    assert _listed(**declared)["append_only"] is None
+    text = render_access_graph(_listed_graph(**declared))
+    assert "    append-only: worked out in code\n" in text
+    assert "never changed" not in text
+
+
 def test_one_text_as_default_sort_is_one_key() -> None:
     from terp.capabilities.identity import User
     from terp.core import SortField
@@ -979,6 +991,47 @@ def test_a_wrong_declaration_does_not_break_the_command(declared: object) -> Non
     assert entry["list"]["sort"] == [{"name": None, "column": None}]
     text = render_access_graph(_listed_graph(sortable=declared))
     assert "    sorts: <not readable>\n" in text
+
+
+@pytest.mark.parametrize(
+    ("declaration", "key", "label", "more"),
+    [
+        ("filterable", "filters", "filters", {"op": None}),
+        ("sortable", "sort", "sorts", {}),
+        ("measures", "measures", "figures", {"op": None}),
+    ],
+)
+def test_a_model_column_where_a_declaration_belongs_does_not_break_the_command(
+    declaration: str, key: str, label: str, more: dict[str, object]
+) -> None:
+    """A mapped column has a ``name`` and a method ``op``, and is still none of these.
+
+    A dimension or a time bucket of another kind never comes this far: its class is refused.
+    """
+    from terp.capabilities.identity import User
+
+    graph = _listed_graph(**{declaration: (User.created_at,)})
+    ((entry,),) = [module["models"] for module in graph["modules"]]
+    assert entry["list"][key] == [{"name": None, "column": None, **more}]
+    assert json.loads(render_access_graph(graph, "json"))["modules"][0]["models"] == [entry]
+    assert f"    {label}: <not readable>\n" in render_access_graph(graph)
+
+
+def test_a_name_a_column_and_a_step_that_are_no_text_do_not_break_the_command() -> None:
+    from terp.capabilities.identity import User
+    from terp.core import SortField
+    from terp.core.aggregation import TimeBucket
+
+    keyed = type("Keyed", (), {"key": User.email, "__str__": lambda self: "keyed"})()
+    graph = _listed_graph(
+        sortable=(SortField(5, User.email), SortField("a", keyed)),
+        time_buckets=(TimeBucket("joined", User.created_at, steps=(5,)),),
+    )
+    offers = json.loads(render_access_graph(graph, "json"))["modules"][0]["models"][0]["list"]
+    assert offers["sort"] == [{"name": None, "column": "email"}, {"name": "a", "column": "keyed"}]
+    assert offers["time_buckets"][0]["steps"] == ["5"]
+    text = render_access_graph(graph)
+    assert "    sorts: <not readable> on email; a on keyed\n" in text
 
 
 def test_a_service_of_another_kind_claims_no_list() -> None:
