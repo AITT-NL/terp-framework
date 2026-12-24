@@ -60,8 +60,25 @@ decision, 0001 onwards.
   22% less processor time for a request of the example app. Who may do what does not change
   (ADR 0276).
 
+- **The template's start page comes with a test.** `terp verify --profile full` asks for a test on
+  every line a change writes, and `copier update` writes the new start page of 0.53.0 in every app
+  that kept the template's. That page had no test, so the update itself turned the check red.
+  `frontend/src/modules/home/Home.test.tsx` now comes with the page of the blank layout.
+
+- **`terp verify --only <check>` no longer calls the whole profile green.** Its last line said
+  "profile full is green" after a run of one check. It now names the checks that ran. The exit code
+  and the JSON output are the same.
+
+- The comment in `frontend/src/main.tsx` said that replacing `public/favicon.svg` also changes the
+  logo in the shell and on the sign-in screen. That is so only while `shell.brand.logo` in
+  `layout-contract.json` names the file. A new app does. An app from before 0.53.0 adds it itself.
+
 ### Upgrade notes
 
+- **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
+  `copier update` too. It tests the template's page, so delete it or write it for yours. Where the
+  update leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page
+  can stand in it without a marker.
 - **A mutation check that was green can be red after the upgrade**, when it was green because tests
   ran out of time. The missing tests were missing before. You install nothing and edit no file. A
   comment that excuses a `StringLiteral` mutant does nothing any more, and may go with its marker.

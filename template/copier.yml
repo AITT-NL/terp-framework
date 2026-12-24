@@ -86,10 +86,14 @@ _skip_if_exists:
 # the `frontend` answer below is no, so an API-only app never holds a package.json it does
 # not use -- and `terp verify`'s npm checks, which find neither workspace nor a manifest of
 # one anywhere else, report themselves not applicable instead of failing on it.
+#
+# The test of the start page is of the blank layout's page; the other layouts have a page of
+# their own.
 _exclude:
   - "{% if _copier_operation == 'update' %}deployment.json{% endif %}"
   - "{% if not frontend %}/frontend{% endif %}"
   - "{% if not frontend %}/conformance{% endif %}"
+  - "{% if layout not in ['blank', 'list'] %}/frontend/src/modules/home/Home.test.tsx{% endif %}"
   - "{% if deploy_build == 'generated' %}/Dockerfile.prod{% endif %}"
   - "{% if deploy_build == 'generated' %}/frontend/Dockerfile.prod{% endif %}"
   - "{% if deploy_build == 'generated' %}/site/Dockerfile.prod{% endif %}"
