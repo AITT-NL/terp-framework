@@ -18,6 +18,32 @@ decision, 0001 onwards.
   judged just before it is written. A default, a model hook or a value your service sets itself
   still counts. Nothing is saved, and there is no audit row (ADR 0253).
 
+- **A value that cannot be stored is refused at its field.** A text with a character the database does
+  not keep, or a number with a digit too many for its column, ended in "An unexpected error
+  occurred." It now gets a 422 with the code `value_not_storable`, and `details` names the place, so
+  a form shows it there. Texts are judged in a JSON body, a form, a query and a path before your
+  route runs. Each text, whole number and decimal of a row is judged before it is written, also from
+  a job or a command. A filter on a column of whole numbers never refuses a whole number for
+  its size: it answers with the rows for which it is true (ADR 0265).
+
+- **What the database refuses at the end of a request is a conflict.** A constraint that is checked
+  at the commit, and a row that somebody else changed in the meantime, are a 409 now. They were
+  unexpected errors when `write_transaction` made the commit, or a query noticed the change. The 409
+  for a check rule of the database says that a rule about the values refused, and no longer speaks of
+  "a unique or referential constraint" (ADR 0265).
+
+- **A browser app on another address can read the answer for an unexpected error**, with its request
+  id. That answer now passes the same layers as every other one. It is still a 500, with one record
+  in the log (ADR 0265).
+
+- **An account whose role the app does not declare says so.** Signing in with one was an unexpected
+  error. It is now a 403 `undeclared_role`: "This account has a role that this app does not have. Ask
+  an administrator to give it another role." The log names the rank and the declared ones. The users
+  API, `terp user create` and `terp service-account create` refuse such a rank and list the declared
+  roles. `terp grant add` warns that a grant to such an account has no effect yet (ADR 0265).
+
+- A file uploaded with only spaces for its name gets the default name, as a file without one does.
+
 - **A refused write is logged by its rule.** The log of a 409 names the constraint, the table and the
   column, with the database's error code and its message. An unexpected database error, a failed
   job's reason and a synchronisation's record give the same message. The traceback and the request
@@ -245,6 +271,22 @@ decision, 0001 onwards.
 - For people who work on the framework: what the example app answers over HTTP is now recorded in
   `tests/outside/`, with the rows each request changes. A change that alters an answer has that
   difference in its own diff (ADR 0273). No package changes.
+
+- **The database server's log is as short as the app's.** `terp migrate upgrade` sets PostgreSQL's
+  `log_error_verbosity` to `terse` for the app's database, once. A refused write is then one line
+  with the rule and one with the statement. The app's own record has the constraint, the table and
+  the column. A value you set yourself stays. A role that may not set it migrates as before, and
+  says once what an administrator can run (ADR 0275).
+
+- **A test run hashes each password once.** A password hash is slow on purpose, and tests use the same
+  few passwords all the time. The pytest plugin now keeps what the real hasher answered until the
+  run ends. Each hash of a password within one test is still a new one, and the next test gets the
+  same ones again. Each hash or check that is not repeated saves 0.1 to 0.2 second of processor
+  time. A suite that hashes no password gains nothing. A hash that a test stores is a normal one.
+  An app that is served makes a new hash every time, as before (ADR 0261).
+
+- `terp guide testing` shows how a suite that builds its app for every test builds it once: two
+  fixtures change, and no test.
 
 - **`terp guide business-rules` starts with a table: your rule, and the line to write.** A number within
   limits, two dates in order or days apart, a field that is needed in some states, a status move and
@@ -510,6 +552,42 @@ decision, 0001 onwards.
   mocked 500 without a body.
 - **A sign-in screen of your own** needs no change. If it shows the `message` of the error, it now
   shows the server's sentence where it showed "login failed".
+- **PostgreSQL's own log has fewer lines after the next migration.** `DETAIL`, `HINT`, `QUERY` and
+  `CONTEXT` are left out for the app's database. If you or a tool reads them there, run
+  `ALTER DATABASE <name> SET log_error_verbosity TO 'default'` as a superuser, with the quotes. It
+  stays through every migration. On a managed database `terp migrate upgrade` may say once that its
+  role may not set this. Nothing is wrong then, and nothing has to be done.
+- **A `pg_restore --create` by a role that is no superuser** gets an error for this one setting, and
+  stops there with `--exit-on-error`. Restore as an administrator, or make the database first and
+  leave `--create` out.
+- **A test that compares the hash of a password with one that an earlier test stored** can find two
+  equal hashes, and `terp verify` is then red in `backend-tests`. Within one test, and against the
+  hash of a fixture of a module or a session, two hashes still differ. A suite that needs a new hash
+  every time has this in the `conftest.py` in the root of the project (one in `tests/` does not cover
+  `app/tests`):
+
+  ```python
+  @pytest.fixture(autouse=True, scope="session")
+  def terp_passwords_hashed_once():
+      pass  # this suite wants a new hash every time
+  ```
+
+- **A value that cannot be stored** (ADR 0265). An ordinary app has nothing to change. These cases do:
+  - A JSON field that takes any content refuses a zero character inside it. Some columns stored it.
+    Take it out before you send the content.
+  - Code around `write_transaction` that catches `IntegrityError` for a constraint checked at the
+    commit catches `ConflictError`. The database's error is its cause.
+  - A test that expects a 500, or a 201, for one of these requests expects the new answer. So does a
+    test that reads the 409's sentence for a check rule: "This write breaks a rule the database holds
+    for its values."
+- **A role the app does not declare** (ADR 0265). A script that runs `terp user create --role` or
+  `terp service-account create --role` with a rank no role has now stops. Pass a declared one. A test
+  that expects `ValueError` from `IdentityService.authenticate` for such an account expects
+  `PermissionDeniedError`.
+- **An app where people open their own accounts, without approval, and that declares no role with rank
+  10** no longer starts. Nobody who opened an account there could sign in. Declare a role with rank
+  10, or set `SelfService(requires_approval=True)` and give each account its role. An app whose own
+  `UsersService` overrides `create_verified` to give another role starts as before (ADR 0265).
 - **The part about examples moved** from `terp guide business-rules` to `terp guide rule-examples`. Change
   the name where a text of your own sends somebody there.
 

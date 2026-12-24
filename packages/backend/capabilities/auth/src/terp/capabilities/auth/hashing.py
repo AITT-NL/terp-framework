@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from threading import BoundedSemaphore
+from collections import Counter
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
+from functools import cache
+from threading import BoundedSemaphore, Lock
+from types import SimpleNamespace
 
 from pwdlib import PasswordHash
 
@@ -61,6 +66,50 @@ def verify_password_dummy() -> None:
         if _dummy_hash is None:
             _dummy_hash = _password_hash.hash("terp-timing-equalization-dummy")
         _password_hash.verify("terp-timing-equalization-probe", _dummy_hash)
+
+
+@contextmanager
+def asked_once_for_tests() -> Iterator[Callable[[], AbstractContextManager[None]]]:
+    """For a test session (ADR 0261): keep the real hasher's answers, and in production do nothing.
+
+    Every hash is still Argon2's own, so what a test stores is what a deployment stores. Only the
+    pytest plugin enters this, through the ``terp.testing`` entry point: it keeps plain passwords
+    in memory, which is right for the passwords of tests and nowhere else.
+
+    It hands out a block for one test. Each hash of a password is a new one, as in a deployment:
+    the second time a test asks, it gets the second hash. When its block ends the turns are put
+    back, so the next test gets the same ones. Turns that were taken before a test, by a fixture
+    of a module or a session, stay taken: no test gets a hash that such a fixture stored.
+    """
+    global _password_hash
+    real = _password_hash
+    nth = cache(lambda password, turn: real.hash(password))
+    turns: Counter[str] = Counter()
+    counting = Lock()
+
+    def next_hash(password: str) -> str:
+        with counting:
+            turns[password] += 1
+            turn = turns[password]
+        return nth(password, turn)
+
+    @contextmanager
+    def one_test() -> Iterator[None]:
+        with counting:
+            before = turns.copy()
+        try:
+            yield
+        finally:
+            with counting:
+                turns.clear()
+                turns.update(before)
+
+    if not get_settings().is_production:
+        _password_hash = SimpleNamespace(hash=next_hash, verify=cache(real.verify))
+    try:
+        yield one_test
+    finally:
+        _password_hash = real
 
 
 __all__ = ["hash_password", "verify_password", "verify_password_dummy"]

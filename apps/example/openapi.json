@@ -2562,7 +2562,7 @@
         "type": "object"
       },
       "UserProvision": {
-        "description": "Admin-provisions a new user with an initial password and a role *rank*.\n\n``role`` is an integer rank resolved against the app's ``PermissionModel`` at\nlogin (ADR 0022), so an admin can provision any role the app's ladder defines \u2014\nnot only the default three tiers; an unmodeled rank simply fails closed at that\nuser's next login. The default is the viewer rank.",
+        "description": "Admin-provisions a new user with an initial password and a role *rank*.\n\n``role`` is an integer rank resolved against the app's ``PermissionModel`` at\nlogin (ADR 0022), so an admin can provision any role the app's ladder defines \u2014\nnot only the default three tiers; the users API refuses a rank the app declares no\nrole with (ADR 0265). The default is the viewer rank.",
         "properties": {
           "email": {
             "maxLength": 320,

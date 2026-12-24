@@ -23,6 +23,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from terp.core._boot_refusals import BootError
 from terp.core._request_log import CLIENT_CLOSED
+from terp.core.errors import ErrorDetail
 from terp.core.logging import request_id_ctx
 from terp.core.module_spec import ModuleSpec
 from terp.core.request_authorization import on_admitted
@@ -84,6 +85,10 @@ def _mounts_after_guard(specs: Sequence[ModuleSpec]) -> list[str]:
     return [f"/api/v1/{spec.name}" for spec in specs if spec.large_body_after_guard]
 
 
+def _is_under(path: str, mounts: Collection[str]) -> bool:
+    return any(path == mount or path.startswith(mount + "/") for mount in mounts)
+
+
 def _envelope(code: str, detail: str) -> dict[str, str]:
     """A middleware-level error body matching the app's ``{code, detail, request_id}``."""
     return {"code": code, "detail": detail, "request_id": request_id_ctx.get() or "-"}
@@ -112,10 +117,14 @@ async def _send_json_error(
     code: str,
     detail: str,
     *,
+    details: Sequence[ErrorDetail] = (),
     extra_headers: tuple[tuple[bytes, bytes], ...] = (),
 ) -> None:
     """Send the uniform ``{code, detail, request_id}`` envelope from an ASGI middleware."""
-    body = json.dumps(_envelope(code, detail)).encode("utf-8")
+    envelope: dict[str, object] = {**_envelope(code, detail)}
+    if details:
+        envelope["details"] = [reason.as_dict() for reason in details]
+    body = json.dumps(envelope).encode("utf-8")
     await send(
         {
             "type": "http.response.start",
@@ -207,7 +216,7 @@ class RequestSizeLimitMiddleware:
 
     def _takes_a_turn(self, scope: Scope, path: str, declared: int | None) -> bool:
         """Whether the request brings a body to a mount whose cap starts after its guard."""
-        if not any(path == mount or path.startswith(mount + "/") for mount in self._after_guard):
+        if not _is_under(path, self._after_guard):
             return False
         headers = scope.get("headers", [])
         return bool(declared) or any(name == b"transfer-encoding" for name, _ in headers)

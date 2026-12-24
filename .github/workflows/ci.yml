@@ -293,6 +293,7 @@ jobs:
         run: >-
           uv run pytest -q
           tests/architecture/test_migrations_conformance.py
+          tests/architecture/test_database_log.py
           tests/architecture/test_index_replacements.py::test_populated_corpus_accepts_the_split_on_each_database
           tests/architecture/test_audit_activity.py
           tests/architecture/test_aggregation.py
@@ -301,6 +302,9 @@ jobs:
           tests/architecture/test_refused_delete.py
           tests/architecture/test_refused_write_records.py
           tests/architecture/test_required_values.py
+          tests/architecture/test_storable_values.py
+          tests/architecture/test_late_refusals.py
+          tests/architecture/test_files.py::test_a_filename_the_server_cannot_keep_is_refused_and_leaves_no_file
           tests/architecture/test_declared_archive.py
           tests/architecture/test_declared_calculations.py
           tests/architecture/test_declared_rounding.py
