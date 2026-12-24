@@ -54,6 +54,7 @@ from terp.core import (
     idempotent_replay,
     route_policy,
 )
+from terp.core._internal.session_guard import WriteGuardedSession
 from terp.core.config import settings
 from terp.core.pagination import CursorPaginationDep, PaginationDep
 
@@ -680,6 +681,30 @@ def test_a_token_that_expires_on_the_way_signs_nobody_in(
     assert client.get("/api/v1/who/").json() == {"caller": None, "tenant": 9}
 
 
+def test_a_retired_key_stops_counting_on_the_way_as_well(monkeypatch: pytest.MonkeyPatch) -> None:
+    """After a change of key the old one counts for a short time, however long the token lives."""
+    monkeypatch.setattr(
+        "terp.capabilities.auth.tokens.FALLBACK_VERIFY_WINDOW", datetime.timedelta(seconds=2)
+    )
+    current, retired = settings.SECRET_KEY, secrets.token_urlsafe(32)
+    monkeypatch.setattr(settings, "SECRET_KEY_FALLBACKS", [retired])
+
+    def mint(scope: Scope) -> Scope:
+        settings.SECRET_KEY = retired
+        headers = _bearer(5, tenant=uuid.UUID(int=9), expires_in=datetime.timedelta(hours=8))
+        settings.SECRET_KEY = current
+        return {**scope, "headers": _with_authorization(scope, headers)}
+
+    def outlive(scope: Scope) -> Scope:
+        time.sleep(2.1)
+        return scope
+
+    at_once = TestClient(_tenant_app(auth_get_principal, before=(mint,)))
+    assert at_once.get("/api/v1/who/").json() == {"caller": 5, "tenant": 9}
+    late = TestClient(_tenant_app(auth_get_principal, outlive, before=(mint,)))
+    assert late.get("/api/v1/who/").json() == {"caller": None, "tenant": 9}
+
+
 def test_when_a_token_expires_says_nothing_about_its_subject() -> None:
     """Two tokens of one subject still compare equal, whenever they were made."""
     claims = [
@@ -697,13 +722,28 @@ def test_when_a_token_expires_says_nothing_about_its_subject() -> None:
 # --------------------------------------------------------------------------- #
 def test_a_list_hands_only_what_can_wait_to_a_thread(monkeypatch: pytest.MonkeyPatch) -> None:
     router = APIRouter()
+    loops: list[threading.Thread] = []
+    worked: list[tuple[str, threading.Thread]] = []
+
+    class NotedSession(WriteGuardedSession):
+        def __enter__(self) -> Any:
+            worked.append(("session opened", threading.current_thread()))
+            return super().__enter__()
+
+        def __exit__(self, *exc: Any) -> None:
+            worked.append(("session closed", threading.current_thread()))
+            super().__exit__(*exc)
+
+    monkeypatch.setattr("terp.core.db.WriteGuardedSession", NotedSession)
 
     @router.get("/pages", response_model=dict)
-    def pages(pagination: PaginationDep) -> dict:
+    def pages(pagination: PaginationDep, _session: SessionDep) -> dict:
+        worked.append(("endpoint", threading.current_thread()))
         return {"skip": pagination.skip, "limit": pagination.limit}
 
     @router.get("/cursors", response_model=dict)
     def cursors(pagination: CursorPaginationDep) -> dict:
+        worked.append(("endpoint", threading.current_thread()))
         return {"limit": pagination.limit}
 
     def provider() -> Principal:
@@ -718,6 +758,7 @@ def test_a_list_hands_only_what_can_wait_to_a_thread(monkeypatch: pytest.MonkeyP
     real = anyio.to_thread.run_sync
 
     async def noted(call: Any, *arguments: Any, **options: Any) -> Any:
+        loops.append(threading.current_thread())
         handed.append(getattr(getattr(call, "func", call), "__qualname__", repr(call)))
         return await real(call, *arguments, **options)
 
@@ -726,7 +767,10 @@ def test_a_list_hands_only_what_can_wait_to_a_thread(monkeypatch: pytest.MonkeyP
     assert client.get("/api/v1/rows/pages?skip=3&limit=4").json() == {"skip": 3, "limit": 4}
     assert client.get("/api/v1/rows/cursors?limit=4").json() == {"limit": 4}
     plain = [name.rsplit(".", 1)[-1] for name in handed]
-    # What can ask the database still goes to a thread: the provider and the guard, twice.
+    # What can ask the database still goes to a thread, once for each of the two requests.
     assert (plain.count("provider"), plain.count("guard")) == (2, 2)
+    # So do the session and the endpoint: none of them ran where the event loop runs.
+    assert [step for step, _ in worked] == ["session opened", "endpoint", "session closed"] * 2
+    assert [step for step, thread in worked if thread in loops] == []
     never_wait = ("check_mode", "_pagination_dep", "_cursor_pagination_dep")
     assert [name for name in plain if name in never_wait] == []
