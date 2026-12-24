@@ -23,7 +23,9 @@ Password strength (PasswordPolicy, Tier-B)
           link_base="https://app.example.com"))
   for POST /api/v1/accounts/sign-up, /verify, /password-reset, /password-reset/confirm
   and /me/close. Sign-up takes only the address: the account opens when the mailed token
-  is redeemed at /verify with the password, so whoever asked cannot choose it. Every
+  is redeemed at /verify with the password, so whoever asked cannot choose it. It gets the
+  viewer's rank, 10: an app without a role at that rank declares one, or sets
+  SelfService(..., requires_approval=True), or it does not start (ADR 0265). Every
   request about an address answers 202 the same way and sends that address exactly one
   message, whether or not it has an account, and addresses compare case-insensitively.
   Tokens are sealed, expire, work once, and ride the URL fragment, so your account pages

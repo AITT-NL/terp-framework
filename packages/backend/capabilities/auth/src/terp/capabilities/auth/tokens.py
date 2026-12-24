@@ -242,7 +242,7 @@ def decode_access_token(token: str) -> AccessTokenClaims:
         return AccessTokenClaims(
             subject=uuid.UUID(payload["sub"]),
             role=Role(str(payload["role"]), int(payload["rank"])),
-            tenant=uuid.UUID(raw_tenant) if raw_tenant is not None else None,
+            tenant=uuid.UUID(str(raw_tenant)) if raw_tenant is not None else None,
             token_version=int(payload.get("tv", 0)),
             kind=SubjectKind(str(payload.get("kind", SubjectKind.USER))),
             # Absent claim -> empty tuple. A token minted before this claim existed says

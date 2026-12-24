@@ -87,6 +87,28 @@
       "rows": {}
     },
     {
+      "name": "a new one with a character that cannot be stored",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "POST /api/v1/notes/",
+          "body": {"title": "New\u0000", "body": "Text"},
+          "answer": {
+            "status": 422,
+            "body": {
+              "code": "value_not_storable",
+              "detail": "title: This text holds a character that cannot be stored. Remove it, or type the text again.",
+              "request_id": "<request 1>",
+              "details": [
+                {"code": "value_not_storable", "loc": "title", "msg": "This text holds a character that cannot be stored. Remove it, or type the text again."}
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
       "name": "a viewer who edits notes writes one",
       "steps": [
         {
