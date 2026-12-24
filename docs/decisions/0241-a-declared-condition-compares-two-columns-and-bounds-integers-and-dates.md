@@ -3,6 +3,8 @@
 - **Status:** Accepted on 2026-12-11, when the owner asked for it to be built. Built as
   described under *What is built*.
 - **Date:** 2026-12-11.
+- **Amended by:** [ADR 0271](0271-a-declared-condition-sets-two-dates-a-number-of-days-apart.md)
+  (2026-12-24): a condition can set two dates a number of whole days apart.
 - **Relates:** extends [ADR 0230](0230-a-declared-business-rule-holds-every-write-that-touches-it-and-its-owner-accepts-each-revision.md)
   (the rule kinds, when an invariant is judged, and whose verdict a refusal is) and the design
   notes it cites, `docs/internal/drafts/declared-business-rules-design-and-plan.md`, whose
@@ -179,7 +181,7 @@ its edge cases either, which is what `terp verify` does for a declared bound.
 - **Arithmetic on dates.** "Due within 30 days of issue" is `due_on <= issued_on + 30 days`.
   It needs an interval literal and date arithmetic, which the spec's grammar does not have.
   That is a spec change, and the most likely next request. Until then it stays in the
-  service.
+  service. *Built since for two date columns, in the grammar as it is, by [ADR 0271](0271-a-declared-condition-sets-two-dates-a-number-of-days-apart.md).*
 - **Rules relative to now.** "A booking starts in the future" depends on when the write
   happens, not on the row. The design keeps rules over time in code (§3.1), and this keeps
   them there.

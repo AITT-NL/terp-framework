@@ -109,12 +109,26 @@ def _components(rules):
         yield sorted(ids)
 
 
-def _domain(column, comparisons, paired=False):
+def paired_columns(conditions):
+    """Each column a condition compares with another, with the days to move its origin by: a
+    rule that sets two dates apart holds or fails only at that distance (ADR 0271)."""
+    paired = defaultdict(set)
+    for condition in conditions:
+        for leaf in leaves(condition):
+            if isinstance(leaf, Comparison) and isinstance(leaf.limit, ColumnRef):
+                for name in leaf.fields:
+                    paired[name].update((0, leaf.days, -leaf.days))
+    return paired
+
+
+def _domain(column, comparisons, paired=()):
     """One value of each partition of *column*: all values in a partition give every leaf
     the same truth. A *paired* column is compared with another column, so it also takes its
-    type's origin and a step either side. That finds rows where two columns are equal or
-    apart, but proves nothing about all rows (ADR 0241)."""
-    points = {*comparisons, *((ORIGIN[column["type"]],) if paired else ())}
+    type's origin, moved by each number of days in *paired*, and a step either side. That
+    finds rows where two columns are equal or apart, but proves nothing about all rows
+    (ADR 0241)."""
+    moved = (shifted(ORIGIN[column["type"]], column, days) for days in paired)
+    points = {*comparisons, *(point for point in moved if point is not None)}
     if column["type"] == "decimal":
         with localcontext(Context(prec=32)):
             unit = Decimal(1).scaleb(-column["scale"])
@@ -144,7 +158,6 @@ def _domain(column, comparisons, paired=False):
 def _analyse(ids, rules, *, active=False):
     fields = {}
     literals = defaultdict(set)
-    paired = set()
     conditions = []
     size = 0
     for key in ids:
@@ -156,10 +169,9 @@ def _analyse(ids, rules, *, active=False):
         fields.update(rule["columns"])
         for leaf in leaves(condition):
             size += 1
-            if isinstance(leaf, Comparison) and isinstance(leaf.limit, ColumnRef):
-                paired.update(leaf.fields)
-            elif isinstance(leaf, Comparison):
+            if isinstance(leaf, Comparison) and not isinstance(leaf.limit, ColumnRef):
                 literals[leaf.field].add(leaf.limit)
+    paired = paired_columns(conditions)
     if any(
         fields[name]["type"] == "text" and values == {""}
         for name, values in literals.items()
@@ -168,7 +180,7 @@ def _analyse(ids, rules, *, active=False):
     domains = [
         (None,)
         if active and name == "deleted_at"
-        else _domain(col, literals[name], name in paired)
+        else _domain(col, literals[name], paired.get(name, ()))
         for name, col in fields.items()
     ]
     if size * prod(map(len, domains)) > _MAX_EVALUATIONS:

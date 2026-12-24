@@ -422,9 +422,11 @@ def test_a_table_with_rules_is_mapped_by_one_class(ruled):
 def test_a_table_without_rules_can_have_two_classes():
     reg = registry()
     table = Table("notes", reg.metadata, Column("id", Integer, primary_key=True))
-    for name in ("First", "Second"):
-        reg.map_imperatively(type(name, (), {}), table)
-    assert {mapper.class_.__name__ for mapper in reg.mappers} == {"First", "Second"}
+    # Held here: a registry does not keep a class that nothing else holds.
+    classes = {type(name, (), {}) for name in ("First", "Second")}
+    for class_ in classes:
+        reg.map_imperatively(class_, table)
+    assert {mapper.class_ for mapper in reg.mappers} == classes
 
 
 class _QuotesWithSibling(Quotes):

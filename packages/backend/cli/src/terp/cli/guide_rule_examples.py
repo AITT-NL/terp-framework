@@ -200,7 +200,8 @@ For col("ends_at") > col("starts_at"), equal is refused and ends_at a microsecon
 after starts_at is accepted. On update, move each column alone across the other:
 an edit that only moves starts_at past ends_at is refused, and so is one that
 only moves ends_at before starts_at. Datetimes compare as instants, whatever
-offset an example writes.
+offset an example writes. Two dates a rule sets days apart are asked for at that
+distance: for + timedelta(days=2), 2 days after starts_on accepted and 1 day refused.
 
 For example, an expense above 25.00 requires a receipt date. With receipt_date null,
 25.00 passes and an edit to 25.01 gets "validation_failed". With a receipt date,
