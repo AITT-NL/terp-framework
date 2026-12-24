@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 from tests.architecture.backend_reads_apps import part
@@ -56,7 +57,7 @@ def test_an_app_hears_that_the_caller_left():
     assert heard == ["http.disconnect"]
 
 
-def test_an_answer_without_an_end_is_ended():
+def test_an_answer_without_an_end_is_ended_soon_after_it_began():
     ended = []
 
     async def app(_scope, _receive, send):
@@ -67,7 +68,9 @@ def test_an_answer_without_an_end_is_ended():
             ended.append("ended")
 
     async def one() -> list[str]:
-        await part("backend_reads_request").ask(app, "GET", "/", token=None, seconds=5)
+        await part("backend_reads_request").ask(app, "GET", "/", token=None, seconds=60)
         return list(ended)
 
+    started = time.monotonic()
     assert asyncio.run(one()) == ["ended"]
+    assert time.monotonic() - started < 30

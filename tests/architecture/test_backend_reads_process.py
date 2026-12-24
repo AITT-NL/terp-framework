@@ -285,6 +285,24 @@ def test_the_apps_process_ends_by_itself_when_nobody_waits_for_it(tmp_path):
     assert outlived == []
 
 
+def test_a_process_that_is_ready_ends_though_a_thread_of_the_app_goes_on(tmp_path):
+    """Soon, and not only when a read's time or the round's is over."""
+    ready = """
+import pathlib, sys, threading, time
+from terp.cli.backend_reads_child import Report
+report = Report(pathlib.Path(sys.argv[1]), 300, 300)
+report.ask("GET /last")
+threading.Thread(target=time.sleep, args=(600,)).start()
+report.finish()
+"""
+    process = subprocess.Popen([sys.executable, "-P", "-c", ready, str(tmp_path / "report.json")], stderr=subprocess.DEVNULL)
+    try:
+        process.wait(60)
+    finally:
+        process.kill()
+    assert '"done": true' in (tmp_path / "report.json").read_text(encoding="utf-8")
+
+
 def test_a_read_has_twenty_seconds_and_the_round_two_minutes():
     limits = part("backend_reads").verify_backend_reads.__kwdefaults__
     assert limits == {"answer": 20, "limit": 120}
