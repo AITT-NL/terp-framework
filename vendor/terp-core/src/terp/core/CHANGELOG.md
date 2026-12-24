@@ -36,6 +36,44 @@ decision, 0001 onwards.
   the whole engine, which had nothing to fire. The log now says that no schedule is declared (ADR
   0262).
 
+- **A request works out its caller once.** The guard asks the app's principal provider and records
+  the caller. `Depends(get_principal)` gives that caller to every route and dependency. The
+  provider used to run a second time for a route that asked, and FastAPI built the dependency list
+  of every request again. An app with tenants checks a token once per request instead of twice.
+  Three dependencies that never wait are no longer handed to a thread. The API needs 10 to
+  22% less processor time for a request of the example app. Who may do what does not change
+  (ADR 0276).
+
+- **The template's start page comes with a test.** `terp verify --profile full` asks for a test on
+  every line a change writes, and `copier update` writes the new start page of 0.53.0 in every app
+  that kept the template's. That page had no test, so the update itself turned the check red.
+  `frontend/src/modules/home/Home.test.tsx` now comes with the page of the blank layout.
+
+- **`terp verify --only <check>` no longer calls the whole profile green.** Its last line said
+  "profile full is green" after a run of one check. It now names the checks that ran. The exit code
+  and the JSON output are the same.
+
+- The comment in `frontend/src/main.tsx` said that replacing `public/favicon.svg` also changes the
+  logo in the shell and on the sign-in screen. That is so only while `shell.brand.logo` in
+  `layout-contract.json` names the file. A new app does. An app from before 0.53.0 adds it itself.
+
+- **A removal removes the row that was checked.** A service that reads a row, refuses if it may
+  not go and then calls `super().delete` could remove a version it had never checked, when
+  somebody saved the row in that moment. Such a removal now gets a 409 `stale_data`, for a row
+  that is removed and for one that is stamped as deleted. `get` and `find` note the version of the
+  row they hand out until the transaction ends. A service with a `get`, `find` or `delete` of its
+  own that does not call `super()` is not covered. A change is judged by the version it sends, as
+  before. `terp guide service` has the rule for a removal, and what a rule needs that counts other
+  rows (ADR 0254).
+
+- **Closing an account no longer blames a reference that did not refuse.** This is about an app
+  with `AccountDeletion.REMOVE` and a sign-in of its own that does not look at the account again.
+  When the account was saved in the moment it was closed, the row stayed without its address and
+  password, and the log said that a reference refused. The answer is now a 409 `stale_data`, and
+  the same request again closes the account. With the framework's own sign-in nothing changes: the
+  answer is a 403 `permission_denied`, the account is as it was, and the person signs in again
+  (ADR 0254).
+
 - **An app that nobody uses costs less processor time.** Nearly all of it went to the app's own health
   checks. Each started a Python that compiled a part of its own library again and imported far more
   than it used. The backend image now ships Python's own library compiled, and the checks import
@@ -54,6 +92,10 @@ decision, 0001 onwards.
 
 ### Upgrade notes
 
+- **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
+  `copier update` too. It tests the template's page, so delete it or write it for yours. Where the
+  update leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page
+  can stand in it without a marker.
 - **`openapi.json` changes for an app that mounts users, groups, webhooks or files.** Run
   `terp openapi` and regenerate the client typed from it. The tool calls these lines breaking. A
   request with such a `null` was already refused, with a 409. Python code that builds one of these
@@ -81,6 +123,50 @@ decision, 0001 onwards.
 - **Python code that calls `run_worker_command` or `run_scheduler_command`** keeps its own process.
   `run_scheduler_command` without a schedule now returns "scheduler idled until stopped" where an
   installed engine used to run.
+- **Nothing to change in an app's own code** for the caller that is worked out once. A test suite
+  can notice four things:
+  - `app.dependency_overrides` is empty after `create_app`. A test that reads or removes the entry
+    of `get_principal` gets a `KeyError`. Write `app.dependency_overrides.pop(get_principal, None)`.
+    `app.dependency_overrides.clear()` no longer signs the caller out. To test without a caller,
+    write `app.dependency_overrides[get_principal] = lambda: None`.
+  - A test that overrides the app's own provider now changes what `Depends(get_principal)` gives as
+    well. To give the routes another caller than the guard, also set
+    `app.dependency_overrides[get_principal] = lambda: other`.
+  - `get_principal()` called by hand needs the connection: `get_principal(request)`. Without one it
+    always gave `None`.
+  - A test that replaces `get_session` by a function that asks `Depends(get_principal)` gets `None`
+    there. Write `Depends(principal_provider)`, with the provider you give `create_app`.
+- **An app whose principal provider has a required parameter of its own**, such as a header. When it
+  is missing, a dependency of the route that asks for the caller used to be skipped. It now runs
+  with `None`. One that refuses an unknown caller now gives its own answer, such as a 401, where it
+  was a 422. The endpoint runs in neither case. Check that such a dependency treats `None` as "nobody is
+  signed in" and as nothing else.
+- **A removal can be refused where it went through before.** This happens when somebody else saved
+  the row after the same transaction first read it by id with `get` or `find`. The same request
+  again reads the new row.
+- **A job or a script that waits, in one transaction, until somebody else has changed a row, and
+  then removes that row, is refused every time.** Code that reads the row again just before it
+  removes it is refused when somebody saved the row in between, also when it looked at the new row.
+  Do one of these before the removal: call `session.refresh(row)` on the row in hand; or, when no
+  variable holds the row any more, lock it with `with_for_update()` and read it by id after that, or
+  catch the 409 and look again. A second `get`, a `list`, or `session.expire_all()` and a `get` are
+  not enough. The worker starts a failed job again, so what the job did outside the database is done
+  twice.
+- **Which locks are seen.** `with_for_update()` on the outermost `select()` that the session runs,
+  and `session.get(..., with_for_update=True)`. A lock in a subquery or a CTE, in
+  `from_statement()`, on `session.connection()`, in SQL written as text, with `LOCK TABLE` or an
+  advisory lock is not seen. The removal then gets the 409 if somebody saved the row since it was
+  first read, and the same call again works.
+- **A removal after a statement that raises `version`** can be refused as well, although nobody else
+  saved the row. This is about a script with its own UPDATE statement, or a bulk update with
+  `version` in the rows. Run that statement before the rows are read by id, or end the transaction
+  in between.
+- **A backend test of your own can turn red**, in the check `backend-tests` of `terp verify`. It is
+  a test that changes a row through one session and removes it through another, when the second
+  session read the row first. End the transaction of that session, or call `session.refresh(row)`.
+- **Code that catches `ConflictError` around a removal** also catches this 409, because
+  `StaleDataError` is a kind of `ConflictError`. If it is there for a reference that refuses, let
+  `StaleDataError` pass before it.
 - **The production files of an app with `"build": "generated"` change.** The gate reports that they
   differ from their render. Run `uv run terp deployment render`, commit the result and build the
   images again.

@@ -271,8 +271,9 @@ def test_control_plane_default_is_compatible() -> None:
 
 def test_kernel_get_principal_defaults_to_unauthenticated() -> None:
     from terp.core import get_principal
+    from starlette.requests import HTTPConnection
 
-    assert get_principal() is None
+    assert get_principal(HTTPConnection({"type": "http"})) is None
 
 
 def test_as_role_normalizes_role_and_legacy_enum() -> None:
