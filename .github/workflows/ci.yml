@@ -880,6 +880,29 @@ jobs:
           # frontend lint refuses the probe's static strings) judges what was rendered.
           rm src/confirm-dialog.acceptance.test.tsx
 
+      # The step above ran the template's main.test.tsx in every layout: the app opens. No other
+      # check opens it, so one that stops with an error before its first screen has to be red
+      # there, with the sentence that says what to change.
+      - name: See an app that does not open refused by its own tests
+        if: matrix.variant == 'default-blank'
+        working-directory: /tmp/acceptance-app/frontend
+        run: |
+          set -euo pipefail
+          cp layout-contract.json /tmp/layout-contract.json
+          node -e '
+            const fs = require("node:fs");
+            const declared = JSON.parse(fs.readFileSync("layout-contract.json", "utf8"));
+            declared.shell = { ...declared.shell, navPlacement: "top" };
+            fs.writeFileSync("layout-contract.json", JSON.stringify(declared));
+          '
+          if npm test > /tmp/does-not-open.txt 2>&1; then
+            cat /tmp/does-not-open.txt
+            echo "an app that does not open passed its own tests" >&2
+            exit 1
+          fi
+          grep -F 'shell.navPlacement is "top"' /tmp/does-not-open.txt
+          cp /tmp/layout-contract.json layout-contract.json
+
       # frontend-diff-mutation (ADR 0232) as a generated app's CI runs it: Stryker and its vitest
       # runner from the template's own devDependencies, Terp's configuration, over changes made
       # here. A module `terp new module` writes is green as it stands, or every pull request that
