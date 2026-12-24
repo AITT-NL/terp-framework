@@ -12,25 +12,21 @@ override silently drops soft-delete / tenant scoping" footgun (ADR 0017).
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from sqlalchemy import Column, Select, Table, event, literal_column
+from sqlalchemy import Select, Table, event
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Mapper
-from sqlalchemy.sql.dml import UpdateBase
-from sqlalchemy.sql.elements import ClauseElement, ColumnClause, TextClause
+from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.sql.expression import FunctionElement, TableClause
 from sqlalchemy.sql.selectable import (
     CTE,
     AliasedReturnsRows,
     CompoundSelect,
     Exists,
-    FromGrouping,
-    Join,
     ScalarSelect,
     SelectBase,
     Subquery,
@@ -41,6 +37,7 @@ from sqlmodel import Session, SQLModel, select
 from sqlmodel.main import default_registry
 from sqlmodel.sql.expression import SelectOfScalar
 
+from terp.core._statement_sql import _elements, _from_leaves, _literal_sql, _mapping_sql
 from terp.core.base_models import SoftDeleteMixin
 from terp.core.errors import ConflictError
 from terp.core.row_access import _reading_through, owner_read_scope
@@ -293,100 +290,6 @@ def _orm_named_tables(select_: Any) -> set[Any]:
             named.update([entity.selectable] if entity.is_aliased_class else entity.mapper.tables)
         pending.extend(element.get_children())
     return named
-
-
-#: Literal SQL the session can read: a bare name, a dotted one, a number or ``*`` (what
-#: ``func.count()`` and ``exists()`` write). Anything longer can hold a SELECT of its own.
-_PLAIN_LITERAL = re.compile(r"[\w.]+|\*")
-
-
-def _option_sql(option: Any) -> Iterator[Any]:
-    """The SQL a loader option writes into a read: its criteria, and an expression it loads."""
-    criteria = getattr(option, "where_criteria", None)  # with_loader_criteria
-    if isinstance(criteria, ClauseElement):
-        yield criteria
-    for load in getattr(option, "context", ()):  # a relationship's .and_(), with_expression()
-        yield from getattr(load, "_extra_criteria", ())
-
-
-def _elements(statement: Any, place: str | None = None) -> Iterator[tuple[Any, str | None]]:
-    """Every element *statement* writes into its SQL, with where it stands.
-
-    SQLAlchemy's own walk (``get_children``) leaves out a statement's prefixes, suffixes and
-    hints, the rows of a ``VALUES`` list and the SQL its loader options carry, though each is
-    written into the SQL; they are walked here too, a hint (plain text) as a literal column.
-    An element reached through a ``VALUES`` row or a loader option comes with that place, and
-    every other one with *place*, so that a refusal can say where it stands.
-    """
-    pending = [(statement, place)]
-    while pending:
-        element, at = pending.pop()
-        yield element, at
-        pending.extend((child, at) for child in element.get_children())
-        texts = [*getattr(element, "_prefixes", ()), *getattr(element, "_suffixes", ())]
-        pending.extend((part, at) for part, _dialect in texts)
-        hints = [*getattr(element, "_hints", {}).values()]
-        hints.extend(hint for _dialect, hint in getattr(element, "_statement_hints", ()))
-        pending.extend((literal_column(hint), at) for hint in hints)
-        if isinstance(element, Values):
-            rows = (value for data in element._data for row in data for value in row)
-            pending.extend((value, at or "a VALUES list") for value in rows if isinstance(value, ClauseElement))
-        for option in getattr(element, "_with_options", ()):
-            pending.extend((sql, at or "a loader option") for sql in _option_sql(option))
-
-
-def _mapping_sql(mapper: Any) -> list[tuple[Any, str]]:
-    """The SQL *mapper* writes into every load of its model beyond its columns, and where.
-
-    A column property that is more than a column, a count of a model's children say, is a
-    query of its own in every SELECT that loads the model, though the statement never shows it.
-    """
-    return [
-        (prop.expression, f"the column property {mapper.class_.__name__}.{prop.key}")
-        for prop in mapper.column_attrs
-        if not all(isinstance(column, Column) for column in prop.columns)
-    ]
-
-
-def _entities_in(statement: Any) -> Iterator[Any]:
-    """Each mapper or ORM alias *statement* names, wherever it writes SQL.
-
-    The request session attaches the row scope to each of them (the session guard's
-    execution hook), so an entity named only in a loader option, a ``VALUES`` row or a
-    column property is scoped as one in the statement's own clauses is.
-    """
-    for element, _place in _elements(statement):
-        inspected = sa_inspect(getattr(element, "entity_namespace", None), raiseerr=False)
-        if getattr(inspected, "is_aliased_class", False) or getattr(inspected, "is_mapper", False):
-            yield inspected
-
-
-def _writes(statement: Any) -> bool:
-    """Whether *statement* holds an ``INSERT``, ``UPDATE`` or ``DELETE`` anywhere (a CTE's)."""
-    return any(isinstance(element, UpdateBase) for element, _place in _elements(statement))
-
-
-def _from_leaves(from_: Any) -> Iterator[Any]:
-    """The FROM elements *from_* reads, through every join and parenthesised group of joins."""
-    pending = [from_]
-    while pending:
-        element = pending.pop()
-        if isinstance(element, Join):
-            pending.extend((element.left, element.right))
-        elif isinstance(element, FromGrouping):
-            pending.append(element.element)
-        else:
-            yield element
-
-
-def _literal_sql(element: Any) -> bool:
-    """Whether *element* is SQL written as text that is more than a name.
-
-    A ``text().columns()`` select is judged by its text, which the walk reaches beneath it.
-    """
-    if isinstance(element, TextClause):
-        return not _PLAIN_LITERAL.fullmatch(element.text)
-    return isinstance(element, ColumnClause) and element.is_literal and not _PLAIN_LITERAL.fullmatch(element.name)
 
 
 def _at(item: str, place: str | None) -> str:
