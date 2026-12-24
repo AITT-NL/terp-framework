@@ -1,7 +1,7 @@
 # 0276 — A request works out its caller once
 
 - **Status:** Proposed on 2026-12-24. Accepted when it is merged. Held by
-  `tests/architecture/test_request_principal.py` and `test_core_app.py`.
+  `tests/architecture/test_request_principal.py`, `test_core_app.py` and `test_key_rotation.py`.
 - **Date:** 2026-12-24.
 - **Amends:** [ADR 0001](0001-terp-namespace-and-kernel-scope.md), *Kernel generalisation: the
   principal seam now reaches route bodies*. A route still reads its caller through
@@ -32,8 +32,8 @@
 
 1. **The guard records the caller it decided on.** `RequestAuthorization`, the record the guard
    already puts on the request, has a field `principal`. `get_principal` reads it. The guard is
-   the first dependency of every route `create_app` mounts, for HTTP and for WebSocket, also when
-   a stored answer is replayed. So whatever a route asks for gets the caller it decided on.
+   the first dependency of every route of a module, for HTTP and for WebSocket, also when a
+   stored answer is replayed. So whatever a route asks for gets the caller it decided on.
 2. **Composition writes nothing into `dependency_overrides`.** The map belongs to tests, as the
    rule `no_dependency_overrides` already says to apps. Do not put an entry back: a single one
    makes FastAPI rebuild the list of every request.
@@ -41,9 +41,12 @@
    where nothing overrode it.
 4. **A token is checked once per request.** The auth capability keeps the claims of a token it
    checked on the request itself. It uses them again for the same token and until that token
-   expires. Another token on the same request is checked. A refused one is not kept. Nothing is
-   remembered between requests. Whether the account still stands is asked as before: once per
-   request, and again when a write commits.
+   expires. Under a retired key a token counts for a short time only
+   ([ADR 0189](0189-sealing-and-signing-retire-a-key-on-their-own-clocks.md)), and its kept
+   claims count no longer than that. Another token on the same request is checked. A refused one
+   is not kept. Nothing is remembered between requests. Whether the account still stands is asked
+   once per request, and again when a write commits. It was asked twice for a route that asks for
+   its caller.
 5. **What never waits is not handed to a thread.** The two pagination dependencies and the check
    for a stored answer only look at values they have, so they are `async` now. The session, the
    provider, the guard and the endpoint can ask the database and keep their threads.
@@ -72,7 +75,8 @@
   the answer is a 422 and the endpoint does not run, as before. A dependency of the route that
   asks for the caller used to be skipped then, and now runs with `None`. One that refuses an
   unknown caller answers with its own refusal instead of the 422.
-- `AccessTokenClaims` has a field `expires_at`. It takes no part in comparing two of them.
+- `AccessTokenClaims` has a field `expires_at`: when the claims stop counting. It takes no part in
+  comparing two of them.
 
 There is no setting to turn it off, and no migration.
 

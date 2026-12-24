@@ -5,8 +5,8 @@ Decision 4). An app declares ``ModuleSpec``s; ``create_app`` mounts each router
 behind a guard derived from its ``Policy`` and renders every ``AppError`` as the
 uniform envelope.
 
-Authentication is intentionally *not* here. ``get_principal`` is a seam that
-defaults to unauthenticated and is overridden by the auth capability (or tests);
+Authentication is intentionally *not* here. The policy guard records what the app's
+``principal_provider`` answered, and the ``get_principal`` seam reads that record;
 the kernel owns only the **authorization** check (role vs policy), consistent
 with it owning ``Policy`` / ``Roles``.
 """

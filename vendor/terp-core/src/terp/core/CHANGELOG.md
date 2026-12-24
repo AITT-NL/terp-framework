@@ -86,6 +86,11 @@ decision, 0001 onwards.
     always gave `None`.
   - A test that replaces `get_session` by a function that asks `Depends(get_principal)` gets `None`
     there. Write `Depends(principal_provider)`, with the provider you give `create_app`.
+- **An app whose principal provider has a required parameter of its own**, such as a header. When it
+  is missing, a dependency of the route that asks for the caller used to be skipped. It now runs
+  with `None`. One that refuses an unknown caller now gives its own answer, such as a 401, where it
+  was a 422. The endpoint runs in neither case. Check that such a dependency treats `None` as "nobody is
+  signed in" and as nothing else.
 
 ## 0.54.0 — 2026-12-23
 
