@@ -176,31 +176,30 @@ def propose(args):
 
     def edit(before):
         history, manifest, service, router, routes, title = before[:6]
-        # The module and router must agree on whether the app registers the module.
+        # The module and router must agree on whether the app registers the module,
+        # and the module, table and service on its decision level.
         shape = [
-            registered
+            (level, registered)
+            for level in DecisionLevel
             for registered in shapes(name)
             if router == scaffold._router_py(model, name, "app", registered)
-            and any(
-                manifest == scaffold._module_py(name, "app", profile, level, registered)
-                for level in DecisionLevel
-            )
+            and manifest == scaffold._module_py(name, "app", profile, level, registered)
+            and service == scaffold._service_py(model, name, "app", profile, level)
         ]
         _need(
             shape
-            and service == scaffold._service_py(model, name, "app", profile)
             and routes == stock["module.tsx"]
             and title == stock["title.ts"],
             "custom",
         )
-        (registered,) = shape
+        ((level, registered),) = shape
         table = scaffold._table_name(name, registered)
         _check_initial(history, table, parent)
         migration = _MIGRATION.format(table=table, parent=parent, revision=revision)
         language, translated = catalog(
             name, before[12] if localized else None, messages_for=messages
         )
-        models = scaffold._models_py(model, name, profile, registered)
+        models = scaffold._models_py(model, name, profile, level, registered)
         schemas = next(
             (
                 source

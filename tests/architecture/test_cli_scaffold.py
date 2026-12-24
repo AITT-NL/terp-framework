@@ -307,7 +307,10 @@ def test_a_new_module_says_where_a_rule_goes_where_it_is_written(
             "    # (terp guide service).",
         ]
         assert 0 < len(comment) <= 4 and all(line.startswith("    # ") for line in comment)
-        assert "terp guide business-rules" in "\n".join(comment)
+        said = "\n".join(comment)
+        assert "terp guide business-rules" in said
+        # Only a set that names its rules has a place for the id.
+        assert ("module.py" in said) == (level == "declaration-first")
     assert {v.rule for v in check_app(tmp_path, package="app")} == {"tables_have_migrations"}
 
 
@@ -337,7 +340,7 @@ def test_the_rule_a_new_table_shows_works_once_its_marks_are_gone(
     assert create_app([spec]) is not None  # each rule the table declares is named, and nothing else is
     (service,) = spec.services
     (declared,) = declared_rules(service.model)
-    assert declared.id == f"{name}.name"
+    assert declared["id"] == f"{name}.name"
 
 
 def test_an_unreadable_project_level_refuses_before_writing(tmp_path: pathlib.Path) -> None:

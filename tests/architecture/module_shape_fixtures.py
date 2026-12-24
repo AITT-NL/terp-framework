@@ -56,7 +56,7 @@ def other_shape(file, registered, name, profile):
     level = DecisionLevel.DECLARATION_FIRST
     return {
         "router.py": lambda: scaffold._router_py(model, name, "app", flag),
-        "models.py": lambda: scaffold._models_py(model, name, chosen, flag),
+        "models.py": lambda: scaffold._models_py(model, name, chosen, level, flag),
         "module.py": lambda: scaffold._module_py(name, "app", chosen, level, flag),
     }[file]()
 
