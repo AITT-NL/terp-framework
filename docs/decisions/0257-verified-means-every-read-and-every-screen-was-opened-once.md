@@ -7,8 +7,8 @@
   and a step of the CI job `template-acceptance`.
 - **Date:** 2026-12-23
 - **Amended by:** [ADR 0260](0260-terp-verify-runs-its-static-checks-side-by-side.md) (2026-12-25): an
-  app that was not ready to be asked within the two minutes was not judged. The check is red with
-  exit code 124, and not with 1.
+  app that was not ready to be asked within the two minutes was not judged. Both checks are red with
+  exit code 124 then, and not with 1.
 - **Relates:** [ADR 0069](0069-verified-database-dialects-and-schema-direction.md)
   (an app's migrations also run on SQLite),
   [ADR 0247](0247-the-gate-runs-on-every-cpu-and-measures-every-process.md) (coverage is measured in

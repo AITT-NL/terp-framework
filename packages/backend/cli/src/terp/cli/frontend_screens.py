@@ -28,6 +28,7 @@ from typing import Any
 from terp.cli.backend_reads import (
     ANSWER_SECONDS,
     CHILD,
+    OUT_OF_TIME,
     ROUND_SECONDS,
     end_group,
     ended_with,
@@ -133,6 +134,7 @@ def _served(root: pathlib.Path, scratch: pathlib.Path, limit: float) -> Iterator
             while not {"port", "stopped"} & found.keys():
                 if time.monotonic() > until:
                     found["ended"] = f"the app could not be composed and migrated within {ready:g} seconds"
+                    found["code"] = OUT_OF_TIME
                     break
                 over = wait([serving], timeout=0.02).done
                 found = json.loads(read(report) or "{}")
@@ -229,7 +231,7 @@ def verify_frontend_screens(
                     return 0, f"{note_prefix}no screen was opened: {stopped['excused']}\n{why_stopped(stopped)}", {}
                 return 1, f"No screen was opened, because {why_stopped(stopped)}", {}
             if "ended" in served:
-                return 1, f"No screen was opened, because {served['ended']}", {}
+                return served.get("code", 1), f"No screen was opened, because {served['ended']}", {}
             found, ended = _open(root, scratch, served, until - time.monotonic())
     if "ended" in served:
         ended = f"while the screens were open, {served['ended']}" + (f"\n{ended}" if ended else "")

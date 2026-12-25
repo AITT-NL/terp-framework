@@ -291,7 +291,8 @@ decision, 0001 onwards.
   loading, a request that answers 400, 422 or 500 or asks for what the API does not have, and a menu
   entry, link or tab to an address no route opens. Each is said once, with its screens and, where there
   is one, a line of the app's code. Where the check itself had a hand in what went wrong, or a refusal
-  can be right for this administrator, the screen is named and is not red (ADR 0257).
+  can be right for this administrator, the screen is named and is not red. When the app is not ready
+  within two minutes, the exit code is 124, as for `backend-reads` (ADR 0257).
 
 - **The sign-in screen says why it did not work.** It told everybody to check their credentials,
   also after too many attempts, when the server failed and when no answer came. It now says to wait
