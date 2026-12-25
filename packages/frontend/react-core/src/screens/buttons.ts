@@ -7,8 +7,8 @@
  * module refuses, and a page that this person may not open. What {@link Round} finds wrong with a
  * screen is not said here: the administrator's round has said it.
  */
-import { asked, at, CALM, marked, PROFILE, QUIET, Round, words, type Finding, type Given, type Route } from "./openScreens";
-import { plain, type Call } from "./servedApi";
+import { asked, at, CALM, marked, MOST_STUCK, PROFILE, QUIET, Round, words, type Finding, type Given, type Route } from "./openScreens";
+import { plain, wordsOf, type Call } from "./servedApi";
 import { watched } from "./watch";
 
 export interface GivenPerson extends Given {
@@ -16,6 +16,8 @@ export interface GivenPerson extends Given {
   person: string;
   /** The routes that nobody may open, as the first round found them. */
   closed: readonly string[];
+  /** The routes of the app's own that did not open in the first round, which has said so. */
+  unopened: readonly string[];
 }
 
 /** A screen of the app's own that this person can open. */
@@ -24,14 +26,26 @@ interface Page {
   route: Route;
 }
 
-/** What pressing one button came to. */
-interface Did {
+/** The row of a list that a button or a link is in. */
+interface Row {
+  /** What the row says beside its buttons and links. */
+  words: string[];
+  /** Which of the rows on the page it is. */
+  number: number;
+}
+
+/** A button or a link, as a finding names it. */
+interface Named {
   label: string;
-  /** It sends what is filled in on the page. */
-  isForm: boolean;
+  row: Row | null;
   /** It is a choice in a menu, which is no element that something can stand around. */
   isChoice: boolean;
-  isInRow: boolean;
+}
+
+/** What pressing one button came to. */
+interface Did extends Named {
+  /** It sends what is filled in on the page. */
+  isForm: boolean;
   /** The writes that the guard of a module refused. */
   refused: Call[];
   /** Where it led to, and the route there where this person may not open it. */
@@ -45,21 +59,23 @@ interface Did {
   after: number;
 }
 
-interface Leads {
+interface Leads extends Named {
   from: Page;
-  label: string;
-  isInRow: boolean;
-  isChoice?: boolean;
   route: Route;
   address: string;
 }
 
 /** How many buttons of one page are pressed. */
 const MOST_BUTTONS = 40;
+/** How many screens that did not open are named. */
+const MOST_NAMED = 3;
 
 const PAGE = marked("page");
-/** What nobody sees now, and what leads round the app: the tabs and the trail above a page. */
-const APART = 'nav, [role="tablist"], [role="menu"], dialog:not([open]), [hidden], [inert], [aria-hidden="true"]';
+/** What nobody sees now, and what leads round the app: the tabs and the trail above a page. A style sheet is not asked. */
+const APART = [
+  "nav", '[role="tablist"]', '[role="menu"]', "dialog:not([open])", "[hidden]", "[inert]", '[aria-hidden="true"]',
+  '[style*="display: none"]', '[style*="visibility: hidden"]',
+].join();
 /** What the framework puts around a list to look at it in another way. It asks for the same rows. */
 const VIEW = [marked("dataview-column-sort"), `${marked("dataview-pager")} *`, `${marked("dataview-toolbar-layout")} *`].join();
 const DISABLED = ':disabled, [aria-disabled="true"]';
@@ -69,9 +85,22 @@ const ROW = 'tr, li, [role="row"]';
 
 const all = (selector: string, within: ParentNode = document): HTMLElement[] => [...within.querySelectorAll<HTMLElement>(selector)];
 const buttons = (): HTMLElement[] =>
-  all(`${PAGE} button`).filter((one) => !one.closest(APART) && !one.matches(`[role="tab"], ${VIEW}`));
+  all(`${PAGE} button`).filter((one) => !one.closest(APART) && !one.matches(VIEW));
 const nameOf = (one: Element): string => `"${one.getAttribute("aria-label") ?? words(one)}"`;
+const asksForMore = (route: Route): boolean => (route.role ?? route.permission) !== undefined;
 const isWrite = (call: Call): boolean => !["GET", "HEAD", "OPTIONS"].includes(call.method);
+
+function rowOf(one: Element): Row | null {
+  const row = one.closest(ROW);
+  if (row === null) return null;
+  const rest = row.cloneNode(true) as Element;
+  for (const other of all("button, a[href]", rest)) other.replaceWith(" ");
+  // The text of each cell on its own: nothing stands between two of them.
+  const texts = document.createTreeWalker(rest, NodeFilter.SHOW_TEXT);
+  const said: string[] = [];
+  while (texts.nextNode()) said.push(...wordsOf(texts.currentNode.nodeValue!));
+  return { words: said, number: all(ROW).indexOf(row as HTMLElement) };
+}
 
 /** What a guard or a route asks for, in words, and as the lines of code that ask the same. */
 interface Need {
@@ -142,11 +171,15 @@ class Buttons extends Round {
   /** The writes that a screen sends by itself, without a press. */
   private readonly unprompted = new Set<string>();
   private readonly told = new Map<string, Finding>();
-  /** What was told of a row: the next row has the same button. */
-  private readonly toldOfRow = new Set<string>();
+  /** What was told of a row, with its number: the next row has the same button. */
+  private readonly toldOfRow = new Map<string, number>();
   /** The forms whose writes are refused, for what leads to them. */
   private readonly forms: { finding: Finding; page: Page; need: Need }[] = [];
   private openedAt = 0;
+  /** What is heard now can still come from the last press. */
+  private isAfterPress = false;
+  /** The screens on which not every button was pressed, because the round was over. */
+  private cutOff = 0;
 
   constructor(private readonly by: GivenPerson) {
     super(by);
@@ -168,16 +201,40 @@ class Buttons extends Round {
     await super.run();
     found.done = false;
     if (this.routes.length === 0) this.tellNote(`no button was pressed: the app did not open for the role ${person}`);
-    for (const [number, page] of this.pages.entries()) {
+    this.tellUnopened();
+    for (const page of this.pages) if (!(await this.pressAll(page))) break;
+    if (this.cutOff > 0) this.tellNote(`not every button on ${this.cutOff} screen(s) was pressed: ${this.whyOver()}`);
+    const links = this.links.filter(({ route }) => asksForMore(route));
+    for (const [number, link] of links.entries()) {
       if (this.isOver()) {
-        this.tellNote(`the buttons on ${this.pages.length - number} screen(s) were not pressed: ${this.stuck > 0 ? "too many screens did not come to rest" : "the time was over"}`);
+        this.tellNote(`${links.length - number} link(s) to a page that asks for a role or a permission were not followed: ${this.whyOver()}`);
         break;
       }
-      if (!(await this.pressAll(page))) break;
+      await this.visit(link);
+      if (watched.denied) this.tellClosed("link", link);
     }
-    for (const link of this.links) if (await this.isClosed(link)) this.tellClosed("link", link);
     this.tellWhatLeads();
     found.done = true;
+  }
+
+  /**
+   * Name the screens that did not open for this person, unless the first round has. A page that asks for
+   * more than they have is no news, unless every page does.
+   */
+  private tellUnopened(): void {
+    const { by, pages, routes } = this;
+    const missed = routes.filter(({ own, state, path }) => own && state !== "opened" && !by.unopened.includes(path));
+    const isCut = (route: Route): boolean => this.isOver() && route.state === "not tried";
+    this.cutOff = missed.filter(isCut).length;
+    const isNews = (route: Route): boolean => pages.length === 0 || (route.state !== "led on" && !by.found.closed?.includes(route.path));
+    const names = missed.filter((route) => !isCut(route) && isNews(route)).map(({ name }) => name);
+    if (names.length === 0) return;
+    const more = names.length > MOST_NAMED ? `; and ${names.length - MOST_NAMED} more` : "";
+    this.tellNote(`${names.length} screen(s) did not open for the role ${by.person}, so no button on them was pressed: ${names.slice(0, MOST_NAMED).join("; ")}${more}`);
+  }
+
+  private whyOver(): string {
+    return this.stuck >= MOST_STUCK ? `${MOST_STUCK} screens did not come to rest` : "the time was over";
   }
 
   protected override async look(address: string, name: string, why: string | null, route: Route): Promise<boolean> {
@@ -192,17 +249,18 @@ class Buttons extends Round {
 
   protected override clear(): void {
     const { calls } = this.given.api;
-    for (const call of calls.filter(isWrite)) this.unprompted.add(asked(call));
+    if (!this.isAfterPress) for (const call of calls.filter(isWrite)) this.unprompted.add(asked(call));
+    this.isAfterPress = false;
     super.clear();
   }
 
   private linksHere(from: Page): Leads[] {
     return all(`${PAGE} a[href]`).flatMap((link) => {
       const to = at(link.getAttribute("href")!);
-      if (to === null || to.origin !== window.location.origin || link.closest(APART) || link.hasAttribute("download")) return [];
+      if (to === null || to.origin !== window.location.origin || link.closest(APART) || link.matches(`${DISABLED}, [download]`)) return [];
       const route = this.routeAt(to.pathname);
       if (route === undefined || route === from.route) return [];
-      return [{ from, label: nameOf(link), isInRow: link.closest(ROW) !== null, route, address: to.pathname + to.search }];
+      return [{ from, label: nameOf(link), row: rowOf(link), isChoice: false, route, address: to.pathname + to.search }];
     });
   }
 
@@ -218,10 +276,13 @@ class Buttons extends Round {
     // A choice of a menu is one more thing to press: the button that opens the menu, and then the choice.
     const steps: [number, number?][] = [];
     for (let number = 0; ; ) {
-      if (this.isOver()) return true;
+      if (this.isOver()) {
+        this.cutOff += 1;
+        return true;
+      }
       if (document.body.innerHTML !== shown) {
         if (!(await this.reopen(page))) {
-          if (last !== "") this.tellNote(`${page.route.name}: its other buttons were not pressed: it did not open again after ${last}`);
+          this.tellNote(`${page.route.name}: ${last === "" ? "its buttons were not pressed: it did not open again" : `its other buttons were not pressed: it did not open again after ${last}`}`);
           return true;
         }
         shown = document.body.innerHTML;
@@ -280,6 +341,7 @@ class Buttons extends Round {
     const before = new Set(all(`${DIALOG}, ${CHOICE}`));
     const news = (selector: string): HTMLElement[] => all(selector).filter((one) => !before.has(one));
     const names = [nameOf(button)];
+    const row = rowOf(button);
     const hasActed = (): boolean => api.calls.some(isWrite) || this.pathname() !== here;
     const click = async (one: HTMLElement): Promise<void> => {
       one.click();
@@ -311,7 +373,7 @@ class Buttons extends Round {
       await click(answer);
     }
     const did: Did = {
-      label: label.join(" and then "), isForm, isChoice: choice !== undefined, isInRow: button.closest(ROW) !== null, choices,
+      label: label.join(" and then "), isForm, isChoice: choice !== undefined, row, choices,
       refused: api.calls.filter((call) => call.guard !== null && isWrite(call)),
       left: this.pathname() === here ? null : this.pathname(),
       isSignedOut: api.calls.some((call) => call.status === 401),
@@ -319,6 +381,7 @@ class Buttons extends Round {
     };
     if (did.left !== null && watched.denied) did.closed = this.routeAt(did.left);
     api.calls = [];
+    this.isAfterPress = true;
     return isPressed ? did : null;
   }
 
@@ -362,7 +425,8 @@ class Buttons extends Round {
    */
   private async weigh(page: Page, step: [number, number?], did: Did): Promise<void> {
     const leads = did.left === null ? undefined : this.routeAt(did.left);
-    if (leads !== undefined) this.led.push({ from: page, label: did.label, isInRow: did.isInRow, isChoice: did.isChoice, route: leads, address: did.left! });
+    const { label, row, isChoice } = did;
+    if (leads !== undefined) this.led.push({ from: page, label, row, isChoice, route: leads, address: did.left! });
     const isNew = (call: Call): boolean => !this.unprompted.has(asked(call));
     if (!did.refused.some(isNew) && did.closed === undefined) return;
     // The next screen may send something by itself too.
@@ -375,7 +439,7 @@ class Buttons extends Round {
     }
     if (did.closed === undefined) return;
     if (again?.closed === did.closed) {
-      this.tellClosed("button", { from: page, label: did.label, isInRow: did.isInRow, isChoice: did.isChoice, route: did.closed, address: did.left! });
+      this.tellClosed("button", { from: page, label, row, isChoice, route: did.closed, address: did.left! });
     } else {
       this.tellNote(`${page.route.name}: ${did.label} led to ${did.closed.path}, which the role ${person} may not open, and it did not when it was pressed again: not judged`);
     }
@@ -389,41 +453,41 @@ class Buttons extends Round {
     return this.press(...step);
   }
 
-  /** Whether this person may not open what *link* leads to, while somebody else may. */
-  private async isClosed(link: Leads): Promise<boolean> {
-    if ((link.route.role ?? link.route.permission) === undefined || this.isOver()) return false;
-    await this.visit(link);
-    return watched.denied;
-  }
-
   private tellRefused(page: Page, did: Did, call: Call): void {
     const [kind, name] = call.guard!.needs.split(":");
     const needs = need(call.guard!.module, kind === "role" ? name : undefined, kind === "permission" ? name : undefined);
     const why = needs.words === "" ? `which the role ${this.by.person} may not do` : `which needs ${needs.words}`;
-    const finding = this.sayOnce(`the button ${did.label} sends ${inShort(call)}, ${why}`, page, did.isInRow ? `sends ${asked(call)}` : null, needs, did.isChoice);
+    const finding = this.sayOnce(`the button ${did.label} sends ${inShort(call)}, ${why}`, page, did, `sends ${asked(call)}`, needs);
     if (finding === null) return;
     if (call.line !== null && !finding.lines.includes(call.line)) finding.lines.push(call.line);
     if (did.isForm && needs.onRoute !== "") this.forms.push({ finding, page, need: needs });
   }
 
-  private tellClosed(kind: "button" | "link", { from, label, isInRow, isChoice, route }: Leads): void {
+  private tellClosed(kind: "button" | "link", leads: Leads): void {
+    const { from, label, route } = leads;
     if (this.by.closed.includes(route.path)) return;
     const needs = need(route.own ? route.module : "", route.role, route.permission);
-    this.sayOnce(`the ${kind} ${label} leads to ${route.path}, which needs ${needs.words}`, from, isInRow ? `leads to ${route.path}` : null, needs, isChoice);
+    this.sayOnce(`the ${kind} ${label} leads to ${route.path}, which needs ${needs.words}`, from, leads, `leads to ${route.path}`, needs);
   }
 
-  /** The finding *what*, now also on *page*. Each row of a list has the same buttons, so *ofRow* is told once. */
-  private sayOnce(what: string, page: Page, ofRow: string | null, needs: Need, isChoice = false): Finding | null {
-    const row = `${ofRow} on ${page.route.name}`;
+  /** The name of a button in *row* without what changes from row to row: "Remove" for "Remove Big order". */
+  private kindOf(label: string, row: Row): string {
+    return wordsOf(label).filter((word) => !/\d/.test(word) && !row.words.includes(word) && !this.given.api.toldWord(word)).join(" ");
+  }
+
+  /** The finding *what*, now also on *page*. The other rows of a list have the same button, so what it *does* there is told once. */
+  private sayOnce(what: string, page: Page, one: Named, does: string, needs: Need): Finding | null {
+    const { row, label, isChoice } = one;
+    const inRow = row === null ? "" : `${this.kindOf(label, row)} ${does} on ${page.route.name}`;
     let finding = this.told.get(what);
     if (finding === undefined) {
-      if (ofRow !== null && this.toldOfRow.has(row)) return null;
+      if (row !== null && (this.toldOfRow.get(inRow) ?? row.number) !== row.number) return null;
       const repair = isChoice ? `leave it out of the menu without ${needs.asks}` : `put ${needs.around} around it`;
       finding = { what, on: [], lines: [], repair: [`${repair}${needs.action}`] };
       this.told.set(what, finding);
       this.given.found.red.push(finding);
     }
-    if (ofRow !== null) this.toldOfRow.add(row);
+    if (row !== null && !this.toldOfRow.has(inRow)) this.toldOfRow.set(inRow, row.number);
     if (!finding.on.includes(page.route.name)) finding.on.push(page.route.name);
     return finding;
   }
@@ -431,7 +495,6 @@ class Buttons extends Round {
   /** Where a whole screen is a form, its route can ask for the role. Then what leads there must ask too. */
   private tellWhatLeads(): void {
     for (const { finding, page: { route }, need: needs } of this.forms) {
-      if (route.role !== undefined || route.permission !== undefined) continue;
       const from = [...this.links, ...this.led].filter((one) => one.route === route);
       const places = [...new Set(from.map(({ label, from }) => `${label} on ${from.route.name}`))];
       const entries = watched.manifests.flatMap(({ nav }) => nav ?? []).filter((entry) => (

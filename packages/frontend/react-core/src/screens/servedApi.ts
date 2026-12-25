@@ -63,6 +63,9 @@ export function plain(text: string): string {
   return text.replace(/,?\s*"request_id":\s*"[^"]*"/, "").replace(UUID, "<id>");
 }
 
+/** The words of *text*, without what stands between them. */
+export const wordsOf = (text: string): string[] => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
 function decoded(address: string): string {
   try {
     return decodeURI(address);
@@ -107,6 +110,11 @@ export class ServedApi {
    */
   told(text: string): boolean {
     return this.values.has(text);
+  }
+
+  /** Whether *word* is one of the words of such a value, as "Big" is of "Big order". */
+  toldWord(word: string): boolean {
+    return [...this.values].some((value) => wordsOf(value).includes(word));
   }
 
   private keep(answer: unknown): void {

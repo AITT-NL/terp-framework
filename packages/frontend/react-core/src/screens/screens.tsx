@@ -27,6 +27,8 @@ declare module "vitest" {
       /** The lowest role, where the check asks for its round, and the routes that nobody may open. */
       person?: string;
       closed?: string[];
+      /** The routes of the app's own that the first round did not open. */
+      unopened?: string[];
     };
   }
   interface TaskMeta {
@@ -39,7 +41,7 @@ declare const process: { on(event: string, heard: (error: unknown) => void): voi
 /** Vitest's own handle on the page. */
 declare const jsdom: { virtualConsole: { on(event: string, heard: (error: Error) => void): void } };
 
-const { port, token, rows, page, root, limit, person, closed = [] } = inject("terpScreens");
+const { port, token, rows, page, root, limit, person, closed = [], unopened = [] } = inject("terpScreens");
 
 // Vitest's own limit is there for a screen that never lets go; the other one ends the round.
 test("every screen opens", { timeout: limit + 90_000 }, async ({ task }) => {
@@ -71,5 +73,5 @@ test("every screen opens", { timeout: limit + 90_000 }, async ({ task }) => {
     page, api, rows, root, strays, lacking, moves, found, limit, patience: STUCK, answerMs: ANSWER_MS, screenMs: SCREEN_MS,
     importsSettled: vi.dynamicImportSettled,
   };
-  await (person === undefined ? openScreens(given) : pressButtons({ ...given, person, closed }));
+  await (person === undefined ? openScreens(given) : pressButtons({ ...given, person, closed, unopened }));
 });

@@ -230,7 +230,7 @@ def _press(
         return {"notes": ["no button was pressed: the installed @terpjs/react-core is of an older release than this command"]}
     pressed, ended = _open(
         root, scratch, served, min(limit, BUTTONS_SECONDS), token=lowest["token"], person=lowest["role"],
-        closed=found.get("closed", []),
+        closed=found.get("closed", []), unopened=found.get("unopened", []),
     )
     notes = [*pressed.get("notes", ()), *([f"{_NOT_ALL}: {ended}"] if ended else ())]
     return {**pressed, "notes": notes, "role": lowest["role"]}

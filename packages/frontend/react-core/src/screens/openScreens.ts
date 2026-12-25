@@ -36,6 +36,8 @@ export interface Found {
   threw: boolean;
   /** The routes that nobody may open. What leads there is no news for the round of `buttons.ts`. */
   closed?: string[];
+  /** The routes of the app's own modules that did not open. Neither is that. */
+  unopened?: string[];
   /** How many buttons that round pressed. */
   pressed?: number;
 }
@@ -104,7 +106,7 @@ export const ANSWER_MS = 10_000;
 /** The clock's limit for a screen, whatever it still waits for. */
 export const SCREEN_MS = 60_000;
 const MOST_REQUESTS = 100;
-const MOST_STUCK = 5;
+export const MOST_STUCK = 5;
 /** How many addresses that the source wrote out are opened for one route. */
 const MOST_WRITTEN = 10;
 
@@ -299,6 +301,7 @@ export class Round {
     for (const [to, names] of this.ledOn) {
       this.note(`the app leads on to ${to} from ${names.join("; ")}: those screens themselves were not opened`);
     }
+    found.unopened = this.routes.filter(({ own, state }) => own && state !== "opened").map(({ path }) => path);
     found.done = true;
     if (this.isOver()) this.note(this.stuck >= MOST_STUCK
       ? `the other screens were not opened: ${MOST_STUCK} did not come to rest`

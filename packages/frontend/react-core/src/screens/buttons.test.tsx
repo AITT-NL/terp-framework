@@ -265,6 +265,7 @@ describe("a button that is always refused is red", () => {
           {state === "Draft" ? <Button onClick={() => void change()}>Approve</Button> : <Button onClick={() => void change()}>Reopen</Button>}
           <Button onClick={() => void change()}>{`Remind of ${name}, 12-05`}</Button>
           <Button onClick={() => void change()}>Draft</Button><Button onClick={() => void change()}>Closed</Button>
+          <Button onClick={() => void change()}>Step 1</Button><Button onClick={() => void change()}>Step 2</Button>
           <PageActions overflow={[{ label: "Keep", onSelect: () => void change() }, { label: "Forget", onSelect: () => void change() }]} />
         </li>
       );
@@ -280,6 +281,7 @@ describe("a button that is always refused is red", () => {
     const names = said(found).map((what) => what.replace(/^the (button|link) /, "").replace(/ (sends|leads).*$/, "").replace(/^"[^"]*" and then /, ""));
     expect(names.sort()).toEqual([
       '"Approve"', '"Big order"', '"Closed"', '"Copy"', '"Draft"', '"Edit"', '"Forget"', '"Keep"', '"Remind of Big order, 12-05"', '"Reopen"',
+      '"Step 1"', '"Step 2"',
     ]);
   }, 30_000);
 
@@ -570,7 +572,9 @@ describe("what is not red", () => {
       useEffect(() => void send(), []);
       return <Nothing />;
     };
-    const found = await press({ "/": Start, "/orders/:orderId": Order }, { api: { [`POST /api/v1/orders/${ROW}/seen`]: guarded() } });
+    const found = await press({ "/": Start, "/orders/:orderId": Order }, {
+      api: { [`POST /api/v1/orders/${ROW}/seen`]: guarded() }, given: { unopened: ["/orders/:orderId"] },
+    });
     expect(found).toMatchObject({ red: [], notes: [] });
     expect(sent).toContain(`POST /api/v1/orders/${ROW}/seen`);
   });

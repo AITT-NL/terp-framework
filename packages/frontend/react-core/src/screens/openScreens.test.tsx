@@ -189,7 +189,7 @@ describe("an app that works is green", () => {
       { "/": Home, "/orders": ListOfOrders, "/orders/:orderId": Order, "/tabbed": Tabbed },
       { api: ORDERS, rows: [["/api/v1/people/", OTHER], ["/api/v1/orders/", ROW]], nav: [{ label: "Orders", to: "/orders" }, { label: "The same", to: "/orders" }] },
     );
-    expect(found).toEqual({ done: true, red: [], notes: [], own: 4, ownOpened: 4, others: 1, threw: false });
+    expect(found).toEqual({ done: true, red: [], notes: [], unopened: [], own: 4, ownOpened: 4, others: 1, threw: false });
     expect(opened).toContain("row");
     expect(opened).toContain("tab");
   });
