@@ -10,6 +10,7 @@ import { installDialogPolyfill } from "../testing";
  */
 const realFetch = globalThis.fetch;
 const RealRequest = globalThis.Request;
+const realSockets = { WebSocket: globalThis.WebSocket, EventSource: globalThis.EventSource };
 
 /** The first thing every app asks, wherever it has its API. */
 const SESSION = "/api/v1/auth/refresh";
@@ -198,7 +199,7 @@ const nothing = (): void => {};
 
 /**
  * Make this environment enough of a browser. What a setup file of the app put in place stays, but
- * for the ways out: `fetch` is *fetch*, and nothing else opens a connection.
+ * for `fetch`: that is *fetch*. What the environment itself connects with is replaced.
  */
 export function likeABrowser(fetch: typeof globalThis.fetch): void {
   const here = globalThis as unknown as Record<string, unknown>;
@@ -211,7 +212,8 @@ export function likeABrowser(fetch: typeof globalThis.fetch): void {
       return one instanceof RealRequest;
     }
   }
-  Object.assign(here, { fetch, Request, EventSource: Silent, WebSocket: Silent, scrollTo: nothing });
+  Object.assign(here, { fetch, Request, scrollTo: nothing });
+  for (const [name, real] of Object.entries(realSockets)) if (here[name] === real) here[name] = Silent;
   // jsdom's own opens a connection. Without it a library asks through fetch, or the screen is named.
   delete here.XMLHttpRequest;
   here.ResizeObserver ??= Watcher;
