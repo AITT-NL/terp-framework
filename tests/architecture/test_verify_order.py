@@ -11,11 +11,14 @@ import importlib
 import importlib.util
 import io
 import json
+import os
 import pathlib
+import signal
+import subprocess
 import sys
 import threading
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -44,6 +47,7 @@ class Run:
         self._bodies: dict[str, Callable[[], object]] = {}
         self._root = root
         monkeypatch.setattr(cpus, "usable_cpus", lambda: processors)
+        monkeypatch.setattr(cpus, "processes_left", lambda: 1000, raising=False)
         monkeypatch.setattr(verify, "profile_checks", lambda profile, root=None: tuple(
             VerifyCheck(id=name, category="build", command=f"run {name}", scope=("**",)) for name in self._bodies
         ))
@@ -140,7 +144,10 @@ def test_a_line_runs_in_its_order_and_never_beside_itself(run) -> None:
 
 def test_what_works_in_this_process_runs_on_its_main_thread(run) -> None:
     here = _table()["here"]
-    assert {"deployment", "architecture", "authz-surface", "api-contract"} <= set(here)
+    assert set(here) == {  # each of these works in the process of `terp verify`
+        "env-seams", "workbench", "deployment", "generated", "deploy-safety", "production-readiness",
+        "architecture", "authz-surface", "api-contract",
+    }
     ran = run()
     assert ran.of("rule-bounds", "locks", *here, "backend-reads") == 0
     assert {ran.threads[name] for name in here} == {ran.ours}
@@ -192,6 +199,18 @@ def test_with_one_processor_the_checks_run_in_the_order_of_the_profile(run) -> N
     assert set(ran.threads.values()) == {ran.ours}
 
 
+@pytest.mark.parametrize(("left", "beside"), [(99, False), (100, True)])
+def test_where_few_processes_are_allowed_the_checks_run_one_after_another(run, monkeypatch, left, beside) -> None:
+    """Three tools at once start more threads than one: a tool that gets none ends, and its check is red."""
+    ran = run(4)
+    monkeypatch.setattr(cpus, "processes_left", lambda: left, raising=False)
+    names = ("rule-bounds", "env-seams", "locks")
+    assert ran.of(*names) == 0
+    assert (set(ran.threads.values()) != {ran.ours}) == beside
+    if not beside:
+        assert ran.started() == list(names)
+
+
 class _Writes(io.StringIO):
     """A stream that remembers each write."""
 
@@ -224,6 +243,14 @@ def test_each_message_is_one_write(run, monkeypatch) -> None:
 # --------------------------------------------------------------------------- #
 # how a run ends early
 # --------------------------------------------------------------------------- #
+@pytest.fixture(autouse=True)
+def _python_answers_ctrl_c() -> Iterator[None]:
+    """As in a terminal. A program that runs tests may have set another answer."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, before)
+
+
 def _broken_check() -> None:
     raise ValueError("the platform's own mistake")
 
@@ -270,11 +297,11 @@ def test_after_an_error_no_check_of_another_line_starts(run, monkeypatch) -> Non
 def test_after_ctrl_c_the_check_that_runs_ends_and_no_other_one_starts(run, monkeypatch, while_it_waits) -> None:
     """Ctrl-C reaches the main thread at a check of its own, or while it waits for a line beside it."""
     beside, stopping = threading.Event(), threading.Event()
-    shutdown = concurrent.futures.ThreadPoolExecutor.shutdown
+    wait = concurrent.futures.wait
 
-    def noted(*args: Any, **options: Any) -> None:
+    def noted(*args: Any, **options: Any) -> Any:
         stopping.set()
-        shutdown(*args, **options)
+        return wait(*args, **options)
 
     def interrupted(*_args: Any) -> None:
         _wait(beside, "no line runs beside the main thread")
@@ -284,7 +311,7 @@ def test_after_ctrl_c_the_check_that_runs_ends_and_no_other_one_starts(run, monk
         beside.set()
         _wait(stopping, "the run did not stop")
 
-    monkeypatch.setattr(concurrent.futures.ThreadPoolExecutor, "shutdown", noted)
+    monkeypatch.setattr(concurrent.futures, "wait", noted)
     others = () if while_it_waits else ("workbench", "backend-reads")
     if while_it_waits:
         monkeypatch.setattr(concurrent.futures.Future, "result", interrupted)
@@ -294,6 +321,135 @@ def test_after_ctrl_c_the_check_that_runs_ends_and_no_other_one_starts(run, monk
                env_seams=(lambda: _wait(beside, "no line runs beside the main thread")) if while_it_waits else interrupted)
     assert sorted(ran.started()) == ["env-seams", "rule-bounds"]
     assert ("end", "rule-bounds") in ran.events
+
+
+#: A program that no signal but the last one ends, in a group of its own as ``backend-reads`` has it. It
+#: starts a second one, says that both are there, and ends by itself so that a red test ends too.
+_HANGS = """
+import signal, subprocess, sys, time
+for number in (signal.SIGINT, signal.SIGTERM):
+    signal.signal(number, signal.SIG_IGN)
+if sys.argv[1] == "first":
+    subprocess.Popen([sys.executable, "-c", sys.argv[2], "second"])
+else:
+    print("both", flush=True)
+time.sleep(12)
+"""
+
+
+class Hanging:
+    """A check whose program hangs. Its two programs hold the end of a pipe while they are there."""
+
+    def __init__(self) -> None:
+        self.at_work = threading.Event()
+        self.codes: list[int] = []
+
+    def __call__(self) -> tuple[int, str]:
+        with subprocess.Popen(
+            [sys.executable, "-c", _HANGS, "first", _HANGS], stdout=subprocess.PIPE, text=True, start_new_session=True,
+        ) as program:
+            assert program.stdout is not None and program.stdout.readline() == "both\n"
+            self.at_work.set()
+            program.stdout.read()  # it ends when neither of the two is there any more
+        self.codes.append(program.returncode)
+        return program.returncode, "what a program says that was ended"
+
+    def interrupt(self, *_: Any) -> None:
+        _wait(self.at_work, "the check did not start its program")
+        signal.raise_signal(signal.SIGINT)
+
+
+@pytest.mark.parametrize("processors", [1, 2])
+def test_ctrl_c_ends_a_program_that_hangs_and_what_it_started(run, capsys, processors) -> None:
+    """On two processors it runs beside the main thread, on one it is the main thread that waits for it."""
+    hanging = Hanging()
+    ran = run(processors)
+    pressed = threading.Thread(target=lambda: (hanging.at_work.wait(PATIENCE), os.kill(os.getpid(), signal.SIGINT)))
+    pressed.start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            ran.of("env-seams", "rule-bounds", "rule-examples", rule_bounds=hanging,
+                   env_seams=lambda: hanging.at_work.wait(PATIENCE) if processors > 1 else None)
+    finally:
+        pressed.join()
+    if processors > 1:
+        assert hanging.codes == [-signal.SIGKILL], "the program ended by itself"
+    assert "rule-examples" not in ran.started()
+    said = capsys.readouterr().err
+    assert "verify: stopping" in said
+    assert "FAILED" not in said, "a check that was ended has no verdict"
+
+
+def test_a_program_that_starts_while_the_run_stops_is_ended_too(run) -> None:
+    """A rule check whose shared look gave nothing starts a look of its own."""
+    hanging, again = Hanging(), Hanging()
+    ran = run(2)
+    with pytest.raises(KeyboardInterrupt):
+        ran.of("env-seams", "rule-bounds", rule_bounds=lambda: (hanging(), again())[1], env_seams=hanging.interrupt)
+    assert hanging.codes + again.codes == [-signal.SIGKILL] * 2
+
+
+def test_an_error_of_our_own_ends_a_program_that_hangs(run) -> None:
+    hanging = Hanging()
+
+    def broken() -> None:
+        _wait(hanging.at_work, "no line runs beside the main thread")
+        _broken_check()
+
+    with pytest.raises(ValueError, match="the platform's own mistake"):
+        run(2).of("env-seams", "rule-bounds", rule_bounds=hanging, env_seams=broken)
+    assert hanging.codes == [-signal.SIGKILL], "the program ended by itself"
+
+
+def test_a_second_ctrl_c_ends_the_process_at_once(run, monkeypatch) -> None:
+    """Also when what still runs is no program and cannot be ended."""
+    ended, codes = threading.Event(), []
+    beside = threading.Event()
+
+    def exits(code: int) -> None:
+        codes.append(code)
+        ended.set()
+
+    def stuck() -> None:
+        beside.set()
+        ended.wait(5)
+
+    def pressed_twice() -> None:
+        _wait(beside, "no line runs beside the main thread")
+        try:
+            signal.raise_signal(signal.SIGINT)
+        finally:
+            with pytest.raises(KeyboardInterrupt):
+                signal.raise_signal(signal.SIGINT)
+
+    monkeypatch.setattr(os, "_exit", exits)
+    with pytest.raises(KeyboardInterrupt):
+        run(2).of("env-seams", "rule-bounds", rule_bounds=stuck, env_seams=pressed_twice)
+    assert codes == [130]
+
+
+def test_a_program_that_was_there_before_the_run_goes_on(run) -> None:
+    with subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE, text=True) as before:
+        hanging = Hanging()
+        with pytest.raises(KeyboardInterrupt):
+            run(2).of("env-seams", "rule-bounds", rule_bounds=hanging, env_seams=hanging.interrupt)
+        before.communicate("\n", timeout=PATIENCE)
+    assert (before.returncode, hanging.codes) == (0, [-signal.SIGKILL])
+
+
+def test_who_asks_for_a_run_keeps_its_own_way_with_ctrl_c(run) -> None:
+    """A run in another program's process leaves that program's answer to Ctrl-C as it is, and Python's own returns."""
+    asked: list[Any] = []
+
+    def seen() -> None:
+        asked.append(signal.getsignal(signal.SIGINT))
+
+    assert run().of("env-seams", env_seams=seen) == 0
+    assert asked[0] is not signal.default_int_handler
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    assert run().of("env-seams", env_seams=seen) == 0
+    assert asked[1] is signal.SIG_IGN is signal.getsignal(signal.SIGINT)
 
 
 # --------------------------------------------------------------------------- #
