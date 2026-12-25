@@ -176,6 +176,10 @@ def _plain(_request: object) -> PlainTextResponse:
     return PlainTextResponse("plain")
 
 
+def _mounted(_request: object) -> PlainTextResponse:
+    return PlainTextResponse("mounted")
+
+
 def test_a_mounted_app_answers_for_itself() -> None:
     """What is mounted has its own routes, and its answer is handed on as it is."""
     inside = FastAPI()
@@ -185,9 +189,10 @@ def test_a_mounted_app_answers_for_itself() -> None:
         # Read from inside a mount, the path of a request to the mount is this one.
         Route("/", _plain, methods=["GET"]),
         Mount("/app", app=inside),
-        Mount("/routes", app=Router([Route("/", _plain, methods=["PATCH"])])),
+        Mount("/routes", app=Router([Route("/", _mounted, methods=["PATCH"])])),
     )
     client = TestClient(app)
+    assert client.patch("/routes/").text == "mounted"
     assert client.put("/app/").headers["allow"] == "DELETE"
     assert client.put("/routes/").headers["allow"] == "PATCH"
     assert client.put("/").headers["allow"] == "GET, HEAD"

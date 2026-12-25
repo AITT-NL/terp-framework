@@ -278,6 +278,12 @@ decision, 0001 onwards.
   the column. A value you set yourself stays. A role that may not set it migrates as before, and
   says once what an administrator can run (ADR 0275).
 
+- **A 405 names every method the path has.** A request with a method that a path does not take gets
+  a 405, and its `Allow` header says which methods it does take. It named those of the first route
+  only: `PUT /api/v1/notes/{id}` answered `Allow: GET`, while the path also has PATCH and DELETE.
+  It now names all of them, sorted, whichever module mounted them. The status and the body are the
+  same. A 405 that your own code raises keeps the header you gave it.
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
