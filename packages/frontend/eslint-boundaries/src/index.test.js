@@ -12,9 +12,9 @@ import terpBoundaries, { catalogRuleId } from "./index.js";
 // a violating fixture (and stays quiet on clean, out-of-module code), so "enforced" is real.
 // File paths are resolved under the cwd so ESLint's `files` globs match (the parser then applies).
 
-const LINT_ROOT = path.resolve("node_modules/.cache/terp-index-tests");
-fs.rmSync(LINT_ROOT, { recursive: true, force: true });
-fs.mkdirSync(LINT_ROOT, { recursive: true });
+// A folder of this run's own: a mutation run plays several runs of this file side by side.
+fs.mkdirSync("node_modules/.cache", { recursive: true });
+const LINT_ROOT = fs.mkdtempSync(path.resolve("node_modules/.cache/terp-index-tests-"));
 fs.writeFileSync(
   path.join(LINT_ROOT, "i18n.json"),
   JSON.stringify({ sourceLocale: "en", locales: { en: {} } }),

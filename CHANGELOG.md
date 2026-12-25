@@ -413,7 +413,7 @@ decision, 0001 onwards.
 
 - **The framework's own weekly mutation run gives an answer.** This is for people who work on the
   framework: an app sees nothing of it. The run was red both times it ran, and said nothing about a
-  test. It now makes at most 3,000 small changes to the lines each package gained in the week, and
+  test. It now makes at most 2,000 small changes to the lines each package gained in the week, and
   lists the lines where no test noticed one in one GitHub issue. It is red only when it could not
   answer (ADR 0274).
 
@@ -422,6 +422,15 @@ decision, 0001 onwards.
   wait with them. A request that waits for a connection no longer takes a thread that the others need,
   and `/health/live` needs none. There is nothing to set, and an ordinary request costs the same
   (ADR 0279).
+
+- **The weekly mutation run also asks about the front end.** This too is for people who work on the
+  framework. `@terpjs/contract`, `@terpjs/eslint-boundaries` and `@terpjs/react-core` are asked with
+  Stryker, as `frontend-diff-mutation` asks an app, and what no test notices is on the same list. No
+  pull request installs Stryker (ADR 0274).
+
+- **`terp guide testing` says that a test that writes files makes a folder of its own**
+  (`mkdtempSync`). `frontend-diff-mutation` runs several copies of the tests at the same time, and in
+  one shared folder they change each other's files and the answer.
 
 ### Upgrade notes
 

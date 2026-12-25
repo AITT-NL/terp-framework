@@ -20,7 +20,9 @@ _WORKFLOW = _REPO_ROOT / ".github" / "workflows" / "mutation.yml"
 _TOOL = _REPO_ROOT / "tools" / "mutation_report.py"
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
 
-PACKAGES = ["core", "capabilities", "migrations", "arch", "cli"]
+PYTHON = ["core", "capabilities", "migrations", "arch", "cli"]
+FRONTEND = ["contract", "eslint-boundaries", "react-core"]
+PACKAGES = [*PYTHON, *FRONTEND]
 A, B = "packages/backend/core/src/terp/core/a.py", "packages/backend/cli/src/terp/cli/b.py"
 
 
@@ -244,7 +246,7 @@ def test_without_the_question_nothing_is_said_about_what_is_open(tmp_path: pathl
     hub = _GitHub()
     (tmp_path / "found").mkdir()
     code, text = _report().tell(tmp_path / "found", PACKAGES, tmp_path / "absent.json", issue=True, run=hub)
-    assert code == 1 and text.count("red: ") == 5 and hub.calls == []
+    assert code == 1 and text.count("red: ") == len(PACKAGES) and hub.calls == []
     assert not (tmp_path / "found/open.json").exists(), "the next run would go on from an empty list"
 
 
@@ -334,13 +336,30 @@ def test_the_workflow_asks_every_package_and_only_a_schedule_writes_the_issue() 
     assert set(workflow[True]) == {"schedule", "workflow_dispatch"}, "no pull request and no push starts it"
     assert workflow[True]["schedule"]
     choices = workflow[True]["workflow_dispatch"]["inputs"]["package"]["options"]
-    assert choices == ["all", *tool.PACKAGES] == ["all", *PACKAGES]
+    assert choices == ["all", *tool.PACKAGES, *getattr(tool, "FRONTEND", ())] == ["all", *PACKAGES]
     assert json.loads(workflow["env"]["PACKAGES"].rpartition("|| '")[2].removesuffix("' }}")) == PACKAGES
     assert jobs["ask"]["strategy"]["matrix"] == {"package": "${{ fromJSON(needs.question.outputs.packages) }}"}
     assert jobs["ask"]["strategy"]["fail-fast"] is False, "one package without an answer keeps none of the others from theirs"
     told = _step(jobs["tell"], "Add them up")
     assert told["env"]["ISSUE"] == "${{ github.event_name == 'schedule' && '--issue' || '' }}"
     assert jobs["tell"]["needs"] == ["question", "ask"] and jobs["tell"]["if"] == "${{ !cancelled() }}"
+
+
+def test_only_a_front_end_package_installs_node_and_stryker() -> None:
+    """In the job that may read the repository and nothing more, and no other row waits for it."""
+    workflow = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))
+    ask = workflow["jobs"]["ask"]
+    assert json.loads(workflow["env"].get("FRONTEND", "[]")) == FRONTEND
+    for_them = [step for step in ask["steps"] if step.get("if") == "${{ contains(fromJSON(env.FRONTEND), matrix.package) }}"]
+    commands = [step.get("run") or step["uses"].partition("@")[0] for step in for_them]
+    assert commands == ["actions/setup-node", "npm ci", "uv run python tools/frontend_mutation.py"]
+    names = [step.get("name") for step in ask["steps"]]
+    assert names.index(for_them[-1]["name"]) < names.index("Ask what main gained"), "before anything is asked"
+    others = " ".join(step.get("run", "") for step in ask["steps"] if step not in for_them)
+    assert "npm" not in others and "secrets." not in _WORKFLOW.read_text(encoding="utf-8")
+    assert ask.get("permissions") is None and workflow["permissions"] == {"contents": "read"}
+    (checkout,) = [step for step in ask["steps"] if step.get("uses", "").startswith("actions/checkout@")]
+    assert checkout["with"]["persist-credentials"] is False
 
 
 def test_one_job_may_write_issues_and_it_installs_nothing() -> None:
@@ -355,7 +374,7 @@ def test_one_job_may_write_issues_and_it_installs_nothing() -> None:
     for name in ("question", "tell"):
         commands = " ".join(step.get("run", "") for step in workflow["jobs"][name]["steps"])
         used = [step["uses"].partition("@")[0] for step in workflow["jobs"][name]["steps"] if "uses" in step]
-        assert "python3 tools/mutation_report.py" in commands and "uv " not in commands
+        assert "python3 tools/mutation_report.py" in commands and "uv " not in commands and "npm" not in commands
         assert set(used) <= {"actions/checkout", "actions/upload-artifact", "actions/download-artifact"}
 
 
@@ -400,3 +419,30 @@ def test_the_tool_stops_before_its_step_and_the_step_before_its_job(name: str, p
     # `${{ inputs.whole && <whole> || <weekly> }}`
     limits = [int(word) for word in ask["timeout-minutes"].split() if word.isdigit()]
     assert minutes + tool.GRACE_MINUTES < step["timeout-minutes"] < limits[place]
+
+
+def test_the_most_that_is_asked_fits_in_the_time_a_week_has() -> None:
+    """On GitHub, in the first run over a full week (December 2026), the slowest package asked its
+    613 mutants in 49 minutes, beside 13 for the two runs of the whole suite. The slowest front-end
+    package took 912 seconds for 594 lines on two processors; it gets twice that here."""
+    import framework_mutation as tool
+    import frontend_mutation as frontend
+
+    ask = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["ask"]
+    minutes = int(_step(ask, "Ask what main gained")["run"].partition("--minutes ")[2].split()[0])
+    assert 13 + tool.CAP * 49 / 613 < minutes
+    first_run = 20  # Stryker's own limit for the unchanged suite, held with its configuration
+    assert first_run + frontend.CAP * 2 * 912 / 594 / 60 < minutes
+
+
+def test_the_texts_name_the_limits_that_hold() -> None:
+    import framework_mutation as tool
+    import frontend_mutation as frontend
+
+    workflow = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))
+    minutes = _step(workflow["jobs"]["ask"], "Ask what main gained")["run"].partition("--minutes ")[2].split()[0]
+    (record,) = (_REPO_ROOT / "docs/decisions").glob("0274-*.md")
+    text = " ".join(record.read_text(encoding="utf-8").split())
+    assert f"at most {tool.CAP:,} mutants" in text
+    assert f"The limit is {frontend.CAP:,} lines" in text
+    assert f"a row is stopped after {minutes} minutes" in text

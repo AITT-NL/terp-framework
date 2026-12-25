@@ -104,7 +104,7 @@ def _numbered(*lines: int, extra: str = "") -> str:
 def test_every_file_of_a_package_but_a_schema_revision_is_asked_about() -> None:
     package_files = _part("package_files")
     everything: dict[str, str] = {}
-    for package in tool.PACKAGES:
+    for package in tool.PACKAGES:  # the front end's are held in test_frontend_mutation_weekly.py
         files = package_files(_REPO_ROOT, package)
         assert isinstance(files, dict), "each file with its name in the copy"
         assert files and all(path.startswith("packages/backend/") and path.endswith(".py") for path in files)
