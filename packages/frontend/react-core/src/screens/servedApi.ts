@@ -278,11 +278,22 @@ export function likeABrowser(fetch: typeof globalThis.fetch): void {
     Object.assign(new EventTarget(), {
       media, matches: false, onchange: null, addListener: nothing, removeListener: nothing,
     });
-  fill(Element.prototype, { scrollIntoView: nothing, scrollTo: nothing, animate, getAnimations: () => [] });
-  fill(SVGElement.prototype, { getBBox: box });
+  fill(Element.prototype, {
+    scrollIntoView: nothing, scrollTo: nothing, scroll: nothing, scrollBy: nothing, animate, getAnimations: () => [],
+  });
+  fill(HTMLElement.prototype, { showPopover: nothing, hidePopover: nothing, togglePopover: () => false });
+  if (!("innerText" in HTMLElement.prototype)) {
+    Object.defineProperty(HTMLElement.prototype, "innerText", Object.getOwnPropertyDescriptor(Node.prototype, "textContent")!);
+  }
+  fill(HTMLImageElement.prototype, { decode: async () => undefined });
+  fill(SVGElement.prototype, {
+    getBBox: box, getTotalLength: () => 0, getPointAtLength: box, getComputedTextLength: () => 0,
+  });
   fill(Range.prototype, { getClientRects: () => [], getBoundingClientRect: box });
   fill(navigator, { sendBeacon: () => true });
   fill(window, {
+    requestIdleCallback: (call: IdleRequestCallback) => setTimeout(call, 0, { didTimeout: false, timeRemaining: () => 50 }),
+    cancelIdleCallback: (asked: number) => clearTimeout(asked),
     visualViewport: Object.assign(new EventTarget(), {
       width: window.innerWidth, height: window.innerHeight, scale: 1, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0,
     }),
@@ -291,6 +302,16 @@ export function likeABrowser(fetch: typeof globalThis.fetch): void {
     status: "loaded", size: 0, check: () => true, load: async () => [], add: nothing, delete: nothing, clear: nothing,
     forEach: nothing,
   });
-  fill(document, { fonts: Object.assign(fonts, { ready: Promise.resolve(fonts) }) });
+  fill(document, { fonts: Object.assign(fonts, { ready: Promise.resolve(fonts) }), scrollingElement: document.documentElement });
+  // Node reads no file that jsdom made. A link to it leads to no page of the app.
+  const { createObjectURL } = URL;
+  URL.createObjectURL = (file) => {
+    try {
+      return createObjectURL(file);
+    } catch (error) {
+      if (!(file instanceof Blob)) throw error;
+      return "blob:nodedata:terp-verify";
+    }
+  };
   installDialogPolyfill();
 }

@@ -224,6 +224,7 @@ describe("the stand-ins for a browser", () => {
     const address = URL.createObjectURL(new Blob(["name;price"], { type: "text/csv" }));
     expect([new URL(address).protocol, new URL(address).origin]).toEqual(["blob:", "null"]);
     expect(() => URL.revokeObjectURL(address)).not.toThrow();
+    expect(() => URL.createObjectURL(undefined as unknown as Blob)).toThrow(TypeError);
     URL.createObjectURL = () => "blob:the-app's-own";
     await served(() => Response.json({}));
     expect(URL.createObjectURL(new Blob([]))).toBe("blob:the-app's-own");

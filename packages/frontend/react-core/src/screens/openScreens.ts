@@ -138,7 +138,7 @@ function missingName(error: unknown): string | undefined {
   if (name === "ReferenceError") return /^(\S+) is not defined$/.exec(message)?.[1];
   if (name !== "TypeError") return undefined;
   const [, asked = ""] = /^Cannot read properties of undefined \(reading '(\w+)'\)$/.exec(message) ?? [];
-  return /^((?:document|navigator|window)\.\w+) is not a function$/.exec(message)?.[1] ?? ASKED_OF.get(asked);
+  return /^((?:document|navigator|window)\.\w+) is not a (?:constructor|function)$/.exec(message)?.[1] ?? ASKED_OF.get(asked);
 }
 
 /** The package that a file named in *error* belongs to, where Node cannot load what a build can. */
