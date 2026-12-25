@@ -1,0 +1,340 @@
+"""``terp verify`` runs its own static checks side by side, and everything else alone (ADR 0260).
+
+The checks here are stand-ins under the ids of real ones: each is a function, so a test says what
+runs beside what without a clock. Where two must overlap, both wait at one barrier.
+"""
+
+from __future__ import annotations
+
+import concurrent.futures
+import importlib
+import importlib.util
+import io
+import json
+import pathlib
+import sys
+import threading
+import traceback
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from terp.cli import cpus, verify
+from terp.cli.verify import PROFILES, VerifyCheck, run_verify_command
+
+#: How long a stand-in waits for another one before the test is red.
+PATIENCE = 30
+
+
+def _table() -> dict[str, tuple[str, ...]]:
+    """The table of the lines: the ids of the checks that run one after another, by line."""
+    name = "terp.cli.verify_order"
+    assert importlib.util.find_spec(name) is not None, "terp verify has no table of its lines"
+    return importlib.import_module(name).LINES
+
+
+class Run:
+    """One run of stand-in checks, and what happened in it."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, root: pathlib.Path, processors: int) -> None:
+        self.events: list[tuple[str, str]] = []
+        self.threads: dict[str, threading.Thread] = {}
+        self.ours = threading.current_thread()
+        self._bodies: dict[str, Callable[[], object]] = {}
+        self._root = root
+        monkeypatch.setattr(cpus, "usable_cpus", lambda: processors)
+        monkeypatch.setattr(verify, "profile_checks", lambda profile, root=None: tuple(
+            VerifyCheck(id=name, category="build", command=f"run {name}", scope=("**",)) for name in self._bodies
+        ))
+        monkeypatch.setattr(verify, "_run_subprocess", self._check)
+
+    def _check(self, check: VerifyCheck, root: pathlib.Path) -> tuple[int, str]:
+        self.events.append(("start", check.id))
+        self.threads[check.id] = threading.current_thread()
+        said = self._bodies[check.id]()
+        self.events.append(("end", check.id))
+        return said if isinstance(said, tuple) else (0, f"{check.id} said so")
+
+    def of(self, *names: str, fmt: str = "json", **bodies: Callable[[], object]) -> int:
+        """Run the checks *names* in this order; ``env_seams=`` is the body of ``env-seams``."""
+        self._bodies = {name: bodies.get(name.replace("-", "_"), lambda: None) for name in names}
+        return run_verify_command(profile="quick", root=str(self._root), fmt=fmt)
+
+    def started(self) -> list[str]:
+        return [name for what, name in self.events if what == "start"]
+
+    def alone(self, name: str) -> bool:
+        """Whether nothing else ran between the start and the end of *name*."""
+        return self.events.index(("end", name)) == self.events.index(("start", name)) + 1
+
+
+@pytest.fixture
+def run(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Callable[[int], Run]:
+    return lambda processors=4: Run(monkeypatch, tmp_path, processors)
+
+
+def _meet(barrier: threading.Barrier) -> None:
+    """Wait for the other side of *barrier*: it comes only when both run at the same time."""
+    try:
+        barrier.wait(PATIENCE)
+    except threading.BrokenBarrierError:
+        met = False
+    else:
+        met = True
+    assert met, "the other check did not run at the same time"
+
+
+def _wait(event: threading.Event, what: str) -> None:
+    assert event.wait(PATIENCE), what
+
+
+# --------------------------------------------------------------------------- #
+# what runs beside what
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("processors", [2, 3, 32])
+def test_two_lines_run_at_the_same_time(run, processors) -> None:
+    here_and_there = threading.Barrier(2)
+    ran = run(processors)
+    assert ran.of("rule-bounds", "env-seams", env_seams=lambda: _meet(here_and_there),
+                  rule_bounds=lambda: _meet(here_and_there)) == 0
+    assert ran.threads["env-seams"] is ran.ours
+    assert ran.threads["rule-bounds"] is not ran.ours
+
+
+def test_two_lines_run_beside_the_main_thread_and_never_a_third(run) -> None:
+    three = threading.Barrier(3)
+    ran = run(32)
+    meet = {name: lambda: _meet(three) for name in ("env_seams", "rule_bounds", "backend_reads")}
+    assert ran.of("rule-bounds", "env-seams", "locks", "backend-reads", "frontend-boundaries", **meet) == 0
+    helpers = set(ran.threads.values()) - {ran.ours}
+    assert len(helpers) <= 2
+
+
+def test_with_two_processors_one_line_runs_beside_the_main_thread(run) -> None:
+    ran = run(2)
+    both = threading.Barrier(2)
+    assert ran.of("rule-bounds", "env-seams", "locks", "backend-reads", "frontend-boundaries",
+                  env_seams=lambda: _meet(both), rule_bounds=lambda: _meet(both)) == 0
+    assert len(set(ran.threads.values()) - {ran.ours}) == 1
+
+
+def test_the_main_thread_takes_a_line_no_helper_has_started(run) -> None:
+    """Else a processor waits while there is work: here the one helper is held until it is done."""
+    taken = threading.Event()
+    ran = run(2)
+    assert ran.of("rule-bounds", "env-seams", "locks", locks=taken.set,
+                  rule_bounds=lambda: _wait(taken, "nobody took the line that waited")) == 0
+    assert ran.threads["locks"] is ran.ours
+
+
+def test_a_line_runs_in_its_order_and_never_beside_itself(run) -> None:
+    line = ("frontend-boundaries", "routes-drift", "frontend-typecheck", "frontend-build")
+    ran = run()
+    both = threading.Barrier(2)
+    assert ran.of("env-seams", *line, env_seams=lambda: _meet(both), frontend_boundaries=lambda: _meet(both)) == 0
+    assert [event for event in ran.events if event[1] in line] == [
+        (what, name) for name in line for what in ("start", "end")
+    ]
+
+
+def test_what_works_in_this_process_runs_on_its_main_thread(run) -> None:
+    here = _table()["here"]
+    assert {"deployment", "architecture", "authz-surface", "api-contract"} <= set(here)
+    ran = run()
+    assert ran.of("rule-bounds", "locks", *here, "backend-reads") == 0
+    assert {ran.threads[name] for name in here} == {ran.ours}
+
+
+def test_a_check_that_is_not_in_the_table_runs_alone(run) -> None:
+    """After everything before it and before everything behind it. An app's own check is such a one."""
+    ran = run()
+    both, again = threading.Barrier(2), threading.Barrier(2)
+    before, behind = ("rule-bounds", "env-seams"), ("frontend-typecheck", "backend-reads")
+    assert ran.of(*before, "stock-is-never-negative", "api-client", *behind,
+                  rule_bounds=lambda: _meet(both), env_seams=lambda: _meet(both),
+                  frontend_typecheck=lambda: _meet(again), backend_reads=lambda: _meet(again)) == 0
+    assert ran.alone("stock-is-never-negative") and ran.alone("api-client")
+    order = [name for _, name in ran.events]
+    assert set(order[:4]) == set(before) and order[4:8] == ["stock-is-never-negative"] * 2 + ["api-client"] * 2
+    assert {ran.threads["stock-is-never-negative"], ran.threads["api-client"]} == {ran.ours}
+
+
+def test_a_line_with_nothing_beside_it_runs_on_the_main_thread(run) -> None:
+    """So Ctrl-C ends ``terp verify --only backend-reads`` at once, as it ends any single check."""
+    ran = run()
+    assert ran.of("rule-bounds", "rule-examples") == 0
+    assert set(ran.threads.values()) == {ran.ours}
+
+
+# --------------------------------------------------------------------------- #
+# what a reader gets
+# --------------------------------------------------------------------------- #
+def test_the_results_stand_in_the_order_of_the_profile(run, capsys) -> None:
+    last = threading.Event()
+    ran = run()
+    names = ("rule-bounds", "env-seams", "locks", "api-client", "frontend-typecheck")
+    assert ran.of(*names, env_seams=last.set, locks=lambda: (3, "the lock is stale"),
+                  rule_bounds=lambda: _wait(last, "the check behind it did not start")) == 1
+    document = json.loads(capsys.readouterr().out)
+    assert [check["id"] for check in document["checks"]] == list(names)
+    assert not document["ok"]
+    assert [(check["id"], check["exit_code"], check["output_tail"]) for check in document["checks"] if not check["ok"]] == [
+        ("locks", 3, "the lock is stale")
+    ]
+
+
+def test_with_one_processor_the_checks_run_in_the_order_of_the_profile(run) -> None:
+    names = ("rule-bounds", "env-seams", "locks", "backend-reads", "workbench", "api-client", "frontend-typecheck")
+    ran = run(1)
+    assert ran.of(*names) == 0
+    assert ran.events == [(what, name) for name in names for what in ("start", "end")]
+    assert set(ran.threads.values()) == {ran.ours}
+
+
+class _Writes(io.StringIO):
+    """A stream that remembers each write."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.writes: list[str] = []
+
+    def write(self, text: str) -> int:
+        self.writes.append(text)
+        return super().write(text)
+
+
+def test_each_message_is_one_write(run, monkeypatch) -> None:
+    """Two lines share the stream: what is written in pieces ends up between another check's words."""
+    stream = _Writes()
+    monkeypatch.setattr(sys, "stderr", stream)
+    assert run().of("locks", "env-seams", "rule-bounds", fmt="text", locks=lambda: (3, "the lock\nis stale"),
+                    env_seams=lambda: (0, "note: read this"), rule_bounds=lambda: (0, "no app/ - not applicable")) == 1
+    assert sorted(stream.writes[:-1]) == sorted([
+        "verify: locks (run locks)\n",
+        "verify: locks FAILED (exit 3)\nthe lock\nis stale\n",
+        "verify: env-seams (run env-seams)\n",
+        "verify: env-seams ok\nnote: read this\n",
+        "verify: rule-bounds (run rule-bounds)\n",
+        "verify: rule-bounds ok (not applicable)\n",
+    ])
+    assert stream.writes[-1] == "verify: profile quick is RED\n"
+
+
+# --------------------------------------------------------------------------- #
+# how a run ends early
+# --------------------------------------------------------------------------- #
+def _broken_check() -> None:
+    raise ValueError("the platform's own mistake")
+
+
+@pytest.mark.parametrize("processors", [1, 4])
+def test_an_error_of_our_own_ends_the_run_and_says_in_which_check(run, processors) -> None:
+    ran = run(processors)
+    with pytest.raises(ValueError, match="the platform's own mistake") as raised:
+        ran.of("env-seams", "rule-bounds", "rule-examples", "api-client", rule_bounds=_broken_check)
+    assert "rule-examples" not in ran.started() and "api-client" not in ran.started()
+    said = "".join(traceback.format_exception(raised.value))
+    assert "in _broken_check" in said
+    assert "rule-bounds" in "".join(getattr(raised.value, "__notes__", [])), said
+
+
+def test_after_an_error_no_check_of_another_line_starts(run, monkeypatch) -> None:
+    """The main thread is at its first check until each helper is done with what it was given."""
+    given: list[concurrent.futures.Future[Any]] = []
+    submit = concurrent.futures.ThreadPoolExecutor.submit
+
+    def noted(*args: Any, **options: Any) -> concurrent.futures.Future[Any]:
+        given.append(submit(*args, **options))
+        return given[-1]
+
+    def held() -> None:
+        assert given, "no line runs beside the main thread"
+        assert not concurrent.futures.wait(given, PATIENCE).not_done
+
+    monkeypatch.setattr(concurrent.futures.ThreadPoolExecutor, "submit", noted)
+    ran = run(2)
+    with pytest.raises(ValueError, match="the platform's own mistake"):
+        ran.of("env-seams", "workbench", "rule-bounds", "backend-reads", "locks", env_seams=held, rule_bounds=_broken_check)
+    assert sorted(ran.started()) == ["env-seams", "rule-bounds"]
+
+
+def test_after_ctrl_c_the_check_that_runs_ends_and_no_other_one_starts(run, monkeypatch) -> None:
+    beside, stopping = threading.Event(), threading.Event()
+    shutdown = concurrent.futures.ThreadPoolExecutor.shutdown
+
+    def noted(*args: Any, **options: Any) -> None:
+        stopping.set()
+        shutdown(*args, **options)
+
+    def interrupted() -> None:
+        _wait(beside, "no line runs beside the main thread")
+        raise KeyboardInterrupt
+
+    def running() -> None:
+        beside.set()
+        _wait(stopping, "the run did not stop")
+
+    monkeypatch.setattr(concurrent.futures.ThreadPoolExecutor, "shutdown", noted)
+    ran = run(2)
+    with pytest.raises(KeyboardInterrupt):
+        ran.of("env-seams", "workbench", "rule-bounds", "rule-examples", "backend-reads", "api-client",
+               env_seams=interrupted, rule_bounds=running)
+    assert sorted(ran.started()) == ["env-seams", "rule-bounds"]
+    assert ("end", "rule-bounds") in ran.events
+
+
+# --------------------------------------------------------------------------- #
+# the table and the profiles
+# --------------------------------------------------------------------------- #
+#: What runs an app's own tests or commands, writes in the project, or uses every processor itself.
+_ALONE = {
+    "platform-install", "api-client", "backend-tests", "decision-examples", "frontend-tests", "diff-mutation",
+    "frontend-diff-mutation", "api-docs-drift", "conformance",
+}
+
+
+def test_every_check_stands_in_one_line_or_runs_alone() -> None:
+    known = {check.id for checks in PROFILES.values() for check in checks}
+    listed = [name for line in _table().values() for name in line]
+    assert len(listed) == len(set(listed)), "a check stands in two lines"
+    assert set(listed) == known - _ALONE
+
+
+def test_the_line_of_this_process_comes_first() -> None:
+    """The main thread takes the first line there is, and what works in this process must be on it."""
+    assert next(iter(_table())) == "here"
+
+
+def test_no_two_npm_scripts_are_in_different_lines() -> None:
+    """An app may have added a step to one of its scripts that writes what another one reads."""
+    scripts = {
+        check.id for checks in PROFILES.values() for check in checks
+        if check.command.startswith("npm --prefix frontend run")
+    }
+    assert scripts == set(_table()["frontend"])
+
+
+def test_quick_keeps_its_order() -> None:
+    assert [check.id for check in PROFILES["quick"]] == [
+        "platform-install", "rule-bounds", "rule-examples", "env-seams", "workbench", "deployment", "locks",
+        "generated", "deploy-safety", "production-readiness", "architecture", "package-boundaries",
+        "backend-calls", "backend-reads", "frontend-boundaries", "routes-drift", "api-contract", "api-client",
+        "frontend-typecheck",
+    ]
+
+
+@pytest.mark.parametrize("profile", ["full", "release"])
+def test_the_static_checks_come_first_then_the_tests_then_mutation(profile) -> None:
+    order = [check.id for check in PROFILES[profile]]
+    static = order[1:order.index("api-client")]
+    assert order[0] == "platform-install"
+    assert set(static).isdisjoint(_ALONE), "one stretch holds every static check"
+    behind = [
+        "api-client", "frontend-typecheck", "frontend-build", "backend-tests", "decision-examples",
+        "frontend-tests", "diff-mutation", "frontend-diff-mutation",
+    ]
+    if profile == "release":
+        behind += ["api-docs-drift", "conformance"]
+    assert order[len(static) + 1:] == behind
+    assert "decisions" in static
