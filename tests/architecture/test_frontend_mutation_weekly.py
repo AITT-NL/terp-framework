@@ -19,6 +19,7 @@ import sys
 import pytest
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+_NODE = shutil.which("node")
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
 
 import framework_mutation as weekly
@@ -83,8 +84,10 @@ class _Stryker:
     """A stand-in for ``timeout`` and ``node``: it makes the *mutants* that lie on the lines it was
     handed, as Stryker does, and writes them down. Without mutants it writes no report."""
 
-    def __init__(self, root: pathlib.Path, mutants: dict[str, list[dict]] | None = None, *, code: int = 0, said: str = "") -> None:
+    def __init__(self, root: pathlib.Path, mutants: dict[str, list[dict]] | None = None, *, code: int = 0, said: str = "",
+                 aside: dict[str, str] | None = None, tested: tuple[str, ...] = (), healthy: int = 2) -> None:
         self.root, self.mutants, self.code, self.said = root, mutants, code, said
+        self.aside, self.tested, self.healthy = aside, tested, healthy
         self.argv: list[str] = []
         self.config: dict = {}
         self.asked: dict[str, list[tuple[int, int]]] = {}
@@ -101,6 +104,9 @@ class _Stryker:
         copy.mkdir()
         (copy / "limits.ts").write_text("a copy", encoding="utf-8")
         stdout.write(self.said)
+        report = pathlib.Path(self.config["jsonReporter"]["fileName"])
+        if self.aside is not None:
+            report.with_name("set-aside.json").write_text(json.dumps(self.aside), encoding="utf-8")
         if self.mutants is not None:
             files = {}
             for path, mutants in self.mutants.items():
@@ -111,10 +117,9 @@ class _Stryker:
                 ]
                 if made:
                     files[path] = {"source": (pathlib.Path(cwd) / path).read_text(encoding="utf-8"), "mutants": made}
-            tests = {"src/limits.test.ts": {"tests": [{"id": "0"}, {"id": "1"}]}}
-            pathlib.Path(self.config["jsonReporter"]["fileName"]).write_text(
-                json.dumps({"files": files, "testFiles": tests}), encoding="utf-8"
-            )
+            tests = {"src/limits.test.ts": {"tests": [{"id": str(n)} for n in range(self.healthy)]}}
+            tests |= {name: {"tests": [{"id": name}]} for name in self.tested}
+            report.write_text(json.dumps({"files": files, "testFiles": tests}), encoding="utf-8")
         return subprocess.CompletedProcess(argv, self.code)
 
 
@@ -267,8 +272,11 @@ def test_the_configuration_is_the_one_an_app_has_but_for_where_a_package_lies(tm
     app = json.loads(check._config(tmp_path, ["a:1-2"]).read_text(encoding="utf-8"))
     ours = json.loads(_tool().configuration(tmp_path, package, ["a:1-2"], 3).read_text(encoding="utf-8"))
     assert {name for name in ours if ours[name] != app.get(name)} == {
-        "vitest", "tempDirName", "cleanTempDir", "concurrency", "allowConsoleColors", *([] if types else ["checkers"]),
+        "vitest", "tempDirName", "cleanTempDir", "concurrency", "allowConsoleColors", "testRunner", "plugins", "disableBail",
+        *([] if types else ["checkers"]),
     }
+    assert ours["testRunner"] == "terp-set-aside" and ours["disableBail"] is True
+    assert ours["plugins"] == [*app["plugins"], str(_REPO_ROOT / "tools/stryker_set_aside.mjs")]
     assert ours["vitest"] == {"related": False}, "the whole suite, with the configuration vitest finds"
     assert ours["tempDirName"] == str(package.parent), "beside the package, where its modules and neighbours are"
     assert ours["checkers"] == (["terp"] if types else []) and ours["concurrency"] == 3
@@ -391,6 +399,107 @@ def test_a_run_that_leaves_no_report_or_ends_with_an_error_is_no_answer(root: pa
     assert found["problem"] == "Stryker stopped (exit code 0) before it was done. It said: Error: no space left"
     found = _ask(root, _Stryker(root, {"src/limits.ts": [_mutant(3, "Killed")]}, code=1, said="Error: no space left\n"))
     assert found["problem"] == "Stryker stopped (exit code 1) before it was done. It said: Error: no space left"
+
+
+def test_a_test_that_cannot_judge_rewritten_code_is_set_aside_and_named(root: pathlib.Path) -> None:
+    """It reads the source it is about, which Stryker has rewritten; the others go on without it."""
+    _tool()
+    _commit(root, {LIMITS: SOURCE, f"{CONTRACT}/src/text.test.ts": "", f"{CONTRACT}/src/limits.test.ts": ""})
+    aside = {"src/text.test.ts#limits > is written so": "expected 'x' to contain 'y'\n  the rest " + "y" * 400}
+    found = _ask(root, _Stryker(root, {"src/limits.ts": [_mutant(3, "Killed")]}, aside=aside, healthy=99))
+    assert found["problem"] is None and found["caught"] == 1
+    assert found["setAside"] == [
+        {"test": f"{CONTRACT}/src/text.test.ts#limits > is written so", "message": "expected 'x' to contain 'y'"}
+    ]
+    assert found["tests"] == 100, "the ones that judge and the one that does not"
+    assert "They fail on code that mutmut or Stryker has rewritten and not changed" in "\n".join(mutation_report.said([found]))
+
+
+def test_too_many_tests_set_aside_is_no_answer(root: pathlib.Path) -> None:
+    _tool()
+    _commit(root, {LIMITS: SOURCE})
+    aside = {f"src/limits.test.ts#{name}": "no" for name in "ab"}
+    found = _ask(root, _Stryker(root, {"src/limits.ts": [_mutant(3, "Survived")]}, aside=aside, healthy=98))
+    assert found["problem"] == (
+        "2 of 100 tests fail on code that is rewritten and not changed, more than 1 in 100, so the rest is not the "
+        "suite that judges a change"
+    )
+    assert len(found["setAside"]) == 2 and len(found["open"]) == 1, "what it did find is kept"
+
+
+def test_a_test_file_of_which_no_test_ran_is_no_answer(root: pathlib.Path) -> None:
+    """The runner says nothing about a file it could not load when a test of another file fails."""
+    _tool()
+    names = ["broken.test.ts", "deep/other.test.tsx", "limits.test.ts", "text.test.js"]
+    _commit(root, {LIMITS: SOURCE, **{f"{CONTRACT}/src/{name}": "" for name in names}})
+    stryker = _Stryker(root, {"src/limits.ts": [_mutant(3, "Killed")]}, aside={"src/text.test.js#a": "no"},
+                       tested=("src/deep/other.test.tsx",), healthy=200)
+    assert _ask(root, stryker)["problem"] == f"no test ran of {CONTRACT}/src/broken.test.ts"
+
+
+_FAKE_VITEST = """
+const strykerPlugins = [{ kind: "TestRunner", name: "vitest", factory: Object.assign((injector) => ({
+  capabilities: () => "capable", init: async () => {}, dispose: async () => {},
+  dryRun: async () => injector.resolve("dry"), mutantRun: async (options) => options.result,
+}), { inject: ["injector"] }) }];
+module.exports = { strykerPlugins };
+"""
+_USE = """
+import { strykerPlugins } from "%s";
+const [{ kind, name, factory }] = strykerPlugins;
+const [dry, ...results] = JSON.parse(process.argv[2]);
+const values = { dry, options: { timeoutMS: 1, jsonReporter: { fileName: process.cwd() + "/mutation.json" } } };
+// Stryker makes each runner in a process of its own; only the first plays the unchanged code.
+const make = () => factory({ resolve: (name) => values[name] });
+const [first, second] = [make(), make()];
+const answers = [kind, name, factory.inject, first.capabilities(), await first.dryRun({})];
+for (const result of results) answers.push(await second.mutantRun({ timeout: 1, result }));
+console.log(JSON.stringify(answers));
+"""
+
+
+def _play(tmp_path: pathlib.Path, dry: dict, *results: dict) -> list:
+    """What the runner of the weekly run makes of what Stryker's own answers."""
+    plugin = _REPO_ROOT / "tools/stryker_set_aside.mjs"
+    assert plugin.is_file(), "tools/stryker_set_aside.mjs is missing"
+    assert _NODE, "the runner is a Node module: run this suite where node is"
+    module = tmp_path / "node_modules/@stryker-mutator/vitest-runner"
+    module.mkdir(parents=True)
+    (tmp_path / "package.json").write_text("{}", encoding="utf-8")
+    (module / "index.js").write_text(_FAKE_VITEST, encoding="utf-8")
+    (tmp_path / "use.mjs").write_text(_USE % plugin.as_uri(), encoding="utf-8")
+    done = subprocess.run([_NODE, "use.mjs", json.dumps([dry, *results])], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def _ran(name: str, status: str, message: str | None = None) -> dict:
+    return {"id": f"src/a.test.ts#{name}", "name": name, "status": status, "failureMessage": message}
+
+
+def test_the_runner_leaves_out_what_fails_on_the_unchanged_code(tmp_path: pathlib.Path) -> None:
+    good, bad = _ran("good", 0), _ran("bad", 1, "expected 1 to be 2")
+    killed = {"status": "killed", "failureMessage": "no", "nrOfTests": 2}
+    kind, name, inject, capabilities, dry, by_both, by_it, by_another, survived = _play(
+        tmp_path, {"status": "complete", "tests": [good, bad], "mutantCoverage": {"static": {}}},
+        {**killed, "killedBy": [bad["id"], good["id"]]}, {**killed, "killedBy": [bad["id"]]},
+        {**killed, "killedBy": [good["id"]]}, {"status": "survived", "nrOfTests": 2},
+    )
+    assert (kind, name, inject, capabilities) == ("TestRunner", "terp-set-aside", ["injector"], "capable")
+    assert dry["status"] == "complete" and [test["name"] for test in dry["tests"]] == ["good"]
+    assert dry["mutantCoverage"] == {"static": {}}
+    assert json.loads((tmp_path / "set-aside.json").read_text(encoding="utf-8")) == {bad["id"]: "expected 1 to be 2"}
+    assert (by_both["status"], by_both["killedBy"]) == ("killed", [good["id"]])
+    assert by_it == {"status": "survived", "nrOfTests": 2}, "a test that always fails notices nothing"
+    assert by_another["killedBy"] == [good["id"]] and survived["status"] == "survived"
+
+
+def test_the_runner_hands_on_a_suite_that_could_not_run(tmp_path: pathlib.Path) -> None:
+    error = {"status": "error", "errorMessage": "An error occurred outside of a test run: no module"}
+    timeout = {"status": "timeout", "reason": "used 30s of processor time without ending"}
+    *_, dry, answer = _play(tmp_path, error, timeout)
+    assert (dry, answer) == (error, timeout)
+    assert not (tmp_path / "set-aside.json").exists()
 
 
 @pytest.mark.parametrize("version", [None, "9.0.0"], ids=["not installed", "another version"])
