@@ -8,6 +8,12 @@ finds the app's React and router, and is of the release of the screens it opens.
 
 Red is only what is wrong whoever opens the screen. The check writes nothing in the project. The
 served app and the screens open no connection to another host: both refuse it, and name the host.
+
+Then the app opens a second time, as somebody with its lowest role, and the buttons on its pages are
+pressed (ADR 0272). Red is a write that the guard of a module refuses, and a page this person may not
+open: the screen offers what the server never allows them. That round has a Vitest of its own, after
+the first one. So a press that never ends cannot take along what the first round found, and a row
+that a press removes was there while the screens were opened.
 """
 
 from __future__ import annotations
@@ -21,8 +27,9 @@ import shutil
 import subprocess
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor, wait
+from types import MappingProxyType
 from typing import Any
 
 from terp.cli.backend_reads import (
@@ -43,11 +50,15 @@ from terp.cli.decisions import run_program, run_python
 #: How long the check may take, with the time in which the app gets ready.
 SCREENS_SECONDS = 600.0
 
+#: How long the round that presses the buttons may take at most.
+BUTTONS_SECONDS = 300.0
+
 #: What of it is kept for Vitest to start, to end and to report.
 _AROUND_SECONDS = 120.0
 
 #: The test that opens the screens, and what it needs from the frontend's own install.
 _CONFIG = "node_modules/@terpjs/react-core/vitest.screens.config.ts"
+_BUTTONS = "node_modules/@terpjs/react-core/src/screens/buttons.ts"
 NEEDED = {"vitest": "^5.0.0", "jsdom": "^30.0.1"}
 
 #: What `servedApi.ts` of react-core says of a request that nothing answered.
@@ -59,6 +70,11 @@ _SHOWN = 4
 #: Served by the same process as ``backend-reads``, with its own clock and its process number first.
 _SERVE = CHILD.replace("backend_reads_child", "served_app")
 
+_NOT_ALL = "not every button was pressed"
+_NOT_OFFERED = (
+    "Show them only to who may do it: `terp guide frontend`, \"What a person may not do is not offered\". A disabled "
+    "button, or a sentence in its place, is fine too."
+)
 _STAND_IN = "If a browser has what is missing here, give it a stand-in in frontend/vitest.setup.ts."
 
 
@@ -141,6 +157,7 @@ def _served(root: pathlib.Path, scratch: pathlib.Path, limit: float) -> Iterator
                 if over and not {"port", "stopped"} & found.keys():
                     found["ended"] = how_it_ended(serving.result(), root, scratch, ANSWER_SECONDS)
                     break
+            found["is_over"] = lambda: wait([serving], timeout=0.1).done
             yield found
             if "port" in found and wait([serving], timeout=0.1).done:
                 found["ended"] = how_it_ended(serving.result(), root, scratch, ANSWER_SECONDS)
@@ -153,11 +170,13 @@ def _served(root: pathlib.Path, scratch: pathlib.Path, limit: float) -> Iterator
 
 
 def _open(
-    root: pathlib.Path, scratch: pathlib.Path, served: dict[str, Any], limit: float
+    root: pathlib.Path, scratch: pathlib.Path, served: dict[str, Any], limit: float, **person: Any
 ) -> tuple[dict[str, Any], str]:
-    """What the test in react-core found, and what Vitest said where it did not finish."""
+    """What the test in react-core found, and what Vitest said where it did not finish. With a *person* it is
+    the round that presses the buttons."""
     frontend = root / "frontend"
-    given, report = scratch / "screens.json", scratch / "vitest.json"
+    name = "buttons" if person else "screens"
+    given, report = scratch / f"{name}.json", scratch / f"{name}-report.json"
     seconds = max(limit - _AROUND_SECONDS, limit / 2)
     given.write_text(json.dumps({
         "report": str(report),
@@ -165,6 +184,7 @@ def _open(
         "screens": {
             "port": served["port"], "token": served["token"], "rows": served["saved"],
             "page": (frontend / "index.html").read_text(encoding="utf-8"), "limit": round(seconds * 1000),
+            **person,
         },
     }), encoding="utf-8")
     vitest = json.loads((frontend / "node_modules/vitest/package.json").read_text(encoding="utf-8"))
@@ -196,11 +216,30 @@ def _open(
 def _finding(entry: dict[str, Any]) -> str:
     places, more = entry["on"][:_SHOWN], len(entry["on"]) - _SHOWN
     on = "; ".join(places) + (f"; and {more} more" if more > 0 else "")
-    return "\n      ".join([entry["what"], f"on {on}", *entry["lines"][:_SHOWN]])
+    return "\n      ".join([entry["what"], f"on {on}", *entry["lines"][:_SHOWN], *entry.get("repair", ())])
 
 
-def judge(found: dict[str, Any], ended: str, rows: int) -> tuple[int, str]:
-    """The exit code and the text for one report; *ended* is said where the round did not finish."""
+def _press(
+    root: pathlib.Path, scratch: pathlib.Path, served: dict[str, Any], found: dict[str, Any], limit: float
+) -> dict[str, Any]:
+    """What the round of the lowest role found. What keeps it from its end is a note: it says nothing of a button."""
+    lowest = served.get("lowest", {})
+    if "role" not in lowest:
+        return {"notes": [f"no button was pressed: {lowest['without']}"]} if lowest else {}
+    if not (root / "frontend" / _BUTTONS).is_file():
+        return {"notes": ["no button was pressed: the installed @terpjs/react-core is of an older release than this command"]}
+    pressed, ended = _open(
+        root, scratch, served, min(limit, BUTTONS_SECONDS), token=lowest["token"], person=lowest["role"],
+        closed=found.get("closed", []),
+    )
+    notes = [*pressed.get("notes", ()), *([f"{_NOT_ALL}: {ended}"] if ended else ())]
+    return {**pressed, "notes": notes, "role": lowest["role"]}
+
+
+def judge(
+    found: dict[str, Any], ended: str, rows: int, pressed: Mapping[str, Any] = MappingProxyType({})
+) -> tuple[int, str]:
+    """The exit code and the text for both rounds; *ended* is said where the first did not finish."""
     red = [_finding(entry) for entry in found.get("red", ())]
     if ended:
         red.append(ended)
@@ -208,11 +247,23 @@ def judge(found: dict[str, Any], ended: str, rows: int) -> tuple[int, str]:
         f"{found.get('ownOpened', 0)} of the app's {found.get('own', 0)} routes and {found.get('others', 0)} of the "
         f"framework's opened, as an administrator and with {rows} example row(s)"
     )
-    notes = f"\nNot opened or not judged:\n{listed(found['notes'])}" if found.get("notes") else ""
-    if not red:
+    role, offered = pressed.get("role"), [_finding(entry) for entry in pressed.get("red", ())]
+    if role:
+        count += f"; then {pressed.get('pressed', 0)} button(s) pressed as somebody with the lowest role, {role}"
+    left = [*found.get("notes", ()), *pressed.get("notes", ())]
+    notes = f"\nNot opened or not judged:\n{listed(left)}" if left else ""
+    if not red and not offered:
         return 0, f"{count}{notes}"
+    parts = []
+    if red:
+        parts.append(f"{len(red)} thing(s) are wrong with the screens, whoever opens them:\n{listed(red)}")
+    if offered:
+        parts.append(
+            f"{len(offered)} thing(s) on the screens are offered to somebody with the lowest role, {role}, who may not do "
+            f"them:\n{listed(offered)}\n{_NOT_OFFERED}"
+        )
     hint = f"\n{_STAND_IN}" if found.get("threw") else ""
-    return 1, f"{len(red)} thing(s) are wrong with the screens, whoever opens them:\n{listed(red)}\n{count}{notes}{hint}"
+    return 1, "\n".join([*parts, f"{count}{notes}{hint}"])
 
 
 def verify_frontend_screens(
@@ -233,13 +284,19 @@ def verify_frontend_screens(
             if "ended" in served:
                 return served.get("code", 1), f"No screen was opened, because {served['ended']}", {}
             found, ended = _open(root, scratch, served, until - time.monotonic())
-    if "ended" in served:
+            is_over = served["is_over"]()
+            pressed: dict[str, Any] = {}
+            if not is_over and not ended and found.get("ownOpened"):
+                pressed = _press(root, scratch, served, found, until - time.monotonic())
+    if is_over:
         ended = f"while the screens were open, {served['ended']}" + (f"\n{ended}" if ended else "")
         # What then got no answer says nothing more.
         found["red"] = [entry for entry in found.get("red", ()) if NO_ANSWER not in entry["what"]]
         found["notes"] = [note for note in found.get("notes", ()) if NO_ANSWER not in note]
-    code, text = judge(found, ended, served.get("rows", 0))
+    elif "ended" in served:
+        pressed["notes"] = [*pressed.get("notes", ()), f"{_NOT_ALL}: {served['ended']}"]
+    code, text = judge(found, ended, served.get("rows", 0), pressed)
     return code, text if code or "\n" not in text else f"{note_prefix}{text}", {}
 
 
-__all__ = ["NEEDED", "NO_ANSWER", "SCREENS_SECONDS", "judge", "verify_frontend_screens"]
+__all__ = ["BUTTONS_SECONDS", "NEEDED", "NO_ANSWER", "SCREENS_SECONDS", "judge", "verify_frontend_screens"]
