@@ -372,6 +372,12 @@ describe("what is not red", () => {
     expect(sent.filter((one) => one === SAVES)).toHaveLength(2);
   });
 
+  it("a read that a press asks for, which this person may not have", async () => {
+    const Reads = () => <Nothing><Button onClick={() => void fetch("/api/v1/costs/")}>Costs</Button></Nothing>;
+    const found = await press({ "/": Reads }, { api: { "GET /api/v1/costs/": guarded() } });
+    expect(found).toMatchObject({ red: [], notes: [], pressed: 1 });
+  });
+
   it("a page that only its address leads to, the menu, a tab, the trail, and what is not shown", async () => {
     const pressed: string[] = [];
     const Tabbed = () => (
