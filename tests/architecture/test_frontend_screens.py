@@ -153,17 +153,18 @@ def _lowest(node: pathlib.Path) -> dict:
 
 
 def test_the_buttons_are_pressed_in_a_vitest_of_their_own_as_the_lowest_role(tmp_path, node, monkeypatch):
-    """After the screens, and with the routes that nobody may open: what leads there is told already."""
+    """After the screens, and with the routes that nobody may open and those that did not: they are told already."""
     root = _frontend(figures(tmp_path / "project"))
-    monkeypatch.setenv("FAKE_REPORT", _report(FOUND | {"closed": ["/old"]}))
+    monkeypatch.setenv("FAKE_REPORT", _report(FOUND | {"closed": ["/old"], "unopened": ["/old", "/broken"]}))
     code, text = _verify(root)
     assert code == 0, text
     seen, first = _lowest(node), json.loads(node.read_text(encoding="utf-8"))
     assert (first["role"], seen["role"], seen["status"]) == ("admin", "viewer", 200)
     assert seen["argv"] == first["argv"] and seen["cwd"] == first["cwd"]
     changed = {name for name, value in seen["given"]["screens"].items() if value != first["given"]["screens"].get(name)}
-    assert changed == {"token", "person", "closed", "limit"}
+    assert changed == {"token", "person", "closed", "unopened", "limit"}
     assert (seen["given"]["screens"]["person"], seen["given"]["screens"]["closed"]) == ("viewer", ["/old"])
+    assert seen["given"]["screens"]["unopened"] == ["/old", "/broken"]
     assert seen["given"]["screens"]["limit"] == 180_000
     assert seen["given"]["report"] != first["given"]["report"]
 

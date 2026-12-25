@@ -567,6 +567,7 @@ describe("what is wrong whoever opens the screen is red", () => {
       'nobody may open it: it asks for permission "desk.shut", which the administrator of this check does not have',
     ]);
     expect(found.closed, "the round of the buttons cannot leave them out").toEqual(["/closed", "/shut"]);
+    expect(found.unopened, "the round of the buttons would say it again").toEqual(["/closed", "/shut"]);
   });
 
   it("a menu entry, a link and a redirect to an address no route opens", async () => {

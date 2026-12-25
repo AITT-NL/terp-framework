@@ -5,7 +5,7 @@
  */
 import { useNavigate } from "@tanstack/react-router";
 import type { ModuleRoute, NavItem } from "@terpjs/contract";
-import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -91,7 +91,7 @@ async function press(screens: Screens, { nav, api = {}, given, start, ...options
     if (answer === undefined) return Response.json({ code: "not_found", detail: "Not found" }, { status: 404 });
     if (typeof answer !== "function") return Response.json(answer);
     return answer({ body: init.body === undefined ? "" : new TextDecoder().decode(init.body as ArrayBuffer) });
-  }, "a-token", "/nowhere", moved);
+  }, "a-token", given?.root ?? "/nowhere", moved);
   likeABrowser(served.fetch);
   const observer = new MutationObserver(moved);
   observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
@@ -105,7 +105,7 @@ async function press(screens: Screens, { nav, api = {}, given, start, ...options
   };
   await pressButtons({
     page: PAGE, api: served, rows: [], root: "/nowhere", strays: [], lacking: [], moves, found, limit: 120_000, patience: 300,
-    answerMs: 400, screenMs: 20_000, person: "viewer", closed: [],
+    answerMs: 400, screenMs: 20_000, person: "viewer", closed: [], unopened: [],
     importsSettled: vi.dynamicImportSettled,
     start: start ?? (async () => {
       renderTerpApp({ title: "Desk", adminArea: false, modules: { "./modules/desk/module.tsx": desk }, ...options });
@@ -251,6 +251,112 @@ describe("a button that is always refused is red", () => {
     ]);
   });
 
+  it("each button, link and choice of a row on one address, and each of them once for all the rows", async () => {
+    const orders = [{ id: ROW, name: "Big order", state: "Draft" }, { id: OTHER, name: "Small one", state: "Closed" }];
+    const Row = ({ id, name, state }: typeof orders[number]) => {
+      const go = useNavigate();
+      const change = useSend("PATCH", `/api/v1/orders/${id}`);
+      const edit = `/orders/${id}/edit` as never;
+      return (
+        <li>
+          <Button onClick={() => void go({ to: edit })}>{name}</Button>
+          <Link to={edit}>Edit</Link><Link to={edit}>Copy</Link>
+          {/* The one row has a button that the other one does not have, in the same place. */}
+          {state === "Draft" ? <Button onClick={() => void change()}>Approve</Button> : <Button onClick={() => void change()}>Reopen</Button>}
+          <Button onClick={() => void change()}>{`Remind of ${name}, 12-05`}</Button>
+          <Button onClick={() => void change()}>Draft</Button><Button onClick={() => void change()}>Closed</Button>
+          <PageActions overflow={[{ label: "Keep", onSelect: () => void change() }, { label: "Forget", onSelect: () => void change() }]} />
+        </li>
+      );
+    };
+    const List = () => {
+      const [rows, show] = useState<typeof orders>([]);
+      useEffect(() => void fetch("/api/v1/orders/").then(async (answer) => show(await answer.json())), []);
+      return <Nothing><ul>{rows.map((row) => <Row key={row.id} {...row} />)}</ul></Nothing>;
+    };
+    const found = await press({ "/": List, "/orders/:orderId/edit": [Home, { role: "editor" }] }, { api: {
+      "GET /api/v1/orders/": orders, [`PATCH /api/v1/orders/${ROW}`]: guarded(), [`PATCH /api/v1/orders/${OTHER}`]: guarded(),
+    } });
+    const names = said(found).map((what) => what.replace(/^the (button|link) /, "").replace(/ (sends|leads).*$/, "").replace(/^"[^"]*" and then /, ""));
+    expect(names.sort()).toEqual([
+      '"Approve"', '"Big order"', '"Closed"', '"Copy"', '"Draft"', '"Edit"', '"Forget"', '"Keep"', '"Remind of Big order, 12-05"', '"Reopen"',
+    ]);
+  }, 30_000);
+
+  /** A button whose write goes out, or goes out again, only once its page is left. */
+  function SendsLater({ label, atOnce }: { label: string; atOnce: boolean }) {
+    const send = useSend();
+    const isPressed = useRef(false);
+    useEffect(() => () => {
+      if (isPressed.current) void send();
+    }, []);
+    return <Button onClick={() => { isPressed.current = true; if (atOnce) void send(); }}>{label}</Button>;
+  }
+
+  it("a write that the app sends once more by itself", async () => {
+    const found = await press({ "/": () => <Nothing><SendsLater label="Save" atOnce /></Nothing> }, { api: { [SAVES]: guarded() } });
+    expect(only(found).what).toBe('the button "Save" sends POST /api/v1/orders/, which needs the role editor');
+    expect(found.notes).toEqual([]);
+  });
+
+  it("a write that another button sends as well, a while after its press", async () => {
+    const Late = () => <Nothing><SendsLater label="Later" atOnce={false} /></Nothing>;
+    const found = await press({ "/": Late, "/next": () => <Nothing><Sends /></Nothing> }, { api: { [SAVES]: guarded() } });
+    expect(only(found)).toMatchObject({ what: 'the button "Save" sends POST /api/v1/orders/, which needs the role editor', on: ["/next (View1)"] });
+    expect(sent.filter((one) => one === SAVES)).toHaveLength(3);
+  });
+
+  it("with its line and its repair once, however many buttons and pages have it", async () => {
+    const Save = () => <Button onClick={() => void fetch("/api/v1/orders/", { method: "POST" })}>Save</Button>;
+    const Twice = () => <Nothing><Stack as="form"><Input aria-label="Name" /><Save /><Save /></Stack></Nothing>;
+    const found = await press({ "/": Twice, "/again": () => <Nothing><Save /></Nothing> }, {
+      api: { [SAVES]: guarded() }, given: { root: import.meta.url.replace(/^file:\/\/|\/[^/]*$/g, "") },
+    });
+    const finding = only(found);
+    expect(finding.lines).toHaveLength(1);
+    expect(finding.repair).toEqual([AROUND, 'or, if / is only for that, put role: "editor" on its route in module.tsx']);
+  });
+
+  it("a form names what leads to it: a button too, and neither itself nor an entry of the menu that asks already", async () => {
+    const Start = () => {
+      const go = useNavigate();
+      return <Nothing><Button onClick={() => void go({ to: "/orders/new" as never })}>Register</Button></Nothing>;
+    };
+    const Form = () => <><OrderForm /><Link to={"/orders/new" as never}>Begin again</Link></>;
+    const found = await press({ "/": Start, "/orders/new": Form }, {
+      api: { [SAVES]: guarded() },
+      nav: [{ label: "New", to: "/orders/new", role: "editor" }, { label: "Add", to: "/orders/new", permission: "orders.add" as never }],
+    });
+    expect(only(found).repair![1]).toBe('or, if /orders/new is only for that, put role: "editor" on its route in module.tsx, '
+      + 'and <Authorized action="write" module="desk"> around what leads there: "Register" on / (View0)');
+  });
+
+  it("behind a box that must be ticked and an urgent question, and what is written already stays", async () => {
+    const bodies: string[] = [];
+    const Asks = () => {
+      const [open, setOpen] = useState(false);
+      const [agreed, agree] = useState(false);
+      const [code, write] = useState("");
+      const send = useSend();
+      return (
+        <Nothing>
+          <Stack as="form" onSubmit={(event: { preventDefault: () => void }) => { event.preventDefault(); setOpen(true); }}>
+            <input type="checkbox" aria-label="Agreed" required checked={agreed} onChange={(event) => agree(event.target.checked)} />
+            <input aria-label="Code" readOnly value={code} onInput={(event) => write(event.currentTarget.value)} />
+            <Button type="submit">Send</Button>
+          </Stack>
+          {open && <div role="alertdialog"><Button onClick={() => void send({ agreed, code })}>Yes</Button></div>}
+        </Nothing>
+      );
+    };
+    const found = await press({ "/": Asks }, { api: { [SAVES]: ({ body }: { body: string }) => {
+      bodies.push(body);
+      return guarded()();
+    } } });
+    expect(only(found).what).toBe('the button "Send" and then "Yes" sends POST /api/v1/orders/, which needs the role editor');
+    expect(JSON.parse(bodies[0]!)).toEqual({ agreed: true, code: "" });
+  });
+
   it("behind a question, a choice of a menu, and a question of the browser itself", async () => {
     const Asks = () => {
       const [open, setOpen] = useState(false);
@@ -364,6 +470,35 @@ describe("what is not red", () => {
     expect(found).toMatchObject({ done: true, red: [], notes: [], pressed: 0 });
     expect(sent).not.toContain("pressed");
     expect(sent).not.toContain(SAVES);
+  });
+
+  it("a link that is disabled, that downloads or that leads to another host, and a choice that is disabled", async () => {
+    const Links = () => {
+      const [open, setOpen] = useState(false);
+      return (
+        <Nothing>
+          <Link to={"/closed" as never} aria-disabled="true">Not for you</Link>
+          <a href="/closed" download>Get it</a>
+          <a href="https://example.com/closed">Elsewhere</a>
+          <button onClick={() => setOpen(true)}>More</button>
+          {open && <div role="menu"><button role="menuitem" aria-disabled="true" onClick={() => sent.push("chosen")}>Close</button></div>}
+        </Nothing>
+      );
+    };
+    const found = await press({ "/": Links, "/closed": [Home, { role: "editor" }] });
+    expect(found).toMatchObject({ red: [], notes: [], pressed: 1 });
+    expect(sent).not.toContain("chosen");
+  });
+
+  it("what a style on the page hides", async () => {
+    const Hidden = () => (
+      <Nothing>
+        <div style={{ display: "none" }}><Sends /><Link to={"/closed" as never}>Closed</Link></div>
+        <div style={{ visibility: "hidden" }}><Sends /><Link to={"/closed" as never}>Closed</Link></div>
+      </Nothing>
+    );
+    const found = await press({ "/": Hidden, "/closed": [Home, { role: "editor" }] }, { api: { [SAVES]: guarded() } });
+    expect(found).toMatchObject({ red: [], notes: [], pressed: 0 });
   });
 
   it.each([403, 404, 409, 422, 500])("a write that answers %i for a reason of its own", async (status) => {
@@ -533,6 +668,18 @@ describe("a press leaves the next screen as it was", () => {
     expect(found.notes).toEqual(['/ (View0): its other buttons were not pressed: it did not open again after "Remove"']);
   });
 
+  it("one after which this person may not open the page any more is named", async () => {
+    let permissions = ["desk.work"];
+    const GivesUp = () => {
+      const { refresh } = useAuth();
+      return <Nothing><Button onClick={() => { permissions = []; void refresh(); }}>Give it up</Button><Sends /></Nothing>;
+    };
+    const found = await press({ "/": [GivesUp, { permission: "desk.work" as never }] }, {
+      api: { "GET /api/v1/me/": () => Response.json({ ...VIEWER, permissions }), [SAVES]: guarded() },
+    });
+    expect(found).toMatchObject({ red: [], notes: ['/ (View0): its other buttons were not pressed: it did not open again after "Give it up"'] });
+  });
+
   it("one that puts its own button away for good does not hide the next one", async () => {
     let isNew = true;
     const Tip = () => {
@@ -571,17 +718,77 @@ describe("where the round ends early, it says so", () => {
     expect(found).toMatchObject({ red: [], pressed: 40, notes: ["/ (View0): 40 of its buttons were pressed, and it has more"] });
   });
 
-  it("when the time is over, and when screens do not come to rest", async () => {
-    const late = await press({ "/": () => <Nothing><Sends /></Nothing>, "/a": Home }, { given: { limit: 0 } });
-    expect(late).toMatchObject({ done: true, red: [], pressed: 0, notes: ["the buttons on 1 screen(s) were not pressed: the time was over"] });
+  const Stuck = () => <Page title="Stuck"><div aria-busy="true" /></Page>;
+  const Saves = () => <Nothing><Sends /></Nothing>;
+  const Refused = () => <Nothing><ErrorState title="You may not see this" /></Nothing>;
+
+  it("when the time is over before every screen was opened", async () => {
+    const late = await press({ "/": Saves, "/a": Saves }, { given: { limit: 0 } });
+    expect(late).toMatchObject({ done: true, red: [], pressed: 0, notes: ["not every button on 2 screen(s) was pressed: the time was over"] });
   });
 
-  it("when screens do not come to rest", async () => {
-    const Stuck = () => <Page title="Stuck"><div aria-busy="true" /></Page>;
+  it("when the time is over in the middle of the last page, before the links are followed", async () => {
+    const now = performance.now.bind(performance);
+    let late = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now() + late);
+    const Slow = () => <Nothing><Button onClick={() => { late = 200_000; }}>Wait</Button><Sends /><Link to={"/closed" as never}>Closed</Link><Link to={"/more" as never}>More</Link></Nothing>;
+    const found = await press({ "/more": Home, "/": Slow, "/closed": [Home, { role: "editor" }] }).finally(() => clock.mockRestore());
+    expect(found).toMatchObject({ done: true, red: [], pressed: 1 });
+    expect(found.notes).toEqual([
+      "not every button on 2 screen(s) was pressed: the time was over",
+      "1 link(s) to a page that asks for a role or a permission were not followed: the time was over",
+    ]);
+  });
+
+  it("when screens do not come to rest, with the screens that were not tried after them", async () => {
     const screens = Object.fromEntries(["a", "b", "c", "d", "e"].map((name) => [`/${name}`, Stuck]));
-    const found = await press({ "/": () => <Nothing><Sends /></Nothing>, ...screens }, { given: { patience: 30 } });
-    expect(found).toMatchObject({ red: [], pressed: 0, notes: ["the buttons on 1 screen(s) were not pressed: too many screens did not come to rest"] });
+    const found = await press({ "/": Saves, ...screens, "/f": Saves, "/g": Saves }, { given: { patience: 30 } });
+    expect(found).toMatchObject({ done: true, red: [], pressed: 0 });
+    expect(found.notes).toEqual([
+      "5 screen(s) did not open for the role viewer, so no button on them was pressed: /a (View1); /b (View2); /c (View3); and 2 more",
+      "not every button on 3 screen(s) was pressed: 5 screens did not come to rest",
+    ]);
   }, 30_000);
+
+  it("with the reason that holds, where one screen did not come to rest and the time was over", async () => {
+    const found = await press({ "/": Stuck, "/a": Saves }, { given: { patience: 30, limit: 0 } });
+    expect(found.notes).toEqual([
+      "1 screen(s) did not open for the role viewer, so no button on them was pressed: / (View0)",
+      "not every button on 1 screen(s) was pressed: the time was over",
+    ]);
+  });
+
+  it("for a screen that does not open for this person, and not where that is no news", async () => {
+    const Sees = () => {
+      const go = useNavigate();
+      useEffect(() => void go({ to: "/" as never }), []);
+      return <Nothing />;
+    };
+    const found = await press({
+      "/": Home, "/costs": Refused, "/orders/:orderId": Home, "/closed": [Home, { role: "editor" }], "/leads": Sees, "/broken": Refused,
+    }, { given: { unopened: ["/broken"] } });
+    expect(found).toMatchObject({
+      red: [], notes: ["2 screen(s) did not open for the role viewer, so no button on them was pressed: /costs (View1); /orders/:orderId (View2)"],
+    });
+  });
+
+  it("for an app of which no page opens for this person", async () => {
+    const found = await press({ "/": [Home, { role: "editor" }], "/a": [Saves, { role: "editor" }] }, { api: { [SAVES]: guarded() } });
+    expect(found).toMatchObject({
+      done: true, red: [], pressed: 0,
+      notes: ["2 screen(s) did not open for the role viewer, so no button on them was pressed: / (View0); /a (View1)"],
+    });
+  });
+
+  it("for a page that opened once and not again", async () => {
+    let opened = 0;
+    const Once = () => {
+      useEffect(() => { opened += 1; }, []);
+      return opened > 0 ? <Refused /> : <Nothing><Sends /></Nothing>;
+    };
+    const found = await press({ "/": Home, "/once": Once }, { api: { [SAVES]: guarded() } });
+    expect(found).toMatchObject({ red: [], notes: ["/once (View1): its buttons were not pressed: it did not open again"] });
+  });
 
   it("for an app that does not open for this person", async () => {
     const start = async () => createRoot(document.getElementById("root")!).render(<p>Hello</p>);
