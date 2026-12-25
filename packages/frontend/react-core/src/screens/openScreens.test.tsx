@@ -305,12 +305,14 @@ describe("an app that works is green", () => {
           { value: "a", label: "A", content: "First" }, { value: "b", label: "B", content: <Second /> },
           { value: "c", label: "C", content: <Never />, disabled: true },
         ]} />
+        <button role="tab" aria-disabled="true" onClick={() => pressed.push("closed")}>D</button>
       </Page>
     );
     const Never = () => { throw new Error("Nobody can press this."); };
     const found = await open({ "/": Home, "/form": Form, "/list": List, "/orders/:orderId": Order }, { api: ORDERS });
     expect(found).toMatchObject({ red: [], notes: [], own: 4, ownOpened: 4 });
     expect(pressed).toContain("tab");
+    expect(pressed).not.toContain("closed");
   });
 
   it("opens a route that takes the rest of an address, and ten written addresses of one route at most", async () => {
@@ -479,6 +481,19 @@ describe("what is wrong whoever opens the screen is red", () => {
       ["it leads to /lost, which no route opens", "the first row on /orders (View3)"],
       ["it shows an error: No tab", '/shows (View4), tab "B"'],
     ]);
+  });
+
+  it("a screen that failed, without what its row and its tabs lead to", async () => {
+    const Breaks = () => { throw new Error("The tab breaks."); };
+    const Failed = () => (
+      <Page title="Failed">
+        <Asks path="/api/v1/wrong" />
+        <Orders onRowClick={() => window.history.pushState(null, "", "/lost")} />
+        <Tabs tabs={[{ value: "a", label: "A", content: "First" }, { value: "b", label: "B", content: <Breaks /> }]} />
+      </Page>
+    );
+    const found = await open({ "/": Home, "/failed": Failed }, { api: { "/api/v1/wrong": refused(422, "Not so many.") } });
+    expect(only(found)).toMatchObject({ what: expect.stringMatching(/^GET \/api\/v1\/wrong answers 422 /), on: ["/failed (View1)"] });
   });
 
   it("a guessed id over which the API fails, or that never reaches it, once", async () => {

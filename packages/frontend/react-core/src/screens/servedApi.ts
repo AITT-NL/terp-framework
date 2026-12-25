@@ -275,11 +275,6 @@ function length(name: string) {
   };
 }
 
-function viewBox(this: Element) {
-  const [x = 0, y = 0, width = 0, height = 0] = (this.getAttribute("viewBox") ?? "").split(/[\s,]+/).map((part) => Number(part) || 0);
-  return { baseVal: { x, y, width, height }, animVal: { x, y, width, height } };
-}
-
 /** jsdom works out no place for what is moved, so it stands where it would without. */
 const transform = () => ({ baseVal: { numberOfItems: 0, consolidate: () => null }, animVal: { numberOfItems: 0 } });
 
@@ -342,7 +337,7 @@ export function likeABrowser(fetch: typeof globalThis.fetch): void {
   fill(SVGElement.prototype, {
     getBBox: box, getTotalLength: () => 0, getPointAtLength: box, getComputedTextLength: () => 0,
   });
-  for (const [name, get] of Object.entries({ width: length("width"), height: length("height"), viewBox, transform })) {
+  for (const [name, get] of Object.entries({ width: length("width"), height: length("height"), transform })) {
     if (!(name in SVGElement.prototype)) Object.defineProperty(SVGElement.prototype, name, { get, configurable: true });
   }
   fill(Range.prototype, { getClientRects: () => [], getBoundingClientRect: box });

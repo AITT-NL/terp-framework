@@ -101,11 +101,14 @@ import http from "node:http";
 export const ask = (address) => new Promise((come, fail) => { http.get(address, come).on("error", fail); });
 `,
 };
-/** A package with a build for browsers, of which Node takes the other one. */
+/** Packages with a build for browsers, of which Node takes the other one: by a file, and by a condition. */
 const WRITER = {
   "node_modules/writer/package.json": '{"name":"writer","version":"1.0.0","type":"module","main":"./index.js","browser":{"./index.js":"./web.js"}}',
   "node_modules/writer/index.js": 'export const write = () => { throw new Error("This is for the web."); };\n',
   "node_modules/writer/web.js": 'export const write = () => "written";\n',
+  "node_modules/reader/package.json": '{"name":"reader","version":"1.0.0","type":"module","exports":{".":{"import":{"browser":"./web.js","default":"./index.js"}}}}',
+  "node_modules/reader/index.js": 'export const read = () => { throw new Error("This is for the web too."); };\n',
+  "node_modules/reader/web.js": 'export const read = () => "read";\n',
 };
 const PAGE = '<!doctype html><html lang="nl"><head><meta name="look" content="calm"></head><body><div id="root"></div><script type="module" src="./src/main.tsx"></script></body></html>';
 
@@ -171,12 +174,14 @@ it("runs the scripts of the page, has the settings of the build, and knows a pac
     "src/main.tsx": main({
       "/": 'if (wide !== 3 || import.meta.env.VITE_DESK.length !== 3) throw new Error("It has no settings.");',
       "/write": "write();",
-    }, 'import { write } from "writer";\ndeclare const wide: number;'),
+      "/read": "read();",
+    }, 'import { read } from "reader";\nimport { write } from "writer";\ndeclare const wide: number;'),
   }, { limit: 40_000 });
-  expect(found).toMatchObject({ done: true, red: [], own: 2, ownOpened: 1 });
+  expect(found).toMatchObject({ done: true, red: [], own: 3, ownOpened: 1 });
   expect(found.notes).toEqual([
     "index.html has a script that this check does not run: /gone.js",
     expect.stringMatching(/^\/write \(V1\): it throws Error: This is for the web\..*; not judged, the package writer has another build for browsers/),
+    expect.stringMatching(/^\/read \(V2\): it throws Error: This is for the web too\..*; not judged, the package reader has another build for browsers/),
   ]);
 }, 180_000);
 
