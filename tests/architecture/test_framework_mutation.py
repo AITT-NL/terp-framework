@@ -14,6 +14,7 @@ import re
 import runpy
 import subprocess
 import sys
+import tomllib
 
 import pytest
 import terp_spec
@@ -22,6 +23,8 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "tools"))
 
 import framework_mutation as tool
+
+from terp.cli.cpus import usable_cpus
 
 ARCH = "packages/backend/arch/src/terp/arch"
 CALC = f"{ARCH}/calc.py"
@@ -87,6 +90,7 @@ def _commit(root: pathlib.Path, files: dict[str, str]) -> str:
 
 
 def _place(path: str, line: int) -> dict:
+    """A place left open, before `mutation_report.py` says of which commit its line is."""
     return {"package": "arch", "path": path, "line": line, "function": "f", "change": "- a\n+ b", "why": "no test runs it"}
 
 
@@ -178,6 +182,20 @@ def test_a_place_left_open_is_followed_to_where_it_is_now(tmp_path: pathlib.Path
     assert found[0] == _place(CALC, 1), "what else was noted of a place stays with it"
 
 
+def test_each_place_is_followed_from_the_commit_its_line_is_of(tmp_path: pathlib.Path) -> None:
+    """After a red week the run asks from an older commit than the one it found a place on, and
+    a package that did not answer has its places from the week before."""
+    asked_lines = _part("asked_lines")
+    first = _commit(tmp_path, {CALC: _numbered(1, 2, 3)})
+    second = _commit(tmp_path, {CALC: "a = 1\n" + _numbered(1, 2, 3)})
+    _commit(tmp_path, {CALC: "b = 1\na = 1\n" + _numbered(1, 2, 3)})
+    # The same line of code, `x2`, as each of the two commits had it.
+    places = [{**_place(CALC, 2), "commit": first}, {**_place(CALC, 3), "commit": second}]
+    lines, found = asked_lines(tmp_path, tool.package_files(tmp_path, "arch"), first, places)
+    assert lines == {CALC: {1, 2}}
+    assert [place["line"] for place in found] == [4, 4]
+
+
 def test_a_package_that_gained_nothing_starts_nothing_and_says_so(tmp_path: pathlib.Path) -> None:
     ask = _part("ask")
     root = tmp_path / "repo"
@@ -249,13 +267,25 @@ def test_the_copy_lays_each_package_out_where_mutmut_imports_from(tmp_path: path
     assert (tree / "packages/backend/core/src/terp/core/a.py").is_file(), "the tests read the original layout"
     assert not (tree / "node_modules").exists() and not (tree / "ignored.py").exists()
     assert (tree / "tests/test_new.py").is_file(), "a test that is written and not added yet is asked too"
-    config = (tree / "pyproject.toml").read_text()
-    assert 'source_paths = ["src/terp/core/a.py"]' in config
-    assert 'pytest_add_cli_args_test_selection = ["tests", "apps/example/tests"]' in config
-    assert '"uv.lock"' in config.partition("also_copy = ")[2].splitlines()[0]
-    # The stats, the clean run and each mutant run the suite in a process none of the others ran
-    # it in: a test that declares a table in its body fails the second time in one.
-    assert 'process_isolation = "forkserver"' in config
+    config = tomllib.loads((tree / "pyproject.toml").read_text())["tool"]["mutmut"]
+    workers = ["-n", str(usable_cpus())]
+    assert config == {
+        "source_paths": ["src/terp/core/a.py"],
+        "also_copy": [".git", ".gitignore", "packages", "src", "tests", "uv.lock"],
+        "pytest_add_cli_args_test_selection": ["tests", "apps/example/tests"],
+        # The clock catches a mutant that never ends. The plugin sets aside what cannot judge.
+        "pytest_add_cli_args": ["-p", "no:cacheprovider", "-p", "tools.mutation_plugin", "-p", "terp.core._testing_clock"],
+        "pytest_add_cli_args_stats_run": workers,
+        "pytest_add_cli_args_clean_run": workers,
+        "disable_mutation_types": ["string.wrap", "string.lower", "string.upper"],
+        "do_not_mutate_patterns": [tool.UNMUTABLE],
+        "timeout_constant": 10.0,
+        "use_git_change_detection": False,
+        "track_dependencies": False,
+        # The stats, the clean run and each mutant run the suite in a process none of the others ran
+        # it in: a test that declares a table in its body fails the second time in one.
+        "process_isolation": "forkserver",
+    }
 
 
 def test_a_checkout_without_a_lock_is_laid_out_too(tmp_path: pathlib.Path) -> None:
@@ -321,6 +351,7 @@ def _asked(tmp_path: pathlib.Path, mutmut: _Mutmut, lines: int, *, places=(), ne
     root = tmp_path / "repo"
     before = _commit(root, {"pyproject.toml": "", "tests/test_x.py": "", **({} if new else {CALC: _numbered(*range(1, lines + 1))})})
     _commit(root, {CALC: _numbered(*range(1, lines + 1))})
+    places = [{**place, "commit": before} for place in places]
     return ask(root, tmp_path / "work", "arch", since=before, places=places, run=mutmut, **options)
 
 
@@ -357,6 +388,21 @@ def test_a_process_may_keep_what_it_compiled(tmp_path: pathlib.Path, monkeypatch
 
 
 @pytest.mark.usefixtures("_scratch_contracts")
+def test_mutmut_imports_from_the_copy_and_is_told_to_stop_in_time(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PYTHONPATH", "/elsewhere")
+    monkeypatch.setenv("MALLOC_ARENA_MAX", "7")
+    mutmut = _Mutmut({1: 1})
+    assert _asked(tmp_path, mutmut, 1, minutes=5)["problem"] is None
+    # SIGINT, so that mutmut ends its workers and the tool still writes what it found.
+    assert mutmut.argv[:4] == ["timeout", "--signal=INT", f"--kill-after={tool.GRACE_MINUTES}m", "5m"]
+    assert mutmut.argv[4:8] == [sys.executable, "-m", "mutmut", "run"]
+    mutants = tmp_path / "work/arch/mutants"
+    paths = [mutants / "contracts", mutants / "src", mutants]
+    assert mutmut.env["PYTHONPATH"].split(os.pathsep) == [*map(str, paths), "/elsewhere"], "the copy's contracts first"
+    assert mutmut.env["MALLOC_ARENA_MAX"] == "1"
+
+
+@pytest.mark.usefixtures("_scratch_contracts")
 def test_a_mutant_that_was_asked_and_has_no_result_is_no_answer(tmp_path: pathlib.Path) -> None:
     found = _asked(tmp_path, _Mutmut({1: 1, 2: None, 3: 0}, exit_code=124), 3, minutes=7)
     assert found["problem"] == (
@@ -390,6 +436,25 @@ def test_mutants_that_are_not_drawn_are_counted_and_are_no_finding(tmp_path: pat
     assert (found["problem"], found["asked"], found["notAsked"], found["caught"]) == (None, 4, 6, 4)
     assert (found["open"], found["noVerdict"]) == ([], [])
     assert mutmut.argv[1:6] == ["-m", "mutmut", "run", "--max-children", "3"] and len(mutmut.argv[6:]) == 4
+
+
+@pytest.mark.usefixtures("_scratch_contracts")
+def test_the_week_after_a_red_one_draws_others(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """It asks from the same commit, and an open place would be left out each time otherwise."""
+    monkeypatch.setattr(tool, "CAP", 20)
+    root = tmp_path / "repo"
+    before = _commit(root, {"pyproject.toml": "", "tests/test_x.py": ""})
+    _commit(root, {CALC: _numbered(*range(1, 201))})
+
+    def drawn() -> list[str]:
+        mutmut = _Mutmut(dict.fromkeys(range(1, 201), 1))
+        assert tool.ask(root, tmp_path / "work", "arch", since=before, run=mutmut)["asked"] == 20
+        return mutmut.argv[6:]
+
+    first = drawn()
+    assert first == drawn(), "the same commit draws the same"
+    _commit(root, {"tests/test_x.py": "# another week\n"})
+    assert set(first) != set(drawn())
 
 
 @pytest.mark.usefixtures("_scratch_contracts")
@@ -513,6 +578,17 @@ def test_a_healthy_test_that_needs_long_does_not_catch_a_mutant(
     of_product = [place["why"] for place in found["open"] if place["function"] == "product"]
     assert of_product and set(of_product) == {"survived every test that runs it"}
     assert (found["caught"], found["noVerdict"]) == (0, [])
+
+
+def test_a_mutant_that_never_ends_is_caught(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """By the processor time it used. mutmut's own limit is on the clock, and that is no verdict."""
+    found = _really_asked(tmp_path, monkeypatch, {
+        "conftest.py": "from terp.core import _testing_clock as clock\n\nclock.LEAST = 1.0\n",
+        CALC: "def down(n):\n    steps = 0\n    while n > 0:\n        n -= 1\n        steps += 1\n    return steps\n",
+        "tests/test_calc.py": "from terp.arch.calc import down\n\n\ndef test_down():\n    assert down(3) == 3\n",
+    })
+    assert (found["problem"], found["open"], found["noVerdict"]) == (None, [], [])
+    assert found["caught"] == found["asked"] > 0
 
 
 def test_a_fault_of_the_plugin_ends_the_run_and_catches_nothing(

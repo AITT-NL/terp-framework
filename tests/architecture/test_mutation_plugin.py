@@ -162,8 +162,13 @@ def test_the_rewritten_code_is_compiled_once_before_a_worker_starts(tmp_path: pa
     assert code == 0 and "1 passed" in said and "skipped" not in said, said
 
 
-def test_a_system_that_does_not_say_what_a_process_uses_notes_the_programs_alone(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("own", "most"),
+    [({}, 12), ({"Data": 40, "Peak": 30, "Size": 20}, 50), ({"Data": 1, "Peak": 1, "Size": 1}, 12)],
+    ids=["a system that does not say", "the process itself", "a program it started"],
+)
+def test_the_most_memory_a_process_or_a_program_of_it_needed_is_noted(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, own: dict[str, int], most: int
 ) -> None:
     assert (_REPO_ROOT / "tools" / "mutation_plugin.py").is_file(), "tools/mutation_plugin.py is missing"
     sys.path.insert(0, str(_REPO_ROOT / "tools"))
@@ -171,9 +176,9 @@ def test_a_system_that_does_not_say_what_a_process_uses_notes_the_programs_alone
 
     monkeypatch.setenv("TERP_MUTATION_NOTES", str(tmp_path))
     monkeypatch.setattr(plugin, "_failures_count", False)
-    monkeypatch.setattr(plugin.clock, "_memory", lambda pid: {})
+    monkeypatch.setattr(plugin.clock, "_memory", lambda pid: own)
     monkeypatch.setattr(plugin.clock, "_programs", 12)
     monkeypatch.setattr(plugin.clock, "_used", {"a": 1.0})
     plugin.pytest_sessionfinish()
     (path,) = tmp_path.iterdir()
-    assert json.loads(path.read_text(encoding="utf-8")) == [{"a": 1.0}, 12]
+    assert json.loads(path.read_text(encoding="utf-8")) == [{"a": 1.0}, most]

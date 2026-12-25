@@ -31,15 +31,21 @@ def _report() -> types.ModuleType:
     return mutation_report
 
 
-def _place(path: str = A, line: int = 12, *, function: str = "f", package: str = "core", why: str = "no test runs it") -> dict:
-    return {"package": package, "path": path, "line": line, "function": function, "change": "- a < b\n+ a <= b", "why": why}
+def _place(path: str = A, line: int = 12, *, function: str = "f", package: str = "core", why: str = "no test runs it", **more) -> dict:
+    return {"package": package, "path": path, "line": line, "function": function, "change": "- a < b\n+ a <= b", "why": why, **more}
 
 
 class _GitHub:
-    """A stand-in for ``gh``: it answers from what it was given and keeps what it was asked."""
+    """A stand-in for ``gh`` and ``git``: it answers from what it was given and keeps what it was asked.
 
-    def __init__(self, *, runs: list[dict] | None = None, left: dict | None = None, issues: list[dict] | None = None) -> None:
-        self.runs, self.left, self.issues = runs or [], left, issues or []
+    *runs* are the scheduled runs that ended, the newest first: its number, whether it was green,
+    and what it left open (``None`` for a run that kept no list).
+    """
+
+    def __init__(self, *, runs: list[tuple[int, bool, dict | None]] | None = None, issues: list[dict] | None = None) -> None:
+        self.runs, self.issues = runs or [], issues or []
+        self.head = "today"
+        self.expired: set[int] = set()
         self.calls: list[list[str]] = []
         self.bodies: list[str] = []
 
@@ -48,11 +54,22 @@ class _GitHub:
         said = ""
         if argv[:2] == ["git", "rev-list"]:
             said = "seven-days-ago\n"
+        elif argv == ["git", "rev-parse", "HEAD"]:
+            said = f"{self.head}\n"
         elif argv[1:3] == ["run", "list"]:
-            said = json.dumps(self.runs)
+            wanted = {"completed": (True, False), "success": (True,)}[argv[argv.index("--status") + 1]]
+            said = json.dumps([
+                {"databaseId": number, "headSha": f"head-of-{number}"} for number, green, _left in self.runs if green in wanted
+            ])
         elif argv[1:3] == ["run", "download"]:
             into = pathlib.Path(argv[argv.index("--dir") + 1])
-            (into / "open.json").write_text(json.dumps(self.left), encoding="utf-8")
+            (left,) = [left for number, _green, left in self.runs if str(number) == argv[3]]
+            (into / "open.json").write_text(json.dumps(left), encoding="utf-8")
+        elif "/artifacts?name=" in argv[2]:
+            asked = int(argv[2].partition("/actions/runs/")[2].partition("/")[0])
+            (left,) = [left for number, _green, left in self.runs if number == asked]
+            kept = [] if left is None else [{"name": "mutation-open", "expired": asked in self.expired}]
+            said = json.dumps({"total_count": len(kept), "artifacts": kept})
         elif "--method" in argv:
             (body,) = [value.removeprefix("body=@") for value in argv if value.startswith("body=@")]
             self.bodies.append(pathlib.Path(body).read_text(encoding="utf-8"))
@@ -68,24 +85,28 @@ class _GitHub:
 # --- the question ----------------------------------------------------------------------------
 
 
-def test_the_run_asks_from_the_last_scheduled_run_that_answered_everything(tmp_path: pathlib.Path) -> None:
-    report = _report()
-    left = {"open": [_place(line=1)], "noVerdict": [_place(line=2)]}
-    hub = _GitHub(runs=[{"databaseId": 77, "headSha": "abc"}], left=left)
-    asked = report.since(tmp_path, run=hub, today=datetime.date(2026, 12, 26))
-    assert asked == {"since": "abc", "places": [_place(line=1), _place(line=2)]}
-    listed, download = hub.calls
-    for option in ("--workflow mutation.yml", "--branch main", "--event schedule", "--status success", "--limit 1",
+def test_the_run_goes_on_from_what_the_newest_scheduled_run_left(tmp_path: pathlib.Path) -> None:
+    """Whether that one was red or green: what it left says from which commit to ask."""
+    left = {"since": "abc", "open": [_place(line=1)], "noVerdict": [_place(line=2)]}
+    older = {"since": "older", "open": [], "noVerdict": []}
+    # The newest one kept no list, as one that ended before its last job, and one's list is gone.
+    hub = _GitHub(runs=[(80, False, None), (79, True, older), (77, False, left), (70, True, older)])
+    hub.expired = {79}
+    asked = _report().since(tmp_path, run=hub, today=datetime.date(2026, 12, 26))
+    assert asked == {"since": "abc", "head": "today", "places": [_place(line=1), _place(line=2)]}
+    (listed,) = [" ".join(argv) for argv in hub.calls if argv[1:3] == ["run", "list"]]
+    for option in ("--workflow mutation.yml", "--branch main", "--event schedule", "--status completed",
                    "--created >=2026-09-28"):
-        assert option in " ".join(listed)
-    assert download[:4] == ["gh", "run", "download", "77"] and "mutation-open" in download
+        assert option in listed
+    (download,) = [argv for argv in hub.calls if argv[1:3] == ["run", "download"]]
+    assert download[3] == "77" and "mutation-open" in download
 
 
 def test_the_first_run_asks_about_seven_days(tmp_path: pathlib.Path) -> None:
-    """So does one after 90 days without an answer: GitHub has removed the list of open places."""
-    hub = _GitHub()
-    assert _report().since(tmp_path, run=hub) == {"since": "seven-days-ago", "places": []}
-    assert hub.calls[-1] == ["git", "rev-list", "-1", "--first-parent", "--before=7 days ago", "HEAD"]
+    """So does one after 90 days without a list of open places: GitHub has removed the last one."""
+    hub = _GitHub(runs=[(3, False, None)])
+    assert _report().since(tmp_path, run=hub) == {"since": "seven-days-ago", "head": "today", "places": []}
+    assert ["git", "rev-list", "-1", "--first-parent", "--before=7 days ago", "HEAD"] in hub.calls
 
 
 # --- what came of it -------------------------------------------------------------------------
@@ -99,7 +120,8 @@ def _parts(results: pathlib.Path, **parts: dict) -> pathlib.Path:
         found = {**report.nothing(package), "lines": 20, "asked": 9, "caught": 9, "tests": 500, **parts.get(package, {})}
         (results / f"{package}.json").write_text(json.dumps(found), encoding="utf-8")
     question = results / "question.json"
-    question.write_text(json.dumps({"since": "abc", "places": [_place(line=3), _place(B, 4, package="cli")]}), encoding="utf-8")
+    places = [_place(line=3, commit="abc"), _place(B, 4, package="cli", commit="abc")]
+    question.write_text(json.dumps({"since": "abc", "head": "today", "places": places}), encoding="utf-8")
     return question
 
 
@@ -124,8 +146,11 @@ def test_what_no_test_notices_is_no_failure_and_stands_in_the_table(tmp_path: pa
     assert f"- {A}:40 f, no test runs it: `- a < b` `+ a <= b`" in text
     assert text.index("### No verdict") < text.index(f"- {A}:50 f, ran out of time: ")
     assert "- tests/test_a.py::test_b: `AssertionError: 'x'`" in text
+    # The next run asks from this commit, and each place says of which commit its line is.
     assert json.loads((tmp_path / "open.json").read_text()) == {
-        "open": [_place(), _place(line=40)], "noVerdict": [_place(line=50, why="ran out of time")],
+        "since": "today",
+        "open": [_place(commit="today"), _place(line=40, commit="today")],
+        "noVerdict": [_place(line=50, why="ran out of time", commit="today")],
     }
 
 
@@ -140,7 +165,43 @@ def test_a_package_that_could_not_answer_is_red_with_the_reason_first(tmp_path: 
     ]
     # It keeps the places it had: nothing says that a test notices them now.
     left = json.loads((tmp_path / "open.json").read_text())
-    assert left == {"open": [_place(line=7)], "noVerdict": [_place(line=3, why="not asked again this time")]}
+    assert left == {
+        "since": "abc",
+        "open": [_place(line=7, commit="today")],
+        "noVerdict": [_place(line=3, why="not asked again this time", commit="abc")],
+    }
+
+
+def test_a_red_week_after_a_red_week_loses_nothing(tmp_path: pathlib.Path) -> None:
+    """The lines a week did not answer are asked again, and what it found stays in the issue."""
+    report = _report()
+    hub = _GitHub()
+
+    def week(number: int, **parts: dict) -> dict:
+        """One scheduled run as the workflow makes it; what it asked."""
+        where, hub.head = tmp_path / f"week-{number}", f"commit-{number}"
+        where.mkdir()
+        asked = report.since(where, run=hub)
+        (where / "question.json").write_text(json.dumps(asked), encoding="utf-8")
+        for package in PACKAGES:
+            (where / f"{package}.json").write_text(json.dumps({**report.nothing(package), **parts.get(package, {})}), encoding="utf-8")
+        code, _text = report.tell(where, PACKAGES, where / "question.json", issue=True, run=hub)
+        assert code == int(any("problem" in part for part in parts.values()))
+        hub.runs.insert(0, (number, code == 0, json.loads((where / "open.json").read_text(encoding="utf-8"))))
+        hub.issues = [_issue(1, body=hub.bodies[-1])]
+        return asked
+
+    found, late = _place(B, 7, package="cli"), {"problem": "out of time"}
+    assert week(1, cli={"open": [found]}, core=late)["since"] == "seven-days-ago"
+    second = week(2, cli=late, core=late)
+    assert second.get("since") == "seven-days-ago", "core did not answer about these lines"
+    assert second["places"] == [{**found, "commit": "commit-1"}]
+    assert hub.written()[-1] == ("PATCH", "state=open") and f"- `{B}`: 7" in hub.bodies[-1]
+    third = week(3)
+    assert third["since"] == "seven-days-ago"
+    assert [(place["line"], place["commit"]) for place in third["places"]] == [(7, "commit-1")]
+    assert hub.written()[-1] == ("PATCH", "state=closed"), "every package answered, and a test notices it now"
+    assert week(4) == {"since": "commit-3", "head": "commit-4", "places": []}
 
 
 def _issue(number: int, *, login: str = "github-actions[bot]", body: str | None = None, **more) -> dict:
@@ -184,6 +245,7 @@ def test_without_the_question_nothing_is_said_about_what_is_open(tmp_path: pathl
     (tmp_path / "found").mkdir()
     code, text = _report().tell(tmp_path / "found", PACKAGES, tmp_path / "absent.json", issue=True, run=hub)
     assert code == 1 and text.count("red: ") == 5 and hub.calls == []
+    assert not (tmp_path / "found/open.json").exists(), "the next run would go on from an empty list"
 
 
 def test_the_issue_names_lines_and_the_functions_with_the_most(tmp_path: pathlib.Path) -> None:
@@ -206,7 +268,8 @@ def test_the_issue_names_lines_and_the_functions_with_the_most(tmp_path: pathlib
 def test_the_list_says_which_code_it_can_be_wrong_about() -> None:
     """mutmut learns which test runs a function inside pytest's own process only."""
     report = _report()
-    limit = "starts as a program of its own"
+    # A weak test inside that process does not make it right: the strong one was still not asked.
+    limit = "as one that no test runs or as one that survived, although a test does notice the change"
     with_one = [{**report.nothing("core"), "asked": 1, "open": [_place()]}]
     assert limit in "\n".join(report.said(with_one)), "the summary of the run does not say it"
     assert limit in report.issue_body({"open": [_place()], "noVerdict": []}, "https://run"), "the issue does not say it"
@@ -230,13 +293,13 @@ def test_the_commands_need_nothing_but_python(tmp_path: pathlib.Path) -> None:
 
 def test_the_command_writes_the_question(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _report()
-    hub = _GitHub(runs=[{"databaseId": 1, "headSha": "abc"}], left={"open": [_place()], "noVerdict": []})
+    hub = _GitHub(runs=[(1, True, {"since": "abc", "open": [_place()], "noVerdict": []})])
     monkeypatch.setattr(subprocess, "run", hub)
     monkeypatch.setattr(sys, "argv", ["mutation_report.py", "since", "--question", str(tmp_path / "new/question.json")])
     with pytest.raises(SystemExit) as exited:
         runpy.run_path(str(_TOOL), run_name="__main__")
     assert exited.value.code == 0
-    assert json.loads((tmp_path / "new/question.json").read_text()) == {"since": "abc", "places": [_place()]}
+    assert json.loads((tmp_path / "new/question.json").read_text()) == {"since": "abc", "head": "today", "places": [_place()]}
     assert capsys.readouterr().out == "asks what main gained since abc, and about 1 open place\n"
 
 
@@ -268,6 +331,7 @@ def test_the_workflow_asks_every_package_and_only_a_schedule_writes_the_issue() 
     workflow = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))
     jobs = workflow["jobs"]
     assert list(jobs) == ["question", "ask", "tell"]
+    assert set(workflow[True]) == {"schedule", "workflow_dispatch"}, "no pull request and no push starts it"
     assert workflow[True]["schedule"]
     choices = workflow[True]["workflow_dispatch"]["inputs"]["package"]["options"]
     assert choices == ["all", *tool.PACKAGES] == ["all", *PACKAGES]
@@ -297,19 +361,30 @@ def test_one_job_may_write_issues_and_it_installs_nothing() -> None:
 
 def test_the_workflow_keeps_what_was_found_and_knows_the_history() -> None:
     workflow = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))
-    uploads = {}
+    uploads, conditions = {}, {}
     for name, job in workflow["jobs"].items():
         (checkout,) = [step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@")]
         assert checkout["with"].get("fetch-depth") == 0, f"{name} knows no other commit"
         for step in job["steps"]:
             if step.get("uses", "").startswith("actions/upload-artifact@"):
                 uploads[step["with"]["name"]] = step["with"]
+                conditions[step["with"]["name"]] = step.get("if")
     assert set(uploads) == {"mutation-question", "mutation-results-${{ matrix.package }}", "mutation-open"}
     for kept in uploads.values():
         # The upload leaves a hidden folder out, and a missing file is only an error when it is told so.
         assert not any(part.startswith(".") for part in kept["path"].split("/"))
         assert kept["if-no-files-found"] == "error"
+    # A package without an answer is red, and what it found and its reason are kept all the same.
+    assert conditions.pop("mutation-question") is None and set(conditions.values()) == {"${{ !cancelled() }}"}
     assert uploads["mutation-open"]["retention-days"] == _report().KEPT_DAYS
+
+
+def test_the_suite_has_the_postgresql_server_its_tests_ask_for() -> None:
+    """Without the address, every test that needs a server skips and judges nothing."""
+    ask = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["ask"]
+    password, ports = ask["services"]["postgres"]["env"]["POSTGRES_PASSWORD"], ask["services"]["postgres"]["ports"]
+    assert ports == ["5432:5432"]
+    assert ask["env"].get("TERP_TEST_POSTGRES_URL") == f"postgresql+psycopg://postgres:{password}@localhost:5432/postgres"
 
 
 @pytest.mark.parametrize(
