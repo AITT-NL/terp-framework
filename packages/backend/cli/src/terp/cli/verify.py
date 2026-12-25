@@ -53,7 +53,7 @@ import textwrap
 import tomllib
 from dataclasses import dataclass
 
-from terp.cli.verify_checks import APPSEC_BASELINE, AUTHZ_SURFACE, BACKEND_CALLS, BACKEND_READS, DECISION_EXAMPLES, DEPENDENCY_HYGIENE, DIFF_MUTATIONS, FRONTEND_TESTS, NAMED_RUNNERS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
+from terp.cli.verify_checks import APPSEC_BASELINE, AUTHZ_SURFACE, BACKEND_CALLS, BACKEND_READS, DECISION_EXAMPLES, DEPENDENCY_HYGIENE, DIFF_MUTATIONS, FRONTEND_SUITES, FRONTEND_TESTS, NAMED_RUNNERS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
 from terp.cli.authz_surface import pinned_problem, verdict as _authz_verdict
 from terp.cli.dependency_audit import NPM_SCOPE
 from terp.cli.dependency_scan import dependency_checks
@@ -631,7 +631,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _FRONTEND_BUILD,
         _BACKEND_TESTS,
         DECISION_EXAMPLES,
-        FRONTEND_TESTS,
+        *FRONTEND_SUITES,
         *DIFF_MUTATIONS,
     ),
     "release": (
@@ -662,7 +662,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _FRONTEND_BUILD,
         _BACKEND_TESTS,
         DECISION_EXAMPLES,
-        FRONTEND_TESTS,
+        *FRONTEND_SUITES,
         *DIFF_MUTATIONS,
         _API_DOCS_DRIFT,
         _CONFORMANCE,

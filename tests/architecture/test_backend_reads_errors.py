@@ -229,6 +229,12 @@ def _raised(folder: pathlib.Path, code: str) -> BaseException:
     raise AssertionError(f"nothing was raised by {code}")
 
 
+@pytest.mark.parametrize("place", ["engine", "cyextension"], ids=["SQLAlchemy 2.1", "SQLAlchemy 2.0"])
+def test_a_value_that_is_no_date_is_put_down_to_sqlite_wherever_sqlalchemy_reads_it(tmp_path, place):
+    error = _raised(tmp_path / "sqlalchemy" / place, "raise TypeError('fromisoformat: argument must be str')")
+    assert beyond_sqlite(error, tmp_path) == str(error)
+
+
 def test_what_this_machine_lacks_is_no_fault_of_the_app(tmp_path):
     missing_here = getattr(part("backend_reads_errors"), "missing_here", None)
     assert missing_here, "what this machine lacks is held against the app"

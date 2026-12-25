@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import os
 import pathlib
+import time
 from typing import Any
 
 GITIGNORE = "__pycache__/\nvar/\n"
@@ -237,3 +239,15 @@ module = ModuleSpec(name="tools", router=router, services=(Tools,), policy=Polic
 ''', '''sa.Column("name", sa.String(80), nullable=False),
         sa.Column("price", sa.Numeric(8, 2)),
         sa.Column("code", sa.String(8), nullable=False),''')
+
+
+def gone(process: int, within: float = 5) -> bool:
+    """Whether the process of that number has ended, or does so in time."""
+    until = time.monotonic() + within
+    while time.monotonic() < until:
+        try:
+            os.kill(process, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False

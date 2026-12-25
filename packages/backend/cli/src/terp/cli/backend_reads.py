@@ -39,7 +39,7 @@ OUT_OF_TIME = 124
 
 #: The child, its own clock and its process number first: nothing else ends it if this process is
 #: killed, and whatever it starts is in the group of that number.
-_CHILD = """
+CHILD = """
 import faulthandler, os, sys
 faulthandler.dump_traceback_later(float(sys.argv[3]), exit=True)
 with open(sys.argv[1] + ".pid", "w") as file:
@@ -52,41 +52,57 @@ main()
 def _run_child(root: pathlib.Path, scratch: pathlib.Path, answer: float, limit: float) -> tuple[dict[str, Any], str]:
     """What the child reported, and how it ended: a sentence, or "" where the time was over."""
     report, printed = scratch / "report.json", scratch / "printed.txt"
-    database = URL.create("sqlite", database=(scratch / "reads.db").as_posix())
-    environment = {
-        **os.environ,
-        "DATABASE_URL": database.render_as_string(hide_password=False),
-        "DB_SCHEMA_LAYOUT": "flat",
-        "ENVIRONMENT": "local",
-    }
     # The output goes to a file: a program the app leaves running would keep a pipe open. The
     # child's own clock is a little longer than this one, which is the one that tells.
     options: dict[str, Any] = {"capture_output": False, "stdin": subprocess.DEVNULL, "stderr": subprocess.STDOUT}
     try:
         with printed.open("wb") as output:
             done = run_python(
-                root, "-P", "-c", _CHILD, str(report), str(answer), str(limit + 2),
-                env=environment, timeout=limit, stdout=output, start_new_session=True, **options,
+                root, "-P", "-c", CHILD, str(report), str(answer), str(limit + 2),
+                env=environment(scratch), timeout=limit, stdout=output, start_new_session=True, **options,
             )
-        ended = f"the app's process ended by itself (exit {done.returncode})\n{_read(printed).strip()[-2000:]}".strip()
-        if held := _read(scratch / "held.txt"):
-            ended = f"no answer within {answer:g} seconds, and nothing else could be asked while it ran"
-            ended += _held_line(held, root)
+        ended = how_it_ended(done.returncode, root, scratch, answer)
     except subprocess.TimeoutExpired:
         ended = ""
     finally:
-        _end_group(_read(scratch / "report.json.pid"))
-    return json.loads(_read(report) or "{}"), ended
+        end_group(read(scratch / "report.json.pid"))
+    return json.loads(read(report) or "{}"), ended
 
 
-def _end_group(number: str) -> None:
+def environment(scratch: pathlib.Path) -> dict[str, str]:
+    """The caller's environment, with a scratch database in the place of the caller's own."""
+    database = URL.create("sqlite", database=(scratch / "reads.db").as_posix())
+    return {
+        **os.environ,
+        "DATABASE_URL": database.render_as_string(hide_password=False),
+        "DB_SCHEMA_LAYOUT": "flat",
+        "ENVIRONMENT": "local",
+    }
+
+
+def ended_with(code: int) -> str:
+    """The exit code of a process, or the signal that ended it from outside."""
+    if code >= 0:
+        return f"exit {code}"
+    name = signal.Signals(-code).name
+    return f"{name}, as when a machine has no memory left" if name == "SIGKILL" else name
+
+
+def how_it_ended(code: int, root: pathlib.Path, scratch: pathlib.Path, answer: float) -> str:
+    """How the app's process ended before it was done: held by an answer, or with the last it printed."""
+    if held := read(scratch / "held.txt"):
+        return f"no answer within {answer:g} seconds, and nothing else could be asked while it ran{_held_line(held, root)}"
+    return f"the app's process ended by itself ({ended_with(code)})\n{read(scratch / 'printed.txt').strip()[-2000:]}".strip()
+
+
+def end_group(number: str) -> None:
     """End what the app started and left running. Windows has no such groups."""
     if number and hasattr(os, "killpg"):
         with contextlib.suppress(ProcessLookupError):  # nothing is left
             os.killpg(int(number), signal.SIGKILL)
 
 
-def _read(file: pathlib.Path) -> str:
+def read(file: pathlib.Path) -> str:
     return file.read_text(encoding="utf-8", errors="replace") if file.is_file() else ""
 
 
@@ -98,7 +114,7 @@ def _held_line(held: str, root: pathlib.Path) -> str:
     return ""
 
 
-def _listed(entries: list[str]) -> str:
+def listed(entries: list[str]) -> str:
     return "\n".join(f"  - {entry}" for entry in entries)
 
 
@@ -107,10 +123,15 @@ def _red_entry(entry: dict[str, str]) -> str:
     return f"{entry['operation']} {entry['when']}: {entry['error']}{line}"
 
 
+def why_stopped(stopped: dict[str, str]) -> str:
+    """Why the app could not be asked at all, in its own words and with its own line."""
+    return f"{stopped['step']}: {stopped['error']}" + (f"\n      {stopped['line']}" if stopped["line"] else "")
+
+
 def judge(found: dict[str, Any], ended: str, limit: float) -> tuple[int, str]:
     """The exit code and the text for one report; *ended* is said where the child did not finish."""
     if stopped := found.get("stopped"):
-        said = f"{stopped['step']}: {stopped['error']}" + (f"\n      {stopped['line']}" if stopped["line"] else "")
+        said = why_stopped(stopped)
         if stopped["excused"]:
             return 0, f"no read was opened: {stopped['excused']}\n{said}"
         return 1, f"No read was opened, because {said}"
@@ -129,9 +150,9 @@ def judge(found: dict[str, Any], ended: str, limit: float) -> tuple[int, str]:
         f"{found.get('own', 0)} of the app's {found.get('reads', 0)} reads and {found.get('others', 0)} of the "
         f"framework's opened, with nothing saved{f' and with {rows} example row(s)' if rows else ''}"
     )
-    not_opened = f"\nNot opened:\n{_listed(left)}" if left else ""
+    not_opened = f"\nNot opened:\n{listed(left)}" if left else ""
     if red:
-        return 1, f"{len(red)} operation(s) of the app fail whoever asks:\n{_listed(red)}\n{count}{not_opened}"
+        return 1, f"{len(red)} operation(s) of the app fail whoever asks:\n{listed(red)}\n{count}{not_opened}"
     return 0, f"{count}{not_opened}"
 
 
@@ -148,4 +169,7 @@ def verify_backend_reads(
     return code, text if code or "\n" not in text else f"{note_prefix}{text}", {}
 
 
-__all__ = ["ANSWER_SECONDS", "ROUND_SECONDS", "judge", "verify_backend_reads"]
+__all__ = [
+    "ANSWER_SECONDS", "CHILD", "ROUND_SECONDS", "end_group", "ended_with", "environment", "how_it_ended", "judge", "listed",
+    "read", "verify_backend_reads", "why_stopped",
+]

@@ -500,8 +500,8 @@ def test_who_asks_for_a_run_keeps_its_own_way_with_ctrl_c(run) -> None:
 # --------------------------------------------------------------------------- #
 #: What runs an app's own tests or commands, writes in the project, or uses every processor itself.
 _ALONE = {
-    "platform-install", "api-client", "backend-tests", "decision-examples", "frontend-tests", "diff-mutation",
-    "frontend-diff-mutation", "api-docs-drift", "conformance",
+    "platform-install", "api-client", "backend-tests", "decision-examples", "frontend-tests", "frontend-screens",
+    "diff-mutation", "frontend-diff-mutation", "api-docs-drift", "conformance",
 }
 
 
@@ -543,7 +543,7 @@ def test_the_static_checks_come_first_then_the_tests_then_mutation(profile) -> N
     assert set(static).isdisjoint(_ALONE), "one stretch holds every static check"
     behind = [
         "api-client", "frontend-typecheck", "frontend-build", "backend-tests", "decision-examples",
-        "frontend-tests", "diff-mutation", "frontend-diff-mutation",
+        "frontend-tests", "frontend-screens", "diff-mutation", "frontend-diff-mutation",
     ]
     if profile == "release":
         behind += ["api-docs-drift", "conformance"]

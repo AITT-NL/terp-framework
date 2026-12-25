@@ -245,6 +245,7 @@ def test_the_full_profile_is_the_template_ci_surface() -> None:
         # skips with a note rather than turning red on upgrade -- but an app that
         # declares the script and cannot run it is a failure, not a skip.
         "frontend-tests",
+        "frontend-screens",
         "frontend-build",
     }
 

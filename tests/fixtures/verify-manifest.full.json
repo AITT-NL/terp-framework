@@ -332,6 +332,18 @@
       ]
     },
     {
+      "id": "frontend-screens",
+      "category": "frontend-tests",
+      "command": "terp verify --profile full --only frontend-screens",
+      "scope": [
+        "frontend/**",
+        "app/**",
+        "**/*.py",
+        "pyproject.toml",
+        "uv.lock"
+      ]
+    },
+    {
       "id": "diff-mutation",
       "category": "backend-tests",
       "command": "terp verify --profile full --only diff-mutation",

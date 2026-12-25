@@ -121,6 +121,22 @@ def outside_requests() -> Iterator[Answer]:
         _open_answers.remove(answer)
 
 
+@contextlib.contextmanager
+def witnessed() -> Iterator[Answer]:
+    """An answer that stands for the request this task serves: what it calls, and why it refuses."""
+    with outside_requests() as answer:
+        before = _answering.set(answer)
+        try:
+            yield answer
+        finally:
+            _answering.reset(before)
+
+
+def caller(turn: int) -> tuple[str, int]:
+    """An address of its own for each request, so the app's limit per caller is never what answers."""
+    return f"10.{turn >> 16 & 255}.{turn >> 8 & 255}.{turn & 255}", 1
+
+
 async def ask(
     app: FastAPI, method: str, path: str, *, token: str | None, seconds: float, body: Any = None, turn: int = 0,
     keyed: bool = False,
@@ -138,12 +154,10 @@ async def ask(
         headers.append((b"content-type", b"application/json"))
     if keyed:
         headers.append((b"idempotency-key", uuid.uuid4().hex.encode()))
-    # An address of its own for each request, so the app's limit per caller is never what answers.
-    caller = f"10.{turn >> 16 & 255}.{turn >> 8 & 255}.{turn & 255}"
     scope = {
         "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method,
         "scheme": "http", "path": path, "raw_path": path.encode(), "query_string": b"", "root_path": "",
-        "headers": headers, "client": (caller, 1), "server": ("localhost", 80),
+        "headers": headers, "client": caller(turn), "server": ("localhost", 80),
     }
     request = [{"type": "http.request", "body": b"" if body is None else json.dumps(body).encode()}]
 
@@ -186,4 +200,7 @@ async def ask(
     return answer
 
 
-__all__ = ["Answer", "RefusalWitness", "ask", "outside_requests", "refuse_connections", "refuse_databases"]
+__all__ = [
+    "Answer", "RefusalWitness", "ask", "caller", "outside_requests", "refuse_connections", "refuse_databases",
+    "witnessed",
+]
