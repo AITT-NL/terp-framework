@@ -195,11 +195,11 @@ it("presses the buttons as the person the check hands over, and names the line o
   const found = await open({
     "index.html": PAGE,
     "src/main.tsx": main({
-      "/": 'return <Page title="Orders"><Button onClick={() => void fetch("/api/v1/orders/", { method: "POST" })}>Save</Button><Link to="/old">Old</Link></Page>;',
+      "/": 'return <Page title="Orders"><Button onClick={() => void fetch("/api/v1/orders/", { method: "POST" })}>Save</Button><Button onClick={() => { throw new Error("It breaks."); }}>Break</Button><Button onClick={() => void Promise.reject(new Error("Nobody heard this."))}>Fail</Button><Link to="/old">Old</Link></Page>;',
       "/old": "",
     }, 'import { Button, Link } from "@terpjs/react-core";').replace('"path":"/old",', '"path":"/old","role":"chief",'),
   }, { person: "viewer", closed: ["/old"] });
-  expect(found).toMatchObject({ done: true, notes: [], pressed: 1 });
+  expect(found).toMatchObject({ done: true, notes: [], pressed: 3 });
   expect(found.red).toEqual([{
     what: 'the button "Save" sends POST /api/v1/orders/, which needs the role editor', on: ["/ (V0)"],
     lines: [expect.stringMatching(/^frontend\/src\/main\.tsx:\d+$/)],
