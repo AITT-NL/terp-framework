@@ -194,6 +194,42 @@ describe("the stand-ins for a browser", () => {
     expect([animation.playState, document.body.getAnimations()]).toEqual(["finished", []]);
   });
 
+  it("answer what an ordinary screen asks of a browser as it opens", async () => {
+    await served(() => Response.json({}));
+    document.body.innerHTML = "<p>Two <b>words</b></p>";
+    const shown = document.querySelector("p")!;
+    expect(shown.innerText).toBe("Two words");
+    shown.innerText = "One";
+    expect(document.body.textContent).toBe("One");
+    expect(() => [shown.scroll(0, 9), shown.scrollBy(0, 9), shown.showPopover(), shown.hidePopover()]).not.toThrow();
+    expect(document.scrollingElement?.scrollTop).toBe(0);
+    await new Image().decode();
+    const drawn = (name: string) => document.createElementNS("http://www.w3.org/2000/svg", name) as unknown;
+    expect((drawn("path") as SVGPathElement).getTotalLength()).toBe(0);
+    expect((drawn("path") as SVGPathElement).getPointAtLength(5)).toMatchObject({ x: 0, y: 0 });
+    expect((drawn("text") as SVGTextElement).getComputedTextLength()).toBe(0);
+  });
+
+  it("call back when the browser has nothing to do, unless that is given up", async () => {
+    await served(() => Response.json({}));
+    const never = vi.fn();
+    cancelIdleCallback(requestIdleCallback(never));
+    const free = await new Promise<IdleDeadline>((called) => requestIdleCallback(called));
+    expect([free.didTimeout, free.timeRemaining() > 0, never.mock.calls]).toEqual([false, true, []]);
+  });
+
+  it("give a file that a screen makes itself an address, which is no page of the app", async () => {
+    const { createObjectURL } = URL;
+    await served(() => Response.json({}));
+    const address = URL.createObjectURL(new Blob(["name;price"], { type: "text/csv" }));
+    expect([new URL(address).protocol, new URL(address).origin]).toEqual(["blob:", "null"]);
+    expect(() => URL.revokeObjectURL(address)).not.toThrow();
+    URL.createObjectURL = () => "blob:the-app's-own";
+    await served(() => Response.json({}));
+    expect(URL.createObjectURL(new Blob([]))).toBe("blob:the-app's-own");
+    URL.createObjectURL = createObjectURL;
+  });
+
   it.each(["ResizeObserver", "IntersectionObserver", "matchMedia", "WebSocket", "EventSource"])(
     "leave the app's own %s in place", async (name) => {
       const { likeABrowser } = await part();

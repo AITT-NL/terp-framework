@@ -625,7 +625,7 @@ describe("what says nothing about the app is named", () => {
     ["navigator.clipboard", () => void navigator.clipboard.readText()],
     ["navigator.clipboard", () => void navigator.clipboard.writeText("A")],
     ["navigator.vibrate", () => void navigator.vibrate(1)],
-    ["window.requestIdleCallback", () => void window.requestIdleCallback(() => {})],
+    ["window.AudioContext", () => void new window.AudioContext()],
     ["document.startViewTransition", () => void document.startViewTransition(() => {})],
   ])("a feature that jsdom does not have as a property, by what the app asks of it: %s", async (feature, use) => {
     const Uses = () => {
