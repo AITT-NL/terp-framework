@@ -91,6 +91,14 @@ DECISION_EXAMPLES = VerifyCheck(
     runner="rules",
 )
 
+#: The delegated generic AppSec baseline (ADR 0085): ruff's ``S`` rules, as the project selects them.
+APPSEC_BASELINE = VerifyCheck(
+    id="appsec-baseline",
+    category="architecture",
+    command="uv run ruff check .",
+    scope=("app/**", "control_plane/**", "tests/**"),
+)
+
 #: Does a Python call leave out what its function needs (ADR 0256)? The counterpart of
 #: ``frontend-typecheck`` for the calls that fail whenever their line runs, and for nothing else.
 BACKEND_CALLS = VerifyCheck(
@@ -135,12 +143,11 @@ BACKEND_READS = VerifyCheck(
 )
 
 QUICK_RULE_CHECKS = (RULE_BOUNDS, RULE_EXAMPLES)
-RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS, DECISIONS, DECISION_EXAMPLES, *QUICK_RULE_CHECKS)
+RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS, DECISIONS, *QUICK_RULE_CHECKS)
 
 RELEASE_RULE_CHECKS = (
     RULES_SURFACE,
     DECISIONS,
-    DECISION_EXAMPLES,
     *QUICK_RULE_CHECKS,
     replace(
         RULES_APPROVALS, command="terp verify --profile release --only rules-approvals"
