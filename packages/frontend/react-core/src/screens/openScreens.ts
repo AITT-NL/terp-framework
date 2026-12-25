@@ -125,10 +125,20 @@ function said(error: unknown): string {
   return plain(message === undefined ? String(JSON.stringify(error)) : `${name ?? "Error"}: ${message}`).slice(0, 600);
 }
 
+/** What is asked of a feature that jsdom lacks as a property. The error then names only that. */
+const ASKED_OF = new Map([
+  ...["getCurrentPosition", "watchPosition"].map((asked) => [asked, "navigator.geolocation"] as const),
+  ...["enumerateDevices", "getUserMedia"].map((asked) => [asked, "navigator.mediaDevices"] as const),
+  ...["readText", "writeText"].map((asked) => [asked, "navigator.clipboard"] as const),
+]);
+
 /** The feature of a browser that *error* says is missing: a name the type check knows and jsdom does not. */
 function missingName(error: unknown): string | undefined {
-  const { name, message } = (error ?? {}) as Partial<Error>;
-  return name === "ReferenceError" ? /^(\S+) is not defined$/.exec(message ?? "")?.[1] : undefined;
+  const { name, message = "" } = (error ?? {}) as Partial<Error>;
+  if (name === "ReferenceError") return /^(\S+) is not defined$/.exec(message)?.[1];
+  if (name !== "TypeError") return undefined;
+  const [, asked = ""] = /^Cannot read properties of undefined \(reading '(\w+)'\)$/.exec(message) ?? [];
+  return /^((?:document|navigator|window)\.\w+) is not a function$/.exec(message)?.[1] ?? ASKED_OF.get(asked);
 }
 
 /** The package that a file named in *error* belongs to, where Node cannot load what a build can. */
