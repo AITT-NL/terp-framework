@@ -592,6 +592,9 @@ what changed:
   root of the project (one in `tests/` does not cover `app/tests`):
 
   ```python
+  import pytest
+
+
   @pytest.fixture(autouse=True, scope="session")
   def terp_passwords_hashed_once():
       pass  # this suite wants a new hash every time
