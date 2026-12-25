@@ -8,7 +8,7 @@ and ``react-core``. The question and the reading of each verdict are those of
 
 - Stryker's copy of a package stands beside the package (``packages/frontend/sandbox-...``), where
   the modules of the repository's root and the packages next to it are found from. It is removed
-  afterwards, also when Stryker was stopped.
+  afterwards, also when Stryker was stopped. One run at a time asks the front end of a checkout.
 - Stryker is not a dependency of the repository, so that no pull request installs it. This puts it
   beside the installed modules and changes neither ``package.json`` nor the lock:
 
@@ -19,8 +19,11 @@ and ``react-core``. The question and the reading of each verdict are those of
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import itertools
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -125,6 +128,27 @@ def _script(root: pathlib.Path) -> pathlib.Path:
     return root / "node_modules" / INSTALLED[0] / "bin/stryker.js"
 
 
+@contextlib.contextmanager
+def _alone(packages: pathlib.Path) -> Iterator[None]:
+    """Hold the *packages* of a checkout for one run. It takes the copies that came up beside them
+    since it began for its own and removes them, so a second run would lose its copy half way: its
+    healthy tests would fail, and every change would count as caught."""
+    from terp.cli.diff_mutation_lines import MutationError
+
+    held = os.open(packages, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise MutationError(
+                "another run is asking the front end of this checkout, and two at a time change each other's "
+                "answers: start this one again when that one has ended"
+            ) from None
+        yield
+    finally:
+        os.close(held)
+
+
 def _changed(shown: str) -> str:
     """What ``_shown`` says of a mutant, as the results hold it: ``- before`` and ``+ after``."""
     lines = (line.strip() for line in shown.splitlines())
@@ -174,30 +198,38 @@ def ask_frontend(found: dict, root: pathlib.Path, work: pathlib.Path, since: str
         _pattern(package, f"frontend/{own[path]}", first, last)
         for path, numbers in sorted(drawn.items()) for first, last in _ranges(numbers)
     ]
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True)
-    argv = [node, str(script), "run", str(configuration(work, package, mutate, children))]
-    if minutes is not None:
-        argv = ["timeout", "--signal=INT", f"--kill-after={weekly.GRACE_MINUTES}m", f"{minutes}m", *argv]
-    log, before = work.with_name(f"{work.name}.log"), set(package.parent.glob("sandbox-*"))
-    try:
-        with log.open("w", encoding="utf-8") as out:
-            done = run(argv, cwd=package, stdout=out, stderr=subprocess.STDOUT, check=False)
-    finally:
-        for copy in set(package.parent.glob("sandbox-*")) - before:
-            shutil.rmtree(copy)
-    said, written = log.read_text(encoding="utf-8", errors="replace"), work / "mutation.json"
-    if done.returncode or not written.is_file():
+    log, written = work.with_name(f"{work.name}.log"), work / "mutation.json"
+    with _alone(package.parent):
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True)
+        argv = [node, str(script), "run", str(configuration(work, package, mutate, children))]
+        if minutes is not None:
+            argv = ["timeout", "--signal=INT", f"--kill-after={weekly.GRACE_MINUTES}m", f"{minutes}m", *argv]
+        before = set(package.parent.glob("sandbox-*"))
+        try:
+            with log.open("w", encoding="utf-8") as out:
+                done = run(argv, cwd=package, stdout=out, stderr=subprocess.STDOUT, check=False)
+        finally:
+            for copy in set(package.parent.glob("sandbox-*")) - before:
+                shutil.rmtree(copy, ignore_errors=True)
+        left = sorted(copy.relative_to(root).as_posix() for copy in set(package.parent.glob("sandbox-*")) - before)
+        said = log.read_text(encoding="utf-8", errors="replace")
+        answered = done.returncode == 0 and written.is_file()
+        if answered:
+            report = json.loads(written.read_text(encoding="utf-8"))
+            aside = json.loads((work / "set-aside.json").read_text(encoding="utf-8"))["aside"]
+    still = f"the copy of the package is still there, remove it: {', '.join(left)}" if left else ""
+    if not answered:
         after = f" after {minutes} minutes" if done.returncode == 124 else ""
         failed = _FAILED.search(said)
         reason = " ".join(failed[1].split()) if failed else weekly._reason(said)
-        raise MutationError(f"Stryker stopped{after} (exit code {done.returncode}) before it was done. It said: {reason}")
+        stopped = f"Stryker stopped{after} (exit code {done.returncode}) before it was done. It said: {reason}"
+        raise MutationError("; ".join(filter(None, [stopped, still])))
     if _NOT_FOUND in said:
         (line,) = [line for line in said.splitlines() if _NOT_FOUND in line][:1]
         raise MutationError(f"Stryker did not look at every file it was asked about. It said: {line}")
 
-    report, missing = json.loads(written.read_text(encoding="utf-8")), 0
-    aside = json.loads((work / "set-aside.json").read_text(encoding="utf-8"))["aside"]
+    missing = 0
     found["setAside"] = [{"test": prefix + test, "message": message.partition("\n")[0][:300]} for test, message in aside.items()]
     found["tests"] = len(aside) + sum(len(file["tests"]) for file in report["testFiles"].values())
     for path in sorted(own, key=own.__getitem__):
@@ -226,13 +258,15 @@ def ask_frontend(found: dict, root: pathlib.Path, work: pathlib.Path, since: str
         raise MutationError(f"Stryker ended without an answer for {missing} of {found['asked']} mutants")
     # vitest says nothing about a file it could not load when a test of another file fails.
     ran = {*report["testFiles"], *(test.partition("#")[0] for test in aside)}
+    there = (path.relative_to(package) for path in package.rglob("*.test.*"))
     unread = sorted(
-        path.relative_to(root).as_posix() for path in (package / "src").rglob("*.test.*")
-        if path.relative_to(package).as_posix() not in ran
+        prefix + path.as_posix() for path in there if "node_modules" not in path.parts and path.as_posix() not in ran
     )
     if unread:
         raise MutationError(f"no test ran of {', '.join(unread)}")
     weekly.hold_the_suite(found)
+    if still:
+        raise MutationError(still)
 
 
 def install(root: pathlib.Path = weekly.ROOT, *, run: weekly.Runner = subprocess.run) -> int:

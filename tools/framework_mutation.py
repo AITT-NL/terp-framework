@@ -55,9 +55,10 @@ FRONTEND = ("contract", "eslint-boundaries", "react-core")
 #: Where pytest collects the framework's tests (``[tool.pytest.ini_options] testpaths``).
 TESTS = ("tests", "apps/example/tests")
 
-#: The most mutants one job asks. The runs of December 2026 asked about 0.7 a second on a runner with
-#: four processors, which makes 71 minutes, beside the two runs of the whole suite.
-CAP = 3000
+#: The most mutants one job asks. The first run over a full week, in December 2026, asked 0.6 a second
+#: of the CLI, 0.4 of core and 0.2 of the capabilities, on a runner with four processors. At 0.2 this
+#: is about 160 minutes, beside 13 for the two runs of the whole suite.
+CAP = 2000
 #: More than one test in this many set aside, and the suite is not the one that judges.
 SET_ASIDE_LIMIT = 100
 #: How long mutmut has, after it is told to stop, to stop its workers before it is killed.
@@ -125,12 +126,14 @@ def carried(root: pathlib.Path, since: str, places: Iterable[Place], sources: st
             before, after = ([*map(int, part[1:].split(",")), 1][:2] for part in line.split()[1:3])
             hunks[old].append([before[0], before[1], after[1]])
 
-    def now(path: str, line: int) -> int | None:
+    def now(path: str, line: int, *, ends: bool = False) -> int | None:
+        """Where the line is today. A rewritten one is nowhere, but a change that *ends* there ends
+        with the last of the lines that replaced it."""
         moved = 0
         for start, removed, added in hunks[path]:  # one of a removed file holds all its lines
             first = start if removed else start + 1  # a hunk that only adds stands below its line
             if first <= line < first + removed:
-                return None
+                return first + moved + added - 1 if ends else None
             if line >= first:
                 moved += added - removed
         return line + moved
@@ -140,8 +143,8 @@ def carried(root: pathlib.Path, since: str, places: Iterable[Place], sources: st
         path, line = place["path"], now(place["path"], place["line"])
         if line is not None:
             there = {**place, "path": names.get(path, path), "line": line}
-            if "last" in place:  # where that line was rewritten, the change is taken to be as long as it was
-                there["last"] = now(path, place["last"]) or line + place["last"] - place["line"]
+            if "last" in place:
+                there["last"] = now(path, place["last"], ends=True)
             found.append(there)
     return found
 
