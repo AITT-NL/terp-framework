@@ -30,27 +30,35 @@ Nothing could remove a row either: since ADR 0076 the database refuses every del
 2. **`terp migrate upgrade` records the declared number** in a new table with one row,
    `audit_retention`. It is the one step of a deploy that runs as the owner of the tables. It reads
    `control_plane:control_plane` beside `--app-root` after the last revision. No declared value
-   means that the recorded number goes. With `--sql` the script ends with the same statement.
-   An app without a control plane hears nothing. When the control plane cannot be imported, the
-   command says so in one line, leaves the number as it was, and still succeeds.
+   means that the recorded number goes. With `--sql` the script ends with the same statements.
+   An app without a control plane hears nothing. When the control plane cannot be imported, or a
+   declared number cannot be recorded, the command says so in one line on standard error, leaves the
+   number as it was, and still succeeds.
 3. **The database goes by the recorded number.** A row may be deleted when it is older than that
    many days. A day is 24 hours, whatever the time zone of the session. Every younger row is
    refused as before, and so is every change of a row, however old. Only the owner of the tables can
    change the number: a trigger refuses it to the app's own role. The trigger names the table by
    its schema, so it reads the same table in both layouts.
 4. **The first deletion comes seven days later.** The week starts when a first or a lower number
-   is recorded. A higher number holds at once and starts no new week. The command says from when
-   rows go, how many are that old now, and the date of the oldest. It repeats that at every deploy
-   of that week.
+   is recorded. A higher number holds at once and starts no new week, and so does taking the number
+   out. The command says from when rows go, how many are that old now, and the date of the oldest.
+   It repeats that at every deploy of that week.
+   On PostgreSQL the command locks `audit_retention` (`IN EXCLUSIVE MODE`) before it changes the number.
+   A removal shares the recorded number until its transaction ends, and writes that overlap pass that
+   on to each other, so without the lock the change could wait until every old row was gone. With it,
+   the command waits only for the transactions that have looked and not ended yet. The next write that
+   looks for old rows waits for the command. Writes that do not look, and reading, go on.
 5. **The app removes, while it runs.** After an audited write, the audit sink looks for rows past
    their time, once a day in each process. It deletes the oldest, at most 1,000, in the
-   transaction of that write. After a full batch the next write goes on. After the last one it
-   rests for a day. A change that is rolled back puts its batch back.
+   transaction of that write. One transaction removes one batch, however many changes it makes, so an
+   import does not wait for a batch with each row. After a full batch the next transaction goes on.
+   After the last one the process rests for a day. A change that is rolled back puts its batch back.
 6. **Both numbers have to agree.** A row goes only when it is older than the days the running code
    declares and older than the recorded days. So a migration step that was forgotten, or a release
    that declares another number, can only keep rows for longer.
 7. **The log says what went.** Each batch leaves one row: action `deleted`, type `AuditEvent`, id
-   `retention`, with `{"removed": 1000, "older_than": "<time>"}`. It has no actor and no request id,
+   `retention`, with `{"removed": 1000, "older_than": "<time>"}`. The number is what the database
+   deleted, not what was looked up. The row has no actor and no request id,
    also when a person's change was what started it, because that person did not remove anything.
 8. **A gap between the two numbers is said.** When the declared number was never recorded, or the
    recorded one is higher, the app logs the warning `audit_retention_not_recorded` once a day. It
@@ -64,17 +72,24 @@ The longest time that counts is 365,000 days, a thousand years. A higher number 
 - **What is given up:** the app's own role can delete rows that are past the recorded time, and the
   database does not require the row that reports it. The framework's own code always writes that
   row. In an app that declares no value, nothing is given up.
-- **What a write costs.** PostgreSQL 17 on a busy server, 300,000 rows of which 156,000 were past their time,
-  the lower and higher median of two series:
+- **What a write costs.** PostgreSQL 17 on a busy server, a log of 300,000 rows, the lowest and highest
+  median of two or three series. For the last line 156,000 of the rows were past their time; for the look
+  that finds nothing, none were.
 
   | An audited write | |
   |---|---|
-  | no declared value | 0.77 to 0.79 ms |
-  | a declared value, resting | 0.79 to 0.82 ms |
-  | the look of the day, nothing to remove | 4.8 to 5.5 ms |
-  | with a full batch of 1,000 rows | 52 to 53 ms, 216 at most |
+  | no declared value | 0.62 to 0.78 ms |
+  | a declared value, resting | 0.68 to 0.69 ms |
+  | the look of the day, nothing to remove | 2.0 to 2.4 ms |
+  | with a full batch of 1,000 rows | 43 to 46 ms, 199 at most |
 
-  The 156,000 rows were gone after 157 writes.
+  The 156,000 rows were gone after 157 writes. During a backlog, 100 changes in one transaction took
+  0.08 s, and 0.04 s without a declared value.
+- **A deletion that the database refuses costs one change a day in each process,** however many rows
+  are due: that change fails, and the process rests. A foreign key of an app's own table to `audit_event`
+  does this, and no old row goes until it is removed. Where such a key is checked only at the end of
+  the transaction (`INITIALLY DEFERRED`), every audited change fails for as long as 1,000 rows or more
+  are due. The upgrade notes say to remove such a key first.
 - **An app in which nobody changes anything removes nothing** until the next change. The log does
   not grow there either.
 - **A write that is rolled back after a batch that was not full** leaves the rest to the next day.

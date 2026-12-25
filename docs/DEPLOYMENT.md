@@ -348,8 +348,11 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
   undone. Three things to know:
   - A backup still holds the rows that the log no longer has, for as long as you keep the backup.
   - A restored older backup is cleaned again.
-  - The app removes rows when it writes to the audit log. Where nobody changes anything, nothing
-    goes until the next change.
+  - The app removes rows when it writes to the audit log, at most 1,000 in one transaction. Where
+    nobody changes anything, nothing goes until the next change.
+
+  To stop it at any moment, take the value out or raise it, and run `terp migrate upgrade`. The command
+  waits for the changes that are removing rows at that moment, not for the rest of the old rows.
 
   The warning `audit_retention_not_recorded` in the app's log means that the database does not know
   the declared number: run `terp migrate upgrade`.

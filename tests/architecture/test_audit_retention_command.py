@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import Engine, MetaData, Table, create_engine, select
+from sqlalchemy import Engine, MetaData, Table, create_engine, event, select
 from sqlalchemy.pool import NullPool
 
 from terp.capabilities.audit import persist_audit
@@ -423,6 +423,24 @@ def test_who_changes_the_number_does_not_wait_for_the_backlog(
         assert "100 days" in changed.result(20)
         second.result(20)
         assert len(left(owner)) == 1_500, "the write that came after the owner removed nothing"
+
+
+def test_the_old_rows_are_counted_before_the_table_is_locked(
+    terp_pg_url: str, tmp_path: pathlib.Path, own_modules: None
+) -> None:
+    """A count over a long log takes time, and the lock holds up the writes that look."""
+    from terp.cli.audit_retention import record_retention
+
+    (tmp_path / "control_plane.py").write_text(_PLANE.format(audit=_keep(100)))
+    with migrated(terp_pg_url) as owner:
+        sent: list[str] = []
+        event.listen(owner, "before_cursor_execute", lambda *args: sent.append(args[2]))
+        with owner.begin() as conn:
+            record_retention(tmp_path / "app", "postgresql", conn)
+    counted = [n for n, statement in enumerate(sent) if "count(*)" in statement]
+    locked = [n for n, statement in enumerate(sent) if statement.startswith("LOCK TABLE")]
+    assert len(counted) == len(locked) == 1
+    assert counted < locked
 
 
 def _script(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], url: str, *more: str) -> str:
