@@ -1,0 +1,21 @@
+# What ty reports for `terp verify --only backend-calls` (ADR 0256). The check hands this file over
+# with --config-file, so an app's own [tool.ty] and ty.toml have no effect on it.
+
+[rules]
+all = "ignore"
+# A call that raises a TypeError whenever its line runs.
+missing-argument = "error"
+too-many-positional-arguments = "error"
+unknown-argument = "error"
+parameter-already-assigned = "error"
+positional-only-parameter-as-kwarg = "error"
+# Read for `terp` alone: where ty does not find the framework, it knows nothing about a call to it.
+import-not-found = "error"
+
+[analysis]
+respect-type-ignore-comments = false
+
+[src]
+# ty skips folders with these three names, and an app may give a module such a name. A test may make a
+# wrong call on purpose.
+exclude = ["!**/_build/", "!**/dist/", "!**/venv/", "**/tests/"]
