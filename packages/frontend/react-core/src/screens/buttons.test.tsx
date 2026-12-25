@@ -255,8 +255,8 @@ describe("a button that is always refused is red", () => {
   });
 
   it("each button, link and choice of a row on one address, and each of them once for all the rows", async () => {
-    const orders = [{ id: ROW, name: "Big order", state: "Draft", day: "12-05" }, { id: OTHER, name: "Small one", state: "Closed", day: "13-06" }];
-    const Row = ({ id, name, state, day }: typeof orders[number]) => {
+    const orders = [{ id: ROW, name: "Big order", state: "Draft" }, { id: OTHER, name: "Small one", state: "Closed" }];
+    const Row = ({ id, name, state }: typeof orders[number]) => {
       const go = useNavigate();
       const change = useSend("PATCH", `/api/v1/orders/${id}`);
       const edit = `/orders/${id}/edit` as never;
@@ -266,7 +266,7 @@ describe("a button that is always refused is red", () => {
           <Link to={edit}>Edit</Link><Link to={edit}>Copy</Link>
           {/* The one row has a button that the other one does not have, in the same place. */}
           {state === "Draft" ? <Button onClick={() => void change()}>Approve</Button> : <Button onClick={() => void change()}>Reopen</Button>}
-          <Button onClick={() => void change()}>{`Remind of ${name}, on ${day}, step 3`}</Button>
+          <Button onClick={() => void change()}>{`Remind of ${name}, on ${state === "Draft" ? "12-05" : "13-06"}`}</Button>
           <Button onClick={() => void change()}>Draft</Button><Button onClick={() => void change()}>Closed</Button>
           <Button onClick={() => void change()}>Step 1</Button><Button onClick={() => void change()}>Step 2</Button>
           <PageActions overflow={[{ label: "Keep", onSelect: () => void change() }, { label: "Forget", onSelect: () => void change() }]} />
@@ -283,7 +283,7 @@ describe("a button that is always refused is red", () => {
     } });
     const names = said(found).map((what) => what.replace(/^the (button|link) /, "").replace(/ (sends|leads).*$/, "").replace(/^"[^"]*" and then /, ""));
     expect(names.sort()).toEqual([
-      '"Approve"', '"Big order"', '"Closed"', '"Copy"', '"Draft"', '"Edit"', '"Forget"', '"Keep"', '"Remind of Big order, on 12-05, step 3"', '"Reopen"',
+      '"Approve"', '"Big order"', '"Closed"', '"Copy"', '"Draft"', '"Edit"', '"Forget"', '"Keep"', '"Remind of Big order, on 12-05"', '"Reopen"',
       '"Step 1"', '"Step 2"',
     ]);
   }, 30_000);
