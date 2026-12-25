@@ -14,10 +14,13 @@ from terp.cli.scaffold import new_module
 from terp.cli.scaffold_frontend import frontend_files
 from terp.core.decisions import DecisionLevel
 from tests.architecture.module_shape_fixtures import (
+    LIST,
     as_release_054,
+    assert_list_of_release_054,
     assert_only_added,
     assert_registry_kept,
     control_plane,
+    list_as_release_054,
     other_shape,
     registered_app,
 )
@@ -99,6 +102,8 @@ def test_preserves_each_access_profile_and_only_changes_reviewed_files(
     assert run("git", "diff", "--name-only").splitlines() == sorted(preview["paths"])
     assert_editor_test_kept()
     assert_registry_kept("tickets", registered)
+    asked = ' action="admin"' if profile == "role-gated" else ""
+    assert f'<ResourceList module="tickets"{asked} resource={{resource}} ' in LIST.read_text()
     assert proposal()["diff"] == ""
     with pytest.raises(ValueError, match="stale"):
         proposal(preview["revision"])
@@ -111,6 +116,7 @@ def test_a_module_of_an_earlier_release_keeps_its_comments(tmp_path, monkeypatch
     Path("pyproject.toml").write_text(f'[tool.terp]\ndecisions = "{level}"\n')
     project()
     as_release_054("tickets", "models.py", "service.py", "module.py", level=level)
+    list_as_release_054()
     commit()
     service = Path("app/modules/tickets/service.py")
     before = service.read_text()
@@ -125,6 +131,33 @@ def test_a_module_of_an_earlier_release_keeps_its_comments(tmp_path, monkeypatch
         service.read_text(),
         '    filterable = (FilterField("name", Ticket.name),)',
     )
+    assert_list_of_release_054("exact-filter")
+
+
+def test_a_code_only_module_of_an_earlier_release_keeps_its_list(tmp_path, monkeypatch):
+    """Its backend says the same in both releases, so only the list tells which one wrote it."""
+    monkeypatch.chdir(tmp_path)
+    Path("pyproject.toml").write_text('[tool.terp]\ndecisions = "code-only"\n')
+    project()
+    list_as_release_054()
+    commit()
+    assert proposal(proposal()["revision"])["status"] == "applied"
+    assert_list_of_release_054("exact-filter")
+    assert proposal()["status"] == "unchanged"
+
+
+@pytest.mark.parametrize("backend", ["today", "0.54.0"])
+def test_a_list_of_another_release_than_its_backend_is_refused(tmp_path, monkeypatch, backend):
+    monkeypatch.chdir(tmp_path)
+    project()
+    if backend == "today":
+        list_as_release_054()
+    else:
+        as_release_054("tickets", "models.py", "service.py", "module.py")
+    commit()
+    with pytest.raises(ValueError, match="custom"):
+        proposal()
+    assert not run("git", "status", "--porcelain")
 
 
 @pytest.mark.parametrize(

@@ -88,10 +88,8 @@ ends in a refusal.
 - action is what the module's Policy asks: "write" for EDITOR, "admin" for ADMIN.
 - Link and Button do not hide themselves. The menu hides an entry that names a role. A route and
   an entry also take permission:.
-- ResourceList shows its create form and row actions to everyone whose app-wide role may write.
-  Where the Policy asks ADMIN or a permission, put Authorized around what renderCreate and
-  renderActions return. Where people have a role in the module itself, leave both out: put the
-  form beside ResourceList and the actions in renderItem, each in Authorized with module=.
+- ResourceList asks the same for its create form and its row actions: give it module="invoices",
+  and action or permission where the Policy asks more.
 - The role of a route or an entry is the app-wide one. Where people have a role in the module
   itself (terp guide permissions), leave it out there and keep Authorized.
 """

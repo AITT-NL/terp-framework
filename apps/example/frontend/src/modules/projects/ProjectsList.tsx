@@ -8,6 +8,7 @@ export function ProjectsList() {
   return (
     <OverviewPage title={{ id: "projects.title", message: "Projects" }}>
       <ResourceList
+        module="projects"
         resource={projects}
         createPlaceholder={{ id: "projects.create", message: "New project name" }}
         renderItem={(project) => <strong>{project.name}</strong>}

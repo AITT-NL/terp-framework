@@ -91,6 +91,12 @@ decision, 0001 onwards.
   that kept the template's. That page had no test, so the update itself turned the check red.
   `frontend/src/modules/home/Home.test.tsx` now comes with the page of the blank layout.
 
+- **A new app has a test that opens it.** Lint, types, build and unit tests read the parts of an app,
+  and none of them opened it. An app that stopped with an error before its first page, for example
+  on a setting in `layout-contract.json` that does not exist, passed them all and showed an empty
+  page. `frontend/src/main.test.tsx` now comes with every layout. It opens the app up to the page to
+  sign in, and gives that error in `terp verify --profile full`.
+
 - **`terp verify --only <check>` no longer calls the whole profile green.** Its last line said
   "profile full is green" after a run of one check. It now names the checks that ran. The exit code
   and the JSON output are the same.
@@ -313,6 +319,15 @@ decision, 0001 onwards.
   `ResourceList` shows its create form and row actions, and where a parameter of a typed client call
   goes.
 
+- **`ResourceList` asks for the right of its own module.** It takes `module`, `action` and
+  `permission`, with the meaning they have on `Authorized`, and asks them before it shows its create
+  form and its row actions. With `module="invoices"`, somebody who is an editor in that module only
+  gets them too. With `action="admin"` as well, only an administrator of the app or of that module
+  does. A list without these props asks what it asked before: whether the app-wide role may write.
+  The list that `terp new module` writes names its module, and the action where the profile lets
+  only an administrator write. So do the lists of `terp rules exact-filter` and `order-number`. Both
+  commands take a module that 0.54.0 wrote as before, and write its list without the new props.
+
 - `terp guide module` prints an update that refuses `null` for a required column, beside a field that
   may be emptied. `terp guide service` prints `self._save` with all its arguments and its import. The
   template's `AGENTS.md` begins its point about rules with what to do, and has a point about rights.
@@ -331,6 +346,21 @@ decision, 0001 onwards.
 
 ### Upgrade notes
 
+- **`copier update` adds `frontend/src/main.test.tsx`** to an app with a frontend. Where that test is
+  red, the app does not open, or its start needs something a unit test does not have, such as a
+  browser feature, a constant or an alias from `vite.config.ts`, a value that a script in
+  `index.html` sets, or an answer from the server. Give the test a stand-in for that.
+- **An app that shows a visitor no text in `#root`** is red with that test too, for example because it
+  sends them straight to a company's sign-in page, or shows itself in another element. Let the test
+  expect what your app does.
+- **An app with a coverage limit of its own** for the frontend can come out under it, because that test
+  loads every module, also one without tests.
+- **A `<ResourceList>` of yours** shows its form and row actions to the same people as before. When
+  people have a role in one module only, or when a module's policy asks more than an editor, add
+  `module="..."` (and `action="admin"`) to it. A list without `createPlaceholder`, `renderCreate` and
+  `renderActions` has nothing to hide, so leave it as it is. After such an edit
+  `terp rules exact-filter` and `terp rules order-number` can refuse the module as `custom`, because
+  they take only files that are as `terp` wrote them.
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
   `copier update` too. It tests the template's page, so delete it or write it for yours. Where the
   update leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page
