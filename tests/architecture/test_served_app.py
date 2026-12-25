@@ -155,8 +155,9 @@ def test_a_failure_that_says_nothing_about_the_app_carries_its_reason(app, path,
 def test_an_address_that_no_operation_has_is_told_from_a_refusal(app):
     """A screen may show a refusal, and never ask for what the app does not have."""
     assert app is not None and "port" in app.found, "nothing serves an app to its screens"
-    told = {path: app.ask("GET", f"/api/v1/{path}", "x-terp-no-operation")[:2] for path in ("figures/refused", "figure", "tools/")}
-    assert told == {"figures/refused": (404, None), "figure": (404, "1"), "tools/": (200, None)}
+    asked = [("GET", "figures/refused"), ("GET", "figure"), ("PUT", "figures/refused"), ("GET", "tools/")]
+    told = [app.ask(method, f"/api/v1/{path}", "x-terp-no-operation")[:2] for method, path in asked]
+    assert told == [(404, None), (404, "1"), (405, "1"), (200, None)]
 
 
 def test_the_reason_goes_to_the_request_that_has_it_and_not_to_one_beside_it(app):
