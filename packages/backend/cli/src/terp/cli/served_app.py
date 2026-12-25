@@ -29,7 +29,7 @@ from terp.cli.backend_reads_request import caller, witnessed
 #: The header that holds the reason. ``servedApi.ts`` of react-core reads it, and the next one.
 EXCUSE = b"x-terp-excuse"
 
-#: The header of a 404 on an address that no operation has. Any other 404 can be right.
+#: The header where no operation has this address, or none with this method. Any other 404 can be right.
 NO_OPERATION = b"x-terp-no-operation"
 
 
@@ -59,7 +59,7 @@ class Witnessed:
         reason = excuse(answer.unhandled or answer.refusal, answer.hosts, self._root) if failed else ""
         if reason:
             failed[0]["headers"] = [*failed[0]["headers"], (EXCUSE, urllib.parse.quote(reason).encode())]
-        elif failed and failed[0]["status"] == 404 and not self._has(scope):
+        elif failed and failed[0]["status"] in (404, 405) and not self._has(scope):
             failed[0]["headers"] = [*failed[0]["headers"], (NO_OPERATION, b"1")]
         for message in failed:
             await send(message)
@@ -67,7 +67,7 @@ class Witnessed:
     def _has(self, scope: MutableMapping[str, Any]) -> bool:
         from starlette.routing import Match
 
-        return any(route.matches(scope)[0] is not Match.NONE for route in self._app.routes)
+        return any(route.matches(scope)[0] is Match.FULL for route in self._app.routes)
 
 
 def _keep_context(loop: asyncio.AbstractEventLoop) -> None:

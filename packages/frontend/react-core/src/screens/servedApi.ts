@@ -19,7 +19,7 @@ const SESSION = "/api/v1/auth/refresh";
 /** What the app's process says of an answer that proves nothing: see `served_app.py`. */
 const EXCUSE = "x-terp-excuse";
 
-/** What it says of an address that no operation of the API has. */
+/** What it says of an address that no operation of the API has, or none with that method. */
 const NO_OPERATION = "x-terp-no-operation";
 
 /** What is said of a request that nothing answered. */
@@ -39,7 +39,7 @@ export interface Call {
   line: string | null;
   /** Why the answer says nothing about the app, where it does not. */
   excuse: string | null;
-  /** The API has an operation at this address. */
+  /** The API has an operation at this address, with this method. */
   known: boolean;
 }
 

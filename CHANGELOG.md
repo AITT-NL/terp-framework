@@ -616,8 +616,9 @@ decision, 0001 onwards.
   `terp verify --profile full --only frontend-screens` and repair what it names. When a screen
   uses something a browser has and the test environment lacks, put a stand-in in
   `frontend/vitest.setup.ts`. When the check says that Node cannot load a package, add that package to
-  `test.server.deps.inline` in `frontend/vitest.config.ts`. The check uses the `vitest` and `jsdom` of the frontend. An app whose
-  `test` script in `frontend/package.json` does not run vitest gets a note and stays green.
+  `test.server.deps.inline` in `frontend/vitest.config.ts`. The check uses the `vitest` and `jsdom`
+  of the frontend. An app whose `test` script in `frontend/package.json` does not run vitest gets a
+  note and stays green.
 - **A read that cannot answer without another system** answers with a declared error when that system
   is away or not configured, not with an unhandled one. The unhandled one is a 500 in production too.
 - **A frontend test of your own that expects "Sign-in failed. Check your credentials."** after no

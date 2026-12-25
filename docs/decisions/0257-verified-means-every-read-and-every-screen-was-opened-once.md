@@ -125,7 +125,7 @@ runs after every turn of an agent, often with a screen half finished.
    machine. It still refuses every connection to the outside. An answer that failed over such a
    refusal, or over something SQLite cannot do, carries the reason in the header `x-terp-excuse`. A
    screen asks several things at once, so the reason goes to the request that has it and to no other.
-   The header `x-terp-no-operation` marks a 404 on an address that no operation has.
+   The header `x-terp-no-operation` marks a 404 on an address that no operation has, and a 405.
 2. **The app starts once, as its `index.html` starts it**, in the frontend's own Vitest with jsdom. The
    test that does it ships in `@terpjs/react-core`. So it finds the React and the router the app
    uses, and it is of the release of the screens it opens. The build's settings come from the app's
@@ -149,7 +149,7 @@ runs after every turn of an agent, often with a screen half finished.
 
 | What happened | Why it says nothing about the app |
 |---|---|
-| A screen shows an error over a refusal such as a 403, a 404 or a 409 | It can be right for this administrator: a page "my hours" of somebody who is no employee. As for the reads. A 404 on an address that no operation has stays red |
+| A screen shows an error over a refusal such as a 403, a 404 or a 409 | It can be right for this administrator: a page "my hours" of somebody who is no employee. As for the reads. A 404 on an address that no operation has stays red, and so does a 405 |
 | No example row fits a route, or no link leads to a route with two values | The check found no address for it |
 | An id was tried without a link, and the API or the screen refuses it | It is the id of something else |
 | The screen needs another host, or another database | The check opens no connection to it |
