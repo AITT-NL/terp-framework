@@ -244,6 +244,18 @@ def test_the_blank_start_page_comes_with_its_test_and_no_other_layout_gets_it() 
     assert len(shown) == 4 and [text for text in shown if "=".join(text) not in held] == []
 
 
+def test_every_layout_comes_with_a_test_that_opens_the_app() -> None:
+    """No other check of the full profile opens the app: one that stopped with an error before its first
+    page passed them all. Template acceptance runs this test in every layout, and in three apps that do
+    not open."""
+    import yaml
+
+    test = "frontend/src/main.test.tsx"
+    assert 'await import("./main")' in (_PROJECT / test).read_text(encoding="utf-8")
+    config = yaml.safe_load((_TEMPLATE / "copier.yml").read_text(encoding="utf-8"))
+    assert [left_out for left_out in config["_exclude"] if test in left_out] == []
+
+
 def test_frontend_template_ships_checked_complete_app_locales() -> None:
     declaration = json.loads(
         (_PROJECT / "frontend" / "i18n.json.jinja").read_text(encoding="utf-8")
@@ -1948,7 +1960,8 @@ def test_the_agent_rulebook_and_readme_carry_the_generated_upgrade() -> None:
     a missed render is red under `terp verify --only generated`. Both documents an app reads
     say so, and the rulebook lists the check among the ones a test failure cannot explain."""
     rulebook = (_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8")
-    assert "Eight of the profile's checks ask questions the test suite cannot" in rulebook
+    assert "Nine of the profile's checks ask questions the test suite cannot" in rulebook
+    assert "- `backend-calls` — does a call leave out what its function needs?" in rulebook
     assert "- `backend-reads` — does every read of this app open?" in rulebook
     assert "- `diff-mutation` — would a test notice each line this change writes going wrong?" in rulebook
     assert "`frontend-diff-mutation` asks the same of the lines a change writes under `frontend/src`" in rulebook

@@ -193,6 +193,10 @@ def test_the_full_profile_is_the_template_ci_surface() -> None:
         # had a boundary the claim did not cover. No workflow change propagates it:
         # the template's CI runs `terp verify --profile full` and delegates the list.
         "package-boundaries",
+        # Does a call leave out an argument its function needs? The TypeScript half has its
+        # type check; a Python call that cannot work was found by whoever pressed the button
+        # (ADR 0256). Only calls that fail whenever they run, never the types in general.
+        "backend-calls",
         # Is every distribution the app imports one it declares? No Terp rule can
         # answer it — the import-name to distribution-name mapping needs installed
         # metadata — so it is delegated to deptry, and it is BLOCKING here rather
@@ -3359,9 +3363,9 @@ def test_verify_frontend_tests_only_skips_an_app_that_never_wired_a_suite(
 def test_a_declared_suite_with_no_test_files_yet_is_a_note_not_a_red(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """A freshly generated app declares `vitest run` and has no test file until its first
-    module, and vitest answers that with exit code 1. The README calls that checkout
-    gate-green, so the check must too -- while keeping vitest's own words in the output."""
+    """An app from before the template came with a test declares `vitest run` and has no test
+    file until its first module, and vitest answers that with exit code 1. The README called that
+    checkout gate-green, so the check must too -- while keeping vitest's own words in the output."""
     import terp.cli.verify as verify_module
 
     frontend = tmp_path / "frontend"
@@ -3653,7 +3657,7 @@ def test_the_dependency_hygiene_runner_is_reached_through_the_dispatch(
         lambda root: (0, "note: reached the runner"),
     )
     monkeypatch.setitem(
-        PROFILES, "quick", (verify_module._DEPENDENCY_HYGIENE,)
+        PROFILES, "quick", (verify_module.DEPENDENCY_HYGIENE,)
     )
     with pytest.raises(SystemExit) as excinfo:
         main(["verify", "--profile", "quick", "--root", str(tmp_path), "--format", "json"])

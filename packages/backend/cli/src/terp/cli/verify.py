@@ -6,8 +6,8 @@ named list of checks (id, category, command, input scope), declared here as
 data and executed sequentially in the project root. Three profiles ratchet up:
 
 * ``quick`` — the static checks (architecture gate, frontend boundary lint,
-  frontend typecheck), and every read of the app opened once: cheap enough to
-  run after every agent turn.
+  frontend typecheck, and the Python calls that cannot work), and every read of
+  the app opened once: cheap enough to run after every agent turn.
 * ``full`` — the merge bar: quick plus the backend test suite, the delegated
   generic AppSec baseline (ruff ``S``, ADR 0085), the delegated dependency
   hygiene check (deptry — is every distribution this app imports declared?), and
@@ -52,7 +52,7 @@ import textwrap
 import tomllib
 from dataclasses import dataclass
 
-from terp.cli.verify_checks import AUTHZ_SURFACE, BACKEND_READS, DIFF_MUTATIONS, FRONTEND_TESTS, NAMED_RUNNERS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
+from terp.cli.verify_checks import AUTHZ_SURFACE, BACKEND_CALLS, BACKEND_READS, DEPENDENCY_HYGIENE, DIFF_MUTATIONS, FRONTEND_TESTS, NAMED_RUNNERS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
 from terp.cli.authz_surface import pinned_problem, verdict as _authz_verdict
 from terp.cli.dependency_audit import NPM_SCOPE
 from terp.cli.dependency_scan import dependency_checks
@@ -254,6 +254,16 @@ NON_GOALS: tuple[VerifyNonGoal, ...] = (
         ),
         instead="run `terp verify --profile full`; put logic in what a handler calls; assert a text that matters",
     ),
+    VerifyNonGoal(
+        id="python-types",
+        reason=(
+            "Python types are not checked in general. `backend-calls` finds a call that leaves out, "
+            "repeats or invents an argument, and not a wrong type of argument or a schema made "
+            "without a required field: most of what a type checker says of an app on SQLModel is "
+            "no mistake (ADR 0256)"
+        ),
+        instead="a test that runs the line: `terp guide testing`",
+    ),
 )
 
 
@@ -446,28 +456,6 @@ _PACKAGE_BOUNDARIES = VerifyCheck(
     runner="package-boundaries",
 )
 
-# "Is every distribution this app imports actually declared?" — the question no
-# Terp rule can answer. The import-name to distribution-name mapping (`yaml` comes
-# from PyYAML) needs installed metadata, and `terp.arch` reads source, never
-# `pyproject.toml`; hand-rolling the mapping inside the gate would be a worse copy
-# of a solved problem. So it is delegated, following the appsec-baseline precedent
-# (ADR 0085, ADR 0033) — and it is BLOCKING, unlike the advisory run the platform
-# does over its own packages. The failure it catches is a green gate over an
-# undeclared driver import on a path no test reaches: the app works on the machine
-# where a transitive dependency happens to be installed and fails on a clean one.
-# Advisory is not a control.
-#
-# `full`, not `quick`: the question is a shipping property, not a per-turn one.
-# Conditional on the app declaring `[tool.deptry]`, so an app that never
-# adopted it is unaffected — and declared-but-unrunnable is a RED, not a skip.
-_DEPENDENCY_HYGIENE = VerifyCheck(
-    id="dependency-hygiene",
-    category="architecture",
-    command="uv run deptry .",
-    scope=("pyproject.toml", "uv.lock", "**/*.py"),
-    runner="dependency-hygiene",
-)
-
 _FRONTEND_BOUNDARIES = VerifyCheck(
     id="frontend-boundaries",
     category="frontend-boundaries",
@@ -612,6 +600,7 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PRODUCTION_READINESS,
         _ARCHITECTURE,
         _PACKAGE_BOUNDARIES,
+        BACKEND_CALLS,
         BACKEND_READS,
         _FRONTEND_BOUNDARIES,
         _ROUTES_DRIFT,
@@ -630,7 +619,8 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PRODUCTION_READINESS,
         _ARCHITECTURE,
         _PACKAGE_BOUNDARIES,
-        _DEPENDENCY_HYGIENE,
+        BACKEND_CALLS,
+        DEPENDENCY_HYGIENE,
         _BACKEND_TESTS,
         BACKEND_READS,
         *DIFF_MUTATIONS,
@@ -658,7 +648,8 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PRODUCTION_READINESS,
         _ARCHITECTURE,
         _PACKAGE_BOUNDARIES,
-        _DEPENDENCY_HYGIENE,
+        BACKEND_CALLS,
+        DEPENDENCY_HYGIENE,
         _BACKEND_TESTS,
         BACKEND_READS,
         *DIFF_MUTATIONS,
@@ -1741,7 +1732,7 @@ def _run_dependency_hygiene(root: pathlib.Path) -> tuple[int, str]:
             "this app imports is one it depends on; see `terp guide "
             "dependency-hygiene`)",
         )
-    exit_code, output = _run_subprocess(_DEPENDENCY_HYGIENE, root)
+    exit_code, output = _run_subprocess(DEPENDENCY_HYGIENE, root)
     if exit_code != 0 and "deptry" in output and "not found" in output.lower():
         output += (
             "\n  This app declares [tool.deptry] but deptry is not installed, so the "
@@ -1761,8 +1752,8 @@ def _run_frontend_tests(root: pathlib.Path) -> tuple[int, str]:
 
     Skips with a note for an app with no frontend or no `test` script -- upgrading the
     framework must not fail a gate for a seam the app never adopted -- and for an app
-    whose declared suite has no test files yet. That last one is every freshly generated
-    app: the template ships no screen of its own to test, the first test file arrives with
+    whose declared suite has no test files yet. That last one was every freshly generated
+    app until the template came with a test that opens it: the first test file arrived with
     the first `terp new module`, and vitest answers an empty suite with exit code 1. This
     sentence used to call that state "mid-adoption, not broken" while the code passed the
     exit code straight through, so a new project's own CI was red before anyone wrote a
