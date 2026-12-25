@@ -24,16 +24,17 @@ rule (and ``connection()`` itself is guarded here). This module lives under ``_i
 rule forbids importing ``terp.core._internal`` from a module — the second layer
 protecting the guard itself).
 
-Reads stay unguarded for *writes* but are **row-scoped**. The ORM execution hook applies
-criteria to each entity, including aliases and relationship loaders, and to every mapped
-entity a read names, wherever it names it: an aggregate's, and one in a loader option, a
-``VALUES`` row or a column property of a model it loads. Only a column refresh of an
-already-loaded instance is exempt, so the write chokepoint can refresh a just-soft-deleted
-row without granting the exemption to relationship reads. ``get`` also checks visibility
-before its identity-map fast path. A read that reaches a row-scoped table only through its
-Core ``Table`` names no mapped entity to take that criteria, and literal SQL cannot be read
-at all, so the hook refuses either with :class:`UnscopedReadError` instead of running it
-unscoped (ADR 0204 decision 6). A ``SELECT`` that carries an ``INSERT``, ``UPDATE`` or
+Reads stay unguarded for *writes* but are **row-scoped**. The ORM execution hook finds every
+mapped entity a read names, wherever it names it (an alias, a relationship loader, an aggregate, a
+loader option, a ``VALUES`` row, a column property or a row predicate of a model it loads), and
+hands the read their criteria. :mod:`terp.core._scope_compiler` writes each criterion into every SELECT that reads the
+table. A subclass of a model counts with it: the rows of a base can be of a subclass, and bring in
+what that one is related to. Only the row that a column refresh reads is exempt, so the write
+chokepoint can refresh a just-soft-deleted row without granting the exemption to anything else
+that read brings in. ``get`` also checks visibility before its identity-map fast path. A read that
+reaches a row-scoped table only through its Core ``Table`` names no mapped entity, and literal SQL
+cannot be read at all, so the hook refuses either with :class:`UnscopedReadError` instead of
+running it unscoped (ADR 0204 decision 6). A ``SELECT`` that carries an ``INSERT``, ``UPDATE`` or
 ``DELETE`` in a CTE is a write, not a read. ``flush`` is intentionally **not**
 write-guarded so SQLAlchemy autoflush keeps working — nothing a guarded session flushes is
 durable without the guarded ``commit`` (the request session is rolled back on close), and
@@ -50,18 +51,25 @@ from typing import Any, Literal
 
 from sqlalchemy import event
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy.orm import ORMExecuteState, with_loader_criteria
-from sqlalchemy.sql.util import ClauseAdapter
+from sqlalchemy.orm import ORMExecuteState
 from sqlmodel import Session, SQLModel, select
 
+from terp.core._class_scope import _by_root, _has_key, _has_scoped_kind, _models_named_by, _row_scopes
 from terp.core._lock_bulk import (
-    UnauditedWriteError, check_connection, check_mapper, check_objects, check_opaque, _plain_select,
+    UnauditedWriteError, _connection, check_connection, check_mapper, check_objects, check_opaque, _plain_select,
     same_physical_connection as same_physical_connection,
 )
 from terp.core._commit_validation import commit_validation
-from terp.core._statement_sql import _entities_in, _mapping_sql, _writes
-from terp.core.row_access import _reading_through
-from terp.core.scoping import _core_only_reads, apply_row_scope
+from terp.core._scope_compiler import write_row_scope
+from terp.core._statement_sql import RowScope, _entities_in, _is_about, _mapping_sql, _named_by_options, _writes
+from terp.core.row_access import _reading_through, _session_read
+from terp.core.scoping import (
+    UNSCOPED_READ_REMEDY,
+    UnscopedReadError,
+    _core_only_reads,
+    _core_read_mappers,
+    apply_row_scope,
+)
 
 
 def record_write(
@@ -116,33 +124,6 @@ class ReadOnlyRequestError(RuntimeError):
     it is authorized at the write tier (and audited). This is the runtime half of the
     build-time ``safe_methods_are_read_only`` rule.
     """
-
-
-class UnscopedReadError(RuntimeError):
-    """A read reaches what the request session cannot scope (ADR 0204 decision 6).
-
-    The request session scopes a read by attaching soft-delete and the registered row
-    predicates to each **mapped entity** a SELECT names. ``Model.__table__.c.amount``,
-    ``select_from(Model.__table__)``, a Core alias or sample of that table, a ``table("name")``
-    in any case or schema, or a column property that reads it so, reaches the rows without
-    one, so there is nothing to attach the scope to and the read would return soft-deleted or
-    another tenant's rows. Literal SQL, wherever the statement holds it, and a FROM element
-    the session does not know are refused with them: it can neither read nor scope them.
-    Refused before it runs. Like :class:`UnauditedWriteError` it is a *programming* error and
-    surfaces as a generic 500: read through the model, on the service's ``base_query()`` or a
-    declared aggregate.
-    """
-
-
-#: Why a read was refused and what to do instead, after the list of what it reaches.
-_UNSCOPED_READ_REMEDY = (
-    "The session applies soft-delete, tenant and owner scope to every mapped entity a read "
-    "names, wherever it names it, so it cannot reach a table read through Core, literal SQL, "
-    "or a FROM element it does not know. Read it through the model: the service's "
-    "base_query(), or a declared aggregate (terp guide aggregates), never Model.__table__ or "
-    "literal SQL. A many-to-many whose link table is row-scoped maps the link as an "
-    "association object instead of a secondary table."
-)
 
 
 @contextlib.contextmanager
@@ -392,18 +373,17 @@ class WriteGuardedSession(Session):
         if isinstance(entity, type) and issubclass(entity, SQLModel):
             base = select(entity)
             scoped = apply_row_scope(entity, base)
-            if scoped is not base:
-                pk_column = sa_inspect(entity).primary_key[0]
+            if scoped is not base or _has_scoped_kind(entity):
+                asked = _has_key(entity, ident)
                 if args or kwargs:
+                    pk_column = sa_inspect(entity).primary_key[0]
                     visible = super().exec(
-                        apply_row_scope(entity, select(pk_column)).where(
-                            pk_column == ident
-                        )
+                        apply_row_scope(entity, select(pk_column).select_from(entity)).where(asked)
                     ).first()
                     if visible is None:
                         return None
                     return super().get(entity, ident, *args, **kwargs)
-                return super().exec(scoped.where(pk_column == ident)).first()
+                return super().exec(scoped.where(asked)).first()
         return super().get(entity, ident, *args, **kwargs)
 
 
@@ -414,68 +394,91 @@ event.listen(WriteGuardedSession, "do_orm_execute", check_opaque)
 def _scope_orm_read(state: ORMExecuteState) -> None:
     """Apply the current row scope to every entity a read names and every one related to it.
 
-    Criteria are built at execution time and also propagate to relationship
+    Criteria are built at execution time and also go along to relationship
     loaders. A later load is narrowed by the current scope as well as the original
     one, never widened when a context changes. Sessions belong to one authority
-    context; another tenant uses a fresh session. Joined loaders receive their
-    predicates in the JOIN, preserving outer-join parents. Column refreshes are
+    context; another tenant uses a fresh session. In an outer join a predicate stands
+    in the JOIN, preserving the parents. The row that a column refresh reads is
     the narrow exception needed after a soft-delete write.
     """
-    if not state.is_select or state.is_column_load:
+    if not state.is_select:
         return
     with _reading_through(state.session, flushing=bool(getattr(state.session, "_flushing", False))):
         _scope_read(state)
 
 
-def _scope_read(state: ORMExecuteState) -> None:
-    """The hook's work, judged as a read through its session (``_reading_through``)."""
-    pending = list(state.all_mappers)
-    aliases = {}
-    # Include entities used only by a JOIN, predicate, nested SELECT, loader option or
-    # VALUES row, and those a column property of a reached model names: they can disclose
-    # scoped rows even when the result projects only an unscoped parent.
-    sources = [state.statement]
-    seen = set()
+def _reach(reached: set[Any], pending: list[Any], sources: list[Any]) -> set[Any]:
+    """Add to *reached* the mappers whose rows a read can load or look at.
+
+    It starts at the mappers in *pending* and at the SQL in *sources*. Include entities used only by
+    a JOIN, predicate, nested SELECT, loader option or VALUES row, and those a column property of a
+    reached model names: they can disclose scoped rows even when the result projects only an unscoped
+    parent. The answer is the mappers that SQL names, without those a relationship leads to.
+    """
+    named: set[Any] = set()
     while sources or pending:
         if sources:
             for inspected in _entities_in(sources.pop()):
-                if inspected.is_aliased_class:
-                    aliases[inspected] = None
+                pending.extend(inspected.with_polymorphic_mappers)
                 pending.append(inspected.mapper)
+                named.add(inspected.mapper)
             continue
         mapper = pending.pop()
-        if mapper in seen:
+        if mapper in reached:
             continue
-        seen.add(mapper)
-        pending.extend(relation.mapper for relation in mapper.relationships)
-        sources.extend(sql for sql, _place in _mapping_sql(mapper))
-        model = mapper.class_
-        if not issubclass(model, SQLModel):
-            continue
-        scoped = apply_row_scope(model, select(model))
-        if scoped.whereclause is not None:
-            state.statement = state.statement.options(
-                with_loader_criteria(model, scoped.whereclause)
-            )
-    unscoped = _core_only_reads(state.statement, seen)
+        reached.add(mapper)
+        # Its rows can be of a subclass, whose relationships and column properties come with them.
+        # What this read loads of the subclass itself is judged as well, as its own model is.
+        pending.extend(mapper.with_polymorphic_mappers)
+        for kind in mapper.self_and_descendants:
+            pending.extend(relation.mapper for relation in kind.relationships)
+            sources.extend(sql for sql, _place in _mapping_sql(kind))
+    return named
+
+
+def _scope_read(state: ORMExecuteState) -> None:
+    """The hook's work, judged as a read through its session (``_reading_through``)."""
+    reached: set[Any] = set()
+    named = _reach(reached, [*state.all_mappers, *_named_by_options(state.statement)], [state.statement])
+    refreshed: list[Any] = []
+    if state.is_column_load:
+        # The writer that just hid this row still reads it, so its own scope stands aside. What a
+        # column property counts keeps its scope, and through Core too: the row is here already, so
+        # there is no read to refuse.
+        refreshed = [table for mapper in state.all_mappers for table in mapper.tables]
+        reached |= _core_read_mappers(state.statement, reached)
+        named.difference_update(state.all_mappers)
+    scopes: dict[Any, tuple[Any, list[tuple[Any, Any]]]] = {}
+    known = None
+    while known != len(reached):  # a criterion can name a model that the statement does not lead to
+        known = len(reached)
+        for root, read in _by_root(reached).items():
+            if root in scopes and scopes[root][0] == read:
+                continue
+            scopes[root] = read, [*_row_scopes(root, read)]
+            for table, rule in scopes[root][1]:
+                if not isinstance(rule, str) and not _is_about(table, rule):
+                    names = _models_named_by(rule)
+                    named |= names | _reach(reached, [*names], [])
+    rules = [(table, rule, root) for root, (_read, of_root) in scopes.items() for table, rule in of_root]
+    scope = RowScope(rules, reached=reached, read=_session_read.get())
+    for table, refusal in scope.refusals:
+        # A SELECT that names a model in a function can hold one table of a join, so what is named is
+        # refused here. What a relationship loads is refused where its SELECT is written.
+        if any(mapper.local_table is table for mapper in named):
+            raise UnscopedReadError(refusal)
+    spared = [RowScope((), spared=refreshed, reached=reached, read=scope.read)] if refreshed else []
+    state.statement = state.statement.options(*spared, scope)
+    unscoped = [] if state.is_column_load else _core_only_reads(state.statement, reached)
     if unscoped:
         raise UnscopedReadError(
             f"A read reaches what the request session cannot scope: {'; '.join(unscoped)}. "
-            f"{_UNSCOPED_READ_REMEDY}"
+            f"{UNSCOPED_READ_REMEDY}"
         )
-    # An explicit alias in an explicit JOIN needs criteria referring to that
-    # selectable, rather than columns from the original table. Implicit aliases
-    # used by joinedload are adapted by the ORM itself.
-    for inspected in aliases:
-        model = inspected.mapper.class_
-        if not issubclass(model, SQLModel):
-            continue
-        scoped = apply_row_scope(model, select(model))
-        if scoped.whereclause is not None:
-            criteria = ClauseAdapter(inspected.selectable).traverse(scoped.whereclause)
-            state.statement = state.statement.options(
-                with_loader_criteria(inspected.entity, criteria)
-            )
+    # Looked up once, for the read as well: a session can have an engine for each model.
+    connection = _connection(state.session, bind_arguments=state.bind_arguments)
+    state.bind_arguments["bind"] = connection
+    write_row_scope(connection.dialect)
 
 
 __all__ = [

@@ -19,6 +19,7 @@ from typing import Any
 
 from sqlalchemy import Select, Table, event
 from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.exc import DontWrapMixin
 from sqlalchemy.orm import Mapper
 from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.sql.expression import FunctionElement, TableClause
@@ -108,6 +109,33 @@ def apply_row_scope(model: type[SQLModel], query: SelectOfScalar) -> SelectOfSca
     for predicate in _scope_predicates:
         query = predicate(model, query)
     return query
+
+
+class UnscopedReadError(DontWrapMixin, RuntimeError):
+    """A read reaches what the request session cannot scope (ADR 0204 decision 6).
+
+    The request session writes soft-delete and the registered row predicates into each SELECT that
+    names a **mapped entity**. ``Model.__table__.c.amount``, ``select_from(Model.__table__)``, a
+    Core alias or sample of that table, a ``table("name")`` in any case or schema, or a column
+    property that reads it so, names none, and such a read is refused. Literal SQL, wherever the
+    statement holds it, and a FROM element the session does not know are refused with them: it can
+    neither read nor scope them. So is a row-scoped table in a full join, where its scope has no
+    place. Refused before it runs. Like
+    :class:`~terp.core._internal.session_guard.UnauditedWriteError` it is a *programming* error and
+    surfaces as a generic 500: read through the model, on the service's ``base_query()`` or a
+    declared aggregate.
+    """
+
+
+#: Why a read was refused and what to do instead, after the list of what it reaches.
+UNSCOPED_READ_REMEDY = (
+    "The session applies soft-delete, tenant and owner scope to every mapped entity a read "
+    "names, wherever it names it, but it cannot reach a table read through Core, literal SQL, "
+    "or a FROM element it does not know. Read it through the model: the service's "
+    "base_query(), or a declared aggregate (terp guide aggregates), never Model.__table__ or "
+    "literal SQL. A many-to-many whose link table is row-scoped maps the link as an "
+    "association object instead of a secondary table."
+)
 
 
 #: Shared with the database's own refusal of a missing target, word for word: a reference
@@ -227,14 +255,14 @@ def _reset_scope_predicates() -> None:
 # --------------------------------------------------------------------------- #
 # Which SELECTs read a row-scoped table through Core (ADR 0204 decision 6)
 # --------------------------------------------------------------------------- #
-# The request session's ORM execution hook scopes a read by attaching this module's row
-# scope to each mapped entity the statement reaches. A SELECT that names a scoped table
-# only through Core offers no entity to attach it to, so the hook asks for those SELECTs
-# here and refuses the read before it runs (UnscopedReadError in the session guard).
+# The request session's ORM execution hook gives a read this module's row scope for each mapped
+# entity the statement reaches. A SELECT that names a scoped table only through Core names no
+# entity, so the hook asks for those SELECTs here and refuses the read before it runs.
 
 # What follows from the mapped classes: every mapped table, by Table and by name ("tables"), the
 # mappers and their relationships ("mappers", "relationships"), and what each shape of a
-# statement reads past its entities ("shapes", ADR 0266). A new mapper starts another dict, so
+# statement reads past its entities ("shapes", ADR 0266). Beside it, which models a condition of a
+# row scope names ("criteria", terp.core._class_scope). A new mapper starts another dict, so
 # an answer that is being worked out at that moment ends up in the old one. Whether a table
 # carries row scope is NOT kept here: a predicate can depend on the context (the owner scope
 # needs an actor), so that is asked of the table at every read.
@@ -285,16 +313,25 @@ def _row_scoped(models: Iterable[type]) -> list[type]:
 
 def _orm_named_tables(select_: Any) -> set[Any]:
     """The tables *select_* names through a mapped entity, not looking into nested selects."""
-    named: set[Any] = set()
-    pending = list(select_.get_children())
+    return {table for table, _entity in _named_in(select_.get_children())}
+
+
+def _named_in(elements: Iterable[Any]) -> set[tuple[Any, Any]]:
+    """The tables that *elements* of a SELECT name through a mapped entity, each with that entity."""
+    named: set[tuple[Any, Any]] = set()
+    pending = [*elements]
     while pending:
         element = pending.pop()
         if isinstance(element, (SelectBase, Subquery, ScalarSelect, Exists, CTE)):
             continue
         entity = getattr(element, "_annotations", {}).get("parententity")
         if entity is not None:
-            # An ORM alias names its own selectable, which the hook scopes through its adapter.
-            named.update([entity.selectable] if entity.is_aliased_class else entity.mapper.tables)
+            # An ORM alias names its own selectable, and that of named subclasses is a join.
+            if entity.is_aliased_class:
+                named.update((table, entity) for table in _from_leaves(entity.selectable))
+            else:
+                mappers = (entity, *entity.with_polymorphic_mappers)
+                named.update((table, entity) for mapper in mappers for table in mapper.tables)
         pending.extend(element.get_children())
     return named
 
@@ -337,8 +374,8 @@ def _core_only_reads(statement: Any, mappers: Collection[Any] = ()) -> list[str]
     Only the shapes the session can scope pass; anything else is refused, so a shape nobody
     listed fails closed rather than open. Judged per SELECT, nested ones included: a
     row-scoped table in a SELECT's FROM list must be named by a mapped entity **in that same
-    SELECT**, which is what the loader criteria attach to. A mapped entity elsewhere in the
-    statement does not scope it: a parent's relationship to a child reaches the child's
+    SELECT**, since who writes the table itself reads past the model. A mapped entity elsewhere
+    in the statement does not count: a parent's relationship to a child reaches the child's
     mapper without covering a Core join to the child's table. A FROM element is:
 
     * an ORM entity's own FROM (a joined eager load's alias, say): scoped;
@@ -353,7 +390,7 @@ def _core_only_reads(statement: Any, mappers: Collection[Any] = ()) -> list[str]
 
     The same holds wherever the read writes SQL: in a loader option, a ``VALUES`` row, and
     each column property of *mappers* (the mappers the read reaches), whose SQL every load of
-    its model carries. The session attaches the criteria to an entity named in any of them.
+    its model carries. An entity named in any of them is scoped there.
 
     Which tables those are follows from the statement's shape and is remembered by it. Whether
     one is row-scoped is asked here, at every read, in the read's own context.
@@ -366,6 +403,12 @@ def _core_only_reads(statement: Any, mappers: Collection[Any] = ()) -> list[str]
             models, place = past
             found.update(_at(f"{model.__name__} through Core", place) for model in _row_scoped(models))
     return sorted(found)
+
+
+def _core_read_mappers(statement: Any, mappers: Collection[Any]) -> set[Any]:
+    """The mappers of the tables that *statement* reads through Core."""
+    past = _reads_past_entities(statement, mappers)
+    return {sa_inspect(model) for found in past if isinstance(found, tuple) for model in found[0]}
 
 
 def _relationships() -> tuple[frozenset[Any], Collection[Any]]:
