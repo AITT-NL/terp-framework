@@ -389,7 +389,7 @@ def test_who_changes_the_number_does_not_wait_for_the_backlog(
         ThreadPoolExecutor(2) as threads,
     ):
         record(owner, 100)
-        add_rows(owner, *range(101, 2_601))
+        add_rows(owner, *(101 + n / 10 for n in range(2_500)))
 
         def change() -> str:
             with owner.begin() as conn:

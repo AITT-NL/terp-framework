@@ -53,7 +53,7 @@ def _persist_audit(session: Session, record: AuditRecord, policy: AuditPolicy) -
     The chokepoint that emitted *record* owns the commit, so the audit row rides
     the same unit of work as the business mutation. Redaction was already applied
     centrally before this call; *policy* says how long the trail is kept, and a batch
-    of older rows goes in the same transaction, with a row of its own that says so.
+    of older rows can go in the same transaction, with a row of its own that says so.
     """
     _append(session, record)
     removed = remove_old_rows(session, policy)

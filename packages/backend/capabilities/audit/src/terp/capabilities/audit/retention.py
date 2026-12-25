@@ -7,8 +7,8 @@ number, can only keep rows for longer.
 
 The audit sink removes, on its way: the first audited write of a day looks for rows past their
 time and deletes at most :data:`BATCH` of them in its own transaction. While a batch is full the
-next write goes on. No job or thread is needed, and a change that is rolled back puts its batch
-back.
+next transaction goes on. No job or thread is needed, and a change that is rolled back puts its
+batch back.
 """
 
 from __future__ import annotations
@@ -19,9 +19,8 @@ import uuid
 from datetime import timedelta
 from typing import Final
 
-from sqlalchemy import delete, func, literal_column, type_coerce
+from sqlalchemy import Executable, delete, func, literal_column, text, type_coerce
 from sqlalchemy.dialects import postgresql, sqlite
-from sqlalchemy.sql.dml import UpdateBase
 from sqlmodel import Session, case, col, select
 
 from terp.core import AuditAction, AuditPolicy, AuditRecord, UtcDateTime
@@ -31,7 +30,7 @@ from terp.capabilities.audit.models import AuditEvent, AuditRetention
 
 _logger = logging.getLogger("terp.capabilities.audit.retention")
 
-#: How many rows one write removes at most.
+#: How many rows one transaction removes at most.
 BATCH: Final = 1000
 
 #: How long a process waits before it looks for old rows, or warns, again.
@@ -45,6 +44,9 @@ _ROW: Final = uuid.UUID("0268a0d1-0000-4000-8000-000000000001")
 
 _INSERTS: Final = {"postgresql": postgresql.insert, "sqlite": sqlite.insert}
 
+#: Where a session keeps the transaction that already removed a batch.
+_REMOVED_IN: Final = "terp.audit.retention.removed_in"
+
 #: The databases whose triggers go by a recorded number (revision c41e7f0a96d2).
 DIALECTS: Final = tuple(_INSERTS)
 
@@ -52,6 +54,12 @@ DIALECTS: Final = tuple(_INSERTS)
 _IN_A_WEEK: Final = {
     "postgresql": "now() + interval '7 days'",
     "sqlite": "datetime('now', '+7 days')",
+}
+
+#: What a change of the number does first. Reading the table goes on meanwhile.
+_LOCKS: Final[dict[str, tuple[Executable, ...]]] = {
+    "postgresql": (text("LOCK TABLE audit_retention IN EXCLUSIVE MODE"),),
+    "sqlite": (),
 }
 
 # When this process looks for old rows again, and when it warns again, on `time.monotonic()`.
@@ -91,20 +99,25 @@ def declared_days(policy: AuditPolicy) -> int | None:
     return min(policy.retention_days, _MOST_DAYS)
 
 
-def record_days(days: int | None, dialect: str) -> UpdateBase:
-    """The one statement that records *days* on *dialect*; ``None`` records that all is kept.
+def record_days(days: int | None, dialect: str) -> tuple[Executable, ...]:
+    """The statements, for one transaction, that record *days*; ``None`` records that all is kept.
+
+    On PostgreSQL the first one locks the table. Without it the change would wait for the row as
+    long as writes that overlap go on removing, because each of them shares it with the next.
+    With it, the next write that looks for old rows waits for the change, and then goes by it.
 
     A first or a lower number starts to count in seven days, so there is time to take it back.
     A higher one changes nothing about when, and the same one writes nothing.
     """
+    lock = _LOCKS[dialect]
     if days is None:
-        return delete(AuditRetention)
+        return (*lock, delete(AuditRetention))
     now, in_a_week = func.now(), literal_column(_IN_A_WEEK[dialect])
     new = _INSERTS[dialect](AuditRetention).values(
         id=_ROW, created_at=now, updated_at=now, version=1, days=days, starts_at=in_a_week
     )
     lower = new.excluded.days < AuditRetention.days
-    return new.on_conflict_do_update(
+    recorded = new.on_conflict_do_update(
         index_elements=["id"],
         set_={
             "updated_at": new.excluded.updated_at,
@@ -114,6 +127,7 @@ def record_days(days: int | None, dialect: str) -> UpdateBase:
         },
         where=col(AuditRetention.days) != new.excluded.days,
     )
+    return (*lock, recorded)
 
 
 def _warn(message: str, *values: object) -> None:
@@ -128,11 +142,15 @@ def remove_old_rows(session: Session, policy: AuditPolicy) -> AuditRecord | None
     """Delete one batch of rows past their time; return the record that says so, if any went.
 
     It runs in the caller's transaction and never commits. It does nothing without a declared
-    number, and nothing for a day after a look that left nothing to do.
+    number, nothing for a day after a look that left nothing to do, and nothing in a transaction
+    that already removed a batch: who saves many changes at once waits for one.
     """
     global _look_at
     declared = declared_days(policy)
     if declared is None or time.monotonic() < _look_at:
+        return None
+    transaction = session.get_transaction()
+    if session.info.get(_REMOVED_IN) is transaction:
         return None
     # Set before the first statement: an error of the database then costs one write a day.
     _look_at = time.monotonic() + _REST_SECONDS
@@ -175,17 +193,22 @@ def remove_old_rows(session: Session, policy: AuditPolicy) -> AuditRecord | None
     ).all()
     if not old:
         return None
-    if len(old) == BATCH:
-        _look_at = 0.0
-    session.execute(  # arch-allow-mutations-emit-audit: the audit log's own retention; the sink records each batch, and BaseService has no write for rows of the log itself
+    result = session.execute(  # arch-allow-mutations-emit-audit: the audit log's own retention; the sink records each batch, and BaseService has no write for rows of the log itself
         delete(AuditEvent).where(col(AuditEvent.id).in_(old)),
         execution_options={"synchronize_session": False, "autoflush": False},
     )
+    session.info[_REMOVED_IN] = transaction
+    # Only now: a deletion that the database refuses would otherwise be tried with every write.
+    if len(old) == BATCH:
+        _look_at = 0.0
+    # Another write can have removed the same rows first, on SQLite, which locks no row.
+    if not result.rowcount:
+        return None
     return AuditRecord(
         action=AuditAction.DELETED,
         target_type=AuditEvent.__name__,
         target_id="retention",
-        payload={"removed": len(old), "older_than": older_than.isoformat()},
+        payload={"removed": result.rowcount, "older_than": older_than.isoformat()},
     )
 
 

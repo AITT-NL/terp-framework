@@ -69,7 +69,7 @@ class AuditRetention(BaseTable, table=True):
     row_access: ClassVar[RowAccess] = RowAccess.shared(
         reason="one setting of the whole app, written by terp migrate upgrade and nobody else"
     )
-    # A thousand years: the longest time both databases can count back from today.
+    # A thousand years: a round limit, well within what both databases can count back from today.
     __table_args__ = (CheckConstraint("days BETWEEN 1 AND 365000", name="days"),)
 
     #: A row of the audit log may be deleted when it is older than this.

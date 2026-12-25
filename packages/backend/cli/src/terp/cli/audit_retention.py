@@ -9,6 +9,7 @@ does, while it runs.
 from __future__ import annotations
 
 import importlib
+import os
 import pathlib
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -18,7 +19,7 @@ from terp.cli._appref import push_app_root
 from terp.core import AuditPolicy, ControlPlane
 
 if TYPE_CHECKING:
-    from sqlalchemy import Connection
+    from sqlalchemy import Connection, Executable
 
 #: The same reference every other command reads (``terp inspect control-plane``).
 _MODULE = "control_plane"
@@ -33,11 +34,16 @@ def run_migrate(argv: Sequence[str]) -> None:
     migrate_main(argv, at_head=record_retention)
 
 
-def _declared(app_root: pathlib.Path) -> AuditPolicy | None:
-    """The audit policy of the app at *app_root*, ``None`` for an app without a control plane."""
+def _declared(app_root: pathlib.Path | None) -> AuditPolicy | None:
+    """The audit policy of the app at *app_root*, ``None`` for an app without a control plane.
+
+    Without an app root it is what the current folder declares.
+    """
     from terp.migrations import MigrationError
 
-    push_app_root(app_root.parent)
+    # As a full path, because the parent of "." is "." again.
+    beside = pathlib.Path(os.path.abspath(app_root)).parent if app_root else pathlib.Path()
+    push_app_root(beside)
     try:
         plane = getattr(importlib.import_module(_MODULE), "control_plane", None)
     except (Exception, SystemExit) as exc:  # whatever the app's own code raises on import
@@ -55,37 +61,56 @@ def _declared(app_root: pathlib.Path) -> AuditPolicy | None:
     return plane.audit
 
 
-def record_retention(
-    app_root: pathlib.Path | None, dialect: str, connection: Connection | None
-) -> str:
-    """Record the declared days on *connection*, or return the statement when there is none.
-
-    The number stays as it was when nothing says what it should be: no app root, no control
-    plane, no audit package, or a database the audit package has no triggers for.
-    """
-    if app_root is None:
-        return ""
+def _why_not(app_root: pathlib.Path | None, dialect: str) -> str:
+    """What stands in the way of recording a number here, or nothing."""
     try:
         from terp.capabilities.audit import retention
     except ModuleNotFoundError:
-        return ""
+        return "terp.capabilities.audit is not installed"
     if dialect not in retention.DIALECTS:
-        return ""
+        return f"the audit log has no triggers on {dialect}"
+    return "" if app_root else "no app folder was found: name it with --app-root"
+
+
+def record_retention(
+    app_root: pathlib.Path | None, dialect: str, connection: Connection | None
+) -> str:
+    """Record the declared days on *connection*, or return the statements when there is none.
+
+    The number stays as it was without a control plane. It does too when it cannot be recorded
+    here, and then a declared value is a :class:`~terp.migrations.MigrationError` that says why.
+    """
+    from terp.migrations import MigrationError
+
     policy = _declared(app_root)
     if policy is None:
         return ""
+    if why := _why_not(app_root, dialect):
+        if not policy.enabled or policy.retention_days is None:
+            return ""
+        raise MigrationError(
+            f"audit log: the control plane keeps it for {policy.retention_days} days, and that was "
+            f"not recorded, because {why}. So {_UNCHANGED}"
+        )
+    from terp.capabilities.audit import retention
+
     days = retention.declared_days(policy)
     if connection is None:
         return _script(retention.record_days(days, dialect), dialect)
     return _record(connection, days)
 
 
-def _script(statement: object, dialect: str) -> str:
+def _script(statements: Sequence[Executable], dialect: str) -> str:
     from sqlalchemy import make_url
 
     made = make_url(f"{dialect}://").get_dialect()()
-    text = statement.compile(dialect=made, compile_kwargs={"literal_binds": True})
-    return f"\n-- terp migrate: how long the audit log is kept\n{text};"
+    lines = [
+        f"{statement.compile(dialect=made, compile_kwargs={'literal_binds': True})};"
+        for statement in statements
+    ]
+    if len(lines) > 1:  # a lock, which lasts as long as its transaction
+        lines = ["BEGIN;", *lines, "COMMIT;"]
+    return "\n-- terp migrate: how long the audit log is kept\n" + "\n".join(lines)
 
 
 def _record(connection: Connection, days: int | None) -> str:
@@ -97,29 +122,34 @@ def _record(connection: Connection, days: int | None) -> str:
     from terp.core import UtcDateTime
     from terp.migrations import MigrationError
 
-    recorded = select(
-        AuditRetention.days, AuditRetention.starts_at, type_coerce(func.now(), UtcDateTime())
-    )
+    now = type_coerce(func.now(), UtcDateTime()).label("now")
     try:
-        before = connection.execute(recorded).first()
-        if (before.days if before else None) != days:
-            connection.execute(retention.record_days(days, connection.dialect.name))
-        after = connection.execute(recorded).first()
-        if after is None:
-            return f"audit log: every row is kept, it was {before.days} days" if before else ""
-        _, starts_at, now = after
-        if starts_at > now:
-            old = select(func.count(), func.min(AuditEvent.created_at)).where(
-                AuditEvent.created_at < now - timedelta(days=days)
-            )
-            return _waiting(days, starts_at, *connection.execute(old).one())
+        today = connection.execute(select(now)).scalar_one()
+        before = connection.execute(select(AuditRetention.days, AuditRetention.starts_at)).first()
+        changes = (before.days if before else None) != days
+        # A first or a lower number starts a week in which nothing goes, and so does the same
+        # one within that week. Counted before the change, which holds up the writes that look.
+        old = None
+        if days is not None and (before is None or days < before.days or before.starts_at > today):
+            past = AuditEvent.created_at < today - timedelta(days=days)
+            old = connection.execute(
+                select(func.count(), func.min(AuditEvent.created_at)).where(past)
+            ).one()
+        if changes:
+            for statement in retention.record_days(days, connection.dialect.name):
+                connection.execute(statement)
+        if old is not None:
+            starts_at = connection.execute(select(AuditRetention.starts_at)).scalar_one()
+            return _waiting(days, starts_at, *old)
     except DBAPIError as exc:
         raise MigrationError(
             f"audit log: the database did not take the declared days, so {_UNCHANGED}. Run terp "
             "migrate upgrade again, as the owner of the tables"
         ) from exc
-    if before.days == days:
+    if not changes:
         return ""
+    if days is None:
+        return f"audit log: every row is kept, it was {before.days} days"
     return f"audit log: rows older than {days} days are deleted, it was {before.days} days"
 
 
