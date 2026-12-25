@@ -57,17 +57,18 @@ In `full` up to four checks did so for the same answer.
 ## What it gives
 
 Measured on a new app from the template, on a machine where other work ran, before and after by turns.
-Each number is the middle one of three rounds.
+Each number is the median of six rounds.
 
 | | Before | After |
 |---|---|---|
-| `quick`, 4 processors | 11.2 s, 302 MiB | 6.4 s, 423 MiB |
-| `quick`, 2 processors | 10.9 s, 298 MiB | 7.4 s, 350 MiB |
-| The static checks of `full`, 4 processors | 12.8 s, 255 MiB | 4.9 s, 420 MiB |
+| `quick`, 4 processors | 11.2 s, 301 MiB | 5.9 s, 436 MiB |
+| `quick`, 2 processors | 11.1 s, 300 MiB | 8.1 s, 350 MiB |
+| The static checks of `full`, 4 processors | 16.2 s, 255 MiB | 5.5 s, 419 MiB |
 
 MiB is the most memory all processes of the run held at one moment. The processor time fell a little,
-from 13.5 to 12.9 seconds in the first row. `backend-reads` starts the app in a process of its own, so
-its own line adds to the memory. That was accepted: `quick` held 450 MiB at most, also for a larger app.
+from 13.4 to 12.3 seconds in the first row. `backend-reads` starts the app in a process of its own, so
+its own line adds to the memory. That was accepted: no round of `quick` held more than 460 MiB, also
+for a larger app.
 
 An app with one mistake planted in each line, all at once, ran ten times in a row in `quick` and ten
 times over all static checks of `release`. Every run had the same red checks, texts and exit code as

@@ -258,8 +258,8 @@ decision, 0001 onwards.
 
 - **`terp verify` takes less time.** The platform's own static checks run beside each other where there
   is more than one processor, and the app is loaded once for the checks on its business rules.
-  For a new app `quick` took 6.4 seconds in place of 11.2 on four processors of a busy machine, and
-  7.4 in place of 10.9 on two. The results, their texts and the JSON are the same. In `full` and
+  For a new app `quick` took 5.9 seconds in place of 11.2 on four processors of a busy machine, and
+  8.1 in place of 11.1 on two. The results, their texts and the JSON are the same. In `full` and
   `release` the static checks come first, then the tests, and the mutation checks last, so the first
   red line comes early. The checks an app declares itself run alone, as before (ADR 0260).
 
@@ -386,7 +386,7 @@ decision, 0001 onwards.
 - **`terp verify` writes the lines of different checks between each other** on stderr when it has more
   than one processor. A program that reads them can find several checks running at once. The JSON
   does not change. `full` and `release` run the tests after the static checks, and the mutation checks
-  last. `quick` holds more memory for a few seconds: 423 MiB in place of 302 for a new app on
+  last. `quick` holds more memory for a few seconds: 436 MiB in place of 301 for a new app on
   four processors. `taskset -c 0 uv run terp verify` runs one check after another. There is nothing
   to change in an app.
 - **`diff-mutation` or `frontend-diff-mutation` can be red after the upgrade** on a change where it
