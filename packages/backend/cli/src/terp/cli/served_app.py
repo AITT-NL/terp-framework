@@ -98,34 +98,39 @@ def _keep_context(loop: asyncio.AbstractEventLoop) -> None:
 
 async def _serve(opening: Round, report: Report) -> None:
     """Serve the app until the check closes this process's standard input."""
+
+    def stopped(error: object, excused: str = "") -> None:
+        report.write(stopped={
+            "step": "the app could not be served", "excused": excused, "line": "", "error": str(error),
+        })
+
     try:
         import uvicorn
     except ImportError:
-        return report.write(stopped={
-            "step": "the app could not be served", "excused": "", "line": "",
-            "error": 'uvicorn is not installed, and the image runs the app with it: uv add "uvicorn[standard]"',
-        })
+        return stopped('uvicorn is not installed, and the image runs the app with it: uv add "uvicorn[standard]"')
 
     class Server(uvicorn.Server):
         async def startup(self, sockets: Any = None) -> None:
-            """Listen, and say where: on a port that was free."""
+            """Listen on a port that is free, say which, and stop when the check lets go."""
             await super().startup(sockets)
             port = self.servers[0].sockets[0].getsockname()[1]
             report.write(port=port, token=opening.admin.token, saved=list(opening.saved.items()))
+            # Nothing is ever written there, so this returns when it closes.
+            asyncio.get_running_loop().run_in_executor(None, os.read, 0, 1).add_done_callback(self.let_go)
+
+        def let_go(self, _: object) -> None:
+            self.should_exit = True
 
     server = Server(uvicorn.Config(
         Witnessed(opening.app, opening.root), host="127.0.0.1", port=0, log_config=None, access_log=False,
         lifespan="off", ws="none", timeout_graceful_shutdown=1,
     ))
-    loop = asyncio.get_running_loop()
-    _keep_context(loop)
-
-    async def end_with_the_check() -> None:
-        await loop.run_in_executor(None, os.read, 0, 1)  # nothing is written there: it returns when that closes
-        server.should_exit = True
-
+    _keep_context(asyncio.get_running_loop())
     report.end_after(math.inf)
-    await asyncio.gather(server.serve(), end_with_the_check())
+    try:
+        await server.serve()
+    except SystemExit as ended:  # uvicorn has only logged what held it back
+        stopped(ended.__context__, "nothing may listen on 127.0.0.1 here, where the screens ask the app")
 
 
 def main(argv: list[str] | None = None) -> None:
