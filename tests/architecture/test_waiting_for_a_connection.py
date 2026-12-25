@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import anyio
+import anyio.from_thread
 import anyio.to_thread
 import httpx
 import pytest
@@ -216,6 +217,44 @@ def test_a_thread_that_waits_for_a_connection_does_not_count(engine: Engine) -> 
         return await waiting
 
     assert _served(scenario) == 1
+
+
+def test_the_limit_changes_in_a_task_of_the_event_loop(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An app may have sniffio installed, for instance through another package. AnyIO then asks it
+    which event loop runs, and it knows that only in a task."""
+    in_a_task: list[bool] = []
+    count = engine_module._ThreadLimit.count
+
+    def counted(limit: engine_module._ThreadLimit, change: int) -> None:
+        count(limit, change)
+        in_a_task.append(asyncio.current_task() is not None)
+
+    monkeypatch.setattr(engine_module._ThreadLimit, "count", counted)
+
+    async def scenario() -> int:
+        held = engine.connect()
+        waiting = await _in_line(_use, engine)
+        held.close()
+        return await waiting
+
+    assert _served(scenario) == 1
+    assert in_a_task == [True, True]
+
+
+@pytest.mark.parametrize("missing", ["threadlocals", "current_token"])
+def test_a_thread_waits_on_an_anyio_that_does_not_name_its_event_loop(
+    missing: str, engine: Engine, monkeypatch: pytest.MonkeyPatch, limits: list[float]
+) -> None:
+    named = None if missing == "threadlocals" else object()
+    monkeypatch.setattr(anyio.from_thread, "threadlocals", named)
+    held = engine.connect()
+    release = threading.Timer(0.1, held.close)
+    release.start()
+    assert _served(lambda: anyio.to_thread.run_sync(_use, engine)) == 1
+    release.join()
+    assert limits == []
 
 
 def test_the_time_out_is_sqlalchemy_s_own_and_leaves_the_limit_as_it_was(

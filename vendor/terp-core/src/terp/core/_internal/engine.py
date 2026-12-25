@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager, suppress
-from functools import partial
 from pathlib import Path
 
 import anyio.from_thread
@@ -51,36 +49,53 @@ class _ThreadLimit:
 _thread_limit: RunVar[_ThreadLimit] = RunVar("terp_thread_limit")
 
 
-def _count_a_wait() -> Callable[[], object]:
-    """Allow one more thread. Runs on the event loop; the result undoes it from any thread."""
-    loop = asyncio.get_running_loop()
+async def _count(change: int) -> None:
+    """Change the limit of the event loop that this runs on."""
     try:
         limit = _thread_limit.get()
     except LookupError:
         limit = _ThreadLimit()
         _thread_limit.set(limit)
-    limit.count(1)
-    return partial(loop.call_soon_threadsafe, limit.count, -1)
+    limit.count(change)
+
+
+def _event_loop_of_this_thread() -> asyncio.AbstractEventLoop | None:
+    """The event loop that started this thread through AnyIO; ``None`` for any other thread.
+
+    AnyIO keeps it for its own ``from_thread`` functions, which all wait for the event loop.
+    Where it no longer does, the pool waits as SQLAlchemy does, and
+    ``test_waiting_for_a_connection.py`` fails.
+    """
+    started_by = getattr(anyio.from_thread, "threadlocals", None)
+    token = getattr(started_by, "current_token", None)
+    loop = getattr(token, "native_token", token)  # before AnyIO 4.11 the event loop itself
+    return loop if isinstance(loop, asyncio.AbstractEventLoop) else None
+
+
+def _tell(loop: asyncio.AbstractEventLoop, change: int) -> None:
+    """Have *loop* change its limit, without waiting for it."""
+    with suppress(RuntimeError):  # the event loop has ended, and its limit with it
+        # In a task: where sniffio is installed, AnyIO finds the event loop only in one.
+        loop.call_soon_threadsafe(lambda: loop.create_task(_count(change)))
 
 
 @contextmanager
 def _waiting() -> Iterator[None]:
     """While this thread waits, it does not count for the server's limit of threads (ADR 0279).
 
-    The end of the wait is only told to the event loop and not awaited there: this thread has
-    its connection by then, and the event loop may be waiting for one itself.
+    The event loop is told so, at the start and at the end, and changes the limit in that order.
+    This thread never waits for it: the event loop may itself be waiting for a lock that this
+    thread holds.
     """
-    end: Callable[[], object] | None = None
-    # RuntimeError: a thread that no event loop started, such as a command's, or one whose
-    # event loop has ended. There is no limit to change, and it only waits.
-    with suppress(RuntimeError):
-        end = anyio.from_thread.run_sync(_count_a_wait)
+    loop = _event_loop_of_this_thread()
+    if loop is None:  # a command's thread, for one: it has no limit to change, and only waits
+        yield
+        return
+    _tell(loop, 1)
     try:
         yield
     finally:
-        if end is not None:
-            with suppress(RuntimeError):
-                end()
+        _tell(loop, -1)
 
 
 class _Queue(getattr(QueuePool, "_queue_class", object)):
@@ -96,10 +111,8 @@ class _Queue(getattr(QueuePool, "_queue_class", object)):
         except Exception:  # nothing is free; the class of it is private to SQLAlchemy
             if not block:
                 raise
-        started = time.monotonic()
         with _waiting():
-            left = None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
-            return super().get(True, left)
+            return super().get(True, timeout)
 
 
 class _Pool(QueuePool):
@@ -113,9 +126,9 @@ def _engine_options(database_url: str) -> dict[str, object]:
     """Engine kwargs: connection-pool tuning for a server DB; SQLite keeps its own numbers.
 
     Pool sizing / recycling / pre-ping apply to a server database (Postgres, MySQL,
-    …). SQLite (dev / test, often in-memory) keeps SQLAlchemy's default pool —
-    ``pool_size`` / ``max_overflow`` do not apply to it, and recycling an in-memory
-    connection would discard the database.
+    …). SQLite (dev / test) keeps SQLAlchemy's own numbers, and recycling a connection to
+    a database in memory would discard it. Which pool it has is decided in :func:`_build`:
+    a file has the framework's (ADR 0279), a database in memory the one SQLAlchemy gives it.
 
     A PostgreSQL database additionally receives a per-session ``statement_timeout``
     (``DB_STATEMENT_TIMEOUT_MS``) on every pooled connection, so one runaway query
