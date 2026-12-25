@@ -170,8 +170,9 @@ slower. One limit is on the clock: a screen that still waits after 60 seconds is
 answer is only slow.
 
 **A feature that jsdom lacks is known by its error.** The check fills in the common ones itself:
-`matchMedia`, `ResizeObserver`, `IntersectionObserver`, scrolling, dialogs, `document.fonts`,
-`visualViewport`, `animate`, `getBBox`, `getClientRects` and `sendBeacon`. For another one the error
+`matchMedia`, `ResizeObserver`, `IntersectionObserver`, scrolling, dialogs, popovers, `innerText`,
+`document.fonts`, `visualViewport`, `animate`, `getBBox` and the lengths in a drawing, `getClientRects`,
+`requestIdleCallback`, `sendBeacon` and the address of a file that a screen makes. For another one the error
 names what is missing, as in `Worker is not defined`. Where a part of `navigator` is missing, the error
 only holds what was asked of it: `getCurrentPosition`, or `writeText`. The check knows those of
 `geolocation`, `mediaDevices` and `clipboard`. Of any other part the error says that something is
@@ -261,6 +262,9 @@ leaves that folder.
   outside the window, is not seen.
 - A wrong address behind a button, in a menu that opens or after a form is not seen: only links are read,
   and rows and tabs pressed.
+- A link with the id of something else, such as `row.id` where `row.customer_id` belongs, opens a screen
+  that finds nothing. It is named and not red. The same 404 comes from an example row that holds an id
+  the check had to choose, and in the apps this was tried on no link was wrong in this way.
 - A link to a route without a value in its path is not opened with its search values.
 - The connections of a program that the app's own `vite.config.ts` runs are not refused, as in a build.
 - A screen that never gives the machine back, as an endless loop does, holds Vitest too. The check then
