@@ -240,7 +240,9 @@ describe("a button that is always refused is red", () => {
   it("once for the screens it is on, and once for the rows of a list", async () => {
     const Rows = () => (
       <Nothing>
-        <ul>{["First", "Second"].map((name) => <li key={name}>{name}<Sends label={`Remove ${name}`} method="DELETE" path={`/api/v1/orders/${name === "First" ? ROW : OTHER}`} /></li>)}</ul>
+        <table><tbody>{["First", "Second"].map((name) => (
+          <tr key={name}><td>{name}</td><td>Draft</td><td><Sends label={`Remove ${name}`} method="DELETE" path={`/api/v1/orders/${name === "First" ? ROW : OTHER}`} /></td></tr>
+        ))}</tbody></table>
         <Sends />
       </Nothing>
     );
