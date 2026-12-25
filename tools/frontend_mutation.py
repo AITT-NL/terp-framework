@@ -183,7 +183,7 @@ def ask_frontend(found: dict, root: pathlib.Path, work: pathlib.Path, since: str
         after = f" after {minutes} minutes" if done.returncode == 124 else ""
         failed = _FAILED.search(said)
         reason = " ".join(failed[1].split()) if failed else weekly._reason(said)
-        raise MutationError(f"Stryker stopped{after} (exit code {done.returncode}) without a report. It said: {reason}")
+        raise MutationError(f"Stryker stopped{after} (exit code {done.returncode}) before it was done. It said: {reason}")
     if _NOT_FOUND in said:
         (line,) = [line for line in said.splitlines() if _NOT_FOUND in line][:1]
         raise MutationError(f"Stryker did not look at every file it was asked about. It said: {line}")

@@ -289,7 +289,7 @@ def test_stryker_runs_in_the_package_is_stopped_in_time_and_leaves_nothing_behin
     assert stryker.cwd == root / CONTRACT
     assert stryker.argv[:4] == ["timeout", "--signal=INT", f"--kill-after={weekly.GRACE_MINUTES}m", "7m"]
     assert stryker.argv[4:-1] == ["/bin/node", str(root / "node_modules/@stryker-mutator/core/bin/stryker.js"), "run"]
-    assert found["problem"] == "Stryker stopped after 7 minutes (exit code 124) without a report. It said: it said nothing"
+    assert found["problem"] == "Stryker stopped after 7 minutes (exit code 124) before it was done. It said: it said nothing"
     assert sorted(path.name for path in (root / "packages/frontend").iterdir()) == ["contract", "sandbox-of-another-run"]
     theirs.rmdir()
     assert _git(root, "status", "--porcelain") == ""
@@ -378,17 +378,19 @@ def test_a_suite_that_fails_on_the_unchanged_code_is_no_answer(root: pathlib.Pat
         "17:00:01 (1) ERROR Stryker There were failed tests in the initial test run.\nNode.js v22\n"
     )
     assert _ask(root, _Stryker(root, code=1, said=said))["problem"] == (
-        "Stryker stopped (exit code 1) without a report. It said: One or more tests failed in the initial test run: "
+        "Stryker stopped (exit code 1) before it was done. It said: One or more tests failed in the initial test run: "
         "limits > takes the least expected 1 to be 2"
     )
 
 
-def test_a_run_that_leaves_no_report_is_no_answer(root: pathlib.Path) -> None:
-    """Whatever its exit code says."""
+def test_a_run_that_leaves_no_report_or_ends_with_an_error_is_no_answer(root: pathlib.Path) -> None:
+    """Without a report whatever its exit code says, and with an error whatever its report says."""
     _tool()
     _commit(root, {LIMITS: SOURCE})
     found = _ask(root, _Stryker(root, said="Error: no space left\n"))
-    assert found["problem"] == "Stryker stopped (exit code 0) without a report. It said: Error: no space left"
+    assert found["problem"] == "Stryker stopped (exit code 0) before it was done. It said: Error: no space left"
+    found = _ask(root, _Stryker(root, {"src/limits.ts": [_mutant(3, "Killed")]}, code=1, said="Error: no space left\n"))
+    assert found["problem"] == "Stryker stopped (exit code 1) before it was done. It said: Error: no space left"
 
 
 @pytest.mark.parametrize("version", [None, "9.0.0"], ids=["not installed", "another version"])
