@@ -419,3 +419,30 @@ def test_the_tool_stops_before_its_step_and_the_step_before_its_job(name: str, p
     # `${{ inputs.whole && <whole> || <weekly> }}`
     limits = [int(word) for word in ask["timeout-minutes"].split() if word.isdigit()]
     assert minutes + tool.GRACE_MINUTES < step["timeout-minutes"] < limits[place]
+
+
+def test_the_most_that_is_asked_fits_in_the_time_a_week_has() -> None:
+    """On GitHub, in the first run over a full week (December 2026), the slowest package asked its
+    613 mutants in 49 minutes, beside 13 for the two runs of the whole suite. The slowest front-end
+    package took 912 seconds for 594 lines on two processors; it gets twice that here."""
+    import framework_mutation as tool
+    import frontend_mutation as frontend
+
+    ask = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["ask"]
+    minutes = int(_step(ask, "Ask what main gained")["run"].partition("--minutes ")[2].split()[0])
+    assert 13 + tool.CAP * 49 / 613 < minutes
+    first_run = 20  # Stryker's own limit for the unchanged suite, held with its configuration
+    assert first_run + frontend.CAP * 2 * 912 / 594 / 60 < minutes
+
+
+def test_the_texts_name_the_limits_that_hold() -> None:
+    import framework_mutation as tool
+    import frontend_mutation as frontend
+
+    workflow = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))
+    minutes = _step(workflow["jobs"]["ask"], "Ask what main gained")["run"].partition("--minutes ")[2].split()[0]
+    (record,) = (_REPO_ROOT / "docs/decisions").glob("0274-*.md")
+    text = " ".join(record.read_text(encoding="utf-8").split())
+    assert f"at most {tool.CAP:,} mutants" in text
+    assert f"The limit is {frontend.CAP:,} lines" in text
+    assert f"a row is stopped after {minutes} minutes" in text

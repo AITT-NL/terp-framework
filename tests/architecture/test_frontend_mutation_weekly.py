@@ -84,6 +84,8 @@ class _Stryker:
     """A stand-in for ``timeout`` and ``node``: it makes the *mutants* that lie on the lines it was
     handed, as Stryker does, and writes them down. Without mutants it writes no report."""
 
+    copy = "sandbox-AbC123"
+
     def __init__(self, root: pathlib.Path, mutants: dict[str, list[dict]] | None = None, *, code: int = 0, said: str = "",
                  aside: dict[str, str] | None = None, tested: tuple[str, ...] = (), healthy: int = 2) -> None:
         self.root, self.mutants, self.code, self.said = root, mutants, code, said
@@ -100,7 +102,7 @@ class _Stryker:
             first, _, last = lines.partition("-")
             self.asked.setdefault(path.removeprefix(f"{os.path.realpath(cwd)}/"), []).append((int(first), int(last)))
         # The copy it leaves behind when it is stopped.
-        copy = pathlib.Path(self.config["tempDirName"]) / "sandbox-AbC123"
+        copy = pathlib.Path(self.config["tempDirName"]) / self.copy
         copy.mkdir()
         (copy / "limits.ts").write_text("a copy", encoding="utf-8")
         stdout.write(self.said)
@@ -221,11 +223,18 @@ def test_a_place_left_open_is_asked_again_with_every_line_it_spans(root: pathlib
     found = _ask(root, stryker, since=second, places=[_place(6, 11, commit=first)])
     assert stryker.asked == {"src/limits.ts": [(8, 14)]}
     assert found["open"] == [{**_place(8, 14), "change": found["open"][0]["change"]}]
-    # Its last line was rewritten: it is taken to be as long as it was.
+    # Its last line was rewritten.
     third = _commit(root, {LIMITS: SOURCE.replace("  1,\n];\n", "  1,\n] as const;\n")})
     stryker = _Stryker(root, {"src/limits.ts": [_mutant(6, "Killed", last=11)]})
     found = _ask(root, stryker, since=third, places=[_place(6, 11, commit=first)])
     assert stryker.asked == {"src/limits.ts": [(6, 11)]} and (found["caught"], found["open"]) == (1, [])
+    # Its last line was rewritten, and lines came into it: it ends where the new last line ends.
+    longer = SOURCE.replace("  0,\n", "  0,\n  0.5,\n  0.6,\n  0.7,\n").replace("  1,\n];\n", "  1,\n] as\nconst;\n")
+    fourth = _commit(root, {LIMITS: longer})
+    stryker = _Stryker(root, {"src/limits.ts": [_mutant(6, "Survived", last=15)]})
+    found = _ask(root, stryker, since=fourth, places=[_place(6, 11, commit=first)])
+    assert stryker.asked == {"src/limits.ts": [(6, 15)]}
+    assert [(place["line"], place["last"]) for place in found["open"]] == [(6, 15)]
 
 
 def test_over_the_limit_pieces_are_drawn_and_the_rest_is_said(root: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -250,6 +259,55 @@ def test_over_the_limit_pieces_are_drawn_and_the_rest_is_said(root: pathlib.Path
     whole = _Stryker(root, {})
     assert _ask(root, whole, since=None)["linesNotAsked"] == 0
     assert whole.asked["src/new.ts"] == [(1, 100)]
+
+
+def _number(stryker: _Stryker) -> int:
+    return sum(last - first + 1 for ranges in stryker.asked.values() for first, last in ranges)
+
+
+def test_another_commit_draws_other_pieces(root: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With one draw for every week, the same open places would be left out each time."""
+    tool = _tool()
+    monkeypatch.setattr(tool, "CAP", 40)
+    code = "".join(f"export const x{n} = {n};\n" for n in range(100))
+    before = _commit(root, {f"{CONTRACT}/src/old.ts": code})
+    places = [_place(line, path=f"{CONTRACT}/src/old.ts", commit=before) for line in range(1, 101)]
+    drawn = []
+    for _week in range(2):
+        _commit(root, {})  # a commit that changes nothing
+        stryker = _Stryker(root, {})
+        _ask(root, stryker, since=before, places=places)
+        assert _number(stryker) == 40
+        drawn.append(stryker.asked)
+    assert drawn[0] != drawn[1]
+
+
+def test_places_of_several_lines_and_new_pieces_together_stay_within_the_limit(
+    root: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tool = _tool()
+    monkeypatch.setattr(tool, "CAP", 40)
+    monkeypatch.setattr(tool, "PIECE", 5)
+    code = "".join(f"export const x{n} = {n};\n" for n in range(100))
+    before = _commit(root, {f"{CONTRACT}/src/old.ts": code})
+    _commit(root, {f"{CONTRACT}/src/new.ts": code})
+    places = [_place(line, line + 9, path=f"{CONTRACT}/src/old.ts", commit=before) for line in range(1, 100, 10)]
+    stryker = _Stryker(root, {})
+    _ask(root, stryker, since=before, places=places)
+    assert _number(stryker) == 40, "20 lines of two places, and 20 of four pieces"
+
+
+def test_a_place_that_was_drawn_in_part_stays_on_the_list(root: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stryker makes its change only when it is asked about every line, so it has no answer."""
+    tool = _tool()
+    monkeypatch.setattr(tool, "CAP", 10)
+    before = _commit(root, {LIMITS: SOURCE})
+    _commit(root, {})
+    long, short = _place(1, 11, commit=before), _place(1, commit=before)
+    stryker = _Stryker(root, {})
+    found = _ask(root, stryker, since="HEAD", places=[long, short])
+    assert stryker.asked == {"src/limits.ts": [(1, 1)]}, "the first line of both"
+    assert found["noVerdict"] == [{**long, "why": "not asked again this time"}]
 
 
 def test_a_piece_that_does_not_fit_makes_room_for_a_smaller_one() -> None:
@@ -305,6 +363,58 @@ def test_stryker_runs_in_the_package_is_stopped_in_time_and_leaves_nothing_behin
     stryker = _Stryker(root, {})
     _ask(root, stryker)
     assert stryker.argv[0] == "/bin/node", "without a limit nothing stops it"
+
+
+def test_a_second_run_in_the_same_checkout_is_refused_and_leaves_the_first_alone(root: pathlib.Path) -> None:
+    """Else the one that ends first takes the copy of the other away: healthy tests of that one fail
+    on files that are gone, and every change counts as caught."""
+    _tool()
+    _commit(root, {LIMITS: SOURCE})
+    refused = []
+
+    class Playing(_Stryker):
+        def __call__(self, argv, **options):
+            answer = super().__call__(argv, **options)
+            second = _Stryker(root, {})
+            second.copy = "sandbox-second"
+            refused.append(weekly.ask(root, root.parent / "second", "contract", since="HEAD~1", run=second)["problem"])
+            assert second.argv == [], "it starts no Stryker"
+            assert (root / "packages/frontend" / self.copy / "limits.ts").is_file()
+            return answer
+
+    found = _ask(root, Playing(root, {"src/limits.ts": [_mutant(3, "Survived")]}))
+    assert refused == [
+        "another run is asking the front end of this checkout, and two at a time change each other's answers: "
+        "start this one again when that one has ended"
+    ]
+    assert found["problem"] is None and len(found["open"]) == 1
+    assert _ask(root, _Stryker(root, {}))["problem"] is None, "the next one may go when it has ended"
+
+
+@pytest.mark.parametrize("code", [0, 1], ids=["done", "stopped"])
+def test_a_copy_that_cannot_be_removed_is_said_and_is_no_crash(
+    root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    _tool()
+    _commit(root, {LIMITS: SOURCE})
+    remove = shutil.rmtree
+
+    def busy(path, ignore_errors=False, **options):
+        if "sandbox-" not in str(path):
+            remove(path, ignore_errors=ignore_errors, **options)
+        elif not ignore_errors:
+            raise OSError(39, "Directory not empty")
+
+    monkeypatch.setattr(shutil, "rmtree", busy)
+    stryker = _Stryker(root, {"src/limits.ts": [_mutant(3, "Survived")]}, code=code, said="Error: no space left\n")
+    try:
+        found = _ask(root, stryker)
+    except OSError as error:
+        pytest.fail(f"the run ends without results: {error}")
+    left = "the copy of the package is still there, remove it: packages/frontend/sandbox-AbC123"
+    stopped = "Stryker stopped (exit code 1) before it was done. It said: Error: no space left; "
+    assert found["problem"] == (stopped if code else "") + left
+    assert len(found["open"]) == 1 - code, "what it did find is kept"
 
 
 def test_the_stryker_of_this_run_is_one_an_app_may_have() -> None:
@@ -402,6 +512,14 @@ def test_a_run_that_leaves_no_report_or_ends_with_an_error_is_no_answer(root: pa
     assert found["problem"] == "Stryker stopped (exit code 1) before it was done. It said: Error: no space left"
 
 
+def test_the_report_of_an_earlier_run_is_not_the_answer_of_this_one(root: pathlib.Path) -> None:
+    _tool()
+    _commit(root, {LIMITS: SOURCE})
+    assert _ask(root, _Stryker(root, {"src/limits.ts": [_mutant(3, "Killed")]}))["caught"] == 1
+    found = _ask(root, _Stryker(root, said="Done.\n"))
+    assert found["problem"] == "Stryker stopped (exit code 0) before it was done. It said: Done." and found["caught"] == 0
+
+
 def test_a_test_that_cannot_judge_rewritten_code_is_set_aside_and_named(root: pathlib.Path) -> None:
     """It reads the source it is about, which Stryker has rewritten; the others go on without it."""
     _tool()
@@ -431,11 +549,14 @@ def test_too_many_tests_set_aside_is_no_answer(root: pathlib.Path) -> None:
 def test_a_test_file_of_which_no_test_ran_is_no_answer(root: pathlib.Path) -> None:
     """The runner says nothing about a file it could not load when a test of another file fails."""
     _tool()
-    names = ["broken.test.ts", "deep/other.test.tsx", "limits.test.ts", "text.test.js"]
-    _commit(root, {LIMITS: SOURCE, **{f"{CONTRACT}/src/{name}": "" for name in names}})
+    names = ["src/broken.test.ts", "src/deep/other.test.tsx", "src/limits.test.ts", "src/text.test.js", "beside.test.ts"]
+    _commit(root, {LIMITS: SOURCE, **{f"{CONTRACT}/{name}": "" for name in names}})
+    installed = root / CONTRACT / "node_modules/some/its.test.js"
+    installed.parent.mkdir(parents=True)
+    installed.write_text("", encoding="utf-8")
     stryker = _Stryker(root, {"src/limits.ts": [_mutant(3, "Killed")]}, aside={"src/text.test.js#a": "no"},
                        tested=("src/deep/other.test.tsx",), healthy=200)
-    assert _ask(root, stryker)["problem"] == f"no test ran of {CONTRACT}/src/broken.test.ts"
+    assert _ask(root, stryker)["problem"] == f"no test ran of {CONTRACT}/beside.test.ts, {CONTRACT}/src/broken.test.ts"
 
 
 _FAKE_VITEST = """
@@ -561,14 +682,36 @@ def test_the_summary_and_the_issue_name_a_front_end_place_without_a_function() -
 # --- the packages' own tests -----------------------------------------------------------------
 
 
+def _fixed_folders(text: str) -> list[str]:
+    """The folders with a fixed name that a test file names under ``node_modules/.cache`` or in the
+    system's temporary folder: what stands there outside a call of ``mkdtempSync``."""
+    own = re.compile(r"mkdtempSync(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))")
+    return re.findall(r"node_modules/\.cache/[^\"'`\s]*|\btmpdir\(\)", own.sub("", text))
+
+
+@pytest.mark.parametrize(("code", "found"), [
+    ('const root = "node_modules/.cache/a-tests";', ["node_modules/.cache/a-tests"]),
+    ('const root = path.resolve(\n  "node_modules/.cache/a-tests",\n);', ["node_modules/.cache/a-tests"]),
+    ('const root = path.join(tmpdir(), "a-tests");', ["tmpdir()"]),
+    ("const root = `${os.tmpdir()}/a-tests`;", ["tmpdir()"]),
+    ('fs.mkdtempSync(a); const root = path.join(os.tmpdir(), "a");', ["tmpdir()"]),
+    ('const root = fs.mkdtempSync(path.resolve("node_modules/.cache/a-tests-"));', []),
+    ('const root = mkdtempSync(\n  join(tmpdir(), "a-tests-"),\n);', []),
+    ('fs.mkdirSync("node_modules/.cache", { recursive: true });', []),
+])
+def test_a_folder_with_a_fixed_name_is_found_however_it_is_written(code: str, found: list[str]) -> None:
+    assert _fixed_folders(code) == found
+
+
 def test_no_test_shares_a_folder_with_a_second_run_of_itself() -> None:
     """Stryker plays several mutants side by side in one copy of the package. When a test writes in
     a folder with a fixed name, one run removes what another reads, and a healthy test fails: the
     mutant counts as caught although no test notices it."""
-    fixed = []
+    fixed = {}
     for package in PACKAGES:
-        for path in sorted((_REPO_ROOT / "packages/frontend" / package / "src").rglob("*.test.*")):
-            for call in re.findall(r".*path\.(?:resolve|join)\([^)]*node_modules/\.cache/.*", path.read_text(encoding="utf-8")):
-                if "mkdtempSync(" not in call:
-                    fixed.append(f"{path.relative_to(_REPO_ROOT)}: {call.strip()}")
-    assert fixed == []
+        home = _REPO_ROOT / "packages/frontend" / package
+        for path in sorted(home.rglob("*.test.*")):
+            if "node_modules" not in path.relative_to(home).parts:
+                fixed[path.relative_to(home).as_posix()] = _fixed_folders(path.read_text(encoding="utf-8"))
+    assert {"src/budget.test.js", "src/routes-codegen.test.js", "vitest.screens.test.ts"} <= fixed.keys()
+    assert {name: folders for name, folders in fixed.items() if folders} == {}
