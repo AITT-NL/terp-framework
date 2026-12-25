@@ -27,13 +27,14 @@ the threads that the others needed to finish. They could then wait for each othe
    threads is one higher, so there is always a thread for a request that has a connection. Java's
    `ForkJoinPool.ManagedBlocker` does the same.
 2. **It happens in the queue of the connection pool.** The queue first tries without waiting. Only
-   when nothing is free does it raise the limit, for exactly as long as that thread waits. So it
+   when nothing is free does it have the limit raised, for as long as that thread waits. So it
    holds for every session of the framework: the request's own, a second one, one that a
    capability opens, and an inline job's. A request that finds a free connection does nothing more
    than before.
-3. **The limit goes back on every way out:** a connection, the time-out, an error. The thread only
-   tells the event loop so and does not wait for it, because the event loop may be waiting for that
-   connection itself. When the app sets a limit of its own in the meantime, that one stays.
+3. **The thread only tells the event loop, and never waits for it.** It does so at the start of its
+   wait and on every way out: a connection, the time-out, an error. The event loop changes the limit
+   in that order. It may itself be waiting for that connection, or for a lock that the thread holds.
+   When the app sets a limit of its own in the meantime, that one stays.
 4. **`DB_POOL_TIMEOUT` keeps its meaning.** A request that gets no connection in that time fails
    with SQLAlchemy's own error, as before.
 5. **A thread that no event loop started waits as before.** That is a command, a scheduler or a
@@ -57,13 +58,14 @@ There is no setting for any of this, and an app has nothing to do.
 - Requests that arrive together are answered one after the other. Measured with the example app as
   the image serves it (one process, PostgreSQL, the default settings), signed in: 120 lists of 50
   rows at the same moment were all answered within 0.57 s, 1,000 within 4.6 s, and 1,000 creates
-  within 5.8 s.
+  within 5.8 s. That was with a first form of decision 3. The final one, measured by turns with it
+  on a busy machine, differed by no more than the noise.
 - Each request that waits has a thread. With 1,000 at the same moment the process took 252 MB,
   against 151 MB with 10. A thread that had nothing to do for ten seconds ends when a next request
   comes. Where a container has a limit on processes, leave room for the requests you expect at one
   moment.
-- 100 clients that asked without a pause for three minutes, one in four a create, got 21,928
-  answers without an error. The process stayed at about 104 threads and 162 MB, and the limit of
+- 100 clients that asked without a pause for three minutes, one in four a create, got 17,065
+  answers on a busy machine, without an error. The process stayed at about 104 threads and 162 MB, and the limit of
   threads was what it had been.
 - One request after the other costs the same processor time as before, within the noise of the
   measurement.
@@ -72,6 +74,10 @@ There is no setting for any of this, and an app has nothing to do.
 - SQLAlchemy names the hook for the queue with an underscore (`QueuePool._queue_class`), in 2.0.44
   and in 2.1. In a version without it an app starts and waits as SQLAlchemy does, and the test that
   names the hook fails.
+- Which event loop started a thread comes from a name in AnyIO that is not documented
+  (`from_thread.threadlocals.current_token`), there from 4.0 to 4.16. AnyIO's own functions that use
+  it all wait for the event loop. In a version without it a thread waits as SQLAlchemy does, and
+  the tests of the limit fail.
 
 ## Alternatives considered
 
