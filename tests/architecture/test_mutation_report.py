@@ -203,6 +203,16 @@ def test_the_issue_names_lines_and_the_functions_with_the_most(tmp_path: pathlib
     assert body.partition("### Every place")[0].count("\n1. ") == 10
 
 
+def test_the_list_says_which_code_it_can_be_wrong_about() -> None:
+    """mutmut learns which test runs a function inside pytest's own process only."""
+    report = _report()
+    limit = "starts as a program of its own"
+    with_one = [{**report.nothing("core"), "asked": 1, "open": [_place()]}]
+    assert limit in "\n".join(report.said(with_one)), "the summary of the run does not say it"
+    assert limit in report.issue_body({"open": [_place()], "noVerdict": []}, "https://run"), "the issue does not say it"
+    assert limit not in "\n".join(report.said([{**report.nothing("core"), "asked": 1, "caught": 1}]))
+
+
 # --- the command line ------------------------------------------------------------------------
 
 
