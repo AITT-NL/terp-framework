@@ -414,7 +414,9 @@ def test_a_table_with_rules_is_mapped_by_one_class(ruled):
         rules = Rules(Invariant(f"{name.lower()}.cap", col("amount") <= 1, "Bound."))
         return type(name, (), {"rules": rules} if name in ruled else {})
 
-    reg.map_imperatively(model("First"), table)
+    # Held here: a registry does not keep a class that nothing else holds.
+    first = model("First")
+    reg.map_imperatively(first, table)
     with pytest.raises(ValueError, match="Second and First both map the table terms.*Map the table once"):
         reg.map_imperatively(model("Second"), table)
 
