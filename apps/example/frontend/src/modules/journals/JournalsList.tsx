@@ -48,6 +48,7 @@ export function JournalsList() {
   return (
     <OverviewPage title={{ id: "journals.title", message: "Journals" }}>
       <ResourceList
+        module="journals"
         resource={journals}
         renderCreate={() => <NewJournalForm onAdd={journals.add} />}
         renderItem={(journal) => <strong>{journal.title}</strong>}

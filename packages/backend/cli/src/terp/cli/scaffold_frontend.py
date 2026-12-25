@@ -1,6 +1,7 @@
 """Frontend files emitted by ``terp new module`` for a project with a web app."""
 
 from terp.cli.scaffold_create_form import CREATE_FORM_TEST_TSX, CREATE_FORM_TSX
+from terp.cli.scaffold_rules import RuleComments
 
 _MODULE_TSX = """\
 import { defineModuleManifest } from "@terpjs/contract";
@@ -81,7 +82,7 @@ export function __PASCAL__List() {
   const resource = useResource<{ id: string; name: string }, string>({ list: async () => [] });
   return (
     <OverviewPage title={moduleTitle}>
-      <ResourceList
+      <ResourceList__GATE__
         resource={resource}
         renderItem={(item) => <strong>{item.name}</strong>}
       />
@@ -214,8 +215,21 @@ describe("__PASCAL__List", () => {
 )
 
 
-def frontend_files(name: str, pascal: str, model: str) -> dict[str, str]:
-    """Render the manifest, title, list view, editable create form and their tests."""
+def list_gate(name: str, action: str, comments: RuleComments) -> str:
+    """What a list says about who may write: its module, and the action where that is not the default."""
+    if comments is RuleComments.RELEASE_054:
+        return ""
+    return f' module="{name}"' + (f' action="{action}"' if action != "write" else "")
+
+
+def frontend_files(
+    name: str, pascal: str, model: str, action: str = "write",
+    comments: RuleComments = RuleComments.TODAY,
+) -> dict[str, str]:
+    """Render the manifest, title, list view, editable create form and their tests.
+
+    *action* is what the module's policy asks for a write.
+    """
     title = " ".join(word for word in name.split("_") if word).capitalize() or name
     return {
         "title.ts": f'export const moduleTitle = {{ id: "{name}.title", message: "{title}" }};\n',
@@ -228,6 +242,7 @@ def frontend_files(name: str, pascal: str, model: str) -> dict[str, str]:
         f"use{pascal}Editor.ts": _EDITOR_TS.replace("__PASCAL__", pascal),
         f"{pascal}List.tsx": _VIEW_TSX.replace("__PASCAL__", pascal)
         .replace("__MODEL__", model)
+        .replace("__GATE__", list_gate(name, action, comments))
         .replace("__NAME__", name),
         f"{pascal}List.test.tsx": _VIEW_TEST_TSX.replace("__PASCAL__", pascal).replace(
             "__NAME__", name
