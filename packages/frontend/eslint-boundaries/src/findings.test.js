@@ -477,8 +477,9 @@ describe("terp-boundaries-lint (the bin)", () => {
     const changes = [
       // A release that no longer reads "undo".
       ["node_modules/@terpjs/react-core/strings.manifest.json", () => manifest({ refresh: "text" })],
+      // Code that looks at no call. It is added below what stands there, whatever that is.
       ["node_modules/@terpjs/eslint-boundaries/src/frameworkStrings.js", (text) =>
-        text.replace("const keys = [...manifest.kinds.keys()];", "const keys = [];")],
+        `${text}\nframeworkStringsVisitor = () => ({ CallExpression() {} });\n`],
     ];
 
     const refused = run();
