@@ -39,10 +39,11 @@ TITLE = "Changes to the framework's code that no test notices"
 #: GitHub takes 65,536 characters in an issue and a megabyte in a job's summary.
 ISSUE_LIMIT, SUMMARY_LIMIT = 60_000, 900_000
 
-#: What the list can be wrong about: mutmut learns which test runs a function in pytest's process.
+#: What the list can be wrong about: mutmut learns which test runs a function in pytest's process,
+#: and Stryker makes its change in vitest's.
 NOT_FOLLOWED = (
-    "A test that starts code as a program of its own is not asked about that code: mutmut sees only what runs inside "
-    "pytest's own process. So a line can stand here as one that no test runs or as one that survived, although a test "
+    "A test that starts code as a program of its own is not asked about that code: mutmut and Stryker see only what "
+    "runs inside the test's own process. So a line can stand here as one that no test runs or as one that survived, although a test "
     "does notice the change. Look for such a test first."
 )
 
@@ -54,10 +55,11 @@ def nothing(package: str, problem: str | None = None) -> dict:
     """What a package's results hold before anything is asked, and when it gave none.
 
     ``open`` lists the places no test notices and ``noVerdict`` those without an answer, each with
-    its package, path, line, function, change and why.
+    its package, path, line, function, change and why. For the front end the function is empty, and
+    what was not asked is known in lines and not in mutants.
     """
-    return {"package": package, "problem": problem, "lines": 0, "asked": 0, "notAsked": 0, "caught": 0,
-            "open": [], "noVerdict": [], "tests": 0, "setAside": []}
+    return {"package": package, "problem": problem, "lines": 0, "asked": 0, "notAsked": 0, "linesNotAsked": 0,
+            "caught": 0, "open": [], "noVerdict": [], "tests": 0, "setAside": []}
 
 
 def _out(run: Runner, *args: str) -> str:
@@ -96,7 +98,8 @@ def said(parts: Iterable[dict]) -> list[str]:
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for part in parts:
-        numbers = [part["lines"], part["asked"], part["notAsked"], part["caught"], len(part["open"]),
+        not_asked = _count(part["linesNotAsked"], "line") if part["linesNotAsked"] else part["notAsked"]
+        numbers = [part["lines"], part["asked"], not_asked, part["caught"], len(part["open"]),
                    len(part["noVerdict"]), f"{len(part['setAside'])} of {part['tests']}"]
         lines.append(f"| {part['package']} | " + " | ".join(map(str, numbers)) + " |")
     for part in parts:
@@ -108,11 +111,12 @@ def said(parts: Iterable[dict]) -> list[str]:
             lines += ["", f"### {title}", "", *([NOT_FOLLOWED, ""] if name == "open" else [])]
         for place in places:
             change = " ".join(f"`{line}`" for line in place["change"].replace("`", "'").splitlines())
-            lines.append(f"- {place['path']}:{place['line']} {place['function']}, {place['why']}: {change}")
+            where = f"{place['path']}:{place['line']} {place['function']}".rstrip()
+            lines.append(f"- {where}, {place['why']}: {change}")
     aside = [entry for part in parts for entry in part["setAside"]]
     if aside:
         lines += ["", "### Tests set aside", "",
-                  "They fail on code that mutmut has rewritten and not changed, so they cannot judge a change.", ""]
+                  "They fail on code that mutmut or Stryker has rewritten and not changed, so they cannot judge a change.", ""]
         messages = {entry["test"]: entry["message"].replace("`", "'") for entry in aside}
         lines += [f"- {test}: `{message}`" for test, message in messages.items()]
     return lines
@@ -166,15 +170,17 @@ def issue_body(left: dict, run_url: str) -> str:
         "ran every test it knows to reach the line, and none of them failed. The number in brackets says how many "
         f"such changes a line holds, when it is more than one. What each change is stands in [the last run]({run_url}).",
         "",
-        "Take a function from the top. Write a test that fails on the change, or remove the code when nothing "
+        "Take one from the top. Write a test that fails on the change, or remove the code when nothing "
         "needs it. Where the changed line means the same as the line that stands there, mark it "
-        "`# pragma: no mutate` with the reason. The next run takes the line off this list.",
+        "`# pragma: no mutate` with the reason, or in the front end `// Stryker disable next-line <mutator>: <reason>`. "
+        "The next run takes the line off this list.",
         "",
         NOT_FOLLOWED,
     ]
     if most:
-        lines += ["", "### The functions with the most", ""]
-        lines += [f"1. `{function}` in `{path}`: {number}" for (path, function), number in most]
+        lines += ["", "### The functions with the most, and in the front end the files", ""]
+        lines += [f"1. `{function}` in `{path}`: {number}" if function else f"1. `{path}`: {number}"
+                  for (path, function), number in most]
         lines += ["", "### Every place", "", *_by_file(left["open"])]
     if left["noVerdict"]:
         lines += ["", "### No answer yet", "", "The next run asks these again.", "", *_by_file(left["noVerdict"])]

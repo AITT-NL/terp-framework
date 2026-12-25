@@ -354,6 +354,9 @@ function, and is red for every fault on those lines that no test failed on:
   <why the two are equivalent>` on the line above it, counted in
   frontend/escape-hatch-budget.json (`frontend/no-mutation-pragmas`). A disable without
   `next-line` holds until a `restore` or the end of the file, so no marker excuses it.
+  A test that writes files makes a folder of its own (`mkdtempSync`): the check runs several
+  copies of the tests at the same time, and in one shared folder they change each other's files
+  and the answer.
 
 TWO FIXTURES, ONE SEAM. A seam holds one runtime, so the last install wins - and pytest
 decides "last" from the FIXTURE GRAPH, not from the order of your test's parameters. A tap

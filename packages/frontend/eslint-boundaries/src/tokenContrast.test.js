@@ -416,11 +416,12 @@ describe("the examples an agent copies", () => {
 
 describe("terp/token-contrast in the boundary lint", () => {
   // Inside this package, so @terpjs/contract resolves from the bootstrap as it does in an app.
-  const ROOT = path.resolve("node_modules/.cache/terp-token-contrast-tests");
+  // A folder of this run's own: a mutation run plays several runs of this file side by side.
+  fs.mkdirSync("node_modules/.cache", { recursive: true });
+  const ROOT = fs.mkdtempSync(path.resolve("node_modules/.cache/terp-token-contrast-tests-"));
   const SRC = path.join(ROOT, "src");
   const BOOTSTRAP = path.join(SRC, "main.tsx");
   const PIPELINE = 'import "@terpjs/contract/tokens.css";\nimport "./house-style.css";\nimport "./theme.css";\nexport {};\n';
-  fs.rmSync(ROOT, { recursive: true, force: true });
   fs.mkdirSync(SRC, { recursive: true });
   fs.writeFileSync(path.join(ROOT, "i18n.json"), JSON.stringify({ sourceLocale: "en", locales: { en: {} } }));
   afterAll(() => fs.rmSync(ROOT, { recursive: true, force: true }));

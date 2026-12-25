@@ -633,6 +633,15 @@ def test_the_theming_topic_names_every_palette_that_ships() -> None:
     assert not missing, f"terp guide theming does not name {missing}"
 
 
+def test_the_testing_topic_says_a_test_that_writes_files_makes_its_own_folder() -> None:
+    """Stryker plays several copies of the tests at the same time in one copy of the front end."""
+    _, _, frontend = " ".join(guide("testing").split()).partition("THE FRONTEND HALF")
+    assert (
+        "A test that writes files makes a folder of its own (`mkdtempSync`): the check runs several copies of the "
+        "tests at the same time, and in one shared folder they change each other's files and the answer."
+    ) in frontend
+
+
 def test_the_guide_never_counts_a_set_that_grows() -> None:
     """No "five palettes" anywhere in the guide's own text.
 
