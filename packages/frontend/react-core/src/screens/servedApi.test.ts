@@ -204,6 +204,15 @@ describe("the stand-ins for a browser", () => {
     },
   );
 
+  it("leave the app's own stand-in for a property in place", async () => {
+    const { likeABrowser } = await part();
+    const own = () => false;
+    Object.defineProperty(navigator, "sendBeacon", { value: own, configurable: true });
+    likeABrowser(fetch);
+    expect(navigator.sendBeacon).toBe(own);
+    delete (navigator as { sendBeacon?: unknown }).sendBeacon;
+  });
+
   it("open a connection on which nothing arrives", async () => {
     await served(() => Response.json({}));
     for (const Kind of [WebSocket, EventSource]) {

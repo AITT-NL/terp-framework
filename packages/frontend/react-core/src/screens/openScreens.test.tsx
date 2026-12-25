@@ -274,6 +274,12 @@ describe("an app that works is green", () => {
     expect(new Set(opened)).toEqual(new Set([ROW]));
   });
 
+  it("counts no route as opened by an address that has a route of its own", async () => {
+    const Start = () => <Page title="Start"><Link to={"/orders/new" as never}>New</Link></Page>;
+    const found = await open({ "/": Start, "/orders/:orderId": Order, "/orders/new": Home });
+    expect(found).toMatchObject({ red: [], notes: ["/orders/:orderId (View1): not opened, no example row fits it"], ownOpened: 2 });
+  });
+
   it("does not take a guessed id, or a route's missing search value, for a mistake", async () => {
     const Step = () => {
       const step = useRouteParam("step" as never) as string;
