@@ -313,7 +313,8 @@ decision, 0001 onwards.
   a 405, and its `Allow` header says which methods it does take. It named those of the first route
   only: `PUT /api/v1/notes/{id}` answered `Allow: GET`, while the path also has PATCH and DELETE.
   It now names all of them, sorted, whichever module mounted them. The status and the body are the
-  same. A 405 that your own code raises keeps the header you gave it.
+  same. A 405 that your own code raises keeps the header you gave it. A file that a module serves
+  with `router.frontend()` still answers a 405 without the header.
 
 ### Upgrade notes
 
