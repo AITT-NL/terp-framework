@@ -6,8 +6,8 @@ example rows (:mod:`terp.cli.served_app`), and takes the app's own router to eve
 in the app's own Vitest with jsdom, on a test that ships in ``@terpjs/react-core``: that package
 finds the app's React and router, and is of the release of the screens it opens.
 
-Red is only what is wrong whoever opens the screen. The check writes nothing in the project, and
-no connection leaves the machine.
+Red is only what is wrong whoever opens the screen. The check writes nothing in the project. The
+served app and the screens open no connection to another host: both refuse it, and name the host.
 """
 
 from __future__ import annotations
@@ -162,16 +162,21 @@ def _open(
         },
     }), encoding="utf-8")
     vitest = json.loads((frontend / "node_modules/vitest/package.json").read_text(encoding="utf-8"))
+    # Vitest ends when its input does, so also when this process is killed and ends nothing itself.
+    its_end, ours = os.pipe()
     try:
         ran = run_program(
             frontend, str(shutil.which("node")), str(frontend / "node_modules/vitest" / vitest["bin"]["vitest"]),
             "run", "--config", _CONFIG,
-            env={**os.environ, "TERP_SCREENS": str(given), "NO_COLOR": "1"}, timeout=limit,
+            env={**os.environ, "TERP_SCREENS": str(given), "NO_COLOR": "1"}, timeout=limit, stdin=its_end,
             encoding="utf-8", errors="replace",
         )
         said = ran.stdout + ran.stderr
     except subprocess.TimeoutExpired:
         return {}, f"a screen never let go, and nothing was reported within {limit:.0f} seconds"
+    finally:
+        os.close(its_end)
+        os.close(ours)
     try:
         file = json.loads(report.read_text(encoding="utf-8"))["testResults"][0]
         ran_test = (file["assertionResults"] or [{}])[0]

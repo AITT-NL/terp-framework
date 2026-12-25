@@ -240,7 +240,7 @@ def run_program(root: pathlib.Path, *argv: str, **options: Any) -> subprocess.Co
 
     *options* are ``subprocess.run``'s: an environment, a limit, another place for the output.
     """
-    return subprocess.run(  # noqa: S603 - fixed interpreter and internal command; root sets only cwd
+    return subprocess.run(  # noqa: S603 - no shell, and the callers name the program themselves; root sets only cwd
         argv, cwd=root, text=True, check=False, **{"capture_output": True} | options,
     )
 
