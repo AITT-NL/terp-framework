@@ -227,9 +227,15 @@ describe("an app that works is green", () => {
     const slow = () => new Promise<Response>((come) => {
       setTimeout(() => come(Response.json({ name: "Slow" })), 300);
     });
-    const found = await open({ "/": Slow, "/lazy": Lazy, "/named": Named, "/moving": Moving, "/polls": Polls }, { api: { "/api/v1/slow": slow } });
+    const start = performance.now();
+    const found = await open(
+      { "/": Slow, "/lazy": Lazy, "/named": Named, "/moving": Moving, "/polls": Polls },
+      { api: { "/api/v1/slow": slow }, given: { screenMs: 40_000 } },
+    );
     expect(said(found)).toEqual([]);
     expect(found.ownOpened).toBe(5);
+    // The page that moves for ever is not watched until its time is over.
+    expect(performance.now() - start).toBeLessThan(35_000);
   }, 60_000);
 
   it("finds the API where the app has it, and opens an app that builds its own start", async () => {
