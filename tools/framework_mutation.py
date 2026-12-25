@@ -105,7 +105,7 @@ def carried(root: pathlib.Path, since: str, places: Iterable[Place]) -> list[Pla
 
     diff = _git(root, "diff", "--no-color", "--no-ext-diff", "-U0", "--find-renames", "--src-prefix=a/",
                 "--dst-prefix=b/", since, "--", SOURCES)
-    names: dict[str, str | None] = {}
+    names: dict[str, str] = {}
     hunks: defaultdict[str, list[list[int]]] = defaultdict(list)
     old, header = "", False
     for line in diff.split("\n"):
@@ -115,23 +115,20 @@ def carried(root: pathlib.Path, since: str, places: Iterable[Place]) -> list[Pla
             old = line.removeprefix("rename from ").removeprefix("--- a/")
         elif header and line.startswith("rename to "):
             names[old] = line.removeprefix("rename to ")
-        elif header and line == "+++ /dev/null":
-            names[old] = None
         elif line.startswith("@@ "):
             header = False
             before, after = ([*map(int, part[1:].split(",")), 1][:2] for part in line.split()[1:3])
             hunks[old].append([before[0], before[1], after[1]])
     found = []
     for place in places:
-        path, line, moved = names.get(place["path"], place["path"]), place["line"], 0
-        for start, removed, added in hunks[place["path"]]:
+        line, moved, gone = place["line"], 0, False
+        for start, removed, added in hunks[place["path"]]:  # one of a removed file holds all its lines
             first = start if removed else start + 1  # a hunk that only adds stands below its line
-            if first <= line < first + removed:
-                path = None
-            elif line >= first:
+            gone = gone or first <= line < first + removed
+            if line >= first:
                 moved += added - removed
-        if path is not None:
-            found.append({**place, "path": path, "line": line + moved})
+        if not gone:
+            found.append({**place, "path": names.get(place["path"], place["path"]), "line": line + moved})
     return found
 
 
