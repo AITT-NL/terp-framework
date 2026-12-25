@@ -248,6 +248,15 @@ decision, 0001 onwards.
   files module now declare their 206, a part of the file, and their 416. No answer of the app
   changes (ADR 0278).
 
+- **`deploy-safety` and `production-readiness` read the files you deploy.** `deployment.json` names
+  the compose file of a deployment and its overrides. These two checks read
+  `docker-compose.prod.yml` and nothing else. So an app with a file of another name got "nothing to
+  check", also with a password written in it or a database open to the outside. And a worker in an
+  override was reported as missing. They now read the declared files, merged as Compose merges
+  them, with `!reset` and `!override`. A password counts in each file that has it, also when an
+  override replaces it, because it stays in version control. A declared file that does not exist
+  is a red. An app without `deployment.json` is checked as before (ADR 0227).
+
 - **`terp inspect access` shows what a list offers.** Beside each service a module declares stands
   `list`: the filters, sort orders and figures a caller may ask for, each with its column, and the
   order when nobody asks for one. `append_only` says whether a row can still change. A declaration
@@ -520,6 +529,15 @@ together when the app does not start. `uv run terp openapi` shows the whole mess
 **`generated`**, and `architecture` with it: the production files of an app with
 `"build": "generated"` changed. Run `uv run terp deployment render`, commit the result and build the
 images again.
+
+**`deploy-safety`** and **`production-readiness`** now read the compose files that `deployment.json`
+names, with the overrides. When that is only `docker-compose.prod.yml`, nothing changes.
+
+- **`deploy-safety` names a password or an open database** in a file it did not read before. The
+  text says what to write. A password that was committed is known to everybody with the repository,
+  so make a new one as well.
+- **`production-readiness` asks for a worker or a scheduler.** The files you deploy run none for the
+  jobs or schedules the app declares, so that work never ran. Add the service it names.
 
 **`api-contract`**: `openapi.json` changes for every app with a module, and this check is red where
 the file is committed. Run step 6 of part 1 and commit `openapi.json`. `uv run terp openapi` lists

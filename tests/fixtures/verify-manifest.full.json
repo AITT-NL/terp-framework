@@ -96,7 +96,9 @@
       "category": "architecture",
       "command": "terp verify --only deploy-safety",
       "scope": [
-        "docker-compose.prod.yml"
+        "deployment.json",
+        "**/*.yml",
+        "**/*.yaml"
       ]
     },
     {
@@ -105,8 +107,9 @@
       "command": "terp verify --only production-readiness",
       "scope": [
         "control_plane/**/*.py",
-        "docker-compose.prod.yml",
-        "compose.runtime-role.yml",
+        "deployment.json",
+        "**/*.yml",
+        "**/*.yaml",
         "pyproject.toml",
         "uv.lock"
       ]

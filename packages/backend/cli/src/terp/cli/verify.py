@@ -408,10 +408,10 @@ _GENERATED = VerifyCheck(
 # fail in opposite directions: a broken dev stack does not come up and you know
 # at once, while a broken deployment comes up perfectly and you find out from a
 # bill or a breach. So this one enforces PROPERTIES rather than checking a
-# declaration for truthfulness -- a declaration cannot help when the danger is
-# not a lie. It constrains nothing about shape: any containers, any networking,
-# any provider, any architecture passes, which is what keeps an enforced
-# envelope compatible with the deployment freedom the platform protects.
+# declaration for truthfulness -- a declaration cannot help when the danger is not a lie.
+# It constrains nothing about shape: any containers, networking, provider or architecture
+# passes, which keeps an enforced envelope compatible with the freedom to deploy. The files
+# `deployment.json` names may bear any name, so the scope errs toward triggering.
 _DEPLOY_SAFETY = VerifyCheck(
     id="deploy-safety",
     # "architecture" is where this profile puts security checks (the AppSec
@@ -419,7 +419,7 @@ _DEPLOY_SAFETY = VerifyCheck(
     # surface and not worth widening for one entry.
     category="architecture",
     command="terp verify --only deploy-safety",
-    scope=("docker-compose.prod.yml",),
+    scope=("deployment.json", "**/*.yml", "**/*.yaml"),
     runner="deploy-safety",
 )
 
@@ -430,7 +430,7 @@ _PRODUCTION_READINESS = VerifyCheck(
     category="architecture",
     command="terp verify --only production-readiness",
     scope=(
-        "control_plane/**/*.py", "docker-compose.prod.yml", "compose.runtime-role.yml",
+        "control_plane/**/*.py", "deployment.json", "**/*.yml", "**/*.yaml",
         "pyproject.toml", "uv.lock",
     ),
     runner="production-readiness",
