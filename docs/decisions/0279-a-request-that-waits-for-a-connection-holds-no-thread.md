@@ -65,8 +65,8 @@ There is no setting for any of this, and an app has nothing to do.
   comes. Where a container has a limit on processes, leave room for the requests you expect at one
   moment.
 - 100 clients that asked without a pause for three minutes, one in four a create, got 17,065
-  answers on a busy machine, without an error. The process stayed at about 104 threads and 162 MB, and the limit of
-  threads was what it had been.
+  answers on a busy machine, without an error. The process stayed at about 104 threads and 162 MB,
+  and the limit of threads was what it had been.
 - One request after the other costs the same processor time as before, within the noise of the
   measurement.
 - This is about threads. `DB_POOL_TIMEOUT` still ends a wait for a connection, and work that opens
