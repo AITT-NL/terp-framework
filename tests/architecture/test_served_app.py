@@ -4,6 +4,7 @@ check, asked over its port, and gone when the check lets go of it."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import concurrent.futures
 import contextlib
 import http.client
@@ -255,6 +256,12 @@ def _lowest(app: App | None) -> dict[str, str]:
     return app.found["lowest"]
 
 
+def _tenant(token: str) -> str:
+    """The tenant that *token* carries, which the app reads there."""
+    claims = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))["tenant"]
+
+
 def test_somebody_with_the_lowest_role_is_told_from_the_administrator(app):
     """Of the same tenant, so they see the same example rows; and with no permission."""
     lowest = _lowest(app)
@@ -262,7 +269,7 @@ def test_somebody_with_the_lowest_role_is_told_from_the_administrator(app):
     assert [(one["role_name"], one["role_rank"], one["permissions"]) for one in people] == [
         ("admin", 30, ["vault.open"]), ("viewer", 10, []),
     ]
-    assert lowest["role"] == "viewer"
+    assert lowest["role"] == "viewer" and _tenant(lowest["token"]) == _tenant(app.found["token"])
     pages = [app.ask("GET", "/api/v1/tools/", token=token)[2]["items"] for token in ("", lowest["token"])]
     assert pages[0] == pages[1] and len(pages[0]) == 2
 
