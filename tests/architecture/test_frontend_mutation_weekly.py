@@ -87,7 +87,7 @@ class _Stryker:
     def __init__(self, root: pathlib.Path, mutants: dict[str, list[dict]] | None = None, *, code: int = 0, said: str = "",
                  aside: dict[str, str] | None = None, tested: tuple[str, ...] = (), healthy: int = 2) -> None:
         self.root, self.mutants, self.code, self.said = root, mutants, code, said
-        self.aside, self.tested, self.healthy = aside, tested, healthy
+        self.aside, self.tested, self.healthy = aside or {}, tested, healthy
         self.argv: list[str] = []
         self.config: dict = {}
         self.asked: dict[str, list[tuple[int, int]]] = {}
@@ -105,8 +105,7 @@ class _Stryker:
         (copy / "limits.ts").write_text("a copy", encoding="utf-8")
         stdout.write(self.said)
         report = pathlib.Path(self.config["jsonReporter"]["fileName"])
-        if self.aside is not None:
-            report.with_name("set-aside.json").write_text(json.dumps(self.aside), encoding="utf-8")
+        report.with_name("set-aside.json").write_text(json.dumps(self.aside), encoding="utf-8")
         if self.mutants is not None:
             files = {}
             for path, mutants in self.mutants.items():
@@ -171,7 +170,7 @@ def test_a_package_s_own_code_is_asked_about_and_nothing_else(root: pathlib.Path
         f"{CONTRACT}/scripts/build.mjs": text, "packages/frontend/react-core/src/other.ts": text,
     })
     assert _tool().package_files(root, "contract") == [f"{source}/{name}" for name in ("a.ts", "b.tsx", "deep/c.js", "old.ts")]
-    stryker = _Stryker(root, {})
+    stryker = _Stryker(root, {}, tested=("src/contrast.test.js", "src/d.test.ts", "src/e.test.tsx"))
     found = _ask(root, stryker, since=before)
     assert found["problem"] is None and found["lines"] == 3
     assert stryker.asked == {f"src/{name}": [(1, 1)] for name in ("a.ts", "b.tsx", "deep/c.js")}

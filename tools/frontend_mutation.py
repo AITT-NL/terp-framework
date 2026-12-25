@@ -44,6 +44,8 @@ PIECE = 40
 
 #: What an app has no file of: a test in JavaScript, and a generated module.
 _NOT_JUDGED = re.compile(r"\.test\.js$|\.gen\.ts$")
+#: The plugin that sets a test aside, and writes `set-aside.json` beside the report.
+SET_ASIDE = pathlib.Path(__file__).with_name("stryker_set_aside.mjs")
 #: How Stryker says in its log that something went wrong, with the test and its message below it.
 _FAILED = re.compile(r" ERROR \w+ (.+(?:\n\t.+){0,2})")
 #: How it says that it looked at no file for a line it was asked about. It goes on without it.
@@ -89,6 +91,11 @@ def configuration(into: pathlib.Path, package: pathlib.Path, mutate: list[str], 
     path = _config(into, mutate)
     config = json.loads(path.read_text(encoding="utf-8"))
     config |= {
+        # A test that fails on rewritten, unchanged code is set aside. To know that it was another
+        # that noticed a change, every test that covers it runs, and not only up to the first failure.
+        "testRunner": "terp-set-aside",
+        "plugins": [*config["plugins"], str(SET_ASIDE)],
+        "disableBail": True,
         # vitest finds the configuration of the package, where it has one, as its own tests do.
         "vitest": {"related": False},
         "tempDirName": str(package.parent),
@@ -161,7 +168,8 @@ def ask_frontend(found: dict, root: pathlib.Path, work: pathlib.Path, since: str
     if node is None:
         raise MutationError("Stryker runs with Node: install Node")
     # `judge` and `_pattern` know the paths of an app: `frontend/src/...`.
-    own = {path: path.removeprefix(f"{FRONTEND}/{found['package']}/") for path in drawn}
+    prefix = f"{FRONTEND}/{found['package']}/"
+    own = {path: path.removeprefix(prefix) for path in drawn}
     mutate = [
         _pattern(package, f"frontend/{own[path]}", first, last)
         for path, numbers in sorted(drawn.items()) for first, last in _ranges(numbers)
@@ -189,7 +197,9 @@ def ask_frontend(found: dict, root: pathlib.Path, work: pathlib.Path, since: str
         raise MutationError(f"Stryker did not look at every file it was asked about. It said: {line}")
 
     report, missing = json.loads(written.read_text(encoding="utf-8")), 0
-    found["tests"] = sum(len(file["tests"]) for file in report["testFiles"].values())
+    aside = json.loads((work / "set-aside.json").read_text(encoding="utf-8"))
+    found["setAside"] = [{"test": prefix + test, "message": message.partition("\n")[0][:300]} for test, message in aside.items()]
+    found["tests"] = len(aside) + sum(len(file["tests"]) for file in report["testFiles"].values())
     for path in sorted(own, key=own.__getitem__):
         record = report["files"].get(own[path], {"mutants": []})
         for mutant in sorted(record["mutants"], key=lambda mutant: (mutant["location"]["start"]["line"], mutant["id"])):
@@ -214,6 +224,15 @@ def ask_frontend(found: dict, root: pathlib.Path, work: pathlib.Path, since: str
     ]
     if missing:
         raise MutationError(f"Stryker ended without an answer for {missing} of {found['asked']} mutants")
+    # vitest says nothing about a file it could not load when a test of another file fails.
+    ran = {*report["testFiles"], *(test.partition("#")[0] for test in aside)}
+    unread = sorted(
+        path.relative_to(root).as_posix() for path in (package / "src").rglob("*.test.*")
+        if path.relative_to(package).as_posix() not in ran
+    )
+    if unread:
+        raise MutationError(f"no test ran of {', '.join(unread)}")
+    weekly.hold_the_suite(found)
 
 
 def install(root: pathlib.Path = weekly.ROOT, *, run: weekly.Runner = subprocess.run) -> int:

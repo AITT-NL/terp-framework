@@ -116,7 +116,7 @@ def said(parts: Iterable[dict]) -> list[str]:
     aside = [entry for part in parts for entry in part["setAside"]]
     if aside:
         lines += ["", "### Tests set aside", "",
-                  "They fail on code that mutmut has rewritten and not changed, so they cannot judge a change.", ""]
+                  "They fail on code that mutmut or Stryker has rewritten and not changed, so they cannot judge a change.", ""]
         messages = {entry["test"]: entry["message"].replace("`", "'") for entry in aside}
         lines += [f"- {test}: `{message}`" for test, message in messages.items()]
     return lines

@@ -406,6 +406,11 @@ def _ask(found: dict, root: pathlib.Path, tree: pathlib.Path, since: str | None,
             f"mutmut stopped{after} (exit code {done.returncode}) without an answer for {missing} of "
             f"{len(asked)} mutants. It said: {_reason(said)}"
         )
+    hold_the_suite(found)
+
+
+def hold_the_suite(found: dict) -> None:
+    """Refuse an outcome when too many tests were set aside."""
     if len(found["setAside"]) * SET_ASIDE_LIMIT > found["tests"]:
         raise MutationRunError(
             f"{len(found['setAside'])} of {found['tests']} tests fail on code that is rewritten and not "
