@@ -1,0 +1,438 @@
+"""The front-end half of the framework's weekly mutation run: ``tools/frontend_mutation.py`` (ADR 0274).
+
+Stryker is a stand-in here: it reads the configuration it is handed and writes a report in Stryker's
+own form. The real one asks the three packages in the weekly run itself.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+_REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO_ROOT / "tools"))
+
+import framework_mutation as weekly
+import mutation_report
+
+from terp.cli import diff_mutation_frontend as check
+
+PACKAGES = ("contract", "eslint-boundaries", "react-core")
+CONTRACT = "packages/frontend/contract"
+LIMITS = f"{CONTRACT}/src/limits.ts"
+SOURCE = """\
+// The least of the two.
+export function least(a: number, b: number) {
+  return a < b ? a : b;
+}
+
+export const none = [
+  0,
+  // nothing else
+
+  1,
+];
+"""
+
+
+def _tool():
+    assert importlib.util.find_spec("frontend_mutation") is not None, "tools/frontend_mutation.py is missing"
+    import frontend_mutation
+
+    return frontend_mutation
+
+
+def _git(root: pathlib.Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args],
+        cwd=root, check=True, capture_output=True, text=True,
+    ).stdout.strip()
+
+
+def _commit(root: pathlib.Path, files: dict[str, str | None]) -> str:
+    if not (root / ".git").exists():
+        _git(root, "init", "-q", "-b", "main")
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        if text is None:
+            (root / name).unlink()
+        else:
+            (root / name).write_text(text, encoding="utf-8")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "--allow-empty", "-m", "a change")
+    return _git(root, "rev-parse", "HEAD")
+
+
+def _mutant(line: int, status: str, reason: str | None = None, *, last: int | None = None, covered: bool = True, **more) -> dict:
+    """A change of *line*, or of the lines up to *last*, as Stryker reports it."""
+    location = {"start": {"line": line, "column": 1}, "end": {"line": last or line, "column": 3}}
+    return {"id": f"{line}-{status}", "mutatorName": "EqualityOperator", "replacement": "XX", "location": location,
+            "status": status, "statusReason": reason, "coveredBy": ["0"] if covered else [], **more}
+
+
+class _Stryker:
+    """A stand-in for ``timeout`` and ``node``: it makes the *mutants* that lie on the lines it was
+    handed, as Stryker does, and writes them down. Without mutants it writes no report."""
+
+    def __init__(self, root: pathlib.Path, mutants: dict[str, list[dict]] | None = None, *, code: int = 0, said: str = "") -> None:
+        self.root, self.mutants, self.code, self.said = root, mutants, code, said
+        self.argv: list[str] = []
+        self.config: dict = {}
+        self.asked: dict[str, list[tuple[int, int]]] = {}
+
+    def __call__(self, argv, *, cwd, stdout, **_options):
+        self.argv, self.cwd = argv, cwd
+        self.config = json.loads(pathlib.Path(argv[-1]).read_text(encoding="utf-8"))
+        for entry in self.config["mutate"]:
+            path, _, lines = entry.rpartition(":")
+            first, _, last = lines.partition("-")
+            self.asked.setdefault(path.removeprefix(f"{os.path.realpath(cwd)}/"), []).append((int(first), int(last)))
+        # The copy it leaves behind when it is stopped.
+        copy = pathlib.Path(self.config["tempDirName"]) / "sandbox-AbC123"
+        copy.mkdir()
+        (copy / "limits.ts").write_text("a copy", encoding="utf-8")
+        stdout.write(self.said)
+        if self.mutants is not None:
+            files = {}
+            for path, mutants in self.mutants.items():
+                made = [
+                    mutant for mutant in mutants
+                    if any(first <= mutant["location"]["start"]["line"] and mutant["location"]["end"]["line"] <= last
+                           for first, last in self.asked.get(path, []))
+                ]
+                if made:
+                    files[path] = {"source": (pathlib.Path(cwd) / path).read_text(encoding="utf-8"), "mutants": made}
+            tests = {"src/limits.test.ts": {"tests": [{"id": "0"}, {"id": "1"}]}}
+            pathlib.Path(self.config["jsonReporter"]["fileName"]).write_text(
+                json.dumps({"files": files, "testFiles": tests}), encoding="utf-8"
+            )
+        return subprocess.CompletedProcess(argv, self.code)
+
+
+@pytest.fixture(autouse=True)
+def _node(monkeypatch: pytest.MonkeyPatch) -> None:
+    which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/node" if name == "node" else which(name))
+
+
+@pytest.fixture
+def root(tmp_path: pathlib.Path) -> pathlib.Path:
+    """A checkout with one front-end package that has no source yet, and the installed Stryker."""
+    root = tmp_path / "checkout"
+    root.mkdir()
+    _commit(root, {".gitignore": "node_modules\n", f"{CONTRACT}/tsconfig.json": "{}\n"})
+    _install(root)
+    return root
+
+
+def _install(root: pathlib.Path, version: str | None = None) -> None:
+    if version is None and importlib.util.find_spec("frontend_mutation"):
+        version = _tool().STRYKER
+    for name in ("core", "vitest-runner"):
+        manifest = root / "node_modules/@stryker-mutator" / name / "package.json"
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(json.dumps({"version": version}), encoding="utf-8")
+
+
+def _ask(root: pathlib.Path, stryker, *, since: str | None = "HEAD~1", places=(), minutes: int | None = None) -> dict:
+    return weekly.ask(root, root.parent / "work", "contract", since=since, places=places, children=3, minutes=minutes, run=stryker)
+
+
+def _place(line: int, last: int | None = None, **more) -> dict:
+    return {"package": "contract", "path": LIMITS, "line": line, "last": last or line, "function": "",
+            "change": "- a\n+ XX", "why": "survived every test that covers it", **more}
+
+
+# --- what is asked ---------------------------------------------------------------------------
+
+
+def test_a_package_s_own_code_is_asked_about_and_nothing_else(root: pathlib.Path) -> None:
+    source = f"{CONTRACT}/src"
+    before = _commit(root, {f"{source}/{name}": "export const a = 1;\n" for name in ("removed.ts", "old.ts")})
+    text = "export const a = 1;\n"
+    _commit(root, {
+        f"{source}/removed.ts": None,
+        **{f"{source}/{name}": text for name in (
+            "a.ts", "b.tsx", "deep/c.js", "contrast.test.js", "d.test.ts", "e.test.tsx", "schema.d.ts", "routes.gen.ts", "tokens.css")},
+        f"{CONTRACT}/scripts/build.mjs": text, "packages/frontend/react-core/src/other.ts": text,
+    })
+    assert _tool().package_files(root, "contract") == [f"{source}/{name}" for name in ("a.ts", "b.tsx", "deep/c.js", "old.ts")]
+    stryker = _Stryker(root, {})
+    found = _ask(root, stryker, since=before)
+    assert found["problem"] is None and found["lines"] == 3
+    assert stryker.asked == {f"src/{name}": [(1, 1)] for name in ("a.ts", "b.tsx", "deep/c.js")}
+
+
+def test_every_file_of_the_three_packages_that_holds_code_is_known() -> None:
+    package_files = _tool().package_files
+    assert getattr(weekly, "FRONTEND", None) == PACKAGES
+    for package in PACKAGES:
+        files = package_files(_REPO_ROOT, package)
+        assert files and not [path for path in files if ".test." in path or path.endswith(".d.ts")]
+
+
+def test_a_change_over_several_lines_can_be_made_although_one_holds_no_code(root: pathlib.Path) -> None:
+    """Stryker makes a change only when it was asked about every line of it, a comment's too."""
+    _tool()
+    _commit(root, {LIMITS: SOURCE})
+    stryker = _Stryker(root, {"src/limits.ts": [_mutant(6, "Survived", last=11)]})
+    found = _ask(root, stryker)
+    assert stryker.asked == {"src/limits.ts": [(2, 11)]}
+    assert found["lines"] == 7, "the lines of code"
+    assert [(place["line"], place["last"]) for place in found["open"]] == [(6, 11)]
+
+
+def test_the_rest_of_an_edited_file_is_not_asked_about(root: pathlib.Path) -> None:
+    _tool()
+    before = _commit(root, {LIMITS: SOURCE})
+    _commit(root, {LIMITS: SOURCE.replace("a < b", "a <= b").replace("  1,\n", "  2,\n")})
+    stryker = _Stryker(root, {"src/limits.ts": [_mutant(3, "Killed"), _mutant(4, "Survived"), _mutant(6, "Survived", last=11)]})
+    found = _ask(root, stryker, since=before)
+    assert stryker.asked == {"src/limits.ts": [(3, 3), (10, 10)]}
+    assert (found["lines"], found["asked"], found["caught"], found["open"]) == (2, 1, 1, [])
+
+
+def test_nothing_new_starts_nothing(root: pathlib.Path) -> None:
+    _tool()
+    _commit(root, {LIMITS: "// only a comment\n"})
+    found = _ask(root, None)
+    assert found["problem"] is None and (found["lines"], found["asked"]) == (0, 0)
+
+
+def test_a_place_left_open_is_asked_again_with_every_line_it_spans(root: pathlib.Path) -> None:
+    _tool()
+    first = _commit(root, {LIMITS: SOURCE})
+    # Two lines above it, and one inside it: the change is now on the lines 8 to 14.
+    second = _commit(root, {LIMITS: "// a\n// b\n" + SOURCE.replace("  0,\n", "  0,\n  0.5,\n")})
+    stryker = _Stryker(root, {"src/limits.ts": [_mutant(8, "Survived", last=14)]})
+    found = _ask(root, stryker, since=second, places=[_place(6, 11, commit=first)])
+    assert stryker.asked == {"src/limits.ts": [(8, 14)]}
+    assert found["open"] == [{**_place(8, 14), "change": found["open"][0]["change"]}]
+    # Its last line was rewritten: it is taken to be as long as it was.
+    third = _commit(root, {LIMITS: SOURCE.replace("  1,\n];\n", "  1,\n] as const;\n")})
+    stryker = _Stryker(root, {"src/limits.ts": [_mutant(6, "Killed", last=11)]})
+    found = _ask(root, stryker, since=third, places=[_place(6, 11, commit=first)])
+    assert stryker.asked == {"src/limits.ts": [(6, 11)]} and (found["caught"], found["open"]) == (1, [])
+
+
+def test_over_the_limit_pieces_are_drawn_and_the_rest_is_said(root: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tool = _tool()
+    monkeypatch.setattr(tool, "CAP", 40, raising=False)
+    monkeypatch.setattr(tool, "PIECE", 10, raising=False)
+    code = "".join(f"export const x{n} = {n};\n" for n in range(100))
+    before = _commit(root, {LIMITS: SOURCE, f"{CONTRACT}/src/old.ts": code})
+    _commit(root, {f"{CONTRACT}/src/new.ts": code})
+    places = [_place(line, path=f"{CONTRACT}/src/old.ts", commit=before) for line in range(1, 61)]
+    stryker = _Stryker(root, {"src/new.ts": [_mutant(n, "Killed") for n in range(1, 101)]})
+    found = _ask(root, stryker, since=before, places=places)
+    asked = {path: sum(last - first + 1 for first, last in ranges) for path, ranges in stryker.asked.items()}
+    assert asked == {"src/new.ts": 20, "src/old.ts": 20}, "half for the places, half for new lines"
+    assert (found["lines"], found["linesNotAsked"], found["asked"]) == (100, 80, 20)
+    # A place that was not drawn stays on the list.
+    assert len(found["noVerdict"]) == 40 and {place["why"] for place in found["noVerdict"]} == {"not asked again this time"}
+    again = _Stryker(root, {})
+    _ask(root, again, since=before, places=places)
+    assert again.asked == stryker.asked, "the same commit draws the same"
+    # Every line of the package, by hand, has no limit.
+    whole = _Stryker(root, {})
+    assert _ask(root, whole, since=None)["linesNotAsked"] == 0
+    assert whole.asked["src/new.ts"] == [(1, 100)]
+
+
+def test_a_piece_that_does_not_fit_makes_room_for_a_smaller_one() -> None:
+    draw, sizes = weekly.draw, {"large": 9, "small": 2, "one": 1}
+    assert "sizes" in draw.__annotations__, "every key counts for one"
+    assert sorted(draw([], sizes, 4, "abc", sizes)) == ["one", "small"]
+    assert sorted(draw(["large"], ["small", "one"], 12, "abc", sizes)) == ["large", "one", "small"]
+
+
+# --- how Stryker is run ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("types", [True, False], ids=["with types", "without a tsconfig"])
+def test_the_configuration_is_the_one_an_app_has_but_for_where_a_package_lies(tmp_path: pathlib.Path, types: bool) -> None:
+    package = tmp_path / "packages/frontend/some"
+    package.mkdir(parents=True)
+    if types:
+        (package / "tsconfig.json").write_text("{}", encoding="utf-8")
+    app = json.loads(check._config(tmp_path, ["a:1-2"]).read_text(encoding="utf-8"))
+    ours = json.loads(_tool().configuration(tmp_path, package, ["a:1-2"], 3).read_text(encoding="utf-8"))
+    assert {name for name in ours if ours[name] != app.get(name)} == {
+        "vitest", "tempDirName", "cleanTempDir", "concurrency", "allowConsoleColors", *([] if types else ["checkers"]),
+    }
+    assert ours["vitest"] == {"related": False}, "the whole suite, with the configuration vitest finds"
+    assert ours["tempDirName"] == str(package.parent), "beside the package, where its modules and neighbours are"
+    assert ours["checkers"] == (["terp"] if types else []) and ours["concurrency"] == 3
+
+
+def test_only_eslint_boundaries_has_no_types_to_check() -> None:
+    _tool()
+    assert [name for name in PACKAGES if not (_REPO_ROOT / "packages/frontend" / name / "tsconfig.json").is_file()] == ["eslint-boundaries"]
+
+
+def test_stryker_runs_in_the_package_is_stopped_in_time_and_leaves_nothing_behind(root: pathlib.Path) -> None:
+    _tool()
+    _commit(root, {LIMITS: SOURCE})
+    theirs = root / "packages/frontend/sandbox-of-another-run"
+    theirs.mkdir()
+    stryker = _Stryker(root, code=124)
+    found = _ask(root, stryker, minutes=7)
+    assert stryker.cwd == root / CONTRACT
+    assert stryker.argv[:4] == ["timeout", "--signal=INT", f"--kill-after={weekly.GRACE_MINUTES}m", "7m"]
+    assert stryker.argv[4:-1] == ["/bin/node", str(root / "node_modules/@stryker-mutator/core/bin/stryker.js"), "run"]
+    assert found["problem"] == "Stryker stopped after 7 minutes (exit code 124) without a report. It said: it said nothing"
+    assert sorted(path.name for path in (root / "packages/frontend").iterdir()) == ["contract", "sandbox-of-another-run"]
+    theirs.rmdir()
+    assert _git(root, "status", "--porcelain") == ""
+    stryker = _Stryker(root, {})
+    _ask(root, stryker)
+    assert stryker.argv[0] == "/bin/node", "without a limit nothing stops it"
+
+
+def test_the_stryker_of_this_run_is_one_an_app_may_have() -> None:
+    version = _tool().STRYKER
+    least = [int(part) for part in check.STRYKER_SUPPORTED.removeprefix("^").split(".")]
+    exact = [int(part) for part in version.split(".") if part.isdigit()]
+    assert len(exact) == 3 and exact >= least and exact[0] == check.STRYKER_MAJOR
+    # No pull request installs it, and `npm audit` does not judge a pull request by it.
+    for name in ("package.json", "package-lock.json"):
+        assert "stryker" not in (_REPO_ROOT / name).read_text(encoding="utf-8")
+
+
+def test_the_installation_names_the_exact_version_and_runs_no_script(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tool, calls = _tool(), []
+
+    def npm(argv, *, cwd, **_options):
+        calls.append((argv, cwd))
+        return subprocess.CompletedProcess(argv, 3)
+
+    assert tool.install(tmp_path, run=npm) == 3
+    ((argv, cwd),) = calls
+    assert argv[:2] == ["npm", "install"] and cwd == tmp_path
+    assert {"--no-save", "--ignore-scripts"} <= set(argv)
+    assert argv[-2:] == [f"@stryker-mutator/core@{tool.STRYKER}", f"@stryker-mutator/vitest-runner@{tool.STRYKER}"]
+    monkeypatch.setattr(subprocess, "run", npm)
+    with pytest.raises(SystemExit) as exited:
+        runpy.run_path(tool.__file__, run_name="__main__")
+    assert exited.value.code == 3 and len(calls) == 2
+
+
+# --- what came of it -------------------------------------------------------------------------
+
+
+def test_each_way_a_mutant_ends_is_caught_not_noticed_no_verdict_or_not_asked(root: pathlib.Path) -> None:
+    _tool()
+    code = "".join(f"a{n} < b{n}\n" for n in range(1, 13))
+    _commit(root, {LIMITS: code})
+    stryker = _Stryker(root, {"src/limits.ts": [
+        _mutant(1, "Killed"), _mutant(2, "RuntimeError", "a crash"), _mutant(3, "Timeout", "used 30s of processor time without ending"),
+        _mutant(4, "Survived"), _mutant(5, "NoCoverage", covered=False), _mutant(6, "CompileError", covered=False),
+        _mutant(7, "Timeout"), _mutant(8, "CompileError"), _mutant(9, "Ignored", "Ignored because of excluded mutation \"StringLiteral\""),
+        _mutant(10, "Ignored", "the two are the same"), _mutant(4, "Survived", id="again"),
+    ]})
+    found = _ask(root, stryker)
+    assert found["problem"] is None
+    assert (found["lines"], found["asked"], found["caught"], found["tests"], found["linesNotAsked"]) == (12, 8, 3, 2, 0)
+    assert found["open"] == [
+        _place(4, change="- a4 < b4\n+ XX < b4"), _place(4, change="- a4 < b4\n+ XX < b4"),
+        _place(5, change="- a5 < b5\n+ XX < b5", why="no test covers it"),
+        _place(6, change="- a6 < b6\n+ XX < b6", why="no test covers it"),
+    ]
+    assert found["noVerdict"] == [_place(7, change="- a7 < b7\n+ XX < b7", why="ran out of time or was ended from outside")]
+
+
+def test_a_mutant_that_was_asked_and_has_no_result_is_no_answer(root: pathlib.Path) -> None:
+    _tool()
+    _commit(root, {LIMITS: SOURCE})
+    stryker = _Stryker(root, {"src/limits.ts": [_mutant(2, "Pending"), _mutant(3, "Survived"), _mutant(6, "Killed")]})
+    found = _ask(root, stryker)
+    assert found["problem"] == "Stryker ended without an answer for 1 of 3 mutants"
+    assert [place["line"] for place in found["open"]] == [3], "what it did find is kept"
+
+
+def test_a_line_stryker_did_not_look_at_is_no_answer(root: pathlib.Path) -> None:
+    """It says so in its log, goes on without the file and ends well."""
+    _tool()
+    _commit(root, {LIMITS: SOURCE})
+    line = '17:00:00 (1) WARN ProjectReader Glob pattern "limits.ts:1-2" did not result in any files.'
+    found = _ask(root, _Stryker(root, {}, said=f"{line}\nDone.\n"))
+    assert found["problem"] == f"Stryker did not look at every file it was asked about. It said: {line}"
+
+
+def test_a_suite_that_fails_on_the_unchanged_code_is_no_answer(root: pathlib.Path) -> None:
+    _tool()
+    _commit(root, {LIMITS: SOURCE})
+    said = (
+        "17:00:00 (1) INFO DryRunExecutor Starting initial test run.\n"
+        "17:00:01 (1) ERROR DryRunExecutor One or more tests failed in the initial test run:\n"
+        "\tlimits > takes the least\n\t\texpected 1 to be 2\n"
+        "17:00:01 (1) ERROR Stryker There were failed tests in the initial test run.\nNode.js v22\n"
+    )
+    assert _ask(root, _Stryker(root, code=1, said=said))["problem"] == (
+        "Stryker stopped (exit code 1) without a report. It said: One or more tests failed in the initial test run: "
+        "limits > takes the least expected 1 to be 2"
+    )
+
+
+def test_a_run_that_leaves_no_report_is_no_answer(root: pathlib.Path) -> None:
+    """Whatever its exit code says."""
+    _tool()
+    _commit(root, {LIMITS: SOURCE})
+    found = _ask(root, _Stryker(root, said="Error: no space left\n"))
+    assert found["problem"] == "Stryker stopped (exit code 0) without a report. It said: Error: no space left"
+
+
+@pytest.mark.parametrize("version", [None, "9.0.0"], ids=["not installed", "another version"])
+def test_without_this_stryker_the_run_says_how_to_install_it(root: pathlib.Path, version: str | None) -> None:
+    _tool()
+    _commit(root, {LIMITS: SOURCE})
+    shutil.rmtree(root / "node_modules")
+    if version:
+        _install(root, version)
+    found = _ask(root, None)
+    assert "run `npm ci`, and then `uv run python tools/frontend_mutation.py`" in str(found["problem"])
+
+
+def test_without_node_the_run_says_so(root: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _tool()
+    _commit(root, {LIMITS: SOURCE})
+    monkeypatch.setattr(shutil, "which", lambda name: None if name == "node" else "/usr/bin/git")
+    assert _ask(root, None)["problem"] == "Stryker runs with Node: install Node"
+
+
+def test_the_summary_and_the_issue_name_a_front_end_place_without_a_function() -> None:
+    _tool()
+    places = [_place(4), _place(9, 12), {**_place(3), "path": "packages/backend/core/src/a.py", "function": "f"}]
+    part = {**mutation_report.nothing("contract"), "lines": 90, "asked": 5, "linesNotAsked": 40, "open": places}
+    said = "\n".join(mutation_report.said([part, {**part, "linesNotAsked": 1, "open": []}, {**part, "linesNotAsked": 0, "notAsked": 7, "open": []}]))
+    assert "| contract | 90 | 5 | 40 lines | 0 | 3 | 0 | 0 of 0 |" in said
+    assert "| 90 | 5 | 1 line | 0 |" in said and "| 90 | 5 | 7 | 0 |" in said
+    assert f"- {LIMITS}:4, survived every test that covers it: `- a` `+ XX`" in said
+    body = mutation_report.issue_body({"open": places, "noVerdict": []}, "https://run")
+    assert f"1. `{LIMITS}`: 2\n1. `f` in `packages/backend/core/src/a.py`: 1\n" in body
+    assert "`// Stryker disable next-line <mutator>: <reason>`" in body and "`# pragma: no mutate`" in body
+
+
+# --- the packages' own tests -----------------------------------------------------------------
+
+
+def test_no_test_shares_a_folder_with_a_second_run_of_itself() -> None:
+    """Stryker plays several mutants side by side in one copy of the package. When a test writes in
+    a folder with a fixed name, one run removes what another reads, and a healthy test fails: the
+    mutant counts as caught although no test notices it."""
+    fixed = []
+    for package in PACKAGES:
+        for path in sorted((_REPO_ROOT / "packages/frontend" / package / "src").rglob("*.test.*")):
+            for call in re.findall(r".*path\.(?:resolve|join)\([^)]*node_modules/\.cache/.*", path.read_text(encoding="utf-8")):
+                if "mkdtempSync(" not in call:
+                    fixed.append(f"{path.relative_to(_REPO_ROOT)}: {call.strip()}")
+    assert fixed == []
