@@ -18,10 +18,11 @@ declare module "node:fs" {
 // no imports or exports), so the interface merges with the ambient `ImportMeta` directly —
 // `declare global` is only meaningful from inside a module.
 interface ImportMeta {
-  glob: (
-    pattern: string,
-    options: { query: "?raw"; import: "default"; eager: true },
-  ) => Record<string, string>;
+  glob: {
+    (pattern: string, options: { query: "?raw"; import: "default"; eager: true }): Record<string, string>;
+    /** Each matching module, not loaded yet: how a test finds a module that may not be there. */
+    (pattern: string): Record<string, () => Promise<unknown>>;
+  };
   /**
    * The build-mode flag, `false` in a production build.
    *

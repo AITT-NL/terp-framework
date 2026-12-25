@@ -26,7 +26,7 @@ class VerifyCheck:
     # | "dependency-hygiene" | "workbench" | "deployment" | "locks" | "generated"
     # | "deploy-safety" | "api-contract" | "dependency-audit-npm"
     # | "production-readiness" | "conformance" | "rules" | "authz-surface"
-    # | "diff-mutation" | "frontend-diff-mutation" | "backend-reads"
+    # | "diff-mutation" | "frontend-diff-mutation" | "backend-reads" | "frontend-screens"
     # | "backend-calls"
     runner: str = "subprocess"
 
@@ -91,6 +91,14 @@ DECISION_EXAMPLES = VerifyCheck(
     runner="rules",
 )
 
+#: The delegated generic AppSec baseline (ADR 0085): ruff's ``S`` rules, as the project selects them.
+APPSEC_BASELINE = VerifyCheck(
+    id="appsec-baseline",
+    category="architecture",
+    command="uv run ruff check .",
+    scope=("app/**", "control_plane/**", "tests/**"),
+)
+
 #: Does a Python call leave out what its function needs (ADR 0256)? The counterpart of
 #: ``frontend-typecheck`` for the calls that fail whenever their line runs, and for nothing else.
 BACKEND_CALLS = VerifyCheck(
@@ -135,12 +143,11 @@ BACKEND_READS = VerifyCheck(
 )
 
 QUICK_RULE_CHECKS = (RULE_BOUNDS, RULE_EXAMPLES)
-RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS, DECISIONS, DECISION_EXAMPLES, *QUICK_RULE_CHECKS)
+RULE_CHECKS = (RULES_SURFACE, RULES_APPROVALS, DECISIONS, *QUICK_RULE_CHECKS)
 
 RELEASE_RULE_CHECKS = (
     RULES_SURFACE,
     DECISIONS,
-    DECISION_EXAMPLES,
     *QUICK_RULE_CHECKS,
     replace(
         RULES_APPROVALS, command="terp verify --profile release --only rules-approvals"
@@ -192,8 +199,24 @@ FRONTEND_TESTS = VerifyCheck(
 )
 
 
+#: Does every screen of the app open, on the app's own API with example rows (ADR 0257)? It starts
+#: the app's own entry file in the frontend's Vitest and takes its router to every route.
+FRONTEND_SCREENS = VerifyCheck(
+    id="frontend-screens",
+    category="frontend-tests",
+    command="terp verify --profile full --only frontend-screens",
+    scope=("frontend/**", *BACKEND_READS.scope),
+    runner="frontend-screens",
+)
+
+#: What runs the frontend's code, in the order a profile runs it.
+FRONTEND_SUITES = (FRONTEND_TESTS, FRONTEND_SCREENS)
+
+
 #: The runners :func:`run_named_check` answers for.
-NAMED_RUNNERS = frozenset({"backend-calls", "backend-reads", "diff-mutation", "frontend-diff-mutation", "rules"})
+NAMED_RUNNERS = frozenset({
+    "backend-calls", "backend-reads", "diff-mutation", "frontend-diff-mutation", "frontend-screens", "rules",
+})
 
 
 def run_named_check(check, root, profile, note):
@@ -214,6 +237,10 @@ def run_named_check(check, root, profile, note):
         from terp.cli.diff_mutation_frontend import run_frontend_diff_mutation
 
         return run_frontend_diff_mutation(root)
+    if check.runner == "frontend-screens":
+        from terp.cli.frontend_screens import verify_frontend_screens
+
+        return verify_frontend_screens(root, note)
     if check.id == "decisions":
         from terp.cli.decisions import verify_decisions
 

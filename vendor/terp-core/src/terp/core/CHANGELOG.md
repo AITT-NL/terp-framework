@@ -256,6 +256,15 @@ decision, 0001 onwards.
   `environment` stands beside them. With `--app` it also names the file types an upload may be.
   Every key that was there keeps its name and its meaning.
 
+- **`terp verify` takes less time.** The platform's own static checks run beside each other where there
+  is more than one processor, and the app is loaded once for the checks on its business rules.
+  For a new app `quick` took 5.9 seconds in place of 11.2 on four processors of a busy machine, and
+  8.1 in place of 11.1 on two. Each check gives the result and the text it gave. In `full` and
+  `release` the static checks come first, then the tests, and the mutation checks last, so the first
+  red line comes early. The checks an app declares itself run alone, as before. Ctrl-C ends the run
+  within seconds, with every program it started, also when the app hangs; a second one ends it at
+  once (ADR 0260).
+
 - **`terp verify` finds a Python call that cannot work.** The new check `backend-calls` runs in
   `quick`, `full` and `release`. It is red for a call that leaves out an argument, passes one too
   many, names one the function does not have, or gives one twice, such as `self._save(session, row)`
@@ -270,8 +279,20 @@ decision, 0001 onwards.
   again. Red are an error nobody handled, a 500, a page that refuses its own sort or filter, and no
   answer within 20 seconds, with a line of the app's code. A read that cannot be opened here, such as
   one that calls another system, is named and is not red. Connections to other systems are refused.
-  The check itself writes nothing in the project; a file that the app's own code writes there stays
-  (ADR 0257).
+  The check itself writes nothing in the project; a file that the app's own code writes there stays.
+  When the app is not ready to be asked within two minutes, nothing was judged: the check is red with
+  exit code 124, the code for time that ran out, and not with 1 (ADR 0257).
+
+- **`terp verify` opens every screen of the app once.** The new check `frontend-screens` runs in `full`
+  and `release`. It starts the app's frontend in its own Vitest, signed in as an administrator, on the
+  app's own API with example rows. It opens every route, the first row of the first list on each
+  screen, every tab, and an address with a value in it that stands in the source. Red are an app that
+  does not start, a screen that throws, shows an error, shows no page or shows nothing but that it is
+  loading, a request that answers 400, 422 or 500 or asks for what the API does not have, and a menu
+  entry, link or tab to an address no route opens. Each is said once, with its screens and, where there
+  is one, a line of the app's code. Where the check itself had a hand in what went wrong, or a refusal
+  can be right for this administrator, the screen is named and is not red. When the app is not ready
+  within two minutes, the exit code is 124, as for `backend-reads` (ADR 0257).
 
 - **The sign-in screen says why it did not work.** It told everybody to check their credentials,
   also after too many attempts, when the server failed and when no answer came. It now says to wait
@@ -388,6 +409,12 @@ decision, 0001 onwards.
   lists the lines where no test noticed one in one GitHub issue. It is red only when it could not
   answer (ADR 0274).
 
+- **Many requests at the same moment are answered one after the other.** They could wait for each
+  other's database connection and thread until `DB_POOL_TIMEOUT`, and then fail. `/health/live` had to
+  wait with them. A request that waits for a connection no longer takes a thread that the others need,
+  and `/health/live` needs none. There is nothing to set, and an ordinary request costs the same
+  (ADR 0279).
+
 - **The weekly mutation run also asks about the front end.** This too is for people who work on the
   framework. `@terpjs/contract`, `@terpjs/eslint-boundaries` and `@terpjs/react-core` are asked with
   Stryker, as `frontend-diff-mutation` asks an app, and what no test notices is on the same list. No
@@ -469,6 +496,13 @@ decision, 0001 onwards.
 - **A search in the log for `refresh_token_reuse_detected`** finds fewer lines. A used token that
   comes back after its session ended is still refused with a 401, but it is not logged as such once
   its row is gone.
+- **`terp verify` writes the lines of different checks between each other** on stderr when it has more
+  than one processor. A program that reads them can find several checks running at once, and a result
+  line comes when its check ends. The JSON keeps its shape. `full` and `release` run the tests after
+  the static checks, and the mutation checks last. The checks in their JSON, and the list that `--list`
+  gives, stand in that new order. `quick` holds more memory for a few seconds: 436 MiB in place of
+  301 for a new app on four processors. `taskset -c 0 uv run terp verify` runs one check after
+  another. There is nothing to change in an app.
 - **`diff-mutation` or `frontend-diff-mutation` can be red after the upgrade** on a change where it
   was green because tests ran out of time. The missing tests were missing before. Write the tests
   the report asks for, or run the check again when it says that tests ran out of time. You install
@@ -695,6 +729,15 @@ decision, 0001 onwards.
   give it a default for `ENVIRONMENT=local`.
 - **A create whose limits do not say what a field takes** saves no example row, and the check says so.
   Give the field an example: `Field(schema_extra={"examples": ["NL-2024"]})`.
+- **`terp verify` turns red in the new check `frontend-screens` when a screen does not open.** It is red
+  in `full` and `release`, from the update of `terp-cli` and the `@terpjs` packages on. Run
+  `terp verify --profile full --only frontend-screens` and repair what it names. When a screen
+  uses something a browser has and the test environment lacks, put a stand-in in
+  `frontend/vitest.setup.ts`. When the check says that Node cannot load a package, add that package to
+  `test.server.deps.inline` in `frontend/vitest.config.ts`. For a package that only works in a browser,
+  put a stand-in in the setup file with `vi.mock`. The check uses the `vitest` and `jsdom`
+  of the frontend. An app whose `test` script in `frontend/package.json` does not run vitest gets a
+  note and stays green.
 - **A read that cannot answer without another system** answers with a declared error when that system
   is away or not configured, not with an unhandled one. The unhandled one is a 500 in production too.
 - **A frontend test of your own that expects "Sign-in failed. Check your credentials."** after no

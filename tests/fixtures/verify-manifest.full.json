@@ -151,17 +151,6 @@
       ]
     },
     {
-      "id": "backend-tests",
-      "category": "backend-tests",
-      "command": "uv run pytest",
-      "scope": [
-        "app/**",
-        "control_plane/**",
-        "tests/**",
-        "conformance/**"
-      ]
-    },
-    {
       "id": "backend-reads",
       "category": "backend-tests",
       "command": "terp verify --only backend-reads",
@@ -170,22 +159,6 @@
         "**/*.py",
         "pyproject.toml",
         "uv.lock"
-      ]
-    },
-    {
-      "id": "diff-mutation",
-      "category": "backend-tests",
-      "command": "terp verify --profile full --only diff-mutation",
-      "scope": [
-        "**"
-      ]
-    },
-    {
-      "id": "frontend-diff-mutation",
-      "category": "frontend-tests",
-      "command": "terp verify --profile full --only frontend-diff-mutation",
-      "scope": [
-        "**"
       ]
     },
     {
@@ -228,14 +201,6 @@
       "id": "decisions",
       "category": "architecture",
       "command": "terp verify --profile full --only decisions",
-      "scope": [
-        "**"
-      ]
-    },
-    {
-      "id": "decision-examples",
-      "category": "backend-tests",
-      "command": "terp verify --profile full --only decision-examples",
       "scope": [
         "**"
       ]
@@ -330,6 +295,34 @@
       ]
     },
     {
+      "id": "frontend-build",
+      "category": "build",
+      "command": "npm --prefix frontend run build",
+      "scope": [
+        "frontend/**",
+        "app/**"
+      ]
+    },
+    {
+      "id": "backend-tests",
+      "category": "backend-tests",
+      "command": "uv run pytest",
+      "scope": [
+        "app/**",
+        "control_plane/**",
+        "tests/**",
+        "conformance/**"
+      ]
+    },
+    {
+      "id": "decision-examples",
+      "category": "backend-tests",
+      "command": "terp verify --profile full --only decision-examples",
+      "scope": [
+        "**"
+      ]
+    },
+    {
       "id": "frontend-tests",
       "category": "frontend-tests",
       "command": "npm --prefix frontend test",
@@ -339,12 +332,31 @@
       ]
     },
     {
-      "id": "frontend-build",
-      "category": "build",
-      "command": "npm --prefix frontend run build",
+      "id": "frontend-screens",
+      "category": "frontend-tests",
+      "command": "terp verify --profile full --only frontend-screens",
       "scope": [
         "frontend/**",
-        "app/**"
+        "app/**",
+        "**/*.py",
+        "pyproject.toml",
+        "uv.lock"
+      ]
+    },
+    {
+      "id": "diff-mutation",
+      "category": "backend-tests",
+      "command": "terp verify --profile full --only diff-mutation",
+      "scope": [
+        "**"
+      ]
+    },
+    {
+      "id": "frontend-diff-mutation",
+      "category": "frontend-tests",
+      "command": "terp verify --profile full --only frontend-diff-mutation",
+      "scope": [
+        "**"
       ]
     }
   ],

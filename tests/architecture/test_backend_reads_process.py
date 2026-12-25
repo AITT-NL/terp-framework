@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import pathlib
 import signal
@@ -175,7 +176,33 @@ def test_an_app_that_never_finishes_composing_is_red(tmp_path):
     root = figures(tmp_path)
     write(root, {"control_plane/__init__.py": "import time\n\ntime.sleep(600)\n"})
     code, output = reads(root, limit=3)
-    assert code == 1 and "the app could not be composed and migrated within 3 seconds" in output, output
+    assert "the app could not be composed and migrated within 3 seconds" in output, output
+    # Nothing was judged, so nothing of the app is called wrong: the code of a run out of time.
+    assert code == 124 and "fail whoever asks" not in output, output
+
+
+def test_terp_verify_is_red_for_an_app_that_never_finishes_composing(tmp_path, monkeypatch, capsys):
+    from terp.cli import backend_reads
+    from terp.cli.verify import run_verify_command
+
+    root = figures(tmp_path)
+    write(root, {"control_plane/__init__.py": "import time\n\ntime.sleep(600)\n"})
+    monkeypatch.setitem(backend_reads.verify_backend_reads.__kwdefaults__, "limit", 3)
+    assert run_verify_command(profile="quick", root=str(root), only=["backend-reads"], fmt="json") == 1
+    said = capsys.readouterr()
+    (record,) = json.loads(said.out)["checks"]
+    assert (record["ok"], record["applicable"], record["exit_code"]) == (False, True, 124), record
+    assert "verify: backend-reads FAILED (exit 124)\n" in said.err
+
+
+@pytest.mark.parametrize(("found", "ended"), [
+    ({"asking": "GET /api/v1/figures/slow"}, "the app's process ended by itself (exit 7)"),
+    ({"red": [{"operation": "GET /api/v1/figures/fails", "when": "with nothing saved", "error": "500", "line": ""}]}, ""),
+    ({"stopped": {"step": "composing the app", "error": "KeyError", "line": "", "excused": ""}}, ""),
+    ({}, "the app's process ended by itself (exit 7)"),
+])
+def test_what_the_check_did_judge_keeps_its_red(found, ended):
+    assert part("backend_reads").judge(found, ended, 3)[0] == 1
 
 
 def _gone(process: int, within: float) -> bool:
@@ -264,7 +291,7 @@ time.sleep(600)
 def test_the_apps_process_ends_by_itself_when_nobody_waits_for_it(tmp_path):
     """As when ``terp verify`` was killed: while the app is composed, and while it answers a read
     that has much longer than the round has left."""
-    child = part("backend_reads")._CHILD
+    child = part("backend_reads").CHILD
     running = {}
     for name in ("composing", "answering"):
         root = figures(tmp_path / name, "" if name == "composing" else HOLDING.format(how="async def"))
