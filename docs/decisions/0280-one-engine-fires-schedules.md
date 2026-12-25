@@ -61,8 +61,8 @@ The template, the example app and the reference app use APScheduler.
   that beat settled.
 - What it changes: one service. The `scheduler` that the template's profile already runs, idle until
   now, does the work, and the beat service goes. Beat read a cron in the time zone of the Celery app
-  (`timezone`, UTC when it is not set). `terp jobs scheduler` reads it in the time zone of its
-  process, which `TZ` sets, and which is UTC in a container without it.
+  (`timezone`, UTC when it is not set). `terp jobs scheduler` reads it in the time zone the schedule
+  names, UTC when it names none ([ADR 0281](0281-a-schedule-names-its-time-zone.md)).
 - 282 lines of Python go with the package, and its three imports of Celery under a marker.
 
 ## Alternatives considered

@@ -95,6 +95,15 @@ decision, 0001 onwards.
   was left out without a word, and now counts. A weekday that cron does not have is still refused at
   the start, with a message that says what to write.
 
+- **A schedule names the time zone of its cron.** `ScheduleDefinition(timezone="Europe/Amsterdam")`
+  runs at eight on the clock there, in winter and in summer. A schedule that names none is in UTC.
+  It was in the zone of the machine, so one declaration ran at another time in a container than on
+  a laptop. In autumn the clock shows one hour twice, and a schedule at 02:30 ran twice. It now runs
+  once. In spring that time does not come, and the job runs an hour later, as before. A schedule
+  with `*` for its hour goes on through both nights. A name that does not exist is refused when
+  Python reads the schedule. `sync_pull_schedule` and `sync_push_schedule` take a `timezone` too, and
+  `terp inspect control-plane` shows it (ADR 0281).
+
 - **A request works out its caller once.** The guard asks the app's principal provider, the function
   that says who is calling, and records the caller. `Depends(get_principal)` gives that caller to
   every route and dependency. The provider used to run a second time for a route that asked, and
@@ -868,6 +877,11 @@ No check is sure to find these.
   `control_plane/`. If you had shifted the number to get the right day, such as `0-4` for Monday to
   Friday, write `mon-fri` or `1-5` now. `*/2` is Sunday, Tuesday, Thursday and Saturday. A schedule
   with `*` or with names there has nothing to do.
+- **The scheduler has a `TZ`, or runs outside a container** on a machine that is not in UTC. A cron
+  was read in that zone, and is now read in UTC, so the job runs at another hour. Name the zone on
+  each schedule that means a time on the clock: `timezone="Europe/Amsterdam"`. In a container
+  without `TZ`, as in the template, nothing changes. When you build `ApschedulerScheduler` yourself,
+  take its `timezone=` out, because the schedule says it.
 - **The app handles a signal of its own**, such as SIGUSR1 or SIGHUP. It no longer reacts to it in
   an idle worker or scheduler. The signal does nothing there.
 - **Python code calls `run_worker_command` or `run_scheduler_command`.** It keeps its own process.
@@ -883,9 +897,9 @@ No check is sure to find these.
   3. In `docker-compose.prod.yml`, remove the service that runs `celery ... beat`, or `-B` from the
      worker, unless that beat has entries of its own. The template's `scheduler` service, which was
      idle, now fires the schedules. Keep it at one instance, and keep the Celery worker.
-  4. If your Celery app sets a `timezone`, set the same one as `TZ` for the `scheduler` service, for
-     example in `.app.scheduler.env`. Beat read a cron in that time zone. `terp jobs scheduler` reads
-     it in the one of its container, which is UTC without `TZ`.
+  4. If your Celery app sets a `timezone`, name the same one on each schedule, for example
+     `timezone="Europe/Amsterdam"`. Beat read a cron in that time zone. `terp jobs scheduler` reads
+     it in the one the schedule names, which is UTC without it.
 
 **The database server**
 
