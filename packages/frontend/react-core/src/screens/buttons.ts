@@ -215,6 +215,7 @@ class Buttons extends Round {
     let shown = "";
     let last = "";
     let pressed = 0;
+    let count = 0;
     // A choice of a menu is one more thing to press: the button that opens the menu, and then the choice.
     const steps: [number, number?][] = [];
     for (let number = 0; ; ) {
@@ -225,6 +226,9 @@ class Buttons extends Round {
           return true;
         }
         shown = document.body.innerHTML;
+        // A press can put a button away for good, and then the next one has its place.
+        number = Math.max(0, number - Math.max(0, count - buttons().length));
+        count = buttons().length;
       }
       const step = steps.shift() ?? (number < buttons().length ? [number++] as [number, number?] : null);
       if (step === null) return true;

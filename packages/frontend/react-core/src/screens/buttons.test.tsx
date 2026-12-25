@@ -514,6 +514,16 @@ describe("a press leaves the next screen as it was", () => {
     expect(found.notes).toEqual(['/ (View0): its other buttons were not pressed: it did not open again after "Remove"']);
   });
 
+  it("one that puts its own button away for good does not hide the next one", async () => {
+    let isNew = true;
+    const Tip = () => {
+      const [, again] = useState(0);
+      return <Nothing>{isNew && <Button onClick={() => { isNew = false; again(1); }}>Hide this tip</Button>}<Sends /></Nothing>;
+    };
+    const found = await press({ "/": Tip }, { api: { [SAVES]: guarded() } });
+    expect(said(found)).toEqual(['the button "Save" sends POST /api/v1/orders/, which needs the role editor']);
+  });
+
   it("one that opens a panel in the page, and one that never comes to rest", async () => {
     const Panel = () => {
       const [open, setOpen] = useState(false);
