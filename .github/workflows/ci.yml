@@ -181,6 +181,7 @@ jobs:
           tests/architecture/test_related_row_scope.py
           tests/architecture/test_later_load_scope.py
           tests/architecture/test_shared_table_scope.py
+          tests/architecture/test_audit_retention_command.py
           tests/architecture/test_reference_scope.py
           tests/architecture/test_egress.py
           tests/architecture/test_egress_limits.py

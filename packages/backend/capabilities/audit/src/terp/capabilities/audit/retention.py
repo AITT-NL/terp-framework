@@ -121,7 +121,8 @@ def record_days(days: int | None, dialect: str) -> tuple[Executable, ...]:
         index_elements=["id"],
         set_={
             "updated_at": new.excluded.updated_at,
-            "version": col(AuditRetention.version) + 1,
+            # Written out, because an older SQLAlchemy leaves a placeholder for a value here in a script.
+            "version": col(AuditRetention.version) + literal_column("1"),
             "days": new.excluded.days,
             "starts_at": case((lower, new.excluded.starts_at), else_=AuditRetention.starts_at),
         },
