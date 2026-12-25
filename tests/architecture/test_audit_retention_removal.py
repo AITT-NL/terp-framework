@@ -229,6 +229,18 @@ def test_a_change_through_a_service_removes_and_a_change_undone_puts_back(
         assert left(engine) == []
 
 
+def test_the_removal_does_not_write_the_rows_of_the_change_early(terp_db_url: str) -> None:
+    """The caller decides when its rows are written; a removal in between does not."""
+    with migrated(terp_db_url) as engine:
+        record(engine, 100)
+        add_rows(engine, 101)
+        with WriteGuardedSession(engine) as session, enter_write_unit(session):
+            _persist(session)
+            assert sorted(row.target_type for row in session.new) == ["AuditEvent", "Thing"]
+            session.commit()
+        assert left(engine) == []
+
+
 def test_a_disclosure_removes_as_a_change_does(
     terp_db_url: str, terp_audit: InstallAudit, monkeypatch: pytest.MonkeyPatch
 ) -> None:

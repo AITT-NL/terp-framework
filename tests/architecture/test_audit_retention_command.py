@@ -150,6 +150,9 @@ def test_each_change_of_the_value(migrate: Migrate, engine: Engine) -> None:
     days, starts_at = _recorded(engine)
     assert days == 300
     assert _in_days(starts_at) == pytest.approx(7, abs=0.01), "a lower value waits again"
+    with engine.connect() as conn:
+        version = conn.exec_driver_sql("SELECT version FROM audit_retention").scalar_one()
+    assert version == 3, "two changes after the first"
     assert "300 days" in out and "no row is that old" in out
 
     out, _ = migrate("AuditPolicy.default()")
