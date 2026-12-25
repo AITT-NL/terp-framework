@@ -176,6 +176,11 @@ jobs:
           tests/architecture/test_refresh_concurrency_postgres.py
           tests/architecture/test_object_authz.py
           tests/architecture/test_session_write_guard.py
+          tests/architecture/test_core_table_reads.py
+          tests/architecture/test_entity_place_scope.py
+          tests/architecture/test_related_row_scope.py
+          tests/architecture/test_later_load_scope.py
+          tests/architecture/test_shared_table_scope.py
           tests/architecture/test_reference_scope.py
           tests/architecture/test_egress.py
           tests/architecture/test_egress_limits.py
@@ -301,6 +306,10 @@ jobs:
           tests/architecture/test_audit_retention_removal.py
           tests/architecture/test_aggregation.py
           tests/architecture/test_core_table_reads.py
+          tests/architecture/test_entity_place_scope.py
+          tests/architecture/test_related_row_scope.py
+          tests/architecture/test_later_load_scope.py
+          tests/architecture/test_shared_table_scope.py
           tests/architecture/test_personal_data.py
           tests/architecture/test_refused_delete.py
           tests/architecture/test_refused_write_records.py
