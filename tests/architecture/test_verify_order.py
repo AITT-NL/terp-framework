@@ -248,14 +248,21 @@ def test_after_an_error_no_check_of_another_line_starts(run, monkeypatch) -> Non
         given.append(submit(*args, **options))
         return given[-1]
 
+    at_work = threading.Event()
+
     def held() -> None:
+        at_work.set()
         assert given, "no line runs beside the main thread"
         assert not concurrent.futures.wait(given, PATIENCE).not_done
+
+    def broken() -> None:
+        _wait(at_work, "no line runs beside the main thread")
+        _broken_check()
 
     monkeypatch.setattr(concurrent.futures.ThreadPoolExecutor, "submit", noted)
     ran = run(2)
     with pytest.raises(ValueError, match="the platform's own mistake"):
-        ran.of("env-seams", "workbench", "rule-bounds", "backend-reads", "locks", env_seams=held, rule_bounds=_broken_check)
+        ran.of("env-seams", "workbench", "rule-bounds", "backend-reads", "locks", env_seams=held, rule_bounds=broken)
     assert sorted(ran.started()) == ["env-seams", "rule-bounds"]
 
 

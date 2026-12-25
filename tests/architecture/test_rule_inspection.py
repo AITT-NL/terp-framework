@@ -38,10 +38,10 @@ def build():
 
 SERVICE = """
 from app.modules.quotes.models import Quote
-from terp.core import BaseService
+from terp.core import BaseSchema, BaseService, BaseUpdateSchema
 
 
-class Quotes(BaseService[Quote]):
+class Quotes(BaseService[Quote, BaseSchema, BaseUpdateSchema]):
     model = Quote
     sortable = ("discount_pct",)
 """
@@ -170,7 +170,8 @@ def _examples_nobody_can_read(app: App) -> None:
     (_ends_the_process_at_once, 3, [1, 0], "Could not inspect live rule bounds."),
     (_fails_when_it_is_over, 3, [1, 0], "Rule inspection failed."),
     (_model_its_module_does_not_load, 3, [1, 1], "Stray"),
-    (_declaration_that_cannot_work, 2, [1, 0], "sortable"),
+    (_declaration_that_cannot_work, 2, [1, 0],
+     "- sortable holds 'discount_pct', which is not a SortField: write SortField(\"discount_pct\", Quote.discount_pct)"),
     (_examples_nobody_can_read, 3, [0, 1], "rules-examples.json"),
 ])
 def test_an_app_that_does_not_load_gets_the_same_words(app, breaks: Callable[[App], None], looks, red, says) -> None:

@@ -20,6 +20,7 @@ from terp.cli.rule_formula_examples import (
     formula_plans,
 )
 from terp.cli.rule_historical_examples import bound_edit, by_status, condition_history
+from terp.cli.rule_inspection import given
 from terp.cli.rule_kinds import unhandled_kind
 from terp.cli.rule_lock_examples import lock_coverage
 from terp.cli.rule_steps import inclusive_decimal_bound
@@ -371,7 +372,7 @@ def verify_examples(root, note_prefix):
             or any(root.glob("*/modules"))
             or (root / "rules-surface.json").exists()
         ):
-            report = _inspect_json(
+            report = given("coverage", root) or _inspect_json(
                 root,
                 "import json, sys\nfrom pathlib import Path\n"
                 "from terp.cli.rule_examples import _project_coverage\n"
