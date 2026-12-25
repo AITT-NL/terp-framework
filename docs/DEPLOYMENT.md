@@ -342,6 +342,17 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
   a backup nobody has restored is a hypothesis. The platform's own PostgreSQL lane runs
   exactly that drill on every push (`tests/architecture/test_migrations_conformance.py`),
   so the shape is there to copy.
+- **How long the audit log is kept:** for ever, unless the control plane declares
+  `AuditPolicy(retention_days=...)`. `terp migrate upgrade` then records the number, says how many
+  rows are older, and the app deletes those from seven days later on (ADR 0268). This cannot be
+  undone. Three things to know:
+  - A backup still holds the rows that the log no longer has, for as long as you keep the backup.
+  - A restored older backup is cleaned again.
+  - The app removes rows when it writes to the audit log. Where nobody changes anything, nothing
+    goes until the next change.
+
+  The warning `audit_retention_not_recorded` in the app's log means that the database does not know
+  the declared number: run `terp migrate upgrade`.
 - **Secrets:** environment only; nothing falls back to a dev default in the prod
   profile. `SECRET_KEY` rotates without signing anyone out or losing a sealed value —
   follow [Rotating `SECRET_KEY`](#rotating-secret_key) below, in order.

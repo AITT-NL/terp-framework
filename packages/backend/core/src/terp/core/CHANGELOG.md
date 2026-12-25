@@ -278,8 +278,27 @@ decision, 0001 onwards.
   the column. A value you set yourself stays. A role that may not set it migrates as before, and
   says once what an administrator can run (ADR 0275).
 
+- **The audit log is kept as long as the app says.** An app could declare
+  `AuditPolicy(retention_days=730)`, and nothing was ever removed. Now rows that are older are
+  deleted while the app runs, at most 1,000 with one audited write. The database allows it only
+  for rows older than the number that `terp migrate upgrade` recorded. It refuses every other
+  deletion and every change of a row, as before. The audit log says how many rows went. Without a
+  declared value, which is the default and what the template has, every row stays (ADR 0268).
+
+- `terp inspect control-plane` says "730 days, older rows are removed" for such an app.
+
 ### Upgrade notes
 
+- **If your control plane declares `retention_days`, audit rows older than that are now deleted,
+  starting 7 days after the upgrade. This cannot be undone.** `terp migrate upgrade` says how many
+  rows that is, and from when. To keep everything, take the value out of `AuditPolicy(...)`, or
+  raise it, and deploy within those 7 days. An app without a value has nothing to do. A backup
+  still holds the rows for as long as you keep it.
+- **A migration adds the table `audit_retention`** and replaces the trigger that refuses a deletion
+  from the audit log. A script that copies or compares the tables of an app meets one table more.
+- **An app that migrates in a way of its own**, with `terp-migrate` or the functions of
+  `terp.migrations`, records no number, so nothing is deleted there. The log then has the warning
+  `audit_retention_not_recorded` once a day. Use `terp migrate upgrade`.
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
   `copier update` too. It tests the template's page, so delete it or write it for yours. Where the
   update leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page
