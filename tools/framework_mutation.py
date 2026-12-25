@@ -136,8 +136,8 @@ def carried(root: pathlib.Path, since: str, places: Iterable[Place]) -> list[Pla
 def asked_lines(
     root: pathlib.Path, files: Iterable[str], since: str | None, places: Iterable[Place]
 ) -> tuple[dict[str, set[int]], list[Place]]:
-    """The lines of code *files* gained since a commit, or all without one, and the *places* that
-    commit left open there."""
+    """The lines of code *files* gained since a commit, or all without one, and the *places* left
+    open there, each followed from the commit its line is of."""
     from terp.cli.diff_mutation_lines import _git, _source, code_lines, written_lines
 
     files = set(files)
@@ -147,13 +147,19 @@ def asked_lines(
         since = _git(root, "merge-base", since, "HEAD").strip()
         written = written_lines(root, since, [SOURCES], lambda path, _roots: path in files)
     lines = code_lines(root, written, lambda line: line.strip().startswith("#"))
-    return lines, [place for place in carried(root, since, places) if place["path"] in files] if since else []
+    of_commit: defaultdict[str, list[Place]] = defaultdict(list)
+    for place in places:
+        of_commit[place["commit"]].append(place)
+    now = [place for commit, there in of_commit.items() for place in carried(root, commit, there)]
+    return lines, [place for place in now if place["path"] in files]
 
 
 def draw(again: Iterable[str], new: Iterable[str], cap: int, seed: str) -> list[str]:
     """The mutants to ask when there may be *cap* of them. Those of a place left open and those of
     a new line each get half, and what the other does not need. One *seed* draws the same each
-    time; the next week's draws others, so that no open place is left out every week."""
+    time; the next week's draws others, so that no open place is left out every week. The seed is
+    therefore the commit that is asked, and not the one it is asked from: after a week that failed
+    that one stays the same."""
     again, new = (sorted(keys, key=lambda key: hashlib.sha256(f"{seed} {key}".encode()).digest()) for keys in (again, new))
     first = min(len(again), max(cap // 2, cap - len(new)))
     return again[:first] + new[:cap - first]
@@ -274,6 +280,7 @@ def _ask(found: dict, root: pathlib.Path, tree: pathlib.Path, since: str | None,
          children: int, minutes: int | None, run: Runner) -> None:
     from mutation_plugin import set_aside
     from terp.cli.diff_mutation import _DETECTED, _OUT_OF_TIME, _UNTESTED, _readable, _status
+    from terp.cli.diff_mutation_lines import _git
 
     files = package_files(root, found["package"])
     lines, old = asked_lines(root, files, since, places)
@@ -295,7 +302,8 @@ def _ask(found: dict, root: pathlib.Path, tree: pathlib.Path, since: str | None,
 
     again = on((place["path"], [place["line"]]) for place in old)
     where = {**on(lines.items()), **again}
-    asked = draw(again, where.keys() - again.keys(), len(where) if since is None else CAP, str(since))
+    seed = _git(root, "rev-parse", "HEAD").strip()
+    asked = draw(again, where.keys() - again.keys(), len(where) if since is None else CAP, seed)
     found.update(asked=len(asked), notAsked=len(where) - len(asked))
     if not asked:
         return

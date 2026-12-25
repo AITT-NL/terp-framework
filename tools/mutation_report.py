@@ -3,12 +3,14 @@
 ``.github/workflows/mutation.yml`` runs two commands of this file, before and after
 ``tools/framework_mutation.py`` asks each package:
 
-- ``since`` writes the question: the commit of the last scheduled run that answered everything,
-  and the places it left open. Without such a run in the last 90 days it is the commit main was on
-  seven days ago, and no place.
+- ``since`` writes the question: the commit to ask from and the places left open, as the newest
+  scheduled run left them in its ``open.json``, red or green. Without such a file from the last 90
+  days it is the commit main was on seven days ago, and no place.
 - ``tell`` adds the packages up. It is red when one of them could not answer, with the reason in
-  its first line. For a scheduled run it also brings the one GitHub issue up to date that lists
-  every place no test notices, and closes it when there is none.
+  its first line. It writes the ``open.json`` the next run goes on from: that one asks from today's
+  commit when every package answered, and else from the commit this run asked from. For a scheduled
+  run it also brings the one GitHub issue up to date that lists every place no test notices, and
+  closes it when there is none.
 
 It needs nothing but Python: the job that may write the issue installs no package.
 """
@@ -27,9 +29,9 @@ from collections.abc import Callable, Iterable
 
 #: How long the workflow keeps a run's artifacts, so how old a list of open places can be.
 KEPT_DAYS = 90
-#: What the first run asks about, and one after 90 days without an answer.
+#: What the first run asks about, and one after 90 days without a list of open places.
 FIRST_DAYS = 7
-OPEN = "open.json"
+OPEN, KEPT_AS = "open.json", "mutation-open"
 
 MARKER = "<!-- terp: the weekly mutation run -->"
 AUTHOR = "github-actions[bot]"
@@ -39,8 +41,9 @@ ISSUE_LIMIT, SUMMARY_LIMIT = 60_000, 900_000
 
 #: What the list can be wrong about: mutmut learns which test runs a function in pytest's process.
 NOT_FOLLOWED = (
-    "mutmut does not see code that a test starts as a program of its own. A line of such code can stand here as one "
-    "that no test runs although a test does notice the change: look for that test first."
+    "A test that starts code as a program of its own is not asked about that code: mutmut sees only what runs inside "
+    "pytest's own process. So a line can stand here as one that no test runs or as one that survived, although a test "
+    "does notice the change. Look for such a test first."
 )
 
 #: How the tool starts a process: ``subprocess.run``, or a stand-in a test passes.
@@ -62,18 +65,21 @@ def _out(run: Runner, *args: str) -> str:
 
 
 def since(into: pathlib.Path, *, run: Runner = subprocess.run, today: datetime.date | None = None) -> dict:
-    """The question: the commit to ask from, and the places the run on it left open."""
+    """The question: the commit to ask from, the commit of today, and the places left open."""
     after = (today or datetime.datetime.now(datetime.UTC).date()) - datetime.timedelta(days=KEPT_DAYS - 1)
     listed = json.loads(_out(
         run, "gh", "run", "list", "--workflow", "mutation.yml", "--branch", "main", "--event", "schedule",
-        "--status", "success", "--created", f">={after}", "--limit", "1", "--json", "databaseId,headSha",
+        "--status", "completed", "--created", f">={after}", "--limit", "100", "--json", "databaseId",
     ))
-    if not listed:
-        commit = _out(run, "git", "rev-list", "-1", "--first-parent", f"--before={FIRST_DAYS} days ago", "HEAD")
-        return {"since": commit.strip(), "places": []}
-    _out(run, "gh", "run", "download", str(listed[0]["databaseId"]), "--name", "mutation-open", "--dir", str(into))
-    left = json.loads((into / OPEN).read_text(encoding="utf-8"))
-    return {"since": listed[0]["headSha"], "places": left["open"] + left["noVerdict"]}
+    head = _out(run, "git", "rev-parse", "HEAD").strip()
+    for number in (str(entry["databaseId"]) for entry in listed):  # the newest first
+        kept = json.loads(_out(run, "gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{number}/artifacts?name={KEPT_AS}"))
+        if any(not artifact["expired"] for artifact in kept["artifacts"]):
+            _out(run, "gh", "run", "download", number, "--name", KEPT_AS, "--dir", str(into))
+            left = json.loads((into / OPEN).read_text(encoding="utf-8"))
+            return {"since": left["since"], "head": head, "places": left["open"] + left["noVerdict"]}
+    commit = _out(run, "git", "rev-list", "-1", "--first-parent", f"--before={FIRST_DAYS} days ago", "HEAD")
+    return {"since": commit.strip(), "head": head, "places": []}
 
 
 def _count(number: int, one: str) -> str:
@@ -124,15 +130,21 @@ def cut(lines: Iterable[str], limit: int, rest: str) -> str:
     return "\n".join([*kept, *([f"{left_out} {rest}"] if left_out else [])]) + "\n"
 
 
-def standing(parts: Iterable[dict], before: Iterable[dict]) -> dict[str, list[dict]]:
-    """Every place that is open now. A package that could not answer keeps the ones it had."""
-    parts, before = list(parts), list(before)
+def standing(parts: Iterable[dict], question: dict) -> dict:
+    """Every place that is open now, with the commit its line is of, and the commit the next run
+    asks from. A package that could not answer keeps the places it had, and the next run asks from
+    the same commit again: the lines this one did not answer are among those."""
+    parts = list(parts)
     unanswered = {part["package"] for part in parts if part["problem"]}
-    answered = [part for part in parts if not part["problem"]]
-    kept = [{**place, "why": "not asked again this time"} for place in before if place["package"] in unanswered]
+    now = {
+        name: [{**place, "commit": question["head"]} for part in parts if not part["problem"] for place in part[name]]
+        for name in ("open", "noVerdict")
+    }
+    kept = [{**place, "why": "not asked again this time"} for place in question["places"] if place["package"] in unanswered]
     return {
-        "open": [place for part in answered for place in part["open"]],
-        "noVerdict": [place for part in answered for place in part["noVerdict"]] + kept,
+        "since": question["since"] if unanswered else question["head"],
+        "open": now["open"],
+        "noVerdict": now["noVerdict"] + kept,
     }
 
 
@@ -146,7 +158,7 @@ def _by_file(places: Iterable[dict]) -> list[str]:
     ]
 
 
-def issue_body(left: dict[str, list[dict]], run_url: str) -> str:
+def issue_body(left: dict, run_url: str) -> str:
     most = Counter((place["path"], place["function"]) for place in left["open"]).most_common(10)
     lines = [
         MARKER,
@@ -169,7 +181,7 @@ def issue_body(left: dict[str, list[dict]], run_url: str) -> str:
     return cut(lines, ISSUE_LIMIT, "more files are in the summary of the run.")
 
 
-def bring_up_to_date(left: dict[str, list[dict]], run_url: str, scratch: pathlib.Path, *, run: Runner) -> None:
+def bring_up_to_date(left: dict, run_url: str, scratch: pathlib.Path, *, run: Runner) -> None:
     """Make, change, close or open again the one issue: this workflow's own, by author and marker."""
     issues = "repos/{owner}/{repo}/issues"
     ours = [
@@ -198,13 +210,14 @@ def tell(
         path = results / f"{package}.json"
         missing = nothing(package, "it left no results, so its job did not finish")
         parts.append(json.loads(path.read_text(encoding="utf-8")) if path.is_file() else missing)
-    # Without the question no package was asked, and nothing says what was open before.
-    before = json.loads(question.read_text(encoding="utf-8"))["places"] if question.is_file() else None
-    left = standing(parts, before or [])
-    (results / OPEN).write_text(json.dumps(left, indent=2) + "\n", encoding="utf-8")
-    if issue and before is not None:
-        url = "{GITHUB_SERVER_URL}/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}".format_map(os.environ)
-        bring_up_to_date(left, url, results, run=run)
+    # Without the question no package was asked and nothing says what was open before. The next run
+    # then goes on from what the run before this one left.
+    if question.is_file():
+        left = standing(parts, json.loads(question.read_text(encoding="utf-8")))
+        (results / OPEN).write_text(json.dumps(left, indent=2) + "\n", encoding="utf-8")
+        if issue:
+            url = "{GITHUB_SERVER_URL}/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}".format_map(os.environ)
+            bring_up_to_date(left, url, results, run=run)
     text = cut(said(parts), SUMMARY_LIMIT, "more lines are in the results the run keeps.")
     return int(any(part["problem"] for part in parts)), text
 
