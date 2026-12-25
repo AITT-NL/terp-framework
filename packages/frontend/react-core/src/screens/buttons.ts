@@ -146,7 +146,6 @@ class Buttons extends Round {
   private readonly toldOfRow = new Set<string>();
   /** The forms whose writes are refused, for what leads to them. */
   private readonly forms: { finding: Finding; page: Page; need: Need }[] = [];
-  private isPressing = false;
   private openedAt = 0;
 
   constructor(private readonly by: GivenPerson) {
@@ -193,7 +192,7 @@ class Buttons extends Round {
 
   protected override clear(): void {
     const { calls } = this.given.api;
-    if (!this.isPressing) for (const call of calls.filter(isWrite)) this.unprompted.add(asked(call));
+    for (const call of calls.filter(isWrite)) this.unprompted.add(asked(call));
     super.clear();
   }
 
@@ -276,7 +275,6 @@ class Buttons extends Round {
     const button = buttons()[number];
     if (button === undefined || button.matches(DISABLED)) return null;
     this.clear();
-    this.isPressing = true;
     const { api } = this.given;
     const here = this.pathname();
     const before = new Set(all(`${DIALOG}, ${CHOICE}`));
@@ -321,7 +319,6 @@ class Buttons extends Round {
     };
     if (did.left !== null && watched.denied) did.closed = this.routeAt(did.left);
     api.calls = [];
-    this.isPressing = false;
     return isPressed ? did : null;
   }
 
@@ -376,8 +373,11 @@ class Buttons extends Round {
       if (again?.refused.some((other) => asked(other) === asked(call))) this.tellRefused(page, did, call);
       else this.tellNote(`${page.route.name}: ${did.label} sent ${inShort(call)}, which the role ${person} may not do, and it did not when it was pressed again: not judged`);
     }
-    if (did.closed !== undefined && again?.closed === did.closed) {
+    if (did.closed === undefined) return;
+    if (again?.closed === did.closed) {
       this.tellClosed("button", { from: page, label: did.label, isInRow: did.isInRow, isChoice: did.isChoice, route: did.closed, address: did.left! });
+    } else {
+      this.tellNote(`${page.route.name}: ${did.label} led to ${did.closed.path}, which the role ${person} may not open, and it did not when it was pressed again: not judged`);
     }
   }
 

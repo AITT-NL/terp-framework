@@ -421,7 +421,7 @@ describe("what is not red", () => {
     const Slow = () => <Nothing><Seen after={0} /><Seen after={30} /><Seen after={90} />{["a", "b", "c", "d", "e"].map((name) => <Button key={name}>{name}</Button>)}</Nothing>;
     const api = Object.fromEntries(["seen/0", "seen/30", "seen/90", "beat", "drafts"].map((name) => [`POST /api/v1/${name}`, guarded()]));
     const found = await press({ "/": Slow, "/beats": Beats, "/drafts": Drafts }, { api });
-    expect(said(found)).toEqual([]);
+    expect(found).toMatchObject({ red: [], notes: [] });
     expect(sent).toEqual(expect.arrayContaining(["POST /api/v1/seen/90", "POST /api/v1/beat", "POST /api/v1/drafts"]));
   }, 30_000);
 
@@ -441,14 +441,27 @@ describe("what is not red", () => {
   });
 
   it("what a button did once and not again is named", async () => {
-    let isFirst = true;
+    const done: string[] = [];
+    const once = (what: string, act: () => void) => () => {
+      if (!done.includes(what)) act();
+      done.push(what);
+    };
     const Once = () => {
       const send = useSend();
-      return <Nothing><Button onClick={() => { if (isFirst) void send(); isFirst = false; }}>Save</Button></Nothing>;
+      const go = useNavigate();
+      return (
+        <Nothing>
+          <Button onClick={once("save", () => void send())}>Save</Button>
+          <Button onClick={once("open", () => void go({ to: "/closed" as never }))}>Open</Button>
+        </Nothing>
+      );
     };
-    const found = await press({ "/": Once }, { api: { [SAVES]: guarded() } });
+    const found = await press({ "/": Once, "/closed": [Home, { role: "editor" }] }, { api: { [SAVES]: guarded() } });
     expect(found.red).toEqual([]);
-    expect(found.notes).toEqual(['/ (View0): "Save" sent POST /api/v1/orders/, which the role viewer may not do, and it did not when it was pressed again: not judged']);
+    expect(found.notes).toEqual([
+      '/ (View0): "Save" sent POST /api/v1/orders/, which the role viewer may not do, and it did not when it was pressed again: not judged',
+      '/ (View0): "Open" led to /closed, which the role viewer may not open, and it did not when it was pressed again: not judged',
+    ]);
   });
 
   it("what a button asks of a browser, or gets wrong", async () => {
@@ -481,7 +494,7 @@ describe("what is not red", () => {
     const found = await press({ "/": () => <ListOf /> }, { adminArea: true });
     expect(found).toMatchObject({ red: [], notes: [] });
     // The settings of the columns, and nothing that sorts, turns a page or changes the layout.
-    expect(found.pressed).toBeLessThan(5);
+    expect(found.pressed).toBe(1);
   });
 });
 
