@@ -8,7 +8,8 @@
   support. Each finding is either fixed below or recorded as an open gap with its follow-up (see
   *What the review changed*). Decision 6 is amended by
   [ADR 0266](0266-a-read-is-judged-once-for-each-shape-of-statement.md) (2026-12-24): what follows
-  from a statement's shape is judged once and remembered.
+  from a statement's shape is judged once and remembered. Decision 6 is amended once more on
+  2026-12-24: the session writes the criteria itself (see there).
 - **Date:** 2026-11-06.
 - **Relates:** [ADR 0017](0017-non-overridable-scope-predicate-and-registry.md) (the row scope
   every read composes, and the `reads_use_base_query` rule that warns about a read that skips
@@ -259,6 +260,65 @@ alone. A Core read of a table with no row scope is allowed.
 **Amended by [ADR 0266](0266-a-read-is-judged-once-for-each-shape-of-statement.md).** The session
 remembers per shape of statement which tables it reads past its entities. Whether they carry row
 scope is still asked at every read, in that read's context.
+
+**Amended on 2026-12-24: the session writes the criteria itself.** The rules above stay: which
+reads are scoped, and which are refused. Four kinds of read are refused as well, because the session
+cannot give them their scope: a full join with a row-scoped table, a row-scoped model that is mapped
+to a join of tables, a base whose rows cannot be told from those of a subclass with a rule of its own,
+and a SELECT that does not say which of two classes on one table it reads. What changes is who writes
+the scope into the SQL. The session handed its criteria to SQLAlchemy as loader criteria. Where a
+statement gets those is for SQLAlchemy to say, and it can change with a version. The promise here is
+one the session has to keep itself: *in each SELECT of a read, every row-scoped table of its FROM
+list carries the scope of its model, or the read is refused before it runs.* So:
+- **Where.** Each read carries one option with the criterion of every row-scoped table it can reach.
+  When SQLAlchemy writes out a SELECT, the session looks at the FROM list as it will be sent, and
+  writes the criterion of each table into that same SELECT. It does not matter where the statement
+  names the model. `terp.core._scope_compiler` does this for all versions the packages allow.
+- **Outer joins.** The criterion of a table that an outer join can leave empty stands in the ON of
+  that join, so a parent without a child stays. A full join has no such place: a row-scoped table in
+  one is refused.
+- **Inheritance.** A row is filtered by the rules of its own class, by whatever class it is read. The
+  scope of a base holds for all its rows. What a subclass adds holds for the rows of that subclass
+  and of the ones below it. A subclass can narrow and never widen, so a predicate that names only the
+  base holds for its subclasses too. The column of `polymorphic_on` says which rows are of a
+  subclass, and without it the table that the subclass has for itself. With neither, a read of the
+  base is refused.
+- **Two classes on one table.** An app can map a second class to a table, to read rows that the first
+  one leaves out. Each has its own rules. So when a read reaches both, each SELECT is narrowed by the
+  rules of the ones it names for that table, and by the rules of both when it names both. A SELECT that
+  names neither is refused. A read that reaches one of them is not asked.
+- **What cannot be scoped** is refused where it is read or named. A model that has a relationship to it,
+  and loads nothing through it, is read as before.
+- **Row predicates.** A predicate can name another model. That model carries its own scope inside the
+  predicate, and a predicate that reads a row-scoped table through Core is refused. The one table that
+  gets no criterion there is the table the predicate is for: its criterion would hold itself, without
+  end. A predicate that looks at other rows of its own model says itself which of them count.
+- **Refresh.** A refresh reads its own row whatever its scope, because the writer that just hid a row
+  still reads it. Everything else in that SELECT is scoped, also what a column property reads
+  through Core: the row is there already, so there is no read to refuse.
+- **Later loads.** The option goes along with a loaded row. What is loaded for it later is narrowed by
+  the scope of that moment and by the one of the first read. What a refresh leaves out of the scope is
+  for that refresh alone: it stands on an option that does not go along.
+- **What this rests on.** The session extends `_compose_select_body` of the dialect's compiler, which
+  gets the SELECT and its FROM list, and finds its option in `_with_options` of the statement.
+  Neither is a public name. If SQLAlchemy changes one, a read must not go out without its scope. So
+  before the first read with a compiler the session has it write a small statement, and refuses every
+  read, naming the version, when the criterion is not in it. The walk of a statement uses two more
+  such names: `_from_obj` of a SELECT and `_of_type` of a loader option. A model that it would miss
+  has no criterion, and then its table is refused when the SQL is sent (`construct_params`, a public
+  method that SQLAlchemy has to go on asking each time). For two classes on one table the session reads
+  what the ORM keeps of a SELECT, `select_statement` and `compound_eager_adapter`; without them such a
+  read fails. The tests of the rules run on SQLAlchemy 2.1 and on the lowest version that `terp-core`
+  allows, 2.0.44, which it names itself.
+- **What is remembered.** What ADR 0266 says stays as it is: per shape of statement, the tables it reads
+  past its entities. The criteria are made at every read, in that read's context. Which models a
+  criterion names is remembered beside the shapes, by its own cache key and under the same conditions.
+- **What the walk of the statement cannot see**, such as the SQL a column type writes around its
+  column, comes past the same place. A row-scoped table in it is refused. SQLAlchemy keeps the SQL it
+  compiled and sends it for the next reader too, so this is asked each time the SQL is sent, for the
+  reader of that moment.
+- **Other sessions.** The compiler belongs to the engine, which a plain `Session` can share. A
+  statement without the option comes out as SQLAlchemy writes it.
 
 The audit the owner asked for ran the framework's whole suite with the refusal on. No framework
 code path reads a row-scoped table through Core on a request session.
