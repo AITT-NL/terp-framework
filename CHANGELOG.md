@@ -270,8 +270,9 @@ decision, 0001 onwards.
   again. Red are an error nobody handled, a 500, a page that refuses its own sort or filter, and no
   answer within 20 seconds, with a line of the app's code. A read that cannot be opened here, such as
   one that calls another system, is named and is not red. Connections to other systems are refused.
-  The check itself writes nothing in the project; a file that the app's own code writes there stays
-  (ADR 0257).
+  The check itself writes nothing in the project; a file that the app's own code writes there stays.
+  When the app is not ready to be asked within two minutes, nothing was judged: the check is red with
+  exit code 124, the code for time that ran out, and not with 1 (ADR 0257).
 
 - **The sign-in screen says why it did not work.** It told everybody to check their credentials,
   also after too many attempts, when the server failed and when no answer came. It now says to wait
