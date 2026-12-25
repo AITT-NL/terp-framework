@@ -197,6 +197,37 @@ def test_new_module_emits_frontend_when_app_present(tmp_path: pathlib.Path) -> N
     assert "expect(moduleTitle.message).toMatch(/\\S/);" in declared
 
 
+@pytest.mark.parametrize("profile", profile_names())
+def test_a_new_list_asks_what_the_policy_of_its_module_asks(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, profile: str
+) -> None:
+    from terp.core import ADMIN, EDITOR
+
+    (tmp_path / "frontend/src/modules").mkdir(parents=True)
+    # A name of its own for each profile: the tables of all of them share one metadata.
+    name = f"{profile.replace('-', '_')}_papers"
+    new_module(name, root=tmp_path, package="list_app", profile=profile)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    for loaded in [key for key in sys.modules if key.split(".")[0] == "list_app"]:
+        monkeypatch.delitem(sys.modules, loaded)
+    policy = importlib.import_module(f"list_app.modules.{name}.module").module.policy
+    asked = {EDITOR.rank: "", ADMIN.rank: ' action="admin"'}[policy.write_requirement.min_rank]
+    (view,) = (tmp_path / "frontend/src/modules" / name).glob("*List.tsx")
+    assert f'<ResourceList module="{name}"{asked}\n' in view.read_text()
+
+
+def test_every_list_of_the_example_app_names_its_module() -> None:
+    modules = _REPO_ROOT / "apps/example/frontend/src/modules"
+    lists = {
+        path.relative_to(modules).as_posix(): path.read_text(encoding="utf-8")
+        for path in modules.glob("*/*.tsx")
+        if "<ResourceList" in path.read_text(encoding="utf-8")
+    }
+    assert len(lists) == 4
+    unnamed = [name for name, source in lists.items() if f'module="{name.split("/")[0]}"' not in source]
+    assert not unnamed
+
+
 def test_new_module_skips_frontend_without_app(tmp_path: pathlib.Path) -> None:
     paths = new_module("invoices", root=tmp_path)
     assert _written(paths, tmp_path) == _SLOTS | _TEST_SLOTS
