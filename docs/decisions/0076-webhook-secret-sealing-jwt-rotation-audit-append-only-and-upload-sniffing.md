@@ -9,6 +9,9 @@
   [ADR 0068](0068-files-content-type-allowlist.md) (the upload content-type
   allowlist the sniff layers on), and the webhooks and audit capability ADRs
   ([ADR 0051](0051-outbound-webhooks.md), [ADR 0007](0007-audit-auto-emit-and-the-audit-seam.md)).
+- **Amended by:** [ADR 0268](0268-the-audit-log-is-kept-as-long-as-the-app-declares.md)
+  (2026-12-25), section 3: a row older than the number of days that the owner of the tables recorded
+  may be deleted. Without a recorded number, and for every younger row, nothing changes.
 
 ---
 

@@ -449,7 +449,7 @@ def test_render_text_covers_non_default_platform_policies() -> None:
         ),
     )
     rendered = _render_text(plane, [])
-    assert "retention=90 days" in rendered
+    assert "retention=90 days, older rows are removed" in rendered
     assert "RELAXED (kiosk PINs)" in rendered
     assert "cors allow https://app.example" in rendered
     assert "rate_limit DISABLED" in rendered

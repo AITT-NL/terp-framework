@@ -11,9 +11,9 @@ import argparse
 import json
 import pathlib
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
-from sqlalchemy import create_engine
+from sqlalchemy import Connection, create_engine
 from sqlalchemy.engine import make_url
 
 from terp.core import get_settings
@@ -34,6 +34,13 @@ from terp.migrations.orchestrate import (
     upgrade_sql,
 )
 from terp.migrations.roles import check_roles
+
+#: What :func:`migrate_main` calls once an upgrade reached every head. It gets the app root, the
+#: dialect's name and a connection in a transaction of its own, or ``None`` for ``--sql``. It
+#: returns the text to print: what it did, or for ``--sql`` the end of the script. A
+#: :class:`MigrationError` is printed on standard error. The upgrade is done by then, so it
+#: stays done and the exit code stays 0.
+AtHead = Callable[[pathlib.Path | None, str, Connection | None], str]
 
 
 # The commands whose ANSWER is about the database itself: applying, recording or
@@ -276,8 +283,12 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def migrate_main(argv: Sequence[str] | None = None) -> None:
+def migrate_main(argv: Sequence[str] | None = None, *, at_head: AtHead | None = None) -> None:
     """Entry point for ``terp migrate`` / the ``terp-migrate`` console script.
+
+    ``terp migrate`` passes *at_head*, which records what the control plane says about the
+    database's own rules (ADR 0268). This package knows neither the control plane nor a
+    capability, so ``terp-migrate`` on its own records nothing.
 
     A declared history that cannot be resolved or read is the operator's to fix, and
     its message says how — a mistyped entry point, two packages claiming one label, a
@@ -285,13 +296,37 @@ def migrate_main(argv: Sequence[str] | None = None) -> None:
     like every other refusal here, rather than arriving at the bottom of a traceback.
     """
     try:
-        _migrate(argv)
+        _migrate(argv, at_head)
     except MigrationDiscoveryError as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(2) from exc
 
 
-def _migrate(argv: Sequence[str] | None) -> None:
+def _say_at_head(
+    at_head: AtHead | None, database_url: str, app_root: pathlib.Path | None, args: argparse.Namespace
+) -> None:
+    """Call *at_head* after an upgrade to head and print its answer (see :data:`AtHead`)."""
+    if at_head is None or args.revision != "head":
+        return
+    dialect = make_url(database_url).get_backend_name()
+    try:
+        if args.sql:
+            said = at_head(app_root, dialect, None)
+        else:
+            engine = create_engine(database_url, hide_parameters=True)
+            try:
+                with engine.begin() as connection:
+                    said = at_head(app_root, dialect, connection)
+            finally:
+                engine.dispose()
+    except MigrationError as exc:
+        print(str(exc), file=sys.stderr)
+        return
+    if said:
+        print(said)
+
+
+def _migrate(argv: Sequence[str] | None, at_head: AtHead | None) -> None:
     args = _build_parser().parse_args(argv)
     database_url = args.database_url or get_settings().DATABASE_URL
     command = args.migrate_command or "check"
@@ -322,6 +357,7 @@ def _migrate(argv: Sequence[str] | None) -> None:
                 print(str(exc), file=sys.stderr)
                 raise SystemExit(1) from exc
             print(script, end="")
+            _say_at_head(at_head, database_url, app_root, args)
             return
         try:
             applied = upgrade(
@@ -337,6 +373,7 @@ def _migrate(argv: Sequence[str] | None) -> None:
             print(str(exc), file=sys.stderr)
             raise SystemExit(1) from exc
         print(f"upgraded: {applied}")
+        _say_at_head(at_head, database_url, app_root, args)
         return
     if args.migrate_command == "downgrade":
         reverted = downgrade(
@@ -523,4 +560,4 @@ def _check(database_url: str, app_root: pathlib.Path | None, package: str) -> No
     print("migrations current")
 
 
-__all__ = ["migrate_main"]
+__all__ = ["AtHead", "migrate_main"]
