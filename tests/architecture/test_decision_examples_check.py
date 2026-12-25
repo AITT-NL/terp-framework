@@ -262,9 +262,10 @@ def test_the_rule_examples_reader_passes_over_a_decision_example(tmp_path):
 
 
 def test_the_check_runs_in_full_and_release_after_the_decisions_check(monkeypatch, tmp_path):
-    from terp.cli.verify_checks import DECISION_EXAMPLES, DECISIONS, RELEASE_RULE_CHECKS, RULE_CHECKS, run_named_check
+    from terp.cli.verify import PROFILES
+    from terp.cli.verify_checks import DECISION_EXAMPLES, DECISIONS, run_named_check
 
-    for checks in (RULE_CHECKS, RELEASE_RULE_CHECKS):
+    for checks in (PROFILES["full"], PROFILES["release"]):
         assert checks.index(DECISIONS) < checks.index(DECISION_EXAMPLES)
     seen = []
     monkeypatch.setattr("terp.cli.decision_examples.verify_decision_examples",

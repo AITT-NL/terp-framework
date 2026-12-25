@@ -6,6 +6,9 @@
   `tests/architecture/test_served_app.py`, the tests in `packages/frontend/react-core/src/screens/`
   and a step of the CI job `template-acceptance`.
 - **Date:** 2026-12-23
+- **Amended by:** [ADR 0260](0260-terp-verify-runs-its-static-checks-side-by-side.md) (2026-12-25): an
+  app that was not ready to be asked within the two minutes was not judged. The check is red with
+  exit code 124, and not with 1.
 - **Relates:** [ADR 0069](0069-verified-database-dialects-and-schema-direction.md)
   (an app's migrations also run on SQLite),
   [ADR 0247](0247-the-gate-runs-on-every-cpu-and-measures-every-process.md) (coverage is measured in
@@ -117,8 +120,9 @@ itself was killed.
 
 ### The screens: the check `frontend-screens`
 
-It runs in `full` and `release`, after `frontend-tests` and before the build. Not in `quick`: that
-runs after every turn of an agent, often with a screen half finished.
+It runs in `full` and `release`, after `frontend-tests` and before the mutation checks, and alone: it
+runs the app's own code and listens on a port (ADR 0260). Not in `quick`: that runs after every turn of
+an agent, often with a screen half finished.
 
 1. **The app serves itself.** A process of its own makes the app ready as `backend-reads` does, with the
    same administrator and the same example rows. Then it serves the app on a free port of this

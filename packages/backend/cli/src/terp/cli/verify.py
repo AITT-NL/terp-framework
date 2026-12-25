@@ -3,7 +3,8 @@
 The single source of truth for "what does green mean" (the gate a human, an
 agent, CI, and a driving tool such as Terp Studio all run): a **profile** is a
 named list of checks (id, category, command, input scope), declared here as
-data and executed sequentially in the project root. Three profiles ratchet up:
+data and run in the project root: the platform's static checks beside each other,
+everything else alone (ADR 0260). Three profiles ratchet up:
 
 * ``quick`` — the static checks (architecture gate, frontend boundary lint,
   frontend typecheck, and the Python calls that cannot work), and every read of
@@ -52,12 +53,14 @@ import textwrap
 import tomllib
 from dataclasses import dataclass
 
-from terp.cli.verify_checks import AUTHZ_SURFACE, BACKEND_CALLS, BACKEND_READS, DEPENDENCY_HYGIENE, DIFF_MUTATIONS, FRONTEND_SUITES, FRONTEND_TESTS, NAMED_RUNNERS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
+from terp.cli.verify_checks import APPSEC_BASELINE, AUTHZ_SURFACE, BACKEND_CALLS, BACKEND_READS, DECISION_EXAMPLES, DEPENDENCY_HYGIENE, DIFF_MUTATIONS, FRONTEND_SUITES, FRONTEND_TESTS, NAMED_RUNNERS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
 from terp.cli.authz_surface import pinned_problem, verdict as _authz_verdict
 from terp.cli.dependency_audit import NPM_SCOPE
 from terp.cli.dependency_scan import dependency_checks
 from terp.cli.npm_tree import argv_workspace as _npm_workspace
 from terp.cli.npm_tree import node_modules_problem as _node_modules_problem
+from terp.cli.rule_inspection import one_inspection
+from terp.cli.verify_order import run_in_lines, say
 
 #: How much of a failing check's combined output the envelope keeps (fail-closed
 #: on unbounded output; enough to show the actual errors).
@@ -517,13 +520,6 @@ _BACKEND_TESTS = VerifyCheck(
     scope=("app/**", "control_plane/**", "tests/**", "conformance/**"),
 )
 
-_APPSEC_BASELINE = VerifyCheck(
-    id="appsec-baseline",
-    category="architecture",
-    command="uv run ruff check .",
-    scope=("app/**", "control_plane/**", "tests/**"),
-)
-
 _FRONTEND_BUILD = VerifyCheck(
     id="frontend-build",
     category="build",
@@ -621,10 +617,8 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PACKAGE_BOUNDARIES,
         BACKEND_CALLS,
         DEPENDENCY_HYGIENE,
-        _BACKEND_TESTS,
         BACKEND_READS,
-        *DIFF_MUTATIONS,
-        _APPSEC_BASELINE,
+        APPSEC_BASELINE,
         AUTHZ_SURFACE,
         *RULE_CHECKS,
         _DEPENDENCY_AUDIT_PYTHON,
@@ -634,8 +628,11 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _API_CONTRACT,
         _API_CLIENT,
         _FRONTEND_TYPECHECK,
-        *FRONTEND_SUITES,
         _FRONTEND_BUILD,
+        _BACKEND_TESTS,
+        DECISION_EXAMPLES,
+        *FRONTEND_SUITES,
+        *DIFF_MUTATIONS,
     ),
     "release": (
         _PLATFORM_INSTALL,
@@ -650,10 +647,8 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PACKAGE_BOUNDARIES,
         BACKEND_CALLS,
         DEPENDENCY_HYGIENE,
-        _BACKEND_TESTS,
         BACKEND_READS,
-        *DIFF_MUTATIONS,
-        _APPSEC_BASELINE,
+        APPSEC_BASELINE,
         AUTHZ_SURFACE,
         *RELEASE_RULE_CHECKS,
         _DEPENDENCY_AUDIT_PYTHON,
@@ -664,8 +659,11 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _API_CONTRACT,
         _API_CLIENT,
         _FRONTEND_TYPECHECK,
-        *FRONTEND_SUITES,
         _FRONTEND_BUILD,
+        _BACKEND_TESTS,
+        DECISION_EXAMPLES,
+        *FRONTEND_SUITES,
+        *DIFF_MUTATIONS,
         _API_DOCS_DRIFT,
         _CONFORMANCE,
     ),
@@ -2097,10 +2095,8 @@ def run_verify_command(
                         print(f"    {'':<12}{line}")
         return 0
 
-    results: list[dict[str, object]] = []
-    all_ok = True
-    for check in checks:
-        print(f"verify: {check.id} ({check.command})", file=sys.stderr)
+    def run_one(check: VerifyCheck) -> tuple[dict[str, object], str]:
+        say(f"verify: {check.id} ({check.command})")
         reports: list[dict] = []
         extra: dict[str, object] = {}
         if check.runner == "architecture":
@@ -2167,29 +2163,27 @@ def run_verify_command(
             exit_code, output = _run_subprocess(check, project_root)
             reports = _reports_in(output)
         ok = exit_code == 0
-        all_ok = all_ok and ok
         applicable = extra.get("applicable", _applicable(ok, output))
-        print(
-            f"verify: {check.id} {'ok' if ok else f'FAILED (exit {exit_code})'}"
-            + ("" if applicable else f" ({NOT_APPLICABLE})"),
-            file=sys.stderr,
-        )
+        said = f"verify: {check.id} {'ok' if ok else f'FAILED (exit {exit_code})'}"
+        said += "" if applicable else f" ({NOT_APPLICABLE})"
         if fmt == "text" and (not ok or output.startswith(NOTE_PREFIX)):
-            print(output[-_OUTPUT_TAIL_CHARS:], file=sys.stderr)
-        results.append(
-            {
-                "id": check.id,
-                "category": check.category,
-                "command": check.command,
-                "scope": list(check.scope),
-                "ok": ok,
-                "applicable": applicable,
-                "exit_code": exit_code,
-                "output_tail": output[-_OUTPUT_TAIL_CHARS:],
-                "reports": reports,
-                **extra,
-            }
-        )
+            said += f"\n{output[-_OUTPUT_TAIL_CHARS:]}"
+        return {
+            "id": check.id,
+            "category": check.category,
+            "command": check.command,
+            "scope": list(check.scope),
+            "ok": ok,
+            "applicable": applicable,
+            "exit_code": exit_code,
+            "output_tail": output[-_OUTPUT_TAIL_CHARS:],
+            "reports": reports,
+            **extra,
+        }, said
+
+    with one_inspection(project_root, checks):
+        results = run_in_lines(checks, run_one)
+    all_ok = all(result["ok"] for result in results)
 
     if fmt == "json":
         print(
@@ -2206,9 +2200,9 @@ def run_verify_command(
         document = assurance_document(results)
         print(json.dumps(document, indent=2))
         verdict = "holds" if document["ok"] else "does NOT hold"
-        print(f"verify: the release-assurance claim {verdict}", file=sys.stderr)
+        say(f"verify: the release-assurance claim {verdict}")
         return 0 if document["ok"] else 1
     else:
         ran = ", ".join(check.id for check in checks) if selected else f"profile {profile}"
-        print(f"verify: {ran} is {'green' if all_ok else 'RED'}", file=sys.stderr)
+        say(f"verify: {ran} is {'green' if all_ok else 'RED'}")
     return 0 if all_ok else 1
