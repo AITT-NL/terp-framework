@@ -8,11 +8,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from terp.cli import exact_filter, main
+from terp.cli import exact_filter, main, scaffold
 from terp.cli.profiles import PROFILES
 from terp.cli.scaffold import new_module
 from terp.cli.scaffold_frontend import frontend_files
+from terp.core.decisions import DecisionLevel
 from tests.architecture.module_shape_fixtures import (
+    as_release_054,
+    assert_only_added,
     assert_registry_kept,
     control_plane,
     other_shape,
@@ -99,6 +102,69 @@ def test_preserves_each_access_profile_and_only_changes_reviewed_files(
     assert proposal()["diff"] == ""
     with pytest.raises(ValueError, match="stale"):
         proposal(preview["revision"])
+
+
+@pytest.mark.parametrize("level", ["declaration-first", "selective"])
+def test_a_module_of_an_earlier_release_keeps_its_comments(tmp_path, monkeypatch, level):
+    """0.54.0 wrote other comments about rules. Its modules take the filter, and no new comment with it."""
+    monkeypatch.chdir(tmp_path)
+    Path("pyproject.toml").write_text(f'[tool.terp]\ndecisions = "{level}"\n')
+    project()
+    as_release_054("tickets", "models.py", "service.py", "module.py", level=level)
+    commit()
+    service = Path("app/modules/tickets/service.py")
+    before = service.read_text()
+    assert proposal(proposal()["revision"])["status"] == "applied"
+    assert proposal()["status"] == "unchanged"
+    assert run("git", "diff", "--name-only", "app").splitlines() == [
+        "app/modules/tickets/router.py",
+        "app/modules/tickets/service.py",
+    ]
+    assert_only_added(
+        before.replace("import TenantScopedService", "import TenantScopedService\nfrom terp.core import FilterField"),
+        service.read_text(),
+        '    filterable = (FilterField("name", Ticket.name),)',
+    )
+
+
+@pytest.mark.parametrize(
+    "level,file",
+    [
+        ("declaration-first", "models.py"),
+        ("declaration-first", "service.py"),
+        ("declaration-first", "module.py"),
+        ("selective", "models.py"),
+        ("selective", "service.py"),
+    ],
+)
+def test_one_file_with_the_comments_of_another_release_is_refused(tmp_path, monkeypatch, level, file):
+    monkeypatch.chdir(tmp_path)
+    Path("pyproject.toml").write_text(f'[tool.terp]\ndecisions = "{level}"\n')
+    project()
+    as_release_054("tickets", file, level=level)
+    commit()
+    with pytest.raises(ValueError, match="custom"):
+        proposal()
+    assert not run("git", "status", "--porcelain")
+
+
+@pytest.mark.parametrize("level", ["selective", "code-only"])
+def test_a_module_of_another_decision_level_is_recognised(tmp_path, monkeypatch, level):
+    monkeypatch.chdir(tmp_path)
+    Path("pyproject.toml").write_text(f'[tool.terp]\ndecisions = "{level}"\n')
+    project()
+    commit()
+    preview = proposal()
+    assert proposal(preview["revision"])["status"] == "applied"
+    assert proposal()["diff"] == ""
+    # A table of one level with the manifest the scaffold writes for another is no scaffold's.
+    # Code-only files with a selective manifest would be: that is what 0.54.0 wrote as selective.
+    other = {"selective": DecisionLevel.CODE_ONLY, "code-only": DecisionLevel.DECLARATION_FIRST}[level]
+    Path("app/modules/tickets/module.py").write_text(
+        scaffold._module_py("tickets", "app", PROFILES["tenant-private"], other)
+    )
+    with pytest.raises(ValueError, match="custom"):
+        proposal()
 
 
 @pytest.mark.parametrize("registered", [False, True], ids=["plain", "registered"])

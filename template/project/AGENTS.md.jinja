@@ -81,7 +81,7 @@ or `python` will not resolve.
     dependencies, dependency-hygiene, deployment, design, environment, events, field-locks, files,
     forms, frontend, idempotency, jobs, layouts, leases, logging, mail, maintenance, migrations,
     module, operations, outbox, ownership, package-boundaries, passwords, permissions, personal-data, policy, realtime,
-    references, rules, secrets, security, service, soft-delete, tenancy, testing, theming.
+    references, rule-examples, rules, secrets, security, service, soft-delete, tenancy, testing, theming.
 - **`uv run terp guide api`** — each name a module file uses (`BaseService`, `Policy`,
   `Permission`, `Invariant`, the typed errors), with its signature and the first paragraph
   of its docstring, generated from the installed version. Read it and the topic guides
@@ -160,10 +160,11 @@ or `python` will not resolve.
   module's own router. The deployed app compares the routes it serves with this file when
   it starts, and does not start on a difference (ADR 0212), so the file moves in the same
   change as the code it describes.
-- Before adding a service branch for a row invariant, calculated column or status move, or
-  for fields that stay fixed in some states (`uv run terp guide field-locks`),
-  run `uv run terp guide business-rules`. Bind supported decisions on the table and use a
-  custom service for other logic. Inspect the live rules with `uv run terp inspect schema --format surface`.
+- A rule about a row goes on its table, not in the service: look it up in the table at the top
+  of `uv run terp guide business-rules`. That is a limit, a calculated column, a status move, or
+  fields that stay fixed in some states (`uv run terp guide field-locks`). A rule about other
+  rows or about today goes in the service. Inspect the live rules with
+  `uv run terp inspect schema --format surface`.
   Run `uv run terp verify --only rule-bounds` after changing decimal limits. Review the
   named rules with their owner if the highest floor exceeds the lowest ceiling.
 - Compare changes with the business owner before updating `rules-surface.json`. Never
@@ -181,6 +182,10 @@ or `python` will not resolve.
   with the functions each module has beside them. Taking a decision out of a
   set, or lowering a module's level, takes it out of the owner's review: that is the owner's
   call, never a way to clear a refusal.
+{%- if frontend %}
+- Do not offer what a person may not do (`uv run terp guide frontend`): a button or link that
+  the server would refuse stands in `Authorized`, and the route of a form names its role.
+{%- endif %}
 
 ## Runtime environment variables
 

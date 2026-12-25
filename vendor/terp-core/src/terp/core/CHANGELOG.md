@@ -288,6 +288,27 @@ decision, 0001 onwards.
 - `terp guide testing` shows how a suite that builds its app for every test builds it once: two
   fixtures change, and no test.
 
+- **`terp guide business-rules` starts with a table: your rule, and the line to write.** A number within
+  limits, two dates in order or days apart, a field that is needed in some states, a status move and
+  who may make it, a calculated column. It also says what is no rule on a table, and where that goes.
+  What the examples of a rule look like is a topic of its own, `terp guide rule-examples`. New there:
+  a checklist and five complete records for two dates of which one may be empty.
+
+- **A new module says where a rule goes, in the file where it is written.** `models.py` shows a rule as
+  a comment, which works once its marks are gone and its names are imported. `service.py` says which
+  rule belongs on the table and which one there. `module.py` has one line about naming them. A module
+  made with `--decisions code-only` shows no rule. `terp rules exact-filter` and `order-number` take a
+  module that 0.54.0 wrote as before, and leave its comments as they are.
+
+- **`terp guide frontend` says how a screen leaves out what a person may not do**: the role of a
+  route, `Authorized` around a button or a link, and `useCan` in a condition. It says for whom
+  `ResourceList` shows its create form and row actions, and where a parameter of a typed client call
+  goes.
+
+- `terp guide module` prints an update that refuses `null` for a required column, beside a field that
+  may be emptied. `terp guide service` prints `self._save` with all its arguments and its import. The
+  template's `AGENTS.md` begins its point about rules with what to do, and has a point about rights.
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
@@ -567,6 +588,8 @@ decision, 0001 onwards.
   10** no longer starts. Nobody who opened an account there could sign in. Declare a role with rank
   10, or set `SelfService(requires_approval=True)` and give each account its role. An app whose own
   `UsersService` overrides `create_verified` to give another role starts as before (ADR 0265).
+- **The part about examples moved** from `terp guide business-rules` to `terp guide rule-examples`. Change
+  the name where a text of your own sends somebody there.
 
 ## 0.54.0 — 2026-12-23
 
