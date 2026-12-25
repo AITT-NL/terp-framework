@@ -1,6 +1,8 @@
 # 0065 - The data layer stays sync (a documented decision)
 
-- **Status:** Accepted
+- **Status:** Accepted; amended on 2026-12-25 by
+  [ADR 0279](0279-a-request-that-waits-for-a-connection-holds-no-thread.md) (point 2 of the
+  decision: a request that waits for a connection no longer uses up the threadpool)
 - **Date:** 2026-07-04
 - **Context phase:** Production-readiness gaps (the 2026-06-24 direction &
   completeness review — "Decision required and to be documented")

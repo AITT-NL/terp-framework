@@ -84,7 +84,7 @@ def test_readiness_is_503_when_the_database_is_unreachable() -> None:
 
 
 # --- engine connection-pool configuration ------------------------------------ #
-def test_sqlite_engine_keeps_default_pool() -> None:
+def test_sqlite_gets_no_pool_options() -> None:
     # SQLite (dev/test) must NOT receive pool_size etc. (and recycling an in-memory
     # connection would discard the database).
     assert _engine_options("sqlite://") == {"echo": False}
