@@ -100,6 +100,8 @@ def configuration(into: pathlib.Path, package: pathlib.Path, mutate: list[str], 
         "cleanTempDir": "always",
         # Processes. While the types of the mutants are checked, half of them do that.
         "concurrency": children,
+        # The unchanged run is one process. Stryker's own limit for it is five minutes.
+        "dryRunTimeoutMinutes": 20,
         "allowConsoleColors": False,
     }
     if not (package / "tsconfig.json").is_file():

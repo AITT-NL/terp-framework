@@ -272,10 +272,12 @@ def test_the_configuration_is_the_one_an_app_has_but_for_where_a_package_lies(tm
     ours = json.loads(_tool().configuration(tmp_path, package, ["a:1-2"], 3).read_text(encoding="utf-8"))
     assert {name for name in ours if ours[name] != app.get(name)} == {
         "vitest", "tempDirName", "cleanTempDir", "concurrency", "allowConsoleColors", "testRunner", "plugins",
+        "dryRunTimeoutMinutes",
         *([] if types else ["checkers"]),
     }
     assert ours["testRunner"] == "terp-set-aside"
     assert ours["plugins"] == [*app["plugins"], str(_REPO_ROOT / "tools/stryker_set_aside.mjs")]
+    assert ours["dryRunTimeoutMinutes"] == 20, "Stryker's own five minutes are too few on a busy machine"
     assert ours["vitest"] == {"related": False}, "the whole suite, with the configuration vitest finds"
     assert ours["tempDirName"] == str(package.parent), "beside the package, where its modules and neighbours are"
     assert ours["checkers"] == (["terp"] if types else []) and ours["concurrency"] == 3
