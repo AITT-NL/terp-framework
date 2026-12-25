@@ -6,9 +6,9 @@ payload, not a frozen closure) and enqueues ``SYNC_PULL`` / ``SYNC_PUSH`` throug
 :func:`~terp.core.enqueue` chokepoint — flowing through the active job queue (in-process /
 outbox / broker) and the context-binding runner, so a scheduled reconcile runs as the system
 actor with its writes audited + stamped. The cron string is opaque here; the scheduler adapter
-parses it (ADR 0048), in *timezone*, UTC unless you name another (ADR 0281). A reconcile missed while no scheduler ran is still worth running late, so
-each schedule runs it once when a scheduler is back (``Misfire.RUN_ONCE``, ADR 0191); pass
-*misfire* to choose otherwise.
+parses it (ADR 0048), in *timezone*, UTC unless you name another (ADR 0281). A reconcile missed
+while no scheduler ran is still worth running late, so each schedule runs it once when a
+scheduler is back (``Misfire.RUN_ONCE``, ADR 0191); pass *misfire* to choose otherwise.
 """
 
 from __future__ import annotations
