@@ -1752,8 +1752,8 @@ def _run_frontend_tests(root: pathlib.Path) -> tuple[int, str]:
 
     Skips with a note for an app with no frontend or no `test` script -- upgrading the
     framework must not fail a gate for a seam the app never adopted -- and for an app
-    whose declared suite has no test files yet. That last one is every freshly generated
-    app: the template ships no screen of its own to test, the first test file arrives with
+    whose declared suite has no test files yet. That last one was every freshly generated
+    app until the template came with a test that opens it: the first test file arrived with
     the first `terp new module`, and vitest answers an empty suite with exit code 1. This
     sentence used to call that state "mid-adoption, not broken" while the code passed the
     exit code straight through, so a new project's own CI was red before anyone wrote a
