@@ -141,9 +141,9 @@ when they press.
 ## Consequences
 
 - An app that offers what its lowest role may not do turns red in `full` and `release` until it is repaired.
-- The check takes longer. Measured on four processors, the median of five: a fresh render from 7.0 to 10.5
-  seconds, and an app with 17 screens of its own and 18 such buttons from 9.1 to 17.7. On one processor from 9
-  to 13 and from 12 to 24. The largest process stays as large in the first and grows from 404 to 440 MiB in the
+- The check takes longer. Measured on four processors, the median of five: a fresh render from 6.2 to 9.1
+  seconds, and an app with 17 screens of its own and 18 such buttons from 8.8 to 17.5. On one processor from 9
+  to 14 and from 14 to 27. The largest process stays as large in the first and grows from 405 to 431 MiB in the
   second.
 
 ## Limits
