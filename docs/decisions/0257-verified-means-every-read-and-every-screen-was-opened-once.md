@@ -26,13 +26,16 @@ its lists. Two ordinary mistakes got through:
   is empty, and 500 from the first row on. The types, the rules and the app's own tests are green.
 
 The front end had the same gap. An app's own tests show single components, with answers the tests
-make up. Three ordinary mistakes got through the type check, the lint and those tests:
+make up. In a new app one of them opens the page to sign in, and no other screen. Three ordinary
+mistakes got through the type check, the lint and such tests:
 
 - The start page asks for 1,000 rows where the API allows 200. The answer is 422, and the page shows
   that it is loading, for ever.
 - A detail screen hands its id over in the wrong place, with a cast that hides it from the type
   check. The request goes out with `{item_id}` in its address, so the screen never opens.
 - A setting has a value the framework refuses when the app starts. The browser shows nothing at all.
+  The template's test of the first page sees this one too. An app has that test only from the update
+  of its template on.
 
 An agent that builds an app reads "verified" as "it works". So does the person who asked for it.
 
@@ -122,38 +125,59 @@ runs after every turn of an agent, often with a screen half finished.
    machine. It still refuses every connection to the outside. An answer that failed over such a
    refusal, or over something SQLite cannot do, carries the reason in the header `x-terp-excuse`. A
    screen asks several things at once, so the reason goes to the request that has it and to no other.
+   The header `x-terp-no-operation` marks a 404 on an address that no operation has.
 2. **The app starts once, as its `index.html` starts it**, in the frontend's own Vitest with jsdom. The
    test that does it ships in `@terpjs/react-core`. So it finds the React and the router the app
    uses, and it is of the release of the screens it opens. The build's settings come from the app's
-   `vite.config.ts`, and the setup files from the configuration of its tests.
+   `vite.config.ts`. From the configuration of its tests comes what lets its code load there:
+   `setupFiles`, `globals`, `alias`, `deps` and `server.deps`.
 3. **The app's own router is taken to every route.** A route without a value in its path opens by its
    address. A route with one opens by a link or a row on another screen, or else with the ids of the
-   example rows. On each screen also the first row of the first list and every tab are pressed, and
-   an address that stands in the source is opened as well: `/orders/lat` would pass for
-   `/orders/:id`.
+   example rows. On each screen also the first row of the first list and every tab are pressed. An
+   address with a value that no answer of the API held stands in the source. It is opened as well, up
+   to ten for one route: `/orders/lat` would pass for `/orders/:id`.
 4. **Red is what is wrong whoever opens the screen.** The app does not start, or nothing opens `/`. A
    screen throws, shows an error, shows no page, never finishes loading or never stops asking. A
    request answers 400, 422 or 500, or still has a `{name}` in its address. Nobody may open the
    screen, because its role or its permission does not exist. A menu, a link, a row or a tab leads to
    an address no route opens, or two tabs of one strip have one address. A promise fails and nothing
-   else explains it. Each thing is said once, with the screens it is on and a line of the app's own.
-5. **What was not opened is named, and is not red**, one line for each.
+   else explains it. Each thing is said once, with the screens it is on. A request and an error also
+   have a line of the app's own, where the error's trace holds one.
+5. **What was not opened is named, and is not red**, one line for each. The line also says what went
+   wrong on the screen. The reason holds for the whole screen: a fault of the app's own beside it is
+   in that line and is not red.
 
 | What happened | Why it says nothing about the app |
 |---|---|
+| A screen shows an error over a refusal such as a 403, a 404 or a 409 | It can be right for this administrator: a page "my hours" of somebody who is no employee. As for the reads. A 404 on an address that no operation has stays red |
 | No example row fits a route, or no link leads to a route with two values | The check found no address for it |
 | An id was tried without a link, and the API or the screen refuses it | It is the id of something else |
-| The screen needs another host, or another database | No connection leaves the machine |
+| The screen needs another host, or another database | The check opens no connection to it |
+| The app asks its own web server for a file, such as `/config.json` | Only the API is served here. A stand-in for `fetch` in the setup file does not help: `fetch` is always the check's own |
 | A request answers 501 to 504 | A declared error of a system that is not there, as for the reads |
-| The screen needs a feature of a browser that jsdom lacks | The note says where a stand-in goes |
+| The screen uses a name that a browser has and jsdom lacks, such as `Worker`, or something jsdom says it cannot do | The note says where a stand-in goes |
+| Node cannot load a package that a build can, such as one that imports a style sheet | The note names the package and the setting that loads it: `test.server.deps.inline` in `vitest.config.ts` |
 | The screen stays loading after it opened a socket or an event stream | Nothing arrives there in this check |
 | A route that declares `search` values fails without them | The app may only link to it with them |
-| The app has no `index.html`, or does without the framework's router | Its screens are not known here |
+| The app has no `index.html`, or one without a module script with a `src`, or does without the framework's router | Its screens are not known here |
+| Five screens did not come to rest, or the time for all of them is over | The other screens were not opened, and the note says so |
 
 **Waiting is counted in turns of the event loop, not on the clock.** A screen is at rest when no request
 is open and nothing changed for ten turns. It is stuck when nothing at all happened for 1,500 turns.
 That is at least three seconds, and longer on a busy machine. So a busy machine makes the check
-slower and never red.
+slower. One limit is on the clock: a screen that still waits after 60 seconds is red, also when its
+answer is only slow.
+
+**A feature that jsdom lacks as a property is red until it has a stand-in.** The error then only says that
+something is undefined, as for a mistake of the app. The check fills in the common ones itself:
+`matchMedia`, `ResizeObserver`, `IntersectionObserver`, scrolling, dialogs, `document.fonts`,
+`visualViewport`, `animate`, `getBBox`, `getClientRects` and `sendBeacon`. For another one, such as
+`navigator.geolocation`, the report says to put a stand-in in `frontend/vitest.setup.ts`.
+
+**The screens open no connection to another host.** `fetch` goes to the served app only. A web socket and
+an event stream open, and nothing arrives. `XMLHttpRequest` is taken away. A library that connects
+with Node's own sockets, because it finds itself in Node, is refused by a wrapper around them. The host
+is named as for `fetch`.
 
 **An app that has no Vitest gets a note.** The check runs only where the `test` script of
 `frontend/package.json` runs vitest. An upgrade must not turn red for a tool the app never took. Where
@@ -164,8 +188,8 @@ that installs them.
 whether a test notices a changed line. No test needs to name a wrong address in a menu to have it found
 here.
 
-**It leaves nothing behind.** The served app ends when the check closes its standard input, so it never
-outlives the check, also after an interrupt. The whole check has ten minutes. Vite's cache and the
+**It leaves nothing behind.** The served app and Vitest both end when the check lets go of their standard
+input, so they do not outlive it, also when it is killed. The whole check has ten minutes. Vite's cache and the
 report go to the scratch folder.
 
 ## What was considered
@@ -188,7 +212,10 @@ report go to the scratch folder.
 - **A new start of the app for each screen.** It costs a sign-in and a start each time, and found
   nothing more.
 - **The whole test configuration of the app for the screens.** Its coverage limits, projects and
-  reporters come along, and they judge the app's tests.
+  reporters come along, and they judge the app's tests. The address it gives the page would move the
+  start of the app.
+- **Every package loaded by Vite**, with `server.deps.inline: true`. It took longer, and a package in
+  CommonJS that another one asks for with `require` is then there twice.
 - **The screens once more as the lowest role.** Tried, and it found nothing new.
 
 ## Consequences
@@ -227,8 +254,10 @@ report go to the scratch folder.
 
 - The screens are opened in jsdom, which has no layout. What only shows in a browser, such as a button
   outside the window, is not seen.
-- A wrong address behind a button, in a menu that opens or after a form is not seen: only links, rows
-  and tabs are pressed.
+- A wrong address behind a button, in a menu that opens or after a form is not seen: only links are read,
+  and rows and tabs pressed.
+- A link to a route without a value in its path is not opened with its search values.
+- The connections of a program that the app's own `vite.config.ts` runs are not refused, as in a build.
 - A screen that never gives the machine back, as an endless loop does, holds Vitest too. The check then
   ends after its ten minutes and cannot name the screen.
 - What a thread that the app started itself calls is held against every request open at that moment. A

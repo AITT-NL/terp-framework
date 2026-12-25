@@ -275,11 +275,13 @@ decision, 0001 onwards.
 
 - **`terp verify` opens every screen of the app once.** The new check `frontend-screens` runs in `full`
   and `release`. It starts the app's frontend in its own Vitest, signed in as an administrator, on the
-  app's own API with example rows. It opens every route, the first row of each list, every tab, and
-  every address that a link names. Red are an app that does not start, a screen that throws, shows an
-  error, shows no page or never finishes loading, a request that answers 400, 422 or 500, and a menu
-  entry, link or tab to an address no route opens. Each is said once, with its screens and a line of
-  the app's code. A screen that cannot be opened here is named and is not red (ADR 0257).
+  app's own API with example rows. It opens every route, the first row of the first list on each
+  screen, every tab, and an address with a value in it that stands in the source. Red are an app that
+  does not start, a screen that throws, shows an error, shows no page or never finishes loading, a
+  request that answers 400, 422 or 500, and a menu entry, link or tab to an address no route opens.
+  Each is said once, with its screens and, where there is one, a line of the app's code. A screen that
+  cannot be opened here, or that shows a refusal which can be right for this administrator, is named
+  and is not red (ADR 0257).
 
 - **The sign-in screen says why it did not work.** It told everybody to check their credentials,
   also after too many attempts, when the server failed and when no answer came. It now says to wait
@@ -596,9 +598,10 @@ decision, 0001 onwards.
   Give the field an example: `Field(schema_extra={"examples": ["NL-2024"]})`.
 - **`terp verify` turns red in the new check `frontend-screens` when a screen does not open.** It is red
   in `full` and `release`, from the update of `terp-cli` and the `@terpjs` packages on. Run
-  `terp verify --profile full --only frontend-screens` and repair the line it names. When a screen
+  `terp verify --profile full --only frontend-screens` and repair what it names. When a screen
   uses something a browser has and the test environment lacks, put a stand-in in
-  `frontend/vitest.setup.ts`. The check uses the `vitest` and `jsdom` of the frontend. An app whose
+  `frontend/vitest.setup.ts`. When the check says that Node cannot load a package, add that package to
+  `test.server.deps.inline` in `frontend/vitest.config.ts`. The check uses the `vitest` and `jsdom` of the frontend. An app whose
   `test` script in `frontend/package.json` does not run vitest gets a note and stays green.
 - **A read that cannot answer without another system** answers with a declared error when that system
   is away or not configured, not with an unhandled one. The unhandled one is a 500 in production too.
