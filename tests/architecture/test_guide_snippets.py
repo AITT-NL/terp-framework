@@ -47,7 +47,7 @@ def _blocks() -> list[tuple[str, str]]:
 
 
 def test_the_snippet_fixture_exists_and_is_marked_up() -> None:
-    assert _blocks(), f"no marked guide snippets in {_SNIPPETS}"
+    assert {topic for topic, _ in _blocks()} == {"dataview", "frontend"}, f"marked guide snippets in {_SNIPPETS}"
 
 
 @pytest.mark.parametrize("topic,body", _blocks())
@@ -291,3 +291,26 @@ def test_a_guide_overrides_a_service_method_with_its_own_signature() -> None:
             except TypeError as refused:
                 pytest.fail(f"terp guide {topic}: super().{name}({arguments}): {refused}")
     assert found, "no guide prints a service override any more; retire this test"
+
+
+def test_a_guide_calls_the_write_chokepoint_with_every_argument() -> None:
+    """``self._save`` and ``self._remove`` are printed as they are called.
+
+    A call that leaves an argument out as dots is copied without it, and fails at its first use.
+    """
+    import ast
+    import inspect
+
+    from terp.core import BaseService
+
+    calls = [
+        (topic, *call.groups())
+        for topic, text in _guide_texts().items()
+        for call in re.finditer(r"self\.(_save|_remove)\(([^)]*)\)", text)
+    ]
+    assert {name for _, name, _ in calls} == {"_save", "_remove"}
+    for topic, name, arguments in calls:
+        sent = ast.parse(f"f({arguments})", mode="eval").body
+        assert isinstance(sent, ast.Call)
+        wanted = len(inspect.signature(getattr(BaseService, name)).parameters) - 1
+        assert len(sent.args) == wanted, f"terp guide {topic}: self.{name}({arguments})"

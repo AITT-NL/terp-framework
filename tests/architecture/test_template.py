@@ -709,6 +709,21 @@ def test_the_template_rulebook_lists_every_guide_topic() -> None:
     )
 
 
+def test_the_rulebook_begins_with_where_a_rule_and_a_right_belong() -> None:
+    """The action first, then where to look it up: an agent acts on the first words of a point."""
+    rulebook = (_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8")
+    points = [" ".join(point.split()) for point in re.split(r"^- ", rulebook, flags=re.MULTILINE)]
+    rule = "A rule about a row goes on its table, not in the service: look it up in the table at the top of"
+    assert any(point.startswith(f"{rule} `uv run terp guide business-rules`.") for point in points)
+    right = "- Do not offer what a person may not do (`uv run terp guide frontend`)"
+    assert rulebook.count(right) == 1
+    # An app without a frontend has no screen to offer it on.
+    before = rulebook[: rulebook.index(right)]
+    assert before.rindex("{%- if frontend %}") > before.rindex("{%- endif %}")
+    entry = " ".join((_TEMPLATE / "AGENTS.md").read_text(encoding="utf-8").split())
+    assert f"{rule} `uv run terp guide business-rules`." in entry
+
+
 def test_project_ships_a_seed() -> None:
     # `terp seed` runs app.seed:seed; the template provisions a first admin (so the app is
     # loginnable) plus demo rows through the audited services.
