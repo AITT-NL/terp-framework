@@ -278,11 +278,18 @@ def test_two_writes_at_the_same_time_take_different_rows(
         Clock(monkeypatch)
         record(engine, 100)
         add_rows(engine, *range(101, 1_301))
-        with WriteGuardedSession(engine) as first, enter_write_unit(first):
-            _persist(first)
-            Context().run(write, engine, 100)
-            assert len(left(engine)) == 1_000, "the second write took the 200 that were free"
-            first.commit()
+        # A write that waits for the first one is refused, so this fails and does not hang.
+        second = create_engine(
+            terp_pg_url, poolclass=NullPool, connect_args={"options": "-c lock_timeout=5s"}
+        )
+        try:
+            with WriteGuardedSession(engine) as first, enter_write_unit(first):
+                _persist(first)
+                Context().run(write, second, 100)
+                assert len(left(engine)) == 1_000, "the second write took the 200 that were free"
+                first.commit()
+        finally:
+            second.dispose()
         assert left(engine) == []
         assert sorted(row.payload["removed"] for row in removals(engine)) == [200, 1_000]
 
