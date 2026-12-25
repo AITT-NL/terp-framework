@@ -4,19 +4,22 @@ check, asked over its port, and gone when the check lets go of it."""
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import contextlib
 import http.client
 import importlib.util
 import json
 import pathlib
+import subprocess
 import sys
+import time
 import types
 from collections.abc import Iterator
 from typing import Any
 
 import pytest
 
-from tests.architecture.backend_reads_apps import FIGURE, TOOLS, part, project
+from tests.architecture.backend_reads_apps import FIGURE, TOOLS, gone, part, project
 
 MORE = '''
 @router.get("/rates", response_model=Figure)
@@ -39,6 +42,36 @@ def kept():
 @router.get("/shown", response_model=Figure)
 def shown(session: SessionDep):
     return Figure(value=session.exec(select(func.to_char(1, "FM9"))).one())
+
+
+together = {"fails": False, "called": False}
+
+
+async def _until(happened):
+    import asyncio
+
+    for _ in range(3_000):
+        if together[happened]:
+            return
+        await asyncio.sleep(0.01)
+
+
+@router.get("/calls-beside", response_model=Figure)
+async def calls_beside():
+    import asyncio
+
+    await _until("fails")
+    try:
+        await asyncio.open_connection("rates.example.invalid", 443)
+    finally:
+        together["called"] = True
+
+
+@router.get("/fails-beside", response_model=Figure)
+async def fails_beside():
+    together["fails"] = True
+    await _until("called")
+    return 1 / 0
 
 
 @router.get("/refused", response_model=Figure)
@@ -118,6 +151,14 @@ def test_a_failure_that_says_nothing_about_the_app_carries_its_reason(app, path,
     assert status == 500 and excuse is not None and excuse.startswith(said), excuse
 
 
+def test_the_reason_goes_to_the_request_that_has_it_and_not_to_one_beside_it(app):
+    """A screen asks several things at once: one calls another host while the other fails by itself."""
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        calls, fails = pool.map(lambda name: _asked(app, f"/api/v1/figures/{name}"), ("calls-beside", "fails-beside"))
+    assert calls[0] == 500 and calls[1] is not None and calls[1].startswith("it%20calls%20rates"), calls
+    assert (fails[0], fails[1]) == (500, None), fails
+
+
 def test_an_app_that_does_without_the_other_host_has_answered(app):
     assert _asked(app, "/api/v1/figures/kept") == (200, None, {"value": 0})
 
@@ -131,9 +172,43 @@ def test_an_app_without_the_server_it_runs_with_is_told_how_to_add_it(monkeypatc
 
 
 def test_the_app_is_gone_when_the_check_lets_go_of_it(tmp_path):
+    """And so is a program that the app started."""
     part("served_app")
-    root = project(tmp_path / "project", {"figures": ("figure", FIGURE.replace("{more}", ""), "")})
+    number = tmp_path / "program.pid"
+    starts = f'''
+import pathlib
+import subprocess
+
+pathlib.Path({str(number)!r}).write_text(str(subprocess.Popen(["sleep", "600"]).pid))
+'''
+    root = project(tmp_path / "project", {"figures": ("figure", FIGURE.replace("{more}", starts), "")})
     with served(root, tmp_path / "scratch") as running:
         assert running.ask("GET", "/api/v1/me/")[0] == 200
     with pytest.raises(ConnectionRefusedError):
         running.ask("GET", "/api/v1/me/")
+    assert gone(int(number.read_text(encoding="utf-8"))), "the program the app started outlives the check"
+
+
+def test_the_app_ends_by_itself_when_the_check_is_killed(tmp_path):
+    """Then nobody ends it, but its standard input closes. Its own clock has minutes left."""
+    part("served_app")
+    screens = part("frontend_screens")
+    root = project(tmp_path / "project", {"figures": ("figure", FIGURE.replace("{more}", ""), "")})
+    report = tmp_path / "report.json"
+    process = subprocess.Popen(
+        [sys.executable, "-P", "-c", screens._SERVE, str(report), "20", "300"], cwd=root,
+        env=screens.environment(tmp_path), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, start_new_session=True,
+    )
+    try:
+        until = time.monotonic() + 110
+        while not (report.is_file() and "port" in json.loads(report.read_text(encoding="utf-8"))):
+            assert process.poll() is None and time.monotonic() < until, "the app was not served"
+            time.sleep(0.05)
+        process.stdin.close()
+        try:
+            process.wait(20)
+        except subprocess.TimeoutExpired:
+            pytest.fail("the app outlives the check")
+    finally:
+        process.kill()

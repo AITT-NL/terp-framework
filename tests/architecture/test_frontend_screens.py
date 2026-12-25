@@ -20,7 +20,7 @@ import time
 import pytest
 
 from terp.cli import verify_checks
-from tests.architecture.backend_reads_apps import figures, part, write
+from tests.architecture.backend_reads_apps import figures, gone, part, write
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
@@ -100,17 +100,6 @@ def node(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pat
     monkeypatch.setenv("PATH", f"{program.parent}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_SEEN", str(tmp_path / "seen.json"))
     return tmp_path / "seen.json"
-
-
-def _gone(process: int, within: float = 5) -> bool:
-    until = time.monotonic() + within
-    while time.monotonic() < until:
-        try:
-            os.kill(process, 0)
-        except ProcessLookupError:
-            return True
-        time.sleep(0.05)
-    return False
 
 
 def _files(root: pathlib.Path) -> set[pathlib.Path]:
@@ -263,7 +252,7 @@ time.sleep(600)
 """})
     code, text = _verify(never, limit=8)
     assert code == 1 and "the app could not be composed and migrated within 8 seconds" in text, text
-    assert _gone(int((tmp_path / "app.pid").read_text(encoding="utf-8")))
+    assert gone(int((tmp_path / "app.pid").read_text(encoding="utf-8")))
 
     monkeypatch.setenv("FAKE_SLEEP", "600")
     root = _frontend(figures(tmp_path / "held"))
@@ -272,7 +261,7 @@ time.sleep(600)
         if node.exists():
             break
     assert code == 1 and "a screen never let go, and nothing was reported within" in text, text
-    assert _gone(json.loads(node.read_text(encoding="utf-8"))["pid"])
+    assert gone(json.loads(node.read_text(encoding="utf-8"))["pid"])
     assert list(scratch.iterdir()) == []
 
 
@@ -298,5 +287,5 @@ def test_an_interrupt_of_terp_verify_ends_the_app_and_vitest(tmp_path, node, mon
     finally:
         with contextlib.suppress(ProcessLookupError):
             verify.kill()
-    assert _gone(seen["pid"]) and _gone(int(app))
+    assert gone(seen["pid"]) and gone(int(app))
     assert list(scratch.iterdir()) == []
