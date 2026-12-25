@@ -9,7 +9,7 @@ from terp.cli import scaffold
 from terp.cli.filter_view import catalog, render
 from terp.cli.profiles import PROFILES
 from terp.cli.proposal import _need, review, shapes, stock_schemas
-from terp.cli.scaffold_frontend import frontend_files
+from terp.cli.scaffold_frontend import frontend_files, list_gate
 from terp.cli.scaffold_rules import RuleComments
 from terp.core.decisions import DecisionLevel
 
@@ -132,7 +132,8 @@ def propose(args):
         ) = before
         # A stock table, module and service must all agree on the permission profile, the decision
         # level and the release whose comments they have, and the table, module and router on
-        # whether the app registers the module. A code-only module has the same text in both.
+        # whether the app registers the module. A code-only module has the same text in both
+        # releases, so its list says which one wrote it: today's names its module.
         shape = next(
             (
                 (p, level, registered, comments)
@@ -142,12 +143,13 @@ def propose(args):
                 for comments in RuleComments
                 if table == scaffold._models_py(model, name, p, level, registered, comments)
                 and manifest == scaffold._module_py(name, "app", p, level, registered, comments)
+                and list_gate(name, p.write_action, comments) in screen
             ),
             None,
         )
         _need(shape is not None and schema in stock_schemas(model), "custom")
         profile, level, registered, comments = shape
-        stock = frontend_files(name, pascal, model)
+        stock = frontend_files(name, pascal, model, profile.write_action, comments)
         # A detached list can pass its component tests without changing the app.
         _need(routes == stock["module.tsx"], "custom")
         # A scaffold owner can change the label while keeping its catalog key.
@@ -163,7 +165,9 @@ def propose(args):
         )
         language, translated = catalog(name, locale[0] if locale else None)
         generated, route = _backend(name, model, profile, level, registered, comments)
-        listing = render(name, view, model, language)
+        listing = render(
+            name, view, model, language, list_gate(name, profile.write_action, comments)
+        )
         order = "default"
         if (service, router, screen, test) != original:
             _need((router, screen, test) == (route, *listing), "custom")

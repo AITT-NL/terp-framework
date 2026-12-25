@@ -9,7 +9,8 @@ class RuleComments(Enum):
     """The two sets of comments a module may have: what is written today, and what 0.54.0 wrote.
 
     ``terp rules exact-filter`` and ``order-number`` compare whole files and write them again, so
-    a module keeps the set it has. All its files have the same one.
+    a module keeps the set it has. All its files have the same one. Its list goes with them:
+    0.54.0 wrote one that does not name its module (``scaffold_frontend.list_gate``).
     """
 
     TODAY = "today"

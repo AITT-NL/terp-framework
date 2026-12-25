@@ -319,6 +319,15 @@ decision, 0001 onwards.
   `ResourceList` shows its create form and row actions, and where a parameter of a typed client call
   goes.
 
+- **`ResourceList` asks for the right of its own module.** It takes `module`, `action` and
+  `permission`, with the meaning they have on `Authorized`, and asks them before it shows its create
+  form and its row actions. With `module="invoices"`, somebody who is an editor in that module only
+  gets them too. With `action="admin"` as well, only an administrator of the app or of that module
+  does. A list without these props asks what it asked before: whether the app-wide role may write.
+  The list that `terp new module` writes names its module, and the action where the profile lets
+  only an administrator write. So do the lists of `terp rules exact-filter` and `order-number`. Both
+  commands take a module that 0.54.0 wrote as before, and write its list without the new props.
+
 - `terp guide module` prints an update that refuses `null` for a required column, beside a field that
   may be emptied. `terp guide service` prints `self._save` with all its arguments and its import. The
   template's `AGENTS.md` begins its point about rules with what to do, and has a point about rights.
@@ -341,6 +350,12 @@ decision, 0001 onwards.
   expect what your app does.
 - **An app with a coverage limit of its own** for the frontend can come out under it, because that test
   loads every module, also one without tests.
+- **A `<ResourceList>` of yours** shows its form and row actions to the same people as before. When
+  people have a role in one module only, or when a module's policy asks more than an editor, add
+  `module="..."` (and `action="admin"`) to it. A list without `createPlaceholder`, `renderCreate` and
+  `renderActions` has nothing to hide, so leave it as it is. After such an edit
+  `terp rules exact-filter` and `terp rules order-number` can refuse the module as `custom`, because
+  they take only files that are as `terp` wrote them.
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
   `copier update` too. It tests the template's page, so delete it or write it for yours. Where the
   update leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page
