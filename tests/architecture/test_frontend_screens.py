@@ -20,12 +20,12 @@ import time
 import pytest
 
 from terp.cli import verify_checks
-from tests.architecture.backend_reads_apps import figures, gone, part, write
+from tests.architecture.backend_reads_apps import FIGURE, figures, gone, part, project, write
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
 FAKE_NODE = """\
-import json, os, pathlib, select, urllib.request
+import http.client, json, os, pathlib, select, signal, urllib.request
 
 handed = pathlib.Path(os.environ["TERP_SCREENS"])
 given = json.loads(handed.read_text(encoding="utf-8"))
@@ -41,6 +41,13 @@ pathlib.Path(os.environ["FAKE_SEEN"]).write_text(json.dumps({
 if text := os.environ.get("FAKE_REPORT"):
     pathlib.Path(given["report"]).write_text(text, encoding="utf-8")
 print("vitest stand-in ran", flush=True)
+if path := os.environ.get("FAKE_ASK"):
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{screens['port']}{path}", timeout=30)
+    except (OSError, http.client.HTTPException):
+        pass  # nobody answers any more
+if os.environ.get("FAKE_KILLED"):
+    os.kill(os.getpid(), signal.SIGKILL)
 # As `vitest.screens.config.ts` has it: the end of its input is the end of the check.
 if seconds := float(os.environ.get("FAKE_SLEEP", "0")):
     select.select([0], [], [], seconds)
@@ -210,8 +217,8 @@ def test_a_green_check_with_a_note_shows_it(tmp_path, node, monkeypatch):
 
 
 @pytest.mark.parametrize(("report", "said"), [
-    ("", "Vitest ended without a report:\nvitest stand-in ran"),
-    ("{", "Vitest ended without a report:\nvitest stand-in ran"),
+    ("", "Vitest ended without a report (exit 0):\nvitest stand-in ran"),
+    ("{", "Vitest ended without a report (exit 0):\nvitest stand-in ran"),
     (_report(None, message="Error: the setup file is broken"), "could not finish the round:\nError: the setup file is broken"),
     (_report(FOUND | {"done": False, "red": [{"what": "it throws", "on": ["/ (Home)"], "lines": []}]}, failures=("Test timed out",)),
      "could not finish the round:\nTest timed out"),
@@ -222,6 +229,44 @@ def test_a_round_that_did_not_finish_is_red_with_vitests_words(tmp_path, node, m
     assert code == 1 and said in text, text
     # What was found before that is still told.
     assert ("it throws\n      on / (Home)" in text) == ("timed out" in said), text
+
+
+def test_vitest_that_is_ended_from_outside_says_by_what(tmp_path, node, monkeypatch):
+    monkeypatch.setenv("FAKE_KILLED", "1")
+    code, text = _verify(_frontend(figures(tmp_path / "project")))
+    assert code == 1, text
+    assert "Vitest ended without a report (SIGKILL, as when a machine has no memory left):\nvitest stand-in ran" in text, text
+
+
+@pytest.mark.parametrize(("ends", "said"), [
+    ("print('the last words', flush=True); os._exit(3)", "(exit 3)\nthe last words"),
+    ("os.kill(os.getpid(), signal.SIGKILL)", "(SIGKILL, as when a machine has no memory left)"),
+], ids=["by itself", "from outside"])
+def test_an_app_that_ends_while_its_screens_are_open_is_what_is_said(tmp_path, node, monkeypatch, ends, said):
+    """And not each screen that then got no answer."""
+    dies = f"""
+@router.get("/dies", response_model=Figure)
+def dies():
+    import os, signal
+
+    {ends}
+"""
+    root = _frontend(project(tmp_path / "project", {"figures": ("figure", FIGURE.replace("{more}", dies), "")}))
+    monkeypatch.setenv("FAKE_ASK", "/api/v1/figures/dies")
+    monkeypatch.setenv("FAKE_REPORT", _report(FOUND | {"red": [
+        {"what": "it shows an error: Sorry (GET /api/v1/a gets no answer: TypeError: fetch failed)", "on": ["/a (A)"], "lines": []},
+        {"what": "it throws Error: no", "on": ["/b (B)"], "lines": []},
+    ]}))
+    code, text = _verify(root)
+    assert code == 1 and text.startswith("2 thing(s) are wrong with the screens"), text
+    assert f"while the screens were open, the app's process ended by itself {said}" in text, text
+    assert "/b (B)" in text and "gets no answer" not in text, text
+
+
+def test_a_request_without_an_answer_is_known_by_the_words_of_react_core():
+    words = getattr(part("frontend_screens"), "NO_ANSWER", None)
+    source = (REPO / "packages/frontend/react-core/src/screens/servedApi.ts").read_text(encoding="utf-8")
+    assert words is not None and f'export const NO_ANSWER = "{words}";' in source
 
 
 @pytest.mark.parametrize(("control_plane", "code", "said"), [

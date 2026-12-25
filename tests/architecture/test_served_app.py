@@ -45,6 +45,16 @@ def shown(session: SessionDep):
     return Figure(value=session.exec(select(func.to_char(1, "FM9"))).one())
 
 
+@router.get("/hidden", response_model=Figure)
+def hidden(session: SessionDep):
+    from sqlalchemy.exc import DBAPIError
+
+    try:
+        return Figure(value=session.exec(select(func.to_char(1, "FM9"))).one())
+    except DBAPIError as error:
+        raise NotFoundError("There is no such figure.") from error
+
+
 together = {"fails": False, "called": False}
 
 
@@ -159,6 +169,11 @@ def test_a_failure_that_says_nothing_about_the_app_carries_its_reason(app, path,
     assert status == 500 and excuse is not None and excuse.startswith(said), excuse
 
 
+def test_a_refusal_that_the_app_made_of_such_a_failure_carries_it_too(app):
+    status, excuse, _ = _asked(app, "/api/v1/figures/hidden")
+    assert status == 404 and excuse is not None and excuse.startswith("SQLite%2C"), excuse
+
+
 def test_an_address_that_no_operation_has_is_told_from_a_refusal(app):
     """A screen may show a refusal, and never ask for what the app does not have."""
     assert app is not None and "port" in app.found, "nothing serves an app to its screens"
@@ -255,6 +270,26 @@ pathlib.Path({str(number)!r}).write_text(str(subprocess.Popen(["sleep", "600"]).
     with pytest.raises(ConnectionRefusedError):
         running.ask("GET", "/api/v1/me/")
     assert gone(int(number.read_text(encoding="utf-8"))), "the program the app started outlives the check"
+
+
+@pytest.mark.parametrize("does", [
+    "os.close(0)", "os.dup2(os.open(os.devnull, os.O_RDONLY), 0)", "sys.stdin.close()",
+], ids=["closed", "replaced", "closed by its name"])
+def test_an_app_that_lets_go_of_its_own_input_is_served_all_the_same(tmp_path, does):
+    """A web app has nothing to read there. The process still ends with the check."""
+    part("served_app")
+    root = project(tmp_path / "project", {
+        "figures": ("figure", FIGURE.replace("{more}", f"\nimport os\nimport sys\n\n{does}\n"), ""),
+    })
+    with served(root, tmp_path / "scratch") as running:
+        time.sleep(0.5)
+        try:
+            status = running.ask("GET", "/api/v1/me/")[0]
+        except (ConnectionError, KeyError):
+            status = None
+    assert status == 200, "the app was gone before the check let go of it"
+    with pytest.raises(ConnectionRefusedError):
+        running.ask("GET", "/api/v1/me/")
 
 
 def test_the_app_ends_by_itself_when_the_check_is_killed(tmp_path):

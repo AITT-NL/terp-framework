@@ -89,6 +89,24 @@ it("finds the setup files in vite.config.ts where that is the only one, and does
   expect((await config({ "vite.config.mjs": "export default {};" })).test.setupFiles).toHaveLength(2);
 });
 
+it("gives a value of the build that the app's tests do not set, the one of production first", async () => {
+  vi.stubEnv("VITE_FROM_CI", "ci");
+  const { test } = await config({
+    ".env": "VITE_EVERYWHERE=all\n", ".env.test": "VITE_OWN=test\n",
+    ".env.production": "VITE_OWN=production\nVITE_DESK=production\nVITE_SET=production\nVITE_FROM_CI=production\nSECRET=production\n",
+    ".env.development": "VITE_DESK=development\nVITE_ONLY=development\n",
+    "vitest.config.ts": 'export default { test: { env: { VITE_SET: "the tests" } } };',
+  });
+  expect(test.env).toEqual({ VITE_DESK: "production", VITE_ONLY: "development", VITE_SET: "the tests" });
+  const other = await config({
+    "vite.config.ts": 'export default { envDir: "settings", envPrefix: ["DESK_"], publicDir: "shown" };', "settings/.env.production": "DESK_NAME=One\nVITE_DESK=no\n",
+  });
+  expect(other.test.env).toMatchObject({ DESK_NAME: "One" });
+  expect(other.test.env).not.toHaveProperty("VITE_DESK");
+  expect(other.test.provide.terpScreens.public).toBe(join(app, "shown"));
+  expect(test.provide.terpScreens.public).toBe(join(app, "public"));
+});
+
 it("leaves nothing in the app, and nothing of it goes on when Vitest is ended", async () => {
   const { test } = await config({});
   expect(test).toMatchObject({ pool: "threads", fsModuleCache: false, watch: false });

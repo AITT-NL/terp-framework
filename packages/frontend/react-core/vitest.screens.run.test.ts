@@ -101,6 +101,12 @@ import http from "node:http";
 export const ask = (address) => new Promise((come, fail) => { http.get(address, come).on("error", fail); });
 `,
 };
+/** A package with a build for browsers, of which Node takes the other one. */
+const WRITER = {
+  "node_modules/writer/package.json": '{"name":"writer","version":"1.0.0","type":"module","main":"./index.js","browser":{"./index.js":"./web.js"}}',
+  "node_modules/writer/index.js": 'export const write = () => { throw new Error("This is for the web."); };\n',
+  "node_modules/writer/web.js": 'export const write = () => "written";\n',
+};
 const PAGE = '<!doctype html><html lang="nl"><head><meta name="look" content="calm"></head><body><div id="root"></div><script type="module" src="./src/main.tsx"></script></body></html>';
 
 const main = (screens: Record<string, string>, more = ""): string => `import { Page, renderTerpApp } from "@terpjs/react-core";
@@ -151,6 +157,27 @@ it("names a package that Node cannot load, and what it found is told when the ro
   // Without rows to try, the round breaks at the first route that needs one.
   const cut = await open({ "index.html": PAGE, "src/main.tsx": main({ "/": "", "/orders/:orderId": "" }) }, { rows: null });
   expect(cut).toMatchObject({ done: false, own: 2, ownOpened: 1 });
+}, 180_000);
+
+it("runs the scripts of the page, has the settings of the build, and knows a package that is made for a browser", async () => {
+  const found = await open({
+    ...WRITER,
+    "index.html": PAGE.replace("</head>", '<script src="/config.js"></script><script>const wide = desk.name.length;</script><script src="/gone.js"></script></head>'),
+    "public/config.js": 'var desk = { name: "One" };',
+    ".env.production": "VITE_DESK=Two\n",
+    "vitest.config.ts": 'export default { test: { setupFiles: ["./setup.ts"] } };',
+    // The clock of the app's own tests stands still. The check's does not.
+    "setup.ts": 'import { vi } from "vitest";\nvi.useFakeTimers();\n',
+    "src/main.tsx": main({
+      "/": 'if (wide !== 3 || import.meta.env.VITE_DESK.length !== 3) throw new Error("It has no settings.");',
+      "/write": "write();",
+    }, 'import { write } from "writer";\ndeclare const wide: number;'),
+  }, { limit: 40_000 });
+  expect(found).toMatchObject({ done: true, red: [], own: 2, ownOpened: 1 });
+  expect(found.notes).toEqual([
+    "index.html has a script that this check does not run: /gone.js",
+    expect.stringMatching(/^\/write \(V1\): it throws Error: This is for the web\..*; not judged, the package writer has another build for browsers/),
+  ]);
 }, 180_000);
 
 it("ends with the check that started it, also when a screen never gives the machine back", async () => {

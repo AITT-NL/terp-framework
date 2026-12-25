@@ -93,7 +93,8 @@ describe("a request of the app", () => {
     ));
     await fetch("/api/v1/%E0%A4%A");
     expect(api.calls[0]).toMatchObject({ status: 500, said: '{"detail":"No <id>"}', excuse: "this machine lacks it", address: "/api/v1/%E0%A4%A" });
-    expect(api.told("No")).toBe(false);
+    // An answer that refuses holds no example row, so none of its values is one.
+    expect(api.told("No 0b8f4c4e-5a27-4c0e-9d5e-0a4f0f1f2a3b")).toBe(false);
   });
 
   it("tells an address that no operation has from a refusal", async () => {
@@ -163,14 +164,58 @@ describe("the stand-ins for a browser", () => {
     await served(() => Response.json({}));
     expect(here.IntersectionObserver).toBe(own);
     const watcher = new ResizeObserver(() => {});
-    watcher.observe(document.body);
-    watcher.unobserve(document.body);
-    watcher.disconnect();
     expect((watcher as unknown as IntersectionObserver).takeRecords()).toEqual([]);
     expect(window.matchMedia("(min-width: 1px)")).toMatchObject({ matches: false, media: "(min-width: 1px)" });
     expect(() => document.body.scrollIntoView()).not.toThrow();
     // A library that finds none asks through fetch; code that wants it is named, and reaches nobody.
     expect(typeof XMLHttpRequest).toBe("undefined");
+  });
+
+  it("tell once what a watched element measures and that it is seen, unless it is let go", async () => {
+    delete here.ResizeObserver;
+    delete here.IntersectionObserver;
+    await served(() => Response.json({}));
+    const heard: string[] = [];
+    const [shown, gone, other] = [1, 2, 3].map(() => document.createElement("p")) as unknown as [Element, Element, Element];
+    const sizes = new ResizeObserver((entries, observer) => {
+      expect(observer).toBe(sizes);
+      for (const { target, contentRect, borderBoxSize, contentBoxSize } of entries) {
+        expect(target).toBe(shown);
+        heard.push(`${contentRect.width} by ${contentRect.height}`, `${borderBoxSize[0]!.inlineSize} by ${contentBoxSize[0]!.blockSize}`);
+      }
+    });
+    const seen = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting, intersectionRatio, boundingClientRect } of entries) {
+        heard.push(`${target === shown} ${isIntersecting} ${intersectionRatio} ${boundingClientRect.width}`);
+      }
+    });
+    for (const watcher of [sizes, seen]) {
+      watcher.observe(gone);
+      watcher.unobserve(gone);
+      watcher.observe(shown);
+      watcher.observe(shown);
+    }
+    const never = vi.fn();
+    const closed = new ResizeObserver(never);
+    closed.observe(other);
+    closed.disconnect();
+    expect(heard).toEqual([]);
+    await new Promise((turn) => setTimeout(turn, 5));
+    expect(heard).toEqual(["1024 by 768", "1024 by 768", "true true 1 1024"]);
+    expect(never).not.toHaveBeenCalled();
+  });
+
+  it("measure a drawing as its attributes say, for a chart that moves", async () => {
+    await served(() => Response.json({}));
+    const drawn = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    expect("baseVal" in (drawn.width ?? {}), "a drawing has no measures").toBe(true);
+    expect([drawn.width.baseVal.value, drawn.viewBox.baseVal.width]).toEqual([0, 0]);
+    for (const [name, value] of [["width", "300"], ["height", "90px"], ["viewBox", "1 2 30 40"]] as const) drawn.setAttribute(name, value);
+    expect([drawn.width.baseVal.value, drawn.height.baseVal.value]).toEqual([300, 90]);
+    const { x, y, width, height } = drawn.viewBox.baseVal;
+    expect([x, y, width, height]).toEqual([1, 2, 30, 40]);
+    // Nothing is moved: what jsdom does not work out is as if it stood in its place.
+    expect(drawn.transform.baseVal.consolidate()).toBeNull();
   });
 
   it("have what every browser has and jsdom does not, as a property", async () => {

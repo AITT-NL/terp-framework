@@ -3,10 +3,10 @@
  * The check `frontend-screens` on small apps (ADR 0257): what is red, what is named and not red,
  * and what works and must stay green. Each app starts as a real one does, with an API of the test.
  */
-import { RouterProvider } from "@tanstack/react-router";
+import { Navigate, notFound, redirect, RouterProvider, useBlocker, useRouterState } from "@tanstack/react-router";
 import type { ModuleRoute, NavItem } from "@terpjs/contract";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
-import { createRoot } from "react-dom/client";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
+import ReactDOM, { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -104,6 +104,7 @@ async function open(screens: Screens, { nav, api = {}, rows = [], start, given, 
   };
   await openScreens({
     page: PAGE, api: served, rows, root: "/nowhere", strays: [], lacking: [], moves, found, limit: 120_000, patience: 300,
+    answerMs: 400, screenMs: 20_000,
     importsSettled: vi.dynamicImportSettled,
     start: start ?? (async () => {
       renderTerpApp({ title: "Desk", adminArea: false, modules: { "./modules/desk/module.tsx": desk }, ...options });
@@ -114,6 +115,7 @@ async function open(screens: Screens, { nav, api = {}, rows = [], start, given, 
   return found;
 }
 
+const unhandled = (error: string): string => `a failure is left unhandled: ${error} (heard on this screen, and it can come from one before it)`;
 const said = (found: Found): string[] => found.red.map(({ what }) => what);
 function only(found: Found): Finding {
   expect(said(found)).toHaveLength(1);
@@ -155,6 +157,8 @@ function Orders({ onRowClick }: { onRowClick: () => void }) {
 }
 
 const ORDERS = { "/api/v1/orders/": { items: [{ id: ROW, name: "First" }] }, [`/api/v1/orders/${ROW}`]: { id: ROW, name: "First" } };
+
+const ASK_FOR_A_LINK = ". That may be the id of something else: a link on a screen leads this check to the right one";
 
 describe("an app that works is green", () => {
   it("opens every route, a tab and the row of a list", async () => {
@@ -274,6 +278,49 @@ describe("an app that works is green", () => {
     expect(new Set(opened)).toEqual(new Set([ROW]));
   });
 
+  it("leaves a form that asks before it is left, and goes back to the tabs of a list after its row", async () => {
+    const pressed: string[] = [];
+    const Form = () => {
+      useBlocker({ shouldBlockFn: () => true, enableBeforeUnload: false });
+      return <Page title="Form">Text</Page>;
+    };
+    const Second = () => {
+      useEffect(() => void pressed.push("tab"), []);
+      return <p>Second</p>;
+    };
+    const List = () => (
+      <Page title="List">
+        <Orders onRowClick={() => window.history.pushState(null, "", `/orders/${ROW}`)} />
+        <Tabs tabs={[
+          { value: "a", label: "A", content: "First" }, { value: "b", label: "B", content: <Second /> },
+          { value: "c", label: "C", content: <Never />, disabled: true },
+        ]} />
+      </Page>
+    );
+    const Never = () => { throw new Error("Nobody can press this."); };
+    const found = await open({ "/": Home, "/form": Form, "/list": List, "/orders/:orderId": Order }, { api: ORDERS });
+    expect(found).toMatchObject({ red: [], notes: [], own: 4, ownOpened: 4 });
+    expect(pressed).toContain("tab");
+  });
+
+  it("opens a route that takes the rest of an address, and ten written addresses of one route at most", async () => {
+    const opened = new Set<string>();
+    const Tag = () => {
+      const tag = useRouteParam("tag" as never) as string;
+      useEffect(() => void opened.add(tag), [tag]);
+      return <Page title="Tag">Text</Page>;
+    };
+    const Links = () => (
+      <Page title="Links">
+        <Link to={"/files/a/b" as never}>File</Link>
+        {Array.from({ length: 12 }, (_, number) => <Link key={number} to={`/tags/t${number}` as never}>{number}</Link>)}
+      </Page>
+    );
+    const found = await open({ "/": Links, "/files/$": Home, "/tags/:tag": Tag });
+    expect(found).toMatchObject({ red: [], notes: [], own: 3, ownOpened: 3 });
+    expect(opened.size).toBe(10);
+  });
+
   it("counts no route as opened by an address that has a route of its own", async () => {
     const Start = () => <Page title="Start"><Link to={"/orders/new" as never}>New</Link></Page>;
     const found = await open({ "/": Start, "/orders/:orderId": Order, "/orders/new": Home });
@@ -295,7 +342,7 @@ describe("an app that works is green", () => {
     expect(found.notes).toEqual([
       "/invited (View4): it shows an error: The link is not complete; not judged, it was opened without the values its route declares in the address",
       "/orders/:orderId (View1): not opened, no example row fits it",
-      "/wizard/:step (View2): not opened, no example row fits it",
+      `/wizard/:step (View2): not opened, no example row fits it: with the id of a row of /api/v1/orders/ it throws Error: There is no step <id>.${ASK_FOR_A_LINK}`,
       "/a/:one/b/:two (View3): not opened, no link on a screen leads to it",
     ]);
     expect(found.ownOpened).toBe(1);
@@ -305,15 +352,18 @@ describe("an app that works is green", () => {
 describe("the start of the app", () => {
   it("is what index.html says: each entry file, and the tags of the page", async () => {
     const page = `<!doctype html><html lang="nl" data-look="calm"><head><meta name="app-version" content="1.2">
-      <script>window.never = true</script></head><body class="desk"><div id="root"></div>
+      <script>window.asSet = document.documentElement.lang;</script></head><body class="desk"><div id="root"></div>
       <script type="module" src="./src/first.ts"></script><script type="module" src="src/main.tsx?v=1"></script>
-      <script type="module" src="https://cdn.example.test/a.js"></script><script src="/old.js"></script></body></html>`;
+      <script type="application/json" id="settings">{"desk": "One"}</script></body></html>`;
     const seen: unknown[] = [];
     await open({}, { given: { page }, start: async (entry) => {
       const { documentElement: { lang, dataset }, body } = document;
-      seen.push([entry, lang, dataset.look, body.className, document.querySelector<HTMLMetaElement>("meta[name=app-version]")?.content, document.scripts.length]);
+      const settings = document.getElementById("settings")?.textContent;
+      const version = document.querySelector<HTMLMetaElement>("meta[name=app-version]")?.content;
+      seen.push([entry, lang, dataset.look, body.className, version, settings, (window as { asSet?: string }).asSet]);
     } });
-    expect(seen).toEqual(["/src/first.ts", "/src/main.tsx"].map((entry) => [entry, "nl", "calm", "desk", "1.2", 0]));
+    delete (window as { asSet?: string }).asSet;
+    expect(seen).toEqual(["/src/first.ts", "/src/main.tsx"].map((entry) => [entry, "nl", "calm", "desk", "1.2", '{"desk": "One"}', "nl"]));
   });
 
   it("is not known where index.html names no entry file", async () => {
@@ -345,7 +395,7 @@ describe("what is wrong whoever opens the screen is red", () => {
       return <Page title="Stray">Text</Page>;
     };
     const found = await open({ "/": Home, "/breaks": () => { throw new TypeError("x is undefined"); }, "/stray": Stray }, { given: { strays } });
-    expect(said(found)).toEqual(["it throws TypeError: x is undefined", expect.stringMatching(/^it leaves a failure unhandled: Error: Nobody heard this\.$/)]);
+    expect(said(found)).toEqual(["it throws TypeError: x is undefined", unhandled("Error: Nobody heard this.")]);
     expect(found.threw).toBe(true);
   });
 
@@ -363,10 +413,20 @@ describe("what is wrong whoever opens the screen is red", () => {
     expect(only(found).what).toMatch(/^GET \/api\/v1\/orders\/\{order_id\} still holds a name in braces: .*it answers 404/);
   });
 
-  it("an error state over an address that no operation of the API has, and one without any refusal", async () => {
+  it("an address or a method that the API does not have, also where the screen hides it, and an error state", async () => {
     const Broken = () => <Page title="Broken"><ErrorState title="It broke" /></Page>;
-    const found = await open({ "/": () => <Asks path="/api/v1/nothing" />, "/broken": Broken });
-    expect(said(found)).toEqual([expect.stringMatching(/^it shows an error: .+ \(GET \/api\/v1\/nothing answers 404 /), "it shows an error: It broke"]);
+    const Hides = () => {
+      const client = useTerpClient();
+      useEffect(() => void client.DELETE("/api/v1/orders/" as never), [client]);
+      return <Page title="Hides">Nothing yet</Page>;
+    };
+    const noMethod = () => Response.json({}, { status: 405, headers: { "x-terp-no-operation": "1" } });
+    const found = await open({ "/": () => <Asks path="/api/v1/nothing" />, "/hides": Hides, "/broken": Broken }, { api: { "/api/v1/orders/": noMethod } });
+    expect(said(found)).toEqual([
+      expect.stringMatching(/^GET \/api\/v1\/nothing answers 404 .*: no operation of the API has this address$/),
+      expect.stringMatching(/^DELETE \/api\/v1\/orders\/ answers 405 .*: no operation of the API at this address takes DELETE$/),
+      "it shows an error: It broke",
+    ]);
   });
 
   it("a screen that stays loading over a refusal", async () => {
@@ -438,6 +498,30 @@ describe("what is wrong whoever opens the screen is red", () => {
     ]);
   }, 60_000);
 
+  it("what breaks outside every boundary, in an app that starts React by its default export", async () => {
+    const start = async () => {
+      const router = buildAppRouter([{ name: "desk", routes: [{ path: "/", view: "Home" }], nav: [] }], { title: "Desk", views: { Home } });
+      const Beside = () => { throw new Error("Outside."); };
+      ReactDOM.createRoot(document.getElementById("root")!).render(
+        <TerpProvider baseUrl=""><RequireAuth fallback={null}><RouterProvider router={router} /><Beside /></RequireAuth></TerpProvider>,
+      );
+    };
+    expect(said(await open({}, { start }))).toContain("it throws Error: Outside.");
+  });
+
+  it("an error beside a connection that is still silent, and an answer 507", async () => {
+    const Live = () => {
+      useEffect(() => {
+        const socket = new WebSocket("wss://api.example.test/live");
+        return () => socket.close();
+      }, []);
+      return <Page title="Live"><ErrorState title="It broke" /></Page>;
+    };
+    const found = await open({ "/": Live, "/full": () => <Asks path="/api/v1/full" /> }, { api: { "/api/v1/full": refused(507, "Full.") } });
+    expect(said(found)).toEqual(["it shows an error: It broke", expect.stringMatching(/^it shows an error: .* answers 507 /)]);
+    expect(found.notes).toEqual([]);
+  });
+
   it("a role or a permission that nobody has", async () => {
     const found = await open({ "/": Home, "/closed": [Home, { role: "manager" }], "/shut": [Home, { permission: "desk.shut" }], "/open": [Home, { permission: "desk.close" }] });
     expect(said(found)).toEqual([
@@ -451,15 +535,16 @@ describe("what is wrong whoever opens the screen is red", () => {
       <Page title="Links">
         <Link to={"/ordres" as never}>Orders</Link>
         <a href="/manual.pdf">Manual</a>
-        <a href="https://example.com/ordres">Elsewhere</a>
-        <a href="/api/v1/export" download>Export</a>
+        <a href="https://example.com/elsewhere">Elsewhere</a>
+        <a href="/api/v1/export">Export</a>
+        <a href="/exports/orders" download>All orders</a>
       </Page>
     );
     const Redirects = () => {
       useEffect(() => window.history.pushState(null, "", "/gone"), []);
       return <Page title="Redirects">Text</Page>;
     };
-    const found = await open({ "/": Links, "/redirects": Redirects }, { nav: [{ label: "Lost", to: "/lost" }, { label: "Empty", to: "" }, { label: "Home", to: "/" }] });
+    const found = await open({ "/": Links, "/redirects": Redirects }, { nav: [{ label: "Lost", to: "/lost" }, { label: "Empty", to: "" }, { label: "Home", to: "/" }, { label: "Help", to: "https://example.com/help" }] });
     expect(said(found).sort()).toEqual([
       'a link leads to /ordres, which no route opens',
       'a menu entry leads to "", which no route opens',
@@ -502,6 +587,318 @@ describe("what is wrong whoever opens the screen is red", () => {
     expect(found.notes).toEqual(["the other screens were not opened: 5 did not come to rest"]);
   }, 120_000);
 });
+
+/** A screen that finds its person in a list, and says so when there is none. */
+function planning(broken: (id: string) => ReactNode): ComponentType {
+  return function Planning() {
+    const id = useRouteParam("id" as never) as string;
+    const client = useTerpClient();
+    const get = useCallback(async () => unwrap(await client.GET("/api/v1/people/" as "/api/v1/me/", {})) as unknown as { items: OrderRow[] }, [client]);
+    const people = useRecord({ get });
+    if (people.item === null) return <Page title="Planning"><LoadingState /></Page>;
+    const person = people.item.items.find((one) => one.id === id);
+    return person ? <Page title="Planning">{person.name}</Page> : broken(id);
+  };
+}
+
+describe("an id that was only guessed proves nothing", () => {
+  const api = { "/api/v1/people/": { items: [{ id: OTHER, name: "Kim" }] } };
+  const rows: [string, string][] = [["/api/v1/orders/", ROW], ["/api/v1/people/", OTHER]];
+
+  it("the next kind of row is tried, and what the screen shows with the wrong ones is said", async () => {
+    const Throws = planning(() => { throw new Error("There is no such person."); });
+    const Shows = planning(() => <Page title="Planning"><ErrorState title="No such person" /></Page>);
+    const Leaves = planning(() => <Navigate to={"/" as never} />);
+    const screens: Screens = { "/": Home, "/planning/:id": Throws, "/hours/:number": Shows, "/leave/:id": Leaves };
+    expect(await open(screens, { api, rows })).toMatchObject({ red: [], notes: [], own: 4, ownOpened: 4 });
+    const found = await open(screens, { api, rows: rows.slice(0, 1) });
+    expect(found).toMatchObject({ red: [], own: 4, ownOpened: 1 });
+    const tried = "not opened, no example row fits it: with the id of a row of /api/v1/orders/";
+    expect(found.notes).toEqual([
+      `/planning/:id (View1): ${tried} it throws Error: There is no such person.${ASK_FOR_A_LINK}`,
+      `/hours/:number (View2): ${tried} it shows an error: No such person${ASK_FOR_A_LINK}`,
+      `/leave/:id (View3): ${tried} it leads to /${ASK_FOR_A_LINK}`,
+    ]);
+  });
+
+  const Broken = () => {
+    useRouteParam("orderId" as never);
+    throw new Error("It breaks.");
+  };
+  const Fixed = () => { throw new Error("It breaks."); };
+  it.each<[string, ComponentType, [string, string][], boolean]>([
+    // The name of the gap points to one table, or the part before a bare id does.
+    ["/work/:orderId", Broken, rows, true],
+    ["/orders/:id", Fixed, rows, true],
+    ["/company/:id", Fixed, [["/api/v1/companies/", ROW], ["/api/v1/company_contacts/", OTHER]], true],
+    // No table, a value that is no id, two tables as well, and the name of the module that all share.
+    ["/planning/:id", Fixed, rows, false],
+    ["/orders/:number", Fixed, rows, false],
+    ["/orders/:id", Fixed, [["/api/v1/a/orders/", ROW], ["/api/v1/b/orders/", OTHER]], false],
+    ["/desk/:id", Fixed, [["/api/v1/desk/orders/", ROW], ["/api/v1/desk/people/", OTHER]], false],
+    ["/desk/:id", Fixed, [["/api/v1/desk/orders/", ROW]], false],
+  ])("a screen that breaks is red only with an id that is meant: %s", async (path, View, given, red) => {
+    const found = await open({ "/": Home, [path]: View }, { rows: given });
+    expect(said(found)).toEqual(red ? ["it throws Error: It breaks."] : []);
+    expect(found.notes).toHaveLength(red ? 0 : 1);
+  });
+
+  it("what the API refuses as wrong without that id is red all the same", async () => {
+    const Asked = () => {
+      useRouteParam("id" as never);
+      return <Asks path="/api/v1/orders?limit=1000" />;
+    };
+    const found = await open({ "/": Home, "/planning/:id": Asked }, { rows, api: { "/api/v1/orders": refused(422, "Not so many.") } });
+    expect(only(found).what).toMatch(/^GET \/api\/v1\/orders\?limit=1000 answers 422 /);
+  });
+
+  it("the table that the route names is tried first", async () => {
+    const opened: string[] = [];
+    const Opened = () => {
+      const id = useRouteParam("orderId" as never) as string;
+      useEffect(() => void opened.push(id), [id]);
+      return <Page title="Order">Text</Page>;
+    };
+    await open({ "/": Home, "/orders/:orderId": Opened }, { rows: [rows[1]!, rows[0]!] });
+    expect(new Set(opened)).toEqual(new Set([ROW]));
+  });
+});
+
+describe("a screen that still waits, beside its content", () => {
+  const never = () => new Promise<Response>(() => {});
+  const Listens = ({ children }: { children?: ReactNode }) => {
+    const client = useTerpClient();
+    useEffect(() => void client.GET("/api/v1/news?since=0" as "/api/v1/me/", {}).catch(() => {}), [client]);
+    return <Page title="News">{children}</Page>;
+  };
+
+  it("a request that stays open is named, is not waited for again, and the screen has opened", async () => {
+    const start = performance.now();
+    const Next = () => {
+      const client = useTerpClient();
+      useEffect(() => void client.GET("/api/v1/news?since=7" as "/api/v1/me/", {}).catch(() => {}), [client]);
+      return <Page title="Next">Text</Page>;
+    };
+    const found = await open({ "/": () => <Listens>Text</Listens>, "/next": Next, "/last": Next }, { api: { "/api/v1/news": never }, given: { answerMs: 1_500 } });
+    expect(found).toMatchObject({ red: [], own: 3, ownOpened: 3 });
+    expect(found.notes).toEqual(["/ (View0): GET /api/v1/news?since=0 stays open beside what the screen shows, and its answer was not waited for"]);
+    expect(performance.now() - start).toBeLessThan(9_000);
+  }, 60_000);
+
+  it("with nothing but a loading sign, or nothing at all, it is red", async () => {
+    const Alone = () => <Listens><LoadingState /></Listens>;
+    const found = await open({ "/": Alone, "/empty": () => <Listens /> }, { api: { "/api/v1/news": never }, given: { screenMs: 1_500 } });
+    expect(only(found)).toMatchObject({ what: "it still waits for an answer", on: ["/ (View0)", "/empty (View1)"] });
+    expect(found.ownOpened).toBe(0);
+  }, 60_000);
+
+  it("a loading sign is named beside content, and red alone or as the rows of a list", async () => {
+    const Job = () => <Page title="Job"><LoadingState /><p>The file is being made</p></Page>;
+    const Busy = () => <Page title="Busy"><p aria-busy="true">Waits for its turn</p></Page>;
+    const Drawn = () => <Page title="Drawn"><LoadingState /><img src="/drawn.png" alt="" /></Page>;
+    const Strip = () => <Page title="Strip"><ModuleNav items={[{ label: "All", to: "/" }]} /><p aria-busy="true" /></Page>;
+    const list = Object.assign(new InMemoryDataViewRepository<OrderRow>([], { getRowId: (row) => row.id, getValue: (row) => row.name }), {
+      query: () => new Promise<never>(() => {}),
+    });
+    const List = () => (
+      <OverviewPage title="List">
+        <DataView<OrderRow> viewId="list" repository={list} columns={[{ id: "name", header: "Name", accessor: (row) => row.name }]} />
+      </OverviewPage>
+    );
+    const found = await open({ "/": Job, "/busy": Busy, "/drawn": Drawn, "/strip": Strip, "/list": List });
+    expect(only(found)).toMatchObject({ what: "it shows that it is loading, and nothing is on its way", on: ["/strip (View3)", "/list (View4)"] });
+    expect(found.notes).toEqual(["/ (View0)", "/busy (View1)", "/drawn (View2)"].map((name) => `${name}: it still shows that it is loading, beside its content`));
+    expect(found.ownOpened).toBe(3);
+  }, 60_000);
+
+  it("a screen that keeps asking whether a job is done is named: no worker runs here", async () => {
+    const Exports = () => {
+      const client = useTerpClient();
+      useEffect(() => {
+        const timer = setInterval(() => void client.GET("/api/v1/job" as "/api/v1/me/", {}), 100);
+        return () => clearInterval(timer);
+      }, [client]);
+      return <Page title="Export"><LoadingState /></Page>;
+    };
+    const found = await open({ "/": Exports }, { api: { "/api/v1/job": { status: "queued" } } });
+    expect(found).toMatchObject({ red: [], ownOpened: 1, notes: [
+      "/ (View0): it shows that it is loading and keeps asking GET /api/v1/job: it waits for another answer, and no worker runs in this check",
+    ] });
+  }, 60_000);
+
+  it("a screen that has not come to rest after its time is red", async () => {
+    const Moves = () => {
+      const [turn, next] = useState(0);
+      useEffect(() => {
+        const timer = setTimeout(() => next(turn + 1), 0);
+        return () => clearTimeout(timer);
+      }, [turn]);
+      return <Page title="Moves"><p aria-busy="true" data-turn={turn} /></Page>;
+    };
+    const start = performance.now();
+    expect(only(await open({ "/": Moves }, { given: { screenMs: 1_000 } })).what).toBe("it shows that it is loading, and nothing is on its way");
+    expect(performance.now() - start).toBeLessThan(10_000);
+  }, 60_000);
+});
+
+describe("a failure that nobody handled", () => {
+  it.each([15, 60, 150])("is said once and lost never, and the screen it is heard on is judged by itself: after %i ms", async (after) => {
+    const strays: unknown[] = [];
+    const Leaves = () => {
+      useEffect(() => void setTimeout(() => strays.push(new Error("The reminder failed.")), after), []);
+      return <Page title="Leaves">Text</Page>;
+    };
+    const Tabbed = () => (
+      <Page title="Tabbed">
+        <Tabs tabs={[{ value: "a", label: "A", content: "First" }, { value: "b", label: "B", content: <Late /> }]} />
+      </Page>
+    );
+    // It opens slowly, so the failure is heard before the round is over.
+    const Late = () => {
+      const [late, come] = useState(false);
+      useEffect(() => void setTimeout(() => come(true), 200), []);
+      if (late) throw new Error("The tab breaks.");
+      return <LoadingState />;
+    };
+    const found = await open({ "/": Home, "/leaves": Leaves, "/tabbed": Tabbed }, { given: { strays } });
+    expect(said(found).sort()).toEqual([unhandled("Error: The reminder failed."), "it throws Error: The tab breaks."]);
+    expect(found.red.find(({ what }) => what.includes("tab breaks"))!.on).toEqual(['/tabbed (View2), tab "B"']);
+    expect(found.ownOpened).toBe(3);
+  }, 60_000);
+
+  it("belongs to the screen that is left, while the router is on its way to the next one", async () => {
+    // It reads the address of the app, and does not know the one that is about to open.
+    const Reads = () => {
+      const path = useRouterState({ select: (state) => state.location.pathname });
+      if (path !== "/reads") throw new Error(`Reads knows no ${path}.`);
+      return <Page title="Reads">Text</Page>;
+    };
+    const start = async () => {
+      const router = buildAppRouter(
+        [{ name: "desk", routes: [{ path: "/", view: "Home" }, { path: "/reads", view: "Reads" }, { path: "/slow", view: "Home" }], nav: [] }],
+        { title: "Desk", views: { Home, Reads } },
+      );
+      const wait = () => new Promise<void>((come) => { setTimeout(come, 200); });
+      (router.routesByPath as Record<string, { update: (options: object) => void }>)["/slow"]!.update({ loader: wait });
+      createRoot(document.getElementById("root")!).render(
+        <TerpProvider baseUrl=""><RequireAuth fallback={null}><RouterProvider router={router} /></RequireAuth></TerpProvider>,
+      );
+    };
+    expect(only(await open({}, { start }))).toMatchObject({ what: "it throws Error: Reads knows no /slow.", on: ["/reads (Reads)"] });
+  });
+
+  it("is named where the check had a hand in it", async () => {
+    const strays: unknown[] = [];
+    const Shows = ({ failure, asks }: { failure: () => unknown; asks?: string }) => {
+      const client = useTerpClient();
+      useEffect(() => {
+        if (asks) void client.GET(asks as "/api/v1/me/", {});
+        setTimeout(() => strays.push(failure()), 0);
+      }, [failure, asks, client]);
+      return <Page title="Shows">Text</Page>;
+    };
+    const apiError = (status: number) => () => Object.assign(new Error("No."), { name: "ApiError", status });
+    const host = () => new Error('The worker failed: "terp verify: it calls rates.example.test:443, and this check opens no connection"');
+    const Guessed = () => {
+      useEffect(() => void setTimeout(() => strays.push(new Error("No such step.")), 30), []);
+      throw new Error("There is no such step.");
+    };
+    const found = await open({
+      "/": Home, "/host": () => <Shows failure={host} />, "/none": () => <Shows failure={apiError(404)} asks="/api/v1/mine" />,
+      "/wrong": () => <Shows failure={apiError(422)} asks="/api/v1/orders" />, "/step/:step": Guessed,
+    }, {
+      given: { strays }, rows: [["/api/v1/orders/", ROW]],
+      api: { "/api/v1/mine": refused(404, "No employee."), "/api/v1/orders": refused(422, "Not so many.") },
+    });
+    expect(only(found).what).toMatch(/^GET \/api\/v1\/orders answers 422 /);
+    expect(found.notes).toContainEqual(expect.stringMatching(/^\/host \(View1\): a failure is left unhandled: .*; not judged, it calls rates\.example\.test:443, and this check opens no connection$/));
+    expect(found.notes).toContainEqual(expect.stringMatching(/^\/none \(View2\): a failure is left unhandled: ApiError: No\..*; not judged, GET \/api\/v1\/mine answers 404 .*, which can be right/));
+    expect(found.ownOpened).toBe(3);
+  });
+});
+
+describe("a route is opened when the router stays there", () => {
+  const Welcome = () => <Page title="Welcome">First choose your desk.</Page>;
+  const Guarded = () => <Navigate to={"/welcome" as never} />;
+
+  it("one that leads elsewhere is named with the others that do, and is not counted", async () => {
+    const found = await open({ "/": Guarded, "/orders": Guarded, "/welcome": Welcome, "/last": Home });
+    expect(found).toMatchObject({ red: [], own: 4, ownOpened: 2 });
+    expect(found.notes).toEqual(["the app leads on to /welcome from / (View0); /orders (View1): those screens themselves were not opened"]);
+  });
+
+  it("where it leads to a record, that is a way to the record", async () => {
+    const Newest = () => <Navigate to={`/orders/${ROW}` as never} />;
+    const found = await open({ "/": Home, "/newest": Newest, "/orders/:orderId": Order }, { api: ORDERS });
+    expect(found).toMatchObject({ red: [], own: 3, ownOpened: 2 });
+    expect(found.notes).toEqual([`the app leads on to /orders/<id> from /newest (View1): those screens themselves were not opened`]);
+  });
+
+  it("what a component throws for the router is said in words", async () => {
+    const Gone = () => { throw notFound(); };
+    const Sends = () => { throw redirect({ to: "/" as never }); };
+    const Mine = () => {
+      const client = useTerpClient();
+      const [none, tell] = useState(false);
+      useEffect(() => void client.GET("/api/v1/mine" as "/api/v1/me/", {}).then(({ error }) => tell(error !== undefined)), [client]);
+      if (none) throw notFound();
+      return <Page title="Mine">Text</Page>;
+    };
+    const found = await open({ "/": Home, "/gone": Gone, "/sends": Sends, "/mine": Mine }, { api: { "/api/v1/mine": refused(404, "No employee.") } });
+    expect(said(found)).toEqual([
+      "it says that it does not exist: it throws notFound()",
+      "it throws redirect(), which the router takes from `beforeLoad` or `loader` and not from a component",
+    ]);
+    expect(found.notes).toEqual([expect.stringMatching(/^\/mine \(View3\): it says that it does not exist: .*; not judged, GET .* can be right for the administrator of this check$/)]);
+  });
+});
+
+describe("the scripts of index.html", () => {
+  /** What only Node does for the check, asserted to exist so its absence is this test's failure. */
+  async function inNode() {
+    const { inNode: node } = (await part<typeof ServedApi>("servedApi.ts")) as Partial<typeof ServedApi>;
+    expect(node, "nothing runs the scripts of a page").toBeDefined();
+    return node!;
+  }
+  const page = (scripts: string) => PAGE.replace('<script type="module"', `${scripts}<script type="module"`);
+  const Set = () => <Page title="Set">{(window as { desk?: { name: string } }).desk!.name}</Page>;
+
+  afterEach(() => {
+    delete (window as { desk?: unknown }).desk;
+  });
+
+  it("run before the entry: what is written there, and what the server has beside it", async () => {
+    const node = await inNode();
+    const read = vi.spyOn(node, "publicFile").mockImplementation((path) => (path === "/config.js" ? "window.desk.name += ' desk'" : null));
+    const found = await open({ "/": Set }, { given: { page: page('<script>window.desk = { name: "One" };</script><script src="/config.js"></script>') } });
+    expect(found).toMatchObject({ red: [], notes: [], ownOpened: 1 });
+    expect(document.body.textContent).toContain("One desk");
+    read.mockRestore();
+  });
+
+  it("one that throws is wrong as the start is, and the others go on", async () => {
+    await inNode();
+    const found = await open({ "/": Set }, { given: { page: page('<script>null.gone</script><script>window.desk = { name: "One" };</script>') } });
+    expect(only(found)).toMatchObject({ what: expect.stringMatching(/^it throws TypeError: Cannot read properties of null/), on: ["the start of the app"] });
+    expect(found.ownOpened).toBe(1);
+  });
+
+  it.each([
+    ['<script src="/gone.js"></script>', "/gone.js"],
+    ['<script src="https://maps.example.test/api.js"></script>', "https://maps.example.test/api.js"],
+    ['<script type="module">window.desk = {};</script>', "a module written in the page"],
+  ])("one that is not run is named, and so is what misses it: %s", async (script, name) => {
+    await inNode();
+    const Other = () => { throw new Error("Its own."); };
+    const found = await open({ "/": Set, "/other": Other }, { given: { page: page(script) } });
+    expect(only(found).what).toBe("it throws Error: Its own.");
+    expect(found.notes).toEqual([
+      `index.html has a script that this check does not run: ${name}`,
+      expect.stringMatching(/^\/ \(View0\): it throws TypeError: .*; not judged, it may need the script of index\.html that this check does not run: /),
+    ]);
+  });
+});
+
 
 describe("what says nothing about the app is named", () => {
   it("another host, a file of the web server, and an answer the app's process excuses", async () => {
@@ -648,6 +1045,49 @@ describe("what says nothing about the app is named", () => {
   ])("no fault of the app that only looks like one: %s", async (message, Kind) => {
     const found = await open({ "/": Home, "/breaks": () => { throw new Kind(message); } });
     expect(only(found).what).toBe(`it throws ${Kind.name}: ${message}`);
+  });
+
+  it("the measures of a drawing that the check does not give, and a page that the browser leaves", async () => {
+    const lacking: string[] = [];
+    const Draws = () => {
+      useEffect(() => {
+        const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle") as SVGCircleElement;
+        void circle.r.baseVal;
+      }, []);
+      return <Page title="Draws">Text</Page>;
+    };
+    const Goes = () => {
+      useEffect(() => void lacking.push("navigation to another Document"), []);
+      return <Page title="Goes"><LoadingState /></Page>;
+    };
+    const found = await open({ "/": Home, "/draws": Draws, "/goes": Goes }, { given: { lacking } });
+    expect(found).toMatchObject({ red: [], notes: [
+      expect.stringMatching(/^\/draws \(View1\): .*; not judged, it needs the measures of a drawing \(baseVal\), which /),
+      expect.stringMatching(/^\/goes \(View2\): it shows that it is loading.*; not judged, it needs navigation to another Document, which /),
+    ] });
+  });
+
+  it("a module that only a browser imports, and a package that has another build for one", async () => {
+    const { inNode } = (await part<typeof ServedApi>("servedApi.ts")) as Partial<typeof ServedApi>;
+    expect(inNode, "nothing reads what a package says of itself").toBeDefined();
+    const asked = vi.spyOn(inNode!, "hasBrowserBuild").mockImplementation((folder) => folder.endsWith("/node_modules/@pdf/writer"));
+    const thrown = (message: string, ...stack: string[]) => () => {
+      throw Object.assign(new Error(message), { stack: [`Error: ${message}`, ...stack].join("\n") });
+    };
+    const own = "    at V (/desk/frontend/src/V.tsx:3:1)";
+    const found = await open({
+      "/": Home,
+      "/view": thrown("Setting up fake worker failed: \"Only URLs with a scheme in: file and data are supported by the default ESM loader. Received protocol 'http:'\"", own),
+      "/write": thrown("This is for the web.", "    at write (file:///desk/frontend/node_modules/@pdf/writer/lib/index.js:7:1)", own),
+      "/other": thrown("Not this way.", "    at f (/desk/frontend/node_modules/plain/index.js:7:1)", own),
+      "/own": thrown("Its own.", own, "    at write (/desk/frontend/node_modules/@pdf/writer/lib/index.js:7:1)"),
+    });
+    expect(said(found)).toEqual(["it throws Error: Not this way.", "it throws Error: Its own."]);
+    expect(found.notes).toEqual([
+      expect.stringMatching(/^\/view \(View1\): .*; not judged, a browser imports a module from an address and Node does not: put a stand-in for the package in frontend\/vitest\.setup\.ts with vi\.mock$/),
+      expect.stringMatching(/^\/write \(View2\): .*; not judged, the package @pdf\/writer has another build for browsers than the one that Node loads here: put a stand-in for it in frontend\/vitest\.setup\.ts with vi\.mock$/),
+    ]);
+    asked.mockRestore();
   });
 
   it("an app without this router, an app that knows no administrator, and the end of the time", async () => {
