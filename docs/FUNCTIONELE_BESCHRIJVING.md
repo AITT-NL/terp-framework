@@ -272,7 +272,7 @@ router mounten + modellen aan migraties blootstellen zonder edits aan `main.py`.
 | `webhooks` | Uitgaande webhooks |
 | `mail` | E-mail versturen via één vastgelegde mailserver: versleuteld, vaste afzender, afgeleverd via de takenlaag (ADR 0150) |
 | `jobs_celery` | Achtergrondtaken (Celery) |
-| `scheduler_apscheduler` / `scheduler_celery_beat` | Geplande taken |
+| `scheduler_apscheduler` | Geplande taken |
 | `sync` | Synchronisatie-ondersteuning |
 
 ### Tenancy-strategieën

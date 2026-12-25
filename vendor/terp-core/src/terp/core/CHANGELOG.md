@@ -77,6 +77,13 @@ decision, 0001 onwards.
   heartbeat, the file that shows its health check that it still runs, and holds 8 to 9 MiB. The log
   line, the heartbeat file, the health check and the way it stops are the same (ADR 0262).
 
+- **`terp jobs scheduler` is the one process that fires declared schedules, and
+  `terp-cap-scheduler-celery-beat` is removed.** An app whose jobs run on Celery does not need Celery
+  beat: the scheduler puts each job on the queue the app has, so its Celery workers run it as before.
+  The scheduler now idles only when the app declares no schedule, and `terp verify --only
+  production-readiness` asks for `terp jobs scheduler` in every app that declares one. The Celery job
+  queue, `terp-cap-jobs-celery`, stays (ADR 0280).
+
 - **The scheduler also waits when an engine is installed and no schedule is declared.** It started
   the whole engine, which had nothing to fire. The log now says that no schedule is declared (ADR
   0262).
@@ -458,7 +465,9 @@ frontend leaves out the commands with `npm`.
 
 1. `uvx copier update --defaults` brings the changes of the template and the new version numbers. If
    it leaves conflict markers, solve them first.
-2. `uv sync --refresh` installs the new Python packages and writes `uv.lock`.
+2. `uv sync --refresh` installs the new Python packages and writes `uv.lock`. If it stops with "No
+   solution found" and names `terp-cap-scheduler-celery-beat`, do what "The worker and the
+   scheduler" in part 3 says first.
 3. `npm --prefix frontend install` and `npm --prefix conformance install` do the same for the
    frontend and its browser tests.
 4. Only when you develop with a database server of your own: write `ENVIRONMENT=local` in `.env`.
@@ -866,6 +875,17 @@ No check is sure to find these.
   installed engine used to run.
 - **An image ships only compiled files, or sets `PYTHONHOME`.** It keeps working and does not get
   smaller. The small process cannot run there, so an idle worker or scheduler waits as before.
+- **The app installs `terp-cap-scheduler-celery-beat`.** Replace it, because the package is not
+  released any more (ADR 0280).
+  1. `uv remove terp-cap-scheduler-celery-beat` and `uv add terp-cap-scheduler-apscheduler`.
+  2. Take `CeleryBeatScheduler(...)` out of your code, with its `register_all` and `install()`. Your
+     schedules in the control plane stay as they are.
+  3. In `docker-compose.prod.yml`, remove the service that runs `celery ... beat`, or `-B` from the
+     worker, unless that beat has entries of its own. The template's `scheduler` service, which was
+     idle, now fires the schedules. Keep it at one instance, and keep the Celery worker.
+  4. If your Celery app sets a `timezone`, set the same one as `TZ` for the `scheduler` service, for
+     example in `.app.scheduler.env`. Beat read a cron in that time zone. `terp jobs scheduler` reads
+     it in the one of its container, which is UTC without `TZ`.
 
 **The database server**
 

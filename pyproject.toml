@@ -27,7 +27,6 @@ members = [
     "packages/backend/capabilities/realtime",
     "packages/backend/capabilities/oidc",
     "packages/backend/capabilities/scheduler_apscheduler",
-    "packages/backend/capabilities/scheduler_celery_beat",
     "packages/backend/capabilities/webhooks",
     "packages/backend/capabilities/sync",
 ]
@@ -57,7 +56,6 @@ terp-cap-outbox = { workspace = true }
 terp-cap-redis = { workspace = true }
 terp-cap-realtime = { workspace = true }
 terp-cap-scheduler-apscheduler = { workspace = true }
-terp-cap-scheduler-celery-beat = { workspace = true }
 terp-cap-sync = { workspace = true }
 terp-cap-tenancy = { workspace = true }
 terp-cap-users = { workspace = true }
@@ -178,7 +176,6 @@ omit = [
     # packages.
     "*/terp/capabilities/jobs_celery/*",
     "*/terp/capabilities/scheduler_apscheduler/*",
-    "*/terp/capabilities/scheduler_celery_beat/*",
     # A test may write a stand-in `terp` package under its tmp_path (an older release's
     # generator, say) and run it in a subprocess. It imports as `terp`, but it is a
     # fixture, not framework code. These are pytest's temporary directories: its default

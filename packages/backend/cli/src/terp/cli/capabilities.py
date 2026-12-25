@@ -191,13 +191,6 @@ CAPABILITIES: tuple[Capability, ...] = (
         guide="jobs",
     ),
     Capability(
-        name="scheduler_celery_beat",
-        summary="Drive catalog schedules from Celery beat, through the jobs seam.",
-        kind="library",
-        wiring="celery beat against the generated schedule",
-        guide="jobs",
-    ),
-    Capability(
         name="sync",
         summary="Reconcile a local entity against an external system on the jobs seam.",
         kind="library",

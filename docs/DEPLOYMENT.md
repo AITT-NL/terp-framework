@@ -377,18 +377,18 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
 - **Background work runs in the profile's `worker` and `scheduler`** (ADR 0227): `terp jobs
   worker --forever` drains the durable outbox and `terp jobs scheduler` fires the declared
   schedules, both on the backend image. The template's profile always runs the two. With nothing
-  to do (the worker: no `terp-cap-outbox` installed; the scheduler: no schedule declared, or
-  schedules that fire on Celery beat) each logs why once, keeps its heartbeat fresh and waits,
+  to do (the worker: no `terp-cap-outbox` installed; the scheduler: no schedule declared)
+  each logs why once, keeps its heartbeat fresh and waits,
   so an app without jobs notices nothing but two quiet containers. Each of those holds 8 to 9 MiB,
   because it gives the app's memory back once it knows that there is nothing to do (ADR 0262). It
   builds the app to find that out, so leave it about 100 MiB for the first seconds.
   Wire `OutboxJobQueue` and the worker drains it; declare a schedule and install
   `terp-cap-scheduler-apscheduler` (and keep the schedule ledger in the database) and the
-  scheduler fires it. The worker scales (`docker compose up --scale worker=3`); the scheduler
+  scheduler fires it, also where the jobs run on Celery (ADR 0280). The worker scales (`docker compose up --scale worker=3`); the scheduler
   stays one. An external cron calls `terp jobs run <job>` and declares no schedule, or each tick
   fires twice. `terp verify --only production-readiness` fails when the control plane declares
-  work and the profile runs no process for the engine installed (`terp jobs worker`, a Celery
-  worker, `terp jobs scheduler`, or beat with a Celery worker to run its ticks), and when
+  work and the profile runs no process for it (`terp jobs worker` or a Celery worker for a job,
+  `terp jobs scheduler` for a schedule), and when
   `compose.runtime-role.yml` names a service the profile does not define, which Compose refuses:
   an app on `"build": "generated"` declares the two units and renders. The reference app
   (`apps/reference`) runs both, and a companion service, in both of its compose profiles.

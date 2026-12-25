@@ -139,7 +139,6 @@ BACKEND (Python)                      FRONTEND (per stack, e.g. @terpjs/react, @
   terp-cap-redis        (pip) — shared Idempotency/Throttle/Cache stores (ADR 0078)
   terp-cap-jobs-celery  (pip)
   terp-cap-scheduler-apscheduler (pip)
-  terp-cap-scheduler-celery-beat (pip)
   terp-migrations       (pip) — packaged migration engine (ADR 0027)
   terp-arch             (pip, dev) — the fitness harness (parameterised over app/)
 ```

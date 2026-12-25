@@ -6,7 +6,7 @@ cron", without naming a scheduler engine. It sits beside the jobs seam (ADR 0043
 that sits beside the event bus: a :class:`ScheduleDefinition` references a typed
 :class:`~terp.core.JobDefinition` (never a bare string), a :class:`ScheduleCatalog` indexes
 them and rejects duplicates, and a :class:`Scheduler` ABC is the one method an engine adapter
-(APScheduler in-process under ``terp jobs scheduler``, or Celery beat) fills.
+(APScheduler, under ``terp jobs scheduler``) fills.
 
 ``terp.core`` is layer 0, so this module imports **no** scheduler engine (no ``apscheduler``
 / ``celery`` / ``croniter``): the cron string is opaque here and parsed by the adapter. A
@@ -122,8 +122,8 @@ class ScheduleDefinition:
     parses it, as a crontab line has it: five fields, and in the last one 0 and 7 are Sunday,
     1 is Monday and ``1-5`` is ``mon-fri``, whatever the engine underneath counts from. ``payload_factory`` produces the payload to enqueue each tick (``None`` →
     the job's empty/default payload), so a schedule whose payload depends on "now" stays
-    dynamic — an adapter re-evaluates it each fire (both shipped adapters route every tick
-    through this factory rather than freezing a payload at registration).
+    dynamic — an adapter re-evaluates it each fire (it routes every tick through this
+    factory rather than freezing a payload at registration).
 
     *misfire* is required and keyword-only: what a tick that fell due while no scheduler ran
     should become is a property of the work, which only its author knows (ADR 0191).
@@ -215,13 +215,13 @@ class ScheduleCatalog:
 class Scheduler(ABC):
     """A backend that triggers a :class:`ScheduleDefinition` on its cron (the engine seam).
 
-    The one method an adapter implements (APScheduler in-process, Celery beat, …). The kernel
+    The one method an adapter implements (APScheduler, the one that ships). The kernel
     never runs a scheduler — a scheduler is a separate process (like the outbox worker), so a
     deployment builds the app to configure the live :class:`ScheduleCatalog`, then a chosen
     adapter :meth:`register_all` + starts it. A cron outside the app declares no schedule: it
     calls ``terp jobs run <job>`` (ADR 0227). :func:`trigger_schedule` fires one schedule once.
-    Both shipped adapters settle each tick through :func:`settle_schedule`, so a schedule's
-    misfire policy holds whichever engine fires it.
+    An adapter settles each tick through :func:`settle_schedule`, so a schedule's misfire
+    policy holds whichever engine fires it.
     """
 
     @abstractmethod

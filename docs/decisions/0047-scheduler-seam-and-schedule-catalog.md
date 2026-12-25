@@ -4,6 +4,8 @@
   (`terp jobs scheduler` or Celery beat), which the template's production profile runs; the
   external trigger of §3 no longer fires a declared schedule, but calls `terp jobs run <job>`
   for work that declares none. The `terp jobs schedule` command §3 anticipated was not built.
+  [ADR 0280](0280-one-engine-fires-schedules.md) retires the Celery beat adapter: `terp jobs scheduler`
+  is the one process that fires a declared schedule.
 - Date: 2026-06-30
 - Phase: async/jobs design Phase 4 prerequisite (the working design doc's §11)
 - Relates to: ADR 0043 (the jobs seam — a schedule references a typed `JobDefinition` and

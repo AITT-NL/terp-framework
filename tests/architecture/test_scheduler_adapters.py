@@ -1,32 +1,30 @@
-"""Capability gate for the scheduler engine adapters (ADR 0048): APScheduler + Celery beat.
+"""Capability gate for the scheduler engine adapter (ADR 0048): APScheduler, the one engine
+that fires a schedule (ADR 0280).
 
-Both adapters build on the core scheduler seam (ADR 0047) and fire a
+The adapter builds on the core scheduler seam (ADR 0047) and fires a
 :class:`~terp.core.ScheduleDefinition` on its cron by **enqueuing its job through the typed
-chokepoint** (:func:`~terp.core.trigger_schedule`) — so the SAME schedule fires identically
-whichever engine is wired (the design's §11). These suites run the adapters broker-free (a fake
-APScheduler that captures the registered job; a real Celery app whose registered tick task is
-invoked directly), proving the tick reaches the active :class:`~terp.core.JobQueue`. The
-adapters wrap a heavy engine, so they live in their own suite and are omitted from the core
-``--cov=terp`` gate (the design's §16).
+chokepoint** (:func:`~terp.core.trigger_schedule`), so a schedule reaches whichever
+:class:`~terp.core.JobQueue` the app has: the outbox here, and a Celery broker as well. The
+suite runs it without an engine of its own (a fake APScheduler that captures the registered
+job). The adapter wraps a heavy engine, so it lives in its own suite and is omitted from the
+core ``--cov=terp`` gate (the design's §16).
 
 ADR 0191: each tick settles through :func:`~terp.core.settle_schedule` and the active
 :class:`~terp.core.ScheduleLedger`, so a scheduler restarted across a cron time applies the
-schedule's misfire policy. Proven here with each adapter over the outbox's
-``DatabaseScheduleLedger`` and ``OutboxJobQueue`` on one SQLite file: two adapter instances
-share nothing but that database, which is all a restarted scheduler process shares with the
-one before it.
+schedule's misfire policy. Proven here over the outbox's ``DatabaseScheduleLedger`` and
+``OutboxJobQueue`` on one SQLite file: two adapter instances share nothing but that database,
+which is all a restarted scheduler process shares with the one before it.
 """
 
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from celery import Celery
-from celery.schedules import crontab
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from terp.core import (
@@ -38,12 +36,12 @@ from terp.core import (
     Misfire,
     ScheduleCatalog,
     ScheduleDefinition,
-    Scheduler,
     get_session,
 )
 from terp.core.db import _isolated_test_engine
 from terp.core.jobs import configure_jobs
 
+from terp.capabilities.jobs_celery import TERP_JOB_TASK, CeleryJobQueue
 from terp.capabilities.outbox import (
     DatabaseScheduleLedger,
     OutboxJobQueue,
@@ -51,8 +49,6 @@ from terp.capabilities.outbox import (
     ScheduleFire,
 )
 from terp.capabilities.scheduler_apscheduler import ApschedulerScheduler
-from terp.capabilities.scheduler_celery_beat import CeleryBeatScheduler
-from terp.capabilities.scheduler_celery_beat.scheduler import _to_crontab
 
 
 class _Payload(BaseSchema):
@@ -147,32 +143,24 @@ def _outcomes(engine) -> dict[str, str]:  # type: ignore[no-untyped-def]
 
 
 # --------------------------------------------------------------------------- #
-# the session both adapters document
+# the session the adapter documents
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize(
-    "adapter",
-    [
-        lambda sessions, clock: ApschedulerScheduler(
-            sessions, scheduler=_FakeAps(), ledger=DatabaseScheduleLedger(), clock=clock
-        ),
-        lambda sessions, clock: CeleryBeatScheduler(
-            Celery("documented"), sessions, ledger=DatabaseScheduleLedger(), clock=clock
-        ),
-    ],
-    ids=["apscheduler", "celery-beat"],
-)
 def test_a_tick_is_settled_on_the_session_app_code_may_use(
-    outbox_db, tmp_path: pathlib.Path, adapter: Callable[..., Scheduler]
+    outbox_db, tmp_path: pathlib.Path
 ) -> None:
     """App code has no engine to build a session from (``no_raw_connection_access``). The
     guarded session of ``terp.core.get_session`` carries a tick's job and its record."""
     job = _job()
     configure_jobs(JobCatalog([job]), queue=OutboxJobQueue())
-    # A name of its own: Celery shares a task by name with every later app of the process.
     schedule = _schedule(job, name="documented.session", cron="0 * * * *")
     clock = _Clock(_at(8, 50))
     with _isolated_test_engine(f"sqlite:///{tmp_path / 'scheduler.db'}"):
-        scheduler = adapter(contextmanager(get_session), clock)
+        scheduler = ApschedulerScheduler(
+            contextmanager(get_session),
+            scheduler=_FakeAps(),
+            ledger=DatabaseScheduleLedger(),
+            clock=clock,
+        )
         scheduler.register_all(ScheduleCatalog([schedule]))
         scheduler.catch_up()
         assert (_queued(outbox_db), _outcomes(outbox_db)) == (0, {schedule.name: "baseline"})
@@ -421,229 +409,36 @@ def test_a_tick_the_engine_ran_late_is_a_misfire_too(outbox_db) -> None:
     assert _outcomes(outbox_db) == {"reports.hourly": "late", "reminders.hourly": "skipped"}
 
 
-# --------------------------------------------------------------------------- #
-# Celery-beat adapter
-# --------------------------------------------------------------------------- #
-def test_celery_beat_builds_a_beat_entry_and_tick_task(session_factory) -> None:
-    job = _job()
-    queue = _CapturingQueue()
-    configure_jobs(JobCatalog([job]), queue=queue)
-    app = Celery("terp-beat-test")
-    beat = CeleryBeatScheduler(app, session_factory, clock=_Clock(_at(2, 0, 3)))
-    beat.register_all(ScheduleCatalog([_schedule(job)]))
-
-    entry = beat.beat_schedule["sync.customers.nightly"]
-    assert entry["task"] == "terp.schedule.sync.customers.nightly"
-    assert isinstance(entry["schedule"], crontab)
-    # The tick task is registered on the Celery app; firing it enqueues through the seam.
-    assert "terp.schedule.sync.customers.nightly" in app.tasks
-    assert app.tasks["terp.schedule.sync.customers.nightly"].run() == "captured"
-    assert queue.envelopes[0].name == "sync.customers.pull"
-    assert queue.envelopes[0].payload == {"label": "tick"}
-    assert app.tasks["terp.schedule.sync.customers.nightly"].run() is None, "already settled"
-
-
-def test_celery_beat_install_merges_onto_the_app_config(session_factory) -> None:
-    job = _job()
-    configure_jobs(JobCatalog([job]))
-    app = Celery("terp-beat-install-test")
-    app.conf.beat_schedule = {"pre-existing": {"task": "x", "schedule": 60.0}}
-    beat = CeleryBeatScheduler(app, session_factory)
-    beat.register(_schedule(job))
-    beat.install()
-    assert "pre-existing" in app.conf.beat_schedule  # existing entries preserved
-    assert "sync.customers.nightly" in app.conf.beat_schedule
-
-
-#: What a shelf planted at a fixed name ran when beat unpickled it (ADR 0218).
-_UNPICKLED: list[str] = []
-
-
-def _ran_when_unpickled(label: str) -> str:
-    _UNPICKLED.append(label)
-    return label
-
-
-class _PlantedPayload:
-    """What another local user could plant in a shared directory: unpickling it runs a call."""
-
-    def __reduce__(self) -> tuple[object, tuple[str]]:
-        return _ran_when_unpickled, ("planted",)
-
-
-def test_celery_beat_keeps_its_schedule_in_memory_unless_the_app_names_a_scheduler_or_a_file(
-    session_factory, tmp_path, monkeypatch
+def test_a_schedule_of_an_app_on_celery_reaches_its_broker(
+    outbox_db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ADR 0218: Celery's default scheduler opens a schedule file in beat's working directory,
-    which the production image's user cannot write, and reads it with shelve, which unpickles
-    it. Where the app chose neither a scheduler nor a file, install() has beat keep its schedule
-    in memory: nothing is made when the app loads or while beat runs, nothing is left when it
-    stops, and nothing anyone planted is read. The ledger settles each tick and catch_up()
-    covers a restart, so the file had nothing to add. A scheduler or a file the app names is
-    kept."""
-    import dbm
-    import pickle
-    import tempfile
+    """ADR 0280: an app whose jobs run on Celery needs no beat. `terp jobs scheduler` fires its
+    schedules, late ones as well, and each job goes to the broker as the task that a Celery
+    worker registers."""
+    sent: list[tuple[str, dict]] = []
 
-    from celery.beat import PersistentScheduler, Service
-    from celery.beat import Scheduler as InMemoryScheduler
+    class _Sent:
+        id = "celery-id"
 
-    from terp.capabilities.scheduler_celery_beat.scheduler import (
-        CELERY_DEFAULT_SCHEDULE_FILENAME,
-        CELERY_DEFAULT_SCHEDULER,
-        IN_MEMORY_SCHEDULER,
-    )
+    def send_task(name: str, *, kwargs: dict, queue: str) -> _Sent:
+        sent.append((name, kwargs["envelope"]))
+        return _Sent()
 
-    def built_by_beat(app: Celery, **options: str):
-        # As `celery beat` builds it: Beat reads the config and the -S / -s options, and the
-        # service resolves the scheduler and opens it.
-        beat = app.Beat(**options)
-        return Service(app, scheduler_cls=beat.scheduler_cls, schedule_filename=beat.schedule).get_scheduler()
-
+    app = Celery("terp-schedules-on-celery")
+    monkeypatch.setattr(app, "send_task", send_task)
     job = _job()
-    configure_jobs(JobCatalog([job]))
-    temp = tmp_path / "tmp"
-    temp.mkdir()
-    cwd = tmp_path / "srv"
-    cwd.mkdir()
-    state = tmp_path / "state"
-    state.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(temp))
-    monkeypatch.chdir(cwd)
-    # Another user got there first: under Celery's name in the shared directory and in the
-    # working directory, a database whose `entries` holds a pickle, the shape shelve reads back.
-    for where in (temp, cwd):
-        with dbm.open(str(where / CELERY_DEFAULT_SCHEDULE_FILENAME), "c") as planted:
-            planted[b"entries"] = pickle.dumps(_PlantedPayload())
-    there = {where: sorted(where.iterdir()) for where in (temp, cwd)}
-    _UNPICKLED.clear()
+    configure_jobs(JobCatalog([job]), queue=CeleryJobQueue(app))
+    clock = _Clock(_at(9, 0, 5))
+    fake = _FakeAps()
+    scheduler = _aps(outbox_db, clock, fake)
+    scheduler.register_all(ScheduleCatalog(_hourly(job)))
+    scheduler.start()
+    assert [name for name, _envelope in sent] == [TERP_JOB_TASK] * 2, "nine o'clock, for both"
+    assert {envelope["name"] for _name, envelope in sent} == {job.name}
+    assert {envelope["payload"]["label"] for _name, envelope in sent} == {"tick"}
 
-    app = Celery("terp-beat-schedule-test")
-    assert (app.conf.beat_scheduler, app.conf.beat_schedule_filename) == (
-        CELERY_DEFAULT_SCHEDULER,
-        CELERY_DEFAULT_SCHEDULE_FILENAME,
-    ), "Celery's defaults moved"
-    beat = CeleryBeatScheduler(app, session_factory)
-    beat.register(_schedule(job))
-    beat.install()
-    assert app.conf.beat_scheduler == IN_MEMORY_SCHEDULER
-    assert {where: sorted(where.iterdir()) for where in there} == there, "nothing is made when the app loads"
-
-    scheduler = built_by_beat(app)
-    assert type(scheduler) is InMemoryScheduler
-    assert "sync.customers.nightly" in scheduler.schedule, "beat holds the schedule, in memory"
-    scheduler.close()
-    assert _UNPICKLED == [], "beat read nothing anyone could have put there"
-    assert {where: sorted(where.iterdir()) for where in there} == there, "nothing is left when beat stops"
-    # -s alone is ignored, as install() says; a file takes a scheduler that keeps one.
-    assert type(built_by_beat(app, schedule=str(state / "ignored"))) is InMemoryScheduler
-    assert list(state.iterdir()) == []
-    at_the_command_line = built_by_beat(app, scheduler=CELERY_DEFAULT_SCHEDULER, schedule=str(state / "cli"))
-    assert type(at_the_command_line) is PersistentScheduler
-    at_the_command_line.close()
-
-    # A scheduler the app names is its own.
-    named = Celery("terp-beat-schedule-named")
-    named.conf.beat_scheduler = "some.module:SomeScheduler"
-    CeleryBeatScheduler(named, session_factory).install()
-    assert named.conf.beat_scheduler == "some.module:SomeScheduler"
-
-    # So is a file: beat keeps its schedule there, with Celery's own scheduler.
-    own = Celery("terp-beat-schedule-own")
-    own.conf.beat_schedule_filename = str(state / "beat")
-    CeleryBeatScheduler(own, session_factory).install()
-    assert (own.conf.beat_scheduler, own.conf.beat_schedule_filename) == (CELERY_DEFAULT_SCHEDULER, str(state / "beat"))
-    kept = built_by_beat(own)
-    assert type(kept) is PersistentScheduler
-    kept.close()
-    assert any(entry.name.startswith("beat") for entry in state.iterdir())
-
-
-def test_celery_beat_catches_up_at_start_and_says_an_ignored_schedule_file(
-    session_factory, tmp_path, monkeypatch, caplog
-) -> None:
-    """ADR 0218 (owner decision 2026-11-21): install() connects catch_up() to beat_init, so
-    beat settles the time it was down whenever it starts, and says so when it was given a
-    schedule file (-s) that the in-memory scheduler ignores. Only this app's beat is acted on."""
-    import logging
-
-    from celery.beat import Service
-    from celery.signals import beat_init
-
-    from terp.capabilities.scheduler_celery_beat.scheduler import CELERY_DEFAULT_SCHEDULER
-
-    def started(app: Celery, **options: str) -> None:
-        # As `celery beat` starts: the scheduler is built, then beat_init is sent.
-        beat = app.Beat(**options)
-        service = Service(app, scheduler_cls=beat.scheduler_cls, schedule_filename=beat.schedule)
-        scheduler = service.scheduler
-        beat_init.send(sender=service)
-        scheduler.close()
-
-    monkeypatch.chdir(tmp_path)
-    job = _job()
-    configure_jobs(JobCatalog([job]))
-    app = Celery("terp-beat-init-test")
-    beat = CeleryBeatScheduler(app, session_factory, task_prefix="terp.init.")
-    beat.register(_schedule(job))
-    calls: list[str] = []
-    monkeypatch.setattr(beat, "catch_up", lambda: calls.append("caught up") or [])
-    beat.install()
-    beat.install()  # wired once, however often install() runs
-    with caplog.at_level(logging.WARNING, logger="terp.capabilities.scheduler_celery_beat"):
-        started(app)
-        assert calls == ["caught up"], "beat settles the time it was down when it starts"
-        assert "schedule file" not in caplog.text
-        started(app, schedule=str(tmp_path / "ignored"))
-        assert calls == ["caught up"] * 2
-        assert f"celery beat was given the schedule file {tmp_path / 'ignored'}" in caplog.text
-        assert "-S celery.beat:PersistentScheduler -s <path>" in caplog.text
-        caplog.clear()
-        started(app, scheduler=CELERY_DEFAULT_SCHEDULER, schedule=str(tmp_path / "kept"))
-        assert "schedule file" not in caplog.text, "a file its scheduler keeps is not ignored"
-        started(Celery("terp-beat-init-other"))
-    assert len(calls) == 3, "another app's beat is not this scheduler's to settle"
-
-
-def test_to_crontab_parses_five_fields_and_rejects_others() -> None:
-    parsed = _to_crontab("30 4 * * 1")
-    assert isinstance(parsed, crontab)
-    assert parsed.minute == {30} and parsed.hour == {4}
-    with pytest.raises(ValueError, match="5-field cron"):
-        _to_crontab("* * *")
-
-
-def test_a_restarted_beat_applies_each_schedule_s_misfire_policy(outbox_db) -> None:
-    """The same restart on Celery beat: a tick beat fires late on start is settled as the
-    misfire it is, and `catch_up` (from beat_init) settles a gap beat never fires for."""
-    job = _job()
-    configure_jobs(JobCatalog([job]), queue=OutboxJobQueue())
-    catalog = ScheduleCatalog(_hourly(job))
-
-    def beat(app: Celery, at: datetime, prefix: str) -> CeleryBeatScheduler:
-        # Its own task prefix: Celery shares a task registered under one name across every
-        # app in a process, and these two stand for two processes.
-        started = CeleryBeatScheduler(
-            app,
-            lambda: Session(outbox_db),
-            task_prefix=prefix,
-            ledger=DatabaseScheduleLedger(),
-            clock=_Clock(at),
-        )
-        started.register_all(catalog)
-        return started
-
-    first = beat(Celery("terp-beat-first"), _at(9, 0, 4), "first.")
-    assert [result.outcome for result in first.catch_up()] == ["fired", "fired"]
-
-    app = Celery("terp-beat-second")
-    second = beat(app, _at(11, 30), "second.")
-    # Beat's own catch-up fires the reports tick late on start: the ledger calls it late.
-    assert app.tasks["second.reports.hourly"].run() is not None
-    settled = {result.schedule: result.outcome for result in second.catch_up()}
-    assert settled == {"reports.hourly": None, "reminders.hourly": "skipped"}
-    assert _records(outbox_db) == {
-        "reports.hourly": (_at(11), "late", 2),
-        "reminders.hourly": (_at(11), "skipped", 2),
-    }
-    assert _queued(outbox_db) == 3
+    clock.now = _at(11, 30)
+    restarted = _aps(outbox_db, clock)
+    restarted.register_all(ScheduleCatalog(_hourly(job)))
+    assert [result.job_id for result in restarted.catch_up()] == ["celery-id", None]
+    assert len(sent) == 3, "the late run is sent once, and the skipped one is not"

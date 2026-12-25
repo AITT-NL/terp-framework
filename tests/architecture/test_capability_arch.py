@@ -56,7 +56,6 @@ _BUDGETED_CAPS = (
     "webhooks",
     "files",
     "scheduler_apscheduler",
-    "scheduler_celery_beat",
     "sync",
     "redis",
     "realtime",

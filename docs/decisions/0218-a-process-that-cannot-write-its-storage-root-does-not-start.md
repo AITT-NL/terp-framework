@@ -5,7 +5,8 @@
   warning), `apps/example/tests/test_files_api.py` (a late failure answers 502),
   `tests/architecture/test_prod_profile.py` and `test_production_boot.py` (the example's image
   and volume, and the lanes that store a real file), `test_cli_maintenance_sources.py` (the
-  maintenance finding) and `test_scheduler_adapters.py` (Celery beat's schedule file).
+  maintenance finding). Amended on 2026-12-25 by [ADR 0280](0280-one-engine-fires-schedules.md):
+  decision 8 has nothing left to decide, because the Celery beat adapter is retired.
 - **Date:** 2026-11-20.
 - **Relates:** the startup comparison of
   [ADR 0212](0212-an-app-compares-the-routes-it-serves-with-its-record-before-it-serves.md),

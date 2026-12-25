@@ -1072,9 +1072,9 @@ Background jobs (terp.core.enqueue + JobCatalog)
   Inspect the declared jobs:  terp jobs list   /   terp inspect jobs.
 - Declare a schedule (ScheduleDefinition: a cron + a catalog JobDefinition + a misfire
   policy) on the control plane (ControlPlane(schedules=ScheduleCatalog([...]))); boot
-  validates each schedule's job against the JobCatalog. Run schedules in-process with
-  `terp jobs scheduler` (APScheduler; needs terp-cap-scheduler-apscheduler) or via Celery
-  beat — each cron tick enqueues through the same typed seam, so a scheduled job stays
+  validates each schedule's job against the JobCatalog. `terp jobs scheduler` fires them
+  (APScheduler; needs terp-cap-scheduler-apscheduler), also where the jobs run on Celery:
+  each cron tick enqueues through the same typed seam, so a scheduled job stays
   audited + system-actor stamped.
 - A cron counts weekdays as a crontab does: 0 and 7 are Sunday, 1 is Monday, so "0 6 * * 1-5" is
   Monday to Friday. With a day of month as well as a weekday, a tick needs both.
@@ -1092,7 +1092,7 @@ Background jobs (terp.core.enqueue + JobCatalog)
                  require_durable_schedules=settings.is_production)
   The record commits in the same transaction as the outbox row the tick enqueued, so a
   crash leaves both or neither. `terp jobs scheduler` settles every schedule when it
-  starts. On Celery beat, call scheduler.catch_up() from beat's `beat_init` signal.
+  starts.
 - THE TWO LONG-RUNNING PROCESSES STOP CLEANLY AND BEAT. On SIGTERM or SIGINT, `terp jobs
   worker --forever` finishes the job it is running and gives the rest of its batch back
   (another worker takes it at once), and `terp jobs scheduler` lets its ticks in flight
@@ -1100,7 +1100,7 @@ Background jobs (terp.core.enqueue + JobCatalog)
   redelivered once its lease lapses, so a handler must tolerate running twice. Each loop beats
   into <tmp>/terp-<worker|scheduler>.heartbeat, with its bound (worker: max(--lease-seconds,
   --poll-seconds) + 30s; scheduler: 60s), and the profile probes it. With nothing to do (no
-  terp-cap-outbox; no schedule, or beat fires them) each logs why, unloads the app and waits.
+  terp-cap-outbox; no schedule declared) each logs why, unloads the app and waits.
 - On Celery, the Terp task acknowledges a message only after the job ran (acks_late,
   reject_on_worker_lost), so a killed worker's job is redelivered. Set
   worker_prefetch_multiplier=1, and on Redis a visibility_timeout above your longest job.

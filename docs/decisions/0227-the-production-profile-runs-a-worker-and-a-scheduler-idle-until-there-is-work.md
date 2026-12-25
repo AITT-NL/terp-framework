@@ -9,7 +9,10 @@
   durable job in the example's production stack. Amended on 2026-12-23 by
   [ADR 0262](0262-an-idle-worker-or-scheduler-gives-its-memory-back.md): an idle one no longer
   keeps the app in memory, and the scheduler also idles where an engine is installed and no
-  schedule is declared (decision 2 and the third consequence).
+  schedule is declared (decision 2 and the third consequence). Amended on 2026-12-25 by
+  [ADR 0280](0280-one-engine-fires-schedules.md): Celery beat fires no declared schedule, so what
+  decisions 2, 3, 7 and 8 say of it no longer holds, and `terp jobs scheduler` is asked for in every
+  app that declares one.
 - **Date:** 2026-11-26.
 - **Relates:** builds on [ADR 0181](0181-terp-supplies-the-inside-of-a-deployable.md) decision 1,
   which names the worker and the scheduler as processes of the shape Terp supplies, and on

@@ -283,7 +283,7 @@ declared schedule is fired by a scheduler process, which the template's producti
 + the kernel gate (`test_scheduling.py`), not an AST rule. The vendored core mirror is refreshed
 byte-exact and `terp.core` stays at 100% coverage. The scheduler **engine adapters** then shipped
 (ADR 0048): `terp-cap-scheduler-apscheduler` (an in-process `BackgroundScheduler`) and
-`terp-cap-scheduler-celery-beat` (a `beat_schedule` of tick tasks), each firing a schedule through
+`terp-cap-scheduler-celery-beat` (a `beat_schedule` of tick tasks; retired by ADR 0280), each firing a schedule through
 `trigger_schedule` so the same schedule runs identically whichever engine is wired — library caps
 that import their engine behind the seam under a governed marker, with their own broker-free suite
 (omitted from `--cov=terp`, like the Celery job adapter). The **`terp jobs scheduler` CLI**
@@ -1644,7 +1644,7 @@ complete. Suggested next sequence (object-level authz now done, ADR 0029):
   (`ScheduleDefinition` / `ScheduleCatalog` / `Scheduler` ABC / `trigger_schedule`,
   boot-validated against the `JobCatalog`); a declared schedule is fired by a scheduler
   process (ADR 0227). **Scheduler adapters shipped (ADR 0048):** `terp-cap-scheduler-apscheduler` (in-process)
-  + `terp-cap-scheduler-celery-beat` (a `beat_schedule` of tick tasks), both firing schedules
+  + `terp-cap-scheduler-celery-beat` (a `beat_schedule` of tick tasks; retired by ADR 0280), both firing schedules
   through `trigger_schedule`. **Scheduler CLI shipped (ADR 0049):** `terp jobs scheduler` runs the
   in-process scheduler daemon (sibling to `terp jobs run` / `worker`). Deferred to later ADRs: the
   `terp-cap-sync` consumer capability, the workflow-engine port, and the Azure SB / Redis adapters.
