@@ -8,6 +8,11 @@
 // fails. Keep the block bodies byte-identical to the guide (modulo indentation).
 import { useMemo } from "react";
 
+import { defineModuleManifest } from "@terpjs/contract";
+
+import { Authorized, useCan } from "../Authorized";
+import { Link } from "../typography";
+import { Button } from "../ui/Button";
 import { DataView, InMemoryDataViewRepository } from "../dataview";
 import type { DataViewColumn } from "../dataview";
 
@@ -38,4 +43,40 @@ export function GuideDataViewSnippet({ rows }: { rows: Row[] }) {
     <DataView repository={repo} columns={columns} viewId="notes.list" />
     // terp-guide-snippet-end
   );
+}
+
+export const guideManifest = defineModuleManifest({
+  name: "invoices",
+  routes: [
+    // terp-guide-snippet: frontend
+    { path: "/invoices/new", view: "InvoiceForm", role: "editor" },
+    // terp-guide-snippet-end
+  ],
+});
+
+export function GuideWriteLinkSnippet() {
+  return (
+    // terp-guide-snippet: frontend
+    <Authorized action="write" module="invoices">
+      <Link to="/invoices/new">New invoice</Link>
+    </Authorized>
+    // terp-guide-snippet-end
+  );
+}
+
+export function GuideGrantSnippet({ approve }: { approve: () => void }) {
+  return (
+    // terp-guide-snippet: frontend
+    <Authorized action="write" module="invoices" permission="invoices.approve">
+      <Button onClick={approve}>Approve</Button>
+    </Authorized>
+    // terp-guide-snippet-end
+  );
+}
+
+export function GuideConditionSnippet() {
+  // terp-guide-snippet: frontend
+  const mayWrite = useCan("write", "invoices");
+  // terp-guide-snippet-end
+  return mayWrite ? <Button>Save</Button> : null;
 }
