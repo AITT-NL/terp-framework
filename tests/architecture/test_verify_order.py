@@ -23,7 +23,7 @@ from typing import Any
 
 import pytest
 
-from terp.cli import cpus, verify
+from terp.cli import cpus, programs, verify
 from terp.cli.verify import PROFILES, VerifyCheck, run_verify_command
 
 #: How long a stand-in waits for another one before the test is red.
@@ -348,8 +348,9 @@ class Hanging:
         with subprocess.Popen(
             [sys.executable, "-c", _HANGS, "first", _HANGS], stdout=subprocess.PIPE, text=True, start_new_session=True,
         ) as program:
-            assert program.stdout is not None and program.stdout.readline() == "both\n"
-            self.at_work.set()
+            assert program.stdout is not None
+            if program.stdout.readline():  # else it was ended before it could say so
+                self.at_work.set()
             program.stdout.read()  # it ends when neither of the two is there any more
         self.codes.append(program.returncode)
         return program.returncode, "what a program says that was ended"
@@ -435,6 +436,13 @@ def test_a_program_that_was_there_before_the_run_goes_on(run) -> None:
             run(2).of("env-seams", "rule-bounds", rule_bounds=hanging, env_seams=hanging.interrupt)
         before.communicate("\n", timeout=PATIENCE)
     assert (before.returncode, hanging.codes) == (0, [-signal.SIGKILL])
+
+
+@pytest.mark.parametrize("there_is_a_proc", [True, False])
+def test_each_process_is_found_with_its_parent(tmp_path, there_is_a_proc) -> None:
+    """macOS has no ``/proc``; there ``ps`` says it."""
+    found = programs._processes(*([] if there_is_a_proc else [tmp_path]))
+    assert (os.getpid(), os.getppid()) in found
 
 
 def test_who_asks_for_a_run_keeps_its_own_way_with_ctrl_c(run) -> None:

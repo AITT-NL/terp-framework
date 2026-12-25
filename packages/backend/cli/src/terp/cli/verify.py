@@ -2095,7 +2095,7 @@ def run_verify_command(
                         print(f"    {'':<12}{line}")
         return 0
 
-    def run_one(check: VerifyCheck) -> dict[str, object]:
+    def run_one(check: VerifyCheck) -> tuple[dict[str, object], str]:
         say(f"verify: {check.id} ({check.command})")
         reports: list[dict] = []
         extra: dict[str, object] = {}
@@ -2168,7 +2168,6 @@ def run_verify_command(
         said += "" if applicable else f" ({NOT_APPLICABLE})"
         if fmt == "text" and (not ok or output.startswith(NOTE_PREFIX)):
             said += f"\n{output[-_OUTPUT_TAIL_CHARS:]}"
-        say(said)
         return {
             "id": check.id,
             "category": check.category,
@@ -2180,7 +2179,7 @@ def run_verify_command(
             "output_tail": output[-_OUTPUT_TAIL_CHARS:],
             "reports": reports,
             **extra,
-        }
+        }, said
 
     with one_inspection(project_root, checks):
         results = run_in_lines(checks, run_one)
