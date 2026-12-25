@@ -17,6 +17,10 @@ it("opens", async () => {
   vi.stubGlobal("fetch", async () => new Response(null, { status: 401 }));
   const html = new DOMParser().parseFromString(page, "text/html");
   expect(html.querySelector("script[type='module'][src$='src/main.tsx']"), "index.html starts the app").not.toBeNull();
+  // What stands on the page's own tags, such as the language: an app can read that at its start.
+  for (const tag of ["documentElement", "body"] as const) {
+    for (const { name, value } of html[tag].attributes) document[tag].setAttribute(name, value);
+  }
   document.head.append(...html.head.children);
   document.body.append(...html.body.children);
   // A text that index.html shows until the app does, such as "Loading", is not the app.
