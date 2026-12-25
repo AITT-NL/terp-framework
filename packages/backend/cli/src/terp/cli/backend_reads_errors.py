@@ -39,8 +39,8 @@ _SAME_TYPE = ("abs", "ceil", "first_value", "floor", "lag", "last_value", "lead"
 #: Errors in the app's own code, whichever database their words name.
 _CODE_ERRORS = (AttributeError, ImportError, NameError)
 
-#: Where SQLAlchemy turns a value into what SQLite stores, and back.
-_DRIVER = ("/sqlalchemy/engine/", "/sqlalchemy/dialects/sqlite/")
+#: Where SQLAlchemy turns a value into what SQLite stores, and back. ``cyextension`` is of 2.0.
+_DRIVER = ("/sqlalchemy/engine/", "/sqlalchemy/cyextension/", "/sqlalchemy/dialects/sqlite/")
 
 
 def type_functions() -> None:
