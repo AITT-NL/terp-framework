@@ -299,7 +299,7 @@ pathlib.Path({str(tmp_path / "app.pid")!r}).write_text(str(os.getpid()))
 time.sleep(600)
 """})
     code, text = _verify(never, limit=8)
-    assert code == 1 and "the app could not be composed and migrated within 8 seconds" in text, text
+    assert code == 124 and "the app could not be composed and migrated within 8 seconds" in text, text
     assert gone(int((tmp_path / "app.pid").read_text(encoding="utf-8")))
 
     monkeypatch.setenv("FAKE_SLEEP", "600")
