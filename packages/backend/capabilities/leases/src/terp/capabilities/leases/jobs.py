@@ -4,7 +4,7 @@ A reaper that only exists as a CLI command is a reaper somebody has to remember 
 schedule, and "nothing reaped the stale claim" looks exactly like "the work is still
 coming". So the cycle is a typed :class:`~terp.core.JobDefinition` the ``leases`` module
 declares: mounting the module registers it, and it then runs through whatever an app
-already operates — the APScheduler process, Celery beat, a Kubernetes ``CronJob`` calling
+already operates — ``terp jobs scheduler``, a Kubernetes ``CronJob`` calling
 ``terp jobs run leases.reap``, or ``terp leases reap`` directly. There is no new daemon to
 deploy, which is the whole reason it is a job and not a thread.
 

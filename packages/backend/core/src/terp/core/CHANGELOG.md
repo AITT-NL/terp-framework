@@ -432,8 +432,27 @@ decision, 0001 onwards.
   (`mkdtempSync`). `frontend-diff-mutation` runs several copies of the tests at the same time, and in
   one shared folder they change each other's files and the answer.
 
+- **`terp jobs scheduler` is the one process that fires declared schedules, and
+  `terp-cap-scheduler-celery-beat` is removed.** An app whose jobs run on Celery does not need Celery
+  beat: the scheduler puts each job on the queue the app has, so its Celery workers run it as before.
+  The scheduler now idles only when the app declares no schedule, and `terp verify --only
+  production-readiness` asks for `terp jobs scheduler` in every app that declares one. The Celery job
+  queue, `terp-cap-jobs-celery`, stays (ADR 0280).
+
 ### Upgrade notes
 
+- **An app that installs `terp-cap-scheduler-celery-beat`** has to replace it. The upgrade stops with
+  "No solution found" until you do, because the package is not released any more. Every other app has
+  nothing to do (ADR 0280).
+  1. `uv remove terp-cap-scheduler-celery-beat` and `uv add terp-cap-scheduler-apscheduler`.
+  2. Take `CeleryBeatScheduler(...)` out of your code, with its `register_all` and `install()`. Your
+     schedules in the control plane stay as they are.
+  3. In `docker-compose.prod.yml`, remove the service that runs `celery ... beat`, or `-B` from the
+     worker, unless that beat has entries of its own. The template's `scheduler` service, which was
+     idle, now fires the schedules. Keep it at one instance, and keep the Celery worker.
+  4. If your Celery app sets a `timezone`, set the same one as `TZ` for the `scheduler` service, for
+     example in `.app.scheduler.env`. Beat read a cron in that time zone. `terp jobs scheduler` reads
+     it in the one of its container, which is UTC without `TZ`.
 - **If your control plane declares `retention_days`, audit rows older than that are now deleted,
   starting 7 days after the upgrade. This cannot be undone.** `terp migrate upgrade` says how many
   rows that is, and from when. To keep everything, take the value out of `AuditPolicy(...)`, or

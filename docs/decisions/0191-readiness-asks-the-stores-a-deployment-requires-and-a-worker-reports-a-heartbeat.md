@@ -191,7 +191,8 @@ does.
   APScheduler to run a late tick rather than drop it after its one-second grace, so the policy
   decides whether the scheduler was down or merely slow. The Celery-beat adapter's tick settles
   through the ledger, so a tick beat fires late on start is the misfire it is, and
-  `catch_up()`, called from beat's `beat_init`, settles a gap beat never fires for.
+  `catch_up()`, called from beat's `beat_init`, settles a gap beat never fires for. (That adapter
+  is retired by [ADR 0280](0280-one-engine-fires-schedules.md).)
 - *Considered and rejected:* an APScheduler job store in the app's database (it pickles the
   job's callable, creates its table outside any migration history, and serves one engine); a
   distribution of its own for one table; the ledger in the scheduler adapter (it would serve
