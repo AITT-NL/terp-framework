@@ -34,7 +34,8 @@ runs.** It runs in `quick`, `full` and `release`, directly after `package-bounda
    takes.
 3. **The check has settings of its own.** The app's `[tool.ty]` and `ty.toml` have no effect on it,
    and `# type: ignore` hides nothing. `# ty: ignore` without a rule, or with one of the five, is red
-   itself, also as the second one of a comment, and so is `no_type_check`. A `# ty: ignore[<another rule>]` for an editor is left alone.
+   itself, also as the second one of a comment, and so is `no_type_check`. A
+   `# ty: ignore[<another rule>]` for an editor is left alone.
 4. **What the check cannot judge is red.** That is a missing ty or one outside `>=1.5.0,<1.6`, with
    the command that adds it; an answer it cannot read; a rule it does not know; and a module of
    `terp` that ty does not find, because a call to it is then not judged.
