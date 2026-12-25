@@ -156,7 +156,7 @@ runs after every turn of an agent, often with a screen half finished.
 | The screen needs another host, or another database | The check opens no connection to it |
 | The app asks its own web server for a file, such as `/config.json` | Only the API is served here. A stand-in for `fetch` in the setup file does not help: `fetch` is always the check's own |
 | A request answers 501 to 504 | A declared error of a system that is not there, as for the reads |
-| The screen uses a name that a browser has and jsdom lacks, such as `Worker`, or something jsdom says it cannot do | The note says where a stand-in goes |
+| The screen uses what a browser has and jsdom lacks: a name such as `Worker`, a function of `document`, `navigator` or `window`, the place, the camera or the clipboard, or something jsdom says it cannot do | The note says where a stand-in goes |
 | Node cannot load a package that a build can, such as one that imports a style sheet | The note names the package and the setting that loads it: `test.server.deps.inline` in `vitest.config.ts` |
 | The screen stays loading after it opened a socket or an event stream | Nothing arrives there in this check |
 | A route that declares `search` values fails without them | The app may only link to it with them |
@@ -169,11 +169,14 @@ That is at least three seconds, and longer on a busy machine. So a busy machine 
 slower. One limit is on the clock: a screen that still waits after 60 seconds is red, also when its
 answer is only slow.
 
-**A feature that jsdom lacks as a property is red until it has a stand-in.** The error then only says that
-something is undefined, as for a mistake of the app. The check fills in the common ones itself:
+**A feature that jsdom lacks is known by its error.** The check fills in the common ones itself:
 `matchMedia`, `ResizeObserver`, `IntersectionObserver`, scrolling, dialogs, `document.fonts`,
-`visualViewport`, `animate`, `getBBox`, `getClientRects` and `sendBeacon`. For another one, such as
-`navigator.geolocation`, the report says to put a stand-in in `frontend/vitest.setup.ts`.
+`visualViewport`, `animate`, `getBBox`, `getClientRects` and `sendBeacon`. For another one the error
+names what is missing, as in `Worker is not defined`. Where a part of `navigator` is missing, the error
+only holds what was asked of it: `getCurrentPosition`, or `writeText`. The check knows those of
+`geolocation`, `mediaDevices` and `clipboard`. Of any other part the error says that something is
+undefined, as for a mistake of the app. That is red until it has a stand-in, and the report says to put
+one in `frontend/vitest.setup.ts`.
 
 **The screens open no connection to another host.** `fetch` goes to the served app only. A web socket and
 an event stream open, and nothing arrives. `XMLHttpRequest` is taken away. A library that connects
