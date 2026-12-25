@@ -322,7 +322,10 @@ decision, 0001 onwards.
 
 - **A `<ResourceList>` of yours** shows its form and row actions to the same people as before. When
   people have a role in one module only, or when a module's policy asks more than an editor, add
-  `module="..."` (and `action="admin"`) to it.
+  `module="..."` (and `action="admin"`) to it. A list without `createPlaceholder`, `renderCreate` and
+  `renderActions` has nothing to hide, so leave it as it is. After such an edit
+  `terp rules exact-filter` and `terp rules order-number` can refuse the module as `custom`, because
+  they take only files that are as `terp` wrote them.
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
   `copier update` too. It tests the template's page, so delete it or write it for yours. Where the
   update leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page
