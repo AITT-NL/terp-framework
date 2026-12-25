@@ -661,6 +661,7 @@ describe("an id that was only guessed proves nothing", () => {
     ["/planning/:id", Fixed, rows, false],
     ["/orders/:orderNumber", Fixed, rows, false],
     ["/work/:tool", Fixed, [["/api/v1/tool_loans/", ROW], ["/api/v1/toolmakers/", OTHER]], false],
+    ["/work/:tool", Fixed, [["/api/v1/toolmakers/", ROW], ["/api/v1/people/", OTHER]], false],
     ["/orders/:id", Fixed, [["/api/v1/a/orders/", ROW], ["/api/v1/b/orders/", OTHER]], false],
     ["/desk/:id", Fixed, [["/api/v1/desk/orders/", ROW], ["/api/v1/desk/people/", OTHER]], false],
     ["/desk/:id", Fixed, [["/api/v1/desk/orders/", ROW]], false],
@@ -682,12 +683,27 @@ describe("an id that was only guessed proves nothing", () => {
   it("the table that the route names is tried first", async () => {
     const opened: string[] = [];
     const Opened = () => {
-      const id = useRouteParam("orderId" as never) as string;
+      const id = useRouteParam("editOrder" as never) as string;
       useEffect(() => void opened.push(id), [id]);
       return <Page title="Order">Text</Page>;
     };
-    await open({ "/": Home, "/orders/:orderId": Opened }, { rows: [rows[1]!, rows[0]!] });
+    await open({ "/": Home, "/desk/:editOrder": Opened }, { rows: [rows[1]!, rows[0]!] });
     expect(new Set(opened)).toEqual(new Set([ROW]));
+  });
+
+  it("what the check itself is the reason of is named with that reason, and no other row is tried", async () => {
+    const opened = new Set<string>();
+    const Works = () => {
+      const id = useRouteParam("id" as never) as string;
+      useEffect(() => {
+        opened.add(id);
+        new Worker("/work.js");
+      }, [id]);
+      return <Page title="Works">Text</Page>;
+    };
+    const found = await open({ "/": Home, "/planning/:id": Works }, { rows });
+    expect(found).toMatchObject({ red: [], notes: [expect.stringMatching(/^\/planning\/:id \(View1\).*: it throws ReferenceError: .*; not judged, it needs Worker, which /)] });
+    expect(opened.size).toBe(1);
   });
 });
 
