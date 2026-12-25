@@ -20,6 +20,8 @@ from typing import Any
 
 import pytest
 
+from terp.core import PermissionModel
+from terp.core.permissions import VIEWER
 from tests.architecture.backend_reads_apps import FIGURE, TOOLS, gone, part, project
 
 MORE = '''
@@ -95,7 +97,53 @@ def elsewhere():
     from starlette.responses import RedirectResponse
 
     return RedirectResponse("http://localhost.example.invalid/")
+
+
+@router.post("/saved", response_model=Figure)
+def saved():
+    return Figure(value=1)
 '''
+
+#: Notes that everybody may write, and that only their owner changes.
+NOTES = ("note", '''
+from terp.core import OwnedMixin, PermissionDeniedError
+from terp.core.permissions import VIEWER
+
+
+class Note(OwnedMixin, BaseTable, table=True):
+    __tablename__ = "note"
+    row_access: ClassVar[RowAccess] = RowAccess.owner_writes(reason="a test's notes, which every caller of the test reads")
+    title: str = Field(max_length=80)
+
+
+class NoteCreate(BaseSchema):
+    title: str = Field(max_length=80)
+
+
+class NoteUpdate(BaseUpdateSchema):
+    title: str | None = Field(default=None, max_length=80)
+
+
+class NoteRead(BaseSchema):
+    id: uuid.UUID
+    title: str
+
+
+class Notes(BaseService[Note, NoteCreate, NoteUpdate]):
+    model = Note
+
+
+router = build_crud_router(Notes(), read_schema=NoteRead, create_schema=NoteCreate, update_schema=NoteUpdate)
+
+
+@router.post("/moved", response_model=NoteRead)
+def moved():
+    raise PermissionDeniedError("Only the one who wrote it may hand it on.")
+
+
+module = ModuleSpec(name="notes", router=router, services=(Notes,), policy=Policy(read=VIEWER, write=VIEWER))
+''', '''sa.Column("title", sa.String(80), nullable=False),
+        sa.Column("owner_id", sa.Uuid(), nullable=False),''')
 
 
 class App:
@@ -104,11 +152,15 @@ class App:
     def __init__(self, found: dict[str, Any]) -> None:
         self.found = found
 
-    def ask(self, method: str, path: str, header: str = "x-terp-excuse") -> tuple[int, str | None, Any]:
-        """The status, one header and the answer of one request with the administrator's token."""
+    def ask(
+        self, method: str, path: str, header: str = "x-terp-excuse", token: str = "", body: Any = None
+    ) -> tuple[int, str | None, Any]:
+        """The status, one header and the answer of one request, with the administrator's token or another."""
         connection = http.client.HTTPConnection("127.0.0.1", self.found["port"], timeout=30)
         with contextlib.closing(connection):
-            connection.request(method, path, headers={"authorization": f"Bearer {self.found['token']}"})
+            connection.request(method, path, None if body is None else json.dumps(body), headers={
+                "authorization": f"Bearer {token or self.found['token']}", "content-type": "application/json",
+            })
             answer = connection.getresponse()
             return answer.status, answer.getheader(header), json.loads(answer.read() or "null")
 
@@ -127,7 +179,7 @@ def app(tmp_path_factory: pytest.TempPathFactory) -> Iterator[App | None]:
         yield None
         return
     folder = tmp_path_factory.mktemp("served")
-    root = project(folder / "project", {"figures": ("figure", FIGURE.replace("{more}", MORE), ""), "tools": TOOLS})
+    root = project(folder / "project", {"figures": ("figure", FIGURE.replace("{more}", MORE), ""), "tools": TOOLS, "notes": NOTES})
     with served(root, folder / "scratch") as running:
         yield running
 
@@ -142,7 +194,7 @@ def test_the_app_is_served_to_its_administrator_with_its_example_rows(app):
     status, excuse, page = _asked(app, "/api/v1/tools/")
     assert (status, excuse) == (200, None), page
     ids = [item["id"] for item in page["items"]]
-    assert len(ids) == app.found["rows"] == 2
+    assert len(ids) == 2 and app.found["rows"] == 4
     # Each path and the newest row it saved, which the screens try where no link leads to a route.
     saved = dict(app.found["saved"])
     assert saved["/api/v1/tools/"] in ids and saved["/api/v1/users/"] == _asked(app, "/api/v1/me/")[2]["id"]
@@ -195,6 +247,63 @@ def test_the_reason_goes_to_the_request_that_has_it_and_not_to_one_beside_it(app
         calls, fails = pool.map(lambda name: _asked(app, f"/api/v1/figures/{name}"), ("calls-beside", "fails-beside"))
     assert calls[0] == 500 and calls[1] is not None and calls[1].startswith("it%20calls%20rates"), calls
     assert (fails[0], fails[1]) == (500, None), fails
+
+
+def _lowest(app: App | None) -> dict[str, str]:
+    assert app is not None and "port" in app.found, "nothing serves an app to its screens"
+    assert "token" in app.found.get("lowest", {}), "nobody with the lowest role is there"
+    return app.found["lowest"]
+
+
+def test_somebody_with_the_lowest_role_is_told_from_the_administrator(app):
+    """Of the same tenant, so they see the same example rows; and with no permission."""
+    lowest = _lowest(app)
+    people = [app.ask("GET", "/api/v1/me/", token=token)[2] for token in (app.found["token"], lowest["token"])]
+    assert [(one["role_name"], one["role_rank"], one["permissions"]) for one in people] == [
+        ("admin", 30, ["vault.open"]), ("viewer", 10, []),
+    ]
+    assert lowest["role"] == "viewer"
+    pages = [app.ask("GET", "/api/v1/tools/", token=token)[2]["items"] for token in ("", lowest["token"])]
+    assert pages[0] == pages[1] and len(pages[0]) == 2
+
+
+def test_a_refusal_by_the_guard_says_what_it_asked_for(app):
+    """And no other one does: of one row, by the app's own code, of what is not there, or of a wrong value."""
+    token, note = _lowest(app)["token"], dict(app.found["saved"])["/api/v1/notes/"]
+    asked = [
+        ("POST", "/api/v1/figures/saved", None), ("PATCH", f"/api/v1/notes/{note}", {"title": "Mine", "version": 1}),
+        ("POST", "/api/v1/notes/moved", None), ("GET", "/api/v1/figures/refused", None), ("POST", "/api/v1/notes/", {}),
+        ("POST", "/api/v1/notes/", {"title": "My own"}),
+    ]
+    told = [app.ask(method, path, "x-terp-guard", token, body)[:2] for method, path, body in asked]
+    assert told == [(403, "role%3Aeditor%20figures"), (403, None), (403, None), (404, None), (422, None), (201, None)]
+    assert app.ask("POST", "/api/v1/figures/saved", "x-terp-guard")[:2] == (200, None)
+
+
+def _opening(**changed: Any) -> Any:
+    model = changed.get("model", PermissionModel())
+    state = types.SimpleNamespace(terp_control_plane=types.SimpleNamespace(permissions=model))
+    return types.SimpleNamespace(
+        app=types.SimpleNamespace(state=state), admin=types.SimpleNamespace(token=changed.get("token", "t"), tenant=None),
+    )
+
+
+def test_an_app_without_somebody_lower_says_why_or_nothing(monkeypatch):
+    child = part("served_app")
+    lowest = getattr(child, "lowest", None)
+    assert lowest is not None, "nobody with the lowest role is made"
+    assert lowest(_opening(model=PermissionModel(roles=(VIEWER,)))) == {}
+    assert lowest(_opening(token=None)) == {
+        "without": "the app does not use terp.capabilities.auth, so its people are not told apart here",
+    }
+
+    def refuses(*_: Any, **__: Any) -> None:
+        raise ValueError("no such account")
+
+    monkeypatch.setattr(child, "sign_in", refuses)
+    assert lowest(_opening()) == {
+        "without": "the check could not sign in somebody with the lowest role: ValueError: no such account",
+    }
 
 
 def test_an_executor_of_the_apps_own_gets_the_call_as_it_is():

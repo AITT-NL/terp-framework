@@ -185,6 +185,30 @@ it("runs the scripts of the page, has the settings of the build, and knows a pac
   ]);
 }, 180_000);
 
+it("presses the buttons as the person the check hands over, and names the line of the app that asked", async () => {
+  const refuses = createServer((request, answer) => {
+    const me = request.url!.startsWith("/api/v1/me");
+    answer.writeHead(me ? 200 : 403, { "content-type": "application/json", ...(me ? {} : { "x-terp-guard": "role%3Aeditor%20desk" }) });
+    answer.end(JSON.stringify(me ? { id: "2", email: "viewer@example.com", role_rank: 10, role_name: "viewer", permissions: [] } : {}));
+  });
+  api = refuses;
+  const found = await open({
+    "index.html": PAGE,
+    "src/main.tsx": main({
+      "/": 'return <Page title="Orders"><Button onClick={() => void fetch("/api/v1/orders/", { method: "POST" })}>Save</Button><Link to="/old">Old</Link></Page>;',
+      "/old": "",
+    }, 'import { Button, Link } from "@terpjs/react-core";').replace('"path":"/old",', '"path":"/old","role":"chief",'),
+  }, { person: "viewer", closed: ["/old"] });
+  expect(found).toMatchObject({ done: true, notes: [], pressed: 1 });
+  expect(found.red).toEqual([{
+    what: 'the button "Save" sends POST /api/v1/orders/, which needs the role editor', on: ["/ (V0)"],
+    lines: [expect.stringMatching(/^frontend\/src\/main\.tsx:\d+$/)],
+    repair: [
+      'put <Authorized action="write" module="desk"> around it',
+    ],
+  }]);
+}, 180_000);
+
 it("ends with the check that started it, also when a screen never gives the machine back", async () => {
   const { vitest, ended, said } = await start({
     "index.html": PAGE, "src/main.tsx": 'import { writeFileSync } from "node:fs";\nwriteFileSync("loops", "");\nfor (;;) {}\n',

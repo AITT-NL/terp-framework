@@ -104,6 +104,22 @@ describe("a request of the app", () => {
     expect(api.calls.map(({ known }) => known)).toEqual([false, true]);
   });
 
+  it("tells what the guard of a module asked for, and lets nobody sign out who has to stay", async () => {
+    const refused = (guard: string) => new Response("{}", { status: 403, headers: { "x-terp-guard": guard } });
+    const { api, asked } = await served(({ address }) => (
+      address === "/api/v1/rows/1" ? Response.json({}, { status: 403 }) : refused(address.endsWith("orders/") ? "role%3Aeditor%20desk" : "no_policy")
+    ));
+    await Promise.all(["/api/v1/orders/", "/api/v1/none/", "/api/v1/rows/1"].map((address) => fetch(address, { method: "POST" })));
+    expect(api.calls.map(({ guard }) => guard)).toEqual([
+      { needs: "role:editor", module: "desk" }, { needs: "no_policy", module: "" }, null,
+    ]);
+    await fetch("/api/v1/auth/logout", { method: "POST" });
+    expect(asked).toHaveLength(4);
+    api.staysSignedIn = true;
+    const after = await Promise.race([fetch("/api/v1/auth/logout", { method: "POST" }), new Promise((late) => setTimeout(() => late("waits"), 20))]);
+    expect([after, asked.length, api.open]).toEqual(["waits", 4, []]);
+  });
+
   it("gives an empty answer, a file and an endless stream as they are", async () => {
     const stream = new Response(new ReadableStream(), { headers: { "content-type": "text/event-stream" } });
     const { api } = await served(({ address }) => {
