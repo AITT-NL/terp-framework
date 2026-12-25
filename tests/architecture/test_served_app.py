@@ -78,6 +78,13 @@ async def fails_beside():
 @router.get("/refused", response_model=Figure)
 def refused():
     raise NotFoundError("There is no such figure.")
+
+
+@router.get("/elsewhere", response_model=Figure)
+def elsewhere():
+    from starlette.responses import RedirectResponse
+
+    return RedirectResponse("http://localhost.example.invalid/")
 '''
 
 
@@ -93,7 +100,7 @@ class App:
         with contextlib.closing(connection):
             connection.request(method, path, headers={"authorization": f"Bearer {self.found['token']}"})
             answer = connection.getresponse()
-            return answer.status, answer.getheader(header), json.loads(answer.read())
+            return answer.status, answer.getheader(header), json.loads(answer.read() or "null")
 
 
 @contextlib.contextmanager
@@ -158,6 +165,13 @@ def test_an_address_that_no_operation_has_is_told_from_a_refusal(app):
     asked = [("GET", "figures/refused"), ("GET", "figure"), ("PUT", "figures/refused"), ("GET", "tools/")]
     told = [app.ask(method, f"/api/v1/{path}", "x-terp-no-operation")[:2] for method, path in asked]
     assert told == [(404, None), (404, "1"), (405, "1"), (200, None)]
+
+
+def test_an_address_without_its_last_slash_is_sent_on_to_where_the_app_is_served(app):
+    """The app answers with an address on the host it was asked by, and a browser finds it there."""
+    assert app is not None and "port" in app.found, "nothing serves an app to its screens"
+    assert app.ask("GET", "/api/v1/tools?limit=1000", "location")[:2] == (307, "/api/v1/tools/?limit=1000")
+    assert app.ask("GET", "/api/v1/figures/elsewhere", "location")[:2] == (307, "http://localhost.example.invalid/")
 
 
 def test_the_reason_goes_to_the_request_that_has_it_and_not_to_one_beside_it(app):
