@@ -9,6 +9,9 @@
 - **Amended by:** [ADR 0260](0260-terp-verify-runs-its-static-checks-side-by-side.md) (2026-12-25): an
   app that was not ready to be asked within the two minutes was not judged. Both checks are red with
   exit code 124 then, and not with 1.
+  [ADR 0272](0272-a-button-that-is-always-refused-is-found.md) (2026-12-25): the screens are opened once
+  more as somebody with the lowest role, and the buttons on them are pressed. A write that the guard of a
+  module refuses, and a page that this person may not open, are red.
 - **Relates:** [ADR 0069](0069-verified-database-dialects-and-schema-direction.md)
   (an app's migrations also run on SQLite),
   [ADR 0247](0247-the-gate-runs-on-every-cpu-and-measures-every-process.md) (coverage is measured in
@@ -246,7 +249,9 @@ leaves that folder.
   start of the app.
 - **Every package loaded by Vite**, with `server.deps.inline: true`. It took longer, and a package in
   CommonJS that another one asks for with `require` is then there twice.
-- **The screens once more as the lowest role.** Tried, and it found nothing new.
+- **The screens once more as the lowest role.** Tried, and it found nothing new. (Amended by
+  [ADR 0272](0272-a-button-that-is-always-refused-is-found.md): that holds for opening them, and not for
+  pressing their buttons.)
 
 ## Consequences
 
@@ -311,4 +316,5 @@ leaves that folder.
 ## Not done
 
 - Changes, deletes and actions are not pressed, no form is filled in, and no other role or language is
-  tried.
+  tried. (Amended by [ADR 0272](0272-a-button-that-is-always-refused-is-found.md): somebody with the
+  lowest role does press them, to find what they are always refused.)

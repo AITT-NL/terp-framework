@@ -200,7 +200,8 @@ FRONTEND_TESTS = VerifyCheck(
 
 
 #: Does every screen of the app open, on the app's own API with example rows (ADR 0257)? It starts
-#: the app's own entry file in the frontend's Vitest and takes its router to every route.
+#: the app's own entry file in the frontend's Vitest and takes its router to every route. Then
+#: somebody with the lowest role presses the buttons on its pages (ADR 0272).
 FRONTEND_SCREENS = VerifyCheck(
     id="frontend-screens",
     category="frontend-tests",

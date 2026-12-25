@@ -18,4 +18,7 @@ screen that throws, stays loading or shows an error, a request the API refuses a
 and a link or menu entry to an address no route opens. A refusal that can be right for the
 administrator who looks, such as a 404, is named. If a browser has what a screen misses
 here, give it a stand-in in frontend/vitest.setup.ts.
+  Then it opens the app as somebody with the lowest role and presses the buttons on your
+  pages. A write that the module's guard refuses, and a page this person may not open, are
+  red: `terp guide frontend`, "What a person may not do is not offered".
 """
