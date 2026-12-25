@@ -497,6 +497,7 @@ def test_push_clips_and_sanitizes_a_long_failure(env: object) -> None:
 def test_pull_schedule_triggers_a_reconcile(env: object) -> None:
     register_sync_source(_FakeSource([_page(_record("r1", "v1", name="Sched", email="s@x.io"))]))
     schedule = sync_pull_schedule(_ENTITY, name="sync.customers.pull", cron="0 * * * *")
+    assert schedule.timezone == "UTC"
     assert schedule.job is SYNC_PULL
     assert schedule.cron == "0 * * * *"
 
@@ -510,7 +511,10 @@ def test_pull_schedule_triggers_a_reconcile(env: object) -> None:
 
 def test_push_schedule_triggers_a_push(env: object) -> None:
     register_sync_source(_PushSource(2))
-    schedule = sync_push_schedule(_ENTITY, name="sync.customers.push", cron="*/5 * * * *")
+    schedule = sync_push_schedule(
+        _ENTITY, name="sync.customers.push", cron="*/5 * * * *", timezone="Europe/Amsterdam"
+    )
+    assert schedule.timezone == "Europe/Amsterdam"
     assert schedule.job is SYNC_PUSH
 
     with Session(env) as session:  # type: ignore[arg-type]
