@@ -21,6 +21,10 @@ dependencies = [
     "opentelemetry-api>=1.45.2,!=1.46.0",
     "starlette>=1.3.1",
     "sqlmodel>=0.0.22",
+    # sqlmodel brings SQLAlchemy and asks for an older one. This is the lowest that the row scope of
+    # the request session is tested on, and the minimum-runtime lane resolves it. No ceiling, so
+    # security fixes reach apps. tests/architecture/test_core_requirements.py holds this line.
+    "sqlalchemy>=2.0.44",
     # 2.7 is the first with `NoDecode`, which the comma-separated key lists rely on.
     "pydantic-settings>=2.7",
     # The zone database, so a statistic's calendar day resolves the same on every host:

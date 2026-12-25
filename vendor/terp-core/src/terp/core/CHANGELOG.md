@@ -339,6 +339,49 @@ decision, 0001 onwards.
   same. A 405 that your own code raises keeps the header you gave it. A file that a module serves
   with `router.frontend()` still answers a 405 without the header.
 
+- **The audit log is kept as long as the app says.** An app could declare
+  `AuditPolicy(retention_days=730)`, and nothing was ever removed. Now rows that are older are
+  deleted while the app runs, at most 1,000 in the transaction of one change. The database allows
+  it only for rows older than the number that `terp migrate upgrade` recorded. It refuses every other
+  deletion and every change of a row, as before. The audit log says how many rows went. Without a
+  declared value, which is the default and what the template has, every row stays (ADR 0268).
+
+- `terp inspect control-plane` says "730 days, older rows are removed" for such an app.
+
+- **A row that is reached through a relationship of a subclass is filtered like every other row.**
+  A read of a base model brings in rows of its subclasses, with what they are related to. The
+  request session applies soft-delete, tenant and owner scope to those models too, and to the
+  models that a column property of a subclass names (ADR 0204, decision 6).
+
+- **A row is filtered by the rules of its own class, by whatever class it is read.** A subclass can
+  have a row scope that its base has not, such as `SoftDeleteMixin` on the subclass alone. That scope
+  holds for its rows in a read of the base, in a relationship to the base and in `session.get` as
+  well (ADR 0204, decision 6).
+
+- **The request session judges a read by the same rules on SQLAlchemy 2.0 and 2.1.** Every
+  row-scoped table that a `SELECT` reads carries the scope of its model, wherever the `SELECT` names
+  that model. The session writes the scope itself, when SQLAlchemy writes out the statement. Terp's
+  own checks also run the tests of these rules with each direct dependency at its lowest version
+  (ADR 0204, decision 6).
+
+- **A model that a row predicate names carries its own row scope there.** A predicate of
+  `register_scope_predicate` can say that a row is visible through a row of another model. A row of
+  that model counts when its reader may see it (ADR 0204, decision 6).
+
+- **A second class that is mapped to the same table is read by its own rules.** An app can map one to
+  read rows that the first class leaves out, such as a list of what was archived. A statement can read
+  both, and a model can have a relationship to each (ADR 0204, decision 6).
+
+- **`terp-core` names the lowest SQLAlchemy it runs with, 2.0.44.** An app whose lock holds an older one
+  gets a newer one with the upgrade, and has nothing to do, unless its own `pyproject.toml` pins one.
+
+- **`session.get` takes a key in every form for a row-scoped model too:** a value, a tuple or list,
+  or a dict by the names of the attributes, also for a key of more than one column.
+
+- **A refresh scopes what it brings in beside the row.** `session.refresh` and a load of expired
+  columns read the row itself whatever its scope. A column property that counts other rows counts
+  the ones its reader may see, as in a first read (ADR 0204, decision 6).
+
 - **The framework's own weekly mutation run gives an answer.** This is for people who work on the
   framework: an app sees nothing of it. The run was red both times it ran, and said nothing about a
   test. It now asks about the lines main gained in the week, and lists each change no test notices
@@ -346,6 +389,20 @@ decision, 0001 onwards.
 
 ### Upgrade notes
 
+- **If your control plane declares `retention_days`, audit rows older than that are now deleted,
+  starting 7 days after the upgrade. This cannot be undone.** `terp migrate upgrade` says how many
+  rows that is, and from when. To keep everything, take the value out of `AuditPolicy(...)`, or
+  raise it, and deploy within those 7 days. An app without a value has nothing to do. A backup
+  still holds the rows for as long as you keep it.
+- **A table of yours with a foreign key to `audit_event`** stops that removal: the database refuses to
+  delete a row that another table refers to, and the change that tried it fails too. That is one
+  change a day in each process, and every audited change when the key is `INITIALLY DEFERRED` and 1,000
+  rows or more are due. Remove such a foreign key before you declare a value.
+- **A migration adds the table `audit_retention`** and replaces the trigger that refuses a deletion
+  from the audit log. A script that copies or compares the tables of an app meets one table more.
+- **An app that declares a value and migrates in a way of its own**, with `terp-migrate` or the
+  functions of `terp.migrations`, records no number, so nothing is deleted there. The log then has
+  the warning `audit_retention_not_recorded` once a day. Use `terp migrate upgrade`.
 - **`copier update` adds `frontend/src/main.test.tsx`** to an app with a frontend. Where that test is
   red, the app does not open, or its start needs something a unit test does not have, such as a
   browser feature, a constant or an alias from `vite.config.ts`, a value that a script in
@@ -361,6 +418,32 @@ decision, 0001 onwards.
   `renderActions` has nothing to hide, so leave it as it is. After such an edit
   `terp rules exact-filter` and `terp rules order-number` can refuse the module as `custom`, because
   they take only files that are as `terp` wrote them.
+- **An app with model inheritance** can see an `UnscopedReadError` when it reads a base model
+  together with a subclass, or a model with a relationship to such a base, and a column property of
+  that subclass reads a row-scoped table through `Model.__table__`. The message names the property.
+  Write it with the model instead, such as `func.count(Entry.id)`. An app without inheritance has
+  nothing to do.
+- **A subclass with a row scope of its own and no table of its own** needs a base that says which rows
+  are of that subclass. Without a `polymorphic_on`, a read of the base gets an `UnscopedReadError` that
+  names the base. So does a read of the subclass that has a relationship leading back to the base. Put
+  the mixin on the base, or give the base a `polymorphic_on`.
+- **A full join with a row-scoped model** gets an `UnscopedReadError`: either side can be empty, so
+  the scope has no place in it. Read the two sides apart, or join subqueries of the models.
+- **`Model.__table__` of a row-scoped model beside a joined load with a `limit()`** gets the
+  `UnscopedReadError` that it gets in every other read. Write the condition with the model.
+- **A row-scoped model that is mapped to a join of tables** gets an `UnscopedReadError` when it is read
+  or loaded through a relationship. Map it to one table.
+- **Two classes that are mapped to one table** each keep their own rules. A `SELECT` that reads that
+  table and names neither class gets an `UnscopedReadError` when the read reaches both. Name the class:
+  use its attributes, or add `select_from()` with it.
+- **A row predicate that names another row-scoped model** counts only the rows of that model that the
+  reader may see. If yours has to count others as well, keep what it asks in a model without that
+  scope.
+- **SQL that a column type of your own writes** (`column_expression`) gets an `UnscopedReadError`
+  when it reads a row-scoped table. Move that SQL into a column property.
+- **An app that replaces how SQLAlchemy writes a `SELECT`** (`@compiles(Select)`, or a dialect of its
+  own) gets an `UnscopedReadError` at its first read when the scope is left out. The message names
+  the version of SQLAlchemy. Let the function call `compiler.visit_select`.
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
   `copier update` too. It tests the template's page, so delete it or write it for yours. Where the
   update leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page

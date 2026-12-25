@@ -98,7 +98,7 @@ So that nobody has to go through the tables again:
 |---|---|---|
 | `identity_refresh_token` | sign-ins, renewals | this decision |
 | `identity_account_token` | requests for a mail | this decision |
-| `audit_event` | every change | nothing; a decision of its own |
+| `audit_event` | every change | nothing, or the app's declared number of days ([ADR 0268](0268-the-audit-log-is-kept-as-long-as-the-app-declares.md)) |
 | `outbox_message` (delivered rows) | jobs and events, only where the outbox is installed | nothing; ADR 0199 leaves it open |
 | `webhook_delivery`, `sync_run`, `sync_record_log` | deliveries and synchronisations, only where installed | nothing; administrators read them as history |
 | `resource_lease` | things that were ever leased | the lease job, when it is given `purge_idle_seconds` |
