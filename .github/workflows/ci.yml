@@ -1062,7 +1062,8 @@ jobs:
       # frontend-screens (ADR 0257): every screen of the rendered app, on the app's own API. Only
       # here do the packed package, whose test opens the screens from node_modules, the template
       # and the check meet. Every route of every variant opens. In the hub variant, which has a
-      # module of its own by now, a request without its id is red, with the file and the line.
+      # module of its own by now, a request without its id is red, with the file and the line, and
+      # so is a button that sends what somebody with the lowest role may not do (ADR 0272).
       - name: Run frontend-screens over the rendered app
         if: matrix.variant != 'api-only'
         working-directory: /tmp/acceptance-app
@@ -1088,6 +1089,18 @@ jobs:
               exit 1
             fi
             grep -F "GET /api/v1/switch/{item_id} still holds a name in braces" /tmp/frontend-screens-red.txt
+            grep -E "frontend/src/modules/switch/SwitchList.tsx:[0-9]+$" /tmp/frontend-screens-red.txt
+            cp /tmp/SwitchList.tsx "$list"
+            sed -i -e 's/import { OverviewPage, /import { Button, OverviewPage, useTerpClient, /' \
+              -e 's#^  const resource = .*#  const client = useTerpClient<never>() as any;\n&#' \
+              -e 's#<OverviewPage title={moduleTitle}>#<OverviewPage title={moduleTitle} actions={<Button onClick={async () => { await client.POST("/api/v1/switch/", { body: { name: "Hall" } }); }}>Save</Button>}>#' \
+              "$list"
+            if uv run terp verify --profile full --only frontend-screens > /tmp/frontend-screens-red.txt 2>&1; then
+              cat /tmp/frontend-screens-red.txt
+              echo "a button that is always refused passed frontend-screens" >&2
+              exit 1
+            fi
+            grep -F 'the button "Save" sends POST /api/v1/switch/, which needs the role editor' /tmp/frontend-screens-red.txt
             grep -E "frontend/src/modules/switch/SwitchList.tsx:[0-9]+$" /tmp/frontend-screens-red.txt
             mv /tmp/SwitchList.tsx "$list"
           fi

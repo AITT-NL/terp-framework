@@ -33,15 +33,16 @@ screens = given["screens"]
 asked = urllib.request.Request(f"http://127.0.0.1:{screens['port']}/api/v1/me/")
 asked.add_header("authorization", f"Bearer {screens['token']}")
 with urllib.request.urlopen(asked, timeout=30) as answer:
-    status = answer.status
-pathlib.Path(os.environ["FAKE_SEEN"]).write_text(json.dumps({
+    status, told = answer.status, answer.read()
+lowest = "person" in screens
+pathlib.Path(os.environ["FAKE_SEEN"] + (".lowest" if lowest else "")).write_text(json.dumps({
     "argv": __import__("sys").argv[1:], "cwd": os.getcwd(), "given": given, "status": status, "pid": os.getpid(),
-    "scratch": str(handed.parent), "colour": os.environ.get("NO_COLOR"),
+    "scratch": str(handed.parent), "colour": os.environ.get("NO_COLOR"), "role": json.loads(told)["role_name"],
 }), encoding="utf-8")
-if text := os.environ.get("FAKE_REPORT"):
+if text := os.environ.get("FAKE_PRESSED" if lowest else "FAKE_REPORT"):
     pathlib.Path(given["report"]).write_text(text, encoding="utf-8")
 print("vitest stand-in ran", flush=True)
-if path := os.environ.get("FAKE_ASK"):
+if path := os.environ.get("FAKE_ASK_LOWEST" if lowest else "FAKE_ASK"):
     dying = urllib.request.Request(f"http://127.0.0.1:{screens['port']}{path}", headers=dict(asked.header_items()))
     try:
         urllib.request.urlopen(dying, timeout=30)
@@ -57,6 +58,7 @@ if seconds := float(os.environ.get("FAKE_SLEEP", "0")):
 FOUND = {
     "done": True, "red": [], "notes": [], "own": 3, "ownOpened": 3, "others": 9, "threw": False,
 }
+PRESSED = {"done": True, "red": [], "notes": [], "pressed": 12}
 
 
 def _report(found: dict | None, *, message: str = "", failures: tuple[str, ...] = ()) -> str:
@@ -77,6 +79,7 @@ def _frontend(root: pathlib.Path, **changed: str | None) -> pathlib.Path:
         f"{modules}/jsdom/package.json": "{}",
         f"{modules}/@terpjs/react-core/package.json": "{}",
         f"{modules}/@terpjs/react-core/vitest.screens.config.ts": "",
+        f"{modules}/@terpjs/react-core/src/screens/buttons.ts": "",
     }
     names = {name.rpartition("/")[2] if "node_modules" not in name else name: name for name in files}
     for name, text in changed.items():
@@ -109,6 +112,7 @@ def node(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pat
     program.chmod(0o755)
     monkeypatch.setenv("PATH", f"{program.parent}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_SEEN", str(tmp_path / "seen.json"))
+    monkeypatch.setenv("FAKE_PRESSED", _report(PRESSED))
     return tmp_path / "seen.json"
 
 
@@ -122,7 +126,7 @@ def test_vitest_is_handed_the_served_app_and_its_report_is_the_verdict(tmp_path,
     before = _files(root)
     code, text = _verify(root)
     assert (code, text) == (0, "3 of the app's 3 routes and 9 of the framework's opened, as an administrator and with "
-                               "0 example row(s)")
+                               "0 example row(s); then 12 button(s) pressed as somebody with the lowest role, viewer")
     seen = json.loads(node.read_text(encoding="utf-8"))
     # The app's own Vitest, from the frontend, on the test that ships in react-core.
     assert seen["argv"] == [
@@ -139,6 +143,120 @@ def test_vitest_is_handed_the_served_app_and_its_report_is_the_verdict(tmp_path,
     for place in (given["report"], given["cache"], seen["scratch"]):
         assert not place.startswith(str(root)) and not pathlib.Path(place).exists()
     assert _files(root) == before
+
+
+def _lowest(node: pathlib.Path) -> dict:
+    """What Vitest was handed for the round of the lowest role."""
+    seen = node.with_name(f"{node.name}.lowest")
+    assert seen.exists(), "nobody pressed a button"
+    return json.loads(seen.read_text(encoding="utf-8"))
+
+
+def test_the_buttons_are_pressed_in_a_vitest_of_their_own_as_the_lowest_role(tmp_path, node, monkeypatch):
+    """After the screens, and with the routes that nobody may open and those that did not: they are told already."""
+    root = _frontend(figures(tmp_path / "project"))
+    monkeypatch.setenv("FAKE_REPORT", _report(FOUND | {"closed": ["/old"], "unopened": ["/old", "/broken"]}))
+    code, text = _verify(root)
+    assert code == 0, text
+    seen, first = _lowest(node), json.loads(node.read_text(encoding="utf-8"))
+    assert (first["role"], seen["role"], seen["status"]) == ("admin", "viewer", 200)
+    assert seen["argv"] == first["argv"] and seen["cwd"] == first["cwd"]
+    changed = {name for name, value in seen["given"]["screens"].items() if value != first["given"]["screens"].get(name)}
+    assert changed == {"token", "person", "closed", "unopened", "limit"}
+    assert (seen["given"]["screens"]["person"], seen["given"]["screens"]["closed"]) == ("viewer", ["/old"])
+    assert seen["given"]["screens"]["unopened"] == ["/old", "/broken"]
+    assert seen["given"]["screens"]["limit"] == 180_000
+    assert seen["given"]["report"] != first["given"]["report"]
+
+
+OFFERED = {
+    "what": 'the button "Save" sends POST /api/v1/orders/, which needs the role editor', "on": ["/orders/new (OrderForm)"],
+    "lines": ["frontend/src/OrderForm.tsx:34"],
+    "repair": ['put <Authorized action="write" module="orders"> around it', "or, if /orders/new is only for that, more"],
+}
+
+
+def test_what_the_lowest_role_may_not_do_is_red_with_what_repairs_it(tmp_path, node, monkeypatch):
+    monkeypatch.setenv("FAKE_REPORT", _report(FOUND | {"notes": ["/f (F): not opened"]}))
+    monkeypatch.setenv("FAKE_PRESSED", _report(PRESSED | {"red": [OFFERED], "notes": ["/g (G): 40 of its buttons were pressed"]}))
+    code, text = _verify(_frontend(figures(tmp_path / "project")))
+    assert (code, text) == (1, """\
+1 thing(s) on the screens are offered to somebody with the lowest role, viewer, who may not do them:
+  - the button "Save" sends POST /api/v1/orders/, which needs the role editor
+      on /orders/new (OrderForm)
+      frontend/src/OrderForm.tsx:34
+      put <Authorized action="write" module="orders"> around it
+      or, if /orders/new is only for that, more
+Show them only to who may do it: `terp guide frontend`, "What a person may not do is not offered". A disabled button, \
+or a sentence in its place, is fine too.
+3 of the app's 3 routes and 9 of the framework's opened, as an administrator and with 0 example row(s); then 12 button(s) \
+pressed as somebody with the lowest role, viewer
+Not opened or not judged:
+  - /f (F): not opened
+  - /g (G): 40 of its buttons were pressed""")
+
+
+def test_both_rounds_are_told_in_one_text(tmp_path, node, monkeypatch):
+    thrown = {"what": "it throws Error: no", "on": ["/e (E)"], "lines": []}
+    monkeypatch.setenv("FAKE_REPORT", _report(FOUND | {"red": [thrown]}))
+    monkeypatch.setenv("FAKE_PRESSED", _report(PRESSED | {"red": [OFFERED]}))
+    code, text = _verify(_frontend(figures(tmp_path / "project")))
+    assert code == 1 and text.startswith("1 thing(s) are wrong with the screens, whoever opens them:\n  - it throws"), text
+    assert "\n1 thing(s) on the screens are offered to somebody" in text, text
+
+
+@pytest.mark.parametrize("found", [
+    FOUND | {"ownOpened": 0, "red": [{"what": "it throws Error: no", "on": ["the start of the app"], "lines": []}]},
+    FOUND | {"done": False},
+], ids=["does not start", "was cut off"])
+def test_an_app_whose_screens_did_not_open_has_no_second_round(tmp_path, node, monkeypatch, found):
+    part("frontend_screens")
+    monkeypatch.setenv("FAKE_REPORT", _report(found))
+    code, text = _verify(_frontend(figures(tmp_path / "project")))
+    assert code == 1 and "button" not in text and node.exists(), text
+    assert not node.with_name(f"{node.name}.lowest").exists()
+
+
+def test_a_round_of_buttons_that_does_not_finish_is_named_and_not_red(tmp_path, node, monkeypatch):
+    """What it found before that is still told."""
+    monkeypatch.setenv("FAKE_REPORT", _report(FOUND))
+    monkeypatch.setenv("FAKE_PRESSED", "")
+    root = _frontend(figures(tmp_path / "project"))
+    code, text = _verify(root)
+    assert code == 0 and "  - not every button was pressed: Vitest ended without a report (exit 0)" in text, text
+    monkeypatch.setenv("FAKE_PRESSED", _report(PRESSED | {"done": False, "red": [OFFERED]}, failures=("Test timed out",)))
+    code, text = _verify(root)
+    assert code == 1 and 'the button "Save" sends' in text and "not every button was pressed: Vitest could not finish" in text, text
+
+
+def test_an_app_that_ends_while_its_buttons_are_pressed_is_named(tmp_path, node, monkeypatch):
+    dies = """
+@router.get("/dies", response_model=Figure)
+def dies():
+    import os
+
+    print("the last words", flush=True)
+    os._exit(3)
+"""
+    monkeypatch.setenv("FAKE_REPORT", _report(FOUND))
+    monkeypatch.setenv("FAKE_ASK_LOWEST", "/api/v1/figures/dies")
+    root = _frontend(project(tmp_path / "project", {"figures": ("figure", FIGURE.replace("{more}", dies), "")}))
+    code, text = _verify(root)
+    assert code == 0, text
+    assert "  - not every button was pressed: the app's process ended by itself (exit 3)\nthe last words" in text, text
+
+
+def test_where_no_button_can_be_pressed_it_is_said_or_there_is_nothing_to_say(tmp_path, node, monkeypatch):
+    press = getattr(part("frontend_screens"), "_press", None)
+    assert press is not None, "nobody presses a button"
+    root = _frontend(_app(tmp_path / "project"))
+    assert press(root, tmp_path, {"lowest": {}}, FOUND, 9) == {}
+    assert press(root, tmp_path, {"lowest": {"without": "it has no accounts"}}, FOUND, 9) == {
+        "notes": ["no button was pressed: it has no accounts"],
+    }
+    (root / "frontend/node_modules/@terpjs/react-core/src/screens/buttons.ts").unlink()
+    assert "of an older release" in press(root, tmp_path, {"lowest": {"role": "viewer"}}, FOUND, 9)["notes"][0]
+    assert not node.exists()
 
 
 def _without(name: str) -> dict[str, str | None]:

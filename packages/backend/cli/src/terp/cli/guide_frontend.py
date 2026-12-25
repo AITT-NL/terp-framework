@@ -71,7 +71,8 @@ Frontend module screens (@terpjs/react-core)
 What a person may not do is not offered
 
 The server refuses it in any case. The screen asks first, so that nobody meets a button that
-ends in a refusal.
+ends in a refusal. `terp verify` presses your buttons as somebody with the lowest role. A
+disabled button, or a sentence in its place, is fine too.
 
 - The route of a form, in module.tsx, names the role:
       { path: "/invoices/new", view: "InvoiceForm", role: "editor" },

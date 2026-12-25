@@ -294,6 +294,14 @@ decision, 0001 onwards.
   can be right for this administrator, the screen is named and is not red. When the app is not ready
   within two minutes, the exit code is 124, as for `backend-reads` (ADR 0257).
 
+- **`terp verify` finds a button that is always refused.** Somebody who may only read presses "Save" and
+  hears that they may not. The server refused that before and refuses it now; the screen should not offer
+  it. So `frontend-screens` opens the app a second time, as somebody with its lowest role, fills in the
+  forms and presses the buttons on its pages. Red are a write that the guard of a module refuses, and a
+  button or link to a page that this person may not open. The report names the button, the right it
+  needs, and the lines that repair it. A disabled button, or a sentence in its place, is fine. A screen that
+  does not open for this person is a note (ADR 0272).
+
 - **The sign-in screen says why it did not work.** It told everybody to check their credentials,
   also after too many attempts, when the server failed and when no answer came. It now says to wait
   a moment, that something went wrong on the server, or that the server cannot be reached, in the
@@ -742,6 +750,10 @@ decision, 0001 onwards.
   put a stand-in in the setup file with `vi.mock`. The check uses the `vitest` and `jsdom`
   of the frontend. An app whose `test` script in `frontend/package.json` does not run vitest gets a
   note and stays green.
+- **`frontend-screens` is also red for a button or a link that somebody with the lowest role is always
+  refused.** Put `<Authorized action="write" module="orders">` around it. Where a whole page is only for
+  editors, give its route `role: "editor"` in `module.tsx`. `terp guide frontend` shows both, under "What a
+  person may not do is not offered".
 - **A read that cannot answer without another system** answers with a declared error when that system
   is away or not configured, not with an unhandled one. The unhandled one is a 500 in production too.
 - **A frontend test of your own that expects "Sign-in failed. Check your credentials."** after no

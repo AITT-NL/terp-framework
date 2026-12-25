@@ -189,7 +189,7 @@ describe("an app that works is green", () => {
       { "/": Home, "/orders": ListOfOrders, "/orders/:orderId": Order, "/tabbed": Tabbed },
       { api: ORDERS, rows: [["/api/v1/people/", OTHER], ["/api/v1/orders/", ROW]], nav: [{ label: "Orders", to: "/orders" }, { label: "The same", to: "/orders" }] },
     );
-    expect(found).toEqual({ done: true, red: [], notes: [], own: 4, ownOpened: 4, others: 1, threw: false });
+    expect(found).toEqual({ done: true, red: [], notes: [], unopened: [], own: 4, ownOpened: 4, others: 1, threw: false });
     expect(opened).toContain("row");
     expect(opened).toContain("tab");
   });
@@ -566,6 +566,8 @@ describe("what is wrong whoever opens the screen is red", () => {
       'nobody may open it: it asks for role "manager", which the administrator of this check does not have',
       'nobody may open it: it asks for permission "desk.shut", which the administrator of this check does not have',
     ]);
+    expect(found.closed, "the round of the buttons cannot leave them out").toEqual(["/closed", "/shut"]);
+    expect(found.unopened, "the round of the buttons would say it again").toEqual(["/closed", "/shut"]);
   });
 
   it("a menu entry, a link and a redirect to an address no route opens", async () => {

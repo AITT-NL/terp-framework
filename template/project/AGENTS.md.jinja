@@ -277,7 +277,9 @@ reddens for a reason no test failure will explain:
   `frontend-screens` does the same for the screens, in `full`: it starts the frontend on
   that app and opens every route, the first row of the first list on each screen and every
   tab. A screen that throws, stays loading or shows an error, a request the API refuses as
-  wrong, and a link to an address no route opens are red.
+  wrong, and a link to an address no route opens are red. Then it presses the buttons as
+  somebody with the lowest role: a write the server's guard refuses, and a page this
+  person may not open, are red too (`uv run terp guide frontend`).
 {%- endif %}
 - `production-readiness` — would this app boot in production? Three refusals are
   decided by what the control plane declares (an unsafe security config, a password
