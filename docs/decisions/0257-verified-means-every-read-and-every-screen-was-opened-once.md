@@ -145,6 +145,7 @@ runs after every turn of an agent, often with a screen half finished.
 | The screen needs another host, or another database | No connection leaves the machine |
 | A request answers 501 to 504 | A declared error of a system that is not there, as for the reads |
 | The screen needs a feature of a browser that jsdom lacks | The note says where a stand-in goes |
+| The screen stays loading after it opened a socket or an event stream | Nothing arrives there in this check |
 | A route that declares `search` values fails without them | The app may only link to it with them |
 | The app has no `index.html`, or does without the framework's router | Its screens are not known here |
 
@@ -229,8 +230,8 @@ report go to the scratch folder.
   and tabs are pressed.
 - A screen that never gives the machine back, as an endless loop does, holds Vitest too. The check then
   ends after its ten minutes and cannot name the screen.
-- Without a socket or an event stream, a screen that waits for its first message stays loading. A
-  stand-in in the setup file of the tests answers it.
+- A screen that waits for the first message of a connection that another part of the app opened is red.
+  A stand-in for the connection in the setup file of the tests answers it.
 - While Vitest reads the configuration files, Vite writes a copy in `node_modules/.vite-temp` and
   removes it.
 

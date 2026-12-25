@@ -161,6 +161,9 @@ function givenUp(signal: AbortSignal): Promise<never> {
   });
 }
 
+/** Where the screen that is open now has connected to, on which nothing ever arrives. */
+export const silent: string[] = [];
+
 /** An event source or a web socket on which nothing ever arrives. */
 class Silent extends EventTarget {
   static readonly CONNECTING = 0;
@@ -171,6 +174,7 @@ class Silent extends EventTarget {
   onopen: ((event: Event) => void) | null = null;
   constructor(readonly url: string) {
     super();
+    silent.push(String(url));
     queueMicrotask(() => {
       if (this.readyState !== Silent.CONNECTING) return;
       this.readyState = Silent.OPEN;

@@ -6,7 +6,7 @@
  * route. Waiting is counted in turns of the event loop and not on the clock, so a busy machine
  * makes this slower and never red. Red is only what is wrong whoever opens the screen.
  */
-import { NO_ANSWER, ownLine, plain, type Call, type ServedApi } from "./servedApi";
+import { NO_ANSWER, ownLine, plain, silent, type Call, type ServedApi } from "./servedApi";
 import { watched, type Thrown } from "./watch";
 
 /** One thing that is wrong, said once for all the screens it is on. */
@@ -81,6 +81,8 @@ const MOST_STUCK = 5;
 /** How many addresses that the source wrote out are opened for one route. */
 const MOST_WRITTEN = 10;
 
+const STAND_IN = "put a stand-in in frontend/vitest.setup.ts";
+const LOADS = "it shows that it is loading, and nothing is on its way";
 const PROFILE = "/profile";
 const PACKAGED = "terp-admin";
 
@@ -314,6 +316,7 @@ class Round {
     this.given.api.calls = [];
     this.given.strays.length = 0;
     this.given.lacking.length = 0;
+    silent.length = 0;
     watched.thrown = [];
     watched.denied = false;
   }
@@ -337,7 +340,7 @@ class Round {
         return `it does not stop asking: ${MOST_REQUESTS} requests and more`;
       }
       if (quiet > this.given.patience || performance.now() - start > SCREEN_MS) {
-        this.stuck += guess === undefined ? 1 : 0;
+        this.stuck += guess === undefined && !(missing === LOADS && silent.length > 0) ? 1 : 0;
         return missing;
       }
     }
@@ -354,7 +357,7 @@ class Round {
     if (guess !== undefined && api.calls.some((call) => call.address.includes(guess) && call.status >= 400)) return null;
     if (this.routes.length > 0 && this.routeAt(this.pathname()) === undefined) return null;
     if (this.shownError() !== null) return null;
-    if (main().querySelector(LOADING)) return "it shows that it is loading, and nothing is on its way";
+    if (main().querySelector(LOADING)) return LOADS;
     return document.querySelector(marked("page")) ? null : "it shows no page";
   }
 
@@ -366,7 +369,7 @@ class Round {
     const wrong = api.calls.filter(isWrong);
     for (const call of wrong) this.say(asWords(call), name, [call.line]);
     const after = this.consequences(why, wrong.length > 0);
-    const excuse = after.length > 0 ? this.excuse(after) : null;
+    const excuse = after.length > 0 ? this.excuse(after, why) : null;
     if (excuse !== null) this.note(`${name}: not judged, ${excuse}`);
     else if (after.length > 0 && incomplete && wrong.length === 0 && !watched.denied) {
       this.note(`${name}: not judged, it was opened without the values its route declares in the address (${after[0]!.what})`);
@@ -399,17 +402,20 @@ class Round {
   }
 
   /** Why a screen that failed says nothing about the app, where that is so. */
-  private excuse(after: Consequence[]): string | null {
+  private excuse(after: Consequence[], why: string | null): string | null {
     const { api, lacking } = this.given;
     for (const call of api.calls) {
       if (call.excuse !== null) return call.excuse;
       // As `backend-reads` has it: a declared error of a system that is not there on this machine.
       if (call.status > 500 && call.status <= 504) return `${asWords(call)}, which can be right on this machine`;
     }
+    if (why === LOADS && silent.length > 0) {
+      return `it waits for a message from ${silent[0]}, and nothing arrives there in this check: ${STAND_IN}`;
+    }
     const names = after.map(({ thrown }) => missingName(thrown?.error));
     const feature = names.find((name) => name !== undefined) ?? (after[0]?.thrown ? lacking[0] : undefined);
     return feature === undefined ? null
-      : `it needs ${feature}, which the test environment (jsdom) does not have: put a stand-in in frontend/vitest.setup.ts`;
+      : `it needs ${feature}, which the test environment (jsdom) does not have: ${STAND_IN}`;
   }
 
   private shownError(): string | null {
