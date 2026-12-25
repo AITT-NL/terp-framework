@@ -361,9 +361,9 @@ def test_a_script_for_an_app_without_a_control_plane_is_the_script_of_before(
 
 
 def test_the_control_plane_view_says_what_happens_to_older_rows(
-    tmp_path: pathlib.Path, own_modules: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, own_modules: None, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (tmp_path / "control_plane.py").write_text(_PLANE.format(audit=_keep(730)))
-    monkeypatch.syspath_prepend(str(tmp_path))
+    sys.path.insert(0, str(tmp_path))
     main(["inspect", "control-plane"])
     assert "retention=730 days, older rows are removed" in capsys.readouterr().out
