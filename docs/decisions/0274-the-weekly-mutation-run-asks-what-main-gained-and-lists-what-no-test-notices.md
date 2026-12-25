@@ -74,7 +74,10 @@ the code only those tests reach had no test.
   that is set aside while the others judge, a slow and healthy test that catches nothing, a fault of
   the plugin that ends the run, and too many tests set aside.
 - `tools/mutation_plugin.py` is the pytest plugin that sets a test aside and hands the notes over.
-  Only this run loads it. Held by `tests/architecture/test_mutation_plugin.py`.
+  It also compiles the rewritten code once, before the workers start. mutmut writes a function once
+  more for each of its mutants, so the function that builds the command line, with 948 lines and
+  1,304 mutants, became a file of 59 MB. Compiled in every process, that was more memory than there
+  is. Only this run loads the plugin. Held by `tests/architecture/test_mutation_plugin.py`.
 - `tools/mutation_report.py` finds the commit, adds the packages up and writes the issue. It finds
   the issue by its author and a mark in its text, so one that a person wrote is left alone. Held by
   `tests/architecture/test_mutation_report.py`, with `.github/workflows/mutation.yml`: its packages,
