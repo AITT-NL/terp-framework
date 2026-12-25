@@ -12,6 +12,8 @@ decision, 0001 onwards.
 
 ## Unreleased
 
+### Changed
+
 - **An empty required field is refused at the field.** A client that sent `null` for a field the row
   requires got a 409 about "a unique or referential constraint". It now gets a 422 with the code
   `required_value`, and `details` names each empty field, so a form shows it there. The row is
@@ -54,10 +56,11 @@ decision, 0001 onwards.
 
 - **The mutation checks no longer count a test that ran out of time as one that noticed.**
   `diff-mutation` and `frontend-diff-mutation` ask whether a test fails when a line you changed is
-  wrong. On a busy machine tests ran out of time, and that counted as a yes. Now a test is limited
-  in the processor time it uses, and in `diff-mutation` also in the memory. A loop that never ends
-  is still caught. What the clock or the system stopped has no verdict: the check is red and says
-  what to do (ADR 0258).
+  wrong. They make small mistakes in that line, one at a time, and each mistake is a mutant. On a
+  busy machine tests ran out of time, and that counted as a yes. Now a test is limited in the
+  processor time it uses, and in `diff-mutation` also in the memory. A loop that never ends is still
+  caught. What the clock or the system stopped has no verdict: the check is red and says what to do
+  (ADR 0258).
 
 - **The mutation checks ask less.** `diff-mutation` runs only the mutants on the changed lines, on no
   more workers than the CPUs its container may use. A small change to a large function takes less
@@ -71,20 +74,27 @@ decision, 0001 onwards.
 - **A worker and a scheduler with nothing to do give their memory back.** The production profile
   runs both in every app. In an app without background work each kept the whole app in memory,
   about 100 MiB, only to wait. Each now replaces its process by a small one that only writes the
-  heartbeat, and holds 8 to 9 MiB. The log line, the heartbeat file, the health check and the way
-  it stops are the same (ADR 0262).
+  heartbeat, the file that shows its health check that it still runs, and holds 8 to 9 MiB. The log
+  line, the heartbeat file, the health check and the way it stops are the same (ADR 0262).
 
 - **The scheduler also waits when an engine is installed and no schedule is declared.** It started
   the whole engine, which had nothing to fire. The log now says that no schedule is declared (ADR
   0262).
 
-- **A request works out its caller once.** The guard asks the app's principal provider and records
-  the caller. `Depends(get_principal)` gives that caller to every route and dependency. The
-  provider used to run a second time for a route that asked, and FastAPI built the dependency list
-  of every request again. An app with tenants checks a token once per request instead of twice.
-  Three dependencies that never wait are no longer handed to a thread. The API needs 10 to
-  22% less processor time for a request of the example app. Who may do what does not change
-  (ADR 0276).
+- **A number for a weekday in a schedule's cron is the day that cron means.** 0 and 7 are Sunday, 1
+  is Monday, and `1-5` is Monday to Friday. `terp jobs scheduler` counted from Monday, as APScheduler
+  3 does. So `0 6 * * 1` ran on Tuesday, `1-5` ran from Tuesday to Saturday, and nothing said so.
+  Names, such as `mon-fri`, were right and stay the same. A step in a range of names, `mon-fri/2`,
+  was left out without a word, and now counts. A weekday that cron does not have is still refused at
+  the start, with a message that says what to write.
+
+- **A request works out its caller once.** The guard asks the app's principal provider, the function
+  that says who is calling, and records the caller. `Depends(get_principal)` gives that caller to
+  every route and dependency. The provider used to run a second time for a route that asked, and
+  FastAPI built the dependency list of every request again. An app with tenants checks a token once
+  per request instead of twice. Three dependencies that never wait are no longer handed to a thread.
+  The API needs 10 to 22% less processor time for a request of the example app. Who may do what does
+  not change (ADR 0276).
 
 - **The template's start page comes with a test.** `terp verify --profile full` asks for a test on
   every line a change writes, and `copier update` writes the new start page of 0.53.0 in every app
@@ -128,8 +138,9 @@ decision, 0001 onwards.
   a 204. The refresh tokens of the account are marked as revoked in the same write that deletes it.
   Their rows used to stay without that mark. When one part fails, nothing has changed. When the
   failure is a conflict, such as a reference that refuses, the account is then scrubbed instead, as
-  before. The log says so once that is saved, and it names a `refresh_revoker` that raised a
-  conflict as the other possible cause (ADR 0196).
+  before: its row stays, deactivated, with another address and password. The log says so once that is
+  saved, and it names a `refresh_revoker` that raised a conflict as the other possible cause (ADR
+  0196).
 
 - **`UsersService.delete` revokes the refresh tokens of the account too.** It deleted the account
   and left their rows as they were. This happens in the write that deletes the account, when the
@@ -199,10 +210,11 @@ decision, 0001 onwards.
 - **`await request.is_disconnected()` works.** It never became true, so a long `async` route that
   asks whether its client is still there went on for nobody.
 
-- Both came from the class that the request id, the security headers, the client address and the
-  rate limit were built on. They keep their order, their options and their headers. Without that
-  class the API needs 5 to 13% less processor time for a request of the example app. A stream makes
-  a part when the one before it has gone out. It used to be up to four parts ahead.
+- The two faults above came from Starlette's `BaseHTTPMiddleware`, the class that the request id,
+  the security headers, the client address and the rate limit were built on. These four keep their
+  order, their options and their headers. Without that class the API needs 5 to 13% less processor
+  time for a request of the example app. A stream makes a part when the one before it has gone out.
+  It used to be up to four parts ahead.
 
 - **A retry with the same `Idempotency-Key` gets the stored answer as soon as the first answer is
   complete.** The key was completed after the clean-up of the route and the work behind the answer.
@@ -414,8 +426,10 @@ decision, 0001 onwards.
 - **The framework's own weekly mutation run gives an answer.** This is for people who work on the
   framework: an app sees nothing of it. The run was red both times it ran, and said nothing about a
   test. It now makes at most 2,000 small changes to the lines each package gained in the week, and
-  lists the lines where no test noticed one in one GitHub issue. It is red only when it could not
-  answer (ADR 0274).
+  lists the lines where no test noticed one in one GitHub issue. `@terpjs/contract`,
+  `@terpjs/eslint-boundaries` and `@terpjs/react-core` are asked with Stryker, as
+  `frontend-diff-mutation` asks an app, and are on the same list. No pull request installs Stryker.
+  The run is red only when it could not answer (ADR 0274).
 
 - **Many requests at the same moment are answered one after the other.** They could wait for each
   other's database connection and thread until `DB_POOL_TIMEOUT`, and then fail. `/health/live` had to
@@ -423,161 +437,143 @@ decision, 0001 onwards.
   and `/health/live` needs none. There is nothing to set, and an ordinary request costs the same
   (ADR 0279).
 
-- **A number for a weekday in a schedule's cron is the day that cron means.** 0 and 7 are Sunday, 1
-  is Monday, and `1-5` is Monday to Friday. `terp jobs scheduler` counted from Monday, as APScheduler
-  3 does. So `0 6 * * 1` ran on Tuesday, `1-5` ran from Tuesday to Saturday, and nothing said so.
-  Names, such as `mon-fri`, were right and stay the same. A step in a range of names, `mon-fri/2`,
-  was left out without a word, and now counts. A weekday that cron does not have is still refused at
-  the start, with a message that says what to write.
-
-- **The weekly mutation run also asks about the front end.** This too is for people who work on the
-  framework. `@terpjs/contract`, `@terpjs/eslint-boundaries` and `@terpjs/react-core` are asked with
-  Stryker, as `frontend-diff-mutation` asks an app, and what no test notices is on the same list. No
-  pull request installs Stryker (ADR 0274).
-
 - **`terp guide testing` says that a test that writes files makes a folder of its own**
   (`mkdtempSync`). `frontend-diff-mutation` runs several copies of the tests at the same time, and in
   one shared folder they change each other's files and the answer.
 
 ### Upgrade notes
 
-- **If your control plane declares `retention_days`, audit rows older than that are now deleted,
-  starting 7 days after the upgrade. This cannot be undone.** `terp migrate upgrade` says how many
-  rows that is, and from when. To keep everything, take the value out of `AuditPolicy(...)`, or
-  raise it, and deploy within those 7 days. An app without a value has nothing to do. A backup
-  still holds the rows for as long as you keep it.
-- **A table of yours with a foreign key to `audit_event`** stops that removal: the database refuses to
-  delete a row that another table refers to, and the change that tried it fails too. That is one
-  change a day in each process, and every audited change when the key is `INITIALLY DEFERRED` and 1,000
-  rows or more are due. Remove such a foreign key before you declare a value.
-- **A migration adds the table `audit_retention`** and replaces the trigger that refuses a deletion
-  from the audit log. A script that copies or compares the tables of an app meets one table more.
-- **An app that declares a value and migrates in a way of its own**, with `terp-migrate` or the
-  functions of `terp.migrations`, records no number, so nothing is deleted there. The log then has
-  the warning `audit_retention_not_recorded` once a day. Use `terp migrate upgrade`.
-- **`copier update` adds `frontend/src/main.test.tsx`** to an app with a frontend. Where that test is
-  red, the app does not open, or its start needs something a unit test does not have, such as a
-  browser feature, a constant or an alias from `vite.config.ts`, a value that a script in
-  `index.html` sets, or an answer from the server. Give the test a stand-in for that.
-- **An app that shows a visitor no text in `#root`** is red with that test too, for example because it
-  sends them straight to a company's sign-in page, or shows itself in another element. Let the test
-  expect what your app does.
-- **An app with a coverage limit of its own** for the frontend can come out under it, because that test
-  loads every module, also one without tests.
-- **A `<ResourceList>` of yours** shows its form and row actions to the same people as before. When
-  people have a role in one module only, or when a module's policy asks more than an editor, add
-  `module="..."` (and `action="admin"`) to it. A list without `createPlaceholder`, `renderCreate` and
-  `renderActions` has nothing to hide, so leave it as it is. After such an edit
-  `terp rules exact-filter` and `terp rules order-number` can refuse the module as `custom`, because
-  they take only files that are as `terp` wrote them.
-- **An app with model inheritance** can see an `UnscopedReadError` when it reads a base model
-  together with a subclass, or a model with a relationship to such a base, and a column property of
-  that subclass reads a row-scoped table through `Model.__table__`. The message names the property.
-  Write it with the model instead, such as `func.count(Entry.id)`. An app without inheritance has
-  nothing to do.
-- **A subclass with a row scope of its own and no table of its own** needs a base that says which rows
-  are of that subclass. Without a `polymorphic_on`, a read of the base gets an `UnscopedReadError` that
-  names the base. So does a read of the subclass that has a relationship leading back to the base. Put
-  the mixin on the base, or give the base a `polymorphic_on`.
-- **A full join with a row-scoped model** gets an `UnscopedReadError`: either side can be empty, so
-  the scope has no place in it. Read the two sides apart, or join subqueries of the models.
-- **`Model.__table__` of a row-scoped model beside a joined load with a `limit()`** gets the
-  `UnscopedReadError` that it gets in every other read. Write the condition with the model.
-- **A row-scoped model that is mapped to a join of tables** gets an `UnscopedReadError` when it is read
-  or loaded through a relationship. Map it to one table.
-- **Two classes that are mapped to one table** each keep their own rules. A `SELECT` that reads that
-  table and names neither class gets an `UnscopedReadError` when the read reaches both. Name the class:
-  use its attributes, or add `select_from()` with it.
-- **A row predicate that names another row-scoped model** counts only the rows of that model that the
-  reader may see. If yours has to count others as well, keep what it asks in a model without that
-  scope.
-- **SQL that a column type of your own writes** (`column_expression`) gets an `UnscopedReadError`
-  when it reads a row-scoped table. Move that SQL into a column property.
-- **An app that replaces how SQLAlchemy writes a `SELECT`** (`@compiles(Select)`, or a dialect of its
-  own) gets an `UnscopedReadError` at its first read when the scope is left out. The message names
-  the version of SQLAlchemy. Let the function call `compiler.visit_select`.
-- **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
-  `copier update` too. It tests the template's page, so delete it or write it for yours. Where the
-  update leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page
-  can stand in it without a marker.
-- **A migration adds an index** to `identity_refresh_token`. It runs with `terp migrate upgrade` and
-  took 0.1 second on 500,000 rows. Sign-ins and renewals wait while it runs.
-- **An old table of sessions empties by itself**, 1,000 rows with each sign-in. PostgreSQL uses the
-  space again for new rows. The file on the disk does not get smaller by itself. `VACUUM FULL` does
-  that, and it locks the table while it runs.
-- **A job of your own that calls `purge_expired`** can stay or go. It finds little to do. A test of
-  that job fails when it signs somebody in after the session ended, because the sign-in removes the
-  row. Let the test store the ended row after its last sign-in.
-- **A table of your own that refers to `identity_refresh_token` or `identity_account_token`** needs
-  `ON DELETE CASCADE` or `SET NULL` on that reference. Without it the ended rows stay, and each
-  sign-in or request for a mail logs the warning `expired_rows_kept`. A reference that is checked
-  only at the commit (`DEFERRABLE INITIALLY DEFERRED`) makes the sign-in or the request itself fail.
-- **A search in the log for `refresh_token_reuse_detected`** finds fewer lines. A used token that
-  comes back after its session ended is still refused with a 401, but it is not logged as such once
-  its row is gone.
-- **`terp verify` writes the lines of different checks between each other** on stderr when it has more
-  than one processor. A program that reads them can find several checks running at once, and a result
-  line comes when its check ends. The JSON keeps its shape. `full` and `release` run the tests after
-  the static checks, and the mutation checks last. The checks in their JSON, and the list that `--list`
-  gives, stand in that new order. `quick` holds more memory for a few seconds: 436 MiB in place of
-  301 for a new app on four processors. `taskset -c 0 uv run terp verify` runs one check after
-  another. There is nothing to change in an app.
-- **`diff-mutation` or `frontend-diff-mutation` can be red after the upgrade** on a change where it
-  was green because tests ran out of time. The missing tests were missing before. Write the tests
-  the report asks for, or run the check again when it says that tests ran out of time. You install
-  nothing and edit no file. A comment that excuses a `StringLiteral` mutant does nothing any more,
-  and may go with its marker.
-- **`openapi.json` changes for every app with a module.** Where the file is committed, `terp verify`
-  is red in `api-contract` until you write it again. Run this once, and commit `openapi.json`:
+These notes have three parts. Every app does part 1. Part 2 says what to do about a red check, by
+the name of the check. In part 3 each point begins with the case it is about, so read the bold words
+and skip what your app does not have. When `terp verify` is green after part 1, and no case of part
+3 is about your app, you are done.
 
-  ```bash
-  uv run terp openapi
-  npm --prefix frontend run generate
-  ```
+**One thing cannot be undone.** If your control plane declares `retention_days`, read "The audit
+log" in part 3 before you deploy.
 
-  An app without a frontend needs the first line only. The first command lists what changed:
-  - "new error response default" and "error response 422 changed", for nearly every operation. The
-    document now says what an error looks like. None of these lines is breaking.
-  - In an app that mounts files, also "new success response 206" and "new error response 416" on
-    the two download routes. They always answered so when a client asks for a part of a file.
-    These lines are not breaking either.
-  - In an app that mounts users, groups, webhooks or files, also lines about fields that no longer
-    take `null`. The tool calls these breaking. A request with such a `null` was already refused,
-    with a 409. Python code that builds one of these update schemas leaves a field out instead of
-    passing `None`.
-- **A route of your own that answers with a redirect or a second success status** has to say so.
-  `openapi.json` now describes every answer that is not named as an error. Add it to the route, for
-  example `responses={307: {"description": "Goes to the page of the order."}}`, and run the two
-  commands above. Nothing turns red without it, and the route itself keeps working.
-- **TypeScript code that reads `error.detail` of a typed error as a list** no longer compiles, in the
-  check `frontend-typecheck`. It failed at run time on every error that is not a list of fields. Ask
-  `Array.isArray(error.detail)` first, or give the result to `unwrap`, which reads both forms. The
-  template and the framework's own screens need no change.
-- **A test that expects a 409 for an empty required field** now expects a 422 `required_value`. Code
-  that caught `ConflictError` for it catches `ValidationFailedError`.
-- **A required column that a database trigger fills** needs `server_default=FetchedValue()` on the
-  model. Without it the row is refused before the trigger runs.
-- **A model hook that is registered while the app runs**, after it has used a model, runs after the
-  check for empty fields. Register it with `insert=True` so that a value it fills still counts. A
-  hook that a module registers as the app starts needs no change.
-- **Code that reads the key or the row out of a PostgreSQL error's text** no longer finds it there.
-  The driver's fields are on `exc.orig.diag`, for example `constraint_name`.
-- **An app without jobs or schedules** has nothing to change. Update `terp-cli` and build the image
-  again. Leave the memory limit of the two containers as it is: each still builds the app when it
-  starts. An app that adds a job, an outbox or a schedule runs the full worker or scheduler from
-  its next deploy, as before.
-- **An image that ships only compiled files, or sets `PYTHONHOME`,** keeps working and does not get
-  smaller. The small process cannot run there, so an idle worker or scheduler waits as before.
-- **An app that handles a signal of its own**, such as SIGUSR1 or SIGHUP, no longer reacts to it in
-  an idle worker or scheduler. The signal does nothing there.
-- **A check of your own that reads the list of processes** finds an idle worker as
-  `python -I -S .../_idle_process.py worker`, and no longer as `terp jobs worker --forever`. The
-  scheduler is the same. Read the heartbeat instead, as the production profile's health check does.
-- **Python code that calls `run_worker_command` or `run_scheduler_command`** keeps its own process.
-  `run_scheduler_command` without a schedule now returns "scheduler idled until stopped" where an
-  installed engine used to run.
-- **Nothing to change in an app's own code** for the caller that is worked out once. A test suite
-  can notice four things:
+#### 1. What every app does
+
+Run these in the folder of the app, in this order, when everything is committed. An app without a
+frontend leaves out the commands with `npm`.
+
+1. `uvx copier update --defaults` brings the changes of the template and the new version numbers. If
+   it leaves conflict markers, solve them first.
+2. `uv sync --refresh` installs the new Python packages and writes `uv.lock`.
+3. `npm --prefix frontend install` and `npm --prefix conformance install` do the same for the
+   frontend and its browser tests.
+4. Only when you develop with a database server of your own: write `ENVIRONMENT=local` in `.env`.
+   Without it step 6 and many checks stop with "ENVIRONMENT is not set". The Compose workbench, and
+   a checkout without a database or with SQLite, need nothing.
+5. Only when `deployment.json` says `"build": "generated"`: `uv run terp deployment render` writes
+   the production files again.
+6. `uv run terp openapi` writes `openapi.json` again, which now says what an error looks like. Then
+   `npm --prefix frontend run generate` makes the typed client from it.
+7. Only when you develop with a database of your own, one that `DATABASE_URL` names, also a SQLite
+   file: `uv run terp migrate upgrade` adds the table `audit_retention` and an index to it. Without
+   one there is nothing to upgrade, and the command stops and says so. The Compose workbench and our
+   production profile run it themselves.
+8. `uv run terp verify --profile full` checks the app. Look up each red check in part 2.
+9. Commit all of it together, and build the images again.
+
+If you do not use `copier update`, set the new version of every `terp-*` and `@terpjs/*` package
+yourself in place of step 1, and add `ty`, as `backend-calls` in part 2 says.
+
+#### 2. What can turn red, by check
+
+`terp verify` prints `FAILED` behind the name of a red check. Three checks come with the new
+packages: `backend-calls` and `backend-reads`, in `quick`, `full` and `release`, and
+`frontend-screens`, in `full` and `release`.
+
+**Every check that loads the app**, such as `deployment`, `authz-surface`, `api-contract`,
+`backend-reads`, `rules-approvals`, `decisions`, `rule-bounds`, `backend-tests`, `decision-examples`
+and `frontend-screens`, and `api-client` where `openapi.json` is not committed. Most of them are red
+together when the app does not start. `uv run terp openapi` shows the whole message.
+
+- **The message is "ENVIRONMENT is not set".** Do step 4 of part 1.
+- **A service has a wrong filter or sort declaration.** An app whose lists all open, with and
+  without an order, can still have a filter that never worked. The message says what to write. These
+  three are the ones to expect:
+  - Words or dictionaries in `sortable` or `filterable`, such as `sortable = ("due_on",)` or
+    `sortable = ({"field": "due_on"},)`. Write `sortable = (SortField("due_on", Invoice.due_on),)`.
+  - `default_sort = ("-created_at",)` while `sortable` has no `created_at`. Add
+    `SortField("created_at", Invoice.created_at)` to `sortable`.
+  - A minus sign in the name of a sort, such as `SortField("-due_on", Invoice.due_on)`. Write
+    `SortField("due_on", Invoice.due_on)`, and keep `"-due_on"` in `default_sort`.
+- **Two filters or two sorts have one name.** Until now the last one applied, so remove the earlier
+  one to keep what the app does. To let a caller use both, give each a name of its own. A service
+  that adds to its parent's list, as in `filterable = (*Parent.filterable, ...)`, cannot replace a
+  field that way. Write the whole list there.
+- **A sort goes by a relationship, or by a column that carries `.asc()`, `.desc()`, `.nulls_first()`
+  or `.nulls_last()`.** Every request that asked for one failed. Write a plain column in the
+  `SortField`, and `"-due_on"` in `default_sort` for the descending order.
+- **A class with a `model` names a `default_sort`, and its `sortable` comes later:** in `__init__`,
+  in a subclass, or by an assignment after the class. Such a list worked, but the class itself
+  declares no such field. Declare both in the body of the same class, or make `sortable` a
+  `property`. A shared base that only names the order can leave `model` to its subclasses.
+- **People open their own accounts, without approval, and the app declares no role with rank 10.**
+  Nobody who opened an account there could sign in. Declare a role with rank 10, or set
+  `SelfService(requires_approval=True)` and give each account its role. An app whose own
+  `UsersService` overrides `create_verified` to give another role starts as before (ADR 0265).
+
+**`generated`**, and `architecture` with it: the production files of an app with
+`"build": "generated"` changed. Run `uv run terp deployment render`, commit the result and build the
+images again.
+
+**`api-contract`**: `openapi.json` changes for every app with a module, and this check is red where
+the file is committed. Run step 6 of part 1 and commit `openapi.json`. `uv run terp openapi` lists
+what changed:
+
+- "new error response default" and "error response 422 changed", for nearly every operation. The
+  document now says what an error looks like. None of these lines is breaking.
+- In an app that mounts files, also "new success response 206" and "new error response 416" on the
+  two download routes. They always answered so when a client asks for a part of a file. These lines
+  are not breaking either.
+- In an app that mounts users, groups, webhooks or files, also lines about fields that no longer
+  take `null`. The tool calls these breaking. A request with such a `null` was already refused, with
+  a 409. Python code that builds one of these update schemas leaves a field out instead of passing
+  `None`.
+
+**`backend-calls`** finds a Python call that cannot work.
+
+- **It asks for `ty`.** Run `uv add --dev "ty>=1.5.0,<1.6"` and commit `pyproject.toml` and
+  `uv.lock`. `copier update` brings the same line in `pyproject.toml`; run `uv lock` or step 2 after
+  it. Nothing changes in the running app or its image.
+- **It names a call**, with its file and line. Correct the call.
+  `uv run terp guide api --only BaseService._save` prints the signature of a framework method. Files
+  in a folder `tests` are left out.
+- **It names a comment `# ty: ignore` without a rule**, one that names a rule of the check, or
+  `no_type_check`. Remove it, or name the other rule it is there for:
+  `# ty: ignore[invalid-assignment]`. Your own `[tool.ty]` stays for your editor.
+- **It names an import of a module of `terp` that is not installed**, also inside a `try`: the check
+  cannot judge a call to it. Add the package to the dependencies, or remove the import.
+- **It is wrong about a call that works.** Write `cast(Any, function)(...)`, with
+  `from typing import Any, cast`.
+
+**`backend-reads`** opens every read of the app once. To run it alone:
+`uv run terp verify --only backend-reads`.
+
+- **A read does not open, or a create fails on an example that fits its fields.** That is an
+  unhandled error, a 500, a list that refuses its own sort or filter, or no answer within 20
+  seconds. Repair the line it names. A create that cannot use a value refuses it with a declared
+  error, not with an unhandled one.
+- **A read cannot answer without another system.** Let it answer with a declared error when that
+  system is away or not configured. An unhandled one is a 500 in production too.
+- **The app only starts with certain variables set.** The text names the variable: set it, or give
+  it a default for `ENVIRONMENT=local`. In `full` this already was red; now it is in `quick` too.
+- **It says that a create saved no example row**, because its limits do not say what a field takes.
+  Give the field an example: `Field(schema_extra={"examples": ["NL-2024"]})`.
+
+**`backend-tests`** runs your own tests. When `deployment` is red too, look first under "Every check
+that loads the app". These tests can have to change:
+
+- **A test that expects a 409 for an empty required field** now expects a 422 `required_value`.
+- **A test that expects a 500, or a 201, for a value that cannot be stored** expects the new answer,
+  such as a 422 `value_not_storable`. A test that reads the 409's sentence for a check rule of the
+  database now finds "This write breaks a rule the database holds for its values." (ADR 0265).
+- **A test that expects `ValueError` from `IdentityService.authenticate`** for an account whose role
+  the app does not declare expects `PermissionDeniedError` (ADR 0265).
+- **A test that signs somebody in as another caller, or as nobody.** The caller of a request is now
+  worked out once, and a test suite can notice four things:
   - `app.dependency_overrides` is empty after `create_app`. A test that reads or removes the entry
     of `get_principal` gets a `KeyError`. Write `app.dependency_overrides.pop(get_principal, None)`.
     `app.dependency_overrides.clear()` no longer signs the caller out. To test without a caller,
@@ -589,65 +585,107 @@ decision, 0001 onwards.
     always gave `None`.
   - A test that replaces `get_session` by a function that asks `Depends(get_principal)` gets `None`
     there. Write `Depends(principal_provider)`, with the provider you give `create_app`.
-- **An app whose principal provider has a required parameter of its own**, such as a header. When it
-  is missing, a dependency of the route that asks for the caller used to be skipped. It now runs
-  with `None`. One that refuses an unknown caller now gives its own answer, such as a 401, where it
-  was a 422. The endpoint runs in neither case. Check that such a dependency treats `None` as "nobody is
-  signed in" and as nothing else.
-- **An app that deletes accounts through `UsersService.delete`, with a `refresh_revoker` of its
-  own**, now has that function called for a deletion as well. It runs before the account's row is
-  deleted, in the same write, as it does for an update. If it raises, the account stays. Code that
-  calls it after the deletion can go. Refresh tokens of accounts that were deleted before the
-  upgrade need nothing: a sign-in removes their rows once they expired.
-- **A removal can be refused where it went through before.** This happens when somebody else saved
-  the row after the same transaction first read it by id with `get` or `find`. The same request
-  again reads the new row.
-- **A job or a script that waits, in one transaction, until somebody else has changed a row, and
-  then removes that row, is refused every time.** Code that reads the row again just before it
-  removes it is refused when somebody saved the row in between, also when it looked at the new row.
-  Do one of these before the removal: call `session.refresh(row)` on the row in hand; or, when no
-  variable holds the row any more, lock it with `with_for_update()` and read it by id after that, or
-  catch the 409 and look again. A second `get`, a `list`, or `session.expire_all()` and a `get` are
-  not enough. The worker starts a failed job again, so what the job did outside the database is done
-  twice.
-- **Which locks are seen.** `with_for_update()` on the outermost `select()` that the session runs,
-  and `session.get(..., with_for_update=True)`. A lock in a subquery or a CTE, in
-  `from_statement()`, on `session.connection()`, in SQL written as text, with `LOCK TABLE` or an
-  advisory lock is not seen. The removal then gets the 409 if somebody saved the row since it was
-  first read, and the same call again works.
-- **A removal after a statement that raises `version`** can be refused as well, although nobody else
-  saved the row. This is about a script with its own UPDATE statement, or a bulk update with
-  `version` in the rows. Run that statement before the rows are read by id, or end the transaction
-  in between.
-- **A backend test of your own can turn red**, in the check `backend-tests` of `terp verify`. It is
-  a test that changes a row through one session and removes it through another, when the second
+- **A test that changes a row through one session and removes it through another**, when the second
   session read the row first. End the transaction of that session, or call `session.refresh(row)`.
-- **Code that catches `ConflictError` around a removal** also catches this 409, because
-  `StaleDataError` is a kind of `ConflictError`. If it is there for a reference that refuses, let
-  `StaleDataError` pass before it.
-- **The production files of an app with `"build": "generated"` change.**
-  `terp verify --only generated` is red until you run `uv run terp deployment render`. Commit the
-  result and build the images again.
-- **An app with `"build": "own"`** is offered the new lines by `copier update`. An app that does not
-  take them keeps working as it does now. The old checks work with the new images, and the new
-  checks with the old images.
-- **An app with thousands of open connections.** nginx now holds 4,096 for each app: two workers
-  with 2,048 each. It uses two for every open live-update stream, so there is room for about 2,000
-  of them. Before, it was about 500 for each processor of the server, so 8,000 on a server with 16.
-  An app with `"build": "own"` can raise it: with `NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: "1"`
-  under `web.environment` in its production profile, or with other numbers in its own
-  `frontend/Dockerfile.prod`. The variable gives one worker for every processor the container may
-  use. That is more from three processors up, and half with one. A generated app first runs
-  `uv run terp deployment adopt --build own`. See "Connections at the web tier" in the deployment
-  guide.
-- **An API that takes longer than 4 seconds to answer its liveness path** now fails that check. The
-  limit was 5 seconds, with the start of the check in it. Three failures in a row still make it
-  unhealthy.
-- **A check or a tool of your own that reads the profile** finds `python -I -S -c` where it said
-  `python -c`, and a heartbeat's interval of 15 seconds with 2 retries. The line the check prints
-  is the same.
-- **An app that you host yourself, without our image or our production profile,** needs two lines
-  in its environment or its `.env`:
+- **A test that sets `settings.DATABASE_URL` to a database server** also says where the app runs:
+  `monkeypatch.setattr(settings, "ENVIRONMENT", "local")`. Without it the check is red with
+  "ENVIRONMENT is not set" where `TERP_TEST_POSTGRES_URL` is set, so usually in CI and not on a
+  developer's machine.
+- **A test or a script that starts the app** with only `ENVIRONMENT=staging` also gives it a
+  `SECRET_KEY` and a `DATABASE_URL`. One that gives the address of a database server also says
+  `ENVIRONMENT`.
+- **A test of a job that calls `purge_expired`** fails when it signs somebody in after the session
+  ended, because the sign-in removes the row. Let the test store the ended row after its last
+  sign-in.
+- **A test that compares the hash of a password with one that an earlier test stored** can find two
+  equal hashes. Within one test, and against the hash of a fixture of a module or a session, two
+  hashes still differ. A suite that needs a new hash every time has this in the `conftest.py` in the
+  root of the project (one in `tests/` does not cover `app/tests`):
+
+  ```python
+  import pytest
+
+
+  @pytest.fixture(autouse=True, scope="session")
+  def terp_passwords_hashed_once():
+      pass  # this suite wants a new hash every time
+  ```
+
+**`frontend-typecheck`**: TypeScript code that reads `error.detail` of a typed error as a list no
+longer compiles. It failed at run time on every error that is not a list of fields. Ask
+`Array.isArray(error.detail)` first, or give the result to `unwrap`, which reads both forms. The
+template and the framework's own screens need no change. Does it name `Home.test.tsx`? Then see the
+next check.
+
+**`frontend-tests`** runs your own tests and what `copier update` adds: `main.test.tsx`, and
+`Home.test.tsx` in an app made with the layout `blank` or `list`.
+
+- **`frontend/src/main.test.tsx` is red.** The app does not open, or its start needs something a
+  unit test does not have, such as a browser feature, a constant or an alias from `vite.config.ts`,
+  a value that a script in `index.html` sets, or an answer from the server. Give the test a stand-in
+  for that.
+- **The app shows a visitor no text in `#root`**, for example because it sends them straight to a
+  company's sign-in page, or shows itself in another element. Then the same test is red. Let it
+  expect what your app does.
+- **`frontend/src/modules/home/Home.test.tsx` is red**, in an app with a start page of its own or
+  without one. It tests the template's page, so delete it or write it for yours. Where the update
+  leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page can
+  stand in it without a marker.
+- **The app has a coverage limit of its own** for the frontend. It can come out under it, because
+  `main.test.tsx` loads every module, also one without tests.
+- **A test of your own expects "Sign-in failed. Check your credentials."** after no answer, or after
+  a refusal with a code such as a 429 or a 500 of the API. It now finds the sentence for it. After a
+  429 it is "Too many requests at once. Wait a moment and try again." Keep the old sentence after a
+  wrong address or password, after `mfa_required` (unless your app has words of its own for that
+  code), and after an answer without a code, such as the error page of a proxy or a mocked 500
+  without a body.
+
+**`frontend-screens`** opens every screen of the app. Then it opens the app again as somebody with
+the lowest role, and presses the buttons. To run it alone:
+`uv run terp verify --profile full --only frontend-screens`.
+
+- **A screen does not open.** Repair what the check names. When a screen uses something a browser
+  has and the test environment lacks, put a stand-in in `frontend/vitest.setup.ts`. When the check
+  says that Node cannot load a package, add that package to `test.server.deps.inline` in
+  `frontend/vitest.config.ts`. For a package that only works in a browser, put a stand-in in the
+  setup file with `vi.mock`. The check uses the `vitest` and `jsdom` of the frontend. An app whose
+  `test` script in `frontend/package.json` does not run vitest gets a note and stays green.
+- **Somebody with the lowest role is always refused at a button or a link.** Put
+  `<Authorized action="write" module="orders">` around it. Where a whole page is only for editors,
+  give its route `role: "editor"` in `module.tsx`. `terp guide frontend` shows both, under "What a
+  person may not do is not offered".
+
+**`diff-mutation` or `frontend-diff-mutation`** can be red on a change where it was green because
+tests ran out of time. The missing tests were missing before. Write the tests the report asks for,
+or run the check again when it says that tests ran out of time. You install nothing and edit no
+file. A comment that excuses a `StringLiteral` mutant (a changed text) does nothing any more, and
+may go with its marker.
+
+#### 3. Only if your app has it
+
+No check is sure to find these.
+
+**The audit log**
+
+- **Your control plane declares `retention_days`.** Audit rows older than that are now deleted,
+  starting 7 days after the upgrade. This cannot be undone. `terp migrate upgrade` says how many
+  rows that is, and from when. To keep everything, take the value out of `AuditPolicy(...)`, or
+  raise it, and deploy within those 7 days. A backup still holds the rows for as long as you keep
+  it.
+- **You declare a value and migrate in a way of your own**, with `terp-migrate` or the functions of
+  `terp.migrations`. That records no number, so nothing is deleted there. The log then has the
+  warning `audit_retention_not_recorded` once a day. Use `terp migrate upgrade`.
+- **A table of yours has a foreign key to `audit_event`.** It stops that removal: the database
+  refuses to delete a row that another table refers to, and the change that tried it fails too. That
+  is one change a day in each process, and every audited change when the key is `INITIALLY DEFERRED`
+  and 1,000 rows or more are due. Remove such a foreign key before you declare a value.
+- **A script copies or compares the tables of the app.** It meets one table more, `audit_retention`.
+  The migration also replaces the trigger that refuses a deletion from the audit log.
+
+**Where the app runs**
+
+- **You host the app yourself, without our image or our production profile.** It needs two lines in
+  its environment or its `.env`:
 
   ```bash
   ENVIRONMENT=production
@@ -657,163 +695,223 @@ decision, 0001 onwards.
   Without the first it no longer starts on a database server. An app that Terp Studio or our
   production profile deploys has both already. So has our image, unless you give it another
   `ENVIRONMENT`.
-  - With `production` people reach the app over HTTPS. Over plain http they are signed out when
-    they load a page again (`docs/DEPLOYMENT.md`).
+  - With `production` people reach the app over HTTPS. Over plain http they are signed out when they
+    load a page again (`docs/DEPLOYMENT.md`).
   - A new `SECRET_KEY` ends every session. People sign in again.
-  - If the app gets a new `SECRET_KEY` and keeps sealed values (two-factor sign-in, webhook
-    secrets, sealed configuration), seal them again first. The app cannot read them otherwise.
-    Stop the app. Before you add the two lines, run this where the app runs, with the settings it
-    has now:
+  - If the app gets a new `SECRET_KEY` and keeps sealed values (two-factor sign-in, webhook secrets,
+    sealed configuration), seal them again first. The app cannot read them otherwise. Stop the app.
+    Before you add the two lines, run this where the app runs, with the settings it has now:
 
     ```bash
     ENVIRONMENT=local python -c "from terp.core import settings; print(settings.SECRET_KEY)"
     ENVIRONMENT=local SECRET_KEY=<new> SECRET_KEY_DECRYPT_FALLBACKS=<old> terp secrets reseal
     ```
 
-    The first command shows the key the app used until now. That is `<old>` in the second. They
-    say `local` for these two commands only, because production refuses a short key, also in this
-    list.
-- **An app that runs with `ENVIRONMENT=staging`** needs a `SECRET_KEY` and a `DATABASE_URL` of its
+    The first command shows the key the app used until now. That is `<old>` in the second. They say
+    `local` for these two commands only, because production refuses a short key, also in this list.
+- **The app runs with `ENVIRONMENT=staging`.** It needs a `SECRET_KEY` and a `DATABASE_URL` of its
   own. The two points above about a new `SECRET_KEY` hold there too.
-- **A checkout with a database server of your own** needs `ENVIRONMENT=local` in `.env`. The
-  Compose workbench, and a checkout without a database or with SQLite, need nothing.
-- **An empty `ENVIRONMENT`**, such as a field left blank in a form, has to get a value, or go.
-- **A test or a script that starts the app** with only `ENVIRONMENT=staging` also gives it a
-  `SECRET_KEY` and a `DATABASE_URL`. One that gives the address of a database server also says
-  `ENVIRONMENT`.
-- **A test that sets `settings.DATABASE_URL` to a database server** also says where the app runs:
-  `monkeypatch.setattr(settings, "ENVIRONMENT", "local")`. Without it the check `backend-tests` of
-  `terp verify` is red with "ENVIRONMENT is not set" where `TERP_TEST_POSTGRES_URL` is set, so
-  usually in CI and not on a developer's machine.
-- **Nothing has to change for `terp inspect decisions`.** Look at the list once. If a business
-  decision stands in it, declare it as a rule. If the language cannot say it, name it with
-  `Custom(...)` (`terp guide business-rules`). A script that reads the text finds "names no business
-  decision" where the line said "no business decision".
-- **An app that streams an answer, and whose stream sometimes fails,** now sees that failure at the
-  client. It was in the app's log already, as `error.unhandled`. Nothing has to change in the route.
-  Code that reads such an answer can now get an error halfway: treat it as a failed download.
-- **A middleware of your own** given to `create_app(middleware=[...])` runs where it ran. One that
-  is built on Starlette's `BaseHTTPMiddleware` still works, and brings both faults back for your
-  app. Write it as a class with `async def __call__(self, scope, receive, send)` instead.
-- **An `IdempotencyStore` of your own** gets `complete` just before the last part of the answer is
-  sent, so the client waits for it. An error in the work behind the answer calls `release` for a key
-  that is already completed. Drop the entry then, as the in-memory and the Redis store do.
-- **A check on two dates in a service** can stay as it is. If you move it to the table,
+- **`ENVIRONMENT` is empty**, such as a field left blank in a form. It has to get a value, or go.
+- **The app has `"build": "own"`.** `copier update` offers it the new lines of the production files.
+  An app that does not take them keeps working as it does now. The old checks work with the new
+  images, and the new checks with the old images.
+- **The app has thousands of open connections.** nginx now holds 4,096 for each app: two workers
+  with 2,048 each. It uses two for every open live-update stream, so there is room for about 2,000
+  of them. Before, it was about 500 for each processor of the server, so 8,000 on a server with 16.
+  An app with `"build": "own"` can raise it: with `NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: "1"`
+  under `web.environment` in its production profile, or with other numbers in its own
+  `frontend/Dockerfile.prod`. The variable gives one worker for every processor the container may
+  use. That is more from three processors up, and half with one. A generated app first runs
+  `uv run terp deployment adopt --build own`. See "Connections at the web tier" in the deployment
+  guide.
+- **The API takes longer than 4 seconds to answer its liveness path.** It now fails that check. The
+  limit was 5 seconds, with the start of the check in it. Three failures in a row still make it
+  unhealthy.
+
+**Accounts and sign-in**
+
+- **A table of yours refers to `identity_refresh_token` or `identity_account_token`.** That
+  reference needs `ON DELETE CASCADE` or `SET NULL`. Without it the ended rows stay, and each
+  sign-in or request for a mail logs the warning `expired_rows_kept`. A reference that is checked
+  only at the commit (`DEFERRABLE INITIALLY DEFERRED`) makes the sign-in or the request itself fail.
+- **A script runs `terp user create --role` or `terp service-account create --role`** with a rank no
+  role has. It now stops. Pass a declared one (ADR 0265).
+- **Your principal provider (the function that says who is calling) has a required parameter of its
+  own**, such as a header. When it is missing, a dependency of the route that asks for the caller
+  used to be skipped. It now runs with `None`. One that refuses an unknown caller now gives its own
+  answer, such as a 401, where it was a 422. The endpoint runs in neither case. Check that such a
+  dependency treats `None` as "nobody is signed in" and as nothing else.
+- **You delete accounts through `UsersService.delete`, with a `refresh_revoker` of your own.** That
+  function is now called for a deletion as well. It runs before the account's row is deleted, in the
+  same write, as it does for an update. If it raises, the account stays. Code that calls it after
+  the deletion can go. Refresh tokens of accounts that were deleted before the upgrade need nothing:
+  a sign-in removes their rows once they expired.
+- **You search the log for `refresh_token_reuse_detected`.** You find fewer lines. A used token that
+  comes back after its session ended is still refused with a 401, but it is not logged as such once
+  its row is gone.
+
+**Reading rows**
+
+- **The app has model inheritance.** It can see an `UnscopedReadError` when it reads a base model
+  together with a subclass, or a model with a relationship to such a base, and a column property of
+  that subclass reads a row-scoped table through `Model.__table__`. The message names the property.
+  Write it with the model instead, such as `func.count(Entry.id)`.
+- **A subclass has a row scope of its own and no table of its own.** Its base has to say which rows
+  are of that subclass. Without a `polymorphic_on`, a read of the base gets an `UnscopedReadError`
+  that names the base. So does a read of the subclass that has a relationship leading back to the
+  base. Put the mixin on the base, or give the base a `polymorphic_on`.
+- **A full join with a row-scoped model** gets an `UnscopedReadError`: either side can be empty, so
+  the scope has no place in it. Read the two sides apart, or join subqueries of the models.
+- **`Model.__table__` of a row-scoped model beside a joined load with a `limit()`** gets the
+  `UnscopedReadError` that it gets in every other read. Write the condition with the model.
+- **A row-scoped model that is mapped to a join of tables** gets an `UnscopedReadError` when it is
+  read or loaded through a relationship. Map it to one table.
+- **Two classes that are mapped to one table** each keep their own rules. A `SELECT` that reads that
+  table and names neither class gets an `UnscopedReadError` when the read reaches both. Name the
+  class: use its attributes, or add `select_from()` with it.
+- **A row predicate that names another row-scoped model** counts only the rows of that model that
+  the reader may see. If yours has to count others as well, keep what it asks in a model without
+  that scope.
+- **SQL that a column type of your own writes** (`column_expression`) gets an `UnscopedReadError`
+  when it reads a row-scoped table. Move that SQL into a column property.
+- **You replace how SQLAlchemy writes a `SELECT`** (`@compiles(Select)`, or a dialect of your own).
+  The first read gets an `UnscopedReadError` when the scope is left out. The message names the
+  version of SQLAlchemy. Let the function call `compiler.visit_select`.
+
+**Saving and removing rows**
+
+- **A database trigger fills a required column.** That column needs `server_default=FetchedValue()`
+  on the model. Without it the row is refused before the trigger runs.
+- **A model hook is registered while the app runs**, after it has used the model. It runs after the
+  check for empty fields. Register it with `insert=True` so that a value it fills still counts. A
+  hook that a module registers as the app starts needs no change.
+- **Code catches `ConflictError` for an empty required field.** Let it catch
+  `ValidationFailedError`.
+- **Code around `write_transaction` catches `IntegrityError`** for a constraint checked at the
+  commit. Let it catch `ConflictError`. The database's error is its cause (ADR 0265).
+- **Code reads the key or the row out of a PostgreSQL error's text.** It no longer finds it there.
+  The driver's fields are on `exc.orig.diag`, for example `constraint_name`.
+- **A JSON field takes any content.** It refuses a zero character inside it. Some columns stored it.
+  Take it out before you send the content (ADR 0265).
+- **Code removes a row that somebody else may save in the meantime.** The removal can be refused
+  where it went through before, with a 409 `stale_data`. This happens when somebody else saved the
+  row after the same transaction first read it by id with `get` or `find`. The same request again
+  reads the new row.
+- **Code catches `ConflictError` around a removal.** It also catches this 409, because
+  `StaleDataError` is a kind of `ConflictError`. If it is there for a reference that refuses, let
+  `StaleDataError` pass before it.
+- **A job or a script waits, in one transaction, until somebody else has changed a row, and then
+  removes that row.** It is refused every time. Code that reads the row again just before it removes
+  it is refused when somebody saved the row in between, also when it looked at the new row. Do one
+  of these before the removal: call `session.refresh(row)` on the row in hand; or, when no variable
+  holds the row any more, lock it with `with_for_update()` and read it by id after that, or catch
+  the 409 and look again. A second `get`, a `list`, or `session.expire_all()` and a `get` are not
+  enough. The worker starts a failed job again, so what the job did outside the database is done
+  twice.
+- **Code locks a row before it removes it.** These locks are seen: `with_for_update()` on the
+  outermost `select()` that the session runs, and `session.get(..., with_for_update=True)`. A lock
+  in a subquery or a CTE, in `from_statement()`, on `session.connection()`, in SQL written as text,
+  with `LOCK TABLE` or an advisory lock is not seen. The removal then gets the 409 if somebody saved
+  the row since it was first read, and the same call again works.
+- **A script raises `version` itself**, with its own UPDATE statement or a bulk update with
+  `version` in the rows, and then removes the row. That removal can be refused as well, although
+  nobody else saved the row. Run that statement before the rows are read by id, or end the
+  transaction in between.
+
+**Requests and answers**
+
+- **A route of yours answers with a redirect or a second success status.** It has to say so.
+  `openapi.json` now describes every answer that is not named as an error. Add it to the route, for
+  example `responses={307: {"description": "Goes to the page of the order."}}`, and run step 6 of
+  part 1 again. Nothing turns red without it, and the route itself keeps working.
+- **You give `create_app(middleware=[...])` a middleware of your own.** It runs where it ran. One
+  that is built on Starlette's `BaseHTTPMiddleware` still works, and brings two faults back for your
+  app: a download that breaks off looks complete, and `await request.is_disconnected()` never
+  becomes true. Write it as a class with `async def __call__(self, scope, receive, send)` instead.
+- **A route streams its answer, and the stream sometimes fails.** The client now sees that failure.
+  It was in the app's log already, as `error.unhandled`. Nothing has to change in the route. Code
+  that reads such an answer can now get an error halfway: treat it as a failed download.
+- **You have an `IdempotencyStore` of your own.** It gets `complete` just before the last part of
+  the answer is sent, so the client waits for it. An error in the work behind the answer calls
+  `release` for a key that is already completed. Drop the entry then, as the in-memory and the Redis
+  store do.
+
+**Rules and screens**
+
+- **The app has modules of its own.** Nothing has to change, but look once at the list of
+  `terp inspect decisions`. If a business decision stands in the list, declare it as a rule. If the
+  language cannot say it, name it with `Custom(...)` (`terp guide business-rules`).
+- **You move a check on two dates from a service to the table.** It can also stay where it is.
   `terp rules check-data` lists the stored rows the new rule would refuse. The owner's sentence then
   comes in `details[0].msg` of the refusal, as for every declared rule, and no longer in `detail`. A
   test that reads it there turns the check `backend-tests` red until it reads the new place.
-- **A service with a wrong filter or sort declaration stops the app from starting.** `terp verify`
-  is red after the upgrade, in every check that loads the app, such as `rule-bounds`, `deployment`
-  and `api-client`. An app whose lists all open, with and without an order, can still have a filter
-  that never worked. The message says what to write. These three are the ones to expect:
-  - Words or dictionaries in `sortable` or `filterable`, such as `sortable = ("due_on",)` or
-    `sortable = ({"field": "due_on"},)`. Write `sortable = (SortField("due_on", Invoice.due_on),)`.
-  - `default_sort = ("-created_at",)` while `sortable` has no `created_at`. Add
-    `SortField("created_at", Invoice.created_at)` to `sortable`.
-  - A minus sign in the name of a sort, such as `SortField("-due_on", Invoice.due_on)`. Write
-    `SortField("due_on", Invoice.due_on)`, and keep `"-due_on"` in `default_sort`.
-- **Two filters or two sorts with one name are refused too.** Until now the last one applied, so
-  remove the earlier one to keep what the app does. To let a caller use both, give each a name of
-  its own. A service that adds to its parent's list, as in `filterable = (*Parent.filterable, ...)`,
-  cannot replace a field that way. Write the whole list there.
-- **A sort by a relationship is refused, and so is a sort by a column that carries `.asc()`,
-  `.desc()`, `.nulls_first()` or `.nulls_last()`.** Every request that asked for one failed. Write a
-  plain column in the `SortField`, and `"-due_on"` in `default_sort` for the descending order.
-- **A class with a `model` that names a `default_sort` is refused when its `sortable` comes later:**
-  in `__init__`, in a subclass, or by an assignment after the class. Such a list worked, but the
-  class itself declares no such field. Declare both in the body of the same class, or make `sortable`
-  a `property`. A shared base that only names the order can leave `model` to its subclasses.
-- **`terp verify` is red in the new check `backend-calls` until the app has `ty`:** run
-  `uv add --dev "ty>=1.5.0,<1.6"` and commit `pyproject.toml` and `uv.lock`. `copier update` brings
-  the same line in `pyproject.toml`; run `uv lock` after it. It is red in `quick`, `full` and
-  `release`, from the update of `terp-cli` on. Nothing changes in the running app or its image.
-- **Then `backend-calls` names each call that cannot work**, with its file and line. Correct the call.
-  `uv run terp guide api --only BaseService._save` prints the signature of a framework method. Files
-  in a folder `tests` are left out.
-- **A comment `# ty: ignore` without a rule is red in the same check**, and so is one that names a rule
-  of the check, and `no_type_check`. Remove it, or name the other rule it is there for:
-  `# ty: ignore[invalid-assignment]`. Your own `[tool.ty]` stays for your editor.
-- **An import of a module of `terp` that is not installed is red there too**, also inside a `try`: the
-  check cannot judge a call to it. Add the package to the dependencies, or remove the import.
-- **If the check is wrong about a call that works**, write `cast(Any, function)(...)`, with
-  `from typing import Any, cast`.
-- **`terp verify` turns red in the new check `backend-reads` when a read does not open**, or when a
-  create fails on an example that fits its fields. That is an unhandled error, a 500, a list that
-  refuses its own sort or filter, or no answer within 20 seconds. It is red in `quick`, `full` and
-  `release`, from the update of `terp-cli` on. Run `terp verify --only backend-reads` and repair the
-  line it names. A create that cannot use a value refuses it with a declared error, not with an
-  unhandled one.
-- **An app that only starts with certain variables set** is red in the same check where they are
-  missing, so now in `quick` too. In `full` it already was. The text names the variable: set it, or
-  give it a default for `ENVIRONMENT=local`.
-- **A create whose limits do not say what a field takes** saves no example row, and the check says so.
-  Give the field an example: `Field(schema_extra={"examples": ["NL-2024"]})`.
-- **`terp verify` turns red in the new check `frontend-screens` when a screen does not open.** It is red
-  in `full` and `release`, from the update of `terp-cli` and the `@terpjs` packages on. Run
-  `terp verify --profile full --only frontend-screens` and repair what it names. When a screen
-  uses something a browser has and the test environment lacks, put a stand-in in
-  `frontend/vitest.setup.ts`. When the check says that Node cannot load a package, add that package to
-  `test.server.deps.inline` in `frontend/vitest.config.ts`. For a package that only works in a browser,
-  put a stand-in in the setup file with `vi.mock`. The check uses the `vitest` and `jsdom`
-  of the frontend. An app whose `test` script in `frontend/package.json` does not run vitest gets a
-  note and stays green.
-- **`frontend-screens` is also red for a button or a link that somebody with the lowest role is always
-  refused.** Put `<Authorized action="write" module="orders">` around it. Where a whole page is only for
-  editors, give its route `role: "editor"` in `module.tsx`. `terp guide frontend` shows both, under "What a
-  person may not do is not offered".
-- **A read that cannot answer without another system** answers with a declared error when that system
-  is away or not configured, not with an unhandled one. The unhandled one is a 500 in production too.
-- **A frontend test of your own that expects "Sign-in failed. Check your credentials."** after no
-  answer, or after a refusal with a code such as a 429 or a 500 of the API, now finds the sentence
-  for it. After a 429 it is "Too many requests at once. Wait a moment and try again." Keep the old
-  sentence after a wrong address or password, after `mfa_required` (unless your app has words of its
-  own for that code), and after an answer without a code, such as the error page of a proxy or a
-  mocked 500 without a body.
-- **A sign-in screen of your own** needs no change. If it shows the `message` of the error, it now
-  shows the server's sentence where it showed "login failed".
-- **PostgreSQL's own log has fewer lines after the next migration.** `DETAIL`, `HINT`, `QUERY` and
-  `CONTEXT` are left out for the app's database. If you or a tool reads them there, run
+- **You use a `<ResourceList>`.** It shows its form and row actions to the same people as before.
+  When people have a role in one module only, or when a module's policy asks more than an editor,
+  add `module="..."` (and `action="admin"`) to it. A list without `createPlaceholder`,
+  `renderCreate` and `renderActions` has nothing to hide, so leave it as it is. After such an edit
+  `terp rules exact-filter` and `terp rules order-number` can refuse the module as `custom`, because
+  they take only files that are as `terp` wrote them.
+
+**The worker and the scheduler**
+
+- **A schedule has a number in the last field of its cron.** It runs one day earlier than before, so
+  on the day that cron means: `0 6 * * 1` on Monday, not Tuesday. Look for one under `cron=` in
+  `control_plane/`. If you had shifted the number to get the right day, such as `0-4` for Monday to
+  Friday, write `mon-fri` or `1-5` now. `*/2` is Sunday, Tuesday, Thursday and Saturday. A schedule
+  with `*` or with names there has nothing to do.
+- **The app handles a signal of its own**, such as SIGUSR1 or SIGHUP. It no longer reacts to it in
+  an idle worker or scheduler. The signal does nothing there.
+- **Python code calls `run_worker_command` or `run_scheduler_command`.** It keeps its own process.
+  `run_scheduler_command` without a schedule now returns "scheduler idled until stopped" where an
+  installed engine used to run.
+- **An image ships only compiled files, or sets `PYTHONHOME`.** It keeps working and does not get
+  smaller. The small process cannot run there, so an idle worker or scheduler waits as before.
+
+**The database server**
+
+- **You or a tool read `DETAIL`, `HINT`, `QUERY` or `CONTEXT` in PostgreSQL's own log.** They are
+  left out for the app's database after the next migration. To have them, run
   `ALTER DATABASE <name> SET log_error_verbosity TO 'default'` as a superuser, with the quotes. It
   stays through every migration. On a managed database `terp migrate upgrade` may say once that its
   role may not set this. Nothing is wrong then, and nothing has to be done.
-- **A `pg_restore --create` by a role that is no superuser** gets an error for this one setting, and
-  stops there with `--exit-on-error`. Restore as an administrator, or make the database first and
-  leave `--create` out.
-- **A test that compares the hash of a password with one that an earlier test stored** can find two
-  equal hashes, and `terp verify` is then red in `backend-tests`. Within one test, and against the
-  hash of a fixture of a module or a session, two hashes still differ. A suite that needs a new hash
-  every time has this in the `conftest.py` in the root of the project (one in `tests/` does not cover
-  `app/tests`):
+- **You run `pg_restore --create` with a role that is no superuser.** It gets an error for this one
+  setting, and stops there with `--exit-on-error`. Restore as an administrator, or make the database
+  first and leave `--create` out.
+- **The table of sessions is large.** The migration adds an index to `identity_refresh_token`, which
+  took 0.1 second on 500,000 rows. Sign-ins and renewals wait while it runs. After it the table
+  empties by itself, 1,000 rows with each sign-in. PostgreSQL uses the space again for new rows. The
+  file on the disk does not get smaller by itself. `VACUUM FULL` does that, and it locks the table
+  while it runs.
 
-  ```python
-  @pytest.fixture(autouse=True, scope="session")
-  def terp_passwords_hashed_once():
-      pass  # this suite wants a new hash every time
-  ```
+**Programs and texts that read what Terp prints**
 
-- **A value that cannot be stored** (ADR 0265). An ordinary app has nothing to change. These cases do:
-  - A JSON field that takes any content refuses a zero character inside it. Some columns stored it.
-    Take it out before you send the content.
-  - Code around `write_transaction` that catches `IntegrityError` for a constraint checked at the
-    commit catches `ConflictError`. The database's error is its cause.
-  - A test that expects a 500, or a 201, for one of these requests expects the new answer. So does a
-    test that reads the 409's sentence for a check rule: "This write breaks a rule the database holds
-    for its values."
-- **A role the app does not declare** (ADR 0265). A script that runs `terp user create --role` or
-  `terp service-account create --role` with a rank no role has now stops. Pass a declared one. A test
-  that expects `ValueError` from `IdentityService.authenticate` for such an account expects
-  `PermissionDeniedError`.
-- **An app where people open their own accounts, without approval, and that declares no role with rank
-  10** no longer starts. Nobody who opened an account there could sign in. Declare a role with rank
-  10, or set `SelfService(requires_approval=True)` and give each account its role. An app whose own
-  `UsersService` overrides `create_verified` to give another role starts as before (ADR 0265).
-- **A schedule with a number in the last field of its cron runs one day earlier than before**, so on
-  the day that cron means: `0 6 * * 1` on Monday, not Tuesday. Look for one under `cron=` in
-  `control_plane/schedules.py`. If you had shifted the number to get the right day, such as `0-4` for
-  Monday to Friday, write `mon-fri` or `1-5` now. `*/2` is Sunday, Tuesday, Thursday and Saturday. A
-  schedule with `*` or with names there has nothing to do.
-- **The part about examples moved** from `terp guide business-rules` to `terp guide rule-examples`. Change
-  the name where a text of your own sends somebody there.
+- **A program reads the output of `terp verify`.** With more than one processor, the lines of
+  different checks stand between each other on stderr. It can find several checks running at once,
+  and a result line comes when its check ends. The JSON keeps its shape. `full` and `release` run
+  the tests after the static checks, and the mutation checks last. The checks in their JSON, and the
+  list that `--list` gives, stand in that new order. `taskset -c 0 uv run terp verify` runs one
+  check after another. `quick` holds more memory for a few seconds: 436 MiB in place of 301 for a
+  new app on four processors.
+- **A check of yours reads the list of processes.** It finds an idle worker as
+  `python -I -S .../_idle_process.py worker`, and no longer as `terp jobs worker --forever`. The
+  scheduler is the same. Read the heartbeat instead (the file the process keeps writing while it
+  runs), as the production profile's health check does.
+- **A check or a tool of yours reads the production profile.** It finds `python -I -S -c` where it
+  said `python -c`, and a heartbeat's interval of 15 seconds with 2 retries. The line the check
+  prints is the same.
+- **A script reads the text of `terp inspect decisions`.** It finds "names no business decision"
+  where the line said "no business decision".
+- **A text of yours sends somebody to the examples in `terp guide business-rules`.** That part moved
+  to `terp guide rule-examples`. Change the name.
+
+**Nothing to do**, though you may notice it:
+
+- An app without jobs or schedules leaves the memory limit of the worker and the scheduler as it is:
+  each still builds the app when it starts. When it adds a job, an outbox or a schedule, it runs the
+  full worker or scheduler from its next deploy, as before.
+- A sign-in screen of your own that shows the `message` of the error now shows the server's sentence
+  where it showed "login failed".
+- A job of your own that calls `purge_expired` finds little to do. It can stay or go.
 
 ## 0.54.0 — 2026-12-23
 
