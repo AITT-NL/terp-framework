@@ -423,6 +423,13 @@ decision, 0001 onwards.
   and `/health/live` needs none. There is nothing to set, and an ordinary request costs the same
   (ADR 0279).
 
+- **A number for a weekday in a schedule's cron is the day that cron means.** 0 and 7 are Sunday, 1
+  is Monday, and `1-5` is Monday to Friday. `terp jobs scheduler` counted from Monday, as APScheduler
+  3 does. So `0 6 * * 1` ran on Tuesday, `1-5` ran from Tuesday to Saturday, and nothing said so.
+  Names, such as `mon-fri`, were right and stay the same. A step in a range of names, `mon-fri/2`,
+  was left out without a word, and now counts. A weekday that cron does not have is still refused at
+  the start, with a message that says what to write.
+
 - **The weekly mutation run also asks about the front end.** This too is for people who work on the
   framework. `@terpjs/contract`, `@terpjs/eslint-boundaries` and `@terpjs/react-core` are asked with
   Stryker, as `frontend-diff-mutation` asks an app, and what no test notices is on the same list. No
@@ -800,6 +807,11 @@ decision, 0001 onwards.
   10** no longer starts. Nobody who opened an account there could sign in. Declare a role with rank
   10, or set `SelfService(requires_approval=True)` and give each account its role. An app whose own
   `UsersService` overrides `create_verified` to give another role starts as before (ADR 0265).
+- **A schedule with a number in the last field of its cron runs one day earlier than before**, so on
+  the day that cron means: `0 6 * * 1` on Monday, not Tuesday. Look for one under `cron=` in
+  `control_plane/schedules.py`. If you had shifted the number to get the right day, such as `0-4` for
+  Monday to Friday, write `mon-fri` or `1-5` now. `*/2` is Sunday, Tuesday, Thursday and Saturday. A
+  schedule with `*` or with names there has nothing to do.
 - **The part about examples moved** from `terp guide business-rules` to `terp guide rule-examples`. Change
   the name where a text of your own sends somebody there.
 

@@ -119,7 +119,8 @@ class ScheduleDefinition:
     :class:`~terp.core.JobDefinition` catalog constant (never a bare string — the no-drift
     guarantee the jobs / event seams already enforce) and carries an explicit cron. The cron
     string is **opaque to the kernel** (layer 0 imports no cron parser); an engine adapter
-    parses it. ``payload_factory`` produces the payload to enqueue each tick (``None`` →
+    parses it, as a crontab line has it: five fields, and in the last one 0 and 7 are Sunday,
+    1 is Monday and ``1-5`` is ``mon-fri``, whatever the engine underneath counts from. ``payload_factory`` produces the payload to enqueue each tick (``None`` →
     the job's empty/default payload), so a schedule whose payload depends on "now" stays
     dynamic — an adapter re-evaluates it each fire (both shipped adapters route every tick
     through this factory rather than freezing a payload at registration).

@@ -1078,6 +1078,9 @@ Background jobs (terp.core.enqueue + JobCatalog)
   `terp jobs scheduler` (APScheduler; needs terp-cap-scheduler-apscheduler) or via Celery
   beat — each cron tick enqueues through the same typed seam, so a scheduled job stays
   audited + system-actor stamped.
+- The cron has the five fields of a crontab: minute, hour, day of month, month, weekday. 0 and
+  7 are Sunday and 1 is Monday, so "0 6 * * 1-5" and "0 6 * * mon-fri" both run Monday to Friday.
+  With a day of month and a weekday, a tick needs both.
 - DECLARE WHAT A MISSED TICK BECOMES (ADR 0191). A deploy stops the scheduler, and a cron
   time that passes meanwhile is a misfire. misfire= is a required keyword:
       ScheduleDefinition(name="reports.hourly", job=REPORT, cron="0 * * * *",
