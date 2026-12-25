@@ -90,6 +90,9 @@ the code only those tests reach had no test.
   out here by its text: the one pydantic runs while the class is being made.
 - **Every line of the CLI is more than one job on GitHub can ask.** A run by hand stops in time, is
   red, and shows what it found until then. On your own machine it has no limit.
+- **Code that a test starts as a program of its own is not followed.** mutmut learns which test runs
+  a function inside pytest's own process only. A line of such code is listed as one that no test
+  runs, although a test may notice the change. The issue and the summary say so.
 - **A test that fails only sometimes** can be set aside when it fails on the untouched code, and can
   count as a catch when it fails on a mutant.
 

@@ -37,6 +37,12 @@ TITLE = "Changes to the framework's code that no test notices"
 #: GitHub takes 65,536 characters in an issue and a megabyte in a job's summary.
 ISSUE_LIMIT, SUMMARY_LIMIT = 60_000, 900_000
 
+#: What the list can be wrong about: mutmut learns which test runs a function in pytest's process.
+NOT_FOLLOWED = (
+    "mutmut does not see code that a test starts as a program of its own. A line of such code can stand here as one "
+    "that no test runs although a test does notice the change: look for that test first."
+)
+
 #: How the tool starts a process: ``subprocess.run``, or a stand-in a test passes.
 Runner = Callable[..., subprocess.CompletedProcess]
 
@@ -93,7 +99,7 @@ def said(parts: Iterable[dict]) -> list[str]:
     for title, name in (("No test notices", "open"), ("No verdict", "noVerdict")):
         places = [place for part in parts for place in part[name]]
         if places:
-            lines += ["", f"### {title}", ""]
+            lines += ["", f"### {title}", "", *([NOT_FOLLOWED, ""] if name == "open" else [])]
         for place in places:
             change = " ".join(f"`{line}`" for line in place["change"].replace("`", "'").splitlines())
             lines.append(f"- {place['path']}:{place['line']} {place['function']}, {place['why']}: {change}")
@@ -145,12 +151,14 @@ def issue_body(left: dict[str, list[dict]], run_url: str) -> str:
     lines = [
         MARKER,
         "Each line below holds a small change that no test notices. The weekly mutation run made the change, "
-        "ran every test that reaches the line, and none of them failed. The number in brackets says how many "
+        "ran every test it knows to reach the line, and none of them failed. The number in brackets says how many "
         f"such changes a line holds, when it is more than one. What each change is stands in [the last run]({run_url}).",
         "",
         "Take a function from the top. Write a test that fails on the change, or remove the code when nothing "
         "needs it. Where the changed line means the same as the line that stands there, mark it "
         "`# pragma: no mutate` with the reason. The next run takes the line off this list.",
+        "",
+        NOT_FOLLOWED,
     ]
     if most:
         lines += ["", "### The functions with the most", ""]

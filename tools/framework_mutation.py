@@ -52,7 +52,8 @@ PACKAGES = {
 #: Where pytest collects the framework's tests (``[tool.pytest.ini_options] testpaths``).
 TESTS = ("tests", "apps/example/tests")
 
-#: The most mutants one job asks: about 90 minutes on a runner with four processors.
+#: The most mutants one job asks. The runs of December 2026 asked about 0.7 a second on a runner with
+#: four processors, which makes 71 minutes, beside the two runs of the whole suite.
 CAP = 3000
 #: More than one test in this many set aside, and the suite is not the one that judges.
 SET_ASIDE_LIMIT = 100
