@@ -75,10 +75,7 @@ class AuditRetention(BaseTable, table=True):
     #: A row of the audit log may be deleted when it is older than this.
     days: int
     #: No row may be deleted before this moment.
-    starts_at: datetime = Field(
-        sa_type=UtcDateTime(),  # type: ignore[call-overload]
-        nullable=False,
-    )
+    starts_at: datetime = Field(sa_column=Column(UtcDateTime(), nullable=False))
 
 
 __all__ = ["AuditEvent", "AuditRetention"]
