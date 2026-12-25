@@ -91,6 +91,12 @@ decision, 0001 onwards.
   that kept the template's. That page had no test, so the update itself turned the check red.
   `frontend/src/modules/home/Home.test.tsx` now comes with the page of the blank layout.
 
+- **A new app has a test that opens it.** Lint, types, build and unit tests read the parts of an app,
+  and none of them opened it. An app that stopped with an error before its first page, for example
+  on a setting in `layout-contract.json` that does not exist, passed them all and showed an empty
+  page. `frontend/src/main.test.tsx` now comes with every layout. It opens the app up to the page to
+  sign in, and gives that error in `terp verify --profile full`.
+
 - **`terp verify --only <check>` no longer calls the whole profile green.** Its last line said
   "profile full is green" after a run of one check. It now names the checks that ran. The exit code
   and the JSON output are the same.
@@ -250,6 +256,14 @@ decision, 0001 onwards.
   `environment` stands beside them. With `--app` it also names the file types an upload may be.
   Every key that was there keeps its name and its meaning.
 
+- **`terp verify` finds a Python call that cannot work.** The new check `backend-calls` runs in
+  `quick`, `full` and `release`. It is red for a call that leaves out an argument, passes one too
+  many, names one the function does not have, or gives one twice, such as `self._save(session, row)`
+  without its action. Such a line fails each time it runs, and nothing said so until somebody pressed
+  the button. A file that is no valid Python is red too. The check takes 0.2 to 0.3 seconds. It does
+  not check types: a wrong type of argument, or a schema made without a required field, passes. So
+  does a wrong call to a function behind a decorator such as `@contextmanager` (ADR 0256).
+
 - **`terp verify` opens every read of the app once.** The new check `backend-reads` runs in `quick`,
   `full` and `release`. It starts the app on an empty scratch database, asks each GET operation as an
   administrator, saves two example rows through each POST operation of the app's modules, and asks
@@ -326,6 +340,15 @@ decision, 0001 onwards.
 
 ### Upgrade notes
 
+- **`copier update` adds `frontend/src/main.test.tsx`** to an app with a frontend. Where that test is
+  red, the app does not open, or its start needs something a unit test does not have, such as a
+  browser feature, a constant or an alias from `vite.config.ts`, a value that a script in
+  `index.html` sets, or an answer from the server. Give the test a stand-in for that.
+- **An app that shows a visitor no text in `#root`** is red with that test too, for example because it
+  sends them straight to a company's sign-in page, or shows itself in another element. Let the test
+  expect what your app does.
+- **An app with a coverage limit of its own** for the frontend can come out under it, because that test
+  loads every module, also one without tests.
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
   `copier update` too. It tests the template's page, so delete it or write it for yours. Where the
   update leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page
@@ -546,6 +569,20 @@ decision, 0001 onwards.
   in `__init__`, in a subclass, or by an assignment after the class. Such a list worked, but the
   class itself declares no such field. Declare both in the body of the same class, or make `sortable`
   a `property`. A shared base that only names the order can leave `model` to its subclasses.
+- **`terp verify` is red in the new check `backend-calls` until the app has `ty`:** run
+  `uv add --dev "ty>=1.5.0,<1.6"` and commit `pyproject.toml` and `uv.lock`. `copier update` brings
+  the same line in `pyproject.toml`; run `uv lock` after it. It is red in `quick`, `full` and
+  `release`, from the update of `terp-cli` on. Nothing changes in the running app or its image.
+- **Then `backend-calls` names each call that cannot work**, with its file and line. Correct the call.
+  `uv run terp guide api --only BaseService._save` prints the signature of a framework method. Files
+  in a folder `tests` are left out.
+- **A comment `# ty: ignore` without a rule is red in the same check**, and so is one that names a rule
+  of the check, and `no_type_check`. Remove it, or name the other rule it is there for:
+  `# ty: ignore[invalid-assignment]`. Your own `[tool.ty]` stays for your editor.
+- **An import of a module of `terp` that is not installed is red there too**, also inside a `try`: the
+  check cannot judge a call to it. Add the package to the dependencies, or remove the import.
+- **If the check is wrong about a call that works**, write `cast(Any, function)(...)`, with
+  `from typing import Any, cast`.
 - **`terp verify` turns red in the new check `backend-reads` when a read does not open**, or when a
   create fails on an example that fits its fields. That is an unhandled error, a 500, a list that
   refuses its own sort or filter, or no answer within 20 seconds. It is red in `quick`, `full` and

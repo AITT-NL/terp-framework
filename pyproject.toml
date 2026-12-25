@@ -105,6 +105,9 @@ dev = [
     # The diff-mutation check (ADR 0232) drives mutmut and reads its per-mutant record;
     # its tests run the real mutmut on scratch projects. 3.10 is what it is tested against.
     "mutmut>=3.10.0,<4",
+    # The backend-calls check (ADR 0256) runs ty and reads its JSON; its tests run the real ty.
+    # A minor release of ty may change what it finds, so the range stops at the next one.
+    "ty>=1.5.0,<1.6",
 ]
 # CI-only generic backstops (NOT part of the `pytest --cov=terp` gate; they
 # complement terp-arch, never replace it). Installed in CI; optional locally.

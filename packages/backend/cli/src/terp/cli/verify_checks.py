@@ -27,6 +27,7 @@ class VerifyCheck:
     # | "deploy-safety" | "api-contract" | "dependency-audit-npm"
     # | "production-readiness" | "conformance" | "rules" | "authz-surface"
     # | "diff-mutation" | "frontend-diff-mutation" | "backend-reads" | "frontend-screens"
+    # | "backend-calls"
     runner: str = "subprocess"
 
 
@@ -88,6 +89,38 @@ DECISION_EXAMPLES = VerifyCheck(
     command="terp verify --profile full --only decision-examples",
     scope=("**",),
     runner="rules",
+)
+
+#: Does a Python call leave out what its function needs (ADR 0256)? The counterpart of
+#: ``frontend-typecheck`` for the calls that fail whenever their line runs, and for nothing else.
+BACKEND_CALLS = VerifyCheck(
+    id="backend-calls",
+    category="build",
+    command="terp verify --only backend-calls",
+    scope=("**/*.py", "pyproject.toml", "uv.lock"),
+    runner="backend-calls",
+)
+
+# "Is every distribution this app imports actually declared?" — the question no
+# Terp rule can answer. The import-name to distribution-name mapping (`yaml` comes
+# from PyYAML) needs installed metadata, and `terp.arch` reads source, never
+# `pyproject.toml`; hand-rolling the mapping inside the gate would be a worse copy
+# of a solved problem. So it is delegated, following the appsec-baseline precedent
+# (ADR 0085, ADR 0033) — and it is BLOCKING, unlike the advisory run the platform
+# does over its own packages. The failure it catches is a green gate over an
+# undeclared driver import on a path no test reaches: the app works on the machine
+# where a transitive dependency happens to be installed and fails on a clean one.
+# Advisory is not a control.
+#
+# `full`, not `quick`: the question is a shipping property, not a per-turn one.
+# Conditional on the app declaring `[tool.deptry]`, so an app that never
+# adopted it is unaffected — and declared-but-unrunnable is a RED, not a skip.
+DEPENDENCY_HYGIENE = VerifyCheck(
+    id="dependency-hygiene",
+    category="architecture",
+    command="uv run deptry .",
+    scope=("pyproject.toml", "uv.lock", "**/*.py"),
+    runner="dependency-hygiene",
 )
 
 #: Does every read of the app open, with nothing saved and with example rows (ADR 0257)? It
@@ -174,11 +207,17 @@ FRONTEND_SUITES = (FRONTEND_TESTS, FRONTEND_SCREENS)
 
 
 #: The runners :func:`run_named_check` answers for.
-NAMED_RUNNERS = frozenset({"backend-reads", "diff-mutation", "frontend-diff-mutation", "frontend-screens", "rules"})
+NAMED_RUNNERS = frozenset({
+    "backend-calls", "backend-reads", "diff-mutation", "frontend-diff-mutation", "frontend-screens", "rules",
+})
 
 
 def run_named_check(check, root, profile, note):
     """The runners that live beside their checks here rather than in ``verify``."""
+    if check.runner == "backend-calls":
+        from terp.cli.backend_calls import run_backend_calls
+
+        return run_backend_calls(root)
     if check.runner == "backend-reads":
         from terp.cli.backend_reads import verify_backend_reads
 
