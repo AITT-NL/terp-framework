@@ -455,14 +455,16 @@ frontend leaves out the commands with `npm`.
 3. `npm --prefix frontend install` and `npm --prefix conformance install` do the same for the
    frontend and its browser tests.
 4. Only when you develop with a database server of your own: write `ENVIRONMENT=local` in `.env`.
-   Without it the next commands stop with "ENVIRONMENT is not set". The Compose workbench, and a
-   checkout without a database or with SQLite, need nothing.
+   Without it step 6 and many checks stop with "ENVIRONMENT is not set". The Compose workbench, and
+   a checkout without a database or with SQLite, need nothing.
 5. Only when `deployment.json` says `"build": "generated"`: `uv run terp deployment render` writes
    the production files again.
 6. `uv run terp openapi` writes `openapi.json` again, which now says what an error looks like. Then
    `npm --prefix frontend run generate` makes the typed client from it.
-7. `uv run terp migrate upgrade` adds the table `audit_retention` and an index to the database you
-   develop with. The Compose workbench and our production profile run it themselves.
+7. Only when you develop with a database of your own, one that `DATABASE_URL` names, also a SQLite
+   file: `uv run terp migrate upgrade` adds the table `audit_retention` and an index to it. Without
+   one there is nothing to upgrade, and the command stops and says so. The Compose workbench and our
+   production profile run it themselves.
 8. `uv run terp verify --profile full` checks the app. Look up each red check in part 2.
 9. Commit all of it together, and build the images again.
 
@@ -475,9 +477,10 @@ yourself in place of step 1, and add `ty`, as `backend-calls` in part 2 says.
 packages: `backend-calls` and `backend-reads`, in `quick`, `full` and `release`, and
 `frontend-screens`, in `full` and `release`.
 
-**Every check that loads the app**, such as `deployment`, `api-contract`, `backend-reads` and
-`rule-bounds`, and `api-client` where `openapi.json` is not committed. They are red together when
-the app does not start. `uv run terp openapi` shows the whole message.
+**Every check that loads the app**, such as `deployment`, `authz-surface`, `api-contract`,
+`backend-reads`, `rules-approvals`, `decisions`, `rule-bounds`, `backend-tests`, `decision-examples`
+and `frontend-screens`, and `api-client` where `openapi.json` is not committed. Most of them are red
+together when the app does not start. `uv run terp openapi` shows the whole message.
 
 - **The message is "ENVIRONMENT is not set".** Do step 4 of part 1.
 - **A service has a wrong filter or sort declaration.** An app whose lists all open, with and
@@ -553,7 +556,8 @@ what changed:
 - **It says that a create saved no example row**, because its limits do not say what a field takes.
   Give the field an example: `Field(schema_extra={"examples": ["NL-2024"]})`.
 
-**`backend-tests`** runs your own tests. These can have to change:
+**`backend-tests`** runs your own tests. When `deployment` is red too, look first under "Every check
+that loads the app". These tests can have to change:
 
 - **A test that expects a 409 for an empty required field** now expects a 422 `required_value`.
 - **A test that expects a 500, or a 201, for a value that cannot be stored** expects the new answer,
@@ -606,7 +610,8 @@ longer compiles. It failed at run time on every error that is not a list of fiel
 template and the framework's own screens need no change. Does it name `Home.test.tsx`? Then see the
 next check.
 
-**`frontend-tests`** runs two tests that `copier update` adds, beside your own.
+**`frontend-tests`** runs your own tests and what `copier update` adds: `main.test.tsx`, and
+`Home.test.tsx` in an app made with the layout `blank` or `list`.
 
 - **`frontend/src/main.test.tsx` is red.** The app does not open, or its start needs something a
   unit test does not have, such as a browser feature, a constant or an alias from `vite.config.ts`,
@@ -628,7 +633,8 @@ next check.
   code), and after an answer without a code, such as the error page of a proxy or a mocked 500
   without a body.
 
-**`frontend-screens`** opens every screen of the app once. To run it alone:
+**`frontend-screens`** opens every screen of the app. Then it opens the app again as somebody with
+the lowest role, and presses the buttons. To run it alone:
 `uv run terp verify --profile full --only frontend-screens`.
 
 - **A screen does not open.** Repair what the check names. When a screen uses something a browser
@@ -825,6 +831,9 @@ No check is sure to find these.
 
 **Rules and screens**
 
+- **The app has modules of its own.** Nothing has to change, but look once at the list of
+  `terp inspect decisions`. If a business decision stands in the list, declare it as a rule. If the
+  language cannot say it, name it with `Custom(...)` (`terp guide business-rules`).
 - **You move a check on two dates from a service to the table.** It can also stay where it is.
   `terp rules check-data` lists the stored rows the new rule would refuse. The owner's sentence then
   comes in `details[0].msg` of the refusal, as for every declared rule, and no longer in `detail`. A
@@ -879,9 +888,7 @@ No check is sure to find these.
   said `python -c`, and a heartbeat's interval of 15 seconds with 2 retries. The line the check
   prints is the same.
 - **A script reads the text of `terp inspect decisions`.** It finds "names no business decision"
-  where the line said "no business decision". Look at the list once yourself too. If a business
-  decision stands in it, declare it as a rule. If the language cannot say it, name it with
-  `Custom(...)` (`terp guide business-rules`).
+  where the line said "no business decision".
 - **A text of yours sends somebody to the examples in `terp guide business-rules`.** That part moved
   to `terp guide rule-examples`. Change the name.
 
