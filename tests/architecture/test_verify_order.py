@@ -334,6 +334,7 @@ if sys.argv[1] == "first":
 else:
     print("both", flush=True)
 time.sleep(12)
+print("by itself")
 """
 
 
@@ -342,7 +343,7 @@ class Hanging:
 
     def __init__(self) -> None:
         self.at_work = threading.Event()
-        self.codes: list[int] = []
+        self.ends: list[tuple[str, int]] = []
 
     def __call__(self) -> tuple[int, str]:
         with subprocess.Popen(
@@ -351,13 +352,20 @@ class Hanging:
             assert program.stdout is not None
             if program.stdout.readline():  # else it was ended before it could say so
                 self.at_work.set()
-            program.stdout.read()  # it ends when neither of the two is there any more
-        self.codes.append(program.returncode)
+            said = ""
+            try:  # Ctrl-C reaches the main thread here
+                said = program.stdout.read()
+            finally:  # the text ends when neither of the two is there any more
+                self.ends.append((program.stdout.read() + said, program.wait()))
         return program.returncode, "what a program says that was ended"
 
     def interrupt(self, *_: Any) -> None:
         _wait(self.at_work, "the check did not start its program")
         signal.raise_signal(signal.SIGINT)
+
+
+#: How a program of ``Hanging`` ends when the run ends it: neither of the two has said its last word.
+_ENDED = ("", -signal.SIGKILL)
 
 
 @pytest.mark.parametrize("processors", [1, 2])
@@ -373,8 +381,7 @@ def test_ctrl_c_ends_a_program_that_hangs_and_what_it_started(run, capsys, proce
                    env_seams=lambda: hanging.at_work.wait(PATIENCE) if processors > 1 else None)
     finally:
         pressed.join()
-    if processors > 1:
-        assert hanging.codes == [-signal.SIGKILL], "the program ended by itself"
+    assert hanging.ends == [_ENDED], "a program ended by itself"
     assert "rule-examples" not in ran.started()
     said = capsys.readouterr().err
     assert "verify: stopping" in said
@@ -387,7 +394,7 @@ def test_a_program_that_starts_while_the_run_stops_is_ended_too(run) -> None:
     ran = run(2)
     with pytest.raises(KeyboardInterrupt):
         ran.of("env-seams", "rule-bounds", rule_bounds=lambda: (hanging(), again())[1], env_seams=hanging.interrupt)
-    assert hanging.codes + again.codes == [-signal.SIGKILL] * 2
+    assert hanging.ends + again.ends == [_ENDED] * 2
 
 
 def test_an_error_of_our_own_ends_a_program_that_hangs(run) -> None:
@@ -399,7 +406,7 @@ def test_an_error_of_our_own_ends_a_program_that_hangs(run) -> None:
 
     with pytest.raises(ValueError, match="the platform's own mistake"):
         run(2).of("env-seams", "rule-bounds", rule_bounds=hanging, env_seams=broken)
-    assert hanging.codes == [-signal.SIGKILL], "the program ended by itself"
+    assert hanging.ends == [_ENDED], "a program ended by itself"
 
 
 def test_a_second_ctrl_c_ends_the_process_at_once(run, monkeypatch) -> None:
@@ -435,7 +442,7 @@ def test_a_program_that_was_there_before_the_run_goes_on(run) -> None:
         with pytest.raises(KeyboardInterrupt):
             run(2).of("env-seams", "rule-bounds", rule_bounds=hanging, env_seams=hanging.interrupt)
         before.communicate("\n", timeout=PATIENCE)
-    assert (before.returncode, hanging.codes) == (0, [-signal.SIGKILL])
+    assert (before.returncode, hanging.ends) == (0, [_ENDED])
 
 
 @pytest.mark.parametrize("there_is_a_proc", [True, False])
@@ -443,6 +450,20 @@ def test_each_process_is_found_with_its_parent(tmp_path, there_is_a_proc) -> Non
     """macOS has no ``/proc``; there ``ps`` says it."""
     found = programs._processes(*([] if there_is_a_proc else [tmp_path]))
     assert (os.getpid(), os.getppid()) in found
+    assert 1 in {process for process, _ in found}, "only the processes of this terminal"
+
+
+def test_the_run_stops_before_its_programs_end(monkeypatch) -> None:
+    """Else the check whose program was ended says that it failed."""
+    stopping, seen = threading.Event(), []
+    monkeypatch.setattr(os, "kill", lambda *_: seen.append(stopping.is_set()))
+    with pytest.raises(KeyboardInterrupt), programs.ending_what_runs(stopping, lambda _: None):
+        with subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE, text=True) as program:
+            try:
+                signal.raise_signal(signal.SIGINT)
+            finally:
+                program.communicate("\n", timeout=PATIENCE)
+    assert seen == [True]
 
 
 def test_who_asks_for_a_run_keeps_its_own_way_with_ctrl_c(run) -> None:
