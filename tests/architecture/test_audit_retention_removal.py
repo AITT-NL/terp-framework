@@ -254,11 +254,14 @@ def test_one_transaction_removes_one_batch_however_many_changes_it_makes(
         assert [row.payload["removed"] for row in removals(engine)] == [1_000, 1_000, 100]
 
 
-def test_the_log_says_how_many_rows_went_and_not_how_many_were_found(terp_db_url: str) -> None:
+@pytest.mark.parametrize("other", [100, 200], ids=["all of them", "one of them"])
+def test_the_log_says_how_many_rows_went_and_not_how_many_were_found(
+    terp_db_url: str, other: int
+) -> None:
     """Another write can remove the same rows between the look and the removal, on SQLite."""
     with migrated(terp_db_url) as engine:
         record(engine, 100)
-        add_rows(engine, 101, 102, 103)
+        add_rows(engine, 101, 102, 201)
         seam = next(seam for seam in runtime_seams() if seam.name == "audit_retention")
         meanwhile: list[str] = []
 
@@ -266,13 +269,14 @@ def test_the_log_says_how_many_rows_went_and_not_how_many_were_found(terp_db_url
             if str(args[2]).startswith("DELETE FROM audit_event") and not meanwhile:
                 meanwhile.append("one")
                 seam.reset()
-                Context().run(write, engine, 100)
+                Context().run(write, engine, other)
 
         event.listen(engine, "before_cursor_execute", another_write)
         write(engine, 100)
         assert meanwhile == ["one"]
         assert left(engine) == []
-        assert [row.payload["removed"] for row in removals(engine)] == [3]
+        counts = [row.payload["removed"] for row in removals(engine)]
+        assert sum(counts) == 3 and 0 not in counts
 
 
 def test_the_removal_does_not_write_the_rows_of_the_change_early(terp_db_url: str) -> None:
