@@ -19,14 +19,13 @@ from pathlib import Path
 from typing import Any
 
 import anyio
-import anyio.from_thread
 import anyio.to_thread
 import httpx
 import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, exc, text
-from sqlalchemy.pool import QueuePool
+from sqlalchemy.pool import NullPool, QueuePool
 from sqlmodel import Field, SQLModel, select
 
 from terp.core import (
@@ -77,6 +76,20 @@ def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
     built = _one_connection(f"sqlite:///{tmp_path / 'app.db'}", monkeypatch)
     yield built
     built.dispose()
+
+
+@pytest.fixture
+def limits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The limit of threads after each change that a wait made, in their order."""
+    seen: list[float] = []
+    count = engine_module._ThreadLimit.count
+
+    def counted(limit: engine_module._ThreadLimit, change: int) -> None:
+        count(limit, change)
+        seen.append(_limiter().total_tokens)
+
+    monkeypatch.setattr(engine_module._ThreadLimit, "count", counted)
+    return seen
 
 
 def _app() -> FastAPI:
@@ -177,9 +190,13 @@ def test_the_process_is_alive_while_every_thread_is_taken(engine: Engine) -> Non
     assert _served(ask) == 200
 
 
-async def _in_line(work: Callable[..., Any], *args: Any) -> asyncio.Future[Any]:
+async def _in_line(
+    work: Callable[..., Any], *args: Any, abandon_on_cancel: bool = False
+) -> asyncio.Future[Any]:
     """*work* in a thread that waits for the one connection, and is seen not to count."""
-    waiting = asyncio.ensure_future(anyio.to_thread.run_sync(work, *args))
+    waiting = asyncio.ensure_future(
+        anyio.to_thread.run_sync(work, *args, abandon_on_cancel=abandon_on_cancel)
+    )
     while _limiter().total_tokens == _THREADS and not waiting.done():
         await asyncio.sleep(0.001)
     assert _limiter().total_tokens == _THREADS + 1, "one thread waits, so there is one more"
@@ -202,33 +219,28 @@ def test_a_thread_that_waits_for_a_connection_does_not_count(engine: Engine) -> 
 
 
 def test_the_time_out_is_sqlalchemy_s_own_and_leaves_the_limit_as_it_was(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limits: list[float]
 ) -> None:
     built = _one_connection(f"sqlite:///{tmp_path / 'app.db'}", monkeypatch, pool_timeout=0.3)
 
     async def scenario() -> float:
         with built.connect():
             started = time.monotonic()
-            waiting = await _in_line(_use, built)
             with pytest.raises(exc.TimeoutError, match="QueuePool limit of size 1 overflow 0"):
-                await waiting
+                await anyio.to_thread.run_sync(_use, built)
             return time.monotonic() - started
 
     took = _served(scenario)
     built.dispose()
     assert took >= 0.3
+    assert limits == [_THREADS + 1, _THREADS]
 
 
 def test_a_wait_that_breaks_off_leaves_the_limit_as_it_was(
-    engine: Engine, monkeypatch: pytest.MonkeyPatch
+    engine: Engine, monkeypatch: pytest.MonkeyPatch, limits: list[float]
 ) -> None:
-    seen: list[float] = []
-
     async def scenario() -> None:
-        limiter = _limiter()
-
         def broken(timeout: float) -> None:
-            seen.append(limiter.total_tokens)
             raise MemoryError
 
         monkeypatch.setattr(engine.pool._pool.not_empty, "wait", broken)
@@ -236,17 +248,13 @@ def test_a_wait_that_breaks_off_leaves_the_limit_as_it_was(
             await anyio.to_thread.run_sync(_use, engine)
 
     _served(scenario)
-    assert seen == [_THREADS + 1]
+    assert limits == [_THREADS + 1, _THREADS]
 
 
-def test_a_free_connection_leaves_the_event_loop_alone(
-    engine: Engine, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_free_connection_leaves_the_event_loop_alone(engine: Engine, limits: list[float]) -> None:
     """The ordinary request takes no extra step."""
-    asked: list[object] = []
-    monkeypatch.setattr(anyio.from_thread, "run_sync", lambda *call: asked.append(call))
     assert _served(lambda: anyio.to_thread.run_sync(_use, engine)) == 1
-    assert asked == []
+    assert limits == []
 
 
 def test_a_pool_that_may_open_a_connection_does_not_wait(
@@ -294,6 +302,69 @@ def test_a_connection_that_comes_free_needs_no_event_loop(engine: Engine) -> Non
     assert _served(scenario)
 
 
+def test_a_wait_does_not_need_the_event_loop_to_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limits: list[float]
+) -> None:
+    """A thread fills a cache from the database under a lock, and an async route reads the cache.
+
+    While the event loop waits for the lock, the thread still gets as far as its time-out, and
+    gives the lock back.
+    """
+    built = _one_connection(f"sqlite:///{tmp_path / 'app.db'}", monkeypatch, pool_timeout=0.3)
+    lock = threading.Lock()
+    in_thread, no_more_turns, has_lock = (threading.Event() for _ in range(3))
+
+    def fill() -> None:
+        in_thread.set()
+        no_more_turns.wait(5)
+        with lock:
+            has_lock.set()
+            _use(built)
+
+    async def scenario() -> bool:
+        with built.connect():
+            filling = asyncio.ensure_future(anyio.to_thread.run_sync(fill))
+            while not in_thread.is_set():
+                await asyncio.sleep(0.001)
+            no_more_turns.set()
+            assert has_lock.wait(5)
+            came_free = lock.acquire(timeout=5)
+            if came_free:
+                lock.release()
+            with pytest.raises(exc.TimeoutError):
+                await filling
+            return came_free
+
+    came_free = _served(scenario)
+    built.dispose()
+    assert came_free, "the thread that has the lock waits for the event loop, which waits for it"
+    assert limits == [_THREADS + 1, _THREADS]
+
+
+def test_a_wait_that_outlives_its_event_loop_still_gets_its_connection(engine: Engine) -> None:
+    """There is no limit left to change then. The connection goes back to the pool as always."""
+    got: list[int] = []
+    done = threading.Event()
+
+    def use() -> None:
+        try:
+            got.append(_use(engine))
+        finally:
+            done.set()
+
+    held = engine.connect()
+
+    async def ends_too_early() -> None:
+        _limiter().total_tokens = _THREADS
+        await _in_line(use, abandon_on_cancel=True)
+
+    asyncio.run(ends_too_early())
+    held.close()
+    assert done.wait(10)
+    assert got == [1]
+    assert engine.pool.checkedout() == 0
+
+
 def test_a_limit_the_app_sets_while_requests_wait_is_the_one_that_stays(engine: Engine) -> None:
     async def scenario() -> float:
         held = engine.connect()
@@ -328,6 +399,12 @@ def test_every_pool_of_several_connections_waits_this_way(
 
 def test_a_database_in_memory_keeps_the_pool_that_sqlalchemy_gives_it() -> None:
     assert not isinstance(engine_module._build("sqlite://").pool, QueuePool)
+
+
+def test_an_engine_that_names_its_own_pool_keeps_it() -> None:
+    """A maintenance engine keeps no connection to the database that is dropped next."""
+    maintenance = engine_module.maintenance_engine("postgresql+psycopg://user:pass@db.example/app")
+    assert isinstance(maintenance.pool, NullPool)
 
 
 def test_the_app_starts_on_a_sqlalchemy_without_the_hook(monkeypatch: pytest.MonkeyPatch) -> None:
