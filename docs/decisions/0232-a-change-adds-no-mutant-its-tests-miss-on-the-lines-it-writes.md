@@ -127,8 +127,8 @@
     shrinks** (settled 2026-12-06).
     Amended by [ADR 0274](0274-the-weekly-mutation-run-asks-what-main-gained-and-lists-what-no-test-notices.md):
     it asks about the lines main gained, one job for each package, and lists what no test notices
-    in one issue. There are no shards and no record any more.
-    `.github/workflows/mutation.yml` runs
+    in one issue. There are no shards and no record any more. What follows is what was decided
+    before. `.github/workflows/mutation.yml` runs
     `tools/framework_mutation.py` over each package (`core`, `arch`, `cli`, `migrations` and
     the capabilities), split into shards by a stable hash of each file's path so a new file
     never moves an old one, every shard with the whole suite selected. A last job adds the
@@ -261,7 +261,8 @@ function, so a full run of the framework is hours, and no single change should p
 - **The guide.** `terp guide testing` says what a finding means and how to answer it.
 - **The framework's full run** (decision 10).
   Amended by [ADR 0274](0274-the-weekly-mutation-run-asks-what-main-gained-and-lists-what-no-test-notices.md),
-  whose *What is built* says what is there now. `tools/framework_mutation.py`, its record
+  whose *What is built* says what is there now. What follows is what was built before.
+  `tools/framework_mutation.py`, its record
   `tools/mutation-record.json` and `.github/workflows/mutation.yml`, held by
   `tests/architecture/test_framework_mutation.py`: every file of a package in exactly one
   shard, the copy's layout and its mutmut configuration, a shard run and the results it writes
@@ -281,10 +282,10 @@ function, so a full run of the framework is hours, and no single change should p
 - **The framework does not run the check per change.** Its weekly run (decision 10, amended by
   ADR 0274) lists what no test notices within a week; the per-change form waits until mutmut can keep its map of which
   test runs which function between runs, since today every run traces the whole suite first.
-- **The record is empty until the first full run.**
-  Amended by [ADR 0274](0274-the-weekly-mutation-run-asks-what-main-gained-and-lists-what-no-test-notices.md):
-  there is no record. A maintainer records it from that run's
+- **The record is empty until the first full run.** A maintainer records it from that run's
   results (`python tools/framework_mutation.py record --results <the run's artifacts>`).
+  Amended by [ADR 0274](0274-the-weekly-mutation-run-asks-what-main-gained-and-lists-what-no-test-notices.md):
+  there is no record any more, and no such command.
 - **What mutmut does not mutate is not judged** (decision 5). That is mutmut's limit; it is said,
   never passed over, and not counted.
 

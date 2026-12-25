@@ -31,15 +31,18 @@ never said anything about a test.
 ## Decision
 
 1. **The run asks about the lines of code main gained** since the last scheduled run that answered
-   everything, **and about the places that run left open.** That commit is the one GitHub says the
-   last green run was on, so a week that failed is asked again by the next, and nothing is written
-   into the repository. Without a green run in the last 90 days, which is how long GitHub keeps the
-   list of open places, the run asks about seven days.
+   everything, **and about the places that are open.** Each scheduled run, red or green, keeps a file
+   with those places and with the commit the next run asks from. That is its own commit when every
+   package answered, and else the commit it asked from itself. So a week that failed is asked again
+   by the next, however many fail in a row, and what it did find is not lost. A run that ended
+   before it could write the file is passed over. Nothing is written into the repository. GitHub
+   keeps the file for 90 days. Without one, as the first time, the run asks about seven days and
+   knows no open place.
 2. **One job for each package**: core, the capabilities, migrations, arch and the CLI. A job asks at
    most 3,000 mutants. When there are more, it draws them. The places left open and the new lines
    each get half, and what the other does not need. The outcome says how many were not asked.
-   Mutants of new lines that were not drawn are not asked later. An open place that was not drawn
-   stays on the list.
+   Mutants of new lines that were not drawn are not asked later, unless the week failed. An open
+   place that was not drawn stays on the list. Each week draws others.
 3. **A test that fails on rewritten, unchanged code is set aside**, and the run goes on without it.
    It cannot tell a change from the rewriting. The outcome names it with its message. When more than
    1 in 100 tests are set aside, the package has no answer: the rest is then not the suite that
@@ -52,8 +55,9 @@ never said anything about a test.
    suite could not run, a mutant that was asked has no result, or too many tests were set aside.
 6. **What no test notices is one GitHub issue, and no failure.** Each scheduled run brings it up to
    date, and closes it when nothing is left. A place stays in it until a test notices it or the line
-   is gone. A package that could not answer keeps the places it had. The issue gives the file and
-   the line, and links to the run, which says what each change was.
+   is gone. A package that could not answer keeps the places it had, and what it found before it
+   stopped is in the summary of the run only: its lines are asked again. The issue gives the file
+   and the line, and links to the run, which says what each change was.
 7. **No pull request waits for any of this.**
 8. **By hand** (`workflow_dispatch`) it asks one package or all, the same lines or every line. The
    outcome is then in the summary of the run only. It changes neither the issue nor the commit the
@@ -70,9 +74,10 @@ the code only those tests reach had no test.
 
 - `tools/framework_mutation.py` asks one package. `tests/architecture/test_framework_mutation.py`
   holds, on a scratch checkout: the lines a commit adds, edits, renames and removes, a place above,
-  below and inside a change, the draw, and each exit code. It holds with the real mutmut: a test
-  that is set aside while the others judge, a slow and healthy test that catches nothing, a fault of
-  the plugin that ends the run, and too many tests set aside.
+  below and inside a change, the draw, mutmut's configuration and each exit code. It holds with the
+  real mutmut: a test that is set aside while the others judge, a mutant that never ends and is
+  caught, a slow and healthy test that catches nothing, a fault of the plugin that ends the run, and
+  too many tests set aside.
 - `tools/mutation_plugin.py` is the pytest plugin that sets a test aside and hands the notes over.
   It also compiles the rewritten code once, before the workers start. mutmut writes a function once
   more for each of its mutants, so the function that builds the command line, with 948 lines and
@@ -91,8 +96,11 @@ the code only those tests reach had no test.
 - **Every line of the CLI is more than one job on GitHub can ask.** A run by hand stops in time, is
   red, and shows what it found until then. On your own machine it has no limit.
 - **Code that a test starts as a program of its own is not followed.** mutmut learns which test runs
-  a function inside pytest's own process only. A line of such code is listed as one that no test
-  runs, although a test may notice the change. The issue and the summary say so.
+  a function inside pytest's own process only, and asks no other test about it. So a line can be
+  listed although such a test notices the change: as one that no test runs, or, when another test
+  reaches it inside pytest's process, as one that survived. The issue and the summary say so.
+- **After 90 days without a scheduled run that wrote its file, the list begins again**, with what
+  main gained in seven days.
 - **A test that fails only sometimes** can be set aside when it fails on the untouched code, and can
   count as a catch when it fails on a mutant.
 

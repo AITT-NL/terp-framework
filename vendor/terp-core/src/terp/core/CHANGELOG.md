@@ -384,8 +384,9 @@ decision, 0001 onwards.
 
 - **The framework's own weekly mutation run gives an answer.** This is for people who work on the
   framework: an app sees nothing of it. The run was red both times it ran, and said nothing about a
-  test. It now asks about the lines main gained in the week, and lists each change no test notices
-  in one GitHub issue. It is red only when it could not answer (ADR 0274).
+  test. It now makes at most 3,000 small changes to the lines each package gained in the week, and
+  lists the lines where no test noticed one in one GitHub issue. It is red only when it could not
+  answer (ADR 0274).
 
 ### Upgrade notes
 

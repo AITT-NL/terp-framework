@@ -67,10 +67,11 @@ A few expectations that save a review round:
 - **Prove a test can fail.** A test that passes against broken code is not
   evidence. Break the thing on purpose once, watch the test go red, and say so
   in the pull request.
-- **What no test notices is on a list.** Once a week `mutation.yml` changes the lines main gained,
-  one at a time, and lists each change no test fails on in one GitHub issue (ADR 0274). Whoever has
-  the week takes functions from the top: write a test that notices the change, or remove the code
-  when nothing needs it. To ask about your own branch first, run
+- **What no test notices is on a list.** Once a week `mutation.yml` makes small changes to the lines
+  main gained, one at a time and at most 3,000 in each package, and lists the lines where no test
+  failed on one in one GitHub issue (ADR 0274). What each change was is in the run the issue links
+  to. Whoever has the week takes functions from the top: write a test that notices the change, or
+  remove the code when nothing needs it. To ask about your own branch first, run
   `uv run python tools/framework_mutation.py run --package core --since origin/main`.
 - **A new rule ships its catalog entry and its corpus cases** in the same pull
   request, beside the checker that enforces it (ADR 0203): the backend catalog in
