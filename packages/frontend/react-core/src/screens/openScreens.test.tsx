@@ -853,18 +853,23 @@ describe("a route is opened when the router stays there", () => {
   it("what a component throws for the router is said in words", async () => {
     const Gone = () => { throw notFound(); };
     const Sends = () => { throw redirect({ to: "/" as never }); };
-    const Mine = () => {
+    const Mine = ({ path }: { path: string }) => {
       const client = useTerpClient();
       const [none, tell] = useState(false);
-      useEffect(() => void client.GET("/api/v1/mine" as "/api/v1/me/", {}).then(({ error }) => tell(error !== undefined)), [client]);
+      useEffect(() => void client.GET(path as "/api/v1/me/", {}).then(({ error }) => tell(error !== undefined)), [client, path]);
       if (none) throw notFound();
       return <Page title="Mine">Text</Page>;
     };
-    const found = await open({ "/": Home, "/gone": Gone, "/sends": Sends, "/mine": Mine }, { api: { "/api/v1/mine": refused(404, "No employee.") } });
+    const found = await open({
+      "/": Home, "/gone": Gone, "/sends": Sends, "/mine": () => <Mine path="/api/v1/mine" />, "/typo": () => <Mine path="/api/v1/mien" />,
+    }, { api: { "/api/v1/mine": refused(404, "No employee.") } });
     expect(said(found)).toEqual([
       "it says that it does not exist: it throws notFound()",
       "it throws redirect(), which the router takes from `beforeLoad` or `loader` and not from a component",
+      // An address that the API does not have is wrong, so what follows from it is not right for anybody.
+      expect.stringMatching(/^GET \/api\/v1\/mien answers 404 .*: no operation of the API has this address$/),
     ]);
+    expect(found.red[0]!.on).toEqual(["/gone (View1)", "/typo (View4)"]);
     expect(found.notes).toEqual([expect.stringMatching(/^\/mine \(View3\): it says that it does not exist: .*; not judged, GET .* can be right for the administrator of this check$/)]);
   });
 });
@@ -906,6 +911,7 @@ describe("the scripts of index.html", () => {
   it.each([
     ['<script src="/gone.js"></script>', "/gone.js"],
     ['<script src="https://maps.example.test/api.js"></script>', "https://maps.example.test/api.js"],
+    ['<script type="module" src="https://maps.example.test/src/maps.js"></script>', "https://maps.example.test/src/maps.js"],
     ['<script type="module">window.desk = {};</script>', "a module written in the page"],
   ])("one that is not run is named, and so is what misses it: %s", async (script, source) => {
     await inNode();
