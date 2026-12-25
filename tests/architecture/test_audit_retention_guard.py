@@ -10,9 +10,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from alembic import command
-from sqlalchemy import Engine
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.exc import DBAPIError
 
+from terp.capabilities.audit import AuditRetention
 from terp.core.migrations import resolve_migration_trees
 from terp.migrations import downgrade, upgrade
 from terp.migrations._config import alembic_config_for
@@ -118,6 +119,30 @@ def test_the_trigger_reads_the_same_table_in_both_layouts(terp_pg_url: str, layo
         assert left(owner) == ["99"]
 
 
+@LAYOUTS
+def test_the_trigger_asks_the_databases_own_clock_in_both_layouts(
+    terp_pg_url: str, layout: str
+) -> None:
+    """Another function of that name earlier on the search path changes nothing."""
+    with migrated(terp_pg_url, layout) as owner, runtime_role(terp_pg_url, layout) as app:
+        record(owner, 100)
+        add_rows(owner, 99)
+        with owner.begin() as conn:
+            conn.exec_driver_sql("CREATE SCHEMA early")
+            conn.exec_driver_sql(
+                "CREATE FUNCTION early.now() RETURNS timestamptz LANGUAGE sql"
+                " AS $$ SELECT pg_catalog.now() + interval '50 days' $$"
+            )
+            conn.exec_driver_sql(f'GRANT USAGE ON SCHEMA early TO "{app.url.username}"')
+            conn.exec_driver_sql(f'GRANT EXECUTE ON FUNCTION early.now() TO "{app.url.username}"')
+        with pytest.raises(DBAPIError, match=REFUSED), app.begin() as conn:
+            path = conn.exec_driver_sql("SHOW search_path").scalar_one()
+            conn.exec_driver_sql(f"SET LOCAL search_path TO early, pg_catalog, {path}")
+            assert conn.exec_driver_sql("SELECT now() > pg_catalog.now()").scalar_one() is True
+            conn.exec_driver_sql("DELETE FROM audit_event")
+        assert left(owner) == ["99"]
+
+
 def test_a_day_is_24_hours_whatever_the_time_zone_of_the_session(terp_pg_url: str) -> None:
     """The clock of this zone went one hour forward 50 days ago, so 100 of its days ago is
     not 2,400 hours ago."""
@@ -144,6 +169,16 @@ def test_the_number_of_days_must_be_one_the_database_can_count_back(terp_db_url:
         record(engine, 365_000)
         add_rows(engine, 1)
         _refused(engine, "DELETE FROM audit_event")
+
+
+def test_a_table_made_from_the_model_has_the_same_limit() -> None:
+    """As a test database can be: from the models, without the revisions."""
+    engine = create_engine("sqlite://")
+    AuditRetention.__table__.create(engine)
+    for days in (0, 365_001):
+        with pytest.raises(DBAPIError, match="(?i)check constraint"):
+            record(engine, days)
+    record(engine, 365_000)
 
 
 def _triggers(engine: Engine) -> list[tuple[str, str]]:

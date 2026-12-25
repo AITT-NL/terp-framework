@@ -162,17 +162,22 @@ def test_one_write_removes_at_most_a_thousand_rows_and_the_next_takes_the_rest(
         assert [row.payload["removed"] for row in removals(engine)] == [1_000, 1_000, 50, 1]
 
 
-def test_each_batch_is_one_row_that_names_nobody(terp_db_url: str) -> None:
+def test_each_batch_is_one_row_that_names_nobody(terp_db_url: str, terp_audit: InstallAudit) -> None:
     """Also when a person's change was what removed it."""
+    terp_audit(AuditPolicy(retention_days=100), sink=persist_audit)
+    person = uuid.uuid4()
     with migrated(terp_db_url) as engine:
         record(engine, 100)
         add_rows(engine, 101, 102)
         request = request_id_ctx.set("req-1")
         try:
-            with bind_audit_actor(uuid.uuid4()):
-                write(engine, 100)
+            with bind_audit_actor(person), WriteGuardedSession(engine) as session:
+                GroupsService().create(session, GroupCreate(name="one"))
         finally:
             request_id_ctx.reset(request)
+        with Session(engine) as session:
+            change = session.exec(select(AuditEvent).where(AuditEvent.action == "created")).one()
+        assert (change.actor_id, change.request_id) == (person, "req-1")
         rows = removals(engine)
         assert len(rows) == 1
         row = rows[0]
@@ -214,6 +219,8 @@ def test_a_change_through_a_service_removes_and_a_change_undone_puts_back(
 
         with WriteGuardedSession(engine) as session, write_transaction(session):
             service.create(session, GroupCreate(name="one"))
+        assert len(left(engine)) == 100
+        with WriteGuardedSession(engine) as session, write_transaction(session):
             service.create(session, GroupCreate(name="two"))
         assert left(engine) == []
         assert [row.payload["removed"] for row in removals(engine)] == [1_000, 100]
@@ -227,6 +234,45 @@ def test_a_change_through_a_service_removes_and_a_change_undone_puts_back(
             clock.pass_hours(24)
             service.delete(session, group.id)
         assert left(engine) == []
+
+
+def test_one_transaction_removes_one_batch_however_many_changes_it_makes(
+    terp_db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An import of many rows does not wait for a batch with each of them."""
+    with migrated(terp_db_url) as engine:
+        Clock(monkeypatch)
+        record(engine, 100)
+        add_rows(engine, *range(101, 2_201))
+        with WriteGuardedSession(engine) as session:
+            for expected in (1_100, 100, 0):
+                with enter_write_unit(session):
+                    for _ in range(3):
+                        _persist(session)
+                    session.commit()
+                assert len(left(engine)) == expected, "the next transaction goes on"
+        assert [row.payload["removed"] for row in removals(engine)] == [1_000, 1_000, 100]
+
+
+def test_the_log_says_how_many_rows_went_and_not_how_many_were_found(terp_db_url: str) -> None:
+    """Another write can remove the same rows between the look and the removal, on SQLite."""
+    with migrated(terp_db_url) as engine:
+        record(engine, 100)
+        add_rows(engine, 101, 102, 103)
+        seam = next(seam for seam in runtime_seams() if seam.name == "audit_retention")
+        meanwhile: list[str] = []
+
+        def another_write(*args: object) -> None:
+            if str(args[2]).startswith("DELETE FROM audit_event") and not meanwhile:
+                meanwhile.append("one")
+                seam.reset()
+                Context().run(write, engine, 100)
+
+        event.listen(engine, "before_cursor_execute", another_write)
+        write(engine, 100)
+        assert meanwhile == ["one"]
+        assert left(engine) == []
+        assert [row.payload["removed"] for row in removals(engine)] == [3]
 
 
 def test_the_removal_does_not_write_the_rows_of_the_change_early(terp_db_url: str) -> None:
@@ -378,6 +424,54 @@ def test_a_database_error_costs_one_write_and_not_every_write(
         finally:
             app.dispose()
         assert left(engine) == []
+
+
+@pytest.mark.parametrize("rows", [999, 1_100])
+@pytest.mark.parametrize(
+    ("refuse", "allow"),
+    [
+        (
+            "CREATE TABLE note AS SELECT id FROM audit_event ORDER BY created_at LIMIT 1;"
+            "ALTER TABLE note ADD FOREIGN KEY (id) REFERENCES audit_event (id)",
+            "DROP TABLE note",
+        ),
+        ('REVOKE DELETE ON audit_event FROM "{role}"', 'GRANT DELETE ON audit_event TO "{role}"'),
+    ],
+    ids=["a table of the app refers to a row", "the role has no right"],
+)
+def test_a_refused_removal_costs_one_write_a_day_however_many_rows_are_old(
+    terp_pg_url: str, monkeypatch: pytest.MonkeyPatch, refuse: str, allow: str, rows: int
+) -> None:
+    with migrated(terp_pg_url) as owner, runtime_role(terp_pg_url, "flat") as app:
+        clock = Clock(monkeypatch)
+        record(owner, 100)
+        add_rows(owner, *range(101, 101 + rows))
+
+        def as_owner(statements: str) -> None:
+            with owner.begin() as conn:
+                conn.exec_driver_sql(statements.format(role=app.url.username))
+
+        def saved() -> list[bool]:
+            """Which of three writes, one after the other, the database accepted."""
+            answers = []
+            for _ in range(3):
+                try:
+                    write(app, 100)
+                except DBAPIError:
+                    answers.append(False)
+                else:
+                    answers.append(True)
+            return answers
+
+        as_owner(refuse)
+        assert saved() == [False, True, True]
+        clock.pass_hours(24)
+        assert saved() == [False, True, True]
+        assert len(left(owner)) == rows
+        as_owner(allow)
+        clock.pass_hours(24)
+        assert saved() == [True, True, True]
+        assert left(owner) == []
 
 
 def test_a_test_starts_with_a_look_and_leaves_no_rest_behind(terp_db_url: str) -> None:
