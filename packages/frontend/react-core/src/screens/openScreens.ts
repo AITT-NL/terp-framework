@@ -17,6 +17,8 @@ export interface Finding {
   what: string;
   on: string[];
   lines: string[];
+  /** What repairs it, where the check knows the lines. */
+  repair?: string[];
 }
 
 /** What was found so far. It is filled as the screens open, so a run that is cut off still tells. */
@@ -32,6 +34,10 @@ export interface Found {
   others: number;
   /** A screen threw something that a stand-in for a browser's feature could answer. */
   threw: boolean;
+  /** The routes that nobody may open. What leads there is no news for the round of `buttons.ts`. */
+  closed?: string[];
+  /** How many buttons that round pressed. */
+  pressed?: number;
 }
 
 export interface Given {
@@ -62,10 +68,14 @@ export interface Given {
   screenMs: number;
 }
 
-interface Route {
+export interface Route {
   path: string;
   name: string;
   own: boolean;
+  /** The module that has the route, and what the route asks of a person. */
+  module: string;
+  role?: string;
+  permission?: string;
   /** The parts of the path that take a value. */
   gaps: number;
   /** It declares values in its address, so an address without them may be incomplete. */
@@ -83,9 +93,9 @@ interface Tried {
 }
 
 /** Turns in which nothing moved and nothing is missing: the screen is at rest. */
-const QUIET = 10;
+export const QUIET = 10;
 /** Turns in which nothing is missing and only the page still moves, as an animation does. */
-const CALM = 300;
+export const CALM = 300;
 /** Turns in which nothing moved and something is missing. Each has two timers, so this is at least
  *  three seconds on any machine: more than the two that the router gives a screen without a page. */
 export const STUCK = 1_500;
@@ -105,17 +115,17 @@ const AGAIN = 3;
 const HEARD = " (heard on this screen, and it can come from one before it)";
 const GUESS = ". That may be the id of something else: a link on a screen leads this check to the right one";
 const START = "the start of the app";
-const PROFILE = "/profile";
+export const PROFILE = "/profile";
 const PACKAGED = "terp-admin";
 
-const marked = (name: string): string => `[data-terp="${name}"]`;
+export const marked = (name: string): string => `[data-terp="${name}"]`;
 const SKELETON = marked("dataview-skeleton");
 const LOADING = [marked("loading-state"), SKELETON, '[aria-busy="true"]'].join();
 /** What stands on a screen beside its content: its title, its tabs and the signs that it is loading. */
 const AROUND = [marked("page-header"), marked("loading-state"), SKELETON, "nav", '[role="tablist"]'].join();
 const PICTURED = "img, svg, canvas, video, iframe, input, select, textarea";
 const main = (): Element => document.querySelector("main") ?? document.body;
-const words = (element: Element | null): string => (element?.textContent ?? "").replace(/\s+/g, " ").trim();
+export const words = (element: Element | null): string => (element?.textContent ?? "").replace(/\s+/g, " ").trim();
 const isGap = (part: string): boolean => /^[:$]/.test(part);
 
 /** Whether the screen shows more than its title and that it is loading. */
@@ -126,7 +136,7 @@ function showsContent(): boolean {
 }
 
 /** Where *address* leads from the page that is open, or `null` where no browser can read it. */
-function at(address: string): URL | null {
+export function at(address: string): URL | null {
   try {
     return new URL(address, window.location.href);
   } catch {
@@ -189,7 +199,7 @@ const canBeRight = (call: Call): boolean => call.status > 400 && call.status < 5
 const isApiError = (error: unknown): boolean => (error as Error | null)?.name === "ApiError";
 
 /** *call* without the values it asks with: the same for each page of a list, and each time it is asked. */
-const asked = (call: Call): string => `${call.method} ${plain(call.address).replace(/=[^&]*/g, "=")}`;
+export const asked = (call: Call): string => `${call.method} ${plain(call.address).replace(/=[^&]*/g, "=")}`;
 
 /** What a screen asked for: of the API, and of other hosts by Node's own connections. */
 interface Seen {
@@ -205,8 +215,8 @@ interface Consequence {
   shown?: boolean;
 }
 
-class Round {
-  private routes: Route[] = [];
+export class Round {
+  protected routes: Route[] = [];
   /** One address on a screen for each route that takes a value, and where it stands. */
   private readonly linked = new Map<Route, [string, string]>();
   /** Addresses that the source wrote out: `/orders/lat` would pass for `/orders/:id`. */
@@ -216,7 +226,7 @@ class Round {
   private readonly lost = new Set<string>();
   private readonly red = new Map<string, Finding>();
   /** The requests that stay open while screens show what they have. None is waited for twice. */
-  private readonly lasting = new Set<string>();
+  protected readonly lasting = new Set<string>();
   /** Where the app led on to, and the screens that were asked for there. */
   private readonly ledOn = new Map<string, string[]>();
   /** What the first example row showed on a route that none of them fits. */
@@ -233,9 +243,9 @@ class Round {
   private shown = "";
   private guessed = false;
   private readonly until: number;
-  private stuck = 0;
+  protected stuck = 0;
 
-  constructor(private readonly given: Given) {
+  constructor(protected readonly given: Given) {
     this.until = performance.now() + given.limit;
   }
 
@@ -304,7 +314,7 @@ class Round {
     found.done = true;
   }
 
-  private isOver(): boolean {
+  protected isOver(): boolean {
     return this.stuck >= MOST_STUCK || performance.now() > this.until;
   }
 
@@ -378,7 +388,7 @@ class Round {
     return true;
   }
 
-  private push(address: string): void {
+  protected push(address: string): void {
     this.left = this.open;
     watched.from = shownRoutes() ?? null;
     // A form that asks before it is left is not asked.
@@ -405,8 +415,8 @@ class Round {
     return this.shown !== "";
   }
 
-  /** Judge the screen that is open, and then the first row and each tab on it. */
-  private async look(address: string, name: string, why: string | null, route: Route): Promise<void> {
+  /** Judge the screen that is open, and then the first row and each tab on it. Whether it opened. */
+  protected async look(address: string, name: string, why: string | null, route: Route): Promise<boolean> {
     this.open = name;
     const opened = this.judge(name, why, route.searches && !address.includes("?"));
     const there = this.routeAt(this.pathname());
@@ -416,14 +426,15 @@ class Round {
       // The screen of the other route opens by itself. This may be the only way to its record.
       if (there.gaps > 0 && !this.linked.has(there)) this.linked.set(there, [this.pathname(), name]);
       if (route.own) this.ledOn.set(plain(this.pathname()), [...(this.ledOn.get(plain(this.pathname())) ?? []), name]);
-      return;
+      return false;
     }
-    if (!opened) return;
+    if (!opened) return false;
     const own = this.routes.filter((one) => one.state === "opened").map((one) => one.own);
     this.given.found.ownOpened = own.filter(Boolean).length;
     this.given.found.others = own.length - this.given.found.ownOpened;
     await this.openRow(address, name);
     await this.openTabs(address, name);
+    return true;
   }
 
   private async openRow(address: string, name: string): Promise<void> {
@@ -463,7 +474,7 @@ class Round {
   }
 
   /** Begin with a new screen. What was heard since the last one was judged is told first. */
-  private clear(): void {
+  protected clear(): void {
     const { api, lacking } = this.given;
     this.tellThrown(this.open, watched.thrown.splice(0));
     this.tellHeard(this.open);
@@ -477,7 +488,7 @@ class Round {
   }
 
   /** Wait until nothing moves any more, and say what is still missing then. */
-  private async rest(guess?: string): Promise<string | null> {
+  protected async rest(guess?: string): Promise<string | null> {
     const { api, moves, patience, answerMs, screenMs } = this.given;
     const start = performance.now();
     const before = api.asked;
@@ -603,6 +614,7 @@ class Round {
     if (thrown.length > 0) return thrown.map((one) => ({ what: inWords(one.error), thrown: one, shown: isNotFound(one.error) }));
     if (explained) return [];
     const route = this.routeAt(this.pathname());
+    if (watched.denied && route !== undefined) (this.given.found.closed ??= []).push(route.path);
     if (watched.denied) return [{ what: `nobody may open it${route?.requires ?? ""}` }];
     if (this.routes.length > 0 && route === undefined) return [{ what: `it leads to ${this.pathname()}, which no route opens` }];
     const refused = this.given.api.calls.filter(isRefused).map(asWords);
@@ -646,7 +658,7 @@ class Round {
     return incomplete && !watched.denied ? "it was opened without the values its route declares in the address" : null;
   }
 
-  private shownError(): string | null {
+  protected shownError(): string | null {
     const shown = main().querySelector(marked("error-state"));
     return shown && words(shown);
   }
@@ -688,20 +700,20 @@ class Round {
     }
   }
 
-  private pathname(): string {
+  protected pathname(): string {
     return watched.router?.state.location.pathname ?? "/";
   }
 
-  private routeAt(pathname: string): Route | undefined {
+  protected routeAt(pathname: string): Route | undefined {
     if (!isReadable(pathname)) return undefined;
     return this.routes.filter((route) => route.pattern.test(pathname)).sort((one, other) => one.gaps - other.gaps)[0];
   }
 
-  private note(text: string): void {
+  protected note(text: string): void {
     if (!this.given.found.notes.includes(text)) this.given.found.notes.push(text);
   }
 
-  private say(what: string, on: string, lines: (string | null)[]): void {
+  protected say(what: string, on: string, lines: (string | null)[]): void {
     let finding = this.red.get(what);
     if (finding === undefined) {
       finding = { what, on: [], lines: [] };
@@ -724,12 +736,12 @@ function asWords(call: Call): string {
 }
 
 function routesOf(): Route[] {
-  const routes = watched.manifests.flatMap((module) => module.routes.map((route) => ({ ...route, own: module.name !== PACKAGED })));
-  if (!routes.some((route) => route.path === PROFILE)) routes.push({ path: PROFILE, view: "profile", own: false });
-  return routes.map(({ path, view, role, permission, search, own }) => {
+  const routes = watched.manifests.flatMap((module) => module.routes.map((route) => ({ ...route, module: module.name, own: module.name !== PACKAGED })));
+  if (!routes.some((route) => route.path === PROFILE)) routes.push({ path: PROFILE, view: "profile", module: PACKAGED, own: false });
+  return routes.map(({ path, view, module, role, permission, search, own }) => {
     const asked = [role && `role "${role}"`, permission && `permission "${permission}"`].filter(Boolean).join(" and ");
     return {
-      path, own, name: `${path} (${view})`, pattern: pattern(path), state: "not tried",
+      path, own, module, role, permission, name: `${path} (${view})`, pattern: pattern(path), state: "not tried",
       gaps: path.split("/").filter(isGap).length,
       searches: (search ?? []).length > 0,
       requires: asked && `: it asks for ${asked}, which the administrator of this check does not have`,

@@ -5,6 +5,10 @@ administrator, and saves the same example rows. Then it serves the app itself on
 this machine, for the screens to ask. An answer that failed over something that says nothing about
 the app, such as a connection this process refuses, carries the reason in a header.
 
+A second person has the lowest role of the app and no permission, for the round that presses its
+buttons (ADR 0272). The app tells the two apart by their token, and a refusal by the guard of a
+module carries what the guard asked for in a header.
+
 It ends when its standard input closes, also where the check that started it was killed: as soon as
 the app is composed and its event loop is free. Where the app's own code never lets go of that, the
 clock of this process ends it, a few seconds after the time of the check.
@@ -22,15 +26,20 @@ import urllib.parse
 from collections.abc import Callable, MutableMapping
 from typing import Any
 
-from terp.cli.backend_reads_child import Report, Round, started
-from terp.cli.backend_reads_errors import excuse
+from terp.cli.backend_reads_child import Report, Round, sign_in, started
+from terp.cli.backend_reads_errors import described, excuse
 from terp.cli.backend_reads_request import caller, witnessed
+from terp.core._request_log import ACCESS_SCOPE_KEY
 
 #: The header that holds the reason. ``servedApi.ts`` of react-core reads it, and the next one.
 EXCUSE = b"x-terp-excuse"
 
 #: The header where no operation has this address, or none with this method. Any other 404 can be right.
 NO_OPERATION = b"x-terp-no-operation"
+
+#: The header of a refusal by the guard of a module: the right it asks for, and the module. A 403 without
+#: it is about one row or one move, and says nothing about the button that asked.
+GUARD = b"x-terp-guard"
 
 #: The host the app is asked by, as ``backend-reads`` asks it. Nothing is served there.
 _HOST = b"localhost"
@@ -43,6 +52,12 @@ def _here(pair: tuple[bytes, bytes]) -> tuple[bytes, bytes]:
     return (name, value.removeprefix(b"http://" + _HOST)) if own else pair
 
 
+def _refusal_of_a_guard(asked: MutableMapping[str, Any]) -> str:
+    """What the guard of a module asked for where it refused the request *asked*, and the module."""
+    guard = asked.get(ACCESS_SCOPE_KEY, {}).get("guard", {})
+    return f"{guard['rule']} {guard.get('module', '')}".strip() if guard.get("outcome") == "deny" else ""
+
+
 class Witnessed:
     """The app, asked as ``backend-reads`` asks it, and with what is known of a failed answer."""
 
@@ -52,6 +67,7 @@ class Witnessed:
     async def __call__(self, scope: MutableMapping[str, Any], receive: Any, send: Any) -> None:
         self._turn += 1
         headers = [(b"host", _HOST), *(pair for pair in scope["headers"] if pair[0] != b"host")]
+        asked: dict[str, Any] = {**scope, "headers": headers, "client": caller(self._turn)}
         failed: list[dict[str, Any]] = []
 
         async def keep_a_failure(message: dict[str, Any]) -> None:
@@ -65,7 +81,7 @@ class Witnessed:
 
         with witnessed() as answer:
             try:
-                await self._app({**scope, "headers": headers, "client": caller(self._turn)}, receive, keep_a_failure)
+                await self._app(asked, receive, keep_a_failure)
             except Exception as error:  # the app has answered it, and raises it again for its server
                 answer.unhandled = error
         reason = excuse(answer.unhandled or answer.refusal, answer.hosts, self._root) if failed else ""
@@ -73,6 +89,8 @@ class Witnessed:
             failed[0]["headers"] = [*failed[0]["headers"], (EXCUSE, urllib.parse.quote(reason).encode())]
         elif failed and failed[0]["status"] in (404, 405) and not self._has(scope):
             failed[0]["headers"] = [*failed[0]["headers"], (NO_OPERATION, b"1")]
+        elif failed and failed[0]["status"] == 403 and (refusal := _refusal_of_a_guard(asked)):
+            failed[0]["headers"] = [*failed[0]["headers"], (GUARD, urllib.parse.quote(refusal).encode())]
         for message in failed:
             await send(message)
 
@@ -98,6 +116,19 @@ def _keep_context(loop: asyncio.AbstractEventLoop) -> None:
     loop.run_in_executor = run_in_executor
 
 
+def lowest(opening: Round) -> dict[str, str]:
+    """Somebody with the lowest role of the app, or why there is nobody. Nothing where all have one role."""
+    if len(opening.app.state.terp_control_plane.permissions.roles) < 2:
+        return {}
+    if opening.admin.token is None:
+        return {"without": "the app does not use terp.capabilities.auth, so its people are not told apart here"}
+    try:
+        person = sign_in(opening.app, beside=opening.admin)
+    except Exception as error:  # as for the administrator, a limit of the check
+        return {"without": f"the check could not sign in somebody with the lowest role: {described(error)}"}
+    return {"token": str(person.token), "role": person.role}
+
+
 async def _serve(opening: Round, report: Report, check: int = 0) -> None:
     """Serve the app until the check closes *check*, the standard input that this process had."""
 
@@ -116,7 +147,9 @@ async def _serve(opening: Round, report: Report, check: int = 0) -> None:
             """Listen on a port that is free, say which, and stop when the check lets go."""
             await super().startup(sockets)
             port = self.servers[0].sockets[0].getsockname()[1]
-            report.write(port=port, token=opening.admin.token, saved=list(opening.saved.items()))
+            report.write(
+                port=port, token=opening.admin.token, saved=list(opening.saved.items()), lowest=lowest(opening)
+            )
             # Nothing is ever written there, so this returns when it closes.
             asyncio.get_running_loop().run_in_executor(None, os.read, check, 1).add_done_callback(self.let_go)
 
@@ -145,4 +178,4 @@ def main(argv: list[str] | None = None) -> None:
     report.finish()
 
 
-__all__ = ["EXCUSE", "NO_OPERATION", "Witnessed", "main"]
+__all__ = ["EXCUSE", "GUARD", "NO_OPERATION", "Witnessed", "lowest", "main"]

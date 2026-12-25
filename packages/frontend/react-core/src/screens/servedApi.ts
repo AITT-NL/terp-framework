@@ -22,6 +22,12 @@ const EXCUSE = "x-terp-excuse";
 /** What it says of an address that no operation of the API has, or none with that method. */
 const NO_OPERATION = "x-terp-no-operation";
 
+/** What it says of a refusal by the module's guard: what the guard asked for, and the module. */
+const GUARD = "x-terp-guard";
+
+/** What an app sends to sign its person out. */
+const SIGN_OUT = "/api/v1/auth/logout";
+
 /** What is said of a request that nothing answered. */
 export const NO_ANSWER = "gets no answer";
 
@@ -41,6 +47,8 @@ export interface Call {
   excuse: string | null;
   /** The API has an operation at this address, with this method. */
   known: boolean;
+  /** What the guard of a module asked for, where it refused the request. */
+  guard: { needs: string; module: string } | null;
 }
 
 export type Ask = (address: string, init: RequestInit) => Promise<Response>;
@@ -80,6 +88,8 @@ export class ServedApi {
   /** Requests without an answer yet, whichever screen asked, and how many there ever were. */
   open: Call[] = [];
   asked = 0;
+  /** Whether a request to sign out waits for ever. The app then shows this person its next screen too. */
+  staysSignedIn = false;
   private readonly values = new Set<string>();
   private address = window.location.origin;
 
@@ -111,12 +121,13 @@ export class ServedApi {
       this.address = href.slice(0, href.indexOf(SESSION));
       return Response.json({ access_token: this.token, token_type: "bearer", expires_in: 900 });
     }
+    if (this.staysSignedIn && pathname.endsWith(SIGN_OUT)) return new Promise(() => {});
     const own = [`${this.address}/api/`, `${this.address}/health`].some((start) => href.startsWith(start));
     const address = own ? href.slice(this.address.length) : href;
     const stack = new Error().stack;
     const call: Call = {
       method: request.method, address: decoded(address), status: 0, said: "", line: ownLine(stack, this.root),
-      excuse: null, known: true,
+      excuse: null, known: true, guard: null,
     };
     this.calls.push(call);
     if (!own) {
@@ -145,6 +156,8 @@ export class ServedApi {
     call.excuse = answer.headers.get(EXCUSE);
     if (call.excuse !== null) call.excuse = decodeURIComponent(call.excuse);
     call.known = !answer.headers.has(NO_OPERATION);
+    const [needs, module] = decodeURIComponent(answer.headers.get(GUARD) ?? "").split(" ");
+    if (needs) call.guard = { needs, module: module ?? "" };
     const kind = answer.headers.get("content-type") ?? "";
     if (kind.startsWith("text/event-stream")) {
       call.status = answer.status;

@@ -1,9 +1,11 @@
 /**
  * The test that `terp verify --only frontend-screens` runs in an app's own Vitest, with
- * `vitest.screens.config.ts` beside this package's own (ADR 0257). No app imports it.
+ * `vitest.screens.config.ts` beside this package's own (ADR 0257). It runs twice: the first time as
+ * an administrator, and then as somebody with the lowest role (ADR 0272). No app imports it.
  */
 import { inject, test, vi } from "vitest";
 
+import { pressButtons } from "./buttons";
 import { ANSWER_MS, openScreens, SCREEN_MS, STUCK, type Found } from "./openScreens";
 import { likeABrowser, onThisMachine, ServedApi } from "./servedApi";
 
@@ -22,6 +24,9 @@ declare module "vitest" {
       public: string;
       root: string;
       limit: number;
+      /** The lowest role, where the check asks for its round, and the routes that nobody may open. */
+      person?: string;
+      closed?: string[];
     };
   }
   interface TaskMeta {
@@ -34,7 +39,7 @@ declare const process: { on(event: string, heard: (error: unknown) => void): voi
 /** Vitest's own handle on the page. */
 declare const jsdom: { virtualConsole: { on(event: string, heard: (error: Error) => void): void } };
 
-const { port, token, rows, page, root, limit } = inject("terpScreens");
+const { port, token, rows, page, root, limit, person, closed = [] } = inject("terpScreens");
 
 // Vitest's own limit is there for a screen that never lets go; the other one ends the round.
 test("every screen opens", { timeout: limit + 90_000 }, async ({ task }) => {
@@ -61,9 +66,10 @@ test("every screen opens", { timeout: limit + 90_000 }, async ({ task }) => {
 
   const api = new ServedApi(onThisMachine(port), token ?? "none", root, moved);
   likeABrowser(api.fetch);
-  await openScreens({
-    start: (entry) => import(/* @vite-ignore */ entry),
+  const given = {
+    start: (entry: string) => import(/* @vite-ignore */ entry),
     page, api, rows, root, strays, lacking, moves, found, limit, patience: STUCK, answerMs: ANSWER_MS, screenMs: SCREEN_MS,
     importsSettled: vi.dynamicImportSettled,
-  });
+  };
+  await (person === undefined ? openScreens(given) : pressButtons({ ...given, person, closed }));
 });

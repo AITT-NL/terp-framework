@@ -66,43 +66,45 @@ _MARGIN_SECONDS, _ENDING_SECONDS = 5.0, 5.0
 
 
 # --------------------------------------------------------------------------- #
-# the administrator
+# who asks
 # --------------------------------------------------------------------------- #
 @dataclass(frozen=True)
-class Administrator:
-    """Whoever this check asks as: the highest declared role, with every declared permission."""
+class Person:
+    """Somebody this check asks as. The administrator has the highest role and every permission."""
 
     id: uuid.UUID
     token: str | None
+    role: str
+    tenant: uuid.UUID
 
 
-def sign_in(app: FastAPI) -> Administrator:
+def sign_in(app: FastAPI, *, beside: Person | None = None) -> Person:
     """Make one administrator, and the token the app's own sign-in would give them.
 
     Every request carries that token, so the app reads its caller as it always does. The token
-    has a tenant, because a tenant-aware table refuses a write without one.
+    has a tenant, because a tenant-aware table refuses a write without one. With *beside* it is
+    somebody of the same tenant with the lowest declared role and no permission.
     """
     model = app.state.terp_control_plane.permissions
-    role = max(model.roles, key=lambda declared: declared.rank)
-    person = uuid.uuid4()
+    role = (min if beside else max)(model.roles, key=lambda declared: declared.rank)
+    person, tenant = uuid.uuid4(), beside.tenant if beside else uuid.uuid4()
     with cli_session() as session:
         if "terp.capabilities.users" in sys.modules:
             from terp.capabilities.users import UserProvision, UsersService
 
+            email = "frontend-screens@example.com" if beside else "backend-reads@example.com"
             password = f"aA1-{secrets.token_urlsafe(48)}"
-            person = UsersService().create(
-                session, UserProvision(email="backend-reads@example.com", password=password, role=role.rank)
-            ).id
-        if "terp.capabilities.access" in sys.modules:
+            person = UsersService().create(session, UserProvision(email=email, password=password, role=role.rank)).id
+        if "terp.capabilities.access" in sys.modules and not beside:
             from terp.capabilities.access import AccessService
 
             for permission in model.permissions:
                 AccessService().grant(session, person, permission.name)
     if "terp.capabilities.auth" not in sys.modules:
-        return Administrator(person, None)
+        return Person(person, None, role.name, tenant)
     from terp.capabilities.auth import create_access_token
 
-    return Administrator(person, create_access_token(subject=person, role=role, tenant=uuid.uuid4()))
+    return Person(person, create_access_token(subject=person, role=role, tenant=tenant), role.name, tenant)
 
 
 # --------------------------------------------------------------------------- #
@@ -150,7 +152,7 @@ class Round:
     """Every read of one composed app, asked with nothing saved and again with example rows."""
 
     def __init__(
-        self, app: FastAPI, admin: Administrator, root: pathlib.Path, report: Report, seconds: float
+        self, app: FastAPI, admin: Person, root: pathlib.Path, report: Report, seconds: float
     ) -> None:
         from sqlmodel import SQLModel
 
@@ -440,7 +442,7 @@ def main(argv: list[str] | None = None) -> None:
     report.finish()
 
 
-def _prepare(root: pathlib.Path, report: Report) -> tuple[FastAPI, Administrator] | tuple[None, None]:
+def _prepare(root: pathlib.Path, report: Report) -> tuple[FastAPI, Person] | tuple[None, None]:
     """The composed app on its migrated scratch database, and who asks; or why there is none."""
     from terp.cli.testing import migrate
     from terp.core import settings
@@ -468,4 +470,4 @@ def _prepare(root: pathlib.Path, report: Report) -> tuple[FastAPI, Administrator
             return None, None
 
 
-__all__ = ["Administrator", "Answer", "Report", "Round", "ask", "main", "sign_in", "started"]
+__all__ = ["Answer", "Person", "Report", "Round", "ask", "main", "sign_in", "started"]
