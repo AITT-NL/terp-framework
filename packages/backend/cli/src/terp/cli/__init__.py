@@ -1047,8 +1047,7 @@ Background jobs (terp.core.enqueue + JobCatalog)
   Put the catalog on the control plane (ControlPlane(jobs=job_catalog)) and list it on the
   module (ModuleSpec(jobs=[SYNC_PULL])) so boot validates it. Reference catalog constants
   only - the jobs_reference_catalog rule forbids a bare string or inline JobDefinition(...).
-- Enqueue through the typed chokepoint (never a raw queue), which rejects an unregistered
-  or shadowed job:
+- Enqueue through the typed chokepoint, never a raw queue; it rejects an unknown or shadowed job:
       enqueue(session, job=SYNC_PULL, payload=SyncPullPayload(source="crm"),
               idempotency_key="customers-2026-06-29")
   A handler chains follow-up work the same way: enqueue(ctx.session, job=..., payload=...).
@@ -1063,12 +1062,11 @@ Background jobs (terp.core.enqueue + JobCatalog)
   production the boot warns that those rows are going in unattributed. For real
   off-request execution + durability, wire a durable adapter and require it at boot:
       create_app(specs, ..., job_queue=<durable>, require_durable_jobs=settings.is_production)
-- The system actor CANNOT update or delete a user's OwnedMixin row. It remains a
-  different actor from the owner. The built-in owner gate and registered object-authz
-  predicates compose fail-closed (AND). Predicates can narrow authority but never grant
-  an override. Cross-owner maintenance requires a reviewed maintenance-authority
-  capability. If none is installed, stop and report the missing capability — never
-  remove OwnedMixin or author a destructive owner-column migration.
+- The system actor CANNOT update or delete a user's OwnedMixin row. It remains a different actor
+  from the owner. The built-in owner gate and registered object-authz predicates compose
+  fail-closed (AND). Predicates can narrow authority but never grant an override.
+  Cross-owner maintenance requires a reviewed maintenance-authority capability. If none is installed,
+  stop and report it — never remove OwnedMixin or author a destructive owner-column migration.
 - Trigger a job from a cron outside the app, declaring no schedule (it would fire twice):
       terp jobs run sync.customers.pull --payload '{"source": "crm"}'
   Inspect the declared jobs:  terp jobs list   /   terp inspect jobs.
@@ -1078,9 +1076,8 @@ Background jobs (terp.core.enqueue + JobCatalog)
   `terp jobs scheduler` (APScheduler; needs terp-cap-scheduler-apscheduler) or via Celery
   beat — each cron tick enqueues through the same typed seam, so a scheduled job stays
   audited + system-actor stamped.
-- The cron has the five fields of a crontab: minute, hour, day of month, month, weekday. 0 and
-  7 are Sunday and 1 is Monday, so "0 6 * * 1-5" and "0 6 * * mon-fri" both run Monday to Friday.
-  With a day of month and a weekday, a tick needs both.
+- A cron counts weekdays as a crontab does: 0 and 7 are Sunday, 1 is Monday, so "0 6 * * 1-5" is
+  Monday to Friday. With a day of month as well as a weekday, a tick needs both.
 - DECLARE WHAT A MISSED TICK BECOMES (ADR 0191). A deploy stops the scheduler, and a cron
   time that passes meanwhile is a misfire. misfire= is a required keyword:
       ScheduleDefinition(name="reports.hourly", job=REPORT, cron="0 * * * *",
