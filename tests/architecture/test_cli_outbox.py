@@ -83,9 +83,7 @@ def wired(monkeypatch: pytest.MonkeyPatch):
             def __exit__(self, *exc: object) -> None:
                 return None
 
-        sqlmodel = types.ModuleType("sqlmodel")
-        sqlmodel.Session = _Session  # type: ignore[attr-defined]
-        monkeypatch.setitem(sys.modules, "sqlmodel", sqlmodel)
+        monkeypatch.setattr("sqlmodel.Session", _Session)
 
     return _install
 
@@ -150,9 +148,7 @@ def wired_dead_letters(monkeypatch: pytest.MonkeyPatch):
             def __exit__(self, *exc: object) -> None:
                 return None
 
-        sqlmodel = types.ModuleType("sqlmodel")
-        sqlmodel.Session = _Session  # type: ignore[attr-defined]
-        monkeypatch.setitem(sys.modules, "sqlmodel", sqlmodel)
+        monkeypatch.setattr("sqlmodel.Session", _Session)
         return calls
 
     return _install
