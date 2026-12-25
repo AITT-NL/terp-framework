@@ -26,13 +26,15 @@ runs.** It runs in `quick`, `full` and `release`, directly after `package-bounda
    of its rules on: `missing-argument`, `too-many-positional-arguments`, `unknown-argument`,
    `parameter-already-assigned` and `positional-only-parameter-as-kwarg`. A file that is not valid
    Python is red as well.
-2. **A report counts when ty names the function that is called.** Without a name it speaks of a
-   constructor that SQLModel, pydantic or a dataclass writes. A row made without a column that the
-   database fills is correct code. A method of `object`, such as `object.__init__`, does not count:
-   there a mixin hands on an argument that the class beside it takes.
+2. **A report counts when ty names the function that is called.** Without a name it may speak of a
+   constructor that SQLModel, pydantic or a dataclass writes, and a row made without a column that
+   the database fills is correct code. ty leaves the name out for other calls too (see Limits). The
+   check cannot tell which it is, so it lets them all pass. A method of `object`, such as
+   `object.__init__`, does not count: there a mixin hands on an argument that the class beside it
+   takes.
 3. **The check has settings of its own.** The app's `[tool.ty]` and `ty.toml` have no effect on it,
    and `# type: ignore` hides nothing. `# ty: ignore` without a rule, or with one of the five, is red
-   itself, and so is `no_type_check`. A `# ty: ignore[<another rule>]` for an editor is left alone.
+   itself, also as the second one of a comment, and so is `no_type_check`. A `# ty: ignore[<another rule>]` for an editor is left alone.
 4. **What the check cannot judge is red.** That is a missing ty or one outside `>=1.5.0,<1.6`, with
    the command that adds it; an answer it cannot read; a rule it does not know; and a module of
    `terp` that ty does not find, because a call to it is then not judged.
@@ -43,7 +45,8 @@ runs.** It runs in `quick`, `full` and `release`, directly after `package-bounda
 
 A false alarm costs more than a missed mistake here. The check runs after every turn of an agent,
 and an agent that is told about a fault that is not there changes working code. If the check is
-wrong about a call, `cast(Any, function)(...)` takes that call out of it, where a reader sees it.
+wrong about a call, `cast(Any, function)(...)` takes that call out of it, where a reader sees it. The
+report says so.
 
 ## What was considered
 
@@ -76,9 +79,23 @@ A green check does not mean that the types are right. It does not find:
 - a wrong type of argument, such as a text where a number is asked;
 - a schema, a table row or a dataclass made without a required field;
 - an argument for a class that takes none, which ty reports as a call to `object.__init__`;
+- a wrong call to a function or a method behind a decorator that returns another callable, such as
+  `@contextmanager` or `@lru_cache`;
+- a wrong call to a lambda, a `NamedTuple`, a `functools.partial`, or a value declared as `Callable`;
 - a wrong call to a function with several signatures (`@overload`), such as `int(1, 2, 3)`;
+- a wrong call to a module with a `.pyi` file beside it, where that file says something else;
 - a call on a value whose type ty does not know, or that is `Any`;
 - a call in code that ty takes for unreachable, such as a block under `if not TYPE_CHECKING:`.
 
-A value that is declared as one of two types is judged for both: the call is red when it fails for
-one of them.
+A business module with the name `tests` is not judged at all, because its folder is a folder `tests`.
+
+The check judges a call by what is declared, so it can be red for a call that works. Known cases:
+
+- a value that is declared as one of two types, or a function taken out of a table by its key: the
+  call is red when it fails for one of them;
+- a value declared as its base class, where a subclass takes an argument more;
+- a function behind a decorator that passes in an argument, and is declared to return the function
+  unchanged;
+- a mixin whose `super().__init__(name)` reaches the class beside it, while its own base takes no
+  argument;
+- a call inside a `try` that catches the `TypeError`.

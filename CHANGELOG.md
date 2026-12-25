@@ -255,8 +255,8 @@ decision, 0001 onwards.
   many, names one the function does not have, or gives one twice, such as `self._save(session, row)`
   without its action. Such a line fails each time it runs, and nothing said so until somebody pressed
   the button. A file that is no valid Python is red too. The check takes 0.2 to 0.3 seconds. It does
-  not check types: a wrong type of argument, or a schema made without a required field, passes
-  (ADR 0256).
+  not check types: a wrong type of argument, or a schema made without a required field, passes. So
+  does a wrong call to a function behind a decorator such as `@contextmanager` (ADR 0256).
 
 - **`terp verify` opens every read of the app once.** The new check `backend-reads` runs in `quick`,
   `full` and `release`. It starts the app on an empty scratch database, asks each GET operation as an

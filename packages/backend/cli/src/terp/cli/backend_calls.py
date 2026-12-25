@@ -2,13 +2,15 @@
 
 ty, a type checker, reads the Python under the roots the architecture gate scans and reports the
 calls that leave out an argument, pass one too many, name one the function does not have, or give
-one twice. Such a call raises a ``TypeError`` whenever its line runs, so a report is a mistake. No
-other rule of ty is on: most of what it says about types is no mistake in an app on SQLModel.
+one twice. Such a call raises a ``TypeError`` whenever its line runs. A report is rarely wrong, and
+it names the way past one that is. No other rule of ty is on: most of what it says about types is no
+mistake in an app on SQLModel.
 
-A report counts only when ty names the function that is called. Without a name it speaks of a
+A report counts only when ty names the function that is called. Without a name it may speak of a
 constructor that SQLModel, pydantic or a dataclass writes, whose missing value may come from
-elsewhere. A method of ``object`` is left out as well: there a mixin hands on an argument that the
-class beside it takes.
+elsewhere. ty leaves the name out for other calls too, such as one to a function behind some
+decorators, and the check cannot tell which it is: it lets them all pass. A method of ``object`` is
+left out as well: there a mixin hands on an argument that the class beside it takes.
 
 The check reads its own settings and not the app's, and a comment or a decorator that hides a call
 from ty is red itself. What ty says under any other rule is red too: what this check cannot place is
@@ -49,13 +51,16 @@ RULES = frozenset({
 
 #: The function a report names: "... of bound method `BaseService._save`", "... to function `one`: ...".
 _CALLEE = re.compile(r"\b(?:of|to) (?:[a-z ]+ )?`([^`]+)`")
-_FRAMEWORK = re.compile(r"`terp(?:\.[^`]*)?`")
-_IGNORE = re.compile(r"#\s*ty\s*:\s*ignore\b(?:\s*\[([^\]]*)\])?")
-_MAY_HIDE = re.compile(rb"no_type_check|ty\s*:\s*ignore")
+#: The module that was not found, and not the one ty suggests after it ("did you mean `terp`?").
+_FRAMEWORK = re.compile(r"module `terp(?:\.[^`]*)?`")
+#: One comment may hold several of these, and ty reads each.
+_IGNORE = re.compile(r"#\s*ty\s*:\s*ignore\b(?:\s*\[([^\]#]*)\])?")
+_MAY_HIDE = re.compile(rb"no_type_check|ignore")
 
 _CORRECT = (
-    "Each of these calls raises a TypeError when its line runs. Correct the call. "
-    "`uv run terp guide api --only <Name>` prints the signature of a framework method."
+    "A call like this raises a TypeError when its line runs. Correct the call: "
+    "`uv run terp guide api --only <Name>` prints the signature of a framework method. "
+    "If a call does work, write `cast(Any, function)(...)`, with `from typing import Any, cast`."
 )
 _REMOVE = (
     "Remove what hides a call. A comment that is there for another rule names that rule: "
@@ -77,8 +82,10 @@ def _hidden(root: pathlib.Path, name: str) -> Iterator[str]:
         for token in tokens:
             if token.type == tokenize.NAME and token.string == "no_type_check":
                 yield f"{place}:{token.start[0]}: `no_type_check` hides a function from this check"
-            ignore = _IGNORE.search(token.string) if token.type == tokenize.COMMENT else None
-            if ignore and (ignore[1] is None or RULES & {rule.strip() for rule in ignore[1].split(",")}):
+            if token.type == tokenize.COMMENT and any(
+                ignore[1] is None or RULES & {rule.strip() for rule in ignore[1].split(",")}
+                for ignore in _IGNORE.finditer(token.string)
+            ):
                 yield f"{place}:{token.start[0]}: `{token.string}` hides a call from this check"
 
 

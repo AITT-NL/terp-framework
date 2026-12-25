@@ -257,7 +257,7 @@ npm --prefix frontend run build       # the production build CI ships
 Nine of the profile's checks ask questions the test suite cannot, and each of them
 reddens for a reason no test failure will explain:
 
-- `backend-calls` — does a call leave out what its function needs? It finds the Python calls
+- `backend-calls` — does a call leave out what its function needs? It finds Python calls
   that raise a `TypeError` whenever their line runs, such as `self._save(session, row)`
   without its action, and a file that is no valid Python. Correct the call at the line it
   names. It does not check types: a wrong type of argument, or a schema made without a
