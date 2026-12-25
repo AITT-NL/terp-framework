@@ -123,10 +123,9 @@ runs after every turn of an agent, often with a screen half finished.
 1. **The app serves itself.** A process of its own makes the app ready as `backend-reads` does, with the
    same administrator and the same example rows. Then it serves the app on a free port of this
    machine. An address without its last slash is sent on there, as in a browser. The process still
-   refuses every connection to the outside. An answer that failed over such a
-   refusal, or over something SQLite cannot do, carries the reason in the header `x-terp-excuse`. A
-   screen asks several things at once, so the reason goes to the request that has it and to no other.
-   The header `x-terp-no-operation` marks a 404 on an address that no operation has, and a 405.
+   refuses every connection to the outside. An answer that failed over such a refusal, or over
+   something SQLite cannot do, carries the reason in the header `x-terp-excuse`. A screen asks several
+   things at once, so the reason goes to the request that has it and to no other. The header `x-terp-no-operation` marks a 404 on an address that no operation has, and a 405.
 2. **The app starts once, as its `index.html` starts it**, in the frontend's own Vitest with jsdom. The
    test that does it ships in `@terpjs/react-core`. So it finds the React and the router the app
    uses, and it is of the release of the screens it opens. The build's settings come from the app's
@@ -189,9 +188,10 @@ that installs them.
 whether a test notices a changed line. No test needs to name a wrong address in a menu to have it found
 here.
 
-**It leaves nothing behind.** The served app and Vitest both end when the check lets go of their standard
-input, so they do not outlive it, also when it is killed. The whole check has ten minutes. Vite's cache and the
-report go to the scratch folder.
+**Nothing of it goes on.** The served app and Vitest both end when the check lets go of their standard
+input, so they do not outlive it, also when it is killed. The whole check has ten minutes. Vite's
+cache and the report go to the scratch folder, which the check removes. Only a check that is killed
+leaves that folder.
 
 ## What was considered
 

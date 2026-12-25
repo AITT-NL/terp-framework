@@ -546,11 +546,14 @@ describe("what says nothing about the app is named", () => {
     };
     const found = await open({ "/": Home, "/mine": () => <Asks path="/api/v1/mine" />, "/throws": Throws }, { api: { "/api/v1/mine": refused(status, "No employee.") } });
     expect(said(found)).toEqual([]);
-    const reason = `; not judged, GET /api/v1/mine answers ${status} {"code":"refused","detail":"No employee."}, which can be right for the administrator of this check`;
-    expect(found.notes).toHaveLength(2);
+    const answer = `GET /api/v1/mine answers ${status} {"code":"refused","detail":"No employee."}`;
+    const reason = "can be right for the administrator of this check";
+    // The answer is in each note once: the error a screen throws does not name its request.
+    expect(found.notes.map((note) => note.replace(/^.*?(?=\(GET|; not judged)/, ""))).toEqual([
+      `(${answer}); not judged, that ${reason}`, `; not judged, ${answer}, which ${reason}`,
+    ]);
     expect(found.notes[0]).toMatch(/^\/mine \(View1\): it shows an error: /);
     expect(found.notes[1]).toMatch(/^\/throws \(View2\): it throws ApiError: /);
-    for (const note of found.notes) expect(note.endsWith(reason), note).toBe(true);
   });
 
   const modules = "/desk/frontend/node_modules";

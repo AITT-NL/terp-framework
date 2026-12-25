@@ -460,7 +460,9 @@ class Round {
     if (outside.length > 0) return `it calls ${outside[0]}, and this check opens no connection`;
     const refusals = this.refusals();
     if (refusals.length > 0 && refusals.every(canBeRight) && after.every(({ shown, thrown }) => shown || isApiError(thrown?.error))) {
-      return `${[...new Set(refusals.map(asWords))].join("; ")}, which can be right for the administrator of this check`;
+      const answers = [...new Set(refusals.map(asWords))].join("; ");
+      const told = after.some(({ what }) => what.includes(answers));
+      return `${told ? "that" : `${answers}, which`} can be right for the administrator of this check`;
     }
     if (why === LOADS && silent.length > 0) {
       return `it waits for a message from ${silent[0]}, and nothing arrives there in this check: ${STAND_IN}`;
