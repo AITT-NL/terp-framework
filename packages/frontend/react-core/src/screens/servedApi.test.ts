@@ -202,6 +202,7 @@ describe("the stand-ins for a browser", () => {
     shown.innerText = "One";
     expect(document.body.textContent).toBe("One");
     expect(() => [shown.scroll(0, 9), shown.scrollBy(0, 9), shown.showPopover(), shown.hidePopover()]).not.toThrow();
+    expect(shown.togglePopover()).toBe(false);
     expect(document.scrollingElement?.scrollTop).toBe(0);
     await new Image().decode();
     const drawn = (name: string) => document.createElementNS("http://www.w3.org/2000/svg", name) as unknown;
