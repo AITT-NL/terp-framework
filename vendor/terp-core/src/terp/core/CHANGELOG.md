@@ -382,6 +382,12 @@ decision, 0001 onwards.
   columns read the row itself whatever its scope. A column property that counts other rows counts
   the ones its reader may see, as in a first read (ADR 0204, decision 6).
 
+- **The framework's own weekly mutation run gives an answer.** This is for people who work on the
+  framework: an app sees nothing of it. The run was red both times it ran, and said nothing about a
+  test. It now makes at most 3,000 small changes to the lines each package gained in the week, and
+  lists the lines where no test noticed one in one GitHub issue. It is red only when it could not
+  answer (ADR 0274).
+
 ### Upgrade notes
 
 - **If your control plane declares `retention_days`, audit rows older than that are now deleted,
