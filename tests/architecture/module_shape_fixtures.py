@@ -33,6 +33,13 @@ RELEASE_054 = {
     ("tickets", "selective", "service.py"): "35b72ffb1cc0b263949842fef658c27327beaef059ed11da139fc2b952786240",
     ("tickets", "selective", "module.py"): "7ffd5d8a2f3d9151124a5b2ef31dd68a528103cd95477dd03cb7d1147f1dc946",
 }
+#: The list 0.54.0 wrote for `tickets`: a new one, and the ones the two list commands made of it.
+LISTS_054 = {
+    "new": "96f9b822b696a109e84c02f253c210ef1e701dd0b55a6cd9b8502dc73945d73c",
+    "exact-filter": "81837ca244c35372042d7ccea24414d4b383b7e5b859c23a46501aba3ee2b209",
+    "order-number": "894ae2df02d19b86e98e1c83a3e892c67ccc77866423789ee6fb9d2f195a4d36",
+}
+LIST = Path("frontend/src/modules/tickets/TicketsList.tsx")
 _MANIFEST_054 = '''\
     # Declaration-first (`terp guide business-rules`). For example, on a table with
     # a decimal discount_pct, import Invariant, Rules and col from terp.core in models.py.
@@ -51,6 +58,16 @@ def as_release_054(name, *files, level="declaration-first"):
         source = re.sub(r"^    # Name the id of each rule.*\n", lambda _: _MANIFEST_054, source, flags=re.MULTILINE)
         assert hashlib.sha256(source.encode()).hexdigest() == RELEASE_054[name, level, file], file
         path.write_text(source)
+
+
+def list_as_release_054(kind="new"):
+    """Give the list the text 0.54.0 wrote, which did not name its module."""
+    LIST.write_text(re.sub(r'<ResourceList module="tickets"( action="admin")?', "<ResourceList", LIST.read_text()))
+    assert_list_of_release_054(kind)
+
+
+def assert_list_of_release_054(kind):
+    assert hashlib.sha256(LIST.read_bytes()).hexdigest() == LISTS_054[kind], kind
 
 
 def assert_only_added(before, after, *added):

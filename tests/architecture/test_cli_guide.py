@@ -704,11 +704,9 @@ def test_the_frontend_guide_says_not_to_offer_what_a_person_may_not_do() -> None
     part = text.split(f"{heading}\n", 1)[1]
     for named in ("Authorized", 'role: "editor"', "useCan(", 'permission="invoices.approve"', "ResourceList", "Link", "Button"):
         assert named in part, f"terp guide frontend does not name {named}"
-    # ResourceList asks for the app-wide role only (ResourceList.test.tsx), so two kinds of module need more.
     said = " ".join(part.split())
-    assert "ResourceList shows its create form and row actions to everyone whose app-wide role may write" in said
-    assert "Where the Policy asks ADMIN or a permission, put Authorized around what renderCreate" in said
-    assert "Where people have a role in the module itself, leave both out" in said
+    assert 'ResourceList asks the same for its create form and its row actions: give it module="invoices"' in said
+    assert "action or permission where the Policy asks more" in said
     for topic in ("forms", "permissions"):
         assert f'"{heading}"' in guide(topic) and "terp guide frontend" in guide(topic)
 

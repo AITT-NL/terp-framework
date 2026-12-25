@@ -414,7 +414,8 @@ def new_module(
         if not path.exists():
             files[path] = text
     if emit_frontend:
-        for filename, text in frontend_files(name, _pascal(name), _model_name(name)).items():
+        screens = frontend_files(name, _pascal(name), _model_name(name), module_profile.write_action)
+        for filename, text in screens.items():
             files[frontend_destination / filename] = text
     try:
         apply_files(root_path, {p: text.encode() for p, text in files.items()},

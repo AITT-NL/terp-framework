@@ -1,3 +1,4 @@
+import type { Action, TerpPermissionName } from "@terpjs/contract";
 import type { FormEvent, ReactNode } from "react";
 
 import { useCreateDraft } from "./useCreateDraft";
@@ -27,6 +28,16 @@ export interface ResourceListProps<T extends { id: string }> {
   renderCreate?: () => ReactNode;
   /** Optional per-row actions (e.g. a delete button); rendered only for writers. */
   renderActions?: (item: T) => ReactNode;
+  /**
+   * The module these rows belong to, so a role somebody has in that module counts. This prop,
+   * `action` and `permission` mean what they mean on {@link Authorized}, and together they decide
+   * who gets the create form and the row actions.
+   */
+  module?: string;
+  /** What the module's `Policy` asks for a write (default: `"write"`). */
+  action?: Action;
+  /** Also require this named permission grant. */
+  permission?: TerpPermissionName;
   /** Message shown when there are no rows (default: the `emptyList` string). */
   emptyMessage?: UiText;
 }
@@ -54,8 +65,12 @@ export function ResourceList<T extends { id: string }>({
   createPlaceholder,
   renderCreate,
   renderActions,
+  module,
+  action = "write",
+  permission,
   emptyMessage,
 }: ResourceListProps<T>) {
+  const gate = { module, action, permission };
   const strings = useStrings();
   const resolve = useUiText();
   const messageForCode = useErrorMessage();
@@ -75,9 +90,9 @@ export function ResourceList<T extends { id: string }>({
     <section data-terp="resource-list">
       {title !== undefined && <h1>{resolve(title)}</h1>}
       {renderCreate !== undefined ? (
-        <Authorized action="write">{renderCreate()}</Authorized>
+        <Authorized {...gate}>{renderCreate()}</Authorized>
       ) : createPlaceholder !== undefined ? (
-        <Authorized action="write">
+        <Authorized {...gate}>
           <form onSubmit={onCreate} data-terp="resource-list-create">
             <Input
               placeholder={resolve(createPlaceholder ?? "")}
@@ -104,7 +119,7 @@ export function ResourceList<T extends { id: string }>({
           {resource.items.map((item) => (
             <li key={item.id} data-terp="resource-list-row">
               <div>{renderItem(item)}</div>
-              {renderActions && <Authorized action="write">{renderActions(item)}</Authorized>}
+              {renderActions && <Authorized {...gate}>{renderActions(item)}</Authorized>}
             </li>
           ))}
         </ul>

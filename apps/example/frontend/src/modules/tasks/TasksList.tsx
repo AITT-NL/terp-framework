@@ -68,6 +68,7 @@ export function TasksList() {
   return (
     <OverviewPage title={{ id: "tasks.title", message: "Tasks" }}>
       <ResourceList
+        module="tasks"
         resource={tasks}
         renderCreate={() => <NewTaskForm onAdd={tasks.add} />}
         renderItem={(task) => (
