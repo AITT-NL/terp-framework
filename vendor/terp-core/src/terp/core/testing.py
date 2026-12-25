@@ -105,6 +105,7 @@ __all__ = [
     "terp_events",
     "terp_leases",
     "terp_module_db",
+    "terp_passwords_hashed_once",
     "terp_pg_url",
     "terp_runtime_isolation",
     "terp_signing_key",
@@ -139,6 +140,8 @@ from terp.core._query_count import QueryLog, assert_max_queries, count_queries
 from terp.core._seed_checksum import seed_checksum
 from terp.core._testing_permissions import assert_permission_matrix
 from terp.core._testing_module import terp_module_db
+from terp.core._testing_passwords import _terp_password_hashes_of_a_test as _terp_password_hashes_of_a_test
+from terp.core._testing_passwords import terp_passwords_hashed_once
 from terp.core._testing_source import terp_source_root
 
 class InstallLeases(Protocol):

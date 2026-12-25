@@ -18,6 +18,32 @@ decision, 0001 onwards.
   judged just before it is written. A default, a model hook or a value your service sets itself
   still counts. Nothing is saved, and there is no audit row (ADR 0253).
 
+- **A value that cannot be stored is refused at its field.** A text with a character the database does
+  not keep, or a number with a digit too many for its column, ended in "An unexpected error
+  occurred." It now gets a 422 with the code `value_not_storable`, and `details` names the place, so
+  a form shows it there. Texts are judged in a JSON body, a form, a query and a path before your
+  route runs. Each text, whole number and decimal of a row is judged before it is written, also from
+  a job or a command. A filter on a column of whole numbers never refuses a whole number for
+  its size: it answers with the rows for which it is true (ADR 0265).
+
+- **What the database refuses at the end of a request is a conflict.** A constraint that is checked
+  at the commit, and a row that somebody else changed in the meantime, are a 409 now. They were
+  unexpected errors when `write_transaction` made the commit, or a query noticed the change. The 409
+  for a check rule of the database says that a rule about the values refused, and no longer speaks of
+  "a unique or referential constraint" (ADR 0265).
+
+- **A browser app on another address can read the answer for an unexpected error**, with its request
+  id. That answer now passes the same layers as every other one. It is still a 500, with one record
+  in the log (ADR 0265).
+
+- **An account whose role the app does not declare says so.** Signing in with one was an unexpected
+  error. It is now a 403 `undeclared_role`: "This account has a role that this app does not have. Ask
+  an administrator to give it another role." The log names the rank and the declared ones. The users
+  API, `terp user create` and `terp service-account create` refuse such a rank and list the declared
+  roles. `terp grant add` warns that a grant to such an account has no effect yet (ADR 0265).
+
+- A file uploaded with only spaces for its name gets the default name, as a file without one does.
+
 - **A refused write is logged by its rule.** The log of a 409 names the constraint, the table and the
   column, with the database's error code and its message. An unexpected database error, a failed
   job's reason and a synchronisation's record give the same message. The traceback and the request
@@ -203,6 +229,92 @@ decision, 0001 onwards.
   come. What a route declares itself in `responses=` stays as it is. The two download routes of the
   files module now declare their 206, a part of the file, and their 416. No answer of the app
   changes (ADR 0278).
+
+- **`terp inspect access` shows what a list offers.** Beside each service a module declares stands
+  `list`: the filters, sort orders and figures a caller may ask for, each with its column, and the
+  order when nobody asks for one. `append_only` says whether a row can still change. A declaration
+  that code works out is `null`. The record `authz-surface.json` stays the same.
+
+- **`terp inspect schema` shows what a column gets when nobody gives a value.** Each column has
+  `default`: `{"value": ...}`, `{"computed": ...}` with the name of the function,
+  `{"database": ...}` for what the database fills in, or `null`. The record `rules-surface.json`
+  stays the same.
+
+- **`terp inspect control-plane --app app.main:build` reads the composed app.** It shows every module
+  the app mounts, those of installed capabilities included, without a `--module` for each. It also
+  shows the request limit and the body size of each path that has its own, such as sign-in, read
+  from the layers that enforce them. Without `--app` the command works as before.
+
+- **`terp inspect control-plane` shows the response headers, the session cookie, how long a session
+  lasts and the size of a page.** They are the values of the process that runs the command, so
+  `environment` stands beside them. With `--app` it also names the file types an upload may be.
+  Every key that was there keeps its name and its meaning.
+
+- **`terp verify` opens every read of the app once.** The new check `backend-reads` runs in `quick`,
+  `full` and `release`. It starts the app on an empty scratch database, asks each GET operation as an
+  administrator, saves two example rows through each POST operation of the app's modules, and asks
+  again. Red are an error nobody handled, a 500, a page that refuses its own sort or filter, and no
+  answer within 20 seconds, with a line of the app's code. A read that cannot be opened here, such as
+  one that calls another system, is named and is not red. Connections to other systems are refused.
+  The check itself writes nothing in the project; a file that the app's own code writes there stays
+  (ADR 0257).
+
+- **The sign-in screen says why it did not work.** It told everybody to check their credentials,
+  also after too many attempts, when the server failed and when no answer came. It now says to wait
+  a moment, that something went wrong on the server, or that the server cannot be reached, in the
+  language of the app. A wrong address or password reads as before. The app's own words for a code
+  (`errorMessages`) are used here too. Single sign-on does the same for a code that has a wording.
+
+- `auth.login` rejects with an `ApiError` when the server refused, so a sign-in screen of your own
+  can read its `code`. It was an `Error` that only said "login failed".
+
+- For people who work on the framework: what the example app answers over HTTP is now recorded in
+  `tests/outside/`, with the rows each request changes. A change that alters an answer has that
+  difference in its own diff (ADR 0273). No package changes.
+
+- **The database server's log is as short as the app's.** `terp migrate upgrade` sets PostgreSQL's
+  `log_error_verbosity` to `terse` for the app's database, once. A refused write is then one line
+  with the rule and one with the statement. The app's own record has the constraint, the table and
+  the column. A value you set yourself stays. A role that may not set it migrates as before, and
+  says once what an administrator can run (ADR 0275).
+
+- **A test run hashes each password once.** A password hash is slow on purpose, and tests use the same
+  few passwords all the time. The pytest plugin now keeps what the real hasher answered until the
+  run ends. Each hash of a password within one test is still a new one, and the next test gets the
+  same ones again. Each hash or check that is not repeated saves 0.1 to 0.2 second of processor
+  time. A suite that hashes no password gains nothing. A hash that a test stores is a normal one.
+  An app that is served makes a new hash every time, as before (ADR 0261).
+
+- `terp guide testing` shows how a suite that builds its app for every test builds it once: two
+  fixtures change, and no test.
+
+- **`terp guide business-rules` starts with a table: your rule, and the line to write.** A number within
+  limits, two dates in order or days apart, a field that is needed in some states, a status move and
+  who may make it, a calculated column. It also says what is no rule on a table, and where that goes.
+  What the examples of a rule look like is a topic of its own, `terp guide rule-examples`. New there:
+  a checklist and five complete records for two dates of which one may be empty.
+
+- **A new module says where a rule goes, in the file where it is written.** `models.py` shows a rule as
+  a comment, which works once its marks are gone and its names are imported. `service.py` says which
+  rule belongs on the table and which one there. `module.py` has one line about naming them. A module
+  made with `--decisions code-only` shows no rule. `terp rules exact-filter` and `order-number` take a
+  module that 0.54.0 wrote as before, and leave its comments as they are.
+
+- **`terp guide frontend` says how a screen leaves out what a person may not do**: the role of a
+  route, `Authorized` around a button or a link, and `useCan` in a condition. It says for whom
+  `ResourceList` shows its create form and row actions, and where a parameter of a typed client call
+  goes.
+
+- `terp guide module` prints an update that refuses `null` for a required column, beside a field that
+  may be emptied. `terp guide service` prints `self._save` with all its arguments and its import. The
+  template's `AGENTS.md` begins its point about rules with what to do, and has a point about rights.
+
+- **A 405 names every method the path has.** A request with a method that a path does not take gets
+  a 405, and its `Allow` header says which methods it does take. It named those of the first route
+  only: `PUT /api/v1/notes/{id}` answered `Allow: GET`, while the path also has PATCH and DELETE.
+  It now names all of them, sorted, whichever module mounted them. The status and the body are the
+  same. A 405 that your own code raises keeps the header you gave it. A file that a module serves
+  with `router.frontend()` still answers a 405 without the header.
 
 - **The framework's own weekly mutation run gives an answer.** This is for people who work on the
   framework: an app sees nothing of it. The run was red both times it ran, and said nothing about a
@@ -431,6 +543,65 @@ decision, 0001 onwards.
   in `__init__`, in a subclass, or by an assignment after the class. Such a list worked, but the
   class itself declares no such field. Declare both in the body of the same class, or make `sortable`
   a `property`. A shared base that only names the order can leave `model` to its subclasses.
+- **`terp verify` turns red in the new check `backend-reads` when a read does not open**, or when a
+  create fails on an example that fits its fields. That is an unhandled error, a 500, a list that
+  refuses its own sort or filter, or no answer within 20 seconds. It is red in `quick`, `full` and
+  `release`, from the update of `terp-cli` on. Run `terp verify --only backend-reads` and repair the
+  line it names. A create that cannot use a value refuses it with a declared error, not with an
+  unhandled one.
+- **An app that only starts with certain variables set** is red in the same check where they are
+  missing, so now in `quick` too. In `full` it already was. The text names the variable: set it, or
+  give it a default for `ENVIRONMENT=local`.
+- **A create whose limits do not say what a field takes** saves no example row, and the check says so.
+  Give the field an example: `Field(schema_extra={"examples": ["NL-2024"]})`.
+- **A read that cannot answer without another system** answers with a declared error when that system
+  is away or not configured, not with an unhandled one. The unhandled one is a 500 in production too.
+- **A frontend test of your own that expects "Sign-in failed. Check your credentials."** after no
+  answer, or after a refusal with a code such as a 429 or a 500 of the API, now finds the sentence
+  for it. After a 429 it is "Too many requests at once. Wait a moment and try again." Keep the old
+  sentence after a wrong address or password, after `mfa_required` (unless your app has words of its
+  own for that code), and after an answer without a code, such as the error page of a proxy or a
+  mocked 500 without a body.
+- **A sign-in screen of your own** needs no change. If it shows the `message` of the error, it now
+  shows the server's sentence where it showed "login failed".
+- **PostgreSQL's own log has fewer lines after the next migration.** `DETAIL`, `HINT`, `QUERY` and
+  `CONTEXT` are left out for the app's database. If you or a tool reads them there, run
+  `ALTER DATABASE <name> SET log_error_verbosity TO 'default'` as a superuser, with the quotes. It
+  stays through every migration. On a managed database `terp migrate upgrade` may say once that its
+  role may not set this. Nothing is wrong then, and nothing has to be done.
+- **A `pg_restore --create` by a role that is no superuser** gets an error for this one setting, and
+  stops there with `--exit-on-error`. Restore as an administrator, or make the database first and
+  leave `--create` out.
+- **A test that compares the hash of a password with one that an earlier test stored** can find two
+  equal hashes, and `terp verify` is then red in `backend-tests`. Within one test, and against the
+  hash of a fixture of a module or a session, two hashes still differ. A suite that needs a new hash
+  every time has this in the `conftest.py` in the root of the project (one in `tests/` does not cover
+  `app/tests`):
+
+  ```python
+  @pytest.fixture(autouse=True, scope="session")
+  def terp_passwords_hashed_once():
+      pass  # this suite wants a new hash every time
+  ```
+
+- **A value that cannot be stored** (ADR 0265). An ordinary app has nothing to change. These cases do:
+  - A JSON field that takes any content refuses a zero character inside it. Some columns stored it.
+    Take it out before you send the content.
+  - Code around `write_transaction` that catches `IntegrityError` for a constraint checked at the
+    commit catches `ConflictError`. The database's error is its cause.
+  - A test that expects a 500, or a 201, for one of these requests expects the new answer. So does a
+    test that reads the 409's sentence for a check rule: "This write breaks a rule the database holds
+    for its values."
+- **A role the app does not declare** (ADR 0265). A script that runs `terp user create --role` or
+  `terp service-account create --role` with a rank no role has now stops. Pass a declared one. A test
+  that expects `ValueError` from `IdentityService.authenticate` for such an account expects
+  `PermissionDeniedError`.
+- **An app where people open their own accounts, without approval, and that declares no role with rank
+  10** no longer starts. Nobody who opened an account there could sign in. Declare a role with rank
+  10, or set `SelfService(requires_approval=True)` and give each account its role. An app whose own
+  `UsersService` overrides `create_verified` to give another role starts as before (ADR 0265).
+- **The part about examples moved** from `terp guide business-rules` to `terp guide rule-examples`. Change
+  the name where a text of your own sends somebody there.
 
 ## 0.54.0 — 2026-12-23
 

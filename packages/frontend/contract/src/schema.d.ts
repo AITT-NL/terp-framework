@@ -1070,8 +1070,8 @@ export interface components {
          *
          *     ``role`` is an integer rank resolved against the app's ``PermissionModel`` at
          *     login (ADR 0022), so an admin can provision any role the app's ladder defines —
-         *     not only the default three tiers; an unmodeled rank simply fails closed at that
-         *     user's next login. The default is the viewer rank.
+         *     not only the default three tiers; the users API refuses a rank the app declares no
+         *     role with (ADR 0265). The default is the viewer rank.
          */
         UserProvision: {
             /** Email */

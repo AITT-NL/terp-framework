@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import pathlib
 import re
@@ -11,12 +10,9 @@ import sys
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
-from terp.core import ControlPlane, ModuleSpec
-
 if TYPE_CHECKING:  # terp-arch stays off the common `terp guide` / `terp inspect` path
     from terp.arch import ScanRoot
 
-from terp.cli._cors_view import cors_json, cors_label
 from terp.cli._output import emit, use_utf8_output
 from terp.cli.access import (
     build_access_graph_for_app,
@@ -25,6 +21,15 @@ from terp.cli.access import (
 )
 from terp.cli.apidocs import api_docs
 from terp.cli.capabilities import render_capabilities
+from terp.cli.control_plane_view import (
+    add_control_plane_parser,
+    _load_control_plane as _load_control_plane,
+    _load_module_spec as _load_module_spec,
+    _render_json as _render_json,
+    _render_mermaid as _render_mermaid,
+    _render_text as _render_text,
+    inspect_control_plane,
+)
 from terp.cli.dev import (
     DEFAULT_API_PORT,
     DEFAULT_WEB_PORT,
@@ -68,11 +73,13 @@ from terp.cli import (
     guide_business_rules,
     guide_capability,
     guide_dataview,
+    guide_rule_examples,
     guide_rules,
     guide_deployment,
     guide_design,
     guide_field_locks,
     guide_files,
+    guide_frontend,
     guide_layouts,
     guide_maintenance,
     guide_migrations,
@@ -107,6 +114,7 @@ from terp.cli.verify import (
 
 _GUIDE_TOPICS: dict[str, str] = {
     "business-rules": guide_business_rules.TOPIC,
+    "rule-examples": guide_rule_examples.TOPIC,
     "field-locks": guide_field_locks.TOPIC,
     "module": """\
 Add a module (the "10-minute module")
@@ -118,8 +126,9 @@ Add a module (the "10-minute module")
      class Invoice(BaseTable, table=True):
          number: str = Field(max_length=50, index=True, unique=True)
          amount_cents: int
+         note: str | None = Field(default=None, max_length=80)
          issued_at: datetime = Field(sa_type=UtcDateTime())   # an instant, stored as UTC
-   For decisions on a stored row, bind Rules on the model (terp guide business-rules).
+   A rule about a row goes on the model: terp guide business-rules starts with a table of them.
    Every timestamp column is UtcDateTime from terp.core: DateTime(timezone=True) stores the
    wall time on SQLite and is refused, and swapping it in needs no migration.
 
@@ -128,11 +137,15 @@ Add a module (the "10-minute module")
      class InvoiceCreate(BaseSchema):
          number: str = Field(max_length=50)
          amount_cents: int
+         note: str | None = Field(default=None, max_length=80)
          issued_at: datetime
      class InvoiceUpdate(BaseUpdateSchema):   # `version` is required (optimistic concurrency)
-         amount_cents: int | None = None
+         amount_cents: int = Field(default_factory=lambda: None)
+         note: str | None = Field(default=None, max_length=80)
      class InvoiceRead(BaseSchema):           # NOT the table model
-         id: uuid.UUID; number: str; amount_cents: int; issued_at: datetime; version: int
+         id: uuid.UUID; number: str; amount_cents: int; note: str | None
+         issued_at: datetime; version: int
+   An update may leave out either field; only note, whose column may be empty, takes null.
    A timestamp a client sends must carry its UTC offset: "2026-11-06T10:00:00" is a 422 at
    the field, "2026-11-06T10:00:00Z" is taken (ADR 0206). For the wall time of a place the
    app knows, type it Annotated[datetime, LocalTimeIn("Europe/Amsterdam")]: it arrives as
@@ -546,6 +559,11 @@ THE FAILURE MODE THIS EXISTS TO PREVENT
   makes it an admin "for now". Least privilege loses to a ten-second workaround. If
   you catch yourself widening a role to unblock one call, that call wants a
   permission - and the grant is one command (ADR 0089).
+
+IN THE FRONTEND
+
+  Show a button only to who may use it: "What a person may not do is not offered" in
+  `terp guide frontend`.
 
 LET THE FRONTEND'S COPIES STOP TYPE-CHECKING WHEN YOU RENAME ONE
 
@@ -1380,69 +1398,7 @@ Sending e-mail (terp-cap-mail)
   terp.capabilities.egress>). Call sites stay send_mail either way.
 """,
     "migrations": guide_migrations.TOPIC,
-    "frontend": """\
-Frontend module screens (@terpjs/react-core)
-
-- A module's frontend slot is frontend/src/modules/<name>/ with a module.tsx manifest;
-  everything composes the token-styled @terpjs/react-core surface. The full catalog (with
-  per-export "Use" guidance) is the @terpjs/react-core README; each export also carries
-  JSDoc, so your editor shows the same guidance inline.
-- The boundary lint (@terpjs/eslint-boundaries) refuses, fail-closed, in every file under
-  frontend/src/ — a component beside the modules is held exactly like one inside them:
-    raw <button>/<input>/<select>/<textarea>   ->  Button / Input / Select / Textarea
-    raw <table>                                ->  DataView          (terp guide dataview)
-    raw <dialog>                               ->  ConfirmDialog
-    raw <form>                                 ->  Stack as="form"   (terp guide forms)
-    raw fetch / XMLHttpRequest                 ->  useTerpClient() + unwrap (typed client)
-    WebSocket / EventSource / sendBeacon       ->  the generated client (one egress path)
-    inline style / global classes              ->  primitives or a sibling CSS Module
-    <a href="/...">                            ->  the router's Link (role-aware, no reload)
-    deep imports (@terpjs/*/src, @terpjs/*/dist)   ->  import from the package root only
-    data-terp / data-terp-* anywhere in src    ->  compose the component that renders it
-  The data-terp markers are react-core's own: its stylesheet and the runtime layout check
-  trust them. A framework screen you replace (renderTerpApp({ login })) is yours, so its
-  tests find it by role and accessible name, not by the framework screen's markers.
-  The bootstrap (src/main.tsx) is the one file that imports global stylesheets, and only the token
-  pipeline's three: @terpjs/contract/tokens.css, ./house-style.css and ./theme.css. A
-  library's stylesheet is refused there too: it would paint outside the palettes. A
-  stylesheet loaded through import() or import.meta.glob is refused the same way.
-  Modules stay independent: a module never imports a sibling, and code outside the modules
-  (a shared helper) never imports from one, since shared code is what modules depend on.
-  The bootstrap finds the modules with import.meta.glob, which is not an import.
-- Frontend security defaults (each its own lint rule, same error-only footing):
-  dangerouslySetInnerHTML and DOM HTML-injection sinks (innerHTML/outerHTML/
-  insertAdjacentHTML/document.write) are refused — render text, or Markdown from
-  @terpjs/react-core for rich text; eval() / new Function() are refused; javascript:
-  URLs in href/src are refused; a static target="_blank" link needs rel="noopener".
-- Every routed view renders a page archetype (Page / OverviewPage / DetailPage / HubPage /
-  DashboardPage / FormPage / SettingsPage / SplitPage / WorkspacePage); buildAppRouter
-  refuses an unframed view at runtime, fail closed. An app can ratchet
-  further with an opt-in slot-typed layout contract (terp guide layouts).
-- Route paths and params are CHECKED, from generated types (ADR 0092). The router is built
-  at runtime from the manifests, so nothing type-checks a path or a param name until you
-  generate the table from those manifests:
-      uv run terp routes            -> writes the committed frontend/src/routes.gen.d.ts
-  Then read and navigate through the checked seams:
-      const { recordId } = useRouteParams("/records/:recordId");   // exact, per route
-      const recordId = useRouteParam("recordId");                  // one param
-      navigate({ to: "/records/:recordId", params: { recordId } }); // useTerpNavigate()
-  Paths use the manifest spelling (":id", not "$id"). Regenerate after changing a manifest
-  route — `terp verify` refuses a stale table (the routes-drift check) and names the
-  command. A path that is not a plain string literal is refused, with its file and line:
-  a partial table would turn a real path into a type error.
-- User-facing text props are UiText (a plain string, or {id, message} for localization).
-- Data always flows through the generated client: useTerpClient() (typed from the backend
-  OpenAPI export) and unwrap(...) which throws a typed ApiError carrying code/status.
-- The one governed opt-out is a justified `// terp-allow-<rule>: <reason>` marker whose
-  counts must exactly match the app's checked-in escape-hatch-budget.json (a ratchet).
-- Unit tests sit beside the code as src/**/*.test.tsx and run with
-  npm --prefix frontend test (vitest in jsdom; `terp verify` runs it too). jsdom has no
-  <dialog> modal API, so frontend/vitest.setup.ts calls installDialogPolyfill() from
-  @terpjs/react-core/testing: a test can open a ConfirmDialog and confirm it, cancel it or
-  press Escape. Focus and the inert page behind a modal are not emulated there; they
-  belong to the browser suite in conformance/.
-- Run the lint locally: npm --prefix frontend run lint (part of the gate).
-""",
+    "frontend": guide_frontend.TOPIC,
     "dataview": guide_dataview.TOPIC,
     "forms": """\
 Forms (react-core primitives)
@@ -1460,6 +1416,7 @@ Forms (react-core primitives)
       </Stack>
 - Field wraps label + control + hint/error for one field; Stack (vertical by default)
   lays out fields. A custom layout can use a sibling CSS Module.
+- Who may send it: "What a person may not do is not offered" in terp guide frontend.
 - Submit through the typed client: const client = useTerpClient();
   await unwrap(client.POST("/api/v1/invoices/", { body })); a failure throws ApiError
   ({code, status, requestId, fields}) — map codes to copy with useErrorMessage, show
@@ -2208,32 +2165,6 @@ def check_report_envelope(
     }
 
 
-def _mermaid_id(prefix: str, name: str) -> str:
-    """A Mermaid-safe node id (``prefix_`` + non-alphanumerics collapsed to ``_``)."""
-    return f"{prefix}_{re.sub(r'[^0-9A-Za-z_]', '_', name)}"
-
-
-
-def _load_control_plane(dotted: str) -> ControlPlane:
-    module_name, _, attr = dotted.partition(":")
-    module = importlib.import_module(module_name)
-    candidate = getattr(module, attr or "control_plane")
-    if not isinstance(candidate, ControlPlane):
-        raise SystemExit(
-            f"{dotted!r} did not resolve to a terp.core.ControlPlane instance"
-        )
-    return candidate
-
-
-def _load_module_spec(dotted: str) -> ModuleSpec:
-    module_name, _, attr = dotted.partition(":")
-    module = importlib.import_module(module_name)
-    candidate = getattr(module, attr or "module")
-    if not isinstance(candidate, ModuleSpec):
-        raise SystemExit(f"{dotted!r} did not resolve to a terp.core.ModuleSpec instance")
-    return candidate
-
-
 def inspect_access(
     dotted: str = "control_plane:control_plane",
     *,
@@ -2261,233 +2192,6 @@ def inspect_access(
     plane = _load_control_plane(dotted)
     specs = [_load_module_spec(module) for module in modules]
     return render_access(plane, specs, fmt=fmt)
-
-
-def inspect_control_plane(
-    dotted: str = "control_plane:control_plane",
-    *,
-    modules: Sequence[str] = (),
-    fmt: str = "text",
-) -> str:
-    """Return an authority map for *dotted* control plane (text or mermaid)."""
-    plane = _load_control_plane(dotted)
-    specs = [_load_module_spec(module) for module in modules]
-    if fmt == "mermaid":
-        return _render_mermaid(plane, specs)
-    if fmt == "json":
-        return _render_json(plane, specs)
-    return _render_text(plane, specs)
-
-
-def _render_json(plane: ControlPlane, specs: Sequence[ModuleSpec]) -> str:
-    """Render the authority map as JSON — the structured introspection seam for
-    external tooling (e.g. Terp Studio) that must not import ``terp.*``."""
-    payload = {
-        "roles": [
-            {"name": role.name, "rank": role.rank}
-            for role in sorted(plane.permissions.roles, key=lambda item: item.rank)
-        ],
-        "permissions": [
-            {"name": permission.name, "min_role": permission.min_role.name}
-            for permission in sorted(
-                plane.permissions.permissions, key=lambda item: item.name
-            )
-        ],
-        "modules": [_module_json(spec) for spec in sorted(specs, key=lambda item: item.name)],
-        "events": [
-            {
-                "name": event.name,
-                "visibility": event.visibility.value,
-                "payload_schema": event.payload_schema.__name__,
-            }
-            for event in sorted(plane.events.events, key=lambda item: item.name)
-        ],
-        "jobs": [
-            {
-                "name": job.name,
-                "queue": job.queue,
-                "visibility": job.visibility.value,
-                "max_attempts": job.retry.max_attempts,
-            }
-            for job in sorted(plane.jobs.jobs, key=lambda item: item.name)
-        ],
-        # Platform policies: the rest of the ControlPlane aggregate. The redact
-        # keys are substring markers (never secret values) and the denylist is
-        # summarised as a count (its entries are noise, not policy shape).
-        "audit": {
-            "enabled": plane.audit.enabled,
-            "disabled_reason": plane.audit.disabled_reason,
-            "retention_days": plane.audit.retention_days,
-            "redact_keys": list(plane.audit.redact_keys),
-        },
-        "passwords": {
-            "min_length": plane.passwords.min_length,
-            "min_character_classes": plane.passwords.min_character_classes,
-            "denylist_size": len(plane.passwords.denylist),
-            "relaxed_reason": plane.passwords.relaxed_reason,
-        },
-        "security": {
-            "cors": cors_json(plane.security.cors),
-            "rate_limit": {
-                "enabled": plane.security.rate_limit.enabled,
-                "requests": plane.security.rate_limit.requests,
-                "window_seconds": plane.security.rate_limit.window_seconds,
-            },
-            "max_request_bytes": plane.security.max_request_bytes,
-            "trusted_proxy_hops": plane.security.trusted_proxy_hops,
-            "request_id_header": plane.security.request_id_header,
-        },
-        "schedules": [
-            {
-                "name": schedule.name,
-                "cron": schedule.cron,
-                "job": schedule.job.name,
-                "misfire": schedule.misfire.value,
-            }
-            for schedule in sorted(
-                plane.schedules.schedules, key=lambda item: item.name
-            )
-        ],
-        "job_system_actor": plane.job_system_actor_id is not None,
-    }
-    return json.dumps(payload, indent=2)
-
-
-def _module_json(spec: ModuleSpec) -> dict[str, object]:
-    policy: dict[str, object] | None = None
-    if spec.policy is not None:
-        if spec.policy.is_public:
-            policy = {"public": True, "public_reason": spec.policy.public_reason}
-        else:
-            policy = {
-                "public": False,
-                "read": spec.policy.read_requirement.label,
-                "write": spec.policy.write_requirement.label,
-            }
-    return {
-        "name": spec.name,
-        "policy": policy,
-        "requires": list(spec.requires),
-        "emits": [event.name for event in spec.emits],
-        "subscribes": [event.name for event in spec.subscribes],
-        "jobs": [job.name for job in spec.jobs],
-    }
-
-
-def _render_text(plane: ControlPlane, specs: Sequence[ModuleSpec]) -> str:
-    lines = ["Roles"]
-    for role in sorted(plane.permissions.roles, key=lambda item: item.rank):
-        lines.append(f"  {role.name} ({role.rank})")
-    lines.append("")
-    lines.append("Permissions")
-    if not plane.permissions.permissions:
-        lines.append("  <none declared>")
-    for permission in sorted(plane.permissions.permissions, key=lambda item: item.name):
-        lines.append(f"  {permission.name}  {permission.min_role.name}+")
-    lines.append("")
-    lines.append("Modules")
-    if not specs:
-        lines.append("  <none provided>")
-    for spec in sorted(specs, key=lambda item: item.name):
-        lines.append(f"  {spec.name}  {_policy_label(spec)}")
-        if spec.requires:
-            lines.append(f"    requires: {', '.join(sorted(spec.requires))}")
-    lines.append("")
-    lines.append("Audit")
-    if plane.audit.enabled:
-        retention = (
-            f"{plane.audit.retention_days} days"
-            if plane.audit.retention_days is not None
-            else "unlimited"
-        )
-        lines.append(
-            f"  enabled  retention={retention}  "
-            f"redact_keys={len(plane.audit.redact_keys)}"
-        )
-    else:
-        lines.append(f"  DISABLED ({plane.audit.disabled_reason})")
-    lines.append("")
-    lines.append("Passwords")
-    password_line = (
-        f"  min_length={plane.passwords.min_length}  "
-        f"min_character_classes={plane.passwords.min_character_classes}  "
-        f"denylist={len(plane.passwords.denylist)} entries"
-    )
-    if plane.passwords.relaxed_reason is not None:
-        password_line += f"  RELAXED ({plane.passwords.relaxed_reason})"
-    lines.append(password_line)
-    lines.append("")
-    lines.append("Security")
-    lines.append(f"  cors {cors_label(plane.security.cors)}")
-    rate_limit = plane.security.rate_limit
-    lines.append(
-        "  rate_limit "
-        + (
-            f"{rate_limit.requests}/{rate_limit.window_seconds}s"
-            if rate_limit.enabled
-            else "DISABLED"
-        )
-    )
-    lines.append(
-        f"  max_request_bytes={plane.security.max_request_bytes}  "
-        f"trusted_proxy_hops={plane.security.trusted_proxy_hops}"
-    )
-    lines.append("")
-    lines.append("Schedules")
-    if not plane.schedules.schedules:
-        lines.append("  <none declared>")
-    for schedule in sorted(plane.schedules.schedules, key=lambda item: item.name):
-        lines.append(
-            f"  {schedule.name}  {schedule.cron}  -> {schedule.job.name}  "
-            f"misfire={schedule.misfire.value}"
-        )
-    return "\n".join(lines)
-
-
-def _policy_label(spec: ModuleSpec) -> str:
-    if spec.policy is None:
-        return "policy=<missing>"
-    if spec.policy.is_public:
-        return f"public ({spec.policy.public_reason})"
-    return (
-        f"read={spec.policy.read_requirement.label}  "
-        f"write={spec.policy.write_requirement.label}"
-    )
-
-
-def _render_mermaid(plane: ControlPlane, specs: Sequence[ModuleSpec]) -> str:
-    """Render the authority map as a Mermaid ``flowchart`` for visualization.
-
-    Node ids are sanitized to ``[0-9A-Za-z_]`` and every label is quoted, so
-    permission names containing ``.`` / ``:`` (e.g. ``billing.read``) stay valid
-    Mermaid rather than breaking the diagram.
-    """
-    lines = ["flowchart LR"]
-    ladder = sorted(plane.permissions.roles, key=lambda item: item.rank)
-    lines.append("  subgraph Roles")
-    for lower, higher in zip(ladder, ladder[1:]):
-        lines.append(
-            f'    {_mermaid_id("role", lower.name)}["{lower.name}"]'
-            f' --> {_mermaid_id("role", higher.name)}["{higher.name}"]'
-        )
-    if len(ladder) == 1:
-        only = ladder[0]
-        lines.append(f'    {_mermaid_id("role", only.name)}["{only.name}"]')
-    lines.append("  end")
-    for spec in sorted(specs, key=lambda item: item.name):
-        module_id = _mermaid_id("module", spec.name)
-        lines.append(f'  {module_id}(["{spec.name}"])')
-        if spec.policy is not None and not spec.policy.is_public:
-            for verb, requirement in (
-                ("read", spec.policy.read_requirement),
-                ("write", spec.policy.write_requirement),
-            ):
-                authz_id = _mermaid_id("authz", requirement.label)
-                lines.append(
-                    f'  {module_id} -- "{verb}:{requirement.name}" '
-                    f'--> {authz_id}["{requirement.label}"]'
-                )
-    return "\n".join(lines)
 
 
 class _VersionAction(argparse.Action):
@@ -2527,27 +2231,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "(add --format json for a machine-readable answer)",
     )
     inspect_subcommands = inspect_parser.add_subparsers(dest="inspect_command", required=True)
-    control_plane_parser = inspect_subcommands.add_parser(
-        "control-plane",
-        help="Roles, permissions and which module each one has authority over",
-    )
-    control_plane_parser.add_argument(
-        "--object",
-        default="control_plane:control_plane",
-        help="Dotted object to inspect (default: control_plane:control_plane)",
-    )
-    control_plane_parser.add_argument(
-        "--module",
-        action="append",
-        default=[],
-        help="Dotted ModuleSpec to include (may be repeated)",
-    )
-    control_plane_parser.add_argument(
-        "--format",
-        choices=("text", "mermaid", "json"),
-        default="text",
-        help="Output format (default: text)",
-    )
+    add_control_plane_parser(inspect_subcommands)
     jobs_inspect_parser = inspect_subcommands.add_parser(
         "jobs",
         help="Every declared background job, its schedule and its owning module",
@@ -3215,7 +2899,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--profile",
         choices=profile_ids(),
         default="quick",
-        help="Which checks run: quick (static enforcement), full (+ tests, AppSec "
+        help="Which checks run: quick (static checks, and every read opened once), full (+ tests, AppSec "
         "baseline, build), release (+ docs drift, conformance; default: quick)",
     )
     verify_parser.add_argument("--root", default=".", help="Project root (default: .)")
@@ -3486,7 +3170,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = _build_parser()
     args = parser.parse_args(argv)
     if args.command == "inspect" and args.inspect_command == "control-plane":
-        emit(inspect_control_plane(args.object, modules=args.module, fmt=args.format))
+        emit(
+            inspect_control_plane(
+                args.object,
+                modules=args.module,
+                app=args.app,
+                app_root=args.app_root,
+                fmt=args.format,
+            )
+        )
         return
     if args.command == "inspect" and args.inspect_command == "jobs":
         emit(render_jobs(args.object))

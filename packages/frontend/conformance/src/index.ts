@@ -274,6 +274,10 @@ export async function submitLogin(
  * this is the reusable entry point any app's conformance suite composes. Success is the sign-in
  * screen being replaced by the app shell; callers assert their own landing content afterwards.
  *
+ * Every test signs in for itself. The session cookie works once (ADR 0054), so a stored sign-in
+ * that many tests share, as Playwright's own guide shows it, lands on the sign-in screen after
+ * a minute.
+ *
  * An app that replaces the screen (`renderTerpApp({ login: … })`) signs in from its own specs,
  * by that screen's accessible names, and does not call this; here it fails saying so.
  */

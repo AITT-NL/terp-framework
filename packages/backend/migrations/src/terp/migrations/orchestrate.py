@@ -42,6 +42,7 @@ from terp.migrations._runtime import (
     order_trees_by_dependencies,
     owned_table_names,
 )
+from terp.migrations.database_log import shorten_database_log
 from terp.migrations.errors import (
     DatabaseBehindForAutogenerateError,
     MigrationError,
@@ -501,6 +502,9 @@ def upgrade(
     so a rollback's ``migrate`` finds nothing to apply and runs no DDL. A package
     already at its head is not run at all. Every revision applied is recorded in the
     window record, in the same transaction as its version-table update.
+
+    Before the first revision, the server's log of the app's database gets the short form of
+    the app's own (ADR 0275), where nobody chose another and this role may.
     """
     layout = _effective_layout(schema_layout)
     if layout == "per-module":
@@ -508,6 +512,7 @@ def upgrade(
     histories = _code_histories(database_url, app_root, package)
     window = window_of(database_url, app_root, package=package, histories=histories)
     _ensure_record(database_url)
+    shorten_database_log(database_url)
     digest = run_digest(histories)
     heads = {history.label: set(history.heads) for history in histories}
     applied: list[str] = []

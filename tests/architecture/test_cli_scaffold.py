@@ -272,15 +272,75 @@ def test_the_manifest_records_the_modules_decision_level(
     main(["new", "module", "billing", "--root", str(tmp_path), *(["--decisions", chosen] if chosen else [])])
     manifest = (tmp_path / "app/modules/billing/module.py").read_text()
     assert expression in manifest and "from terp.core import Decisions, ModuleSpec, Policy" in manifest
+    comment = manifest.split("services=(BillingService,),\n", 1)[1].split("    decisions=", 1)[0].splitlines()
+    assert all(line.startswith("    # ") for line in comment)
     if expression == "decisions=Decisions()":
-        assert 'Invariant("quotes.discount", col("discount_pct") <= 25' in manifest
-        assert 'Decisions("quotes.discount")' in manifest
-    else:
-        assert "quotes.discount" not in manifest
+        assert len(comment) == 1 and "id of each rule in models.py" in comment[0] and "Custom(...)" in comment[0]
     router = (tmp_path / "app/modules/billing/router.py").read_text()
     access_test = "tests/billing/test_billing_access.py"
     assert access_test in router and (tmp_path / access_test).is_file()
     assert {v.rule for v in check_app(tmp_path, package="app")} == {"tables_have_migrations"}
+
+
+def _said_in_models(root: pathlib.Path, name: str) -> list[str]:
+    """What the generated table says below its one field."""
+    source = (root / "app/modules" / name / "models.py").read_text(encoding="utf-8")
+    return source.split("    name: str = Field(max_length=200, index=True)\n", 1)[1].splitlines()
+
+
+@pytest.mark.parametrize("profile", profile_names())
+@pytest.mark.parametrize("level", ["declaration-first", "selective", "code-only"])
+def test_a_new_module_says_where_a_rule_goes_where_it_is_written(
+    tmp_path: pathlib.Path, level: str, profile: str
+) -> None:
+    """The table shows a rule and the service sends its author there, unless the tables declare none."""
+    new_module("invoices", root=tmp_path, profile=profile, decisions=level)
+    service = (tmp_path / "app/modules/invoices/service.py").read_text(encoding="utf-8")
+    beside = service.split("    model = Invoice\n", 1)[1].splitlines()
+    comment = _said_in_models(tmp_path, "invoices")
+    if level == "code-only":
+        assert (comment, beside) == ([], [])
+    else:
+        assert beside == [
+            "    # A rule about one row goes on its table in models.py, so that every write keeps it",
+            "    # (terp guide business-rules). A rule about other rows, or about today, goes here",
+            "    # (terp guide service).",
+        ]
+        assert 0 < len(comment) <= 4 and all(line.startswith("    # ") for line in comment)
+        said = "\n".join(comment)
+        assert "terp guide business-rules" in said
+        # Only a set that names its rules has a place for the id.
+        assert ("module.py" in said) == (level == "declaration-first")
+    assert {v.rule for v in check_app(tmp_path, package="app")} == {"tables_have_migrations"}
+
+
+@pytest.mark.parametrize("profile", profile_names())
+def test_the_rule_a_new_table_shows_works_once_its_marks_are_gone(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, profile: str
+) -> None:
+    from terp.core import create_app, declared_rules
+
+    name = f"{profile.replace('-', '_')}_notes"
+    package = f"ruleapp_{profile.replace('-', '')}"
+    new_module(name, root=tmp_path, package=package, profile=profile)
+    module = tmp_path / package / "modules" / name
+    models = (module / "models.py").read_text(encoding="utf-8")
+    assert "    # rules: ClassVar[Rules] = Rules(\n" in models, "the new table shows no rule"
+    before, shown = models.split("    # rules: ", 1)
+    rule = "    rules: " + shown.replace("\n    # ", "\n    ")
+    (module / "models.py").write_text(
+        before.replace("from terp.core import BaseTable, ", "from terp.core import BaseTable, Invariant, Rules, col, ")
+        + rule,
+        encoding="utf-8",
+    )
+    manifest = (module / "module.py").read_text(encoding="utf-8")
+    (module / "module.py").write_text(manifest.replace("Decisions(),", f'Decisions("{name}.name"),'), encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    spec = importlib.import_module(f"{package}.modules.{name}.module").module
+    assert create_app([spec]) is not None  # each rule the table declares is named, and nothing else is
+    (service,) = spec.services
+    (declared,) = declared_rules(service.model)
+    assert declared["id"] == f"{name}.name"
 
 
 def test_an_unreadable_project_level_refuses_before_writing(tmp_path: pathlib.Path) -> None:

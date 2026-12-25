@@ -351,8 +351,14 @@ def test_what_is_read_before_the_guard_keeps_the_general_limit(what: str, caller
     assert got.taken == 15, "no more than the general limit and the piece that crossed it"
 
 
-def test_a_caller_the_guard_let_through_gets_the_whole_allowance() -> None:
-    app, sent = _app(_after_the_guard()), {**_SIGNED_IN, "content-type": "text/plain"}
+#: Two types a client gives a file that it sends as it is. The second is what `curl` says of such a
+#: file when it is told nothing.
+_RAW = pytest.mark.parametrize("media_type", ["text/plain", "application/x-www-form-urlencoded"])
+
+
+@_RAW
+def test_a_caller_the_guard_let_through_gets_the_whole_allowance(media_type: str) -> None:
+    app, sent = _app(_after_the_guard()), {**_SIGNED_IN, "content-type": media_type}
     whole = _exchange(app, [b"x" * 5] * 20, path="/api/v1/intake/raw", headers=sent)
     assert (whole.status, json.loads(whole.body)) == (200, {"received": 100})
     over = _exchange(app, [b"x" * 5] * 21, path="/api/v1/intake/raw", headers=sent)
@@ -397,11 +403,27 @@ def test_a_module_may_ask_for_less_than_the_general_limit(
     assert got.taken == 10, "no more than its own number and the piece that crossed it"
 
 
-def test_a_caller_the_guard_refuses_has_nothing_read() -> None:
+@_RAW
+def test_a_caller_the_guard_refuses_has_nothing_read(media_type: str) -> None:
     got = _exchange(
-        _app(_after_the_guard()), [b"x" * 5] * 20, path="/api/v1/intake/raw", headers={"content-type": "text/plain"}
+        _app(_after_the_guard()), [b"x" * 5] * 20, path="/api/v1/intake/raw", headers={"content-type": media_type}
     )
     assert (got.answer, got.taken) == ((401, "authentication_required"), 0)
+
+
+def test_a_body_the_route_reads_itself_is_not_taken_for_a_form() -> None:
+    """A module that says so gets its bytes as they are, whatever type the client gave them. On
+    another module a body of that type is a form, and its texts are judged (ADR 0265). A form
+    writes a zero character as %00, so a body with a zero byte is a file and no form."""
+    sent = {**_SIGNED_IN, "content-type": "application/x-www-form-urlencoded"}
+
+    def received(spec: ModuleSpec, body: bytes) -> tuple[int | None, str | None]:
+        return _exchange(_app(spec), [body], path="/api/v1/intake/raw", headers=sent).answer
+
+    assert received(_after_the_guard(), b"a=%00") == (200, None)
+    assert received(_intake(), b"a=%00") == (422, "value_not_storable")
+    assert received(_after_the_guard(), b"\x00%00") == (200, None)
+    assert received(_intake(), b"\x00%00") == (200, None)
 
 
 @pytest.mark.parametrize("what", ["json", "key"])

@@ -1,16 +1,42 @@
-"""The installed authoring recipe for declared business rules."""
+"""The installed authoring recipe for declared business rules.
 
-from terp.cli.guide_rule_examples import EXAMPLES
+Its first screen is a table: a reader has a rule in mind and needs the form it takes. The examples
+a rule needs are a topic of their own, ``rule-examples``.
+"""
 
 _DECLARE = """\
 Declared business rules
+
+Find your rule, and copy its line into Rules(...) on the table in models.py. Every write then keeps
+it. Import the names from terp.core, and timedelta from datetime. Name the rule's id in
+Decisions(...) in module.py.
+
+A number within limits
+    Invariant("stays.hours", (col("hours") >= 1) & (col("hours") <= 12), says="A stay is 1 to 12 hours.")
+Two dates in order, or days apart
+    Invariant("stays.length", col("ends_on") >= col("starts_on") + timedelta(days=2), says="A stay is at least two days.")
+  If ends_on may be empty: col("ends_on").is_null() | (the comparison), with the brackets.
+A field that is needed in some states
+    Invariant("stays.paid-on", ~col("status").equals("paid") | ~col("paid_on").is_null(), says="A paid stay has its date.")
+Which status may follow which, and who may do it
+    Transitions("stays.flow", "status", initial="open", moves={("open", "approved"): APPROVE, ("approved", "paid"): None}, says="Open, approved, paid.")
+  APPROVE is a Permission (terp guide permissions). None is everyone who may change the row.
+A calculated column
+    Derived("stays.to-pay", "to_pay", col("price") - col("discount"), says="To pay is the price less the discount.")
+  A formula subtracts and rounds. Any other calculation goes in the service.
+Fields nobody changes any more after approval
+    LockedFields(...): terp guide field-locks
+Who may do it, or whose row it is
+    No rule. Policy, Permission and row_access say it: terp guide access
+Other rows, other tables, today's date, a file
+    Code in the service (terp guide service), named with Custom(...) in Decisions(...).
+    uv run terp inspect decisions names the code that no entry describes.
 
 Start in the app root. Run `uv run terp inspect schema --format surface` to see
 the existing rule IDs, sentences, columns, formulas, moves and revision hashes.
 Prefer a declaration for a decision about one stored row. Custom service methods
 remain available for cross-row queries, external calls and other orchestration.
 Save their changes through BaseService so the table's declarations still run.
-Fields that stay fixed in some states, such as after approval: terp guide field-locks.
 
 The path, in order. Each step's check names what the next one needs:
 
@@ -19,10 +45,10 @@ The path, in order. Each step's check names what the next one needs:
 2. Generate the migration for any new column (`terp guide migrations`).
 3. Run `uv run pytest tests/<module> -q`. A declaration the runtime refuses fails
    here with its fix. Add a request test per move or limit, accepted and refused
-   (Exercise the decision, below).
+   (terp guide rule-examples).
 4. Run `uv run terp verify --profile quick`. Its notes list the examples each rule
    still needs, by move or limit, with the expected outcome. Prepare them in
-   rules-examples.json (Keep the cases, below).
+   rules-examples.json (terp guide rule-examples).
 The pin (rules-surface.json) and the confirmations (rules-approvals.json) are the
 owner's to record. Run verify to learn what it wants rather than reading how it works.
 
@@ -266,36 +292,9 @@ holds that. A refusal's log line names the revision of each rule whose verdict i
 under "context"; its response does not. A value its column cannot hold is no rule's
 verdict, and its refusal names none.
 
-Measure the examples for a changed rule
+"""
 
-    uv run terp rules mutate --rule quotes.margin --format json
-    uv run terp rules mutate --compare-rules previous-surface.json
-
-The advisory pilot runs typed examples against one edited expression at a time.
-Read baselineDisagreements first. A detection names the proposed and confirmed
-examples separately. Surviving edits with a witness give synthetic inputs for
-the owner to decide. Equivalent and duplicate edits do not count as detections.
-Unresolved means the analysis could not establish a difference. A move edit is
-graded against the rule's update examples where the declaration alone decides
-the step: an undeclared move conflicts, and a missing grant is
-permission_denied. A writer refused while holding the grant met the
-permission's role floor, so that example settles no edit. A move edit no
-example tells apart is operation_required, with the question an example would
-answer: add that example, or name an operation test. Stateful effects need an
-operation test. Run the app's normal pytest setup on a
-disposable test database. Pass an app-relative file or test function that takes the
-unchanged example record as a pytest parameter. From the worked quote app run
-
-    uv run terp rules mutate --rule quotes.status-flow --operation-test tests/test_quotes_rules.py::test_rule_example --format json
-
-The worker selects cases for that rule and checks the original first. It installs
-one edited validator in a fresh pytest process for writes matching the recorded
-operation, prior values and normalized changes. A move without a matching replay
-is unresolved. Each application test supplies the grants and asserts the outcome.
-Read operationEvidence for the exact tests that detected the edit, passed, were
-skipped or could not establish a result. Only a failing assertion after a changed
-service decision can detect an edit. Collection and fixture failures stay visible.
-
+_DATA = """\
 Check existing data
 
     uv run terp rules check-data --format json
@@ -304,6 +303,8 @@ For a change affecting existing rows, scan a migrated database with approved
 cross-tenant read access. Exit 0 means the scan completed cleanly, 1 means row
 findings, and 2 means an incomplete scan. This reads stored values including
 archived rows. Exercise transition history and grants through write requests.
+
+Which cases a rule needs, how a Custom decision is verified and how to measure them: terp guide rule-examples
 """
 
-TOPIC = _DECLARE + EXAMPLES + _REVIEW
+TOPIC = _DECLARE + _REVIEW + _DATA

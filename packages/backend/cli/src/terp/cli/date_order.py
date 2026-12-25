@@ -174,7 +174,7 @@ def _check_api(inputs, nullable, schemas, service, router):
     """
     module = inputs["module"]
     model = scaffold._model_name(module)
-    stock = scaffold._service_py(model, module, "app", PROFILES["shared"])
+    stock = scaffold._service_py(model, module, "app", PROFILES["shared"], DecisionLevel.DECLARATION_FIRST)
     _need(ast.dump(ast.parse(service)) == ast.dump(ast.parse(stock)), "binding")
     found = ast.dump(ast.parse(router))
     shape = [

@@ -33,6 +33,7 @@ from terp.cli.rules_approvals import APPROVALS, _decisions
 #: The marker the framework's ``decision_examples()`` puts on each parameter.
 MARKER = "terp_decision_example"
 _GUIDE = "terp guide business-rules"
+_EXAMPLES_GUIDE = "terp guide rule-examples"
 
 
 def decision_rows(root: pathlib.Path, decisions: dict[str, Any]) -> list[dict[str, Any]]:
@@ -106,7 +107,7 @@ _SAID = {
     "unchecked": "its test passed without run_decision_example checking the answer",
     "skipped": "its test was skipped",
     "not run": "no test ran it; parametrize a test with decision_examples() and call "
-               f"run_decision_example ({_GUIDE})",
+               f"run_decision_example ({_EXAMPLES_GUIDE})",
 }
 
 
