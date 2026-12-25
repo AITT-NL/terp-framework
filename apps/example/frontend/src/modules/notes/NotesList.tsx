@@ -36,6 +36,7 @@ export function NotesList() {
           </Alert>
         )}
         <ResourceList
+          module="notes"
           resource={notes}
           createPlaceholder={{ id: "notes.create", message: "New note title" }}
           renderActions={(note) => <NoteEditor note={note} reload={notes.reload} />}
