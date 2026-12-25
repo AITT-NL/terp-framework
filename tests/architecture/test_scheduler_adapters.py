@@ -251,6 +251,89 @@ def test_apscheduler_rejects_a_malformed_cron(session_factory) -> None:
         scheduler.register(_schedule(job, cron="not a cron"))
 
 
+def _days_fired(session_factory, weekday: str) -> str:
+    """The days a schedule with *weekday* as its last cron field fires on, from a Sunday on."""
+    fake = _FakeAps()
+    job = _job()
+    scheduler = ApschedulerScheduler(session_factory, scheduler=fake, timezone=UTC)
+    scheduler.register(_schedule(job, cron=f"0 6 * * {weekday}"))
+    [entry] = fake.jobs
+    sunday = datetime(2026, 12, 27, tzinfo=UTC)
+    fired = []
+    for offset in range(7):
+        midnight = sunday + timedelta(days=offset)
+        moment = entry["trigger"].get_next_fire_time(None, midnight)
+        if moment is not None and moment.date() == midnight.date():
+            fired.append(moment.strftime("%a"))
+    return " ".join(fired)
+
+
+_WEEK = "Sun Mon Tue Wed Thu Fri Sat"
+
+
+@pytest.mark.parametrize(
+    ("weekday", "days"),
+    [
+        ("*", _WEEK),
+        ("0", "Sun"),
+        ("1", "Mon"),
+        ("6", "Sat"),
+        ("7", "Sun"),
+        ("1-5", "Mon Tue Wed Thu Fri"),
+        ("0-4", "Sun Mon Tue Wed Thu"),
+        ("5-7", "Sun Fri Sat"),
+        ("5-0", "Sun Fri Sat"),
+        ("0-7", _WEEK),
+        ("1,3,5", "Mon Wed Fri"),
+        ("*/2", "Sun Tue Thu Sat"),
+        ("1-5/2", "Mon Wed Fri"),
+        ("1/2", "Mon Wed Fri"),
+        ("mon", "Mon"),
+        ("sun", "Sun"),
+        ("mon-fri", "Mon Tue Wed Thu Fri"),
+        ("MON,Wed", "Mon Wed"),
+        ("fri-sun", "Sun Fri Sat"),
+        ("sun-tue", "Sun Mon Tue"),
+        ("sun-sun", "Sun"),
+        ("mon-fri/2", "Mon Wed Fri"),
+        ("mon-3", "Mon Tue Wed"),
+    ],
+)
+def test_apscheduler_reads_a_weekday_as_cron_does(
+    session_factory, weekday: str, days: str
+) -> None:
+    """In a crontab 0 and 7 are Sunday and 1 is Monday. APScheduler 3 counts from Monday, so
+    ``1-5`` ran from Tuesday to Saturday and nothing said so."""
+    assert _days_fired(session_factory, weekday) == days
+
+
+@pytest.mark.parametrize(
+    "weekday",
+    ["8", "1-8", "5-1", "fri-mon", "funday", "*/0", "1-5/0", "7/2", "1-", "mon-", "1-5x", "1,", "?"],
+)
+def test_apscheduler_refuses_a_weekday_cron_does_not_have(session_factory, weekday: str) -> None:
+    scheduler = ApschedulerScheduler(session_factory, scheduler=_FakeAps(), timezone=UTC)
+    with pytest.raises(ValueError, match="day of the week"):
+        scheduler.register(_schedule(_job(), cron=f"0 6 * * {weekday}"))
+
+
+def test_a_weekday_missed_by_a_stopped_scheduler_is_the_one_the_cron_names(outbox_db) -> None:
+    """The catch-up at start asks the same trigger: a Monday run that was missed is owed, and a
+    Tuesday, which the number 1 used to mean, is not."""
+    job = _job()
+    configure_jobs(JobCatalog([job]), queue=OutboxJobQueue())
+    schedule = _schedule(job, name="reports.monday", cron="0 6 * * 1", misfire=Misfire.RUN_ONCE)
+    clock = _Clock(datetime(2026, 12, 27, 12, tzinfo=UTC))  # a Sunday
+    first = _aps(outbox_db, clock)
+    first.register(schedule)
+    assert [result.outcome for result in first.catch_up()] == ["baseline"]
+    clock.now = datetime(2026, 12, 30, 12, tzinfo=UTC)
+    second = _aps(outbox_db, clock)
+    second.register(schedule)
+    [settled] = second.catch_up()
+    assert (settled.outcome, settled.slot) == ("late", datetime(2026, 12, 28, 6, tzinfo=UTC))
+
+
 def test_apscheduler_runs_a_heartbeat_on_its_own_engine(session_factory) -> None:
     fake = _FakeAps()
     beats: list[int] = []

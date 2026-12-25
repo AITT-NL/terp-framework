@@ -8,6 +8,11 @@ enqueues the schedule's job through the typed chokepoint and the active
 :class:`~apscheduler.triggers.cron.CronTrigger`, so a malformed cron fails at registration
 rather than silently never firing.
 
+**A weekday is the one cron names.** In a crontab 0 and 7 are Sunday and 1 is Monday, while
+APScheduler 3 counts from Monday, so its own reading of ``1-5`` is Tuesday to Saturday. The
+last field is therefore written out in the names of its days before APScheduler reads it. A
+day of the month and a weekday in one cron must both match, as APScheduler has it.
+
 **A tick missed while no scheduler ran** (ADR 0191). :meth:`ApschedulerScheduler.start`
 settles every registered schedule before the engine starts, so a scheduler that comes back
 after a deploy finds the cron time it missed and applies the schedule's declared
@@ -19,6 +24,7 @@ scheduler was down or merely slow.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime, timedelta, tzinfo
@@ -37,6 +43,54 @@ from terp.core.scheduling import SlotFinder
 from apscheduler.schedulers.background import BackgroundScheduler  # arch-allow-no-adhoc-background-runtime: this capability IS the APScheduler adapter — the one governed place the engine is imported, behind the scheduler seam
 from apscheduler.triggers.cron import CronTrigger  # arch-allow-no-adhoc-background-runtime: the cron parser the scheduler seam delegates to
 from apscheduler.triggers.interval import IntervalTrigger  # arch-allow-no-adhoc-background-runtime: the interval trigger the scheduler process's heartbeat runs on
+
+
+#: The days of the week by their number in a crontab, where 7 is Sunday as well.
+_WEEKDAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+
+#: One item of the weekday field: ``*``, a day, or a range of days, with an optional step.
+_WEEKDAY_ITEM = re.compile(
+    r"(?:\*|(?P<first>[0-7]|[a-z]{3})(?:-(?P<last>[0-7]|[a-z]{3}))?)(?:/(?P<step>[1-9]))?"
+)
+
+
+def _weekday_number(day: str) -> int:
+    return int(day) if day.isdecimal() else _WEEKDAYS.index(day)
+
+
+def _weekday_names(field: str) -> str:
+    """The weekday *field* of a cron, written out as the names of its days."""
+    days: set[int] = set()
+    for item in field.lower().split(","):
+        match = _WEEKDAY_ITEM.fullmatch(item)
+        try:
+            if match is None:
+                raise ValueError(item)
+            step = int(match["step"] or 1)
+            first = _weekday_number(match["first"] or "0")
+            if match["last"]:
+                last = _weekday_number(match["last"])
+                if last == 0 < first:  # a range that ends on Sunday, such as fri-sun
+                    last = 7
+            else:  # `*` and a day with a step run on to Saturday
+                last = first if match["first"] and not match["step"] else 6
+            if first > last:
+                raise ValueError(item)
+        except ValueError:
+            raise ValueError(
+                f"{item!r} is no day of the week in a cron: write 0 to 7 (0 and 7 are Sunday), "
+                "sun to sat, or a range such as 1-5 or mon-fri, with an optional step such as /2"
+            ) from None
+        days.update(day % 7 for day in range(first, last + 1, step))
+    return ",".join(_WEEKDAYS[day] for day in sorted(days))
+
+
+def _cron_trigger(cron: str, timezone: tzinfo | None) -> CronTrigger:
+    """APScheduler's trigger for *cron*, with its weekdays as a crontab has them."""
+    fields = cron.split()
+    if len(fields) == 5:  # any other number is APScheduler's to refuse
+        fields[4] = _weekday_names(fields[4])
+    return CronTrigger.from_crontab(" ".join(fields), timezone=timezone)
 
 
 def _utc_now() -> datetime:
@@ -88,7 +142,7 @@ class ApschedulerScheduler(Scheduler):
 
     def register(self, schedule: ScheduleDefinition) -> None:
         """Add *schedule* as a cron job that settles it through the jobs seam."""
-        trigger = CronTrigger.from_crontab(schedule.cron, timezone=self._timezone)
+        trigger = _cron_trigger(schedule.cron, self._timezone)
         finder = _slot_finder(trigger)
         self._scheduler.add_job(
             self._make_tick(schedule, finder),
