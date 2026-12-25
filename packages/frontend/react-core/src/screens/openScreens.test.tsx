@@ -466,12 +466,18 @@ describe("what is wrong whoever opens the screen is red", () => {
         <Tabs tabs={[{ value: "a", label: "A", content: "First" }, { value: "b", label: "B", content: <Breaks /> }, { value: "c", label: "C", content: "Third" }]} />
       </Page>
     );
+    const Shows = () => (
+      <Page title="Shows">
+        <Tabs tabs={[{ value: "a", label: "A", content: "First" }, { value: "b", label: "B", content: <ErrorState title="No tab" /> }]} />
+      </Page>
+    );
     const Lost = () => <Orders onRowClick={() => window.history.pushState(null, "", "/lost")} />;
-    const found = await open({ "/": Home, "/list": List, "/tabbed": Tabbed, "/orders": Lost });
+    const found = await open({ "/": Home, "/list": List, "/tabbed": Tabbed, "/orders": Lost, "/shows": Shows });
     expect(found.red.map(({ what, on }) => [what, ...on])).toEqual([
       ["it shows that it is loading, and nothing is on its way", "/list (View1)"],
       ["it throws Error: The tab breaks.", '/tabbed (View2), tab "B"'],
       ["it leads to /lost, which no route opens", "the first row on /orders (View3)"],
+      ["it shows an error: No tab", '/shows (View4), tab "B"'],
     ]);
   });
 
@@ -480,13 +486,18 @@ describe("what is wrong whoever opens the screen is red", () => {
       useRouteParam("stepId" as never);
       return <Asks path="/api/v1/steps/{step_id}" />;
     };
+    // The id is there, and the name of the other value is too.
+    const Line = () => <Asks path={`/api/v1/orders/${useRouteParam("orderId" as never) as string}/lines/{line_id}`} />;
     const found = await open(
-      { "/": Home, "/orders/:orderId": Order, "/steps/:stepId": Braces },
-      { rows: [["/api/v1/orders/", ROW]], api: { [`/api/v1/orders/${ROW}`]: refused(500, "It fails.") } },
+      { "/": Home, "/orders/:orderId": Order, "/steps/:stepId": Braces, "/lines/:orderId": Line },
+      { rows: [["/api/v1/orders/", ROW]], api: {
+        [`/api/v1/orders/${ROW}`]: refused(500, "It fails."), [`/api/v1/orders/${ROW}/lines/%7Bline_id%7D`]: refused(404, "No such line."),
+      } },
     );
     expect(found.red.map(({ what, on }) => [what.slice(0, 40), ...on])).toEqual([
       ["GET /api/v1/orders/<id> answers 500 {\"co", "/orders/:orderId (View1), with the id of an example row"],
       ["GET /api/v1/steps/{step_id} still holds ", "/steps/:stepId (View2), with the id of an example row"],
+      ["GET /api/v1/orders/<id>/lines/{line_id} ", "/lines/:orderId (View3), with the id of an example row"],
     ]);
   });
 
