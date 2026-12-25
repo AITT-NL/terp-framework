@@ -122,7 +122,8 @@ runs after every turn of an agent, often with a screen half finished.
 
 1. **The app serves itself.** A process of its own makes the app ready as `backend-reads` does, with the
    same administrator and the same example rows. Then it serves the app on a free port of this
-   machine. It still refuses every connection to the outside. An answer that failed over such a
+   machine. An address without its last slash is sent on there, as in a browser. The process still
+   refuses every connection to the outside. An answer that failed over such a
    refusal, or over something SQLite cannot do, carries the reason in the header `x-terp-excuse`. A
    screen asks several things at once, so the reason goes to the request that has it and to no other.
    The header `x-terp-no-operation` marks a 404 on an address that no operation has, and a 405.

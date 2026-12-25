@@ -32,6 +32,16 @@ EXCUSE = b"x-terp-excuse"
 #: The header where no operation has this address, or none with this method. Any other 404 can be right.
 NO_OPERATION = b"x-terp-no-operation"
 
+#: The host the app is asked by, as ``backend-reads`` asks it. Nothing is served there.
+_HOST = b"localhost"
+
+
+def _here(pair: tuple[bytes, bytes]) -> tuple[bytes, bytes]:
+    """The header *pair*, with an address of the app itself as one on the port that serves it."""
+    name, value = pair
+    own = name.lower() == b"location" and value.startswith(b"http://" + _HOST + b"/")
+    return (name, value.removeprefix(b"http://" + _HOST)) if own else pair
+
 
 class Witnessed:
     """The app, asked as ``backend-reads`` asks it, and with what is known of a failed answer."""
@@ -41,11 +51,13 @@ class Witnessed:
 
     async def __call__(self, scope: MutableMapping[str, Any], receive: Any, send: Any) -> None:
         self._turn += 1
-        headers = [(b"host", b"localhost"), *(pair for pair in scope["headers"] if pair[0] != b"host")]
+        headers = [(b"host", _HOST), *(pair for pair in scope["headers"] if pair[0] != b"host")]
         failed: list[dict[str, Any]] = []
 
         async def keep_a_failure(message: dict[str, Any]) -> None:
             """Hold back an answer that refuses: why it does is known when the app is done."""
+            if "headers" in message:
+                message = {**message, "headers": [_here(pair) for pair in message["headers"]]}
             if failed or message.get("status", 0) >= 400:
                 failed.append(message)
             else:
