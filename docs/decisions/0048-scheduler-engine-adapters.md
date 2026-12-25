@@ -37,6 +37,9 @@ as the configured system actor, its writes audited + stamped, with **no special-
 APScheduler instance (default `BackgroundScheduler`; a dedicated scheduler process may inject a
 `BlockingScheduler`) whose tick opens a session and calls `trigger_schedule`. The cron is
 parsed by APScheduler's `CronTrigger.from_crontab`, so a malformed cron fails at registration.
+Amended on 2026-12-25: APScheduler 3 counts the days of the week from Monday, where a crontab has
+0 and 7 for Sunday, so `1-5` ran from Tuesday to Saturday. The adapter writes the weekday field
+out in the names of its days before it hands the cron over.
 `start` / `shutdown` drive the underlying engine. It runs **in one process with no distributed
 lock** — a multi-instance deployment uses Celery beat / an external scheduler / a single leader
 to avoid duplicate ticks (the design's §17).

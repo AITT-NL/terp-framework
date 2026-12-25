@@ -81,6 +81,13 @@ decision, 0001 onwards.
   the whole engine, which had nothing to fire. The log now says that no schedule is declared (ADR
   0262).
 
+- **A number for a weekday in a schedule's cron is the day that cron means.** 0 and 7 are Sunday, 1
+  is Monday, and `1-5` is Monday to Friday. `terp jobs scheduler` counted from Monday, as APScheduler
+  3 does. So `0 6 * * 1` ran on Tuesday, `1-5` ran from Tuesday to Saturday, and nothing said so.
+  Names, such as `mon-fri`, were right and stay the same. A step in a range of names, `mon-fri/2`,
+  was left out without a word, and now counts. A weekday that cron does not have is still refused at
+  the start, with a message that says what to write.
+
 - **A request works out its caller once.** The guard asks the app's principal provider, the function
   that says who is calling, and records the caller. `Depends(get_principal)` gives that caller to
   every route and dependency. The provider used to run a second time for a route that asked, and
@@ -847,6 +854,11 @@ No check is sure to find these.
 
 **The worker and the scheduler**
 
+- **A schedule has a number in the last field of its cron.** It runs one day earlier than before, so
+  on the day that cron means: `0 6 * * 1` on Monday, not Tuesday. Look for one under `cron=` in
+  `control_plane/`. If you had shifted the number to get the right day, such as `0-4` for Monday to
+  Friday, write `mon-fri` or `1-5` now. `*/2` is Sunday, Tuesday, Thursday and Saturday. A schedule
+  with `*` or with names there has nothing to do.
 - **The app handles a signal of its own**, such as SIGUSR1 or SIGHUP. It no longer reacts to it in
   an idle worker or scheduler. The signal does nothing there.
 - **Python code calls `run_worker_command` or `run_scheduler_command`.** It keeps its own process.
