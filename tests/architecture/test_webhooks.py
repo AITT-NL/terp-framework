@@ -13,6 +13,7 @@ failure retries with backoff and dead-letters after the budget.
 
 from __future__ import annotations
 
+import dataclasses
 import secrets
 import hashlib
 import hmac
@@ -27,12 +28,14 @@ from sqlalchemy import Engine
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from terp.core import (
+    AppError,
     BaseSchema,
     BaseTable,
     BaseUpdateSchema,
     EventCatalog,
     EventDefinition,
     EventEnvelope,
+    EventVisibility,
     JobCatalog,
     JobDefinition,
     JobEnvelope,
@@ -116,7 +119,9 @@ class _DocCreatedPayload(BaseSchema):
 
 
 _DOC_CREATED = EventDefinition(
-    name="webhooks.test.doc.created", payload_schema=_DocCreatedPayload
+    name="webhooks.test.doc.created",
+    payload_schema=_DocCreatedPayload,
+    visibility=EventVisibility.PUBLIC,
 )
 
 
@@ -841,11 +846,12 @@ def test_validate_target_rejects_an_unresolvable_host(
 # --------------------------------------------------------------------------- #
 def _wire_trigger(
     subscribe_handler: Callable[[EventDefinition, Callable[[EventEnvelope], None]], None],
+    event: EventDefinition = _DOC_CREATED,
 ) -> None:
     configure_jobs(JobCatalog([WEBHOOK_DELIVER]), queue=OutboxJobQueue())
-    configure_events(EventCatalog([_DOC_CREATED]), dispatcher=dispatch_in_process)
+    configure_events(EventCatalog([event]), dispatcher=dispatch_in_process)
     subscribe_handler(
-        _DOC_CREATED,
+        event,
         lambda envelope: enqueue_webhook_deliveries(current_event_session(), envelope),
     )
 
@@ -903,3 +909,102 @@ def test_rollback_drops_the_enqueued_delivery(
     with Session(engine) as session:
         assert session.exec(select(_Doc)).all() == []  # business write rolled back
         assert session.exec(select(OutboxMessage)).all() == []  # ... and so did the delivery
+
+
+# --------------------------------------------------------------------------- #
+# (7) Visibility: only an event the app declared public leaves it
+# --------------------------------------------------------------------------- #
+_NOT_PUBLIC = [EventVisibility.INTERNAL, EventVisibility.RESTRICTED]
+
+
+@pytest.mark.parametrize("visibility", _NOT_PUBLIC)
+def test_an_event_that_is_not_public_is_never_sent(
+    engine: Engine, subscribe_handler: Callable[..., None], visibility: EventVisibility
+) -> None:
+    """The write goes through, nothing leaves the app, and no copy of the payload waits in
+    the outbox. The delivery log says why, because that is where somebody looks."""
+    event = dataclasses.replace(_DOC_CREATED, visibility=visibility)
+    _wire_trigger(subscribe_handler, event)
+    sub_id = _add_subscription(engine, event=event.name)
+    sender = _FakeSender()
+    set_webhook_sender(sender)
+
+    class _Service(_DocService):
+        event_map = LifecycleEventMap(created=event)
+
+    with WriteGuardedSession(engine) as session:
+        _Service().create(session, _DocCreate(label="a private matter"))
+    with Session(engine) as session:
+        assert len(session.exec(select(_Doc)).all()) == 1
+        assert "a private matter" not in str(session.exec(select(OutboxMessage)).one().payload)
+
+    result = _worker(engine).run(max_cycles=5)
+
+    assert result.dispatched == 1 and result.retried == 0
+    assert sender.calls == []
+    with Session(engine) as session:
+        delivery = session.exec(select(WebhookDelivery)).one()
+    assert delivery.subscription_id == sub_id
+    assert delivery.outcome == OUTCOME_BLOCKED
+    assert delivery.response_code is None
+    assert delivery.last_error is not None and "EventVisibility.PUBLIC" in delivery.last_error
+
+
+def test_the_fan_out_counts_only_what_will_be_sent(engine: Engine) -> None:
+    configure_jobs(JobCatalog([WEBHOOK_DELIVER]), queue=OutboxJobQueue())
+    _add_subscription(engine, event=_DOC_CREATED.name)
+    counts = {}
+    for visibility in EventVisibility:
+        envelope = EventEnvelope(name=_DOC_CREATED.name, visibility=visibility, payload={})
+        with Session(engine) as session:
+            counts[visibility] = enqueue_webhook_deliveries(session, envelope)
+    assert counts == {
+        EventVisibility.PUBLIC: 1, EventVisibility.INTERNAL: 0, EventVisibility.RESTRICTED: 0
+    }
+
+
+@pytest.mark.parametrize("visibility", _NOT_PUBLIC)
+def test_a_subscription_to_an_event_that_is_not_public_is_refused(
+    engine: Engine, visibility: EventVisibility
+) -> None:
+    """Whoever registers it hears at once that nothing would come, on a create and when an
+    existing subscription moves to such an event."""
+    hidden = dataclasses.replace(_DOC_CREATED, name="webhooks.test.hidden", visibility=visibility)
+    configure_events(EventCatalog([_DOC_CREATED, hidden]))
+    service = WebhookSubscriptionService()
+
+    def _data(event: str) -> WebhookSubscriptionCreate:
+        return WebhookSubscriptionCreate(
+            target_url="https://8.8.8.8/hook", secret=_SECRET, event=event
+        )
+
+    with WriteGuardedSession(engine) as session:
+        with pytest.raises(AppError) as refused:
+            service.create(session, _data(hidden.name))
+        assert refused.value.status_code == 422
+        assert refused.value.code == "webhook_event_not_public"
+        assert hidden.name in refused.value.message
+
+        kept = service.create(session, _data(_DOC_CREATED.name))
+        with pytest.raises(AppError):
+            service.update(
+                session, kept.id, WebhookSubscriptionUpdate(event=hidden.name, version=1)
+            )
+        # A change that leaves the event alone asks nothing about it.
+        paused = service.update(
+            session, kept.id, WebhookSubscriptionUpdate(active=False, version=1)
+        )
+        assert paused.event == _DOC_CREATED.name and paused.active is False
+
+
+def test_a_subscription_to_a_name_the_catalog_does_not_have_is_kept(engine: Engine) -> None:
+    """An app may register a receiver before the release that declares the event."""
+    configure_events(EventCatalog([_DOC_CREATED]))
+    with WriteGuardedSession(engine) as session:
+        created = WebhookSubscriptionService().create(
+            session,
+            WebhookSubscriptionCreate(
+                target_url="https://8.8.8.8/hook", secret=_SECRET, event="later.on"
+            ),
+        )
+    assert created.event == "later.on"
