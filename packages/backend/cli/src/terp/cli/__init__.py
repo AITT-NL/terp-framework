@@ -889,8 +889,8 @@ Multi-tenant rows (tenancy capability)
   tenant's row (nor at a soft-deleted one): the write fails with the same 409 a missing
   target gets, and says nothing about the other tenant. Nothing to wire - it follows from
   the predicate the mixin registers.
-- The current tenant comes from the request (TenantMiddleware binds the JWT `tenant`
-  claim); in tests use tenant_context(tenant_id).
+- The current tenant comes from the request (TenantMiddleware binds the JWT `tenant` claim)
+  and goes with a job it enqueues; in tests use tenant_context(tenant_id).
 - Wire it through the create_app middleware seam — never add_middleware (the gate
   forbids it):
       from starlette.middleware import Middleware
