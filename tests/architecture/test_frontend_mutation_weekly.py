@@ -105,7 +105,7 @@ class _Stryker:
         (copy / "limits.ts").write_text("a copy", encoding="utf-8")
         stdout.write(self.said)
         report = pathlib.Path(self.config["jsonReporter"]["fileName"])
-        report.with_name("set-aside.json").write_text(json.dumps(self.aside), encoding="utf-8")
+        report.with_name("set-aside.json").write_text(json.dumps({"aside": self.aside, "judges": []}), encoding="utf-8")
         if self.mutants is not None:
             files = {}
             for path, mutants in self.mutants.items():
@@ -271,10 +271,10 @@ def test_the_configuration_is_the_one_an_app_has_but_for_where_a_package_lies(tm
     app = json.loads(check._config(tmp_path, ["a:1-2"]).read_text(encoding="utf-8"))
     ours = json.loads(_tool().configuration(tmp_path, package, ["a:1-2"], 3).read_text(encoding="utf-8"))
     assert {name for name in ours if ours[name] != app.get(name)} == {
-        "vitest", "tempDirName", "cleanTempDir", "concurrency", "allowConsoleColors", "testRunner", "plugins", "disableBail",
+        "vitest", "tempDirName", "cleanTempDir", "concurrency", "allowConsoleColors", "testRunner", "plugins",
         *([] if types else ["checkers"]),
     }
-    assert ours["testRunner"] == "terp-set-aside" and ours["disableBail"] is True
+    assert ours["testRunner"] == "terp-set-aside"
     assert ours["plugins"] == [*app["plugins"], str(_REPO_ROOT / "tools/stryker_set_aside.mjs")]
     assert ours["vitest"] == {"related": False}, "the whole suite, with the configuration vitest finds"
     assert ours["tempDirName"] == str(package.parent), "beside the package, where its modules and neighbours are"
@@ -437,28 +437,48 @@ def test_a_test_file_of_which_no_test_ran_is_no_answer(root: pathlib.Path) -> No
 
 
 _FAKE_VITEST = """
-const strykerPlugins = [{ kind: "TestRunner", name: "vitest", factory: Object.assign((injector) => ({
-  capabilities: () => "capable", init: async () => {}, dispose: async () => {},
-  dryRun: async () => injector.resolve("dry"), mutantRun: async (options) => options.result,
-}), { inject: ["injector"] }) }];
+let running = 0;
+const strykerPlugins = [{ kind: "TestRunner", name: "vitest", factory: Object.assign((injector) => {
+  const [options, dry] = [injector.resolve("options"), injector.resolve("dry")];
+  return {
+    capabilities: () => "capable",
+    init: async () => { if (++running > 2) throw new Error("the one before it still runs"); },
+    dispose: async () => { running -= 1; },
+    // As vitest does: it stops at the first failure unless it is told to go on.
+    dryRun: async () => {
+      const first = dry.tests?.findIndex(({ status }) => status === 1) ?? -1;
+      return options.disableBail || first < 0 ? dry : { ...dry, tests: dry.tests.slice(0, first + 1) };
+    },
+    mutantRun: async ({ testFilter }) => ({ status: "survived", testFilter, bail: !options.disableBail }),
+  };
+}, { inject: ["injector"] }) }];
 module.exports = { strykerPlugins };
 """
 _USE = """
 import { strykerPlugins } from "%s";
 const [{ kind, name, factory }] = strykerPlugins;
-const [dry, ...results] = JSON.parse(process.argv[2]);
-const values = { dry, options: { timeoutMS: 1, jsonReporter: { fileName: process.cwd() + "/mutation.json" } } };
-// Stryker makes each runner in a process of its own; only the first plays the unchanged code.
-const make = () => factory({ resolve: (name) => values[name] });
-const [first, second] = [make(), make()];
+const [dry, ...asked] = JSON.parse(process.argv[2]);
+const injector = (values) => ({
+  resolve: (name) => values[name], provideValue: (name, value) => injector({ ...values, [name]: value }),
+});
+const options = { timeoutMS: 1, jsonReporter: { fileName: process.cwd() + "/mutation.json" } };
+// Stryker makes each runner in a process of its own, and one of them plays the unchanged code.
+const [first, second] = [0, 1].map(() => factory(injector({ dry, options })));
+await first.init();
+await second.init();
 const answers = [kind, name, factory.inject, first.capabilities(), await first.dryRun({})];
-for (const result of results) answers.push(await second.mutantRun({ timeout: 1, result }));
+for (const testFilter of asked) {
+  for (const one of [first, second]) answers.push(await one.mutantRun({ timeout: 1, testFilter: testFilter ?? undefined }));
+}
+await first.dispose();
+await second.dispose();
 console.log(JSON.stringify(answers));
 """
 
 
-def _play(tmp_path: pathlib.Path, dry: dict, *results: dict) -> list:
-    """What the runner of the weekly run makes of what Stryker's own answers."""
+def _play(tmp_path: pathlib.Path, dry: dict, *asked: list[str] | None) -> list:
+    """What the runner of the weekly run makes of Stryker's own: the unchanged run, and then for
+    each list of tests, or for all, the answer of the process that did that run and of another."""
     plugin = _REPO_ROOT / "tools/stryker_set_aside.mjs"
     assert plugin.is_file(), "tools/stryker_set_aside.mjs is missing"
     assert _NODE, "the runner is a Node module: run this suite where node is"
@@ -467,37 +487,39 @@ def _play(tmp_path: pathlib.Path, dry: dict, *results: dict) -> list:
     (tmp_path / "package.json").write_text("{}", encoding="utf-8")
     (module / "index.js").write_text(_FAKE_VITEST, encoding="utf-8")
     (tmp_path / "use.mjs").write_text(_USE % plugin.as_uri(), encoding="utf-8")
-    done = subprocess.run([_NODE, "use.mjs", json.dumps([dry, *results])], cwd=tmp_path, capture_output=True, text=True, check=False)
+    done = subprocess.run([_NODE, "use.mjs", json.dumps([dry, *asked])], cwd=tmp_path, capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
 
 
-def _ran(name: str, status: str, message: str | None = None) -> dict:
-    return {"id": f"src/a.test.ts#{name}", "name": name, "status": status, "failureMessage": message}
+def _ran(name: str, status: int, message: str | None = None) -> dict:
+    said = {} if message is None else {"failureMessage": message}
+    return {"id": f"src/a.test.ts#{name}", "name": name, "status": status, **said}
 
 
-def test_the_runner_leaves_out_what_fails_on_the_unchanged_code(tmp_path: pathlib.Path) -> None:
-    good, bad = _ran("good", 0), _ran("bad", 1, "expected 1 to be 2")
-    killed = {"status": "killed", "failureMessage": "no", "nrOfTests": 2}
-    kind, name, inject, capabilities, dry, by_both, by_it, by_another, survived = _play(
-        tmp_path, {"status": "complete", "tests": [good, bad], "mutantCoverage": {"static": {}}},
-        {**killed, "killedBy": [bad["id"], good["id"]]}, {**killed, "killedBy": [bad["id"]]},
-        {**killed, "killedBy": [good["id"]]}, {"status": "survived", "nrOfTests": 2},
+def test_the_runner_leaves_out_every_test_that_fails_on_the_unchanged_code(tmp_path: pathlib.Path) -> None:
+    good, bad, worse, twin = _ran("good", 0), _ran("a > bad", 1, "expected 1 to be 2"), _ran("worse", 1, "no"), _ran("bad", 0)
+    kind, name, inject, capabilities, dry, *mutants = _play(
+        tmp_path, {"status": "complete", "tests": [good, bad, worse, twin], "mutantCoverage": {"static": {}}}, [good["id"]], None,
     )
     assert (kind, name, inject, capabilities) == ("TestRunner", "terp-set-aside", ["injector"], "capable")
-    assert dry["status"] == "complete" and [test["name"] for test in dry["tests"]] == ["good"]
-    assert dry["mutantCoverage"] == {"static": {}}
-    assert json.loads((tmp_path / "set-aside.json").read_text(encoding="utf-8")) == {bad["id"]: "expected 1 to be 2"}
-    assert (by_both["status"], by_both["killedBy"]) == ("killed", [good["id"]])
-    assert by_it == {"status": "survived", "nrOfTests": 2}, "a test that always fails notices nothing"
-    assert by_another["killedBy"] == [good["id"]] and survived["status"] == "survived"
+    assert dry == {"status": "complete", "tests": [good], "mutantCoverage": {"static": {}}}
+    assert json.loads((tmp_path / "set-aside.json").read_text(encoding="utf-8"))["aside"] == {
+        bad["id"]: "expected 1 to be 2", worse["id"]: "no", twin["id"]: "a test that fails has the same name",
+    }
+    # A mutant is played with the tests it was given, or with every one that judges, up to the first failure.
+    assert mutants == [{"status": "survived", "testFilter": [good["id"]], "bail": True}] * 4
+
+
+def test_the_runner_changes_nothing_when_no_test_fails(tmp_path: pathlib.Path) -> None:
+    dry = {"status": "complete", "tests": [_ran("good", 0), _ran("later", 2)]}
+    *_, answer, first, second = _play(tmp_path, dry, None)
+    assert answer == dry and first == second == {"status": "survived", "bail": True}, "every test, as Stryker asks it"
 
 
 def test_the_runner_hands_on_a_suite_that_could_not_run(tmp_path: pathlib.Path) -> None:
     error = {"status": "error", "errorMessage": "An error occurred outside of a test run: no module"}
-    timeout = {"status": "timeout", "reason": "used 30s of processor time without ending"}
-    *_, dry, answer = _play(tmp_path, error, timeout)
-    assert (dry, answer) == (error, timeout)
+    assert _play(tmp_path, error)[-1] == error
     assert not (tmp_path / "set-aside.json").exists()
 
 

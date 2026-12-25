@@ -91,11 +91,9 @@ def configuration(into: pathlib.Path, package: pathlib.Path, mutate: list[str], 
     path = _config(into, mutate)
     config = json.loads(path.read_text(encoding="utf-8"))
     config |= {
-        # A test that fails on rewritten, unchanged code is set aside. To know that it was another
-        # that noticed a change, every test that covers it runs, and not only up to the first failure.
+        # A test that fails on rewritten, unchanged code is set aside.
         "testRunner": "terp-set-aside",
         "plugins": [*config["plugins"], str(SET_ASIDE)],
-        "disableBail": True,
         # vitest finds the configuration of the package, where it has one, as its own tests do.
         "vitest": {"related": False},
         "tempDirName": str(package.parent),
@@ -197,7 +195,7 @@ def ask_frontend(found: dict, root: pathlib.Path, work: pathlib.Path, since: str
         raise MutationError(f"Stryker did not look at every file it was asked about. It said: {line}")
 
     report, missing = json.loads(written.read_text(encoding="utf-8")), 0
-    aside = json.loads((work / "set-aside.json").read_text(encoding="utf-8"))
+    aside = json.loads((work / "set-aside.json").read_text(encoding="utf-8"))["aside"]
     found["setAside"] = [{"test": prefix + test, "message": message.partition("\n")[0][:300]} for test, message in aside.items()]
     found["tests"] = len(aside) + sum(len(file["tests"]) for file in report["testFiles"].values())
     for path in sorted(own, key=own.__getitem__):

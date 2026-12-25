@@ -14,26 +14,38 @@ const terp = ofAnApp.find(({ kind }) => kind === "TestRunner");
 const FAILED = 1; // Stryker's number for it.
 
 function runner(injector) {
-  const inner = terp.factory(injector);
-  const listed = path.join(path.dirname(injector.resolve("options").jsonReporter.fileName), "set-aside.json");
-  let aside;
+  const settings = injector.resolve("options");
+  const notes = path.join(path.dirname(settings.jsonReporter.fileName), "set-aside.json");
+  let inner, told;
+  const start = async (more) => {
+    await inner?.dispose();
+    inner = terp.factory(injector.provideValue("options", { ...settings, ...more }));
+    await inner.init();
+  };
   return {
-    ...inner,
+    capabilities: () => inner.capabilities(),
+    init: () => start({}),
+    dispose: () => inner.dispose(),
     async dryRun(options) {
+      await start({ disableBail: true }); // Every test that fails, and not only the first.
       const result = await inner.dryRun(options);
+      await start({});
       if (result.status !== "complete") return result;
       const failed = result.tests.filter(({ status }) => status === FAILED);
-      fs.writeFileSync(listed, JSON.stringify(Object.fromEntries(failed.map((test) => [test.id, test.failureMessage]))));
-      return { ...result, tests: result.tests.filter((test) => !failed.includes(test)) };
+      // vitest finds the tests of a mutant by the end of their name. One whose name also fits a
+      // test that fails would bring that one along.
+      const unfit = result.tests.filter(({ name }) => failed.some((test) => test.name.endsWith(name)));
+      const tests = result.tests.filter((test) => !unfit.includes(test));
+      const aside = unfit.map((test) => [test.id, test.failureMessage ?? "a test that fails has the same name"]);
+      fs.writeFileSync(notes, JSON.stringify({ aside: Object.fromEntries(aside), judges: tests.map(({ id }) => id) }));
+      return { ...result, tests };
     },
     async mutantRun(options) {
-      const result = await inner.mutantRun(options);
-      if (result.status !== "killed") return result;
-      // Another process ran the unchanged code. For a change that is made when a file is loaded
-      // Stryker runs every test, also the ones it was not told of.
-      aside ??= JSON.parse(fs.readFileSync(listed, "utf8"));
-      const killedBy = result.killedBy.filter((test) => !(test in aside));
-      return killedBy.length ? { ...result, killedBy } : { status: "survived", nrOfTests: result.nrOfTests };
+      // Another process ran the unchanged code. For a change that is made while a file is loaded
+      // Stryker names no test, and means every one.
+      told ??= JSON.parse(fs.readFileSync(notes, "utf8"));
+      const every = !options.testFilter && Object.keys(told.aside).length > 0;
+      return inner.mutantRun(every ? { ...options, testFilter: told.judges } : options);
     },
   };
 }
