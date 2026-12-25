@@ -20,9 +20,9 @@ import re
 import shutil
 import subprocess
 import tempfile
-import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Any
 
 from terp.cli.backend_reads import (
@@ -110,40 +110,37 @@ def _served(root: pathlib.Path, scratch: pathlib.Path, limit: float) -> Iterator
     The process ends with this block: its standard input closes, and what it started ends with it.
     """
     report = scratch / "report.json"
-    ended: list[int] = []
     its_end, ours = os.pipe()
 
-    def serve() -> None:
+    def serve() -> int:
         with (scratch / "printed.txt").open("wb") as output:
-            done = run_python(
+            return run_python(
                 root, "-P", "-c", _SERVE, str(report), str(ANSWER_SECONDS), str(limit + 2), env=environment(scratch),
                 capture_output=False, stdin=its_end, stdout=output, stderr=subprocess.STDOUT, start_new_session=True,
-            )
-        ended.append(done.returncode)
+            ).returncode
 
-    process = threading.Thread(target=serve)
-    process.start()
-    try:
-        ready = min(limit, ROUND_SECONDS)
-        until = time.monotonic() + ready
-        found: dict[str, Any] = {}
-        while not {"port", "stopped"} & found.keys():
-            if time.monotonic() > until:
-                found["ended"] = f"the app could not be composed and migrated within {ready:g} seconds"
-                break
-            over = bool(ended)
-            found = json.loads(read(report) or "{}")
-            if over and not {"port", "stopped"} & found.keys():
-                found["ended"] = how_it_ended(ended[0], root, scratch, ANSWER_SECONDS)
-                break
-            time.sleep(0.02)
-        yield found
-    finally:
-        os.close(ours)
-        process.join(5)
-        end_group(read(scratch / "report.json.pid"))
-        process.join()
-        os.close(its_end)
+    with ThreadPoolExecutor(1) as beside:
+        serving = beside.submit(serve)
+        try:
+            ready = min(limit, ROUND_SECONDS)
+            until = time.monotonic() + ready
+            found: dict[str, Any] = {}
+            while not {"port", "stopped"} & found.keys():
+                if time.monotonic() > until:
+                    found["ended"] = f"the app could not be composed and migrated within {ready:g} seconds"
+                    break
+                over = wait([serving], timeout=0.02).done
+                found = json.loads(read(report) or "{}")
+                if over and not {"port", "stopped"} & found.keys():
+                    found["ended"] = how_it_ended(serving.result(), root, scratch, ANSWER_SECONDS)
+                    break
+            yield found
+        finally:
+            os.close(ours)
+            wait([serving], timeout=5)
+            end_group(read(scratch / "report.json.pid"))
+            wait([serving])
+            os.close(its_end)
 
 
 def _open(

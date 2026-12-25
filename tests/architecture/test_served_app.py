@@ -209,16 +209,14 @@ def test_the_app_is_served_for_as_long_as_the_check_needs(tmp_path, monkeypatch)
     child = part("served_app")
     done: list[Any] = []
 
-    async def serve(self, sockets):
+    async def serve(self):
         done.append("served")
-        for one in sockets:
-            one.close()
 
     monkeypatch.setattr(uvicorn.Server, "serve", serve)
     opening = types.SimpleNamespace(app=None, root=tmp_path, admin=types.SimpleNamespace(token="t"), saved={})
     report = types.SimpleNamespace(write=lambda **found: done.append(sorted(found)), end_after=done.append)
     asyncio.run(child._serve(opening, report))
-    assert done == [["port", "saved", "token"], math.inf, "served"]
+    assert done == [math.inf, "served"]
 
 
 def test_the_app_is_gone_when_the_check_lets_go_of_it(tmp_path):

@@ -15,9 +15,7 @@ import contextvars
 import math
 import os
 import pathlib
-import socket
 import sys
-import threading
 import urllib.parse
 from collections.abc import Callable, MutableMapping
 from typing import Any
@@ -107,21 +105,27 @@ async def _serve(opening: Round, report: Report) -> None:
             "step": "the app could not be served", "excused": "", "line": "",
             "error": 'uvicorn is not installed, and the image runs the app with it: uv add "uvicorn[standard]"',
         })
-    server = uvicorn.Server(uvicorn.Config(
-        Witnessed(opening.app, opening.root), log_config=None, access_log=False, lifespan="off", ws="none",
-        timeout_graceful_shutdown=1,
-    ))
 
-    def end_with_the_check() -> None:
-        os.read(0, 1)  # nothing is ever written there, so this returns when it closes
+    class Server(uvicorn.Server):
+        async def startup(self, sockets: Any = None) -> None:
+            """Listen, and say where: on a port that was free."""
+            await super().startup(sockets)
+            port = self.servers[0].sockets[0].getsockname()[1]
+            report.write(port=port, token=opening.admin.token, saved=list(opening.saved.items()))
+
+    server = Server(uvicorn.Config(
+        Witnessed(opening.app, opening.root), host="127.0.0.1", port=0, log_config=None, access_log=False,
+        lifespan="off", ws="none", timeout_graceful_shutdown=1,
+    ))
+    loop = asyncio.get_running_loop()
+    _keep_context(loop)
+
+    async def end_with_the_check() -> None:
+        await loop.run_in_executor(None, os.read, 0, 1)  # nothing is written there: it returns when that closes
         server.should_exit = True
 
-    _keep_context(asyncio.get_running_loop())
-    listening = socket.create_server(("127.0.0.1", 0))
-    threading.Thread(target=end_with_the_check, daemon=True).start()
-    report.write(port=listening.getsockname()[1], token=opening.admin.token, saved=list(opening.saved.items()))
     report.end_after(math.inf)
-    await server.serve(sockets=[listening])
+    await asyncio.gather(server.serve(), end_with_the_check())
 
 
 def main(argv: list[str] | None = None) -> None:
