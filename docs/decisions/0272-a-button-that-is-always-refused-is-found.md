@@ -130,7 +130,10 @@ when they press.
 ## Consequences
 
 - An app that offers what its lowest role may not do turns red in `full` and `release` until it is repaired.
-- The check takes longer: @COST@
+- The check takes longer. Measured on four processors, the median of five: a fresh render from 7.0 to 10.5
+  seconds, and an app with 17 screens of its own and 18 such buttons from 9.1 to 17.7. On one processor from 9
+  to 13 and from 12 to 24. The largest process stays as large in the first and grows from 404 to 440 MiB in the
+  second.
 
 ## Limits
 
@@ -138,6 +141,7 @@ when they press.
   lowest role.
 - Only what a page shows when it opens is pressed, and one step further: a menu or a dialog. A button in a tab
   other than the first, or in a part of the page that another button unfolds, is not.
+- A write that the app does not wait for (`void client.POST(...)`) is told without its line: what called it is gone.
 - A control that is no `<button>`, or that listens to the pointer and not to a click, is not pressed.
 - A write that comes a while after the press is not seen.
 - A form that refuses the plain values does not send anything, and nothing is said of its button.
