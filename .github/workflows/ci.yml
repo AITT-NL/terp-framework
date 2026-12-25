@@ -170,6 +170,7 @@ jobs:
           uv run --no-sync pytest
           tests/architecture/test_persistence_isolation.py
           tests/architecture/test_worker_transactions.py
+          tests/architecture/test_backend_reads_judgement.py
           tests/architecture/test_sync.py
           tests/architecture/test_sync_transactions.py
           tests/architecture/test_sync_custody.py
