@@ -156,6 +156,16 @@ describe("the stand-ins for a browser", () => {
     expect(typeof XMLHttpRequest).toBe("undefined");
   });
 
+  it.each(["ResizeObserver", "IntersectionObserver", "matchMedia", "WebSocket", "EventSource"])(
+    "leave the app's own %s in place", async (name) => {
+      const { likeABrowser } = await part();
+      const own = class {};
+      here[name] = own;
+      likeABrowser(fetch);
+      expect(here[name]).toBe(own);
+    },
+  );
+
   it("open a connection on which nothing arrives", async () => {
     await served(() => Response.json({}));
     for (const Kind of [WebSocket, EventSource]) {
