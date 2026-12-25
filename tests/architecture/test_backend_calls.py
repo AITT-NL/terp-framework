@@ -216,6 +216,11 @@ def test_a_type_ignore_hides_nothing(tmp_path):
         "# ty: ignore", "#ty:ignore", "# ty : ignore", "# ty: ignore because it works",
         "# ty: ignore[missing-argument]", "# ty: ignore [missing-argument]",
         "# ty:ignore[invalid-assignment, missing-argument ]", "# noqa: E501 # ty: ignore",
+        # ty reads each `ty: ignore` of a comment, and takes any space of Unicode for a space.
+        "# ty: ignore[invalid-assignment]  # ty: ignore",
+        "# ty: ignore[invalid-assignment]  # ty: ignore[missing-argument]",
+        "# ty: ignore[invalid-assignment # ty: ignore[missing-argument]]",
+        "# ty:\u00a0ignore", "# ty\u3000: ignore",
     ],
 )
 def test_a_comment_that_hides_a_call_is_red_itself(tmp_path, comment):
@@ -236,6 +241,7 @@ def test_a_comment_on_the_first_line_of_a_file_is_red_too(tmp_path):
     [
         'NUMBER: int = "1"  # ty: ignore[invalid-assignment]',
         'NUMBER: int = "1"  # ty: ignore [invalid-assignment]',
+        'NUMBER: int = "1"  # ty: ignore[invalid-assignment]  # ty: ignore[invalid-return-type]',
         'HELP = "write # ty: ignore[missing-argument]"',
         "NUMBER = 1  # ty: ignored for now",
         'HELP = "no_type_check hides a function"',
@@ -268,9 +274,20 @@ def test_a_broken_file_with_a_comment_is_red_and_not_a_crash(tmp_path):
     assert found(root) == ["app/a.py:2 [invalid-syntax]"]
 
 
-def test_cast_is_the_way_past_a_false_alarm(tmp_path):
-    source = f"from typing import Any, cast\n\n{_ONE}cast(Any, one)()\n"
-    assert found(project(tmp_path, {"app/a.py": source})) == []
+def test_cast_is_the_way_past_a_false_alarm_and_the_report_says_so(tmp_path):
+    """ty takes a function out of a table for each function in it, so this call that works is red."""
+    source = (
+        "from typing import Any, cast\n\n\ndef page(a: int) -> int:\n    return a\n\n\n"
+        "def mail(a: int, to: str) -> int:\n    return a\n\n\n"
+        'chosen = {"page": page, "mail": mail}["mail"]\n'
+    )
+    root = project(tmp_path, {"app/__init__.py": "", "app/a.py": f'{source}chosen(1, "x")\n'})
+    assert _python(root, "-c", "import app.a").returncode == 0
+    code, text = calls(root)
+    assert code == 1 and text.startswith("app/a.py:13: Too many positional arguments to function `page`"), text
+    assert "If a call does work, write `cast(Any, function)(...)`" in text
+    (root / "app" / "a.py").write_text(f'{source}cast(Any, chosen)(1, "x")\n', encoding="utf-8")
+    assert found(root) == []
 
 
 # --------------------------------------------------------------------------- #
@@ -342,6 +359,12 @@ def test_an_environment_without_the_framework_is_red(tmp_path, monkeypatch):
     assert "uv sync" in text and str(bare) in text
 
 
+def test_a_missing_module_of_the_app_is_not_taken_for_the_framework(tmp_path):
+    """ty asks "did you mean `terp`?" there. Installing the project would not help."""
+    root = project(tmp_path, {"app/a.py": "from .terp import name\nfrom app.terp import other\n"})
+    assert calls(root)[0] == 0, calls(root)[1]
+
+
 def test_the_settings_travel_in_the_package_and_name_the_same_rules():
     check = module()
     said = tomllib.loads(check.CONFIG.read_text(encoding="utf-8"))
@@ -403,7 +426,10 @@ def test_the_guide_says_what_it_finds_and_what_it_does_not():
 
     assert "terp verify --only backend-calls" in TOPIC
     words = " ".join(TOPIC.split())
-    for limit in ("a wrong type of argument", "a schema made without a required field", "cast(Any, "):
+    for limit in (
+        "a wrong type of argument", "a schema made without a required field", "a function behind a decorator",
+        "cast(Any, ",
+    ):
         assert limit in words, limit
 
 
