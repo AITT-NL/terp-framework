@@ -498,17 +498,19 @@ def _ran(name: str, status: int, message: str | None = None) -> dict:
 
 
 def test_the_runner_leaves_out_every_test_that_fails_on_the_unchanged_code(tmp_path: pathlib.Path) -> None:
-    good, bad, worse, twin = _ran("good", 0), _ran("a > bad", 1, "expected 1 to be 2"), _ran("worse", 1, "no"), _ran("bad", 0)
+    good, fine, twin = _ran("good", 0), _ran("fine", 0), _ran("bad", 0)
+    bad, worse = _ran("a > bad", 1, "expected 1 to be 2"), _ran("worse", 1, "no")
     kind, name, inject, capabilities, dry, *mutants = _play(
-        tmp_path, {"status": "complete", "tests": [good, bad, worse, twin], "mutantCoverage": {"static": {}}}, [good["id"]], None,
+        tmp_path, {"status": "complete", "tests": [good, bad, worse, twin, fine], "mutantCoverage": {"static": {}}}, [good["id"]], None,
     )
     assert (kind, name, inject, capabilities) == ("TestRunner", "terp-set-aside", ["injector"], "capable")
-    assert dry == {"status": "complete", "tests": [good], "mutantCoverage": {"static": {}}}
+    assert dry == {"status": "complete", "tests": [good, fine], "mutantCoverage": {"static": {}}}
     assert json.loads((tmp_path / "set-aside.json").read_text(encoding="utf-8"))["aside"] == {
         bad["id"]: "expected 1 to be 2", worse["id"]: "no", twin["id"]: "a test that fails has the same name",
     }
     # A mutant is played with the tests it was given, or with every one that judges, up to the first failure.
-    assert mutants == [{"status": "survived", "testFilter": [good["id"]], "bail": True}] * 4
+    given, every = [good["id"]], [good["id"], fine["id"]]
+    assert mutants == [{"status": "survived", "testFilter": tests, "bail": True} for tests in (given, given, every, every)]
 
 
 def test_the_runner_changes_nothing_when_no_test_fails(tmp_path: pathlib.Path) -> None:
