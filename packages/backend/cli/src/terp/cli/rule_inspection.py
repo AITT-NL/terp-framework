@@ -72,7 +72,7 @@ def _answer(names: list[str]) -> None:
     from terp.cli.schema import inspect_schema
 
     answers: dict[str, str] = {}
-    with suppress(Exception, SystemExit):  # after a failure this process holds half an app: stop
+    with suppress(Exception):  # after a failure this process holds half an app: stop
         # The coverage first: the record composes the app at its end, and the coverage's own does not.
         if "coverage" in names:
             answers["coverage"] = json.dumps(_project_coverage(pathlib.Path.cwd()))

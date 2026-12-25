@@ -144,6 +144,10 @@ def _ends_the_process_at_once(app: App) -> None:
     app.add("app/main.py", "\nimport os\n\nos._exit(4)\n")
 
 
+def _model_that_ends_the_process(app: App) -> None:
+    app.write("app/modules/quotes/models.py", "raise SystemExit(0)\n")
+
+
 def _fails_when_it_is_over(app: App) -> None:
     app.add("app/main.py", "\nimport atexit\nimport os\n\natexit.register(os._exit, 5)\n")
 
@@ -168,6 +172,7 @@ def _examples_nobody_can_read(app: App) -> None:
     (_prints, 3, [1, 0], "Could not inspect live rule bounds."),
     (_ends_the_process, 2, [1, 0], "SystemExit: 3"),
     (_ends_the_process_at_once, 3, [1, 0], "Could not inspect live rule bounds."),
+    (_model_that_ends_the_process, 3, [1, 1], "Could not inspect live rule bounds."),
     (_fails_when_it_is_over, 3, [1, 0], "Rule inspection failed."),
     (_model_its_module_does_not_load, 3, [1, 1], "Stray"),
     (_declaration_that_cannot_work, 2, [1, 0],

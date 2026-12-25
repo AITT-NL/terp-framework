@@ -266,7 +266,9 @@ def test_after_an_error_no_check_of_another_line_starts(run, monkeypatch) -> Non
     assert sorted(ran.started()) == ["env-seams", "rule-bounds"]
 
 
-def test_after_ctrl_c_the_check_that_runs_ends_and_no_other_one_starts(run, monkeypatch) -> None:
+@pytest.mark.parametrize("while_it_waits", [False, True])
+def test_after_ctrl_c_the_check_that_runs_ends_and_no_other_one_starts(run, monkeypatch, while_it_waits) -> None:
+    """Ctrl-C reaches the main thread at a check of its own, or while it waits for a line beside it."""
     beside, stopping = threading.Event(), threading.Event()
     shutdown = concurrent.futures.ThreadPoolExecutor.shutdown
 
@@ -274,7 +276,7 @@ def test_after_ctrl_c_the_check_that_runs_ends_and_no_other_one_starts(run, monk
         stopping.set()
         shutdown(*args, **options)
 
-    def interrupted() -> None:
+    def interrupted(*_args: Any) -> None:
         _wait(beside, "no line runs beside the main thread")
         raise KeyboardInterrupt
 
@@ -283,10 +285,13 @@ def test_after_ctrl_c_the_check_that_runs_ends_and_no_other_one_starts(run, monk
         _wait(stopping, "the run did not stop")
 
     monkeypatch.setattr(concurrent.futures.ThreadPoolExecutor, "shutdown", noted)
+    others = () if while_it_waits else ("workbench", "backend-reads")
+    if while_it_waits:
+        monkeypatch.setattr(concurrent.futures.Future, "result", interrupted)
     ran = run(2)
     with pytest.raises(KeyboardInterrupt):
-        ran.of("env-seams", "workbench", "rule-bounds", "rule-examples", "backend-reads", "api-client",
-               env_seams=interrupted, rule_bounds=running)
+        ran.of("env-seams", *others, "rule-bounds", "rule-examples", "api-client", rule_bounds=running,
+               env_seams=(lambda: _wait(beside, "no line runs beside the main thread")) if while_it_waits else interrupted)
     assert sorted(ran.started()) == ["env-seams", "rule-bounds"]
     assert ("end", "rule-bounds") in ran.events
 
