@@ -671,6 +671,17 @@ describe("an id that was only guessed proves nothing", () => {
     expect(found.notes).toHaveLength(red ? 0 : 1);
   });
 
+  it("a screen that stays loading with it does not hold up the others", async () => {
+    const Loads = () => {
+      useRouteParam("step" as never);
+      return <Page title="Loads"><LoadingState /></Page>;
+    };
+    const steps = Object.fromEntries(["a", "b", "c", "d", "e", "f"].map((name) => [`/${name}/:step`, Loads]));
+    const found = await open({ "/": Home, ...steps }, { rows });
+    expect(found.red).toEqual([]);
+    expect(found.notes.map((note) => note.slice(0, 9))).toEqual(["a", "b", "c", "d", "e", "f"].map((name) => `/${name}/:step `.slice(0, 9)));
+  }, 60_000);
+
   it("what the API refuses as wrong without that id is red all the same", async () => {
     const Asked = () => {
       useRouteParam("id" as never);
@@ -808,6 +819,30 @@ describe("a failure that nobody handled", () => {
     expect(found.red.find(({ what }) => what.includes("tab breaks"))!.on).toEqual(['/tabbed (View2), tab "B"']);
     expect(found.ownOpened).toBe(3);
   }, 60_000);
+
+  it("is said also when it comes on the way back from a row, where nothing is judged", async () => {
+    const strays: unknown[] = [];
+    let isAway = false;
+    const List = ({ fails }: { fails: () => void }) => {
+      const [isBack] = useState(() => isAway);
+      if (isBack) fails();
+      return <Orders onRowClick={() => {
+        isAway = true;
+        window.history.pushState(null, "", `/orders/${ROW}`);
+      }} />;
+    };
+    const Leaves = () => <List fails={() => void (strays.length === 0 && strays.push(new Error("Heard on the way.")))} />;
+    const Throws = () => <List fails={() => { throw new Error("Thrown on the way."); }} />;
+    const Resets = () => {
+      isAway = false;
+      return <Page title="Resets">Text</Page>;
+    };
+    const found = await open(
+      { "/": Home, "/leaves": Leaves, "/resets": Resets, "/throws": Throws, "/orders/:orderId": Order }, { api: ORDERS, given: { strays } },
+    );
+    expect(said(found)).toEqual([unhandled("Error: Heard on the way."), "it throws Error: Thrown on the way."]);
+    expect(found.ownOpened).toBe(5);
+  });
 
   it("belongs to the screen that is left, while the router is on its way to the next one", async () => {
     // It reads the address of the app, and does not know the one that is about to open.
