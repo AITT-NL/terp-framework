@@ -1,6 +1,6 @@
 # ADR 0045 — The durable outbox: transactional, leased, retrying post-commit delivery (Phase 2)
 
-- Status: Accepted
+- Status: Accepted. Amended on 2026-12-25: a worker follows `retry_on`, and a handler sees its key.
 - Date: 2026-06-29
 - Phase: async/jobs design Phase 2 (the working design doc's §9, §15 build step 2)
 - Number: the async/jobs design planned this as 0044, but 0044 was taken by the
@@ -148,3 +148,23 @@ actor-stamped worker run, the lease-guarded finalize (a stolen lease is discarde
 clobbered), event delivery + event dead-letter, the drain loop, and the serde round-trips),
 and `tests/architecture/test_cli_jobs.py` covers `terp jobs worker`.
 The full suite is green at 100% line coverage.
+
+## Amendment (2026-12-25): two options of a job that did nothing
+
+`RetryPolicy.retry_on` and `enqueue(..., idempotency_key=...)` were in the types from the start, and
+no worker followed either.
+
+1. **An error that `retry_on` does not name is final.** The outbox worker dead-letters the row at
+   that attempt, with the error in `last_error`. The Celery worker raises instead of asking for a
+   retry. A subclass of a named class counts. The default, `(Exception,)`, retries everything, so a
+   job that names nothing behaves as before. The policy refuses what is not a tuple of exception
+   classes where it is written, because a worker would only find out while it handles a failure.
+2. **`retry_on` is about every error of the attempt**, also one of the database around the handler.
+   Telling the two apart would need the runner to know where an error came from, and a handler talks
+   to the same database. An app that narrows the tuple names `OperationalError` with the rest.
+3. **The key goes to the handler, as `JobContext.idempotency_key`.** Section 3 asks a handler to be
+   idempotent by this key, and it could not read it.
+4. **No queue drops a job for its key.** A queue that did would have to say for how long a key counts,
+   and what happens to a key whose job ended as a dead letter. Celery has no such thing to build on.
+   At-least-once delivery needs a handler that notices a repeat anyway, and there a unique constraint
+   answers both questions, in the transaction of the work itself.

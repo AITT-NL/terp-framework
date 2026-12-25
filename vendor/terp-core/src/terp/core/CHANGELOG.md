@@ -103,6 +103,16 @@ decision, 0001 onwards.
   The API needs 10 to 22% less processor time for a request of the example app. Who may do what does
   not change (ADR 0276).
 
+- **A job is retried only on the errors it names.** `RetryPolicy(retry_on=(TimeoutError,))` was
+  accepted, and no worker looked at it: every error was retried until `max_attempts`. The outbox
+  worker now sends a job with any other error to the dead letters at once, and the Celery worker
+  lets it fail. The default is still every `Exception`. What is not a tuple of exception classes is
+  refused when Python reads the policy (ADR 0045).
+
+- **A handler can read the key its job was enqueued with**, as `ctx.idempotency_key`. The guide told
+  handlers to use the key, and they could not see it. No queue drops a second job with the same key,
+  and the guide now says that too (ADR 0045).
+
 - **The template's start page comes with a test.** `terp verify --profile full` asks for a test on
   every line a change writes, and `copier update` writes the new start page of 0.53.0 in every app
   that kept the template's. That page had no test, so the update itself turned the check red.
@@ -873,6 +883,13 @@ No check is sure to find these.
 - **Python code calls `run_worker_command` or `run_scheduler_command`.** It keeps its own process.
   `run_scheduler_command` without a schedule now returns "scheduler idled until stopped" where an
   installed engine used to run.
+- **A job of yours has a `retry_on`.** It now does what it says. An error that is not in it ends the
+  job at the first attempt, as a dead letter that is not run again. That is also so for the
+  database: add `sqlalchemy.exc.OperationalError` to the tuple when a lost connection should be
+  retried. A list, or one class without a tuple, stops the start of the app. Write
+  `retry_on=(TimeoutError,)`.
+- **You counted on `idempotency_key` to run a job once.** It never did. Let the handler look for
+  `ctx.idempotency_key` in a column with a unique constraint.
 - **An image ships only compiled files, or sets `PYTHONHOME`.** It keeps working and does not get
   smaller. The small process cannot run there, so an idle worker or scheduler waits as before.
 - **The app installs `terp-cap-scheduler-celery-beat`.** Replace it, because the package is not

@@ -155,6 +155,7 @@ def run_job(
                 tenant_id=envelope.tenant_id,
                 request_id=envelope.request_id,
                 attempt=envelope.attempt,
+                idempotency_key=envelope.idempotency_key,
             )
             # Every service write joins this unit rather than committing midway
             # through the handler. The handler itself still cannot write directly.
