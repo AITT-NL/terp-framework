@@ -820,6 +820,28 @@ describe("a failure that nobody handled", () => {
     expect(found.ownOpened).toBe(3);
   }, 60_000);
 
+  it("is named when it comes late, for a reason that lies in what the screen before asked for", async () => {
+    const strays: unknown[] = [];
+    let isLeft = false;
+    const Mine = () => {
+      const client = useTerpClient();
+      useEffect(() => {
+        void client.GET("/api/v1/mine" as "/api/v1/me/", {});
+        return () => { isLeft = true; };
+      }, [client]);
+      return <Page title="Mine">Text</Page>;
+    };
+    const Next = () => {
+      useEffect(() => {
+        if (isLeft && strays.length === 0) strays.push(Object.assign(new Error("No."), { name: "ApiError", status: 404 }));
+      }, []);
+      return <Page title="Next">Text</Page>;
+    };
+    const found = await open({ "/": Home, "/mine": Mine, "/next": Next }, { api: { "/api/v1/mine": refused(404, "No employee.") }, given: { strays } });
+    expect(found).toMatchObject({ red: [], ownOpened: 3 });
+    expect(found.notes).toEqual([expect.stringMatching(/^\/next \(View2\): a failure is left unhandled: ApiError: No\..*; not judged, GET \/api\/v1\/mine answers 404 .*, which can be right/)]);
+  });
+
   it("is said also when it comes on the way back from a row, where nothing is judged", async () => {
     const strays: unknown[] = [];
     let isAway = false;
