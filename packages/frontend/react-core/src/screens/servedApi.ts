@@ -77,8 +77,8 @@ export function ownLine(stack: string | undefined, root: string): string | null 
 export class ServedApi {
   /** The requests of the screen that is open now. */
   calls: Call[] = [];
-  /** Requests without an answer yet, and all there ever were. */
-  open = 0;
+  /** Requests without an answer yet, whichever screen asked, and how many there ever were. */
+  open: Call[] = [];
   asked = 0;
   private readonly values = new Set<string>();
   private address = window.location.origin;
@@ -125,7 +125,7 @@ export class ServedApi {
         : `it calls ${new URL(href).host}, and this check opens no connection`;
       throw new TypeError(`terp verify: ${call.excuse}`);
     }
-    this.open += 1;
+    this.open.push(call);
     this.asked += 1;
     this.moved();
     try {
@@ -134,7 +134,7 @@ export class ServedApi {
       if (error !== request.signal.reason) call.said = `${NO_ANSWER}: ${String(error)}`;
       throw error;
     } finally {
-      this.open -= 1;
+      this.open = this.open.filter((other) => other !== call);
       this.moved();
     }
   };
@@ -216,11 +216,47 @@ class Silent extends EventTarget {
   }
 }
 
-/** What observes an element that never changes its size or its place. */
+/**
+ * What only Node does for the check. The package has no types of Node, so `vitest.screens.network.ts`
+ * puts it here.
+ */
+export const inNode = {
+  /** The text of a file in the app's public folder, by its address, where there is one. */
+  publicFile: (_address: string): string | null => null,
+  /** Run a script as a browser does: what it declares is there for every other one. */
+  run: (_program: string, _name: string): void => {},
+  /** Whether the package in *folder* has another build for browsers than the one with *file*. */
+  hasBrowserBuild: (_folder: string, _file: string): boolean => false,
+};
+
+/**
+ * What observes the size or the place of an element. As in a browser it tells once, and not at once,
+ * how that is: the size of the page, and in view. After that nothing changes here.
+ */
 class Watcher {
-  observe(): void {}
-  unobserve(): void {}
-  disconnect(): void {}
+  private readonly watched = new Set<Element>();
+  constructor(private readonly heard: (entries: unknown[], watcher: Watcher) => void) {}
+  observe(target: Element): void {
+    if (this.watched.has(target)) return;
+    this.watched.add(target);
+    const { innerWidth: width, innerHeight: height } = window;
+    const place = { x: 0, y: 0, top: 0, left: 0, width, height, right: width, bottom: height };
+    const size = [{ inlineSize: width, blockSize: height }];
+    setTimeout(() => {
+      if (!this.watched.has(target)) return;
+      this.heard([{
+        target, contentRect: place, borderBoxSize: size, contentBoxSize: size, devicePixelContentBoxSize: size,
+        boundingClientRect: place, intersectionRect: place, rootBounds: place, isIntersecting: true, intersectionRatio: 1,
+        time: performance.now(),
+      }], this);
+    }, 0);
+  }
+  unobserve(target: Element): void {
+    this.watched.delete(target);
+  }
+  disconnect(): void {
+    this.watched.clear();
+  }
   takeRecords(): [] {
     return [];
   }
@@ -230,6 +266,22 @@ const nothing = (): void => {};
 
 /** A box without a size, as jsdom gives for every element. */
 const box = (): DOMRect => document.createElement("i").getBoundingClientRect();
+
+/** A measure of a drawing, as the attribute *name* says. */
+function length(name: string) {
+  return function (this: Element) {
+    const value = Number.parseFloat(this.getAttribute(name) ?? "") || 0;
+    return { baseVal: { value, valueInSpecifiedUnits: value }, animVal: { value, valueInSpecifiedUnits: value } };
+  };
+}
+
+function viewBox(this: Element) {
+  const [x = 0, y = 0, width = 0, height = 0] = (this.getAttribute("viewBox") ?? "").split(/[\s,]+/).map((part) => Number(part) || 0);
+  return { baseVal: { x, y, width, height }, animVal: { x, y, width, height } };
+}
+
+/** jsdom works out no place for what is moved, so it stands where it would without. */
+const transform = () => ({ baseVal: { numberOfItems: 0, consolidate: () => null }, animVal: { numberOfItems: 0 } });
 
 /** An animation that has ended as soon as it began. */
 function animate(): Animation {
@@ -289,6 +341,9 @@ export function likeABrowser(fetch: typeof globalThis.fetch): void {
   fill(SVGElement.prototype, {
     getBBox: box, getTotalLength: () => 0, getPointAtLength: box, getComputedTextLength: () => 0,
   });
+  for (const [name, get] of Object.entries({ width: length("width"), height: length("height"), viewBox, transform })) {
+    if (!(name in SVGElement.prototype)) Object.defineProperty(SVGElement.prototype, name, { get, configurable: true });
+  }
   fill(Range.prototype, { getClientRects: () => [], getBoundingClientRect: box });
   fill(navigator, { sendBeacon: () => true });
   fill(window, {

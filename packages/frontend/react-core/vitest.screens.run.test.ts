@@ -136,14 +136,14 @@ it("hears what a screen leaves unhandled, what jsdom cannot do, and a connection
     }, 'import { ask } from "grid-lib";'),
   });
   expect(found.red.map(({ what, on, lines }) => [what, on, lines])).toEqual([
-    ["it leaves a failure unhandled: Error: Nobody heard this.", ["/stray (V1)"], [expect.stringMatching(/^frontend\/src\/main\.tsx:\d+$/)]],
-    ["it leaves a failure unhandled: Error: Thrown later.", ["/late (V2)"], [expect.stringMatching(/^frontend\/src\/main\.tsx:\d+$/)]],
+    ["a failure is left unhandled: Error: Nobody heard this. (heard on this screen, and it can come from one before it)", ["/stray (V1)"], [expect.stringMatching(/^frontend\/src\/main\.tsx:\d+$/)]],
+    ["a failure is left unhandled: Error: Thrown later. (heard on this screen, and it can come from one before it)", ["/late (V2)"], [expect.stringMatching(/^frontend\/src\/main\.tsx:\d+$/)]],
   ]);
   expect(found.notes).toEqual([
     expect.stringMatching(/^\/draws \(V3\): it throws TypeError: .* at frontend\/src\/main\.tsx:\d+; not judged, it needs HTMLCanvasElement's getContext\(\) method/),
     expect.stringMatching(new RegExp(`^/beat \\(V4\\): it throws .*; not judged, it calls ${new URL(address).host}, and this check opens no connection$`)),
   ]);
-  expect(found).toMatchObject({ done: true, own: 5, ownOpened: 1 });
+  expect(found).toMatchObject({ done: true, own: 5, ownOpened: 3 });
   expect(reached).toEqual([]);
 }, 180_000);
 

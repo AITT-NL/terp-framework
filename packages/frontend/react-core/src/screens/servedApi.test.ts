@@ -59,7 +59,7 @@ describe("a request of the app", () => {
     expect(api.calls.map(({ address, status, excuse }) => [address, status, excuse])).toEqual([
       ["/api/v1/orders/?q=a b", 200, null], ["/health/live", 200, null], ["/api/v1/orders/", 200, null],
     ]);
-    expect([api.open, api.asked, moved.mock.calls.length]).toEqual([0, 3, 6]);
+    expect([api.open, api.asked, moved.mock.calls.length]).toEqual([[], 3, 6]);
     expect([api.told("First order"), api.told("Second")]).toEqual([true, false]);
   });
 
@@ -114,7 +114,7 @@ describe("a request of the app", () => {
     expect(await (await fetch("/api/v1/file")).text()).toBe("%PDF");
     expect(await fetch("/api/v1/stream")).toBe(stream);
     expect(api.calls.map(({ status, said }) => [status, said])).toEqual([[204, ""], [200, ""], [200, ""]]);
-    expect(api.open).toBe(0);
+    expect(api.open).toEqual([]);
   });
 
   it("says that nothing answered, but not when the app gave the request up", async () => {
@@ -132,7 +132,7 @@ describe("a request of the app", () => {
     expect(await (await fetch("/api/v1/slow", { signal: AbortSignal.timeout(1) })).json()).toEqual({ late: true });
     expect(api.calls[0]!.said).toBe("gets no answer: TypeError: fetch failed");
     expect(api.calls.map(({ said }) => said.startsWith("gets no answer"))).toEqual([true, false, false, false]);
-    expect(api.open).toBe(0);
+    expect(api.open).toEqual([]);
   });
 
   it("goes to this machine with the fetch that was there first", async () => {

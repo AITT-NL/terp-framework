@@ -1,10 +1,17 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { Socket } from "node:net";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { runInThisContext } from "node:vm";
 
-import { outside } from "./src/screens/servedApi";
+import { inject } from "vitest";
+
+import { inNode, outside } from "./src/screens/servedApi";
+
+// What only Node does for the check (ADR 0257).
 
 // The app's code runs in Node here, and a library that finds itself there connects with Node's own
-// sockets and not with `fetch`. So the check sets up its worker with this file (ADR 0257): it lets a
+// sockets and not with `fetch`. So the check sets up its worker with this file: it lets a
 // connection to the served app through, and refuses every other one before a name is looked up.
 
 const { port } = JSON.parse(readFileSync(process.env.TERP_SCREENS!, "utf8")).screens;
@@ -26,3 +33,26 @@ Socket.prototype.connect = function (this: Socket, ...args: unknown[]) {
   setImmediate(() => this.destroy(new Error(`terp verify: it calls ${name}, and this check opens no connection`)));
   return this;
 } as typeof Socket.prototype.connect;
+
+// The scripts that `index.html` asks the server for lie in the public folder, and are run as they are.
+inNode.publicFile = (address) => {
+  const file = join(inject("terpScreens").public, address);
+  return existsSync(file) ? readFileSync(file, "utf8") : null;
+};
+inNode.run = (program, filename) => void runInThisContext(program, { filename });
+
+/** Whether *exported*, a part of a package's `exports`, asks which build a browser takes. */
+function asksForBrowser(exported: unknown): boolean {
+  if (typeof exported !== "object" || exported === null) return false;
+  return "browser" in exported || Object.values(exported).some(asksForBrowser);
+}
+
+// A package says so for itself: one file for all of it, a file in the place of another, or a condition.
+inNode.hasBrowserBuild = (folder, file) => {
+  const place = folder.startsWith("file:") ? fileURLToPath(folder) : folder;
+  const { browser, main = "index.js", exports } = JSON.parse(readFileSync(join(place, "package.json"), "utf8"));
+  if (typeof browser === "string") return true;
+  const replaced = Object.keys(browser ?? {}).map((name) => name.replace(/^\.\//, ""));
+  if ([file, String(main).replace(/^\.\//, "")].some((name) => replaced.includes(name))) return true;
+  return asksForBrowser(exports?.["."] ?? exports);
+};

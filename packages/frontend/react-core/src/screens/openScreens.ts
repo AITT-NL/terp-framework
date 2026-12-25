@@ -4,9 +4,11 @@
  *
  * The app starts once, as its `index.html` starts it, and its own router is then taken to every
  * route. Waiting is counted in turns of the event loop and not on the clock, so a busy machine
- * makes this slower. Only a limit of a minute for each screen is on the clock. Red is only what is
- * wrong whoever opens the screen.
+ * makes this slower. Two limits for a screen are on the clock. Red is only what is wrong whoever opens
+ * the screen, and what this check itself had no hand in.
  */
+import { causeHere, isNotFound, lacks, STAND_IN, thrown as inWords, said } from "./causes";
+import { showPage } from "./page";
 import { NO_ANSWER, outside, ownLine, plain, silent, type Call, type ServedApi } from "./servedApi";
 import { watched, type Thrown } from "./watch";
 
@@ -54,6 +56,10 @@ export interface Given {
   limit: number;
   /** After how many turns without anything a screen is stuck: {@link STUCK}. */
   patience: number;
+  /** Milliseconds for a request that stays open beside the content of a screen: {@link ANSWER_MS}. */
+  answerMs: number;
+  /** Milliseconds for one screen, whatever it still waits for: {@link SCREEN_MS}. */
+  screenMs: number;
 }
 
 interface Route {
@@ -66,7 +72,14 @@ interface Route {
   searches: boolean;
   pattern: RegExp;
   requires: string;
-  state: "not tried" | "opened" | "failed";
+  state: "not tried" | "opened" | "failed" | "led on";
+}
+
+/** An id that was tried where no link led to a route. */
+interface Tried {
+  id: string;
+  /** The route names the table this id is of. Any other id is only a guess, and proves nothing. */
+  meant: boolean;
 }
 
 /** Turns in which nothing moved and nothing is missing: the screen is at rest. */
@@ -76,23 +89,44 @@ const CALM = 300;
 /** Turns in which nothing moved and something is missing. Each has two timers, so this is at least
  *  three seconds on any machine: more than the two that the router gives a screen without a page. */
 export const STUCK = 1_500;
+/** The clock's limit for a request that stays open while the screen shows what it has. */
+export const ANSWER_MS = 10_000;
 /** The clock's limit for a screen, whatever it still waits for. */
-const SCREEN_MS = 60_000;
+export const SCREEN_MS = 60_000;
 const MOST_REQUESTS = 100;
 const MOST_STUCK = 5;
 /** How many addresses that the source wrote out are opened for one route. */
 const MOST_WRITTEN = 10;
 
-const STAND_IN = "put a stand-in in frontend/vitest.setup.ts";
 const LOADS = "it shows that it is loading, and nothing is on its way";
+const WAITS = "it still waits for an answer";
+/** A screen that got the same good answer so often keeps asking on purpose. */
+const AGAIN = 3;
+const HEARD = " (heard on this screen, and it can come from one before it)";
+const GUESS = ". That may be the id of something else: a link on a screen leads this check to the right one";
+const START = "the start of the app";
 const PROFILE = "/profile";
 const PACKAGED = "terp-admin";
 
 const marked = (name: string): string => `[data-terp="${name}"]`;
-const LOADING = [marked("loading-state"), marked("dataview-skeleton"), '[aria-busy="true"]'].join();
+const SKELETON = marked("dataview-skeleton");
+const LOADING = [marked("loading-state"), SKELETON, '[aria-busy="true"]'].join();
+/** What stands on a screen beside its content: its title, its tabs and the signs that it is loading. */
+const AROUND = [marked("page-header"), marked("loading-state"), SKELETON, "nav", '[role="tablist"]'].join();
+const PICTURED = "img, svg, canvas, video, iframe, input, select, textarea";
 const main = (): Element => document.querySelector("main") ?? document.body;
 const words = (element: Element | null): string => (element?.textContent ?? "").replace(/\s+/g, " ").trim();
 const isGap = (part: string): boolean => /^[:$]/.test(part);
+
+/** The routes whose screens the router shows now, which are the old ones while it is on its way. */
+const shownRoutes = (): string => watched.router!.state.matches.map(({ id }) => id).join();
+
+/** Whether the screen shows more than its title and that it is loading. */
+function showsContent(): boolean {
+  const copy = main().cloneNode(true) as Element;
+  for (const part of copy.querySelectorAll(AROUND)) part.remove();
+  return words(copy) !== "" || copy.querySelector(PICTURED) !== null;
+}
 
 /** Where *address* leads from the page that is open, or `null` where no browser can read it. */
 function at(address: string): URL | null {
@@ -120,44 +154,49 @@ function pattern(path: string): RegExp {
   return new RegExp(`^${parts.join("")}/?$`, "i");
 }
 
-function said(error: unknown): string {
-  const { name, message } = (error ?? {}) as Partial<Error>;
-  return plain(message === undefined ? String(JSON.stringify(error)) : `${name ?? "Error"}: ${message}`).slice(0, 600);
-}
+/** The parts of *path* that have a name, in small letters and digits. */
+const segments = (path: string): string[] =>
+  path.split("/").filter((part) => part !== "" && !/[:${]/.test(part)).map((part) => part.toLowerCase().replace(/[^a-z0-9]/g, ""));
 
-/** What is asked of a feature that jsdom lacks as a property. The error then names only that. */
-const ASKED_OF = new Map([
-  ...["getCurrentPosition", "watchPosition"].map((asked) => [asked, "navigator.geolocation"] as const),
-  ...["enumerateDevices", "getUserMedia"].map((asked) => [asked, "navigator.mediaDevices"] as const),
-  ...["readText", "writeText"].map((asked) => [asked, "navigator.clipboard"] as const),
-]);
-
-/** The feature of a browser that *error* says is missing: a name the type check knows and jsdom does not. */
-function missingName(error: unknown): string | undefined {
-  const { name, message = "" } = (error ?? {}) as Partial<Error>;
-  if (name === "ReferenceError") return /^(\S+) is not defined$/.exec(message)?.[1];
-  if (name !== "TypeError") return undefined;
-  const [, asked = ""] = /^Cannot read properties of undefined \(reading '(\w+)'\)$/.exec(message) ?? [];
-  return /^((?:document|navigator|window)\.\w+) is not a (?:constructor|function)$/.exec(message)?.[1] ?? ASKED_OF.get(asked);
-}
-
-/** The package that a file named in *error* belongs to, where Node cannot load what a build can. */
-function unloadable(error: unknown): string | undefined {
-  const message = String((error as Partial<Error> | null)?.message);
-  // A style sheet, a file without its extension or a folder, asked for by the package itself.
-  const [, by] = /^(?:Cannot find module|Directory import) .* imported from (\S+)/.exec(message)
-    ?? /^Unknown file extension \S+ for (\S+)/.exec(message) ?? [];
-  return /.*\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec((by ?? "").replaceAll("\\", "/"))?.[1];
+/**
+ * The one table, by the path that saves its rows, whose ids *route* takes: the name of its gap says so,
+ * as `orderId` does, or for a bare `id` the part before it. A word that all the paths share, as the
+ * name of a module, points to none of them.
+ */
+export function tableOf(route: string, paths: readonly string[]): string | undefined {
+  const parts = route.split("/").filter(Boolean);
+  const place = parts.findIndex(isGap);
+  const [, named] = /^(.*?)_?id$/i.exec(parts[place]!.slice(1)) ?? [];
+  if (named === undefined) return undefined;
+  const [word = ""] = segments(named || (parts[place - 1] ?? ""));
+  const stem = word.replace(/y$/, "");
+  if (stem.length < 3) return undefined;
+  // How much of the name of the table the word is, so `tool` fits `tools` better than `tool_loans`.
+  const fit = (path: string): number => Math.max(0, ...segments(path)
+    .filter((part, number, all) => number === all.length - 1 || !paths.every((other) => segments(other).includes(part)))
+    .map((part) => (part.includes(stem) ? stem.length / part.length : 0)));
+  const best = Math.max(...paths.map(fit));
+  const fitting = paths.filter((path) => fit(path) === best);
+  return best > 0 && fitting.length === 1 ? fitting[0] : undefined;
 }
 
 const holed = (call: Call): boolean => /\{\w+\}/.test(call.address);
 /** Refused as wrong, or failed. Any other refusal can be right for these examples. */
 const isWrong = (call: Call): boolean =>
-  call.excuse === null && ([400, 422, 500].includes(call.status) || holed(call));
+  call.excuse === null && ([400, 422, 500].includes(call.status) || !call.known || holed(call));
 const isRefused = (call: Call): boolean => call.status >= 400 || call.said.startsWith(NO_ANSWER);
 /** A refusal that says something of this person or these rows, such as "you are no employee". */
-const canBeRight = (call: Call): boolean => call.known && call.status > 400 && call.status < 500 && !isWrong(call);
+const canBeRight = (call: Call): boolean => call.status > 400 && call.status < 500 && !isWrong(call);
 const isApiError = (error: unknown): boolean => (error as Error | null)?.name === "ApiError";
+
+/** *call* without the values it asks with: the same for each page of a list, and each time it is asked. */
+const asked = (call: Call): string => `${call.method} ${plain(call.address).replace(/=[^&]*/g, "=")}`;
+
+/** What a screen asked for: of the API, and of other hosts by Node's own connections. */
+interface Seen {
+  calls: Call[];
+  outside: string[];
+}
 
 /** What a screen shows of a failure, and the error behind it where there is one. */
 interface Consequence {
@@ -177,6 +216,23 @@ class Round {
   /** The addresses of menu entries that no route opens. Each is said there and not as a link. */
   private readonly lost = new Set<string>();
   private readonly red = new Map<string, Finding>();
+  /** The requests that stay open while screens show what they have. None is waited for twice. */
+  private readonly lasting = new Set<string>();
+  /** Where the app led on to, and the screens that were asked for there. */
+  private readonly ledOn = new Map<string, string[]>();
+  /** What the first example row showed on a route that none of them fits. */
+  private readonly misfits = new Map<Route, string>();
+  private leftOut: string[] = [];
+  /** The screen that is open, and the one that is left while the router is still on its way. */
+  private open = START;
+  private leaving: { name: string; matches: string } | null = null;
+  /** What the screen before this one asked for: a failure can be heard that late. */
+  private before: Seen = { calls: [], outside: [] };
+  /** What this screen still waits for beside its content. */
+  private beside: string | null = null;
+  /** What the last guess showed, and whether something of it can still be heard. */
+  private shown = "";
+  private guessed = false;
   private readonly until: number;
   private stuck = 0;
 
@@ -189,12 +245,17 @@ class Round {
   async run(): Promise<void> {
     const { given } = this;
     const { found } = given;
-    const entries = showPage(given.page);
+    const { entries, thrown, leftOut } = showPage(given.page);
+    this.leftOut = leftOut;
     if (entries.length === 0) {
       this.note("no screen was opened: index.html has no module script with a `src`, which says what starts the app");
       found.done = true;
       return;
     }
+    for (const name of leftOut) this.note(`index.html has a script that this check does not run: ${name}`);
+    // The page goes on after a script that fails, and so does the app.
+    watched.thrown.push(...thrown.map((error) => ({ error, stack: "" })));
+    this.tellHeard(START, true);
     try {
       for (const entry of entries) await given.start(entry);
     } catch (error) {
@@ -218,10 +279,17 @@ class Round {
     await this.followLinks();
     for (const route of this.routes) if (route.gaps === 1 && route.state === "not tried") await this.openWithRow(route);
     await this.followLinks();
+    this.clear();
     if (!this.isOver()) {
-      for (const { name, own, gaps, state } of this.routes) {
-        if (own && state === "not tried") this.note(`${name}: not opened, ${gaps > 1 ? "no link on a screen leads to it" : "no example row fits it"}`);
+      for (const route of this.routes) {
+        const { name, own, gaps, state } = route;
+        if (own && state === "not tried") {
+          this.note(`${name}: not opened, ${gaps > 1 ? "no link on a screen leads to it" : `no example row fits it${this.misfits.get(route) ?? ""}`}`);
+        }
       }
+    }
+    for (const [to, names] of this.ledOn) {
+      this.note(`the app leads on to ${to} from ${names.join("; ")}: those screens themselves were not opened`);
     }
     found.done = true;
     if (this.isOver()) this.note(this.stuck >= MOST_STUCK
@@ -232,7 +300,7 @@ class Round {
   /** An app that made no router: it does not start, or it does without the framework's router. */
   private endWithoutRouter(): void {
     const { found } = this.given;
-    if (this.judge("the start of the app", null)) {
+    if (this.judge(START, null)) {
       this.note("no screen was opened: the app does not use the router of @terpjs/react-core, so its screens are not known here");
     }
     found.done = true;
@@ -271,21 +339,26 @@ class Round {
 
   /** Open a route that no link led to with the ids of the example rows, the likely ones first. */
   private async openWithRow(route: Route): Promise<void> {
+    const { rows, api } = this.given;
+    const table = tableOf(route.path, rows.map(([path]) => path));
     const names = route.path.toLowerCase().split(/[^a-z0-9]+/).map((word) => word.replace(/id$/, "")).filter((word) => word.length > 2);
-    const fits = (path: string): number => names.filter((word) => path.toLowerCase().includes(word)).length;
-    const rows = [...this.given.rows].sort(([one], [other]) => fits(other) - fits(one));
-    for (const [, id] of rows) {
+    const fits = (path: string): number =>
+      path === table ? Infinity : names.filter((word) => path.toLowerCase().includes(word)).length;
+    for (const [path, id] of [...rows].sort(([one], [other]) => (fits(one) === fits(other) ? 0 : fits(other) - fits(one)))) {
       const address = route.path.split("/").map((part) => (isGap(part) ? id : part)).join("/");
-      if (await this.go(address, `${route.name}, with the id of an example row`, route, id)) return;
-      // It failed without asking for this id, so it does the same with the next one.
-      if (!this.given.api.calls.some((call) => call.address.includes(id))) break;
+      if (await this.go(address, `${route.name}, with the id of an example row`, route, { id, meant: path === table })) return;
+      if (this.shown !== "" && !this.misfits.has(route)) {
+        this.misfits.set(route, `: with the id of a row of ${path} ${this.shown.replace(/\.$/, "")}${GUESS}`);
+      }
+      // It stays loading without asking for this id, so it does the same with the next one.
+      if (this.shown === LOADS && !api.calls.some((call) => call.address.includes(id))) break;
     }
   }
 
   // ------------------------------------------------------------------ one screen
 
-  /** Open *address*, and say whether it was the screen it should be. A *guess* may not be. */
-  private async go(address: string, name: string, route: Route, guess?: string): Promise<boolean> {
+  /** Open *address*, and say whether it was the screen it should be. With an id that was *tried* it may not be. */
+  private async go(address: string, name: string, route: Route, tried?: Tried): Promise<boolean> {
     if (this.isOver()) return false;
     if (this.routeAt(this.pathname()) === route) {
       // The router would keep the screen that is open and only change its values.
@@ -294,33 +367,58 @@ class Round {
     }
     this.clear();
     this.push(address);
-    const why = await this.rest(guess);
-    if (guess !== undefined && this.isAnotherRow(guess, why)) return false;
+    const why = await this.rest(tried?.id);
+    this.open = name;
+    if (tried !== undefined && this.isAnotherRow(tried, why, route)) {
+      this.given.strays.length = 0;
+      watched.thrown = [];
+      this.guessed = true;
+      return false;
+    }
     await this.look(address, name, why, route);
+    this.guessed = false;
     return true;
   }
 
   private push(address: string): void {
+    this.leaving = { name: this.open, matches: shownRoutes() };
     // A form that asks before it is left is not asked.
     watched.router!.history.push(address, undefined, { ignoreBlocker: true });
   }
 
   /**
-   * Nobody led here: an id was tried. A refusal of that id says that it is none of these, and so
-   * does a screen that fails without asking for it, as `/wizard/:step` does.
+   * Nobody led here: an id was tried. A refusal of that id says that it is none of these. An id that is
+   * only a guess proves nothing at all, so a screen that fails with it is not judged either.
    */
-  private isAnotherRow(guess: string, why: string | null): boolean {
+  private isAnotherRow({ id, meant }: Tried, why: string | null, route: Route): boolean {
+    this.shown = "";
     const { calls } = this.given.api;
-    if (calls.some((call) => holed(call) || call.status >= 500)) return false;
-    const about = calls.filter((call) => call.address.includes(guess));
-    if (about.length > 0) return about.some((call) => call.status >= 400);
-    return why !== null || watched.thrown.length > 0 || this.shownError() !== null;
+    const refuses = (call: Call): boolean =>
+      call.address.includes(id) && call.known && !holed(call) && call.status >= 400 && call.status < 500;
+    if (calls.some((call) => isWrong(call) && !refuses(call))) return false;
+    if (calls.some(refuses)) return true;
+    if (meant || watched.denied) return false;
+    const after = this.consequences(why, false);
+    if (after.length > 0 && this.excuse(after, why, false) !== null) return false;
+    const there = this.routeAt(this.pathname());
+    if (after.length > 0) this.shown = after[0]!.what;
+    else if (there !== route) this.shown = `it leads to ${plain(this.pathname())}`;
+    return this.shown !== "";
   }
 
   /** Judge the screen that is open, and then the first row and each tab on it. */
   private async look(address: string, name: string, why: string | null, route: Route): Promise<void> {
+    this.open = name;
     const opened = this.judge(name, why, route.searches && !address.includes("?"));
-    if (route.state !== "opened") route.state = opened ? "opened" : "failed";
+    const there = this.routeAt(this.pathname());
+    const ledOn = there !== undefined && there.path !== route.path;
+    if (route.state !== "opened") route.state = !opened ? "failed" : ledOn ? "led on" : "opened";
+    if (ledOn) {
+      // The screen of the other route opens by itself. This may be the only way to its record.
+      if (there.gaps > 0 && !this.linked.has(there)) this.linked.set(there, [this.pathname(), name]);
+      if (route.own) this.ledOn.set(plain(this.pathname()), [...(this.ledOn.get(plain(this.pathname())) ?? []), name]);
+      return;
+    }
     if (!opened) return;
     const own = this.routes.filter((one) => one.state === "opened").map((one) => one.own);
     this.given.found.ownOpened = own.filter(Boolean).length;
@@ -335,7 +433,9 @@ class Round {
     this.clear();
     row.click();
     const from = `the first row on ${name}`;
-    this.judge(from, await this.rest());
+    const why = await this.rest();
+    this.open = from;
+    this.judge(from, why);
     const route = this.routeAt(this.pathname());
     if (route && !this.linked.has(route)) this.linked.set(route, [this.pathname(), from]);
     await this.back(address);
@@ -351,7 +451,8 @@ class Round {
       this.clear();
       tab.click();
       const why = await this.rest();
-      if (!this.judge(`${name}, tab "${label}"`, why)) return;
+      this.open = `${name}, tab "${label}"`;
+      if (!this.judge(this.open, why)) return;
       await this.back(address);
     }
   }
@@ -362,46 +463,78 @@ class Round {
     await this.rest();
   }
 
+  /** Begin with a new screen. What was heard since the last one was judged is told first. */
   private clear(): void {
-    this.given.api.calls = [];
-    this.given.strays.length = 0;
-    this.given.lacking.length = 0;
+    const { api, lacking } = this.given;
+    this.tellHeard(this.open);
+    this.before = this.seen();
+    api.calls = [];
+    lacking.length = 0;
     silent.length = 0;
     outside.length = 0;
-    watched.thrown = [];
     watched.denied = false;
+    this.beside = null;
   }
 
   /** Wait until nothing moves any more, and say what is still missing then. */
   private async rest(guess?: string): Promise<string | null> {
-    const { api, moves } = this.given;
+    const { api, moves, patience, answerMs, screenMs } = this.given;
     const start = performance.now();
-    const asked = api.asked;
+    const before = api.asked;
     let [seen, quiet, calm] = [-1, 0, 0];
-    for (;;) {
+    for (let turns = 0; ; turns += 1) {
       await this.given.importsSettled();
       await new Promise((turn) => setTimeout(turn, 0));
-      const missing = this.missing(guess);
-      quiet = moves.count === seen && api.open === 0 ? quiet + 1 : 0;
+      if (this.leaving !== null) {
+        // Until the router has the next screen, only the one that is left can fail.
+        if (watched.router!.state.status !== "pending" || shownRoutes() !== this.leaving.matches) this.leaving = null;
+        else this.tellHeard(this.leaving.name, true);
+      }
+      const open = api.open.filter((call) => !this.lasting.has(asked(call)));
+      const missing = this.missing(open.length > 0, guess);
+      quiet = moves.count === seen && open.length === 0 ? quiet + 1 : 0;
       calm = missing === null ? calm + 1 : 0;
       seen = moves.count;
       if (missing === null && (quiet >= QUIET || calm >= CALM)) return null;
-      if (api.asked - asked > MOST_REQUESTS) {
+      if (api.asked - before > MOST_REQUESTS) {
         this.stuck += 1;
         return `it does not stop asking: ${MOST_REQUESTS} requests and more`;
       }
-      if (quiet > this.given.patience || performance.now() - start > SCREEN_MS) {
+      const passed = performance.now() - start;
+      const isLong = missing === LOADS ? turns > patience : missing === WAITS && passed > answerMs;
+      if (isLong && this.goesOnBeside(open, passed > screenMs)) return null;
+      if (quiet > patience || passed > screenMs) {
         this.stuck += guess === undefined && !(missing === LOADS && silent.length > 0) ? 1 : 0;
         return missing;
       }
     }
   }
 
+  /** Whether the screen has opened though it still waits, and for what: this check may be the reason. */
+  private goesOnBeside(open: Call[], isLast: boolean): boolean {
+    if (!document.querySelector(marked("page")) || main().querySelector(SKELETON)) return false;
+    const content = showsContent();
+    if (open.length > 0) {
+      if (!content || (main().querySelector(LOADING) && !isLast)) return false;
+      for (const call of open) this.lasting.add(asked(call));
+      const requests = [...new Set(open.map((call) => `${call.method} ${plain(call.address)}`))].join(", ");
+      this.beside = `it shows its content and still waits for an answer: ${requests}`;
+      return true;
+    }
+    const good = this.given.api.calls.filter((call) => call.status > 0 && call.status < 400);
+    const again = good.find((call) => good.filter((other) => asked(other) === asked(call)).length >= AGAIN);
+    if (content) this.beside = "it still shows that it is loading, beside its content";
+    else if (again) {
+      this.beside = `it shows that it is loading and keeps asking ${again.method} ${plain(again.address)}: it waits for another answer, and no worker runs in this check`;
+    }
+    return this.beside !== null;
+  }
+
   /** What this screen still waits for. Nothing, once it failed: nothing more will come. */
-  private missing(guess?: string): string | null {
+  private missing(isAsking: boolean, guess?: string): string | null {
     const { api } = this.given;
     const { router } = watched;
-    if (api.open > 0) return "it still waits for an answer";
+    if (isAsking) return WAITS;
     if (watched.thrown.length > 0 || watched.denied) return null;
     if (router === undefined) return "the app has built no router";
     if (router.state.status === "pending") return "the router is still on its way";
@@ -416,59 +549,84 @@ class Round {
 
   /** Say what is wrong on the screen that is open. Whether it opened. */
   private judge(name: string, why: string | null, incomplete = false): boolean {
-    const { api, root, found } = this.given;
-    const wrong = api.calls.filter(isWrong);
+    const wrong = this.given.api.calls.filter(isWrong);
     for (const call of wrong) this.say(asWords(call), name, [call.line]);
     const after = this.consequences(why, wrong.length > 0);
-    const line = ({ thrown }: Consequence): string | null =>
-      thrown === undefined ? null : ownLine((thrown.error as Error | null)?.stack, root) ?? ownLine(thrown.stack, root);
-    const excuse = after.length > 0 ? this.excuse(after, why, incomplete && wrong.length === 0) : null;
-    if (excuse !== null) {
-      // With what went wrong: the excuse is for the whole screen, and it may explain only a part.
-      const faults = after.map((one) => one.what + (line(one) === null ? "" : ` at ${line(one)}`));
-      this.note(`${name}: ${[...new Set(faults)].join("; ")}; not judged, ${excuse}`);
-    } else {
-      for (const one of after) {
-        found.threw ||= one.thrown !== undefined;
-        this.say(one.what, name, [line(one)]);
-      }
-    }
+    this.tell(name, after, after.length > 0 ? this.excuse(after, why, incomplete && wrong.length === 0) : null);
+    watched.thrown = [];
+    this.tellHeard(name);
+    if (this.beside !== null) this.note(`${name}: ${this.beside}`);
     if (this.routeAt(this.pathname())) this.readLinks(name);
     return wrong.length === 0 && after.length === 0;
+  }
+
+  /** Say *faults* on the screen *name*, or name them with the *excuse* they have. */
+  private tell(name: string, faults: Consequence[], excuse: string | null): void {
+    const { root, found } = this.given;
+    const line = ({ thrown }: Consequence): string | null =>
+      thrown === undefined ? null : ownLine((thrown.error as Error | null)?.stack, root) ?? ownLine(thrown.stack, root);
+    if (excuse !== null) {
+      // With what went wrong: the excuse is for the whole screen, and it may explain only a part.
+      const told = faults.map((one) => one.what + (line(one) === null ? "" : ` at ${line(one)}`));
+      return this.note(`${name}: ${[...new Set(told)].join("; ")}; not judged, ${excuse}`);
+    }
+    for (const one of faults) {
+      found.threw ||= one.thrown !== undefined;
+      this.say(one.what, name, [line(one)]);
+    }
+  }
+
+  /**
+   * Tell what was heard and is not judged yet, on its own: nobody handled it, so no screen shows it, and
+   * it may come from a screen before this one. What a *screen* throws is its own.
+   */
+  private tellHeard(name: string, isScreen = false): void {
+    const { strays } = this.given;
+    const [now, before] = [this.seen(), this.before];
+    const both = { calls: [...before.calls, ...now.calls], outside: [...before.outside, ...now.outside] };
+    const isExplained = both.calls.some(isWrong);
+    const thrown = watched.thrown.splice(0).map((one) => ({ what: inWords(one.error) + (isScreen ? "" : HEARD), thrown: one }));
+    const unhandled = strays.splice(0)
+      .filter((stray) => (stray as Error | null)?.name !== "AbortError" && !(isExplained && isApiError(stray)))
+      .map((stray) => ({ what: `a failure is left unhandled: ${said(stray)}${HEARD}`, thrown: { error: stray, stack: "" } }));
+    for (const one of [...thrown, ...unhandled]) {
+      const guess = this.guessed ? "it may come from the screen before, which was opened with the id of something else" : null;
+      this.tell(name, [one], this.excuse([one], null, false, both) ?? guess);
+    }
   }
 
   /** What the screen itself shows of a failure, unless a wrong request already explains it. */
   private consequences(why: string | null, explained: boolean): Consequence[] {
     const thrown = watched.thrown.filter(({ error }) => !(explained && isApiError(error)));
-    if (thrown.length > 0) return thrown.map((one) => ({ what: `it throws ${said(one.error)}`, thrown: one }));
+    if (thrown.length > 0) return thrown.map((one) => ({ what: inWords(one.error), thrown: one, shown: isNotFound(one.error) }));
     if (explained) return [];
     const route = this.routeAt(this.pathname());
     if (watched.denied) return [{ what: `nobody may open it${route?.requires ?? ""}` }];
     if (this.routes.length > 0 && route === undefined) return [{ what: `it leads to ${this.pathname()}, which no route opens` }];
-    const refused = this.refusals().map(asWords);
+    const refused = this.given.api.calls.filter(isRefused).map(asWords);
     const answers = refused.length > 0 ? ` (${[...new Set(refused)].join("; ")})` : "";
     const error = this.shownError();
     if (error !== null) return [{ what: `it shows an error: ${plain(error)}${answers}`, shown: true }];
-    if (why !== null) return [{ what: `${why}${answers}` }];
-    return this.given.strays
-      .filter((stray) => (stray as Error | null)?.name !== "AbortError")
-      .map((stray) => ({ what: `it leaves a failure unhandled: ${said(stray)}`, thrown: { error: stray, stack: "" } }));
+    return why === null ? [] : [{ what: `${why}${answers}` }];
   }
 
-  private refusals(): Call[] {
-    return this.given.api.calls.filter(isRefused);
+  /** What the screen that is open now has asked for. */
+  private seen(): Seen {
+    return { calls: this.given.api.calls, outside: [...outside] };
   }
 
   /** Why a screen that failed says nothing about the app, where that is so. */
-  private excuse(after: Consequence[], why: string | null, incomplete: boolean): string | null {
-    const { api, lacking } = this.given;
-    for (const call of api.calls) {
+  private excuse(after: Consequence[], why: string | null, incomplete: boolean, seen = this.seen()): string | null {
+    const { lacking } = this.given;
+    const { calls } = seen;
+    for (const call of calls) {
       if (call.excuse !== null) return call.excuse;
       // As `backend-reads` has it: a declared error of a system that is not there on this machine.
       if (call.status > 500 && call.status <= 504) return `${asWords(call)}, which can be right on this machine`;
     }
-    if (outside.length > 0) return `it calls ${outside[0]}, and this check opens no connection`;
-    const refusals = this.refusals();
+    const [host] = seen.outside;
+    if (host !== undefined) return `it calls ${host}, and this check opens no connection`;
+    const refusals = calls.filter(isRefused);
     if (refusals.length > 0 && refusals.every(canBeRight) && after.every(({ shown, thrown }) => shown || isApiError(thrown?.error))) {
       const answers = [...new Set(refusals.map(asWords))].join("; ");
       const told = after.some(({ what }) => what.includes(answers));
@@ -477,12 +635,11 @@ class Round {
     if (why === LOADS && silent.length > 0) {
       return `it waits for a message from ${silent[0]}, and nothing arrives there in this check: ${STAND_IN}`;
     }
-    const names = after.map(({ thrown }) => missingName(thrown?.error));
-    const feature = names.find((name) => name !== undefined) ?? (after[0]?.thrown ? lacking[0] : undefined);
-    if (feature !== undefined) return `it needs ${feature}, which the test environment (jsdom) does not have: ${STAND_IN}`;
-    const name = after.map(({ thrown }) => unloadable(thrown?.error)).find((one) => one !== undefined);
-    if (name !== undefined) {
-      return `Node cannot load the package ${name} as the build does: add it to test.server.deps.inline in frontend/vitest.config.ts`;
+    const cause = after.map(({ thrown }) => causeHere(thrown?.error)).find((one) => one !== null);
+    if (cause !== undefined) return cause;
+    if (lacking.length > 0 && (after[0]?.thrown || why === LOADS)) return lacks(lacking[0]!);
+    if (this.leftOut.length > 0 && after.some(({ thrown }) => (thrown?.error as Error | null)?.name === "TypeError")) {
+      return `it may need the script of index.html that this check does not run: ${this.leftOut.join(", ")}`;
     }
     return incomplete && !watched.denied ? "it was opened without the values its route declares in the address" : null;
   }
@@ -554,28 +711,14 @@ class Round {
   }
 }
 
-/** Put the tags of the app's `index.html` on this page, and give the entry files it names. */
-function showPage(text: string): string[] {
-  const page = new DOMParser().parseFromString(text, "text/html");
-  const here = window.location.origin;
-  // From the folder of index.html, as Vite reads them, and not from the file of this check.
-  const entries = [...page.querySelectorAll('script[type="module"][src]')]
-    .map((script) => new URL(script.getAttribute("src")!, here)).filter(({ origin }) => origin === here);
-  for (const script of page.querySelectorAll("script")) script.remove();
-  for (const tag of ["documentElement", "body"] as const) {
-    for (const { name, value } of page[tag].attributes) document[tag].setAttribute(name, value);
-  }
-  document.head.append(...page.head.childNodes);
-  document.body.replaceChildren(...page.body.childNodes);
-  return entries.map(({ pathname }) => pathname);
-}
-
 function asWords(call: Call): string {
   const request = `${call.method} ${plain(call.address)}`;
   if (holed(call)) {
     return `${request} still holds a name in braces: give the client that value as params: { path: { ... } } (it answers ${call.status})`;
   }
-  return `${request} ${call.status === 0 ? call.said : `answers ${call.status} ${call.said}`}`.trim();
+  const answer = `${request} ${call.status === 0 ? call.said : `answers ${call.status} ${call.said}`}`.trim();
+  if (call.known) return answer;
+  return `${answer}: no operation of the API ${call.status === 405 ? `at this address takes ${call.method}` : "has this address"}`;
 }
 
 function routesOf(): Route[] {

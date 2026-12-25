@@ -4,7 +4,7 @@
  */
 import { inject, test, vi } from "vitest";
 
-import { openScreens, STUCK, type Found } from "./openScreens";
+import { ANSWER_MS, openScreens, SCREEN_MS, STUCK, type Found } from "./openScreens";
 import { likeABrowser, onThisMachine, ServedApi } from "./servedApi";
 
 vi.mock("../router", async (original) => (await import("./watch")).watchRouter(await original()));
@@ -18,6 +18,8 @@ declare module "vitest" {
       token: string | null;
       rows: [string, string][];
       page: string;
+      /** The folder that the server gives as it is. */
+      public: string;
       root: string;
       limit: number;
     };
@@ -61,7 +63,7 @@ test("every screen opens", { timeout: limit + 90_000 }, async ({ task }) => {
   likeABrowser(api.fetch);
   await openScreens({
     start: (entry) => import(/* @vite-ignore */ entry),
-    page, api, rows, root, strays, lacking, moves, found, limit, patience: STUCK,
+    page, api, rows, root, strays, lacking, moves, found, limit, patience: STUCK, answerMs: ANSWER_MS, screenMs: SCREEN_MS,
     importsSettled: vi.dynamicImportSettled,
   });
 });

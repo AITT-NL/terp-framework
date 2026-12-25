@@ -59,7 +59,11 @@ interface App extends Partial<RenderTerpAppOptions> {
 const kept = ["fetch", "Request", "XMLHttpRequest", "WebSocket", "EventSource", "scrollTo", "matchMedia"] as const;
 const before = new Map<string, unknown>();
 
-beforeEach(() => {
+beforeEach(async () => {
+  if ("./servedApi.ts" in parts) {
+    const { inNode } = await part<typeof ServedApi>("servedApi.ts");
+    if (inNode) inNode.run = (program) => void (0, eval)(program);
+  }
   for (const name of kept) before.set(name, (globalThis as Record<string, unknown>)[name]);
   window.history.replaceState(null, "", "/");
 });
@@ -336,13 +340,13 @@ describe("an app that works is green", () => {
     const Invited = () => <Page title="Invited"><ErrorState title="The link is not complete" /></Page>;
     const found = await open(
       { "/": Home, "/orders/:orderId": Order, "/wizard/:step": Step, "/a/:one/b/:two": Home, "/invited": [Invited, { search: ["code"] }] },
-      { rows: [["/api/v1/orders/", OTHER]], api: ORDERS },
+      { rows: [["/api/v1/orders/", OTHER]], api: { ...ORDERS, [`/api/v1/orders/${OTHER}`]: refused(404, "No such order.") } },
     );
     expect(said(found)).toEqual([]);
     expect(found.notes).toEqual([
       "/invited (View4): it shows an error: The link is not complete; not judged, it was opened without the values its route declares in the address",
       "/orders/:orderId (View1): not opened, no example row fits it",
-      `/wizard/:step (View2): not opened, no example row fits it: with the id of a row of /api/v1/orders/ it throws Error: There is no step <id>.${ASK_FOR_A_LINK}`,
+      `/wizard/:step (View2): not opened, no example row fits it: with the id of a row of /api/v1/orders/ it throws Error: There is no step <id>${ASK_FOR_A_LINK}`,
       "/a/:one/b/:two (View3): not opened, no link on a screen leads to it",
     ]);
     expect(found.ownOpened).toBe(1);
@@ -609,14 +613,15 @@ describe("an id that was only guessed proves nothing", () => {
     const Throws = planning(() => { throw new Error("There is no such person."); });
     const Shows = planning(() => <Page title="Planning"><ErrorState title="No such person" /></Page>);
     const Leaves = planning(() => <Navigate to={"/" as never} />);
-    const screens: Screens = { "/": Home, "/planning/:id": Throws, "/hours/:number": Shows, "/leave/:id": Leaves };
+    const screens: Screens = { "/": Home, "/planning/:id": Throws, "/hours/:id": Shows, "/leave/:id": Leaves };
     expect(await open(screens, { api, rows })).toMatchObject({ red: [], notes: [], own: 4, ownOpened: 4 });
+    window.history.replaceState(null, "", "/");
     const found = await open(screens, { api, rows: rows.slice(0, 1) });
     expect(found).toMatchObject({ red: [], own: 4, ownOpened: 1 });
     const tried = "not opened, no example row fits it: with the id of a row of /api/v1/orders/";
     expect(found.notes).toEqual([
-      `/planning/:id (View1): ${tried} it throws Error: There is no such person.${ASK_FOR_A_LINK}`,
-      `/hours/:number (View2): ${tried} it shows an error: No such person${ASK_FOR_A_LINK}`,
+      `/planning/:id (View1): ${tried} it throws Error: There is no such person${ASK_FOR_A_LINK}`,
+      `/hours/:id (View2): ${tried} it shows an error: No such person${ASK_FOR_A_LINK}`,
       `/leave/:id (View3): ${tried} it leads to /${ASK_FOR_A_LINK}`,
     ]);
   });
@@ -681,7 +686,7 @@ describe("a screen that still waits, beside its content", () => {
     };
     const found = await open({ "/": () => <Listens>Text</Listens>, "/next": Next, "/last": Next }, { api: { "/api/v1/news": never }, given: { answerMs: 1_500 } });
     expect(found).toMatchObject({ red: [], own: 3, ownOpened: 3 });
-    expect(found.notes).toEqual(["/ (View0): GET /api/v1/news?since=0 stays open beside what the screen shows, and its answer was not waited for"]);
+    expect(found.notes).toEqual(["/ (View0): it shows its content and still waits for an answer: GET /api/v1/news?since=0"]);
     expect(performance.now() - start).toBeLessThan(9_000);
   }, 60_000);
 
@@ -861,7 +866,11 @@ describe("the scripts of index.html", () => {
     return node!;
   }
   const page = (scripts: string) => PAGE.replace('<script type="module"', `${scripts}<script type="module"`);
-  const Set = () => <Page title="Set">{(window as { desk?: { name: string } }).desk!.name}</Page>;
+  let name: string | undefined;
+  const Set = () => {
+    name = (window as { desk?: { name: string } }).desk!.name;
+    return <Page title="Set">{name}</Page>;
+  };
 
   afterEach(() => {
     delete (window as { desk?: unknown }).desk;
@@ -870,9 +879,9 @@ describe("the scripts of index.html", () => {
   it("run before the entry: what is written there, and what the server has beside it", async () => {
     const node = await inNode();
     const read = vi.spyOn(node, "publicFile").mockImplementation((path) => (path === "/config.js" ? "window.desk.name += ' desk'" : null));
-    const found = await open({ "/": Set }, { given: { page: page('<script>window.desk = { name: "One" };</script><script src="/config.js"></script>') } });
+    const found = await open({ "/": Set }, { given: { page: page('<script>window.desk = { name: "One" };</script><script src="%BASE_URL%config.js"></script>') } });
     expect(found).toMatchObject({ red: [], notes: [], ownOpened: 1 });
-    expect(document.body.textContent).toContain("One desk");
+    expect(name).toBe("One desk");
     read.mockRestore();
   });
 
@@ -887,13 +896,13 @@ describe("the scripts of index.html", () => {
     ['<script src="/gone.js"></script>', "/gone.js"],
     ['<script src="https://maps.example.test/api.js"></script>', "https://maps.example.test/api.js"],
     ['<script type="module">window.desk = {};</script>', "a module written in the page"],
-  ])("one that is not run is named, and so is what misses it: %s", async (script, name) => {
+  ])("one that is not run is named, and so is what misses it: %s", async (script, source) => {
     await inNode();
     const Other = () => { throw new Error("Its own."); };
     const found = await open({ "/": Set, "/other": Other }, { given: { page: page(script) } });
     expect(only(found).what).toBe("it throws Error: Its own.");
     expect(found.notes).toEqual([
-      `index.html has a script that this check does not run: ${name}`,
+      `index.html has a script that this check does not run: ${source}`,
       expect.stringMatching(/^\/ \(View0\): it throws TypeError: .*; not judged, it may need the script of index\.html that this check does not run: /),
     ]);
   });
