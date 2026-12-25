@@ -9,6 +9,7 @@ import contextlib
 import http.client
 import importlib.util
 import json
+import math
 import pathlib
 import subprocess
 import sys
@@ -86,13 +87,13 @@ class App:
     def __init__(self, found: dict[str, Any]) -> None:
         self.found = found
 
-    def ask(self, method: str, path: str) -> tuple[int, str | None, Any]:
-        """The status, the excuse and the answer of one request with the administrator's token."""
+    def ask(self, method: str, path: str, header: str = "x-terp-excuse") -> tuple[int, str | None, Any]:
+        """The status, one header and the answer of one request with the administrator's token."""
         connection = http.client.HTTPConnection("127.0.0.1", self.found["port"], timeout=30)
         with contextlib.closing(connection):
             connection.request(method, path, headers={"authorization": f"Bearer {self.found['token']}"})
             answer = connection.getresponse()
-            return answer.status, answer.getheader("x-terp-excuse"), json.loads(answer.read())
+            return answer.status, answer.getheader(header), json.loads(answer.read())
 
 
 @contextlib.contextmanager
@@ -151,6 +152,13 @@ def test_a_failure_that_says_nothing_about_the_app_carries_its_reason(app, path,
     assert status == 500 and excuse is not None and excuse.startswith(said), excuse
 
 
+def test_an_address_that_no_operation_has_is_told_from_a_refusal(app):
+    """A screen may show a refusal, and never ask for what the app does not have."""
+    assert app is not None and "port" in app.found, "nothing serves an app to its screens"
+    told = {path: app.ask("GET", f"/api/v1/{path}", "x-terp-no-operation")[:2] for path in ("figures/refused", "figure", "tools/")}
+    assert told == {"figures/refused": (404, None), "figure": (404, "1"), "tools/": (200, None)}
+
+
 def test_the_reason_goes_to_the_request_that_has_it_and_not_to_one_beside_it(app):
     """A screen asks several things at once: one calls another host while the other fails by itself."""
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
@@ -177,6 +185,25 @@ def test_an_app_without_the_server_it_runs_with_is_told_how_to_add_it(monkeypatc
     told: dict[str, Any] = {}
     asyncio.run(child._serve(types.SimpleNamespace(), types.SimpleNamespace(write=lambda **found: told.update(found))))
     assert told["stopped"]["error"].endswith('uv add "uvicorn[standard]"') and not told["stopped"]["excused"], told
+
+
+def test_the_app_is_served_for_as_long_as_the_check_needs(tmp_path, monkeypatch):
+    """What it took to get ready had a clock of its own, which would end the process in the middle."""
+    import uvicorn
+
+    child = part("served_app")
+    done: list[Any] = []
+
+    async def serve(self, sockets):
+        done.append("served")
+        for one in sockets:
+            one.close()
+
+    monkeypatch.setattr(uvicorn.Server, "serve", serve)
+    opening = types.SimpleNamespace(app=None, root=tmp_path, admin=types.SimpleNamespace(token="t"), saved={})
+    report = types.SimpleNamespace(write=lambda **found: done.append(sorted(found)), end_after=done.append)
+    asyncio.run(child._serve(opening, report))
+    assert done == [["port", "saved", "token"], math.inf, "served"]
 
 
 def test_the_app_is_gone_when_the_check_lets_go_of_it(tmp_path):

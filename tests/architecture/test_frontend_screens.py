@@ -25,7 +25,7 @@ from tests.architecture.backend_reads_apps import figures, gone, part, write
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
 FAKE_NODE = """\
-import json, os, pathlib, time, urllib.request
+import json, os, pathlib, select, urllib.request
 
 handed = pathlib.Path(os.environ["TERP_SCREENS"])
 given = json.loads(handed.read_text(encoding="utf-8"))
@@ -41,7 +41,9 @@ pathlib.Path(os.environ["FAKE_SEEN"]).write_text(json.dumps({
 if text := os.environ.get("FAKE_REPORT"):
     pathlib.Path(given["report"]).write_text(text, encoding="utf-8")
 print("vitest stand-in ran", flush=True)
-time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
+# As `vitest.screens.config.ts` has it: the end of its input is the end of the check.
+if seconds := float(os.environ.get("FAKE_SLEEP", "0")):
+    select.select([0], [], [], seconds)
 """
 
 FOUND = {
@@ -265,7 +267,8 @@ time.sleep(600)
     assert list(scratch.iterdir()) == []
 
 
-def test_an_interrupt_of_terp_verify_ends_the_app_and_vitest(tmp_path, node, monkeypatch):
+@pytest.mark.parametrize("sent", [signal.SIGINT, signal.SIGTERM])
+def test_the_end_of_terp_verify_ends_the_app_and_vitest(tmp_path, node, sent):
     part("frontend_screens")
     scratch = tmp_path / "scratch"
     scratch.mkdir()
@@ -273,19 +276,26 @@ def test_an_interrupt_of_terp_verify_ends_the_app_and_vitest(tmp_path, node, mon
     verify = subprocess.Popen(
         [sys.executable, "-P", "-c", "from terp.cli import main; main()", "verify", "--profile", "full", "--only",
          "frontend-screens"],
-        cwd=root, env={**os.environ, "TMPDIR": str(scratch), "FAKE_SLEEP": "600"}, stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        cwd=root, env={**os.environ, "TMPDIR": str(scratch), "FAKE_SLEEP": "600"}, stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     until = time.monotonic() + 90
     while not (node.exists() and node.read_text(encoding="utf-8")) and time.monotonic() < until:
         time.sleep(0.05)
     seen = json.loads(node.read_text(encoding="utf-8"))
     app = next(iter(scratch.glob("*/report.json.pid"))).read_text(encoding="utf-8")
-    verify.send_signal(signal.SIGINT)
+    verify.send_signal(sent)
     try:
         verify.wait(30)
     finally:
         with contextlib.suppress(ProcessLookupError):
             verify.kill()
-    assert gone(seen["pid"]) and gone(int(app))
-    assert list(scratch.iterdir()) == []
+    try:
+        assert gone(seen["pid"]), "vitest goes on without the check"
+        assert gone(int(app))
+    finally:
+        for left in (seen["pid"], int(app)):
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(left, signal.SIGKILL)
+    # Nobody is left to remove the folder after the second.
+    assert sent == signal.SIGTERM or list(scratch.iterdir()) == []

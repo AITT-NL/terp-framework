@@ -63,6 +63,16 @@ describe("a request of the app", () => {
     expect([api.told("First order"), api.told("Second")]).toEqual([true, false]);
   });
 
+  it("knows each value that an answer holds, and not a part of one", async () => {
+    const { api } = await served(({ address }) => address.endsWith("text") ? new Response("late 12") : Response.json({
+      items: [{ status: "delivered", number: 7, open: true, gone: null, tags: ["to do"] }], total: 70,
+    }));
+    await fetch("/api/v1/orders/");
+    await fetch("/api/v1/text");
+    expect(["delivered", "7", "70", "to do", "late", "12"].filter((value) => !api.told(value))).toEqual([]);
+    expect(["deliver", "status", "0", "to", "lat", "", "true"].filter((value) => api.told(value))).toEqual([]);
+  });
+
   it("is signed in without the API, and tells where the app has its API", async () => {
     const { api, asked } = await served(() => Response.json({}));
     const session = await fetch("https://api.example.test/desk/api/v1/auth/refresh", { method: "POST" });
@@ -84,6 +94,13 @@ describe("a request of the app", () => {
     await fetch("/api/v1/%E0%A4%A");
     expect(api.calls[0]).toMatchObject({ status: 500, said: '{"detail":"No <id>"}', excuse: "this machine lacks it", address: "/api/v1/%E0%A4%A" });
     expect(api.told("No")).toBe(false);
+  });
+
+  it("tells an address that no operation has from a refusal", async () => {
+    const { api } = await served(({ address }) => Response.json({}, { status: 404, headers: address.endsWith("ordres") ? { "x-terp-no-operation": "1" } : {} }));
+    await fetch("/api/v1/ordres");
+    await fetch("/api/v1/orders/1");
+    expect(api.calls.map(({ known }) => known)).toEqual([false, true]);
   });
 
   it("gives an empty answer, a file and an endless stream as they are", async () => {
@@ -154,6 +171,27 @@ describe("the stand-ins for a browser", () => {
     expect(() => document.body.scrollIntoView()).not.toThrow();
     // A library that finds none asks through fetch; code that wants it is named, and reaches nobody.
     expect(typeof XMLHttpRequest).toBe("undefined");
+  });
+
+  it("have what every browser has and jsdom does not, as a property", async () => {
+    await served(() => Response.json({}));
+    await document.fonts.ready;
+    expect(document.fonts.check("1em Inter")).toBe(true);
+    expect(await document.fonts.load("1em Inter")).toEqual([]);
+    expect(window.visualViewport).toMatchObject({ width: window.innerWidth, height: window.innerHeight, scale: 1 });
+    expect(navigator.sendBeacon("https://stats.example.test/beat")).toBe(true);
+    const range = document.createRange();
+    expect([range.getClientRects().length, range.getBoundingClientRect().width]).toEqual([0, 0]);
+    const drawn = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    expect(drawn.getBBox()).toMatchObject({ x: 0, y: 0, width: 0, height: 0 });
+    const heard: string[] = [];
+    const animation = document.body.animate([], 100);
+    animation.onfinish = () => heard.push("onfinish");
+    animation.addEventListener("finish", () => heard.push("listener"));
+    animation.pause();
+    await animation.finished;
+    expect(heard).toEqual(["onfinish", "listener"]);
+    expect([animation.playState, document.body.getAnimations()]).toEqual(["finished", []]);
   });
 
   it.each(["ResizeObserver", "IntersectionObserver", "matchMedia", "WebSocket", "EventSource"])(

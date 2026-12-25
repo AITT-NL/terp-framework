@@ -51,7 +51,8 @@ interface App extends Partial<RenderTerpAppOptions> {
   /** What the API answers, by path. Everything else is a 404. */
   api?: Record<string, Answer>;
   rows?: [string, string][];
-  start?: () => Promise<unknown>;
+  /** Loads the entry file that the page names. */
+  start?: (entry: string) => Promise<unknown>;
   given?: Partial<Given>;
 }
 
@@ -70,7 +71,9 @@ afterEach(async () => {
     Object.assign(watched, { router: undefined, manifests: [], denied: false, thrown: [], roots: [] });
   }
   for (const [name, value] of before) Object.assign(globalThis, { [name]: value });
+  document.head.innerHTML = "";
   document.body.innerHTML = "";
+  for (const { name } of [...document.documentElement.attributes]) document.documentElement.removeAttribute(name);
 });
 
 /** Start an app of *screens* and open every one of them. */
@@ -85,7 +88,7 @@ async function open(screens: Screens, { nav, api = {}, rows = [], start, given, 
   const answers: Record<string, Answer> = { "/api/v1/me/": ADMIN, ...api };
   const served = new Served(async (address) => {
     const answer = answers[address.split("?")[0]!];
-    if (answer === undefined) return Response.json({ code: "not_found", detail: "Not found" }, { status: 404 });
+    if (answer === undefined) return Response.json({ code: "not_found", detail: "Not found" }, { status: 404, headers: { "x-terp-no-operation": "1" } });
     return typeof answer === "function" ? answer({ address }) : Response.json(answer);
   }, "a-token", "/nowhere", moved);
   likeABrowser(served.fetch);
@@ -244,6 +247,36 @@ describe("an app that works is green", () => {
     expect(only(await open({}, { start }))).toMatchObject({ what: "it throws Error: It breaks.", on: ["/broken (Broken)"] });
   });
 
+  it("does not take a link that is made of example text for a mistake", async () => {
+    const Links = () => (
+      <Page title="Links">
+        <Asks path="/api/v1/names" />
+        <a href="Example 1">Website</a>
+        <a href="https://Example 1">Domain</a>
+        <a href="https://">Nothing</a>
+        <Link to={"/tags/50%" as never}>A tag</Link>
+      </Page>
+    );
+    const Tag = () => <Page title="Tag">Text</Page>;
+    const found = await open({ "/": Links, "/tags/:tag": Tag, "/last": Home }, { api: { "/api/v1/names": { items: [{ name: "Example 1", tag: "50%" }] } } });
+    expect(said(found)).toEqual([]);
+    expect(found.ownOpened).toBe(3);
+  });
+
+  it("opens a route that only a row leads to, and takes the most exact route for an address", async () => {
+    const [opened, New] = [[] as string[], () => <Page title="New">Text</Page>];
+    const List = () => <Orders onRowClick={() => window.history.pushState(null, "", `/orders/${ROW}`)} />;
+    const Opened = () => {
+      const id = useRouteParam("orderId" as never) as string;
+      useEffect(() => void opened.push(id), [id]);
+      return <Order />;
+    };
+    const Start = () => <Page title="Start"><Link to={"/orders/new" as never}>New</Link></Page>;
+    const found = await open({ "/": Start, "/orders": List, "/orders/:orderId": Opened, "/orders/new": New }, { api: ORDERS });
+    expect(found).toMatchObject({ red: [], notes: [], own: 4, ownOpened: 4 });
+    expect(new Set(opened)).toEqual(new Set([ROW]));
+  });
+
   it("does not take a guessed id, or a route's missing search value, for a mistake", async () => {
     const Step = () => {
       const step = useRouteParam("step" as never) as string;
@@ -257,13 +290,34 @@ describe("an app that works is green", () => {
     );
     expect(said(found)).toEqual([]);
     expect(found.notes).toEqual([
-      expect.stringMatching(/^\/invited \(View4\): not judged, it was opened without the values its route declares .*The link is not complete/),
+      "/invited (View4): it shows an error: The link is not complete; not judged, it was opened without the values its route declares in the address",
       "/orders/:orderId (View1): not opened, no example row fits it",
       "/wizard/:step (View2): not opened, no example row fits it",
       "/a/:one/b/:two (View3): not opened, no link on a screen leads to it",
     ]);
     expect(found.ownOpened).toBe(1);
   }, 60_000);
+});
+
+describe("the start of the app", () => {
+  it("is what index.html says: each entry file, and the tags of the page", async () => {
+    const page = `<!doctype html><html lang="nl" data-look="calm"><head><meta name="app-version" content="1.2">
+      <script>window.never = true</script></head><body class="desk"><div id="root"></div>
+      <script type="module" src="./src/first.ts"></script><script type="module" src="src/main.tsx?v=1"></script>
+      <script type="module" src="https://cdn.example.test/a.js"></script><script src="/old.js"></script></body></html>`;
+    const seen: unknown[] = [];
+    await open({}, { given: { page }, start: async (entry) => {
+      const { documentElement: { lang, dataset }, body } = document;
+      seen.push([entry, lang, dataset.look, body.className, document.querySelector<HTMLMetaElement>("meta[name=app-version]")?.content, document.scripts.length]);
+    } });
+    expect(seen).toEqual(["/src/first.ts", "/src/main.tsx"].map((entry) => [entry, "nl", "calm", "desk", "1.2", 0]));
+  });
+
+  it("is not known where index.html names no entry file", async () => {
+    const found = await open({}, { given: { page: '<script type="module">import "/src/main.tsx";</script>' } });
+    expect(found).toMatchObject({ done: true, red: [], own: 0 });
+    expect(found.notes).toEqual(["no screen was opened: index.html has no module script with a `src`, which says what starts the app"]);
+  });
 });
 
 describe("what is wrong whoever opens the screen is red", () => {
@@ -306,9 +360,59 @@ describe("what is wrong whoever opens the screen is red", () => {
     expect(only(found).what).toMatch(/^GET \/api\/v1\/orders\/\{order_id\} still holds a name in braces: .*it answers 404/);
   });
 
-  it("an error state, with the refusal behind it", async () => {
-    const found = await open({ "/": () => <Asks path="/api/v1/nothing" /> });
-    expect(only(found).what).toMatch(/^it shows an error: .+ \(GET \/api\/v1\/nothing answers 404 /);
+  it("an error state over an address that no operation of the API has, and one without any refusal", async () => {
+    const Broken = () => <Page title="Broken"><ErrorState title="It broke" /></Page>;
+    const found = await open({ "/": () => <Asks path="/api/v1/nothing" />, "/broken": Broken });
+    expect(said(found)).toEqual([expect.stringMatching(/^it shows an error: .+ \(GET \/api\/v1\/nothing answers 404 /), "it shows an error: It broke"]);
+  });
+
+  it("a screen that stays loading over a refusal", async () => {
+    const Loads = () => {
+      const client = useTerpClient();
+      useEffect(() => void client.GET("/api/v1/mine" as "/api/v1/me/", {}), [client]);
+      return <Page title="Loads"><LoadingState /></Page>;
+    };
+    const found = await open({ "/": Loads }, { api: { "/api/v1/mine": refused(404, "Not yours.") } });
+    expect(only(found).what).toMatch(/^it shows that it is loading, and nothing is on its way \(GET \/api\/v1\/mine answers 404 /);
+  });
+
+  it("a list that never comes, a tab that throws, and a row that leads nowhere", async () => {
+    const never = Object.assign(new InMemoryDataViewRepository<OrderRow>([], { getRowId: (row) => row.id, getValue: (row) => row.name }), {
+      query: () => new Promise<never>(() => {}),
+    });
+    const List = () => (
+      <OverviewPage title="List">
+        <DataView<OrderRow> viewId="list" repository={never} columns={[{ id: "name", header: "Name", accessor: (row) => row.name }]} />
+      </OverviewPage>
+    );
+    const Breaks = () => { throw new Error("The tab breaks."); };
+    const Tabbed = () => (
+      <Page title="Tabbed">
+        <Tabs tabs={[{ value: "a", label: "A", content: "First" }, { value: "b", label: "B", content: <Breaks /> }, { value: "c", label: "C", content: "Third" }]} />
+      </Page>
+    );
+    const Lost = () => <Orders onRowClick={() => window.history.pushState(null, "", "/lost")} />;
+    const found = await open({ "/": Home, "/list": List, "/tabbed": Tabbed, "/orders": Lost });
+    expect(found.red.map(({ what, on }) => [what, ...on])).toEqual([
+      ["it shows that it is loading, and nothing is on its way", "/list (View1)"],
+      ["it throws Error: The tab breaks.", '/tabbed (View2), tab "B"'],
+      ["it leads to /lost, which no route opens", "the first row on /orders (View3)"],
+    ]);
+  });
+
+  it("a guessed id over which the API fails, or that never reaches it, once", async () => {
+    const Braces = () => {
+      useRouteParam("stepId" as never);
+      return <Asks path="/api/v1/steps/{step_id}" />;
+    };
+    const found = await open(
+      { "/": Home, "/orders/:orderId": Order, "/steps/:stepId": Braces },
+      { rows: [["/api/v1/orders/", ROW]], api: { [`/api/v1/orders/${ROW}`]: refused(500, "It fails.") } },
+    );
+    expect(found.red.map(({ what, on }) => [what.slice(0, 40), ...on])).toEqual([
+      ["GET /api/v1/orders/<id> answers 500 {\"co", "/orders/:orderId (View1), with the id of an example row"],
+      ["GET /api/v1/steps/{step_id} still holds ", "/steps/:stepId (View2), with the id of an example row"],
+    ]);
   });
 
   it("a screen that never finishes loading, one that shows no page, and one that does not stop asking", async () => {
@@ -354,7 +458,6 @@ describe("what is wrong whoever opens the screen is red", () => {
     };
     const found = await open({ "/": Links, "/redirects": Redirects }, { nav: [{ label: "Lost", to: "/lost" }, { label: "Empty", to: "" }, { label: "Home", to: "/" }] });
     expect(said(found).sort()).toEqual([
-      'a link leads to /lost, which no route opens',
       'a link leads to /ordres, which no route opens',
       'a menu entry leads to "", which no route opens',
       'a menu entry leads to "/lost", which no route opens',
@@ -365,12 +468,14 @@ describe("what is wrong whoever opens the screen is red", () => {
   it("an address written in the source that only looks like a row's", async () => {
     const Strip = () => (
       <Page title="Orders">
-        <ModuleNav items={[{ label: "All", to: "/" }, { label: "Late", to: "/orders/lat" }]} />
         <Link to={`/orders/${ROW}` as never}>First</Link>
+        <ModuleNav items={[{ label: "All", to: "/" }, { label: "Late", to: "/orders/lat" }]} />
         <Asks path="/api/v1/orders/" />
       </Page>
     );
-    const found = await open({ "/": Strip, "/orders/:orderId": Order }, { api: ORDERS });
+    // An answer holds a word that begins with the wrong address, as the right one often does.
+    const api = { ...ORDERS, "/api/v1/orders/": { items: [{ id: ROW, name: "First", status: "late" }] }, "/api/v1/orders/lat": refused(422, "No id.") };
+    const found = await open({ "/": Strip, "/orders/:orderId": Order }, { api });
     expect(only(found).on[0]).toMatch(/^\/orders\/lat, from "Late" on \/ \(View0\)$/);
     expect(found.ownOpened).toBe(2);
   });
@@ -408,12 +513,52 @@ describe("what says nothing about the app is named", () => {
     );
     expect(said(found)).toEqual([]);
     expect(found.notes).toEqual([
-      "/rates (View1): not judged, it calls rates.example.test, and this check opens no connection",
-      "/words (View2): not judged, it asks for /words.json, which is not served here",
-      "/mail (View3): not judged, it calls mail.example.test:25, and this check opens no connection",
-      expect.stringMatching(/^\/away \(View4\): not judged, GET \/api\/v1\/away answers 503 .*, which can be right on this machine$/),
+      expect.stringMatching(/^\/rates \(View1\): it throws TypeError: .*; not judged, it calls rates\.example\.test, and this check opens no connection$/),
+      expect.stringMatching(/^\/words \(View2\): it throws TypeError: .*; not judged, it asks for \/words\.json, which is not served here$/),
+      expect.stringMatching(/^\/mail \(View3\): it shows an error: .*; not judged, it calls mail\.example\.test:25, and this check opens no connection$/),
+      expect.stringMatching(/^\/away \(View4\): it shows an error: .*; not judged, GET \/api\/v1\/away answers 503 .*, which can be right on this machine$/),
     ]);
   });
+
+  it("another host that the app's code reached for with Node's own connections", async () => {
+    const { outside } = await part<typeof ServedApi>("servedApi.ts");
+    expect(outside, "nothing keeps what Node's own connections reached for").toBeDefined();
+    const Beats = () => {
+      outside.push("beats.example.test:443");
+      throw new Error("No beat.");
+    };
+    const found = await open({ "/": Home, "/beats": Beats, "/later": () => { throw new Error("Its own."); } });
+    expect(found.notes).toEqual(["/beats (View1): it throws Error: No beat.; not judged, it calls beats.example.test:443, and this check opens no connection"]);
+    expect(only(found).what).toBe("it throws Error: Its own.");
+  });
+
+  it.each([403, 404, 409])("a screen that shows a refusal which can be right for this person: %i", async (status) => {
+    const Throws = () => {
+      const client = useTerpClient();
+      const [failure, fail] = useState<unknown>(null);
+      useEffect(() => void client.GET("/api/v1/mine" as "/api/v1/me/", {}).then((answer) => unwrap(answer)).catch(fail), [client]);
+      if (failure) throw failure;
+      return <Page title="Throws">Text</Page>;
+    };
+    const found = await open({ "/": Home, "/mine": () => <Asks path="/api/v1/mine" />, "/throws": Throws }, { api: { "/api/v1/mine": refused(status, "No employee.") } });
+    expect(said(found)).toEqual([]);
+    const reason = `; not judged, GET /api/v1/mine answers ${status} {"code":"refused","detail":"No employee."}, which can be right for the administrator of this check`;
+    expect(found.notes).toHaveLength(2);
+    expect(found.notes[0]).toMatch(/^\/mine \(View1\): it shows an error: /);
+    expect(found.notes[1]).toMatch(/^\/throws \(View2\): it throws ApiError: /);
+    for (const note of found.notes) expect(note.endsWith(reason), note).toBe(true);
+  });
+
+  it("a package that Node cannot load as the build does, and no file of the app's own that is missing", async () => {
+    const modules = "/desk/frontend/node_modules";
+    const says = async (message: string) => open({}, { start: async () => { throw new Error(message); } });
+    const named = (name: string) => [expect.stringMatching(new RegExp(`^the start of the app: it throws .*; not judged, Node cannot load the package ${name} as the build does: add it to test\\.server\\.deps\\.inline in frontend/vitest\\.config\\.ts$`))];
+    expect(await says(`Unknown file extension ".css" for ${modules}/grid-lib/grid.css`)).toMatchObject({ red: [], notes: named("grid-lib") });
+    expect(await says(`Cannot find module '${modules}/@grid/lib/part' imported from ${modules}/@grid/lib/index.js`)).toMatchObject({ red: [], notes: named("@grid/lib") });
+    expect(await says(`Directory import '${modules}/grid-lib/part' is not supported resolving ES modules imported from ${modules}/grid-lib/index.js`)).toMatchObject({ red: [], notes: named("grid-lib") });
+    expect(said(await says(`Cannot find module '${modules}/grid-lib/gone' imported from /desk/frontend/src/main.tsx`))).toHaveLength(1);
+    expect(said(await says("Cannot find module '/src/gone' imported from /desk/frontend/src/main.tsx"))).toHaveLength(1);
+  }, 60_000);
 
   it("a screen that waits for the first message of a connection it opened, and no other that stays loading", async () => {
     const Live = () => {
@@ -430,7 +575,7 @@ describe("what says nothing about the app is named", () => {
     expect(only(found)).toMatchObject({ what: "it shows that it is loading, and nothing is on its way", on: ["/loads (View6)"] });
     expect(found.notes).toHaveLength(5);
     expect(found.notes[0]).toBe(
-      "/a (View1): not judged, it waits for a message from wss://api.example.test/live, and nothing arrives there in this check: put a stand-in in frontend/vitest.setup.ts",
+      "/a (View1): it shows that it is loading, and nothing is on its way; not judged, it waits for a message from wss://api.example.test/live, and nothing arrives there in this check: put a stand-in in frontend/vitest.setup.ts",
     );
   }, 60_000);
 
@@ -449,8 +594,8 @@ describe("what says nothing about the app is named", () => {
     const found = await open({ "/": Home, "/works": Works, "/draws": Draws }, { given: { lacking } });
     expect(said(found)).toEqual([]);
     expect(found.notes).toEqual([
-      expect.stringMatching(/^\/works \(View1\): not judged, it needs Worker, which .*frontend\/vitest\.setup\.ts$/),
-      expect.stringMatching(/^\/draws \(View2\): not judged, it needs HTMLCanvasElement's getContext\(\) method, which /),
+      expect.stringMatching(/^\/works \(View1\): it throws ReferenceError: .*; not judged, it needs Worker, which .*frontend\/vitest\.setup\.ts$/),
+      expect.stringMatching(/^\/draws \(View2\): it throws TypeError: .*; not judged, it needs HTMLCanvasElement's getContext\(\) method, which /),
     ]);
   });
 

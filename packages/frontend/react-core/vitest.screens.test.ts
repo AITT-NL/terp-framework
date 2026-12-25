@@ -2,12 +2,16 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { PassThrough } from "node:stream";
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 let app: string;
+let check: PassThrough;
 
 beforeEach(() => {
+  check = new PassThrough();
+  vi.spyOn(process, "stdin", "get").mockReturnValue(check as unknown as typeof process.stdin);
   app = mkdtempSync(join(tmpdir(), "terp-screens-"));
   vi.spyOn(process, "cwd").mockReturnValue(app);
   vi.stubEnv("TERP_SCREENS", join(app, "given.json"));
@@ -49,18 +53,23 @@ it("reads the app's code as its build does, without the server and the build", a
   expect(made).not.toHaveProperty("build");
 });
 
-it("takes the setup files of the app's tests, and nothing else of them", async () => {
+it("takes from the app's tests what lets its code load, and nothing that judges them", async () => {
   const { test } = await config({
     "vite.config.ts": 'export default { test: { setupFiles: "./not-this-one.ts" } };',
     "vitest.config.ts": `export default { define: { not: "this" }, test: {
       setupFiles: ["./one.ts", "./two.ts"], include: ["src/**/*.test.ts"], reporters: ["dot"], environment: "node",
       coverage: { enabled: true }, projects: [{ test: { name: "one" } }], pool: "forks",
+      globals: true, alias: { "virtual:own": "/own.ts" }, deps: { interopDefault: false },
+      server: { deps: { inline: ["grid-lib"] }, debug: { dump: true } },
+      environmentOptions: { jsdom: { url: "https://desk.example.test/start" } },
     } };`,
   });
   // The first one keeps the real fetch, before a stand-in of the app is in its place.
   expect(test.setupFiles.map((file: string) => file.replace(/.*src\/screens\//, ""))).toEqual([
-    "servedApi.ts", "./one.ts", "./two.ts",
+    "servedApi.ts", expect.stringMatching(/\/vitest\.screens\.network\.ts$/), "./one.ts", "./two.ts",
   ]);
+  expect(test).toMatchObject({ globals: true, alias: { "virtual:own": "/own.ts" }, deps: { interopDefault: false } });
+  expect(test.server).toEqual({ deps: { inline: ["grid-lib"] } });
   expect(test.include).toEqual([expect.stringMatching(/src\/screens\/screens\.tsx$/)]);
   // The test stands in node_modules, which Vitest leaves out by itself.
   expect(test.exclude).toEqual([]);
@@ -70,15 +79,26 @@ it("takes the setup files of the app's tests, and nothing else of them", async (
   });
   expect(test).not.toHaveProperty("coverage");
   expect(test).not.toHaveProperty("projects");
+  // The check opens "/" first, and an address of the app's tests may be another one.
+  expect(test).not.toHaveProperty("environmentOptions");
 });
 
 it("finds the setup files in vite.config.ts where that is the only one, and does without any", async () => {
   const one = await config({ "vite.config.mjs": 'export default { test: { setupFiles: "./setup.ts" } };' });
-  expect(one.test.setupFiles.slice(1)).toEqual(["./setup.ts"]);
-  expect((await config({ "vite.config.mjs": "export default {};" })).test.setupFiles).toHaveLength(1);
+  expect(one.test.setupFiles.slice(2)).toEqual(["./setup.ts"]);
+  expect((await config({ "vite.config.mjs": "export default {};" })).test.setupFiles).toHaveLength(2);
 });
 
 it("leaves nothing in the app, and nothing of it goes on when Vitest is ended", async () => {
   const { test } = await config({});
   expect(test).toMatchObject({ pool: "threads", fsModuleCache: false, watch: false });
+});
+
+it("ends Vitest when the check that started it is gone", async () => {
+  const exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
+  await config({});
+  await new Promise((turn) => setTimeout(turn, 20));
+  expect(exit).not.toHaveBeenCalled();
+  check.end();
+  await vi.waitFor(() => expect(exit).toHaveBeenCalled());
 });
