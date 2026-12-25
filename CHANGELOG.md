@@ -222,6 +222,13 @@ decision, 0001 onwards.
   the review work as for every rule. The examples and the review print the days. A rule about today
   or about hours stays in the service (ADR 0271).
 
+- **A webhook sends only an event that is declared public.** An event says with `visibility` who may
+  see its payload, and the default is `EventVisibility.INTERNAL`. The webhooks capability did not
+  look at it: it sent the payload of every event that a handler passed on, also a restricted one. It
+  now sends an event with `EventVisibility.PUBLIC` and nothing else. For another event the write
+  goes through, and the delivery log has a `blocked` attempt that says why. A new subscription to
+  such an event is a 422 with the code `webhook_event_not_public` (ADR 0051).
+
 - **A filter or sort declaration that cannot work is refused when the app starts.** `filterable`,
   `sortable` and `default_sort` took anything. Words where a `SortField` belongs made every request
   that sorts the list fail with a 500. A default order that `sortable` does not declare gave a 400
@@ -828,6 +835,12 @@ No check is sure to find these.
   the answer is sent, so the client waits for it. An error in the work behind the answer calls
   `release` for a key that is already completed. Drop the entry then, as the in-memory and the Redis
   store do.
+- **The app sends webhooks.** Look up each event that a handler passes to
+  `enqueue_webhook_deliveries`. Without `visibility=EventVisibility.PUBLIC` in its `EventDefinition`
+  it is no longer sent, and nothing turns red. Read its payload before you add that: everybody with
+  a subscription receives it. The app does not start with a public event that has a personal field.
+  Declare a second event for the webhook then, with little more than the id of the row, and let the
+  receiver ask the API for the rest. A delivery that was waiting during the upgrade is still sent.
 
 **Rules and screens**
 

@@ -1,6 +1,6 @@
 # ADR 0051 — Outbound webhooks: signed, SSRF-guarded delivery on the jobs/outbox seam
 
-- Status: Accepted
+- Status: Accepted. Amended on 2026-12-25: only an event that is declared public is sent.
 - Date: 2026-06-30
 - Phase: Phase 2 capabilities / production-readiness backlog ("Outbound webhooks /
   notifications", STATUS) — the first *consumer* built purely on the async ports.
@@ -150,3 +150,28 @@ the retry-then-dead-letter and network-error paths, and the deterministic skip /
 terminal outcomes — all with mocked HTTP). `apps/example/tests/test_webhooks_api.py` proves
 the wired composition (owner-scoped admin CRUD, the boundary SSRF refusal, the non-owner 403,
 and the note → signed-delivery loop). The full suite is green at 100% line coverage.
+
+## Amendment (2026-12-25): a webhook sends only an event that is declared public
+
+Every event has a visibility ([ADR 0008](0008-event-bus-catalog-and-typed-emit.md)), `internal` by
+default, and `EventVisibility` says that whatever carries a payload out of the app has to look at it
+first. The webhooks capability did not. It sent the payload of every event a handler passed to it,
+also of one declared `restricted`. The declaration read as a safeguard and was none.
+
+1. **`enqueue_webhook_deliveries` sends a `PUBLIC` event and nothing else.** For any other event the
+   job is enqueued without the payload and marked `withheld`. The worker records a `blocked` attempt
+   that names the reason, and does not retry. The payload is in neither the outbox nor the request.
+2. **The business write goes through.** Raising in the fan-out would have been louder, but it runs
+   in the transaction of the write: a subscription that an administrator adds could then stop
+   everybody's work. The delivery log is where somebody looks for a delivery that did not come.
+3. **A subscription to a hidden event is refused** with a 422 `webhook_event_not_public`, on a
+   create and on a change of its event. A name the catalog does not have is accepted as before,
+   because a receiver may be registered before the release that declares its event. A subscription
+   from before this change can still be paused, changed and deleted.
+4. **There is no escape hatch.** Whoever wants to send an event declares it public, and that is one
+   word in the control plane, where a reviewer sees it. A public payload may not have a personal
+   field ([ADR 0190](0190-a-field-declares-itself-personal.md)). An app that has to tell a receiver
+   about such a row sends a second event with the id, and the receiver reads the row through the
+   API with its own rights.
+
+A job that was in the outbox before the upgrade has no mark and is sent once, as it would have been.

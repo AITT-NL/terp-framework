@@ -55,11 +55,10 @@ def _is_dotted_token(value: str) -> bool:
 class EventVisibility(str, Enum):
     """Who may see an event's payload (a typed object, never a bare string).
 
-    The axis an outward relay/broadcaster MUST check before surfacing a payload. It
-    is **advisory metadata, not yet an enforced gate**: the in-process bus relays only
-    to backend handlers, so no outward relay exists to enforce it today — a future
-    realtime/broker adapter is responsible for honoring it (failing closed on a
-    non-``PUBLIC`` payload). One half is enforced where the event is declared: a
+    The axis an outward relay/broadcaster MUST check before surfacing a payload, failing
+    closed on a non-``PUBLIC`` one. The webhooks capability does: it sends a ``PUBLIC``
+    event and nothing else (ADR 0051). The in-process bus relays only to backend handlers,
+    so it asks nothing. The other half is enforced where the event is declared: a
     ``PUBLIC`` event's payload schema may not declare a personal field (ADR 0190).
     """
 
@@ -204,6 +203,11 @@ def configure_events(
     _active_dispatcher = dispatcher if dispatcher is not None else _noop_dispatcher
 
 
+def active_event_catalog() -> EventCatalog:
+    """The catalog the event runtime currently enforces (set by ``create_app``)."""
+    return _active_catalog
+
+
 def set_event_dispatcher(dispatcher: EventDispatcher) -> None:
     """Install just the event *dispatcher*, keeping the active catalog (capability hook)."""
     global _active_dispatcher
@@ -320,6 +324,7 @@ __all__ = [
     "EventEnvelope",
     "EventError",
     "EventVisibility",
+    "active_event_catalog",
     "configure_events",
     "emit",
     "reset_events_runtime",

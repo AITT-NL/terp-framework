@@ -997,6 +997,21 @@ def test_a_subscription_to_an_event_that_is_not_public_is_refused(
         assert paused.event == _DOC_CREATED.name and paused.active is False
 
 
+def test_a_subscription_from_before_can_still_be_paused(engine: Engine) -> None:
+    """A form sends every field back, also the event it did not change. Pausing the receiver of
+    an event that is no longer sent is what its owner wants to do."""
+    hidden = dataclasses.replace(_DOC_CREATED, visibility=EventVisibility.INTERNAL)
+    configure_events(EventCatalog([hidden]))
+    sub_id = _add_subscription(engine, event=hidden.name)
+    with WriteGuardedSession(engine) as session:
+        paused = WebhookSubscriptionService().update(
+            session,
+            sub_id,
+            WebhookSubscriptionUpdate(event=hidden.name, active=False, version=1),
+        )
+    assert paused.active is False
+
+
 def test_a_subscription_to_a_name_the_catalog_does_not_have_is_kept(engine: Engine) -> None:
     """An app may register a receiver before the release that declares the event."""
     configure_events(EventCatalog([_DOC_CREATED]))
