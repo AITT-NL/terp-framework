@@ -45,6 +45,10 @@ option. The check runs in `full` and `release` as before, and not in `quick`.
 - **A press, or a link on the page, leads to a page that this person may not open**, because the route names
   a role or a permission.
 
+Two buttons in one row of a list are two findings, also when they send the same request. The same button in the
+next row is not a second one. What the row or the API says is left out of its name for that, and so is a word
+with a digit: "Remove" stays of "Remove Big order".
+
 Each is said once, with the screens it is on, the right that is needed, a line of the app's code where there
 is one, and the lines that repair it:
 
@@ -87,7 +91,14 @@ The two rounds do not run at the same time, and they are two runs of Vitest.
   does not have that to spare.
 
 The second round is left out where the first did not open the app. It has five minutes at most, within the ten
-of the check. Whatever keeps it from its end is a note.
+of the check. Whatever keeps it from its end is a note:
+
+- **A screen did not open for this person**, and the first round did not say that already. The note has how many,
+  and names three. A page that asks for a role or a permission they do not have is what an app should have, so it is
+  not in the note, unless no page of the app's own opens for them.
+- **Not every button was pressed, or not every link followed**, because the time was over or five screens did not
+  come to rest. The note has how many screens or links, with the ones that were not opened at all.
+- **A page did not open again**, before its first press or after one.
 
 An app with one role has no lowest one, and nothing is pressed. An app that does not use
 `terp.capabilities.auth` cannot tell its people apart here. That is a note.
@@ -143,7 +154,12 @@ when they press.
   other than the first, or in a part of the page that another button unfolds, is not.
 - A write that the app does not wait for (`void client.POST(...)`) is told without its line: what called it is gone.
 - A control that is no `<button>`, or that listens to the pointer and not to a click, is not pressed.
-- A write that comes a while after the press is not seen.
+- A write that comes a while after the press is not seen. When the app sends a refused write once more by itself, and
+  only after the page was opened again, that write counts as one the page sends by itself. Then nothing is said of the button.
+- What is hidden is known by an attribute (`hidden`, `inert`, `aria-hidden`), or by `display` or `visibility` in the
+  element's own `style`. A style sheet is not asked.
+- A name with a value that neither the row nor the API says, such as the name of a month, differs from row to
+  row. That button is told for each row.
 - A form that refuses the plain values does not send anything, and nothing is said of its button.
-- A page about a row that this person cannot see does not open for them, so its buttons are not pressed.
+- A page about a row that this person cannot see does not open for them, so its buttons are not pressed. The note says so.
 - A language, a look or a setting that a press changes stays for the next screens.

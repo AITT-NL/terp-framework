@@ -299,7 +299,8 @@ decision, 0001 onwards.
   it. So `frontend-screens` opens the app a second time, as somebody with its lowest role, fills in the
   forms and presses the buttons on its pages. Red are a write that the guard of a module refuses, and a
   button or link to a page that this person may not open. The report names the button, the right it
-  needs, and the lines that repair it. A disabled button, or a sentence in its place, is fine (ADR 0272).
+  needs, and the lines that repair it. A disabled button, or a sentence in its place, is fine. A screen that
+  does not open for this person is a note (ADR 0272).
 
 - **The sign-in screen says why it did not work.** It told everybody to check their credentials,
   also after too many attempts, when the server failed and when no answer came. It now says to wait
