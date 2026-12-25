@@ -348,6 +348,15 @@ def test_each_way_a_mutant_ends_is_caught_not_noticed_or_no_verdict(tmp_path: pa
 
 
 @pytest.mark.usefixtures("_scratch_contracts")
+def test_a_process_may_keep_what_it_compiled(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Also where the shell says otherwise: each process would compile the rewritten files again."""
+    monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
+    mutmut = _Mutmut({1: 1})
+    assert _asked(tmp_path, mutmut, 1)["caught"] == 1
+    assert not mutmut.env.get("PYTHONDONTWRITEBYTECODE"), "Python reads an empty value as none"
+
+
+@pytest.mark.usefixtures("_scratch_contracts")
 def test_a_mutant_that_was_asked_and_has_no_result_is_no_answer(tmp_path: pathlib.Path) -> None:
     found = _asked(tmp_path, _Mutmut({1: 1, 2: None, 3: 0}, exit_code=124), 3, minutes=7)
     assert found["problem"] == (

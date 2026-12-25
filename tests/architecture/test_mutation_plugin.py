@@ -143,6 +143,25 @@ def test_every_process_hands_over_what_its_tests_used(tmp_path: pathlib.Path) ->
     assert code == 0, said
 
 
+def test_the_rewritten_code_is_compiled_once_before_a_worker_starts(tmp_path: pathlib.Path) -> None:
+    """mutmut writes a long function once for each of its mutants, so a file can grow to many times
+    its size. Compiling such a file in every worker at the same time takes more memory than there is."""
+    suite = _Suite(tmp_path)
+    module = suite.where / "src/long.py"
+    module.parent.mkdir()
+    module.write_text("answer = 42\n", encoding="utf-8")
+    (suite.where / "test_compiled.py").write_text(
+        "import importlib.util\nimport pathlib\n\n\ndef test_compiled():\n"
+        f"    there = pathlib.Path(importlib.util.cache_from_source({str(module)!r})).exists()\n"
+        "    assert there, 'not compiled'\n", encoding="utf-8",
+    )
+    # A mutant's process leaves it to the two runs of the whole suite before it.
+    code, said = suite.run("package.module.x_f__mutmut_1", "test_compiled.py")
+    assert code == 1 and "not compiled" in said, said
+    code, said = suite.run("stats", "-n", "2", "test_compiled.py")
+    assert code == 0 and "1 passed" in said and "skipped" not in said, said
+
+
 def test_a_system_that_does_not_say_what_a_process_uses_notes_the_programs_alone(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
