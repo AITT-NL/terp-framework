@@ -193,6 +193,10 @@ def test_the_full_profile_is_the_template_ci_surface() -> None:
         # had a boundary the claim did not cover. No workflow change propagates it:
         # the template's CI runs `terp verify --profile full` and delegates the list.
         "package-boundaries",
+        # Does a call leave out an argument its function needs? The TypeScript half has its
+        # type check; a Python call that cannot work was found by whoever pressed the button
+        # (ADR 0256). Only calls that fail whenever they run, never the types in general.
+        "backend-calls",
         # Is every distribution the app imports one it declares? No Terp rule can
         # answer it — the import-name to distribution-name mapping needs installed
         # metadata — so it is delegated to deptry, and it is BLOCKING here rather
@@ -3653,7 +3657,7 @@ def test_the_dependency_hygiene_runner_is_reached_through_the_dispatch(
         lambda root: (0, "note: reached the runner"),
     )
     monkeypatch.setitem(
-        PROFILES, "quick", (verify_module._DEPENDENCY_HYGIENE,)
+        PROFILES, "quick", (verify_module.DEPENDENCY_HYGIENE,)
     )
     with pytest.raises(SystemExit) as excinfo:
         main(["verify", "--profile", "quick", "--root", str(tmp_path), "--format", "json"])

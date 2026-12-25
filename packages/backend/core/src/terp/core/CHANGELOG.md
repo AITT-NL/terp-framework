@@ -250,6 +250,14 @@ decision, 0001 onwards.
   `environment` stands beside them. With `--app` it also names the file types an upload may be.
   Every key that was there keeps its name and its meaning.
 
+- **`terp verify` finds a Python call that cannot work.** The new check `backend-calls` runs in
+  `quick`, `full` and `release`. It is red for a call that leaves out an argument, passes one too
+  many, names one the function does not have, or gives one twice, such as `self._save(session, row)`
+  without its action. Such a line fails each time it runs, and nothing said so until somebody pressed
+  the button. A file that is no valid Python is red too. The check takes 0.2 to 0.3 seconds. It does
+  not check types: a wrong type of argument, or a schema made without a required field, passes. So
+  does a wrong call to a function behind a decorator such as `@contextmanager` (ADR 0256).
+
 - **`terp verify` opens every read of the app once.** The new check `backend-reads` runs in `quick`,
   `full` and `release`. It starts the app on an empty scratch database, asks each GET operation as an
   administrator, saves two example rows through each POST operation of the app's modules, and asks
@@ -538,6 +546,20 @@ decision, 0001 onwards.
   in `__init__`, in a subclass, or by an assignment after the class. Such a list worked, but the
   class itself declares no such field. Declare both in the body of the same class, or make `sortable`
   a `property`. A shared base that only names the order can leave `model` to its subclasses.
+- **`terp verify` is red in the new check `backend-calls` until the app has `ty`:** run
+  `uv add --dev "ty>=1.5.0,<1.6"` and commit `pyproject.toml` and `uv.lock`. `copier update` brings
+  the same line in `pyproject.toml`; run `uv lock` after it. It is red in `quick`, `full` and
+  `release`, from the update of `terp-cli` on. Nothing changes in the running app or its image.
+- **Then `backend-calls` names each call that cannot work**, with its file and line. Correct the call.
+  `uv run terp guide api --only BaseService._save` prints the signature of a framework method. Files
+  in a folder `tests` are left out.
+- **A comment `# ty: ignore` without a rule is red in the same check**, and so is one that names a rule
+  of the check, and `no_type_check`. Remove it, or name the other rule it is there for:
+  `# ty: ignore[invalid-assignment]`. Your own `[tool.ty]` stays for your editor.
+- **An import of a module of `terp` that is not installed is red there too**, also inside a `try`: the
+  check cannot judge a call to it. Add the package to the dependencies, or remove the import.
+- **If the check is wrong about a call that works**, write `cast(Any, function)(...)`, with
+  `from typing import Any, cast`.
 - **`terp verify` turns red in the new check `backend-reads` when a read does not open**, or when a
   create fails on an example that fits its fields. That is an unhandled error, a 500, a list that
   refuses its own sort or filter, or no answer within 20 seconds. It is red in `quick`, `full` and
