@@ -332,6 +332,7 @@ export function likeABrowser(fetch: typeof globalThis.fetch): void {
     });
   fill(Element.prototype, {
     scrollIntoView: nothing, scrollTo: nothing, scroll: nothing, scrollBy: nothing, animate, getAnimations: () => [],
+    checkVisibility: () => true,
   });
   fill(HTMLElement.prototype, { showPopover: nothing, hidePopover: nothing, togglePopover: () => false });
   if (!("innerText" in HTMLElement.prototype)) {

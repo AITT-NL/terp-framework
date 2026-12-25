@@ -10,7 +10,7 @@
 import { causeHere, isNotFound, lacks, STAND_IN, thrown as inWords, said } from "./causes";
 import { showPage } from "./page";
 import { NO_ANSWER, outside, ownLine, plain, silent, type Call, type ServedApi } from "./servedApi";
-import { watched, type Thrown } from "./watch";
+import { shownRoutes, watched, type Thrown } from "./watch";
 
 /** One thing that is wrong, said once for all the screens it is on. */
 export interface Finding {
@@ -118,9 +118,6 @@ const main = (): Element => document.querySelector("main") ?? document.body;
 const words = (element: Element | null): string => (element?.textContent ?? "").replace(/\s+/g, " ").trim();
 const isGap = (part: string): boolean => /^[:$]/.test(part);
 
-/** The routes whose screens the router shows now, which are the old ones while it is on its way. */
-const shownRoutes = (): string => watched.router!.state.matches.map(({ id }) => id).join();
-
 /** Whether the screen shows more than its title and that it is loading. */
 function showsContent(): boolean {
   const copy = main().cloneNode(true) as Element;
@@ -154,28 +151,30 @@ function pattern(path: string): RegExp {
   return new RegExp(`^${parts.join("")}/?$`, "i");
 }
 
-/** The parts of *path* that have a name, in small letters and digits. */
-const segments = (path: string): string[] =>
-  path.split("/").filter((part) => part !== "" && !/[:${]/.test(part)).map((part) => part.toLowerCase().replace(/[^a-z0-9]/g, ""));
+/** *name* in small letters, whole and from each next word on: `editOrder` gives `editorder` and `order`. */
+function tails(name: string): string[] {
+  const words = name.split(/(?<=[a-z0-9])(?=[A-Z])|[^A-Za-z0-9]+/).filter(Boolean).map((word) => word.toLowerCase());
+  return words.map((_, number) => words.slice(number).join(""));
+}
 
 /**
  * The one table, by the path that saves its rows, whose ids *route* takes: the name of its gap says so,
- * as `orderId` does, or for a bare `id` the part before it. A word that all the paths share, as the
- * name of a module, points to none of them.
+ * as `orderId` and `editOrder` do, or for a bare `id` the part before it. A word that all the paths
+ * share, as the name of a module, points to none of them.
  */
 export function tableOf(route: string, paths: readonly string[]): string | undefined {
   const parts = route.split("/").filter(Boolean);
   const place = parts.findIndex(isGap);
-  const [, named] = /^(.*?)_?id$/i.exec(parts[place]!.slice(1)) ?? [];
-  if (named === undefined) return undefined;
-  const [word = ""] = segments(named || (parts[place - 1] ?? ""));
-  const stem = word.replace(/y$/, "");
-  if (stem.length < 3) return undefined;
-  // How much of the name of the table the word is, so `tool` fits `tools` better than `tool_loans`.
-  const fit = (path: string): number => Math.max(0, ...segments(path)
-    .filter((part, number, all) => number === all.length - 1 || !paths.every((other) => segments(other).includes(part)))
-    .map((part) => (part.includes(stem) ? stem.length / part.length : 0)));
-  const best = Math.max(...paths.map(fit));
+  const name = parts[place]!.slice(1).replace(/(^|_)id$|I[dD]$/, "") || (parts[place - 1] ?? "");
+  const stems = tails(name).map((tail) => tail.replace(/y$/, "")).filter((stem) => stem.length > 2);
+  const named = (path: string): string[] => path.split("/").filter((part) => part !== "" && !part.includes("{"));
+  // How much of the name of the table that is. At most the end of a plural is left over.
+  const fit = (path: string): number => Math.max(0, ...named(path)
+    .filter((part, number, all) => number === all.length - 1 || !paths.every((other) => named(other).includes(part)))
+    .flatMap((part) => tails(part).flatMap((tail) => stems
+      .filter((stem) => tail.startsWith(stem) && tail.length - stem.length <= 3)
+      .map((stem) => stem.length / part.length))));
+  const best = Math.max(0, ...paths.map(fit));
   const fitting = paths.filter((path) => fit(path) === best);
   return best > 0 && fitting.length === 1 ? fitting[0] : undefined;
 }
@@ -225,7 +224,7 @@ class Round {
   private leftOut: string[] = [];
   /** The screen that is open, and the one that is left while the router is still on its way. */
   private open = START;
-  private leaving: { name: string; matches: string } | null = null;
+  private left = START;
   /** What the screen before this one asked for: a failure can be heard that late. */
   private before: Seen = { calls: [], outside: [] };
   /** What this screen still waits for beside its content. */
@@ -254,8 +253,7 @@ class Round {
     }
     for (const name of leftOut) this.note(`index.html has a script that this check does not run: ${name}`);
     // The page goes on after a script that fails, and so does the app.
-    watched.thrown.push(...thrown.map((error) => ({ error, stack: "" })));
-    this.tellHeard(START, true);
+    this.tellThrown(START, thrown.map((error) => ({ error, stack: "" })));
     try {
       for (const entry of entries) await given.start(entry);
     } catch (error) {
@@ -381,7 +379,8 @@ class Round {
   }
 
   private push(address: string): void {
-    this.leaving = { name: this.open, matches: shownRoutes() };
+    this.left = this.open;
+    watched.from = shownRoutes() ?? null;
     // A form that asks before it is left is not asked.
     watched.router!.history.push(address, undefined, { ignoreBlocker: true });
   }
@@ -466,6 +465,7 @@ class Round {
   /** Begin with a new screen. What was heard since the last one was judged is told first. */
   private clear(): void {
     const { api, lacking } = this.given;
+    this.tellThrown(this.open, watched.thrown.splice(0));
     this.tellHeard(this.open);
     this.before = this.seen();
     api.calls = [];
@@ -485,11 +485,8 @@ class Round {
     for (let turns = 0; ; turns += 1) {
       await this.given.importsSettled();
       await new Promise((turn) => setTimeout(turn, 0));
-      if (this.leaving !== null) {
-        // Until the router has the next screen, only the one that is left can fail.
-        if (watched.router!.state.status !== "pending" || shownRoutes() !== this.leaving.matches) this.leaving = null;
-        else this.tellHeard(this.leaving.name, true);
-      }
+      this.tellThrown(this.left, watched.thrown.filter(({ isLeft }) => isLeft));
+      watched.thrown = watched.thrown.filter(({ isLeft }) => !isLeft);
       const open = api.open.filter((call) => !this.lasting.has(asked(call)));
       const missing = this.missing(open.length > 0, guess);
       quiet = moves.count === seen && open.length === 0 ? quiet + 1 : 0;
@@ -576,20 +573,25 @@ class Round {
     }
   }
 
-  /**
-   * Tell what was heard and is not judged yet, on its own: nobody handled it, so no screen shows it, and
-   * it may come from a screen before this one. What a *screen* throws is its own.
-   */
-  private tellHeard(name: string, isScreen = false): void {
+  /** Tell what nobody handled and is not told yet, on its own: no screen shows it, and it can come late. */
+  private tellHeard(name: string): void {
     const { strays } = this.given;
-    const [now, before] = [this.seen(), this.before];
-    const both = { calls: [...before.calls, ...now.calls], outside: [...before.outside, ...now.outside] };
-    const isExplained = both.calls.some(isWrong);
-    const thrown = watched.thrown.splice(0).map((one) => ({ what: inWords(one.error) + (isScreen ? "" : HEARD), thrown: one }));
+    const isExplained = [...this.before.calls, ...this.given.api.calls].some(isWrong);
     const unhandled = strays.splice(0)
       .filter((stray) => (stray as Error | null)?.name !== "AbortError" && !(isExplained && isApiError(stray)))
       .map((stray) => ({ what: `a failure is left unhandled: ${said(stray)}${HEARD}`, thrown: { error: stray, stack: "" } }));
-    for (const one of [...thrown, ...unhandled]) {
+    this.tellEach(name, unhandled);
+  }
+
+  /** Tell what the screen *name* threw when it was not judged any more. */
+  private tellThrown(name: string, thrown: Thrown[]): void {
+    this.tellEach(name, thrown.map((one) => ({ what: inWords(one.error), thrown: one })));
+  }
+
+  private tellEach(name: string, faults: Consequence[]): void {
+    const [now, before] = [this.seen(), this.before];
+    const both = { calls: [...before.calls, ...now.calls], outside: [...before.outside, ...now.outside] };
+    for (const one of faults) {
       const guess = this.guessed ? "it may come from the screen before, which was opened with the id of something else" : null;
       this.tell(name, [one], this.excuse([one], null, false, both) ?? guess);
     }

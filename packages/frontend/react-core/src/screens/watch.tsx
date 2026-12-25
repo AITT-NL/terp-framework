@@ -16,6 +16,8 @@ import type * as Router from "../router";
 export interface Thrown {
   error: unknown;
   stack: string;
+  /** The router was still on its way to the next screen, so the one that is left threw it. */
+  isLeft?: boolean;
 }
 
 export const watched = {
@@ -25,7 +27,12 @@ export const watched = {
   denied: false,
   thrown: [] as Thrown[],
   roots: [] as Client.Root[],
+  /** The routes that were shown when the router was last sent to an address. */
+  from: null as string | null,
 };
+
+/** The routes whose screens the router shows now, which are the old ones while it is on its way. */
+export const shownRoutes = (): string | undefined => watched.router?.state.matches.map(({ id }) => id).join();
 
 export function watchRouter(real: typeof Router): typeof Router {
   return {
@@ -48,7 +55,8 @@ export function watchRouter(real: typeof Router): typeof Router {
 export function watchRoots(real: typeof Client): typeof Client {
   const createRoot: typeof Client.createRoot = (host, options) => {
     const keep = (error: unknown, info: ErrorInfo) => {
-      watched.thrown.push({ error, stack: info.componentStack ?? "" });
+      const isLeft = watched.router?.state.status === "pending" && shownRoutes() === watched.from;
+      watched.thrown.push({ error, stack: info.componentStack ?? "", isLeft });
     };
     const root = real.createRoot(host, { ...options, onCaughtError: keep, onUncaughtError: keep });
     watched.roots.push(root);

@@ -257,11 +257,11 @@ def dies():
     monkeypatch.setenv("FAKE_REPORT", _report(FOUND | {"red": [
         {"what": "it shows an error: Sorry (GET /api/v1/a gets no answer: TypeError: fetch failed)", "on": ["/a (A)"], "lines": []},
         {"what": "it throws Error: no", "on": ["/b (B)"], "lines": []},
-    ]}))
+    ], "notes": ["/c (C): GET /api/v1/c gets no answer: TypeError: fetch failed; not judged", "/d (D): not opened"]}))
     code, text = _verify(root)
     assert code == 1 and text.startswith("2 thing(s) are wrong with the screens"), text
     assert f"while the screens were open, the app's process ended by itself {said}" in text, text
-    assert "/b (B)" in text and "gets no answer" not in text, text
+    assert "/b (B)" in text and "/d (D): not opened" in text and "gets no answer" not in text, text
 
 
 def test_a_request_without_an_answer_is_known_by_the_words_of_react_core():

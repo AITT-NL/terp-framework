@@ -237,6 +237,7 @@ describe("the stand-ins for a browser", () => {
     await animation.finished;
     expect(heard).toEqual(["onfinish", "listener"]);
     expect([animation.playState, document.body.getAnimations()]).toEqual(["finished", []]);
+    expect(document.body.checkVisibility()).toBe(true);
   });
 
   it("answer what an ordinary screen asks of a browser as it opens", async () => {

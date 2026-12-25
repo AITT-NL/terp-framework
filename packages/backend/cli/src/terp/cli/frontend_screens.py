@@ -235,6 +235,7 @@ def verify_frontend_screens(
         ended = f"while the screens were open, {served['ended']}" + (f"\n{ended}" if ended else "")
         # What then got no answer says nothing more.
         found["red"] = [entry for entry in found.get("red", ()) if NO_ANSWER not in entry["what"]]
+        found["notes"] = [note for note in found.get("notes", ()) if NO_ANSWER not in note]
     code, text = judge(found, ended, served.get("rows", 0))
     return code, text if code or "\n" not in text else f"{note_prefix}{text}", {}
 

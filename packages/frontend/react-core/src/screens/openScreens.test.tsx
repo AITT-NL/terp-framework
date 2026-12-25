@@ -72,7 +72,7 @@ afterEach(async () => {
   if ("./watch.tsx" in parts) {
     const { watched } = await part<typeof Watch>("watch.tsx");
     for (const root of watched.roots) root.unmount();
-    Object.assign(watched, { router: undefined, manifests: [], denied: false, thrown: [], roots: [] });
+    Object.assign(watched, { router: undefined, manifests: [], denied: false, thrown: [], roots: [], from: null });
   }
   for (const [name, value] of before) Object.assign(globalThis, { [name]: value });
   document.head.innerHTML = "";
@@ -636,9 +636,12 @@ describe("an id that was only guessed proves nothing", () => {
     ["/work/:orderId", Broken, rows, true],
     ["/orders/:id", Fixed, rows, true],
     ["/company/:id", Fixed, [["/api/v1/companies/", ROW], ["/api/v1/company_contacts/", OTHER]], true],
+    ["/desk/:editOrder/edit", Fixed, rows, true],
+    ["/work/:loan_id", Fixed, [["/api/v1/tools/", ROW], ["/api/v1/tool_loans/", OTHER]], true],
     // No table, a value that is no id, two tables as well, and the name of the module that all share.
     ["/planning/:id", Fixed, rows, false],
-    ["/orders/:number", Fixed, rows, false],
+    ["/orders/:orderNumber", Fixed, rows, false],
+    ["/work/:tool", Fixed, [["/api/v1/tool_loans/", ROW], ["/api/v1/toolmakers/", OTHER]], false],
     ["/orders/:id", Fixed, [["/api/v1/a/orders/", ROW], ["/api/v1/b/orders/", OTHER]], false],
     ["/desk/:id", Fixed, [["/api/v1/desk/orders/", ROW], ["/api/v1/desk/people/", OTHER]], false],
     ["/desk/:id", Fixed, [["/api/v1/desk/orders/", ROW]], false],
