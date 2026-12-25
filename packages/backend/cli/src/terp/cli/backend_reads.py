@@ -33,6 +33,10 @@ from terp.cli.decisions import run_python
 ANSWER_SECONDS = 20.0
 ROUND_SECONDS = 120.0
 
+#: The exit code of a round that judged nothing, because its time was over before the app was ready:
+#: the one ``timeout`` gives. The check is red with it, and a reader can tell it from a wrong read.
+OUT_OF_TIME = 124
+
 #: The child, its own clock and its process number first: nothing else ends it if this process is
 #: killed, and whatever it starts is in the group of that number.
 _CHILD = """
@@ -118,8 +122,8 @@ def judge(found: dict[str, Any], ended: str, limit: float) -> tuple[int, str]:
             red.append(f"{asking or 'composing the app'}: {ended}")
         elif asking:
             left.append(f"every operation after {asking}: {limit:g} seconds were over")
-        else:
-            red.append(f"the app could not be composed and migrated within {limit:g} seconds")
+        elif not red:
+            return OUT_OF_TIME, f"No read was opened: the app could not be composed and migrated within {limit:g} seconds"
     rows = found.get("rows", 0)
     count = (
         f"{found.get('own', 0)} of the app's {found.get('reads', 0)} reads and {found.get('others', 0)} of the "

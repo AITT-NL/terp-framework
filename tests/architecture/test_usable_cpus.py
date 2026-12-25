@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import math
 import os
 import pathlib
 
@@ -60,3 +61,28 @@ def test_a_container_that_sees_only_its_own_group_reads_the_top_one(
     monkeypatch.setattr(os, "process_cpu_count", lambda: 16)
     (tmp_path / "again").mkdir()
     assert _usable(tmp_path / "again", {".": "200000 100000\n"}, own="0::/\n") == 2
+
+
+@pytest.mark.parametrize(
+    ("groups", "left"),
+    [
+        ({}, math.inf),
+        ({"app/job": ("max", "7")}, math.inf),
+        ({"app/job": ("64", "7")}, 57),
+        ({"app/job": ("64", "7"), "app": ("60", "50")}, 10),  # a group above holds more than this one
+        ({"app/job": ("unreadable", "7")}, math.inf),
+    ],
+)
+def test_the_tightest_limit_on_processes_counts(
+    tmp_path: pathlib.Path, groups: dict[str, tuple[str, str]], left: float
+) -> None:
+    processes_left = getattr(importlib.import_module("terp.cli.cpus"), "processes_left", None)
+    assert processes_left is not None, "nothing says how many processes may still start"
+    (tmp_path / "cgroup" / "app" / "job").mkdir(parents=True)
+    for group, (most, now) in groups.items():
+        (tmp_path / "cgroup" / group / "pids.max").write_text(f"{most}\n", encoding="utf-8")
+        (tmp_path / "cgroup" / group / "pids.current").write_text(f"{now}\n", encoding="utf-8")
+    mine = tmp_path / "self"
+    assert processes_left(mine, tmp_path / "cgroup") == math.inf  # a system without control groups
+    mine.write_text("0::/app/job\n", encoding="utf-8")
+    assert processes_left(mine, tmp_path / "cgroup") == left
