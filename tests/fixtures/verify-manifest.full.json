@@ -131,6 +131,16 @@
       ]
     },
     {
+      "id": "backend-calls",
+      "category": "build",
+      "command": "terp verify --only backend-calls",
+      "scope": [
+        "**/*.py",
+        "pyproject.toml",
+        "uv.lock"
+      ]
+    },
+    {
       "id": "dependency-hygiene",
       "category": "architecture",
       "command": "uv run deptry .",
@@ -353,6 +363,11 @@
       "id": "test-efficacy",
       "reason": "`no_empty_tests` and `modules_ship_tests` check that tests EXIST. Whether a test would FAIL if the code were wrong is asked by the full and release profiles (`diff-mutation`, `frontend-diff-mutation`), and only of the lines a change writes: not of older code, of a route handler or another decorated function, or of the wording of a text",
       "instead": "run `terp verify --profile full`; put logic in what a handler calls; assert a text that matters"
+    },
+    {
+      "id": "python-types",
+      "reason": "Python types are not checked in general. `backend-calls` finds a call that leaves out, repeats or invents an argument, and not a wrong type of argument or a schema made without a required field: most of what a type checker says of an app on SQLModel is no mistake (ADR 0256)",
+      "instead": "a test that runs the line: `terp guide testing`"
     }
   ]
 }
