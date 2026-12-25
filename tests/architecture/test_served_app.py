@@ -219,6 +219,26 @@ def test_the_app_is_served_for_as_long_as_the_check_needs(tmp_path, monkeypatch)
     assert done == [math.inf, "served"]
 
 
+def test_a_machine_on_which_nothing_may_listen_says_nothing_about_the_app(tmp_path):
+    """As in a sandbox without a network. The process ends at once, and says what held it back."""
+    part("served_app")
+    refuses = '''
+import asyncio
+
+
+async def _refuse(self, *given, **named):
+    raise PermissionError(1, "nothing may listen here")
+
+
+asyncio.BaseEventLoop.create_server = _refuse
+'''
+    root = project(tmp_path / "project", {"figures": ("figure", FIGURE.replace("{more}", refuses), "")})
+    with served(root, tmp_path / "scratch") as running:
+        told = running.found.get("stopped", running.found)
+    assert told.get("error") == "[Errno 1] nothing may listen here", told
+    assert told["excused"] == "nothing may listen on 127.0.0.1 here, where the screens ask the app", told
+
+
 def test_the_app_is_gone_when_the_check_lets_go_of_it(tmp_path):
     """And so is a program that the app started."""
     part("served_app")
