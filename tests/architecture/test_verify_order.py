@@ -13,10 +13,12 @@ import io
 import json
 import os
 import pathlib
+import select
 import signal
 import subprocess
 import sys
 import threading
+import time
 import traceback
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -338,6 +340,16 @@ print("by itself")
 """
 
 
+#: A signal that comes just before the main thread waits is answered after that wait. So the main thread
+#: waits a short time, again and again, where a test sends Ctrl-C at the moment the wait begins.
+_SHORT = 0.05
+
+
+def _wait_for_ctrl_c() -> None:
+    for _ in range(int(PATIENCE / _SHORT)):
+        time.sleep(_SHORT)
+
+
 class Hanging:
     """A check whose program hangs. Its two programs hold the end of a pipe while they are there."""
 
@@ -350,10 +362,12 @@ class Hanging:
             [sys.executable, "-c", _HANGS, "first", _HANGS], stdout=subprocess.PIPE, text=True, start_new_session=True,
         ) as program:
             assert program.stdout is not None
-            if program.stdout.readline():  # else it was ended before it could say so
-                self.at_work.set()
             said = ""
-            try:  # Ctrl-C reaches the main thread here
+            try:  # Ctrl-C reaches the main thread here, from the moment at_work is set
+                if program.stdout.readline():  # else it was ended before it could say so
+                    self.at_work.set()
+                while not select.select([program.stdout], [], [], _SHORT)[0]:
+                    pass
                 said = program.stdout.read()
             finally:  # the text ends when neither of the two is there any more
                 self.ends.append((program.stdout.read() + said, program.wait()))
@@ -378,7 +392,7 @@ def test_ctrl_c_ends_a_program_that_hangs_and_what_it_started(run, capsys, proce
     try:
         with pytest.raises(KeyboardInterrupt):
             ran.of("env-seams", "rule-bounds", "rule-examples", rule_bounds=hanging,
-                   env_seams=lambda: hanging.at_work.wait(PATIENCE) if processors > 1 else None)
+                   env_seams=_wait_for_ctrl_c if processors > 1 else lambda: None)
     finally:
         pressed.join()
     assert hanging.ends == [_ENDED], "a program ended by itself"
