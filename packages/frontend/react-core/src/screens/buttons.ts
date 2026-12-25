@@ -75,6 +75,8 @@ interface Need {
   words: string;
   /** Around a button or a link. */
   around: string;
+  /** Which action it is, for a role of the app's own: the app says which roles an action asks for. */
+  action: string;
   /** On a route, and on an entry of the menu. */
   onRoute: string;
 }
@@ -87,6 +89,7 @@ function need(module: string, role?: string, permission?: string): Need {
   return {
     words: told,
     around: `<Authorized ${props.filter(Boolean).join(" ")}>`,
+    action: [undefined, "editor", "admin"].includes(role) ? "" : `, or action="admin": the one that ${role} is enough for`,
     onRoute: [role && `role: "${role}"`, permission && `permission: "${permission}"`].filter(Boolean).join(", "),
   };
 }
@@ -390,7 +393,7 @@ class Buttons extends Round {
 
   private tellClosed(kind: "button" | "link", { from, label, isInRow, route }: Leads): void {
     if (this.by.closed.includes(route.path)) return;
-    const needs = need(route.module, route.role, route.permission);
+    const needs = need(route.own ? route.module : "", route.role, route.permission);
     this.sayOnce(`the ${kind} ${label} leads to ${route.path}, which needs ${needs.words}`, from, isInRow ? `leads to ${route.path}` : null, needs);
   }
 
@@ -400,7 +403,7 @@ class Buttons extends Round {
     let finding = this.told.get(what);
     if (finding === undefined) {
       if (ofRow !== null && this.toldOfRow.has(row)) return null;
-      finding = { what, on: [], lines: [], repair: [`put ${needs.around} around it`] };
+      finding = { what, on: [], lines: [], repair: [`put ${needs.around} around it${needs.action}`] };
       this.told.set(what, finding);
       this.given.found.red.push(finding);
     }

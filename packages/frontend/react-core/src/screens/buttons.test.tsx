@@ -225,11 +225,14 @@ describe("a button that is always refused is red", () => {
   });
 
   it("asks for the administrator where the guard does, and says less of a guard that names no role", async () => {
-    const Both = () => <Nothing><Sends label="Close" path="/api/v1/a" /><Sends label="Open" path="/api/v1/b" /></Nothing>;
-    const found = await press({ "/": Both }, { api: { "POST /api/v1/a": guarded("role:admin"), "POST /api/v1/b": guarded("no_policy") } });
+    const Three = () => <Nothing>{["Close", "Open", "Plan"].map((name) => <Sends key={name} label={name} path={`/api/v1/${name.toLowerCase()}`} />)}</Nothing>;
+    const found = await press({ "/": Three }, { api: {
+      "POST /api/v1/close": guarded("role:admin"), "POST /api/v1/open": guarded("no_policy"), "POST /api/v1/plan": guarded("role:planner"),
+    } });
     expect(found.red.map(({ what, repair }) => [what, repair![0]])).toEqual([
-      ['the button "Close" sends POST /api/v1/a, which needs the role admin', 'put <Authorized action="admin" module="desk"> around it'],
-      ['the button "Open" sends POST /api/v1/b, which the role viewer may not do', AROUND],
+      ['the button "Close" sends POST /api/v1/close, which needs the role admin', 'put <Authorized action="admin" module="desk"> around it'],
+      ['the button "Open" sends POST /api/v1/open, which the role viewer may not do', AROUND],
+      ['the button "Plan" sends POST /api/v1/plan, which needs the role planner', `${AROUND}, or action="admin": the one that planner is enough for`],
     ]);
   });
 
@@ -303,14 +306,15 @@ describe("a button that is always refused is red", () => {
         </>
       );
     };
-    const More = () => <Nothing><Link to={"/orders/new" as never}>New order</Link><Link to={"/closed" as never}>Closed</Link></Nothing>;
+    const More = () => <Nothing><Link to={"/admin/users" as never}>People</Link><Link to={"/orders/new" as never}>New order</Link><Link to={"/closed" as never}>Closed</Link></Nothing>;
     const found = await press({
       "/": Start, "/more": More, "/orders/new": [Home, { role: "editor" }], "/orders/:orderId/edit": [Home, { role: "admin" }],
       "/closed": [Home, { permission: "orders.close" as never }],
-    });
+    }, { adminArea: true });
     expect(found.red.map(({ what, on, repair }) => [what, on, repair])).toEqual([
       ['the button "Register" leads to /orders/new, which needs the role editor', ["/ (View0)"], [AROUND]],
       ['the button "Open details: First" leads to /orders/:orderId/edit, which needs the role admin', ["/ (View0)"], ['put <Authorized action="admin" module="desk"> around it']],
+      ['the link "People" leads to /admin/users, which needs the role admin', ["/more (View1)"], ['put <Authorized action="admin"> around it']],
       ['the link "New order" leads to /orders/new, which needs the role editor', ["/more (View1)"], [AROUND]],
       ['the link "Closed" leads to /closed, which needs the permission orders.close', ["/more (View1)"], ['put <Authorized action="write" module="desk" permission="orders.close"> around it']],
     ]);
