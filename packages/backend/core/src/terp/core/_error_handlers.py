@@ -6,8 +6,12 @@ import uuid
 from typing import Final
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import JSONResponse, Response
+from fastapi.routing import iter_route_contexts
 from sqlalchemy.orm.exc import StaleDataError as ORMStaleDataError
+from starlette.exceptions import HTTPException
+from starlette.routing import Match
 
 from terp.core._request_log import log_app_error, log_unhandled_error
 from terp.core.errors import AppError, StaleDataError, build_error_envelope
@@ -26,6 +30,24 @@ def _resolve_request_id(request: Request) -> str:
     )
 
 
+def _methods_of_the_path(request: Request) -> list[str]:
+    """The methods the app's routes answer on this path, when the router refused the request.
+
+    Empty for a 405 that is not the router's: of the app's own code, which runs only when a route
+    takes the method, or of an app mounted inside this one, whose routes are not among these.
+    """
+    methods: set[str] = set()
+    chosen = False
+    for route in iter_route_contexts(request.app.routes):
+        match, found = route.matches(request.scope)
+        if match is Match.FULL:
+            return []
+        if match is Match.PARTIAL:
+            methods.update(route.methods or ())
+            chosen = chosen or found.get("endpoint") is request.scope.get("endpoint")
+    return sorted(methods) if chosen else []
+
+
 def register_error_handlers(app: FastAPI) -> None:
     """Render errors as the uniform ``{code, detail, request_id}`` envelope.
 
@@ -41,6 +63,9 @@ def register_error_handlers(app: FastAPI) -> None:
 
     A row that somebody else changed is found when the open changes are sent. A save finds it
     itself. A read inside the request finds it as well, and the answer is the same conflict.
+
+    A 405 of the router keeps its answer, and its ``Allow`` names every method the path has. Each
+    decorated function is a route of its own, and the router names those of the first one only.
     """
 
     @app.exception_handler(AppError)
@@ -56,6 +81,13 @@ def register_error_handlers(app: FastAPI) -> None:
     async def _handle_stale_row(request: Request, exc: ORMStaleDataError) -> JSONResponse:
         # The ORM's text names the table and how many rows it expected, never a value.
         return await _handle_app_error(request, StaleDataError(log_context={"stale": str(exc)}))
+
+    @app.exception_handler(405)
+    async def _handle_method_not_allowed(request: Request, exc: HTTPException) -> Response:
+        response = await http_exception_handler(request, exc)
+        if methods := _methods_of_the_path(request):
+            response.headers["Allow"] = ", ".join(methods)
+        return response
 
     @app.exception_handler(Exception)
     async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
