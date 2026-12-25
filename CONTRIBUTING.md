@@ -68,11 +68,13 @@ A few expectations that save a review round:
   evidence. Break the thing on purpose once, watch the test go red, and say so
   in the pull request.
 - **What no test notices is on a list.** Once a week `mutation.yml` makes small changes to the lines
-  main gained, one at a time and at most 3,000 in each package, and lists the lines where no test
-  failed on one in one GitHub issue (ADR 0274). What each change was is in the run the issue links
-  to. Whoever has the week takes functions from the top: write a test that notices the change, or
-  remove the code when nothing needs it. To ask about your own branch first, run
-  `uv run python tools/framework_mutation.py run --package core --since origin/main`.
+  main gained, one at a time and up to a limit in each package, and lists the lines where no test
+  failed on one in one GitHub issue (ADR 0274). It asks the Python packages and three of the front
+  end: `contract`, `eslint-boundaries` and `react-core`. What each change was is in the run the issue
+  links to. Whoever has the week takes functions or files from the top: write a test that notices the
+  change, or remove the code when nothing needs it. To ask about your own branch first, run
+  `uv run python tools/framework_mutation.py run --package core --since origin/main`. A front-end
+  package needs `npm ci` and `uv run python tools/frontend_mutation.py` before it.
 - **A new rule ships its catalog entry and its corpus cases** in the same pull
   request, beside the checker that enforces it (ADR 0203): the backend catalog in
   `packages/backend/arch/src/terp/arch/catalog/`, the frontend one in

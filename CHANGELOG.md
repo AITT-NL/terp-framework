@@ -388,6 +388,11 @@ decision, 0001 onwards.
   lists the lines where no test noticed one in one GitHub issue. It is red only when it could not
   answer (ADR 0274).
 
+- **The weekly mutation run also asks about the front end.** This too is for people who work on the
+  framework. `@terpjs/contract`, `@terpjs/eslint-boundaries` and `@terpjs/react-core` are asked with
+  Stryker, as `frontend-diff-mutation` asks an app, and what no test notices is on the same list. No
+  pull request installs Stryker (ADR 0274).
+
 ### Upgrade notes
 
 - **If your control plane declares `retention_days`, audit rows older than that are now deleted,
