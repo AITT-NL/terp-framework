@@ -136,7 +136,7 @@ class Settings(BaseSettings):
     PAGINATION_MAX_LIMIT: int = 200
 
     # Connection-pool tuning, applied to a server database (Postgres / MySQL / …);
-    # SQLite (dev / test) keeps SQLAlchemy's default pool. See terp.core._internal.engine.
+    # SQLite (dev / test) keeps SQLAlchemy's own numbers. See terp.core._internal.engine.
     DB_POOL_SIZE: int = Field(default=5, ge=1)
     DB_MAX_OVERFLOW: int = Field(default=10, ge=0)
     DB_POOL_TIMEOUT: int = Field(default=30, ge=1)

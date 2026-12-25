@@ -5,7 +5,10 @@
   (readiness also asks every shared store a `require_shared_*` made mandatory; workers and
   schedulers report a heartbeat of their own, outside readiness), and on 2026-11-24 by
   [ADR 0221](0221-readiness-says-when-the-schema-is-behind-the-code.md) (where the app asks,
-  readiness also says when the schema is behind the code)
+  readiness also says when the schema is behind the code), and on 2026-12-25 by
+  [ADR 0279](0279-a-request-that-waits-for-a-connection-holds-no-thread.md) (a thread that waits in
+  the pool does not count for the server's limit of threads, also on a SQLite file, and liveness
+  needs no thread)
 - **Date:** 2026-06-25
 - **Context phase:** Phase 2 (base profile) — production-readiness
 - **Relates:** [ADR 0015](0015-runtime-write-guarded-session.md) (the write-guarded

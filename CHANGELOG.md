@@ -388,6 +388,12 @@ decision, 0001 onwards.
   lists the lines where no test noticed one in one GitHub issue. It is red only when it could not
   answer (ADR 0274).
 
+- **Many requests at the same moment are answered one after the other.** They could wait for each
+  other's database connection and thread until `DB_POOL_TIMEOUT`, and then fail. `/health/live` had to
+  wait with them. A request that waits for a connection no longer takes a thread that the others need,
+  and `/health/live` needs none. There is nothing to set, and an ordinary request costs the same
+  (ADR 0279).
+
 ### Upgrade notes
 
 - **If your control plane declares `retention_days`, audit rows older than that are now deleted,
