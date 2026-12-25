@@ -42,8 +42,9 @@ if text := os.environ.get("FAKE_REPORT"):
     pathlib.Path(given["report"]).write_text(text, encoding="utf-8")
 print("vitest stand-in ran", flush=True)
 if path := os.environ.get("FAKE_ASK"):
+    dying = urllib.request.Request(f"http://127.0.0.1:{screens['port']}{path}", headers=dict(asked.header_items()))
     try:
-        urllib.request.urlopen(f"http://127.0.0.1:{screens['port']}{path}", timeout=30)
+        urllib.request.urlopen(dying, timeout=30)
     except (OSError, http.client.HTTPException):
         pass  # nobody answers any more
 if os.environ.get("FAKE_KILLED"):

@@ -30,6 +30,7 @@ from terp.cli.backend_reads import (
     CHILD,
     ROUND_SECONDS,
     end_group,
+    ended_with,
     environment,
     how_it_ended,
     listed,
@@ -47,6 +48,9 @@ _AROUND_SECONDS = 120.0
 #: The test that opens the screens, and what it needs from the frontend's own install.
 _CONFIG = "node_modules/@terpjs/react-core/vitest.screens.config.ts"
 NEEDED = {"vitest": "^5.0.0", "jsdom": "^30.0.1"}
+
+#: What `servedApi.ts` of react-core says of a request that nothing answered.
+NO_ANSWER = "gets no answer"
 
 #: How many places of one finding are named.
 _SHOWN = 4
@@ -108,6 +112,7 @@ def _served(root: pathlib.Path, scratch: pathlib.Path, limit: float) -> Iterator
     """What the app's process says of itself once it serves the app, or why it does not.
 
     The process ends with this block: its standard input closes, and what it started ends with it.
+    Where it ended before that, ``ended`` of what is given says how.
     """
     report = scratch / "report.json"
     its_end, ours = os.pipe()
@@ -135,6 +140,8 @@ def _served(root: pathlib.Path, scratch: pathlib.Path, limit: float) -> Iterator
                     found["ended"] = how_it_ended(serving.result(), root, scratch, ANSWER_SECONDS)
                     break
             yield found
+            if "port" in found and wait([serving], timeout=0.1).done:
+                found["ended"] = how_it_ended(serving.result(), root, scratch, ANSWER_SECONDS)
         finally:
             os.close(ours)
             wait([serving], timeout=5)
@@ -178,7 +185,7 @@ def _open(
         file = json.loads(report.read_text(encoding="utf-8"))["testResults"][0]
         ran_test = (file["assertionResults"] or [{}])[0]
     except (OSError, ValueError, LookupError, TypeError):
-        return {}, f"Vitest ended without a report:\n{said.strip()[-2000:]}"
+        return {}, f"Vitest ended without a report ({ended_with(ran.returncode)}):\n{said.strip()[-2000:]}"
     found = (ran_test.get("meta") or {}).get("terpScreens") or {}
     why = file.get("message") or "\n".join(ran_test.get("failureMessages") or ())
     return found, "" if found.get("done") else f"Vitest could not finish the round:\n{why.strip()[-2000:]}"
@@ -224,8 +231,12 @@ def verify_frontend_screens(
             if "ended" in served:
                 return 1, f"No screen was opened, because {served['ended']}", {}
             found, ended = _open(root, scratch, served, until - time.monotonic())
+    if "ended" in served:
+        ended = f"while the screens were open, {served['ended']}" + (f"\n{ended}" if ended else "")
+        # What then got no answer says nothing more.
+        found["red"] = [entry for entry in found.get("red", ()) if NO_ANSWER not in entry["what"]]
     code, text = judge(found, ended, served.get("rows", 0))
     return code, text if code or "\n" not in text else f"{note_prefix}{text}", {}
 
 
-__all__ = ["NEEDED", "SCREENS_SECONDS", "judge", "verify_frontend_screens"]
+__all__ = ["NEEDED", "NO_ANSWER", "SCREENS_SECONDS", "judge", "verify_frontend_screens"]

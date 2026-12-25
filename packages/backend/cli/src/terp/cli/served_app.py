@@ -5,7 +5,9 @@ administrator, and saves the same example rows. Then it serves the app itself on
 this machine, for the screens to ask. An answer that failed over something that says nothing about
 the app, such as a connection this process refuses, carries the reason in a header.
 
-It ends when its standard input closes, so it never outlives the check that started it.
+It ends when its standard input closes, also where the check that started it was killed: as soon as
+the app is composed and its event loop is free. Where the app's own code never lets go of that, the
+clock of this process ends it, a few seconds after the time of the check.
 """
 
 from __future__ import annotations
@@ -96,8 +98,8 @@ def _keep_context(loop: asyncio.AbstractEventLoop) -> None:
     loop.run_in_executor = run_in_executor
 
 
-async def _serve(opening: Round, report: Report) -> None:
-    """Serve the app until the check closes this process's standard input."""
+async def _serve(opening: Round, report: Report, check: int = 0) -> None:
+    """Serve the app until the check closes *check*, the standard input that this process had."""
 
     def stopped(error: object, excused: str = "") -> None:
         report.write(stopped={
@@ -116,7 +118,7 @@ async def _serve(opening: Round, report: Report) -> None:
             port = self.servers[0].sockets[0].getsockname()[1]
             report.write(port=port, token=opening.admin.token, saved=list(opening.saved.items()))
             # Nothing is ever written there, so this returns when it closes.
-            asyncio.get_running_loop().run_in_executor(None, os.read, 0, 1).add_done_callback(self.let_go)
+            asyncio.get_running_loop().run_in_executor(None, os.read, check, 1).add_done_callback(self.let_go)
 
         def let_go(self, _: object) -> None:
             self.should_exit = True
@@ -135,10 +137,11 @@ async def _serve(opening: Round, report: Report) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     """``REPORT ANSWER LIMIT``: make the app ready, save its example rows, and serve it."""
+    check = os.dup(0)  # the app may close its standard input, or put something else there
     loop, report, opening = started(argv or sys.argv[1:])
     if opening is not None:
         loop.run_until_complete(opening.save_rows())
-        loop.run_until_complete(_serve(opening, report))
+        loop.run_until_complete(_serve(opening, report, check))
     report.finish()
 
 

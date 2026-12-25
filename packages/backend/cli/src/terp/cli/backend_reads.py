@@ -76,11 +76,19 @@ def environment(scratch: pathlib.Path) -> dict[str, str]:
     }
 
 
+def ended_with(code: int) -> str:
+    """The exit code of a process, or the signal that ended it from outside."""
+    if code >= 0:
+        return f"exit {code}"
+    name = signal.Signals(-code).name
+    return f"{name}, as when a machine has no memory left" if name == "SIGKILL" else name
+
+
 def how_it_ended(code: int, root: pathlib.Path, scratch: pathlib.Path, answer: float) -> str:
     """How the app's process ended before it was done: held by an answer, or with the last it printed."""
     if held := read(scratch / "held.txt"):
         return f"no answer within {answer:g} seconds, and nothing else could be asked while it ran{_held_line(held, root)}"
-    return f"the app's process ended by itself (exit {code})\n{read(scratch / 'printed.txt').strip()[-2000:]}".strip()
+    return f"the app's process ended by itself ({ended_with(code)})\n{read(scratch / 'printed.txt').strip()[-2000:]}".strip()
 
 
 def end_group(number: str) -> None:
@@ -158,6 +166,6 @@ def verify_backend_reads(
 
 
 __all__ = [
-    "ANSWER_SECONDS", "CHILD", "ROUND_SECONDS", "end_group", "environment", "how_it_ended", "judge", "listed",
+    "ANSWER_SECONDS", "CHILD", "ROUND_SECONDS", "end_group", "ended_with", "environment", "how_it_ended", "judge", "listed",
     "read", "verify_backend_reads", "why_stopped",
 ]
