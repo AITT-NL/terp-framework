@@ -125,7 +125,8 @@ runs after every turn of an agent, often with a screen half finished.
    machine. An address without its last slash is sent on there, as in a browser. The process still
    refuses every connection to the outside. An answer that failed over such a refusal, or over
    something SQLite cannot do, carries the reason in the header `x-terp-excuse`. A screen asks several
-   things at once, so the reason goes to the request that has it and to no other. The header `x-terp-no-operation` marks a 404 on an address that no operation has, and a 405.
+   things at once, so the reason goes to the request that has it and to no other. The header
+   `x-terp-no-operation` marks a 404 on an address that no operation has, and a 405.
 2. **The app starts once, as its `index.html` starts it**, in the frontend's own Vitest with jsdom. The
    test that does it ships in `@terpjs/react-core`. So it finds the React and the router the app
    uses, and it is of the release of the screens it opens. The build's settings come from the app's
