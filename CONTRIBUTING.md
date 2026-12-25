@@ -74,7 +74,8 @@ A few expectations that save a review round:
   links to. Whoever has the week takes functions or files from the top: write a test that notices the
   change, or remove the code when nothing needs it. To ask about your own branch first, run
   `uv run python tools/framework_mutation.py run --package core --since origin/main`. A front-end
-  package needs `npm ci` and `uv run python tools/frontend_mutation.py` before it.
+  package needs `npm ci` and `uv run python tools/frontend_mutation.py` before it, and one run at a
+  time asks the front end of a checkout.
 - **A new rule ships its catalog entry and its corpus cases** in the same pull
   request, beside the checker that enforces it (ADR 0203): the backend catalog in
   `packages/backend/arch/src/terp/arch/catalog/`, the frontend one in

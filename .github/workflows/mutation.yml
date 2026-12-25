@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     # A run by hand of a whole package may take what GitHub gives one job. The tool stops first in
     # both cases, and still writes what it found.
-    timeout-minutes: ${{ inputs.whole && 350 || 120 }}
+    timeout-minutes: ${{ inputs.whole && 350 || 260 }}
     strategy:
       fail-fast: false
       matrix:
@@ -136,10 +136,10 @@ jobs:
 
       - name: Ask what main gained
         if: ${{ !inputs.whole }}
-        timeout-minutes: 112
+        timeout-minutes: 252
         run: >-
           uv run python tools/framework_mutation.py run --package "$PACKAGE"
-          --question mutation-question/question.json --minutes 100
+          --question mutation-question/question.json --minutes 240
 
       - name: Ask the whole package
         if: ${{ inputs.whole }}

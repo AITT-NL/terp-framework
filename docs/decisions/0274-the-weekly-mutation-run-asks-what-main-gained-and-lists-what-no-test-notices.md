@@ -39,10 +39,13 @@ never said anything about a test.
    keeps the file for 90 days. Without one, as the first time, the run asks about seven days and
    knows no open place.
 2. **One job for each package**: core, the capabilities, migrations, arch and the CLI. A job asks at
-   most 3,000 mutants. When there are more, it draws them. The places left open and the new lines
+   most 2,000 mutants. When there are more, it draws them. The places left open and the new lines
    each get half, and what the other does not need. The outcome says how many were not asked.
    Mutants of new lines that were not drawn are not asked later, unless the week failed. An open
-   place that was not drawn stays on the list. Each week draws others.
+   place that was not drawn stays on the list. Each week draws others. The first run over a full
+   week, on 25 December 2026, asked at most 3,000. It asked 0.6 a second of the CLI, 0.4 of core and
+   0.2 of the capabilities, and core was stopped after 100 minutes with 2,192 answers. So a job now
+   asks fewer and is stopped after 240 minutes.
 3. **A test that fails on rewritten, unchanged code is set aside**, and the run goes on without it.
    It cannot tell a change from the rewriting. The outcome names it with its message. When more than
    1 in 100 tests are set aside, the package has no answer: the rest is then not the suite that
@@ -82,7 +85,9 @@ above hold for them too, with these differences.
    `// Stryker disable next-line <mutator>: <reason>` is the one way to excuse a line.
 2. **Stryker's copy of a package stands beside the package.** From there the modules of the
    repository's root and the packages next to it are found. The tool removes the copy, also when
-   Stryker was stopped. The package in the checkout is not changed.
+   Stryker was stopped. The package in the checkout is not changed. One run at a time asks the front
+   end of a checkout, and a second one is refused. Else the run that ends first could take the copy
+   of the other away, and healthy tests of that one would fail and count as catches.
 3. **Only these rows install Stryker**, at one exact version that stands in
    `tools/frontend_mutation.py`. It is not in `package.json`: every pull request would install 176
    more packages, and `npm audit` would judge a pull request by a tool that runs on Saturdays. The
@@ -98,7 +103,7 @@ above hold for them too, with these differences.
 6. **A place has no function name.** The list gives the file and the line, and the head of the issue
    counts by file.
 7. **Stopped before it is done, Stryker has no answer at all.** It writes its report at the end, and
-   a row is stopped after 100 minutes. The limit leaves room for that. Beside other work, the 594
+   a row is stopped after 240 minutes. The limit leaves room for that. Beside other work, the 594
    new lines of one week in `eslint-boundaries` took 15 minutes on two processors, and the 425 of
    `react-core` took 9 on four.
 8. **`--whole` means the same**: every line, without a limit.
@@ -107,7 +112,10 @@ above hold for them too, with these differences.
 `eslint-boundaries` wrote in a folder with a fixed name. Stryker runs several test processes in one
 copy of the package, so one run removed what another was reading. A healthy test failed, and a
 change that no test notices counted as caught. Each of these files now makes a folder of its own. A
-test in `test_frontend_mutation_weekly.py` holds that for the three packages.
+test in `test_frontend_mutation_weekly.py` looks in every test file of the three packages for a
+folder under `node_modules/.cache`, or in the system's temporary folder, that is not made with
+`mkdtempSync`. It does not see a folder with a fixed name in another place. `terp guide testing`
+gives an app the same advice.
 
 `conformance` is left out. It gains few lines, and its suite is a set of browser tests that run
 elsewhere.
@@ -142,6 +150,9 @@ elsewhere.
   out here by its text: the one pydantic runs while the class is being made.
 - **Every line of the CLI is more than one job on GitHub can ask.** A run by hand stops in time, is
   red, and shows what it found until then. On your own machine it has no limit.
+- **Every line of `react-core` is more than one job on GitHub can ask, too.** It has 27,518 lines of
+  code. At the 0.85 seconds a line measured for one week, that is more than six hours. A run that is
+  stopped shows nothing, because Stryker has no answer then. Ask it on your own machine.
 - **Code that a test starts as a program of its own is not followed.** mutmut learns which test runs
   a function inside pytest's own process only, and asks no other test about it. Stryker makes its
   change only in the process that runs the test. So a line can be listed although such a test
@@ -154,7 +165,7 @@ elsewhere.
 
 ## Alternatives
 
-- **Every line every week, in smaller shards.** About 40 hours of machine time, and thousands of
+- **Every line every week, in smaller shards.** At least 40 hours of machine time, and thousands of
   places nobody reads. For one package it stays possible by hand.
 - **A record that only shrinks.** It cannot say which line, and a new weak line can hide behind an
   old one that was repaired.
