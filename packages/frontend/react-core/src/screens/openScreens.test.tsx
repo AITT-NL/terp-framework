@@ -254,13 +254,10 @@ describe("an app that works is green", () => {
         <a href="Example 1">Website</a>
         <a href="https://Example 1">Domain</a>
         <a href="https://">Nothing</a>
-        <Link to={"/tags/50%" as never}>A tag</Link>
       </Page>
     );
-    const Tag = () => <Page title="Tag">Text</Page>;
-    const found = await open({ "/": Links, "/tags/:tag": Tag, "/last": Home }, { api: { "/api/v1/names": { items: [{ name: "Example 1", tag: "50%" }] } } });
-    expect(said(found)).toEqual([]);
-    expect(found.ownOpened).toBe(3);
+    const found = await open({ "/": Links, "/last": Home }, { api: { "/api/v1/names": { items: [{ name: "Example 1" }] } } });
+    expect(found).toMatchObject({ red: [], ownOpened: 2 });
   });
 
   it("opens a route that only a row leads to, and takes the most exact route for an address", async () => {
@@ -465,6 +462,13 @@ describe("what is wrong whoever opens the screen is red", () => {
     ]);
   });
 
+  it("a link that the router cannot read, and the other screens are opened", async () => {
+    const Links = () => <Page title="Links"><Link to={"/tags/50%" as never}>Half</Link></Page>;
+    const found = await open({ "/": Links, "/tags/:tag": Home, "/last": Home });
+    expect(only(found)).toMatchObject({ what: "a link leads to /tags/50%, which no route opens", on: ['"Half" on / (View0)'] });
+    expect(found.ownOpened).toBe(2);
+  });
+
   it("an address written in the source that only looks like a row's", async () => {
     const Strip = () => (
       <Page title="Orders">
@@ -549,16 +553,21 @@ describe("what says nothing about the app is named", () => {
     for (const note of found.notes) expect(note.endsWith(reason), note).toBe(true);
   });
 
-  it("a package that Node cannot load as the build does, and no file of the app's own that is missing", async () => {
-    const modules = "/desk/frontend/node_modules";
-    const says = async (message: string) => open({}, { start: async () => { throw new Error(message); } });
-    const named = (name: string) => [expect.stringMatching(new RegExp(`^the start of the app: it throws .*; not judged, Node cannot load the package ${name} as the build does: add it to test\\.server\\.deps\\.inline in frontend/vitest\\.config\\.ts$`))];
-    expect(await says(`Unknown file extension ".css" for ${modules}/grid-lib/grid.css`)).toMatchObject({ red: [], notes: named("grid-lib") });
-    expect(await says(`Cannot find module '${modules}/@grid/lib/part' imported from ${modules}/@grid/lib/index.js`)).toMatchObject({ red: [], notes: named("@grid/lib") });
-    expect(await says(`Directory import '${modules}/grid-lib/part' is not supported resolving ES modules imported from ${modules}/grid-lib/index.js`)).toMatchObject({ red: [], notes: named("grid-lib") });
-    expect(said(await says(`Cannot find module '${modules}/grid-lib/gone' imported from /desk/frontend/src/main.tsx`))).toHaveLength(1);
-    expect(said(await says("Cannot find module '/src/gone' imported from /desk/frontend/src/main.tsx"))).toHaveLength(1);
-  }, 60_000);
+  const modules = "/desk/frontend/node_modules";
+  it.each([
+    [`Unknown file extension ".css" for ${modules}/grid-lib/grid.css`, "grid-lib"],
+    [`Cannot find module '${modules}/@grid/lib/part' imported from ${modules}/@grid/lib/index.js`, "@grid/lib"],
+    [`Directory import '${modules}/grid-lib/part' is not supported resolving ES modules imported from ${modules}/grid-lib/index.js`, "grid-lib"],
+    // Files that the app itself asks for, and that no build finds either.
+    [`Cannot find module '${modules}/grid-lib/gone' imported from /desk/frontend/src/main.tsx`, null],
+    ["Cannot find module '/src/gone' imported from /desk/frontend/src/main.tsx", null],
+  ])("a package that Node cannot load as the build does: %s", async (message, name) => {
+    const found = await open({}, { start: async () => { throw new Error(message); } });
+    if (name === null) return expect(only(found).what).toBe(`it throws Error: ${message}`);
+    expect(found).toMatchObject({ red: [], notes: [
+      `the start of the app: it throws Error: ${message}; not judged, Node cannot load the package ${name} as the build does: add it to test.server.deps.inline in frontend/vitest.config.ts`,
+    ] });
+  });
 
   it("a screen that waits for the first message of a connection it opened, and no other that stays loading", async () => {
     const Live = () => {

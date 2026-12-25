@@ -4,9 +4,10 @@
  *
  * The app starts once, as its `index.html` starts it, and its own router is then taken to every
  * route. Waiting is counted in turns of the event loop and not on the clock, so a busy machine
- * makes this slower and never red. Red is only what is wrong whoever opens the screen.
+ * makes this slower. Only a limit of a minute for each screen is on the clock. Red is only what is
+ * wrong whoever opens the screen.
  */
-import { NO_ANSWER, ownLine, plain, silent, type Call, type ServedApi } from "./servedApi";
+import { NO_ANSWER, outside, ownLine, plain, silent, type Call, type ServedApi } from "./servedApi";
 import { watched, type Thrown } from "./watch";
 
 /** One thing that is wrong, said once for all the screens it is on. */
@@ -32,8 +33,8 @@ export interface Found {
 }
 
 export interface Given {
-  /** Load the app's own entry file. */
-  start: () => Promise<unknown>;
+  /** Load an entry file of the app: its path from the folder of `index.html`. */
+  start: (entry: string) => Promise<unknown>;
   /** The text of the app's `index.html`. */
   page: string;
   api: ServedApi;
@@ -75,6 +76,7 @@ const CALM = 300;
 /** Turns in which nothing moved and something is missing. Each has two timers, so this is at least
  *  three seconds on any machine: more than the two that the router gives a screen without a page. */
 export const STUCK = 1_500;
+/** The clock's limit for a screen, whatever it still waits for. */
 const SCREEN_MS = 60_000;
 const MOST_REQUESTS = 100;
 const MOST_STUCK = 5;
@@ -91,7 +93,24 @@ const LOADING = [marked("loading-state"), marked("dataview-skeleton"), '[aria-bu
 const main = (): Element => document.querySelector("main") ?? document.body;
 const words = (element: Element | null): string => (element?.textContent ?? "").replace(/\s+/g, " ").trim();
 const isGap = (part: string): boolean => /^[:$]/.test(part);
-const at = (address: string): URL => new URL(address, window.location.href);
+
+/** Where *address* leads from the page that is open, or `null` where no browser can read it. */
+function at(address: string): URL | null {
+  try {
+    return new URL(address, window.location.href);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the router can read *pathname*: it opens no route for `/tags/50%`. */
+function isReadable(pathname: string): boolean {
+  try {
+    return decodeURIComponent(pathname) !== "";
+  } catch {
+    return false;
+  }
+}
 
 function pattern(path: string): RegExp {
   const parts = path.split("/").filter(Boolean).map((part) => {
@@ -112,15 +131,30 @@ function missingName(error: unknown): string | undefined {
   return name === "ReferenceError" ? /^(\S+) is not defined$/.exec(message ?? "")?.[1] : undefined;
 }
 
+/** The package that a file named in *error* belongs to, where Node cannot load what a build can. */
+function unloadable(error: unknown): string | undefined {
+  const message = String((error as Partial<Error> | null)?.message);
+  // A style sheet, a file without its extension or a folder, asked for by the package itself.
+  const [, by] = /^(?:Cannot find module|Directory import) .* imported from (\S+)/.exec(message)
+    ?? /^Unknown file extension \S+ for (\S+)/.exec(message) ?? [];
+  return /.*\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec((by ?? "").replaceAll("\\", "/"))?.[1];
+}
+
 const holed = (call: Call): boolean => /\{\w+\}/.test(call.address);
 /** Refused as wrong, or failed. Any other refusal can be right for these examples. */
 const isWrong = (call: Call): boolean =>
   call.excuse === null && ([400, 422, 500].includes(call.status) || holed(call));
+const isRefused = (call: Call): boolean => call.status >= 400 || call.said.startsWith(NO_ANSWER);
+/** A refusal that says something of this person or these rows, such as "you are no employee". */
+const canBeRight = (call: Call): boolean => call.known && call.status > 400 && call.status < 500 && !isWrong(call);
+const isApiError = (error: unknown): boolean => (error as Error | null)?.name === "ApiError";
 
 /** What a screen shows of a failure, and the error behind it where there is one. */
 interface Consequence {
   what: string;
   thrown?: Thrown;
+  /** The screen says itself that something failed. */
+  shown?: boolean;
 }
 
 class Round {
@@ -130,6 +164,8 @@ class Round {
   /** Addresses that the source wrote out: `/orders/lat` would pass for `/orders/:id`. */
   private readonly written = new Map<string, { route: Route; from: string }>();
   private readonly followed = new Set<string>();
+  /** The addresses of menu entries that no route opens. Each is said there and not as a link. */
+  private readonly lost = new Set<string>();
   private readonly red = new Map<string, Finding>();
   private readonly until: number;
   private stuck = 0;
@@ -143,11 +179,14 @@ class Round {
   async run(): Promise<void> {
     const { given } = this;
     const { found } = given;
-    const page = new DOMParser().parseFromString(given.page, "text/html");
-    for (const script of page.querySelectorAll("script")) script.remove();
-    document.body.innerHTML = page.body.innerHTML;
+    const entries = showPage(given.page);
+    if (entries.length === 0) {
+      this.note("no screen was opened: index.html has no module script with a `src`, which says what starts the app");
+      found.done = true;
+      return;
+    }
     try {
-      await given.start();
+      for (const entry of entries) await given.start(entry);
     } catch (error) {
       watched.thrown.push({ error, stack: "" });
     }
@@ -160,10 +199,10 @@ class Round {
     }
     this.routes = routesOf();
     found.own = this.routes.filter((route) => route.own).length;
+    this.checkMenus();
     const first = this.routeAt("/");
     if (first === undefined) this.say('no route opens "/", where the app starts', "the start", []);
     else await this.look("/", first.name, why, first);
-    this.checkMenus();
 
     for (const route of this.routes) if (route.gaps === 0 && route.state === "not tried") await this.go(route.path, route.name, route);
     await this.followLinks();
@@ -196,9 +235,10 @@ class Round {
   private checkMenus(): void {
     for (const { name, nav } of watched.manifests) {
       for (const entry of nav ?? []) {
-        const { origin, pathname } = at(entry.to);
-        if (origin !== window.location.origin) continue;
-        if (entry.to.startsWith("/") && this.routeAt(pathname)) continue;
+        const to = at(entry.to);
+        if (to !== null && to.origin !== window.location.origin) continue;
+        if (to !== null && entry.to.startsWith("/") && this.routeAt(to.pathname)) continue;
+        if (to !== null) this.lost.add(to.pathname);
         const label = typeof entry.label === "string" ? entry.label : JSON.stringify(entry.label);
         this.say(`a menu entry leads to "${entry.to}", which no route opens`, `module ${name}, ${label}`, []);
       }
@@ -307,7 +347,7 @@ class Round {
   }
 
   private async back(address: string): Promise<void> {
-    if (this.pathname() === at(address).pathname) return;
+    if (this.pathname() === at(address)?.pathname) return;
     this.push(address);
     await this.rest();
   }
@@ -317,6 +357,7 @@ class Round {
     this.given.strays.length = 0;
     this.given.lacking.length = 0;
     silent.length = 0;
+    outside.length = 0;
     watched.thrown = [];
     watched.denied = false;
   }
@@ -369,14 +410,17 @@ class Round {
     const wrong = api.calls.filter(isWrong);
     for (const call of wrong) this.say(asWords(call), name, [call.line]);
     const after = this.consequences(why, wrong.length > 0);
-    const excuse = after.length > 0 ? this.excuse(after, why) : null;
-    if (excuse !== null) this.note(`${name}: not judged, ${excuse}`);
-    else if (after.length > 0 && incomplete && wrong.length === 0 && !watched.denied) {
-      this.note(`${name}: not judged, it was opened without the values its route declares in the address (${after[0]!.what})`);
+    const line = ({ thrown }: Consequence): string | null =>
+      thrown === undefined ? null : ownLine((thrown.error as Error | null)?.stack, root) ?? ownLine(thrown.stack, root);
+    const excuse = after.length > 0 ? this.excuse(after, why, incomplete && wrong.length === 0) : null;
+    if (excuse !== null) {
+      // With what went wrong: the excuse is for the whole screen, and it may explain only a part.
+      const faults = after.map((one) => one.what + (line(one) === null ? "" : ` at ${line(one)}`));
+      this.note(`${name}: ${[...new Set(faults)].join("; ")}; not judged, ${excuse}`);
     } else {
-      for (const { what, thrown } of after) {
-        found.threw ||= thrown !== undefined;
-        this.say(what, name, thrown ? [ownLine((thrown.error as Error | null)?.stack, root) ?? ownLine(thrown.stack, root)] : []);
+      for (const one of after) {
+        found.threw ||= one.thrown !== undefined;
+        this.say(one.what, name, [line(one)]);
       }
     }
     if (this.routeAt(this.pathname())) this.readLinks(name);
@@ -385,37 +429,50 @@ class Round {
 
   /** What the screen itself shows of a failure, unless a wrong request already explains it. */
   private consequences(why: string | null, explained: boolean): Consequence[] {
-    const thrown = watched.thrown.filter(({ error }) => !(explained && (error as Error | null)?.name === "ApiError"));
+    const thrown = watched.thrown.filter(({ error }) => !(explained && isApiError(error)));
     if (thrown.length > 0) return thrown.map((one) => ({ what: `it throws ${said(one.error)}`, thrown: one }));
     if (explained) return [];
     const route = this.routeAt(this.pathname());
     if (watched.denied) return [{ what: `nobody may open it${route?.requires ?? ""}` }];
     if (this.routes.length > 0 && route === undefined) return [{ what: `it leads to ${this.pathname()}, which no route opens` }];
-    const refused = this.given.api.calls.filter((call) => call.status >= 400 || call.said.startsWith(NO_ANSWER));
-    const answers = refused.length > 0 ? ` (${refused.map(asWords).join("; ")})` : "";
+    const refused = this.refusals().map(asWords);
+    const answers = refused.length > 0 ? ` (${[...new Set(refused)].join("; ")})` : "";
     const error = this.shownError();
-    if (error !== null) return [{ what: `it shows an error: ${plain(error)}${answers}` }];
+    if (error !== null) return [{ what: `it shows an error: ${plain(error)}${answers}`, shown: true }];
     if (why !== null) return [{ what: `${why}${answers}` }];
     return this.given.strays
       .filter((stray) => (stray as Error | null)?.name !== "AbortError")
       .map((stray) => ({ what: `it leaves a failure unhandled: ${said(stray)}`, thrown: { error: stray, stack: "" } }));
   }
 
+  private refusals(): Call[] {
+    return this.given.api.calls.filter(isRefused);
+  }
+
   /** Why a screen that failed says nothing about the app, where that is so. */
-  private excuse(after: Consequence[], why: string | null): string | null {
+  private excuse(after: Consequence[], why: string | null, incomplete: boolean): string | null {
     const { api, lacking } = this.given;
     for (const call of api.calls) {
       if (call.excuse !== null) return call.excuse;
       // As `backend-reads` has it: a declared error of a system that is not there on this machine.
       if (call.status > 500 && call.status <= 504) return `${asWords(call)}, which can be right on this machine`;
     }
+    if (outside.length > 0) return `it calls ${outside[0]}, and this check opens no connection`;
+    const refusals = this.refusals();
+    if (refusals.length > 0 && refusals.every(canBeRight) && after.every(({ shown, thrown }) => shown || isApiError(thrown?.error))) {
+      return `${[...new Set(refusals.map(asWords))].join("; ")}, which can be right for the administrator of this check`;
+    }
     if (why === LOADS && silent.length > 0) {
       return `it waits for a message from ${silent[0]}, and nothing arrives there in this check: ${STAND_IN}`;
     }
     const names = after.map(({ thrown }) => missingName(thrown?.error));
     const feature = names.find((name) => name !== undefined) ?? (after[0]?.thrown ? lacking[0] : undefined);
-    return feature === undefined ? null
-      : `it needs ${feature}, which the test environment (jsdom) does not have: ${STAND_IN}`;
+    if (feature !== undefined) return `it needs ${feature}, which the test environment (jsdom) does not have: ${STAND_IN}`;
+    const name = after.map(({ thrown }) => unloadable(thrown?.error)).find((one) => one !== undefined);
+    if (name !== undefined) {
+      return `Node cannot load the package ${name} as the build does: add it to test.server.deps.inline in frontend/vitest.config.ts`;
+    }
+    return incomplete && !watched.denied ? "it was opened without the values its route declares in the address" : null;
   }
 
   private shownError(): string | null {
@@ -425,13 +482,17 @@ class Round {
 
   private readLinks(name: string): void {
     for (const link of document.querySelectorAll<HTMLAnchorElement>("a[href]")) {
-      const { origin, pathname, search } = at(link.getAttribute("href")!);
+      const written = link.getAttribute("href")!;
+      const to = at(written);
+      // A place on this same page; or no address: the text of an example row stands where one goes.
+      if (to === null || /^(#|$)/.test(written) || (!written.startsWith("/") && this.given.api.told(written))) continue;
+      const { origin, pathname, search } = to;
       const file = /\.\w+$/.test(pathname) || /^\/(api|health)\//.test(`${pathname}/`);
       if (origin !== window.location.origin || file || link.hasAttribute("download")) continue;
       const route = this.routeAt(pathname);
       const from = `"${words(link)}" on ${name}`;
       if (route === undefined) {
-        if (pathname !== "/") this.say(`a link leads to ${plain(pathname)}, which no route opens`, from, []);
+        if (pathname !== "/" && !this.lost.has(pathname)) this.say(`a link leads to ${plain(pathname)}, which no route opens`, from, []);
         continue;
       }
       if (route.gaps === 0) continue;
@@ -461,6 +522,7 @@ class Round {
   }
 
   private routeAt(pathname: string): Route | undefined {
+    if (!isReadable(pathname)) return undefined;
     return this.routes.filter((route) => route.pattern.test(pathname)).sort((one, other) => one.gaps - other.gaps)[0];
   }
 
@@ -478,6 +540,22 @@ class Round {
     if (!finding.on.includes(on)) finding.on.push(on);
     for (const line of lines) if (line !== null && !finding.lines.includes(line)) finding.lines.push(line);
   }
+}
+
+/** Put the tags of the app's `index.html` on this page, and give the entry files it names. */
+function showPage(text: string): string[] {
+  const page = new DOMParser().parseFromString(text, "text/html");
+  const here = window.location.origin;
+  // From the folder of index.html, as Vite reads them, and not from the file of this check.
+  const entries = [...page.querySelectorAll('script[type="module"][src]')]
+    .map((script) => new URL(script.getAttribute("src")!, here)).filter(({ origin }) => origin === here);
+  for (const script of page.querySelectorAll("script")) script.remove();
+  for (const tag of ["documentElement", "body"] as const) {
+    for (const { name, value } of page[tag].attributes) document[tag].setAttribute(name, value);
+  }
+  document.head.append(...page.head.childNodes);
+  document.body.replaceChildren(...page.body.childNodes);
+  return entries.map(({ pathname }) => pathname);
 }
 
 function asWords(call: Call): string {

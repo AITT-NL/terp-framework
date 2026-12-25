@@ -59,11 +59,8 @@ test("every screen opens", { timeout: limit + 90_000 }, async ({ task }) => {
 
   const api = new ServedApi(onThisMachine(port), token ?? "none", root, moved);
   likeABrowser(api.fetch);
-  const entries = [...new DOMParser().parseFromString(page, "text/html").querySelectorAll('script[type="module"][src]')];
   await openScreens({
-    start: async () => {
-      for (const entry of entries) await import(/* @vite-ignore */ entry.getAttribute("src")!);
-    },
+    start: (entry) => import(/* @vite-ignore */ entry),
     page, api, rows, root, strays, lacking, moves, found, limit, patience: STUCK,
     importsSettled: vi.dynamicImportSettled,
   });

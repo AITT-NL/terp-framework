@@ -1,6 +1,7 @@
 /**
  * The browser around an app that `frontend-screens` opens: the way to the app's own API, and
- * stand-ins for what jsdom does not have (ADR 0257). No connection leaves the machine.
+ * stand-ins for what jsdom does not have (ADR 0257). What the app asks of another host is refused
+ * here where it goes through `fetch`, and in `vitest.screens.network.ts` where it goes through Node.
  */
 import { installDialogPolyfill } from "../testing";
 
@@ -17,6 +18,9 @@ const SESSION = "/api/v1/auth/refresh";
 
 /** What the app's process says of an answer that proves nothing: see `served_app.py`. */
 const EXCUSE = "x-terp-excuse";
+
+/** What it says of an address that no operation of the API has. */
+const NO_OPERATION = "x-terp-no-operation";
 
 /** What is said of a request that nothing answered. */
 export const NO_ANSWER = "gets no answer";
@@ -35,6 +39,8 @@ export interface Call {
   line: string | null;
   /** Why the answer says nothing about the app, where it does not. */
   excuse: string | null;
+  /** The API has an operation at this address. */
+  known: boolean;
 }
 
 export type Ask = (address: string, init: RequestInit) => Promise<Response>;
@@ -74,7 +80,7 @@ export class ServedApi {
   /** Requests without an answer yet, and all there ever were. */
   open = 0;
   asked = 0;
-  private answers = "";
+  private readonly values = new Set<string>();
   private address = window.location.origin;
 
   constructor(
@@ -85,9 +91,17 @@ export class ServedApi {
     private readonly moved: () => void,
   ) {}
 
-  /** Whether the API ever said *text*. What it never said was written in the app's source. */
+  /**
+   * Whether *text* is a value of an answer. What the API never said was written in the app's source,
+   * also when a longer word of an answer holds it, as "late" holds "lat".
+   */
   told(text: string): boolean {
-    return this.answers.includes(text);
+    return this.values.has(text);
+  }
+
+  private keep(answer: unknown): void {
+    if (typeof answer === "string" || typeof answer === "number") this.values.add(String(answer));
+    else if (typeof answer === "object") for (const part of Object.values(answer ?? {})) this.keep(part);
   }
 
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -102,7 +116,7 @@ export class ServedApi {
     const stack = new Error().stack;
     const call: Call = {
       method: request.method, address: decoded(address), status: 0, said: "", line: ownLine(stack, this.root),
-      excuse: null,
+      excuse: null, known: true,
     };
     this.calls.push(call);
     if (!own) {
@@ -130,6 +144,7 @@ export class ServedApi {
     const answer = await this.ask(address, { method: request.method, headers: request.headers, body });
     call.excuse = answer.headers.get(EXCUSE);
     if (call.excuse !== null) call.excuse = decodeURIComponent(call.excuse);
+    call.known = !answer.headers.has(NO_OPERATION);
     const kind = answer.headers.get("content-type") ?? "";
     if (kind.startsWith("text/event-stream")) {
       call.status = answer.status;
@@ -139,11 +154,20 @@ export class ServedApi {
     if (/json|text/.test(kind)) {
       const text = new TextDecoder().decode(content);
       call.said = plain(text).slice(0, 300);
-      if (answer.ok) this.answers += text;
+      if (answer.ok) this.keep(parsed(text));
     }
     call.status = answer.status;
     const empty = [204, 205, 304].includes(answer.status);
     return new Response(empty ? null : content, { status: answer.status, headers: answer.headers });
+  }
+}
+
+/** What *text* holds: the values of JSON, or else its words. */
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text.split(/\s+/);
   }
 }
 
@@ -163,6 +187,9 @@ function givenUp(signal: AbortSignal): Promise<never> {
 
 /** Where the screen that is open now has connected to, on which nothing ever arrives. */
 export const silent: string[] = [];
+
+/** What the screen that is open now reached for with Node's own connections, each refused. */
+export const outside: string[] = [];
 
 /** An event source or a web socket on which nothing ever arrives. */
 class Silent extends EventTarget {
@@ -201,6 +228,31 @@ class Watcher {
 
 const nothing = (): void => {};
 
+/** A box without a size, as jsdom gives for every element. */
+const box = (): DOMRect => document.createElement("i").getBoundingClientRect();
+
+/** An animation that has ended as soon as it began. */
+function animate(): Animation {
+  const animation = Object.assign(new EventTarget(), {
+    playState: "finished", onfinish: null as (() => void) | null, finished: Promise.resolve() as Promise<unknown>,
+    play: nothing, pause: nothing, cancel: nothing, finish: nothing, reverse: nothing, commitStyles: nothing,
+    persist: nothing, updatePlaybackRate: nothing,
+  });
+  animation.finished = Promise.resolve().then(() => {
+    animation.onfinish?.();
+    animation.dispatchEvent(new Event("finish"));
+    return animation;
+  });
+  return animation as unknown as Animation;
+}
+
+/** Give *owner* what it does not have. */
+function fill(owner: object, features: Record<string, unknown>): void {
+  for (const [name, value] of Object.entries(features)) {
+    if (!(name in owner)) Object.defineProperty(owner, name, { value, configurable: true, writable: true });
+  }
+}
+
 /**
  * Make this environment enough of a browser. What a setup file of the app put in place stays, but
  * for `fetch`: that is *fetch*. What the environment itself connects with is replaced.
@@ -226,8 +278,19 @@ export function likeABrowser(fetch: typeof globalThis.fetch): void {
     Object.assign(new EventTarget(), {
       media, matches: false, onchange: null, addListener: nothing, removeListener: nothing,
     });
-  const element = Element.prototype as unknown as Record<string, unknown>;
-  element.scrollIntoView ??= nothing;
-  element.scrollTo ??= nothing;
+  fill(Element.prototype, { scrollIntoView: nothing, scrollTo: nothing, animate, getAnimations: () => [] });
+  fill(SVGElement.prototype, { getBBox: box });
+  fill(Range.prototype, { getClientRects: () => [], getBoundingClientRect: box });
+  fill(navigator, { sendBeacon: () => true });
+  fill(window, {
+    visualViewport: Object.assign(new EventTarget(), {
+      width: window.innerWidth, height: window.innerHeight, scale: 1, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0,
+    }),
+  });
+  const fonts = Object.assign(new EventTarget(), {
+    status: "loaded", size: 0, check: () => true, load: async () => [], add: nothing, delete: nothing, clear: nothing,
+    forEach: nothing,
+  });
+  fill(document, { fonts: Object.assign(fonts, { ready: Promise.resolve(fonts) }) });
   installDialogPolyfill();
 }
