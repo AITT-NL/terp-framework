@@ -73,10 +73,10 @@ def _resolve_permission(catalog: dict[str, str], permission: str) -> str:
     )
 
 
-def _rank_shortfall(
+def _without_effect(
     app: FastAPI, session: Session, subject: str, permission: str
 ) -> str | None:
-    """Describe the subject's role if it sits below *permission*'s minimum, else None.
+    """Why the subject's own role keeps a grant of *permission* from working, else None.
 
     Only answerable for subjects that carry a rank of their own — a bare UUID or a
     group has none, and for those the question belongs to whatever the id resolves to.
@@ -98,9 +98,20 @@ def _rank_shortfall(
         account = ServiceAccountService().get_by_name(session, subject)
         rank = None if account is None else account.role
 
-    if rank is None or rank >= declared.min_role.rank:
+    if rank is None:
         return None
-    return f"{plane.permissions.role_for_rank(rank).name} (rank {rank})"
+    if not plane.permissions.has_rank(rank):
+        return (
+            f"this app declares no role with rank {rank}, the one this subject has. The grant "
+            "is stored but will not take effect until the subject gets a role the app declares."
+        )
+    if rank >= declared.min_role.rank:
+        return None
+    return (
+        f"{permission!r} requires role {declared.min_role.name} or higher and this subject is "
+        f"{plane.permissions.role_for_rank(rank).name} (rank {rank}). The grant is stored but "
+        "will not take effect until the subject's role rank reaches that minimum."
+    )
 
 
 def grant_add_command(
@@ -114,7 +125,6 @@ def grant_add_command(
     app = load_app_for_cli(app_ref, app_root)
     catalog = _catalog(app)
     name = _resolve_permission(catalog, permission)
-    min_role = catalog[name]
 
     from terp.capabilities.access import AccessService
     from terp.core import AppError
@@ -126,20 +136,15 @@ def grant_add_command(
             AccessService().grant(session, subject_id, name)
         except AppError as exc:
             raise SystemExit(f"could not grant {name!r} to {label}: {exc}") from exc
-        shortfall = _rank_shortfall(app, session, subject, name)
+        reason = _without_effect(app, session, subject, name)
     granted = f"granted {name!r} to {label} ({subject_id})"
-    if shortfall is None:
+    if reason is None:
         return granted
-    # The guard checks rank before it checks grants, so a grant to a subject below the
-    # permission's minimum role is stored but can never fire. Saying so here is the
-    # whole point of the command: a grant that silently does nothing is worse than no
-    # grant, because the operator walks away believing the integration is authorized.
-    return (
-        f"{granted}\n"
-        f"  WARNING: {name!r} requires role {min_role} or higher and this subject is "
-        f"{shortfall}. The grant is stored but will not take effect until the "
-        "subject's role rank reaches that minimum."
-    )
+    # The guard checks rank before it checks grants, so such a grant is stored but can
+    # never fire. Saying so here is the whole point of the command: a grant that silently
+    # does nothing is worse than no grant, because the operator walks away believing the
+    # integration is authorized.
+    return f"{granted}\n  WARNING: {reason}"
 
 
 def grant_revoke_command(

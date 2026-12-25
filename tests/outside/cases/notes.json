@@ -1,0 +1,336 @@
+{
+  "cases": [
+    {
+      "name": "the second page of the list",
+      "steps": [
+        {
+          "as": "viewer",
+          "call": "GET /api/v1/notes/?skip=1&limit=1",
+          "answer": {
+            "status": 200,
+            "body": {
+              "items": [
+                {"id": "<note 2>", "title": "Note 2", "body": "", "version": 1, "created_at": "2026-01-05T09:17:00Z", "updated_at": "2026-01-05T09:17:00Z", "created_by_id": "<editor>", "modified_by_id": "<editor>"}
+              ],
+              "total": 3,
+              "skip": 1,
+              "limit": 1
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "one that is not there",
+      "steps": [
+        {
+          "as": "viewer",
+          "call": "GET /api/v1/notes/<note 99>",
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a new one",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "POST /api/v1/notes/",
+          "body": {"title": "New", "body": "Text"},
+          "answer": {
+            "status": 201,
+            "body": {"id": "<id 1>", "title": "New", "body": "Text", "version": 1, "created_at": "<now>", "updated_at": "<now>", "created_by_id": "<editor>", "modified_by_id": "<editor>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "created", "actor_id": "<editor>", "target_id": "<id 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Note"}
+          }
+        ],
+        "note": [
+          {
+            "new": {"id": "<id 1>", "body": "Text", "title": "New", "version": 1, "created_at": "<now>", "updated_at": "<now>", "created_by_id": "<editor>", "modified_by_id": "<editor>"}
+          }
+        ]
+      }
+    },
+    {
+      "name": "a new one with a title that is too long",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "POST /api/v1/notes/",
+          "body": {"title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+          "answer": {
+            "status": 422,
+            "body": {
+              "detail": [
+                {
+                  "type": "string_too_long",
+                  "loc": ["body", "title"],
+                  "msg": "String should have at most 200 characters",
+                  "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                  "ctx": {"max_length": 200}
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a new one with a character that cannot be stored",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "POST /api/v1/notes/",
+          "body": {"title": "New\u0000", "body": "Text"},
+          "answer": {
+            "status": 422,
+            "body": {
+              "code": "value_not_storable",
+              "detail": "title: This text holds a character that cannot be stored. Remove it, or type the text again.",
+              "request_id": "<request 1>",
+              "details": [
+                {"code": "value_not_storable", "loc": "title", "msg": "This text holds a character that cannot be stored. Remove it, or type the text again."}
+              ]
+            }
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "a viewer who edits notes writes one",
+      "steps": [
+        {
+          "as": "writer",
+          "call": "POST /api/v1/notes/",
+          "body": {"title": "New"},
+          "answer": {
+            "status": 201,
+            "body": {"id": "<id 1>", "title": "New", "body": "", "version": 1, "created_at": "<now>", "updated_at": "<now>", "created_by_id": "<writer>", "modified_by_id": "<writer>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "created", "actor_id": "<writer>", "target_id": "<id 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Note"}
+          }
+        ],
+        "note": [
+          {
+            "new": {"id": "<id 1>", "body": "", "title": "New", "version": 1, "created_at": "<now>", "updated_at": "<now>", "created_by_id": "<writer>", "modified_by_id": "<writer>"}
+          }
+        ]
+      }
+    },
+    {
+      "name": "the same request with the same repeat key",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "POST /api/v1/notes/",
+          "body": {"title": "Once"},
+          "headers": {"Idempotency-Key": "{key}"},
+          "answer": {
+            "status": 201,
+            "body": {"id": "<id 1>", "title": "Once", "body": "", "version": 1, "created_at": "<now>", "updated_at": "<now>", "created_by_id": "<editor>", "modified_by_id": "<editor>"}
+          }
+        },
+        {
+          "as": "editor",
+          "call": "POST /api/v1/notes/",
+          "body": {"title": "Once"},
+          "headers": {"Idempotency-Key": "{key}"},
+          "answer": {
+            "status": 409,
+            "body": {"code": "idempotency_replay_not_authorized", "detail": "This route has not declared authorization for replaying a stored response.", "request_id": "<request 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "created", "actor_id": "<editor>", "target_id": "<id 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Note"}
+          }
+        ],
+        "note": [
+          {
+            "new": {"id": "<id 1>", "body": "", "title": "Once", "version": 1, "created_at": "<now>", "updated_at": "<now>", "created_by_id": "<editor>", "modified_by_id": "<editor>"}
+          }
+        ]
+      }
+    },
+    {
+      "name": "another request with the same repeat key",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "POST /api/v1/notes/",
+          "body": {"title": "Once"},
+          "headers": {"Idempotency-Key": "{key}"},
+          "answer": {
+            "status": 201,
+            "body": {"id": "<id 1>", "title": "Once", "body": "", "version": 1, "created_at": "<now>", "updated_at": "<now>", "created_by_id": "<editor>", "modified_by_id": "<editor>"}
+          }
+        },
+        {
+          "as": "editor",
+          "call": "POST /api/v1/notes/",
+          "body": {"title": "Twice"},
+          "headers": {"Idempotency-Key": "{key}"},
+          "answer": {
+            "status": 422,
+            "body": {"code": "idempotency_key_mismatch", "detail": "This Idempotency-Key was already used for a different request (method, target, headers, or body); use a fresh key per distinct request.", "request_id": "<request 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "created", "actor_id": "<editor>", "target_id": "<id 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Note"}
+          }
+        ],
+        "note": [
+          {
+            "new": {"id": "<id 1>", "body": "", "title": "Once", "version": 1, "created_at": "<now>", "updated_at": "<now>", "created_by_id": "<editor>", "modified_by_id": "<editor>"}
+          }
+        ]
+      }
+    },
+    {
+      "name": "a change",
+      "steps": [
+        {
+          "as": "editor2",
+          "call": "PATCH /api/v1/notes/<note 1>",
+          "body": {"version": 1, "title": "Changed"},
+          "answer": {
+            "status": 200,
+            "body": {"id": "<note 1>", "title": "Changed", "body": "", "version": 2, "created_at": "2026-01-05T09:16:00Z", "updated_at": "<now>", "created_by_id": "<editor>", "modified_by_id": "<editor2>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "updated", "actor_id": "<editor2>", "target_id": "<note 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Note"}
+          }
+        ],
+        "note": [
+          {
+            "changed": "<note 1>",
+            "title": ["Note 1", "Changed"],
+            "version": [1, 2],
+            "updated_at": ["2026-01-05T09:16:00+00:00", "<now>"],
+            "modified_by_id": ["<editor>", "<editor2>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a change to an old version",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "PATCH /api/v1/notes/<note 1>",
+          "body": {"version": 1, "title": "First"},
+          "answer": {
+            "status": 200,
+            "body": {"id": "<note 1>", "title": "First", "body": "", "version": 2, "created_at": "2026-01-05T09:16:00Z", "updated_at": "<now>", "created_by_id": "<editor>", "modified_by_id": "<editor>"}
+          }
+        },
+        {
+          "as": "editor2",
+          "call": "PATCH /api/v1/notes/<note 1>",
+          "body": {"version": 1, "title": "Second"},
+          "answer": {
+            "status": 409,
+            "body": {"code": "stale_data", "detail": "This item was changed by someone else. Refresh and try again.", "request_id": "<request 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "updated", "actor_id": "<editor>", "target_id": "<note 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Note"}
+          }
+        ],
+        "note": [
+          {
+            "changed": "<note 1>",
+            "title": ["Note 1", "First"],
+            "version": [1, 2],
+            "updated_at": ["2026-01-05T09:16:00+00:00", "<now>"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an editor without the right may not remove one",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "DELETE /api/v1/notes/<note 1>",
+          "answer": {
+            "status": 403,
+            "body": {"code": "permission_denied", "detail": "You do not have permission to perform this action.", "request_id": "<request 1>"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
+      "name": "somebody with the right removes one",
+      "steps": [
+        {
+          "as": "member",
+          "call": "DELETE /api/v1/notes/<note 1>",
+          "answer": {"status": 204}
+        },
+        {
+          "as": "member",
+          "call": "GET /api/v1/notes/<note 1>",
+          "answer": {
+            "status": 404,
+            "body": {"code": "not_found", "detail": "The requested resource was not found.", "request_id": "<request 2>"}
+          }
+        }
+      ],
+      "rows": {
+        "audit_event": [
+          {
+            "new": {"action": "deleted", "actor_id": "<member>", "target_id": "<note 1>", "created_at": "<now>", "request_id": "<request 1>", "target_type": "Note"}
+          }
+        ],
+        "note": [
+          {"gone": "<note 1>"}
+        ]
+      }
+    },
+    {
+      "name": "a path there is not",
+      "steps": [
+        {
+          "as": "editor",
+          "call": "GET /api/v1/nowhere",
+          "answer": {
+            "status": 404,
+            "body": {"detail": "Not Found"}
+          }
+        }
+      ],
+      "rows": {}
+    }
+  ]
+}

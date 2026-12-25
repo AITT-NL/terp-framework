@@ -33,6 +33,7 @@ describe("useErrorMessage", () => {
     ["idempotency_in_flight", 409, "Dit wordt nog verwerkt. Wacht even en kijk dan opnieuw."],
     ["non_finite_number", 422, "Sommige velden zijn ongeldig. Controleer het formulier en probeer het opnieuw."],
     ["required_value", 422, "Sommige velden zijn ongeldig. Controleer het formulier en probeer het opnieuw."],
+    ["value_not_storable", 422, "Sommige velden zijn ongeldig. Controleer het formulier en probeer het opnieuw."],
   ])("words %s, which the platform emits, in the active locale", (code, status, words) => {
     // Their English detail used to reach a Dutch screen as written: the rate limiter's
     // "Too many requests; please retry later." under "Er is iets misgegaan.".
