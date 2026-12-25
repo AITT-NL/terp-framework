@@ -4,7 +4,8 @@
 the same about the lines main gained in a week, and about the places the run before left open. A
 mutant is one small change to a line (``<`` for ``<=``); it is caught when a test fails on it.
 ``.github/workflows/mutation.yml`` runs it for each package, and ``tools/mutation_report.py``
-before it, to find the commit to ask from, and after it, to add the packages up.
+before it, to find the commit to ask from, and after it, to add the packages up. The three
+front-end packages are asked with Stryker, by ``tools/frontend_mutation.py``.
 
 It asks at most ``CAP`` mutants and says how many it left out. It is red only when it could not
 answer: what no test notices is in its results and no failure.
@@ -32,15 +33,15 @@ import shutil
 import subprocess
 import sys
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 
 import mutation_report
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCES = "packages/backend"
 
-#: Each package, and the directories its source lives in. The workflow's matrix is the same list
-#: (held by ``test_framework_mutation``).
+#: Each Python package, and the directories its source lives in. The workflow's matrix is this list
+#: and the next one (held by ``test_mutation_report``).
 PACKAGES = {
     "core": "packages/backend/core/src/terp/core",
     "capabilities": "packages/backend/capabilities/*/src/terp/capabilities",
@@ -48,6 +49,8 @@ PACKAGES = {
     "arch": "packages/backend/arch/src/terp/arch",
     "cli": "packages/backend/cli/src/terp/cli",
 }
+#: The packages under ``packages/frontend`` that every app's own front end is built on.
+FRONTEND = ("contract", "eslint-boundaries", "react-core")
 
 #: Where pytest collects the framework's tests (``[tool.pytest.ini_options] testpaths``).
 TESTS = ("tests", "apps/example/tests")
@@ -66,7 +69,8 @@ UNMUTABLE = r"return hold_timestamps_to_their_offset\("
 
 #: How the tool starts a process: ``subprocess.run``, or a stand-in a test passes.
 Runner = Callable[..., subprocess.CompletedProcess]
-#: A place no test notices, as the results hold it: package, path, line, function, change, why.
+#: A place no test notices, as the results hold it: package, path, line, function, change, why. One
+#: of a front-end package has no function, and has ``last``, the last line of the change.
 Place = dict
 
 #: Run in the copy: what each of the mutants on stdin changes, as the lines that differ.
@@ -99,13 +103,13 @@ def package_files(root: pathlib.Path, package: str) -> dict[str, str]:
     }
 
 
-def carried(root: pathlib.Path, since: str, places: Iterable[Place]) -> list[Place]:
+def carried(root: pathlib.Path, since: str, places: Iterable[Place], sources: str = SOURCES) -> list[Place]:
     """The *places* of the commit *since*, where they are today. One whose line was rewritten or
     removed is gone: a rewritten line is asked about as a new one."""
     from terp.cli.diff_mutation_lines import _git
 
     diff = _git(root, "diff", "--no-color", "--no-ext-diff", "-U0", "--find-renames", "--src-prefix=a/",
-                "--dst-prefix=b/", since, "--", SOURCES)
+                "--dst-prefix=b/", since, "--", sources)
     names: dict[str, str] = {}
     hunks: defaultdict[str, list[list[int]]] = defaultdict(list)
     old, header = "", False
@@ -120,21 +124,35 @@ def carried(root: pathlib.Path, since: str, places: Iterable[Place]) -> list[Pla
             header = False
             before, after = ([*map(int, part[1:].split(",")), 1][:2] for part in line.split()[1:3])
             hunks[old].append([before[0], before[1], after[1]])
-    found = []
-    for place in places:
-        line, moved, gone = place["line"], 0, False
-        for start, removed, added in hunks[place["path"]]:  # one of a removed file holds all its lines
+
+    def now(path: str, line: int) -> int | None:
+        moved = 0
+        for start, removed, added in hunks[path]:  # one of a removed file holds all its lines
             first = start if removed else start + 1  # a hunk that only adds stands below its line
-            gone = gone or first <= line < first + removed
+            if first <= line < first + removed:
+                return None
             if line >= first:
                 moved += added - removed
-        if not gone:
-            found.append({**place, "path": names.get(place["path"], place["path"]), "line": line + moved})
+        return line + moved
+
+    found = []
+    for place in places:
+        path, line = place["path"], now(place["path"], place["line"])
+        if line is not None:
+            there = {**place, "path": names.get(path, path), "line": line}
+            if "last" in place:  # where that line was rewritten, the change is taken to be as long as it was
+                there["last"] = now(path, place["last"]) or line + place["last"] - place["line"]
+            found.append(there)
     return found
 
 
+def _python_comment(line: str) -> bool:
+    return line.strip().startswith("#")
+
+
 def asked_lines(
-    root: pathlib.Path, files: Iterable[str], since: str | None, places: Iterable[Place]
+    root: pathlib.Path, files: Iterable[str], since: str | None, places: Iterable[Place],
+    sources: str = SOURCES, comment: Callable[[str], bool] = _python_comment,
 ) -> tuple[dict[str, set[int]], list[Place]]:
     """The lines of code *files* gained since a commit, or all without one, and the *places* left
     open there, each followed from the commit its line is of."""
@@ -145,24 +163,37 @@ def asked_lines(
         written = {path: set(range(1, len(_source(root, path).splitlines()) + 1)) for path in files}
     else:
         since = _git(root, "merge-base", since, "HEAD").strip()
-        written = written_lines(root, since, [SOURCES], lambda path, _roots: path in files)
-    lines = code_lines(root, written, lambda line: line.strip().startswith("#"))
+        written = written_lines(root, since, [sources], lambda path, _roots: path in files)
+    lines = code_lines(root, written, comment)
     of_commit: defaultdict[str, list[Place]] = defaultdict(list)
     for place in places:
         of_commit[place["commit"]].append(place)
-    now = [place for commit, there in of_commit.items() for place in carried(root, commit, there)]
+    now = [place for commit, there in of_commit.items() for place in carried(root, commit, there, sources)]
     return lines, [place for place in now if place["path"] in files]
 
 
-def draw(again: Iterable[str], new: Iterable[str], cap: int, seed: str) -> list[str]:
+def draw(
+    again: Iterable[str], new: Iterable[str], cap: int, seed: str, sizes: Mapping[str, int] | None = None
+) -> list[str]:
     """The mutants to ask when there may be *cap* of them. Those of a place left open and those of
     a new line each get half, and what the other does not need. One *seed* draws the same each
     time; the next week's draws others, so that no open place is left out every week. The seed is
     therefore the commit that is asked, and not the one it is asked from: after a week that failed
-    that one stays the same."""
+    that one stays the same. With *sizes*, each key counts for its size: the front end draws
+    pieces of a file, and *cap* is a number of lines."""
     again, new = (sorted(keys, key=lambda key: hashlib.sha256(f"{seed} {key}".encode()).digest()) for keys in (again, new))
-    first = min(len(again), max(cap // 2, cap - len(new)))
-    return again[:first] + new[:cap - first]
+    size = (lambda key: 1) if sizes is None else sizes.__getitem__
+
+    def that_fit(keys: Iterable[str], room: int) -> list[str]:
+        kept = []
+        for key in keys:
+            if size(key) <= room:
+                kept.append(key)
+                room -= size(key)
+        return kept
+
+    first = that_fit(again, max(cap // 2, cap - sum(map(size, new))))
+    return first + that_fit(new, cap - sum(map(size, first)))
 
 
 def lay_out(root: pathlib.Path, tree: pathlib.Path, files: Iterable[str], *, run: Runner = subprocess.run) -> None:
@@ -263,14 +294,16 @@ def ask(
     """Ask one package, and say what was found. ``problem`` holds the reason when it could not answer.
 
     Without *since*, every line of the package is asked and none is left out. With *minutes*,
-    mutmut is told to stop (SIGINT) once they are up. It keeps every verdict it saved.
+    mutmut or Stryker is told to stop (SIGINT) once they are up. mutmut keeps every verdict it
+    saved; Stryker writes its report at the end, and has none then.
     """
     from terp.cli.diff_mutation_lines import MutationError
 
-    measured_with = f"mutmut {importlib.metadata.version('mutmut')} on Python {sys.version_info.major}.{sys.version_info.minor}"
-    found = {**mutation_report.nothing(package), "tools": measured_with}
+    found, asking = mutation_report.nothing(package), _ask
+    if package in FRONTEND:
+        from frontend_mutation import ask_frontend as asking
     try:
-        _ask(found, root, work / package, since, places, children, minutes, run)
+        asking(found, root, work / package, since, places, children, minutes, run)
     except (MutationRunError, MutationError, subprocess.CalledProcessError) as exc:
         found["problem"] = str(exc)
     return found
@@ -282,6 +315,7 @@ def _ask(found: dict, root: pathlib.Path, tree: pathlib.Path, since: str | None,
     from terp.cli.diff_mutation import _DETECTED, _OUT_OF_TIME, _UNTESTED, _readable, _status
     from terp.cli.diff_mutation_lines import _git
 
+    found["tools"] = f"mutmut {importlib.metadata.version('mutmut')} on Python {sys.version_info.major}.{sys.version_info.minor}"
     files = package_files(root, found["package"])
     lines, old = asked_lines(root, files, since, places)
     found["lines"] = sum(map(len, lines.values()))
@@ -390,7 +424,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     one = parser.add_subparsers(dest="command", required=True).add_parser("run", help="ask one package")
-    one.add_argument("--package", choices=sorted(PACKAGES), required=True)
+    one.add_argument("--package", choices=sorted([*PACKAGES, *FRONTEND]), required=True)
     what = one.add_mutually_exclusive_group(required=True)
     what.add_argument("--since", help="ask the lines of code gained since this commit or branch")
     what.add_argument("--question", type=pathlib.Path, help="ask what `mutation_report.py since` wrote")
@@ -410,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
     print("\n".join(mutation_report.said([found])))
     log = args.work / f"{args.package}.log"
     if found["problem"] and log.is_file():
-        print("\nThe end of what mutmut said:\n" + log.read_text(encoding="utf-8", errors="replace")[-6000:])
+        print("\nThe end of its log:\n" + log.read_text(encoding="utf-8", errors="replace")[-6000:])
     return int(bool(found["problem"]))
 
 
