@@ -279,6 +279,34 @@ describe("a button that is always refused is red", () => {
       expect.stringMatching(/^the button ".*" and then "Archive" sends POST \/api\/v1\/orders\/1\/archive, which needs the role editor$/),
     ]));
     expect(found.red).toHaveLength(3);
+    // A choice is no element that something can stand around.
+    const choice = found.red.find(({ what }) => what.includes("Archive"));
+    expect(choice!.repair).toEqual(['leave it out of the menu without useCan("write", "desk")']);
+  });
+
+  it("a page that is filled in without being a form, and a choice that needs a permission", async () => {
+    const Fields = () => {
+      const [name, write] = useState("");
+      const send = useSend("PATCH", "/api/v1/orders/1");
+      const close = useSend("POST", "/api/v1/orders/1/close");
+      return (
+        <Page title="Order" actions={<Button disabled={name === ""} onClick={() => void send({ name })}>Save</Button>}>
+          <Input aria-label="Name" value={name} onChange={(event) => write(event.target.value)} />
+          <PageActions overflow={[{ label: "Close", onSelect: () => void close() }]} />
+        </Page>
+      );
+    };
+    const found = await press({ "/": Fields }, { api: {
+      "PATCH /api/v1/orders/1": guarded(), "POST /api/v1/orders/1/close": guarded("permission:orders.close"),
+    } });
+    expect(found.red.map(({ what, repair }) => [what.replace(/"[^"]*" and then /, ""), repair])).toEqual([
+      ['the button "Save" sends PATCH /api/v1/orders/1, which needs the role editor', [
+        AROUND, 'or, if / is only for that, put role: "editor" on its route in module.tsx',
+      ]],
+      ['the button "Close" sends POST /api/v1/orders/1/close, which needs the permission orders.close', [
+        'leave it out of the menu without useCan("write", "desk") && useHasPermission("orders.close")',
+      ]],
+    ]);
   });
 
   it("a dialog whose last button is not the one that says yes", async () => {

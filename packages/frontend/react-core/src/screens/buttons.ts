@@ -27,8 +27,10 @@ interface Page {
 /** What pressing one button came to. */
 interface Did {
   label: string;
-  /** It sends a form, or stands in one. */
+  /** It sends what is filled in on the page. */
   isForm: boolean;
+  /** It is a choice in a menu, which is no element that something can stand around. */
+  isChoice: boolean;
   isInRow: boolean;
   /** The writes that the guard of a module refused. */
   refused: Call[];
@@ -47,6 +49,7 @@ interface Leads {
   from: Page;
   label: string;
   isInRow: boolean;
+  isChoice?: boolean;
   route: Route;
   address: string;
 }
@@ -77,19 +80,23 @@ interface Need {
   around: string;
   /** Which action it is, for a role of the app's own: the app says which roles an action asks for. */
   action: string;
+  /** What a choice in a menu asks. */
+  asks: string;
   /** On a route, and on an entry of the menu. */
   onRoute: string;
 }
 
 function need(module: string, role?: string, permission?: string): Need {
   const told = [role && `the role ${role}`, permission && `the permission ${permission}`].filter(Boolean).join(" and ");
+  const action = role === "admin" ? "admin" : "write";
   const props = [
-    `action="${role === "admin" ? "admin" : "write"}"`, module && `module="${module}"`, permission && `permission="${permission}"`,
+    `action="${action}"`, module && `module="${module}"`, permission && `permission="${permission}"`,
   ];
   return {
     words: told,
     around: `<Authorized ${props.filter(Boolean).join(" ")}>`,
     action: [undefined, "editor", "admin"].includes(role) ? "" : `, or action="admin": the one that ${role} is enough for`,
+    asks: [`useCan("${action}"${module && `, "${module}"`})`, permission && `useHasPermission("${permission}")`].filter(Boolean).join(" && "),
     onRoute: [role && `role: "${role}"`, permission && `permission: "${permission}"`].filter(Boolean).join(", "),
   };
 }
@@ -261,14 +268,8 @@ class Buttons extends Round {
    * filled in first, and a dialog that opens is answered.
    */
   private async press(number: number, choice?: number): Promise<Did | null> {
-    let button = buttons()[number];
-    if (button === undefined) return null;
-    const { form } = button as HTMLButtonElement;
-    if (form !== null) {
-      fillIn(form.elements);
-      await this.settle();
-      if (!button.isConnected) button = buttons()[number];
-    }
+    const isForm = await this.fillFor(number);
+    const button = buttons()[number];
     if (button === undefined || button.matches(DISABLED)) return null;
     this.clear();
     this.isPressing = true;
@@ -308,7 +309,7 @@ class Buttons extends Round {
       await click(answer);
     }
     const did: Did = {
-      label: label.join(" and then "), isForm: form !== null, isInRow: button.closest(ROW) !== null, choices,
+      label: label.join(" and then "), isForm, isChoice: choice !== undefined, isInRow: button.closest(ROW) !== null, choices,
       refused: api.calls.filter((call) => call.guard !== null && isWrite(call)),
       left: this.pathname() === here ? null : this.pathname(),
       isSignedOut: api.calls.some((call) => call.status === 401),
@@ -318,6 +319,17 @@ class Buttons extends Round {
     api.calls = [];
     this.isPressing = false;
     return isPressed ? did : null;
+  }
+
+  /** Fill in what the button that is *number* sends: its form, or the page where it waits for that. */
+  private async fillFor(number: number): Promise<boolean> {
+    const button = buttons()[number] as HTMLButtonElement | undefined;
+    const isWaiting = button?.form === null && button.matches(DISABLED);
+    const fields = isWaiting ? all("input, select, textarea", button.closest(PAGE)!) : [...(button?.form?.elements ?? [])];
+    if (fields.length === 0) return false;
+    fillIn(fields);
+    await this.settle();
+    return true;
   }
 
   /** Wait until nothing goes on any more. What a screen still misses then is not asked here. */
@@ -349,7 +361,7 @@ class Buttons extends Round {
    */
   private async weigh(page: Page, step: [number, number?], did: Did): Promise<void> {
     const leads = did.left === null ? undefined : this.routeAt(did.left);
-    if (leads !== undefined) this.led.push({ from: page, label: did.label, isInRow: did.isInRow, route: leads, address: did.left! });
+    if (leads !== undefined) this.led.push({ from: page, label: did.label, isInRow: did.isInRow, isChoice: did.isChoice, route: leads, address: did.left! });
     const isNew = (call: Call): boolean => !this.unprompted.has(asked(call));
     if (!did.refused.some(isNew) && did.closed === undefined) return;
     // The next screen may send something by itself too.
@@ -361,13 +373,12 @@ class Buttons extends Round {
       else this.tellNote(`${page.route.name}: ${did.label} sent ${inShort(call)}, which the role ${person} may not do, and it did not when it was pressed again: not judged`);
     }
     if (did.closed !== undefined && again?.closed === did.closed) {
-      this.tellClosed("button", { from: page, label: did.label, isInRow: did.isInRow, route: did.closed, address: did.left! });
+      this.tellClosed("button", { from: page, label: did.label, isInRow: did.isInRow, isChoice: did.isChoice, route: did.closed, address: did.left! });
     }
   }
 
   private async pressAlone(step: [number, number?], after: number): Promise<Did | null> {
-    const form = (buttons()[step[0]] as HTMLButtonElement | undefined)?.form;
-    if (form) fillIn(form.elements);
+    await this.fillFor(step[0]);
     const until = performance.now() + Math.min(after, this.given.answerMs);
     while (performance.now() < until) await new Promise((turn) => setTimeout(turn, 0));
     await this.settle();
@@ -385,25 +396,26 @@ class Buttons extends Round {
     const [kind, name] = call.guard!.needs.split(":");
     const needs = need(call.guard!.module, kind === "role" ? name : undefined, kind === "permission" ? name : undefined);
     const why = needs.words === "" ? `which the role ${this.by.person} may not do` : `which needs ${needs.words}`;
-    const finding = this.sayOnce(`the button ${did.label} sends ${inShort(call)}, ${why}`, page, did.isInRow ? `sends ${asked(call)}` : null, needs);
+    const finding = this.sayOnce(`the button ${did.label} sends ${inShort(call)}, ${why}`, page, did.isInRow ? `sends ${asked(call)}` : null, needs, did.isChoice);
     if (finding === null) return;
     if (call.line !== null && !finding.lines.includes(call.line)) finding.lines.push(call.line);
     if (did.isForm && needs.onRoute !== "") this.forms.push({ finding, page, need: needs });
   }
 
-  private tellClosed(kind: "button" | "link", { from, label, isInRow, route }: Leads): void {
+  private tellClosed(kind: "button" | "link", { from, label, isInRow, isChoice, route }: Leads): void {
     if (this.by.closed.includes(route.path)) return;
     const needs = need(route.own ? route.module : "", route.role, route.permission);
-    this.sayOnce(`the ${kind} ${label} leads to ${route.path}, which needs ${needs.words}`, from, isInRow ? `leads to ${route.path}` : null, needs);
+    this.sayOnce(`the ${kind} ${label} leads to ${route.path}, which needs ${needs.words}`, from, isInRow ? `leads to ${route.path}` : null, needs, isChoice);
   }
 
   /** The finding *what*, now also on *page*. Each row of a list has the same buttons, so *ofRow* is told once. */
-  private sayOnce(what: string, page: Page, ofRow: string | null, needs: Need): Finding | null {
+  private sayOnce(what: string, page: Page, ofRow: string | null, needs: Need, isChoice = false): Finding | null {
     const row = `${ofRow} on ${page.route.name}`;
     let finding = this.told.get(what);
     if (finding === undefined) {
       if (ofRow !== null && this.toldOfRow.has(row)) return null;
-      finding = { what, on: [], lines: [], repair: [`put ${needs.around} around it${needs.action}`] };
+      const repair = isChoice ? `leave it out of the menu without ${needs.asks}` : `put ${needs.around} around it`;
+      finding = { what, on: [], lines: [], repair: [`${repair}${needs.action}`] };
       this.told.set(what, finding);
       this.given.found.red.push(finding);
     }
