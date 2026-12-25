@@ -312,7 +312,7 @@ def _ask(found: dict, root: pathlib.Path, tree: pathlib.Path, since: str | None,
         directory.mkdir(parents=True, exist_ok=True)
     env = {
         **os.environ,
-        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONDONTWRITEBYTECODE": "",  # the plugin compiles the rewritten code once, for every process
         "PYTHONPATH": os.pathsep.join([*map(str, paths), *filter(None, [os.environ.get("PYTHONPATH")])]),
         "TERP_MUTATION_NOTES": str(notes),
         "MALLOC_ARENA_MAX": "1",  # as `diff-mutation` sets it, for the limit on memory

@@ -12,11 +12,16 @@ look at who called it. Such a test is right, and says nothing about a mutant.
 - ``terp.core._testing_clock`` limits what a test may use on a mutant by what it used on the
   untouched code. The process that starts the mutants never ran a test, so every process that did
   leaves its notes in a file, and every process reads them all before it runs a test.
+- mutmut writes a function once more for each of its mutants, so a file with a long function grows
+  to tens of megabytes. One process compiles it, before the workers start: all of them at the same
+  time need more memory than the machine has.
 """
 
 import json
 import os
 import pathlib
+import subprocess
+import sys
 from collections.abc import Generator
 
 import pytest
@@ -46,11 +51,14 @@ def set_aside(notes: pathlib.Path) -> dict[str, str]:
     return found
 
 
-def pytest_configure() -> None:
-    """Read what every process of the untouched runs has noted."""
+def pytest_configure(config: pytest.Config) -> None:
+    """Compile the rewritten code, and read what every process of the untouched runs has noted."""
     global _failures_count
     under_test = os.environ.get("MUTANT_UNDER_TEST", "")
     _failures_count = "__mutmut_" in under_test or under_test == "fail"
+    if not _failures_count and not hasattr(config, "workerinput"):  # a worker of xdist has it
+        # In a process of its own, which gives its memory back. What it cannot compile, the tests say.
+        subprocess.run([sys.executable, "-m", "compileall", "-qq", "src"], check=False)
     for path in _notes().glob("clock-*.json"):
         used, memory = json.loads(path.read_text(encoding="utf-8"))
         for test, seconds in used.items():
