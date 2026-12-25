@@ -413,7 +413,9 @@ describe("what is wrong whoever opens the screen is red", () => {
   });
 
   it("an address that still holds a name in braces, whatever it answers", async () => {
-    const found = await open({ "/": () => <Asks path="/api/v1/orders/{order_id}" /> });
+    // An operation whose id is a text finds nothing under that name, as for any other id.
+    const api = { "/api/v1/orders/%7Border_id%7D": refused(404, "No such order.") };
+    const found = await open({ "/": () => <Asks path="/api/v1/orders/{order_id}" /> }, { api });
     expect(only(found).what).toMatch(/^GET \/api\/v1\/orders\/\{order_id\} still holds a name in braces: .*it answers 404/);
   });
 
