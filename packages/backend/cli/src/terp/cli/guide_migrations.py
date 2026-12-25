@@ -197,6 +197,11 @@ Database migrations (terp migrate)
   It exits 0 when the roles hold, and 1 when it could not check, such as a connection
   that fails. Every line it prints begins "check-roles: ", so a deploy tool can tell its
   answer from a container engine's own output.
+- The audit log is kept for ever, unless the control plane declares
+  AuditPolicy(retention_days=...). `terp migrate upgrade` then records the number, and from seven
+  days later the app deletes older rows, which cannot be undone (ADR 0268). The database
+  refuses to delete a younger row, and only the owner's role can change the number. The app
+  needs no job for it. Never write a DELETE on audit_event yourself.
 - Operate safely: run `terp migrate upgrade` ONCE per deploy (e.g. a release job), not
   on every replica - it takes no lock, so concurrent runs race. The boot guard below is
   read-only and safe on every replica. The migration engine is built from DATABASE_URL,

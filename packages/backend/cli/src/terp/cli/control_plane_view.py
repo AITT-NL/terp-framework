@@ -313,7 +313,7 @@ def _render_text(
     lines.append("Audit")
     if plane.audit.enabled:
         retention = (
-            f"{plane.audit.retention_days} days"
+            f"{plane.audit.retention_days} days, older rows are removed"
             if plane.audit.retention_days is not None
             else "unlimited"
         )

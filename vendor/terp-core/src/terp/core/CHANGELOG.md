@@ -339,8 +339,31 @@ decision, 0001 onwards.
   same. A 405 that your own code raises keeps the header you gave it. A file that a module serves
   with `router.frontend()` still answers a 405 without the header.
 
+- **The audit log is kept as long as the app says.** An app could declare
+  `AuditPolicy(retention_days=730)`, and nothing was ever removed. Now rows that are older are
+  deleted while the app runs, at most 1,000 in the transaction of one change. The database allows
+  it only for rows older than the number that `terp migrate upgrade` recorded. It refuses every other
+  deletion and every change of a row, as before. The audit log says how many rows went. Without a
+  declared value, which is the default and what the template has, every row stays (ADR 0268).
+
+- `terp inspect control-plane` says "730 days, older rows are removed" for such an app.
+
 ### Upgrade notes
 
+- **If your control plane declares `retention_days`, audit rows older than that are now deleted,
+  starting 7 days after the upgrade. This cannot be undone.** `terp migrate upgrade` says how many
+  rows that is, and from when. To keep everything, take the value out of `AuditPolicy(...)`, or
+  raise it, and deploy within those 7 days. An app without a value has nothing to do. A backup
+  still holds the rows for as long as you keep it.
+- **A table of yours with a foreign key to `audit_event`** stops that removal: the database refuses to
+  delete a row that another table refers to, and the change that tried it fails too. That is one
+  change a day in each process, and every audited change when the key is `INITIALLY DEFERRED` and 1,000
+  rows or more are due. Remove such a foreign key before you declare a value.
+- **A migration adds the table `audit_retention`** and replaces the trigger that refuses a deletion
+  from the audit log. A script that copies or compares the tables of an app meets one table more.
+- **An app that declares a value and migrates in a way of its own**, with `terp-migrate` or the
+  functions of `terp.migrations`, records no number, so nothing is deleted there. The log then has
+  the warning `audit_retention_not_recorded` once a day. Use `terp migrate upgrade`.
 - **`copier update` adds `frontend/src/main.test.tsx`** to an app with a frontend. Where that test is
   red, the app does not open, or its start needs something a unit test does not have, such as a
   browser feature, a constant or an alias from `vite.config.ts`, a value that a script in
