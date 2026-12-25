@@ -317,6 +317,13 @@ decision, 0001 onwards.
   may be emptied. `terp guide service` prints `self._save` with all its arguments and its import. The
   template's `AGENTS.md` begins its point about rules with what to do, and has a point about rights.
 
+- **A 405 names every method the path has.** A request with a method that a path does not take gets
+  a 405, and its `Allow` header says which methods it does take. It named those of the first route
+  only: `PUT /api/v1/notes/{id}` answered `Allow: GET`, while the path also has PATCH and DELETE.
+  It now names all of them, sorted, whichever module mounted them. The status and the body are the
+  same. A 405 that your own code raises keeps the header you gave it. A file that a module serves
+  with `router.frontend()` still answers a 405 without the header.
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from

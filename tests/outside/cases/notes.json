@@ -36,6 +36,21 @@
       "rows": {}
     },
     {
+      "name": "a method that the path does not have",
+      "steps": [
+        {
+          "as": "viewer",
+          "call": "PUT /api/v1/notes/<note 1>",
+          "answer": {
+            "status": 405,
+            "headers": {"allow": "DELETE, GET, PATCH"},
+            "body": {"detail": "Method Not Allowed"}
+          }
+        }
+      ],
+      "rows": {}
+    },
+    {
       "name": "a new one",
       "steps": [
         {
