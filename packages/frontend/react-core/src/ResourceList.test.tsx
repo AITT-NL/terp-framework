@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { Authorized } from "./Authorized";
 import { ResourceList } from "./ResourceList";
 import { ApiError } from "./unwrap";
 import { TerpProvider, useAuth } from "./TerpProvider";
@@ -266,5 +267,42 @@ describe("ResourceList", () => {
     await waitFor(() => expect(screen.getByText("custom-create-form")).toBeInTheDocument());
     // The default single-field "Add" form is not rendered when renderCreate is supplied.
     expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
+  });
+
+  // What `terp guide frontend` says: where the Policy asks more, or a role in the module, it is not enough.
+  it.each([
+    { who: "an editor", user: { role_rank: 20 }, form: true, admin: false, module: true },
+    { who: "a viewer who edits in the module", user: { role_rank: 10, module_ranks: { things: 20 } }, form: false, admin: false, module: true },
+  ])("asks for the app-wide role only, for $who", async ({ user, form, admin, module }) => {
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input) =>
+      (input as Request).url.endsWith("/api/v1/auth/login")
+        ? jsonResponse({ access_token: "t", token_type: "bearer" })
+        : jsonResponse({ id: "1", email: "someone@example.com", role_name: "someone", ...user }),
+    ));
+    function Who() {
+      return <p>{useAuth().currentUser()?.email}</p>;
+    }
+    render(
+      <TerpProvider baseUrl="https://api.test">
+        <LogInOnMount />
+        <Who />
+        <ResourceList
+          resource={fakeResource({ items: [{ id: "1", label: "Alpha" }] })}
+          renderCreate={() => <span>create</span>}
+          renderActions={() => (
+            <>
+              <span>archive</span>
+              <Authorized action="admin"><span>remove</span></Authorized>
+            </>
+          )}
+          renderItem={() => <Authorized action="write" module="things"><span>edit</span></Authorized>}
+        />
+      </TerpProvider>,
+    );
+    await screen.findByText("someone@example.com");
+    const shown = (text: string) => screen.queryByText(text) !== null;
+    expect({ form: shown("create"), row: shown("archive"), admin: shown("remove"), module: shown("edit") }).toEqual({
+      form, row: form, admin, module,
+    });
   });
 });

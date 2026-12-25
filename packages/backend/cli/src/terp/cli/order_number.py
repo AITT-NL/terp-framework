@@ -12,6 +12,7 @@ from terp.cli.order_view import messages, render
 from terp.cli.profiles import PROFILES
 from terp.cli.proposal import _need, review, shapes, stock_schemas
 from terp.cli.scaffold_frontend import frontend_files
+from terp.cli.scaffold_rules import RuleComments
 from terp.core.decisions import DecisionLevel
 
 
@@ -176,31 +177,35 @@ def propose(args):
 
     def edit(before):
         history, manifest, service, router, routes, title = before[:6]
-        # The module and router must agree on whether the app registers the module.
-        shape = [
-            registered
-            for registered in shapes(name)
-            if router == scaffold._router_py(model, name, "app", registered)
-            and any(
-                manifest == scaffold._module_py(name, "app", profile, level, registered)
+        # The module and router must agree on whether the app registers the module,
+        # and the module, table and service on its decision level and on the release whose
+        # comments they have. A code-only module has the same text in both.
+        shape = next(
+            (
+                (level, registered, comments)
                 for level in DecisionLevel
-            )
-        ]
+                for registered in shapes(name)
+                for comments in RuleComments
+                if router == scaffold._router_py(model, name, "app", registered)
+                and manifest == scaffold._module_py(name, "app", profile, level, registered, comments)
+                and service == scaffold._service_py(model, name, "app", profile, level, comments)
+            ),
+            None,
+        )
         _need(
-            shape
-            and service == scaffold._service_py(model, name, "app", profile)
+            shape is not None
             and routes == stock["module.tsx"]
             and title == stock["title.ts"],
             "custom",
         )
-        (registered,) = shape
+        level, registered, comments = shape
         table = scaffold._table_name(name, registered)
         _check_initial(history, table, parent)
         migration = _MIGRATION.format(table=table, parent=parent, revision=revision)
         language, translated = catalog(
             name, before[12] if localized else None, messages_for=messages
         )
-        models = scaffold._models_py(model, name, profile, registered)
+        models = scaffold._models_py(model, name, profile, level, registered, comments)
         schemas = next(
             (
                 source

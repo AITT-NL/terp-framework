@@ -278,6 +278,44 @@ decision, 0001 onwards.
   the column. A value you set yourself stays. A role that may not set it migrates as before, and
   says once what an administrator can run (ADR 0275).
 
+- **A test run hashes each password once.** A password hash is slow on purpose, and tests use the same
+  few passwords all the time. The pytest plugin now keeps what the real hasher answered until the
+  run ends. Each hash of a password within one test is still a new one, and the next test gets the
+  same ones again. Each hash or check that is not repeated saves 0.1 to 0.2 second of processor
+  time. A suite that hashes no password gains nothing. A hash that a test stores is a normal one.
+  An app that is served makes a new hash every time, as before (ADR 0261).
+
+- `terp guide testing` shows how a suite that builds its app for every test builds it once: two
+  fixtures change, and no test.
+
+- **`terp guide business-rules` starts with a table: your rule, and the line to write.** A number within
+  limits, two dates in order or days apart, a field that is needed in some states, a status move and
+  who may make it, a calculated column. It also says what is no rule on a table, and where that goes.
+  What the examples of a rule look like is a topic of its own, `terp guide rule-examples`. New there:
+  a checklist and five complete records for two dates of which one may be empty.
+
+- **A new module says where a rule goes, in the file where it is written.** `models.py` shows a rule as
+  a comment, which works once its marks are gone and its names are imported. `service.py` says which
+  rule belongs on the table and which one there. `module.py` has one line about naming them. A module
+  made with `--decisions code-only` shows no rule. `terp rules exact-filter` and `order-number` take a
+  module that 0.54.0 wrote as before, and leave its comments as they are.
+
+- **`terp guide frontend` says how a screen leaves out what a person may not do**: the role of a
+  route, `Authorized` around a button or a link, and `useCan` in a condition. It says for whom
+  `ResourceList` shows its create form and row actions, and where a parameter of a typed client call
+  goes.
+
+- `terp guide module` prints an update that refuses `null` for a required column, beside a field that
+  may be emptied. `terp guide service` prints `self._save` with all its arguments and its import. The
+  template's `AGENTS.md` begins its point about rules with what to do, and has a point about rights.
+
+- **A 405 names every method the path has.** A request with a method that a path does not take gets
+  a 405, and its `Allow` header says which methods it does take. It named those of the first route
+  only: `PUT /api/v1/notes/{id}` answered `Allow: GET`, while the path also has PATCH and DELETE.
+  It now names all of them, sorted, whichever module mounted them. The status and the body are the
+  same. A 405 that your own code raises keeps the header you gave it. A file that a module serves
+  with `router.frontend()` still answers a 405 without the header.
+
 - **The audit log is kept as long as the app says.** An app could declare
   `AuditPolicy(retention_days=730)`, and nothing was ever removed. Now rows that are older are
   deleted while the app runs, at most 1,000 with one audited write. The database allows it only
@@ -548,6 +586,17 @@ decision, 0001 onwards.
 - **A `pg_restore --create` by a role that is no superuser** gets an error for this one setting, and
   stops there with `--exit-on-error`. Restore as an administrator, or make the database first and
   leave `--create` out.
+- **A test that compares the hash of a password with one that an earlier test stored** can find two
+  equal hashes, and `terp verify` is then red in `backend-tests`. Within one test, and against the
+  hash of a fixture of a module or a session, two hashes still differ. A suite that needs a new hash
+  every time has this in the `conftest.py` in the root of the project (one in `tests/` does not cover
+  `app/tests`):
+
+  ```python
+  @pytest.fixture(autouse=True, scope="session")
+  def terp_passwords_hashed_once():
+      pass  # this suite wants a new hash every time
+  ```
 
 - **A value that cannot be stored** (ADR 0265). An ordinary app has nothing to change. These cases do:
   - A JSON field that takes any content refuses a zero character inside it. Some columns stored it.
@@ -565,6 +614,8 @@ decision, 0001 onwards.
   10** no longer starts. Nobody who opened an account there could sign in. Declare a role with rank
   10, or set `SelfService(requires_approval=True)` and give each account its role. An app whose own
   `UsersService` overrides `create_verified` to give another role starts as before (ADR 0265).
+- **The part about examples moved** from `terp guide business-rules` to `terp guide rule-examples`. Change
+  the name where a text of your own sends somebody there.
 
 ## 0.54.0 — 2026-12-23
 

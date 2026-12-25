@@ -73,11 +73,13 @@ from terp.cli import (
     guide_business_rules,
     guide_capability,
     guide_dataview,
+    guide_rule_examples,
     guide_rules,
     guide_deployment,
     guide_design,
     guide_field_locks,
     guide_files,
+    guide_frontend,
     guide_layouts,
     guide_maintenance,
     guide_migrations,
@@ -112,6 +114,7 @@ from terp.cli.verify import (
 
 _GUIDE_TOPICS: dict[str, str] = {
     "business-rules": guide_business_rules.TOPIC,
+    "rule-examples": guide_rule_examples.TOPIC,
     "field-locks": guide_field_locks.TOPIC,
     "module": """\
 Add a module (the "10-minute module")
@@ -123,8 +126,9 @@ Add a module (the "10-minute module")
      class Invoice(BaseTable, table=True):
          number: str = Field(max_length=50, index=True, unique=True)
          amount_cents: int
+         note: str | None = Field(default=None, max_length=80)
          issued_at: datetime = Field(sa_type=UtcDateTime())   # an instant, stored as UTC
-   For decisions on a stored row, bind Rules on the model (terp guide business-rules).
+   A rule about a row goes on the model: terp guide business-rules starts with a table of them.
    Every timestamp column is UtcDateTime from terp.core: DateTime(timezone=True) stores the
    wall time on SQLite and is refused, and swapping it in needs no migration.
 
@@ -133,11 +137,15 @@ Add a module (the "10-minute module")
      class InvoiceCreate(BaseSchema):
          number: str = Field(max_length=50)
          amount_cents: int
+         note: str | None = Field(default=None, max_length=80)
          issued_at: datetime
      class InvoiceUpdate(BaseUpdateSchema):   # `version` is required (optimistic concurrency)
-         amount_cents: int | None = None
+         amount_cents: int = Field(default_factory=lambda: None)
+         note: str | None = Field(default=None, max_length=80)
      class InvoiceRead(BaseSchema):           # NOT the table model
-         id: uuid.UUID; number: str; amount_cents: int; issued_at: datetime; version: int
+         id: uuid.UUID; number: str; amount_cents: int; note: str | None
+         issued_at: datetime; version: int
+   An update may leave out either field; only note, whose column may be empty, takes null.
    A timestamp a client sends must carry its UTC offset: "2026-11-06T10:00:00" is a 422 at
    the field, "2026-11-06T10:00:00Z" is taken (ADR 0206). For the wall time of a place the
    app knows, type it Annotated[datetime, LocalTimeIn("Europe/Amsterdam")]: it arrives as
@@ -551,6 +559,11 @@ THE FAILURE MODE THIS EXISTS TO PREVENT
   makes it an admin "for now". Least privilege loses to a ten-second workaround. If
   you catch yourself widening a role to unblock one call, that call wants a
   permission - and the grant is one command (ADR 0089).
+
+IN THE FRONTEND
+
+  Show a button only to who may use it: "What a person may not do is not offered" in
+  `terp guide frontend`.
 
 LET THE FRONTEND'S COPIES STOP TYPE-CHECKING WHEN YOU RENAME ONE
 
@@ -1385,69 +1398,7 @@ Sending e-mail (terp-cap-mail)
   terp.capabilities.egress>). Call sites stay send_mail either way.
 """,
     "migrations": guide_migrations.TOPIC,
-    "frontend": """\
-Frontend module screens (@terpjs/react-core)
-
-- A module's frontend slot is frontend/src/modules/<name>/ with a module.tsx manifest;
-  everything composes the token-styled @terpjs/react-core surface. The full catalog (with
-  per-export "Use" guidance) is the @terpjs/react-core README; each export also carries
-  JSDoc, so your editor shows the same guidance inline.
-- The boundary lint (@terpjs/eslint-boundaries) refuses, fail-closed, in every file under
-  frontend/src/ — a component beside the modules is held exactly like one inside them:
-    raw <button>/<input>/<select>/<textarea>   ->  Button / Input / Select / Textarea
-    raw <table>                                ->  DataView          (terp guide dataview)
-    raw <dialog>                               ->  ConfirmDialog
-    raw <form>                                 ->  Stack as="form"   (terp guide forms)
-    raw fetch / XMLHttpRequest                 ->  useTerpClient() + unwrap (typed client)
-    WebSocket / EventSource / sendBeacon       ->  the generated client (one egress path)
-    inline style / global classes              ->  primitives or a sibling CSS Module
-    <a href="/...">                            ->  the router's Link (role-aware, no reload)
-    deep imports (@terpjs/*/src, @terpjs/*/dist)   ->  import from the package root only
-    data-terp / data-terp-* anywhere in src    ->  compose the component that renders it
-  The data-terp markers are react-core's own: its stylesheet and the runtime layout check
-  trust them. A framework screen you replace (renderTerpApp({ login })) is yours, so its
-  tests find it by role and accessible name, not by the framework screen's markers.
-  The bootstrap (src/main.tsx) is the one file that imports global stylesheets, and only the token
-  pipeline's three: @terpjs/contract/tokens.css, ./house-style.css and ./theme.css. A
-  library's stylesheet is refused there too: it would paint outside the palettes. A
-  stylesheet loaded through import() or import.meta.glob is refused the same way.
-  Modules stay independent: a module never imports a sibling, and code outside the modules
-  (a shared helper) never imports from one, since shared code is what modules depend on.
-  The bootstrap finds the modules with import.meta.glob, which is not an import.
-- Frontend security defaults (each its own lint rule, same error-only footing):
-  dangerouslySetInnerHTML and DOM HTML-injection sinks (innerHTML/outerHTML/
-  insertAdjacentHTML/document.write) are refused — render text, or Markdown from
-  @terpjs/react-core for rich text; eval() / new Function() are refused; javascript:
-  URLs in href/src are refused; a static target="_blank" link needs rel="noopener".
-- Every routed view renders a page archetype (Page / OverviewPage / DetailPage / HubPage /
-  DashboardPage / FormPage / SettingsPage / SplitPage / WorkspacePage); buildAppRouter
-  refuses an unframed view at runtime, fail closed. An app can ratchet
-  further with an opt-in slot-typed layout contract (terp guide layouts).
-- Route paths and params are CHECKED, from generated types (ADR 0092). The router is built
-  at runtime from the manifests, so nothing type-checks a path or a param name until you
-  generate the table from those manifests:
-      uv run terp routes            -> writes the committed frontend/src/routes.gen.d.ts
-  Then read and navigate through the checked seams:
-      const { recordId } = useRouteParams("/records/:recordId");   // exact, per route
-      const recordId = useRouteParam("recordId");                  // one param
-      navigate({ to: "/records/:recordId", params: { recordId } }); // useTerpNavigate()
-  Paths use the manifest spelling (":id", not "$id"). Regenerate after changing a manifest
-  route — `terp verify` refuses a stale table (the routes-drift check) and names the
-  command. A path that is not a plain string literal is refused, with its file and line:
-  a partial table would turn a real path into a type error.
-- User-facing text props are UiText (a plain string, or {id, message} for localization).
-- Data always flows through the generated client: useTerpClient() (typed from the backend
-  OpenAPI export) and unwrap(...) which throws a typed ApiError carrying code/status.
-- The one governed opt-out is a justified `// terp-allow-<rule>: <reason>` marker whose
-  counts must exactly match the app's checked-in escape-hatch-budget.json (a ratchet).
-- Unit tests sit beside the code as src/**/*.test.tsx and run with
-  npm --prefix frontend test (vitest in jsdom; `terp verify` runs it too). jsdom has no
-  <dialog> modal API, so frontend/vitest.setup.ts calls installDialogPolyfill() from
-  @terpjs/react-core/testing: a test can open a ConfirmDialog and confirm it, cancel it or
-  press Escape. Focus and the inert page behind a modal are not emulated there; they
-  belong to the browser suite in conformance/.
-- Run the lint locally: npm --prefix frontend run lint (part of the gate).
-""",
+    "frontend": guide_frontend.TOPIC,
     "dataview": guide_dataview.TOPIC,
     "forms": """\
 Forms (react-core primitives)
@@ -1465,6 +1416,7 @@ Forms (react-core primitives)
       </Stack>
 - Field wraps label + control + hint/error for one field; Stack (vertical by default)
   lays out fields. A custom layout can use a sibling CSS Module.
+- Who may send it: "What a person may not do is not offered" in terp guide frontend.
 - Submit through the typed client: const client = useTerpClient();
   await unwrap(client.POST("/api/v1/invoices/", { body })); a failure throws ApiError
   ({code, status, requestId, fields}) — map codes to copy with useErrorMessage, show
