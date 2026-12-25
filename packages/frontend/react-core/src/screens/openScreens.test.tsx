@@ -617,6 +617,39 @@ describe("what says nothing about the app is named", () => {
     ]);
   });
 
+  it.each([
+    ["navigator.geolocation", () => navigator.geolocation.getCurrentPosition(() => {})],
+    ["navigator.geolocation", () => navigator.geolocation.watchPosition(() => {})],
+    ["navigator.mediaDevices", () => void navigator.mediaDevices.enumerateDevices()],
+    ["navigator.mediaDevices", () => void navigator.mediaDevices.getUserMedia({ video: true })],
+    ["navigator.clipboard", () => void navigator.clipboard.readText()],
+    ["navigator.clipboard", () => void navigator.clipboard.writeText("A")],
+    ["navigator.vibrate", () => void navigator.vibrate(1)],
+    ["window.requestIdleCallback", () => void window.requestIdleCallback(() => {})],
+    ["document.startViewTransition", () => void document.startViewTransition(() => {})],
+  ])("a feature that jsdom does not have as a property, by what the app asks of it: %s", async (feature, use) => {
+    const Uses = () => {
+      useEffect(use, []);
+      return <Page title="Uses">Text</Page>;
+    };
+    const found = await open({ "/": Home, "/uses": Uses });
+    expect(found).toMatchObject({ red: [], notes: [
+      expect.stringMatching(/^\/uses \(View1\): it throws TypeError: .*; not judged, /),
+    ] });
+    expect(found.notes[0]).toContain(`not judged, it needs ${feature}, which the test environment (jsdom) does not have: put a stand-in in `);
+  });
+
+  it.each([
+    ["Cannot read properties of undefined (reading 'toString')", TypeError],
+    ["Cannot read properties of null (reading 'getCurrentPosition')", TypeError],
+    ["Cannot read properties of undefined (reading 'getCurrentPosition')", Error],
+    ["row.share is not a function", TypeError],
+    ["navigator.share is not a function", Error],
+  ])("no fault of the app that only looks like one: %s", async (message, Kind) => {
+    const found = await open({ "/": Home, "/breaks": () => { throw new Kind(message); } });
+    expect(only(found).what).toBe(`it throws ${Kind.name}: ${message}`);
+  });
+
   it("an app without this router, an app that knows no administrator, and the end of the time", async () => {
     const bare = await open({}, { start: async () => { document.body.textContent = "Hello"; } });
     expect(bare).toMatchObject({ red: [], notes: [expect.stringContaining("does not use the router of @terpjs/react-core")] });
