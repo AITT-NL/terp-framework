@@ -50,15 +50,18 @@ same function, through the operator's own credentials.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from threading import Lock
 from typing import Final
 
 import anyio
+import anyio.to_thread
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from sqlmodel import Session, select
 
+from terp.core.config import settings
 from terp.core.db import SessionDep
 
 _logger = logging.getLogger("terp.core.health")
@@ -254,6 +257,21 @@ def _database_answers(session: Session) -> bool:
     return True
 
 
+@asynccontextmanager
+async def _threads_for_the_pool(_app: object) -> AsyncIterator[None]:
+    """Start the server with more threads than the pool has connections (ADR 0279).
+
+    Each request that holds a connection can wait for a row that another one has locked, and
+    that one needs a thread to commit. The default pool is far below the default limit, so
+    this changes something only for a pool that was made larger.
+    """
+    limiter = anyio.to_thread.current_default_thread_limiter()
+    connections = settings.DB_POOL_SIZE + settings.DB_MAX_OVERFLOW
+    if limiter.total_tokens <= connections:
+        limiter.total_tokens = connections + 25
+    yield
+
+
 def build_health_router(
     *,
     expose_detail: bool = False,
@@ -269,7 +287,8 @@ def build_health_router(
     store registered with :func:`register_mandatory_store` joins them while it is
     mandatory. *probe_timeout* bounds each store's probe.
     """
-    router = APIRouter(tags=["health"])
+    # Every app has this router, so the threads its pool needs are arranged at its start.
+    router = APIRouter(tags=["health"], lifespan=_threads_for_the_pool)
     app_stores = dict(readiness or {})
     bounded: dict[str, _BoundedProbe] = {}
 
@@ -279,8 +298,9 @@ def build_health_router(
         return bounded[name]
 
     @router.get("/live")
-    def live() -> dict[str, str]:
+    async def live() -> dict[str, str]:
         """Liveness: the process is up. No dependency is checked."""
+        # On the event loop, so it does not wait for a thread behind the requests (ADR 0279).
         return {"status": "alive"}
 
     async def _ask_all(stores: dict[str, ReadinessProbe]) -> dict[str, bool]:
