@@ -278,6 +278,16 @@ decision, 0001 onwards.
   the column. A value you set yourself stays. A role that may not set it migrates as before, and
   says once what an administrator can run (ADR 0275).
 
+- **A test run hashes each password once.** A password hash is slow on purpose, and tests use the same
+  few passwords all the time. The pytest plugin now keeps what the real hasher answered until the
+  run ends. Each hash of a password within one test is still a new one, and the next test gets the
+  same ones again. Each hash or check that is not repeated saves 0.1 to 0.2 second of processor
+  time. A suite that hashes no password gains nothing. A hash that a test stores is a normal one.
+  An app that is served makes a new hash every time, as before (ADR 0261).
+
+- `terp guide testing` shows how a suite that builds its app for every test builds it once: two
+  fixtures change, and no test.
+
 ### Upgrade notes
 
 - **An app with a start page of its own** gets `frontend/src/modules/home/Home.test.tsx` from
@@ -529,6 +539,17 @@ decision, 0001 onwards.
 - **A `pg_restore --create` by a role that is no superuser** gets an error for this one setting, and
   stops there with `--exit-on-error`. Restore as an administrator, or make the database first and
   leave `--create` out.
+- **A test that compares the hash of a password with one that an earlier test stored** can find two
+  equal hashes, and `terp verify` is then red in `backend-tests`. Within one test, and against the
+  hash of a fixture of a module or a session, two hashes still differ. A suite that needs a new hash
+  every time has this in the `conftest.py` in the root of the project (one in `tests/` does not cover
+  `app/tests`):
+
+  ```python
+  @pytest.fixture(autouse=True, scope="session")
+  def terp_passwords_hashed_once():
+      pass  # this suite wants a new hash every time
+  ```
 
 - **A value that cannot be stored** (ADR 0265). An ordinary app has nothing to change. These cases do:
   - A JSON field that takes any content refuses a zero character inside it. Some columns stored it.
