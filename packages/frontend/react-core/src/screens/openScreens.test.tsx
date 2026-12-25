@@ -415,6 +415,25 @@ describe("what says nothing about the app is named", () => {
     ]);
   });
 
+  it("a screen that waits for the first message of a connection it opened, and no other that stays loading", async () => {
+    const Live = () => {
+      const [text, tell] = useState("");
+      useEffect(() => {
+        const socket = new WebSocket("wss://api.example.test/live");
+        socket.onmessage = ({ data }) => tell(data as string);
+        return () => socket.close();
+      }, []);
+      return <Page title="Live">{text || <LoadingState />}</Page>;
+    };
+    const Loads = () => <Page title="Loads"><LoadingState /></Page>;
+    const found = await open({ "/": Home, "/a": Live, "/b": Live, "/c": Live, "/d": Live, "/e": Live, "/loads": Loads });
+    expect(only(found)).toMatchObject({ what: "it shows that it is loading, and nothing is on its way", on: ["/loads (View6)"] });
+    expect(found.notes).toHaveLength(5);
+    expect(found.notes[0]).toBe(
+      "/a (View1): not judged, it waits for a message from wss://api.example.test/live, and nothing arrives there in this check: put a stand-in in frontend/vitest.setup.ts",
+    );
+  }, 60_000);
+
   it("a feature of a browser that jsdom does not have, by its name or by jsdom's own word", async () => {
     const lacking: string[] = [];
     const Works = () => {
