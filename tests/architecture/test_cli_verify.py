@@ -955,7 +955,6 @@ _SCHEDULER = """\
 
 _OUTBOX = "terp.capabilities.outbox"
 _CELERY_JOBS = "terp.capabilities.jobs_celery"
-_CELERY_BEAT = "terp.capabilities.scheduler_celery_beat"
 _APSCHEDULER = "terp.capabilities.scheduler_apscheduler"
 
 
@@ -1024,21 +1023,16 @@ def test_a_declared_job_with_no_worker_in_the_profile_fails_the_gate(
 def test_a_declared_schedule_with_no_scheduler_in_the_profile_fails_the_gate(
     tmp_path: pathlib.Path,
     fresh_control_plane_import: None,
-    engines: Callable[..., None],
+    engines: None,
 ) -> None:
-    engines(_OUTBOX, _APSCHEDULER, _CELERY_BEAT)
     _write_control_plane(tmp_path, _SCHEDULED_PLANE)
     _write_prod_profile(tmp_path, _PROFILE_WITHOUT_WORK + _WORKER)
     exit_code, output = _run_production_readiness(tmp_path)
     assert exit_code == 1, output
     assert "schedules: the control plane declares 1 schedule(s) (nightly.run)" in output, output
-    assert "runs `terp jobs scheduler` or Celery beat, so no declared schedule ever fires" in output
+    assert "runs `terp jobs scheduler`, so no declared schedule ever fires" in output
     assert 'command: ["terp", "jobs", "scheduler"]' in output and '"role": "scheduler"' in output
-    assert (
-        "Or run Celery beat as a service: `celery -A <your celery app> beat`, with a Celery "
-        "worker to run its ticks, `celery -A <your celery app> worker` (or both in one "
-        "service, `celery -A <your celery app> worker -B`)." in output
-    ), output
+    assert "Celery" not in output, "one engine fires schedules (ADR 0280)"
     assert "jobs: " not in output, "the worker is there"
 
 
@@ -1055,42 +1049,31 @@ _FORMS = {
     "drain-under-a-restart-policy": (
         'command: ["terp", "jobs", "worker"]\n    deploy:\n      restart_policy: {}'
     ),
-    "celery-worker-with-beat": 'command: ["celery", "-A", "app.celery_app", "worker", "-B"]',
+    "celery-worker": 'command: ["celery", "-A", "app.celery_app", "worker"]',
 }
 
 
-@pytest.mark.parametrize(
-    ("worker", "scheduler"),
-    [
-        *((form, 'command: ["terp", "jobs", "scheduler"]') for form in _FORMS.values()),
-        (_FORMS["celery-worker-with-beat"], 'command: ["sleep", "infinity"]'),
-        (
-            'command: ["celery", "-A", "app.celery_app", "worker"]',
-            'command: ["celery", "-A", "app.celery_app", "beat"]',
-        ),
-    ],
-    ids=[*_FORMS, "celery-worker-runs-beat", "celery-beat"],
-)
+@pytest.mark.parametrize("worker", _FORMS.values(), ids=_FORMS)
 def test_a_profile_that_runs_the_declared_work_passes(
     tmp_path: pathlib.Path,
     fresh_control_plane_import: None,
     engines: Callable[..., None],
     worker: str,
-    scheduler: str,
 ) -> None:
     """Every form that runs the work counts: the generated argument list, `uv run`, an
     entrypoint, a shell loop older profiles wrapped around a single drain (read for its
     words: what a shell really runs is a residual), a path-qualified executable, a drain
     Compose restarts (`restart`, or a `restart_policy`, whose condition defaults to `any`),
-    and the Celery engines the jobs seam ships, where their capabilities are installed. A
-    green over any of them says what it judged."""
-    engines(_OUTBOX, _CELERY_JOBS, _APSCHEDULER, _CELERY_BEAT)
+    and a Celery worker, where the Celery jobs capability is installed: `terp jobs scheduler`
+    fires the schedules of an app on Celery too (ADR 0280). A green over any of them says what
+    it judged."""
+    engines(_OUTBOX, _CELERY_JOBS, _APSCHEDULER)
     _write_control_plane(tmp_path, _SCHEDULED_PLANE)
     _write_prod_profile(
         tmp_path,
         _PROFILE_WITHOUT_WORK
         + f"  worker:\n    image: app-backend\n    {worker}\n"
-        + f"  scheduler:\n    image: app-backend\n    {scheduler}\n",
+        + _SCHEDULER,
     )
     exit_code, output = _run_production_readiness(tmp_path)
     assert exit_code == 0, output
@@ -1221,8 +1204,8 @@ def test_the_worker_asked_for_follows_the_installed_engine(
 def test_a_scheduler_without_its_engine_is_a_red(
     tmp_path: pathlib.Path, fresh_control_plane_import: None, engines: Callable[..., None]
 ) -> None:
-    """`terp jobs scheduler` with a declared schedule and neither engine stops at start, and
-    a restart policy makes that a loop: the service is there, the schedules never fire."""
+    """`terp jobs scheduler` with a declared schedule and no engine stops at start, and a
+    restart policy makes that a loop: the service is there, the schedules never fire."""
     engines(_OUTBOX)
     _write_control_plane(tmp_path, _SCHEDULED_PLANE)
     _write_prod_profile(tmp_path, _PROFILE_WITHOUT_WORK + _WORKER + _SCHEDULER)
@@ -1243,136 +1226,49 @@ _BEAT = """\
     command: ["celery", "-A", "app.celery_app", "beat"]
 """
 
-_CELERY_WORKER = """\
-  celery-worker:
-    image: app-backend
-    command: ["celery", "-A", "app.celery_app", "worker"]
-"""
-
 
 @pytest.mark.parametrize(
-    ("installed", "services", "said", "unsaid"),
+    ("installed", "services", "said"),
     [
-        (
-            (_OUTBOX, _CELERY_BEAT),
-            _WORKER + _SCHEDULER,
-            [
-                "no service in docker-compose.prod.yml runs Celery beat, so no declared",
-                "Run Celery beat as a service: `celery -A <your celery app> beat`, with a "
-                "Celery worker to run its ticks, `celery -A <your celery app> worker`",
-            ],
-            ["stops at start", 'command: ["terp", "jobs", "scheduler"]', "uv add"],
-        ),
-        *(
-            (
-                (_OUTBOX, _CELERY_BEAT),
-                _WORKER + _SCHEDULER + beat,
-                [
-                    "schedules: docker-compose.prod.yml runs Celery beat for 1 declared "
-                    "schedule(s) (nightly.run) and no Celery worker, so nothing runs the ticks "
-                    "beat publishes, and nothing at boot says so",
-                    "`celery -A <your celery app> worker`, or run beat inside it, "
-                    "`celery -A <your celery app> worker -B`.",
-                ],
-                ["runs the worker and the scheduler"],
-            )
-            for beat in (
-                _BEAT,
-                _BEAT.replace('"app.celery_app"', '"worker.celery"'),
-                _BEAT.replace('"-A", "app.celery_app"', '"--app=worker.celery"'),
-            )
-        ),
-        (
-            (_OUTBOX, _CELERY_BEAT),
-            _WORKER + _SCHEDULER + _CELERY_WORKER.replace('"app.celery_app"', '"beat.app"'),
-            ["no service in docker-compose.prod.yml runs Celery beat, so no declared"],
-            [],
-        ),
-        ((_OUTBOX, _CELERY_BEAT), _WORKER + _SCHEDULER + _BEAT + _CELERY_WORKER, None, []),
-        (
-            (_OUTBOX, _CELERY_BEAT),
-            _WORKER
-            + _SCHEDULER
-            + '  celery:\n    image: app-backend\n    command: ["celery", "-A", "x", "worker", "-B"]\n',
-            None,
-            [],
-        ),
-        (
-            (_OUTBOX, _CELERY_BEAT),
-            _WORKER
-            + _SCHEDULER
-            + '  celery:\n    image: app-backend\n    command: sh -c "celery -A x worker --beat"\n',
-            None,
-            [],
-        ),
-        (
-            (_OUTBOX, _CELERY_BEAT),
-            _WORKER
-            + _SCHEDULER
-            + '  celery:\n    image: app-backend\n'
-            '    command: ["sh", "-c", "celery -A x beat & celery -A x worker"]\n',
-            None,
-            [],
-        ),
         (
             (_OUTBOX,),
             _WORKER,
-            [
-                "runs `terp jobs scheduler`, so no declared schedule ever fires",
-                "Install terp-cap-scheduler-apscheduler (`uv add terp-cap-scheduler-apscheduler`),"
-                ' then add a service on the backend image with `command: ["terp", "jobs", '
-                '"scheduler"]`',
-            ],
-            ["Celery beat"],
+            "Install terp-cap-scheduler-apscheduler (`uv add terp-cap-scheduler-apscheduler`), "
+            'then add a service on the backend image with `command: ["terp", "jobs", '
+            '"scheduler"]`',
         ),
         (
             (_OUTBOX, _APSCHEDULER),
             _WORKER + _BEAT,
-            ["runs `terp jobs scheduler`, so no declared schedule ever fires"],
-            ["Celery beat as a service"],
+            'Add a service on the backend image with `command: ["terp", "jobs", "scheduler"]`',
+        ),
+        (
+            (_OUTBOX, _APSCHEDULER),
+            _WORKER + _BEAT.replace('"beat"]', '"worker", "-B"]'),
+            'Add a service on the backend image with `command: ["terp", "jobs", "scheduler"]`',
         ),
     ],
-    ids=[
-        "beat-installed-and-only-the-idle-scheduler",
-        "beat-runs-with-no-celery-worker-for-its-ticks",
-        "an-app-named-worker-runs-beat-alone",
-        "an-app-option-named-worker-runs-beat-alone",
-        "an-app-named-beat-runs-a-worker-alone",
-        "beat-and-a-celery-worker-run",
-        "a-worker-with-beat-inside-runs-both",
-        "a-shell-string-worker-with-beat-runs-both",
-        "a-shell-string-starts-beat-and-a-worker",
-        "neither-engine-and-no-scheduler",
-        "beat-runs-but-its-capability-is-not-installed",
-    ],
+    ids=["no-engine-and-no-scheduler", "an-app-s-own-beat", "a-worker-with-beat-inside"],
 )
-def test_the_scheduler_asked_for_follows_the_installed_engine(
+def test_only_terp_jobs_scheduler_fires_a_declared_schedule(
     tmp_path: pathlib.Path,
     fresh_control_plane_import: None,
     engines: Callable[..., None],
     installed: tuple[str, ...],
     services: str,
-    said: list[str] | None,
-    unsaid: list[str],
+    said: str,
 ) -> None:
-    """With only the Celery beat capability, the schedules fire on beat and the template's
-    `terp jobs scheduler` idles: beat is asked for, with a Celery worker to run the ticks it
-    publishes, and that scheduler neither counts nor reds. With neither engine, the remedy
-    starts with installing one, so following it ends green; a beat service counts only
-    where its capability is installed."""
+    """Without the engine, the remedy starts with installing it, so following it ends green.
+    Celery beat, as a service or inside a worker, knows nothing of the control plane's schedules
+    (ADR 0280), so it does not count."""
     engines(*installed)
     _write_control_plane(tmp_path, _SCHEDULED_PLANE)
     _write_prod_profile(tmp_path, _PROFILE_WITHOUT_WORK + services)
     exit_code, output = _run_production_readiness(tmp_path)
-    if said is None:
-        assert exit_code == 0, output
-        assert output.endswith("runs the worker and the scheduler"), output
-        return
     assert exit_code == 1, output
-    for fragment in said:
-        assert fragment in output, (fragment, output)
-    for fragment in unsaid:
-        assert fragment not in output, (fragment, output)
+    assert "runs `terp jobs scheduler`, so no declared schedule ever fires" in output, output
+    assert said in output, output
+    assert "beat" not in output, output
 
 
 def test_a_long_list_of_declared_work_is_capped(
