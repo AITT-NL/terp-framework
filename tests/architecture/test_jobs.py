@@ -269,6 +269,22 @@ def test_retry_policy_validates_bounds() -> None:
         RetryPolicy(max_backoff_seconds=-1)
 
 
+@pytest.mark.parametrize(
+    "retry_on",
+    [ValueError, [ValueError], (ValueError, "TimeoutError"), (ValueError("x"),), (str,)],
+    ids=["a-class", "a-list", "a-name", "an-instance", "no-exception"],
+)
+def test_retry_policy_refuses_what_names_no_exceptions(retry_on: object) -> None:
+    """A worker asks ``isinstance`` with it, after the handler failed. A wrong one would break
+    there, in place of the error somebody has to read."""
+    with pytest.raises(ValueError, match="RetryPolicy.retry_on must be a tuple of exception"):
+        RetryPolicy(retry_on=retry_on)  # type: ignore[arg-type]
+
+
+def test_retry_policy_that_names_nothing_retries_nothing() -> None:
+    assert RetryPolicy(retry_on=()).retry_on == ()
+
+
 def test_job_visibility_default_is_internal() -> None:
     job = JobDefinition(
         name="x.y",
