@@ -10,6 +10,8 @@ It ends when its standard input closes, so it never outlives the check that star
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import math
 import os
 import pathlib
@@ -17,7 +19,7 @@ import socket
 import sys
 import threading
 import urllib.parse
-from collections.abc import MutableMapping
+from collections.abc import Callable, MutableMapping
 from typing import Any
 
 from terp.cli.backend_reads_child import Report, Round, started
@@ -58,6 +60,22 @@ class Witnessed:
             await send(message)
 
 
+def _keep_context(loop: asyncio.AbstractEventLoop) -> None:
+    """Let a thread of the loop know its request, as when it looks up a host.
+
+    Several requests are answered at once here. What such a thread calls would else be held against
+    each of them, and a failure of the app beside it would be excused.
+    """
+    run = loop.run_in_executor
+
+    def run_in_executor(executor: Any, call: Callable[..., Any], *args: Any) -> asyncio.Future[Any]:
+        if executor is None:  # one of the app's own may be a process, which takes no context
+            return run(None, contextvars.copy_context().run, call, *args)
+        return run(executor, call, *args)
+
+    loop.run_in_executor = run_in_executor
+
+
 async def _serve(opening: Round, report: Report) -> None:
     """Serve the app until the check closes this process's standard input."""
     try:
@@ -76,6 +94,7 @@ async def _serve(opening: Round, report: Report) -> None:
         os.read(0, 1)  # nothing is ever written there, so this returns when it closes
         server.should_exit = True
 
+    _keep_context(asyncio.get_running_loop())
     listening = socket.create_server(("127.0.0.1", 0))
     threading.Thread(target=end_with_the_check, daemon=True).start()
     report.write(port=listening.getsockname()[1], token=opening.admin.token, saved=list(opening.saved.items()))

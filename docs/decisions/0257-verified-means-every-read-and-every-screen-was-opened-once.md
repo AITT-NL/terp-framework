@@ -120,7 +120,8 @@ runs after every turn of an agent, often with a screen half finished.
 1. **The app serves itself.** A process of its own makes the app ready as `backend-reads` does, with the
    same administrator and the same example rows. Then it serves the app on a free port of this
    machine. It still refuses every connection to the outside. An answer that failed over such a
-   refusal, or over something SQLite cannot do, carries the reason in the header `x-terp-excuse`.
+   refusal, or over something SQLite cannot do, carries the reason in the header `x-terp-excuse`. A
+   screen asks several things at once, so the reason goes to the request that has it and to no other.
 2. **The app starts once, as its `index.html` starts it**, in the frontend's own Vitest with jsdom. The
    test that does it ships in `@terpjs/react-core`. So it finds the React and the router the app
    uses, and it is of the release of the screens it opens. The build's settings come from the app's
@@ -230,6 +231,8 @@ report go to the scratch folder.
   and tabs are pressed.
 - A screen that never gives the machine back, as an endless loop does, holds Vitest too. The check then
   ends after its ten minutes and cannot name the screen.
+- What a thread that the app started itself calls is held against every request open at that moment. A
+  failure of one of them is then named and not red.
 - A screen that waits for the first message of a connection that another part of the app opened is red.
   A stand-in for the connection in the setup file of the tests answers it.
 - While Vitest reads the configuration files, Vite writes a copy in `node_modules/.vite-temp` and

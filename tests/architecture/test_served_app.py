@@ -159,6 +159,14 @@ def test_the_reason_goes_to_the_request_that_has_it_and_not_to_one_beside_it(app
     assert (fails[0], fails[1]) == (500, None), fails
 
 
+def test_an_executor_of_the_apps_own_gets_the_call_as_it_is():
+    """It may run the call in another process, which takes no context."""
+    loop, own = types.SimpleNamespace(run_in_executor=lambda *handed: handed), object()
+    part("served_app")._keep_context(loop)
+    assert loop.run_in_executor(own, abs, -1) == (own, abs, -1)
+    assert loop.run_in_executor(None, abs, -1)[2:] == (abs, -1)
+
+
 def test_an_app_that_does_without_the_other_host_has_answered(app):
     assert _asked(app, "/api/v1/figures/kept") == (200, None, {"value": 0})
 
