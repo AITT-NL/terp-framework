@@ -11,6 +11,7 @@ from terp.capabilities.files import FILES_OPERATIONS
 from terp.capabilities.groups import GROUPS_OPERATIONS
 from terp.capabilities.oidc import OIDC_OPERATIONS
 from terp.capabilities.realtime import REALTIME_OPERATIONS
+from terp.capabilities.tenancy import TENANCY_OPERATIONS
 from terp.capabilities.users import USERS_OPERATIONS
 from terp.capabilities.webhooks import WEBHOOKS_OPERATIONS
 
@@ -26,6 +27,7 @@ operation_catalog = OperationCatalog(
         *GROUPS_OPERATIONS,
         *OIDC_OPERATIONS,
         *REALTIME_OPERATIONS,
+        *TENANCY_OPERATIONS,
         *USERS_OPERATIONS,
         *WEBHOOKS_OPERATIONS,
     ),

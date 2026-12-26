@@ -16,6 +16,9 @@ const realSockets = { WebSocket: globalThis.WebSocket, EventSource: globalThis.E
 /** The first thing every app asks, wherever it has its API. */
 const SESSION = "/api/v1/auth/refresh";
 
+/** Who is signed in: the answer says whether the app has tenants. */
+const ME = "/api/v1/me/";
+
 /** What the app's process says of an answer that proves nothing: see `served_app.py`. */
 const EXCUSE = "x-terp-excuse";
 
@@ -93,6 +96,8 @@ export class ServedApi {
   asked = 0;
   /** Whether a request to sign out waits for ever. The app then shows this person its next screen too. */
   staysSignedIn = false;
+  /** Whether the app has tenants, by its own answer to who is signed in (ADR 0284). */
+  hasTenants = false;
   private readonly values = new Set<string>();
   private address = window.location.origin;
 
@@ -180,7 +185,9 @@ export class ServedApi {
     if (/json|text/.test(kind)) {
       const text = new TextDecoder().decode(content);
       call.said = plain(text).slice(0, 300);
-      if (answer.ok) this.keep(parsed(text));
+      const holds = answer.ok ? parsed(text) : null;
+      if (answer.ok) this.keep(holds);
+      if (answer.ok && call.address === ME) this.hasTenants = Boolean((holds as { tenancy?: unknown } | null)?.tenancy);
     }
     call.status = answer.status;
     const empty = [204, 205, 304].includes(answer.status);

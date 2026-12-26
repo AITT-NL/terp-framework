@@ -91,6 +91,8 @@ export interface Route {
   searches: boolean;
   pattern: RegExp;
   requires: string;
+  /** Opened without a link to it. A screen for tenants is not, in an app without them. */
+  byItself: boolean;
   state: "not tried" | "opened" | "failed" | "led on";
 }
 
@@ -125,7 +127,14 @@ const HEARD = " (heard on this screen, and it can come from one before it)";
 const GUESS = ". That may be the id of something else: a link on a screen leads this check to the right one";
 const START = "the start of the app";
 export const PROFILE = "/profile";
+/** The page to work in another tenant, which the framework has beside the profile. */
+const SWITCH_TENANT = "/switch-tenant";
 const PACKAGED = "terp-admin";
+/**
+ * What the packaged areas for tenants ask for. An app without tenants has nobody who may open them, and
+ * nothing of the framework leads there. So they are opened only when something of the app does.
+ */
+const FOR_TENANTS = /^terp\.(tenants|members)\./;
 
 export const marked = (name: string): string => `[data-terp="${name}"]`;
 const SKELETON = marked("dataview-skeleton");
@@ -326,16 +335,16 @@ export class Round {
       found.done = true;
       return;
     }
-    this.routes = routesOf();
+    this.routes = routesOf(given.api.hasTenants);
     found.own = this.routes.filter((route) => route.own).length;
     this.checkMenus();
     const first = this.routeAt("/");
     if (first === undefined) this.say('no route opens "/", where the app starts', "the start", []);
     else await this.look("/", first.name, why, first);
 
-    for (const route of this.routes) if (route.gaps === 0 && route.state === "not tried") await this.go(route.path, route.name, route);
+    for (const route of this.routes) if (route.byItself && route.gaps === 0 && route.state === "not tried") await this.go(route.path, route.name, route);
     await this.followLinks();
-    for (const route of this.routes) if (route.gaps === 1 && route.state === "not tried") await this.openWithRow(route);
+    for (const route of this.routes) if (route.byItself && route.gaps === 1 && route.state === "not tried") await this.openWithRow(route);
     await this.followLinks();
     this.clear();
     if (!this.isOver()) {
@@ -757,8 +766,11 @@ export class Round {
         if (pathname !== "/" && !this.lost.has(pathname)) this.say(`a link leads to ${plain(pathname)}, which no route opens`, from, []);
         continue;
       }
-      if (route.gaps === 0) continue;
       const address = pathname + search;
+      if (route.gaps === 0) {
+        if (!route.byItself && !this.linked.has(route)) this.linked.set(route, [address, from]);
+        continue;
+      }
       const misfit = misfitOf(route, pathname);
       const excuse = misfit === undefined ? null : this.excuseOf(misfit);
       if (misfit !== undefined && (excuse !== null || route.invalidParamsView === undefined)) {
@@ -824,17 +836,21 @@ function asWords(call: Call): string {
   return `${answer}: no operation of the API ${call.status === 405 ? `at this address takes ${call.method}` : "has this address"}`;
 }
 
-function routesOf(): Route[] {
-  const routes = watched.manifests.flatMap((module) => module.routes.map((route) => ({ ...route, module: module.name, own: module.name !== PACKAGED })));
-  if (!routes.some((route) => route.path === PROFILE)) routes.push({ path: PROFILE, view: "profile", module: PACKAGED, own: false });
+function routesOf(hasTenants: boolean): Route[] {
+  const routes = watched.manifests
+    .flatMap((module) => module.routes.map((route) => ({ ...route, module: module.name, own: module.name !== PACKAGED })));
+  const builtIn = [{ path: PROFILE, view: "profile" }, { path: SWITCH_TENANT, view: "switch-tenant" }];
+  for (const one of builtIn) if (!routes.some(({ path }) => path === one.path)) routes.push({ ...one, module: PACKAGED, own: false });
   return routes.map(({ path, view, module, role, permission, search, own, params, invalidParamsView }) => {
     const asked = [role && `role "${role}"`, permission && `permission "${permission}"`].filter(Boolean).join(" and ");
+    const isForTenants = !own && (path === SWITCH_TENANT || FOR_TENANTS.test(permission ?? ""));
     return {
       path, own, module, role, permission, name: `${path} (${view})`, pattern: pattern(path), state: "not tried",
       gaps: path.split("/").filter(isGap).length,
       kinds: params,
       view, invalidParamsView,
       searches: (search ?? []).length > 0,
+      byItself: hasTenants || !isForTenants,
       requires: asked && `: it asks for ${asked}, which the administrator of this check does not have`,
     };
   });

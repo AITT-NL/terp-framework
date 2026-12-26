@@ -572,6 +572,49 @@ describe("what is wrong whoever opens the screen is red", () => {
     expect(found.unopened, "the round of the buttons would say it again").toEqual(["/closed", "/shut"]);
   });
 
+  describe("the areas for tenants", () => {
+    const page = { items: [], total: 0, skip: 0, limit: 20 };
+    const USERS = ["terp.users.read", "terp.users.manage"];
+    const app = (permissions: string[], tenancy?: object): App => ({
+      adminArea: { groups: false, audit: false, access: false },
+      api: {
+        "/api/v1/me/": { ...ADMIN, permissions, tenancy },
+        "/api/v1/users/": page, "/api/v1/tenancy/": page, "/api/v1/tenancy/mine": page,
+      },
+    });
+
+    it("are not there in an app without tenants", async () => {
+      const found = await open({ "/": Home }, app(USERS));
+      expect(said(found)).toEqual([]);
+      // The hub, the two of the users and the profile.
+      expect(found.others).toBe(4);
+    });
+
+    it("are known in an app without tenants when something of it leads there", async () => {
+      const Links = () => <Page title="Links"><Link to={"/admin/tenants" as never}>Tenants</Link></Page>;
+      const nav: NavItem[] = [
+        { label: "Shown to all", to: "/admin/members/new" },
+        { label: "Shown to nobody here", to: "/admin/members", permission: "terp.members.read" },
+      ];
+      const found = await open({ "/": Links }, { ...app(USERS), nav });
+      expect(found.red.map(({ on }) => on.map((where) => where.split(" ")[0]))).toEqual([["/admin/members/new"], ["/admin/tenants"]]);
+      expect(said(found)).toEqual(["terp.members.manage", "terp.tenants.read"].map(
+        (name) => `nobody may open it: it asks for permission "${name}", which the administrator of this check does not have`,
+      ));
+    });
+
+    it("are opened in an app with tenants, and one that nobody may open is told", async () => {
+      const current = { id: ROW, name: "North", role_name: "admin" };
+      const held = [...USERS, "terp.tenants.read", "terp.tenants.manage"];
+      const found = await open({ "/": Home }, app(held, { current, several: false, module_ranks: {} }));
+      expect(said(found)).toEqual(["terp.members.read", "terp.members.manage"].map(
+        (name) => `nobody may open it: it asks for permission "${name}", which the administrator of this check does not have`,
+      ));
+      // The two of the tenants as well, and the page to work in another one.
+      expect(found.others).toBe(7);
+    });
+  });
+
   it("a menu entry, a link and a redirect to an address no route opens", async () => {
     const Links = () => (
       <Page title="Links">

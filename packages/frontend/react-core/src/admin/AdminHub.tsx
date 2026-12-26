@@ -16,10 +16,11 @@ import { NavIcon } from "../icons";
 import { Grid } from "../layout";
 import type { GridTemplate } from "../layout";
 import { Stat, StatGroup } from "../Stat";
-import { useTerpClient } from "../TerpProvider";
+import { useTenant, useTerpClient } from "../TerpProvider";
 import { unwrap } from "../unwrap";
 import { fillPlaceholders, useStrings } from "../uiText";
 import { viewerTimeZone } from "../viewerTimeZone";
+import { peopleOf } from "./MembersAdmin";
 import { auditActionTone, auditActionWord } from "./RecordHistory";
 
 type AuditActivityRead = components["schemas"]["AuditActivityRead"];
@@ -33,8 +34,14 @@ const ACTIVITY_DAYS = 30;
 /** The days the activity figure sums, read from the end of the same days. */
 const FIGURE_DAYS = 7;
 
-/** The area cards' tracks, one per card; a single card takes the row (`columns={1}`). */
-const CARD_TEMPLATES: Record<number, GridTemplate> = { 2: "1:1", 3: "1:1:1", 4: "1:1:1:1" };
+/** The area cards' tracks, one per card and three for more than four; one card takes the row. */
+const CARD_TEMPLATES: Record<number, GridTemplate> = {
+  2: "1:1",
+  3: "1:1:1",
+  4: "1:1:1:1",
+  5: "1:1:1",
+  6: "1:1:1",
+};
 
 interface HubData {
   accounts: number | null;
@@ -134,11 +141,16 @@ export function AdminHub({ sections }: { sections?: AdminAreaSections } = {}) {
   const formatDate = useFormatDate();
   const formatNumber = useFormatNumber();
   const held = usePermissions();
+  const tenant = useTenant();
   const selected = {
     users: sections?.users !== false && held.includes("terp.users.read"),
     groups: sections?.groups !== false && held.includes("terp.groups.read"),
     audit: sections?.audit !== false && held.includes("terp.audit.read"),
     access: sections?.access !== false && held.includes("terp.access.read"),
+    // The rights exist wherever the package is installed; the routes only in an app with tenants.
+    tenants: sections?.tenants !== false && tenant.enabled && held.includes("terp.tenants.read"),
+    members:
+      sections?.members !== false && tenant.current !== null && held.includes("terp.members.read"),
   };
   const data = useHubData(selected);
   const activity = data.activity;
@@ -225,6 +237,26 @@ export function AdminHub({ sections }: { sections?: AdminAreaSections } = {}) {
         title={strings.adminAccess}
         description={strings.adminAccessDescription}
         icon={<NavIcon name="shield" label={strings.adminAccess} />}
+        renderLink={renderLink}
+      />
+    ),
+    selected.members && (
+      <HubCard
+        key="members"
+        to="/admin/members"
+        title={peopleOf(strings, tenant.current?.name)}
+        description={strings.adminMembersDescription}
+        icon={<NavIcon name="users" label={strings.members} />}
+        renderLink={renderLink}
+      />
+    ),
+    selected.tenants && (
+      <HubCard
+        key="tenants"
+        to="/admin/tenants"
+        title={strings.adminTenants}
+        description={strings.adminTenantsDescription}
+        icon={<NavIcon name="building" label={strings.adminTenants} />}
         renderLink={renderLink}
       />
     ),

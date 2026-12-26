@@ -9,6 +9,7 @@ import uuid
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, Query
+from sqlmodel import Session
 
 from terp.core import (
     SIGNED_IN,
@@ -57,12 +58,13 @@ if TYPE_CHECKING:
 _NAME = Query(None, max_length=200, description="Only tenants whose name contains this text.")
 
 
-def _read(tenant: Tenant, member_count: int) -> TenantRead:
+def _read(tenant: Tenant, member_count: int, is_own: bool) -> TenantRead:
     return TenantRead(
         id=tenant.id,
         name=tenant.name,
         is_active=tenant.is_active,
         member_count=member_count,
+        is_own=is_own,
         version=tenant.version,
         created_at=tenant.created_at,
         updated_at=tenant.updated_at,
@@ -74,14 +76,17 @@ def build_tenants_module(accounts: Accounts) -> ModuleSpec:
     router = APIRouter(tags=["tenancy"])
     service, members = TenantsService(), MembersService()
 
-    def counted(session: SessionDep, tenant: Tenant) -> TenantRead:
-        return _read(tenant, service.member_counts(session, [tenant.id]).get(tenant.id, 0))
+    def read(session: Session, caller: uuid.UUID, *tenants: Tenant) -> list[TenantRead]:
+        ids = [tenant.id for tenant in tenants]
+        counts, own = service.member_counts(session, ids), service.own(session, caller, ids)
+        return [_read(tenant, counts.get(tenant.id, 0), tenant.id in own) for tenant in tenants]
 
     @router.get("/", response_model=Page[TenantRead])
     @operation(TENANTS_LIST)
     def list_tenants(
         session: SessionDep,
         pagination: PaginationDep,
+        handing_out: HandingOutDep,
         name: str | None = _NAME,
         is_active: bool | None = Query(None, description="Only open tenants (true) or closed ones (false)."),
     ) -> Page[TenantRead]:
@@ -91,8 +96,7 @@ def build_tenants_module(accounts: Accounts) -> ModuleSpec:
             limit=pagination.limit,
             filters={"name": name or None, "is_active": is_active},
         )
-        counts = service.member_counts(session, [row.id for row in rows])
-        return Page[TenantRead].of([_read(row, counts.get(row.id, 0)) for row in rows], total, pagination)
+        return Page[TenantRead].of(read(session, handing_out.caller, *rows), total, pagination)
 
     @router.post("/", response_model=TenantRead, status_code=201)
     @operation(TENANTS_CREATE)
@@ -102,7 +106,7 @@ def build_tenants_module(accounts: Accounts) -> ModuleSpec:
             role = handing_out.model.administrator_role.rank
             handing_out.role(role)
             first = account(accounts, session, payload.administrator), role
-        return counted(session, service.open(session, payload.name, first=first))
+        return read(session, handing_out.caller, service.open(session, payload.name, first=first))[0]
 
     @router.get("/mine", response_model=Page[OwnTenantRead])
     @route_policy(Policy(read=SIGNED_IN, write=SIGNED_IN))
@@ -122,13 +126,15 @@ def build_tenants_module(accounts: Accounts) -> ModuleSpec:
 
     @router.get("/{tenant_id}", response_model=TenantRead)
     @operation(TENANTS_GET)
-    def get_tenant(tenant_id: uuid.UUID, session: SessionDep) -> TenantRead:
-        return counted(session, service.get(session, tenant_id))
+    def get_tenant(tenant_id: uuid.UUID, session: SessionDep, handing_out: HandingOutDep) -> TenantRead:
+        return read(session, handing_out.caller, service.get(session, tenant_id))[0]
 
     @router.patch("/{tenant_id}", response_model=TenantRead)
     @operation(TENANTS_UPDATE)
-    def update_tenant(tenant_id: uuid.UUID, payload: TenantUpdate, session: WriteSessionDep) -> TenantRead:
-        return counted(session, service.update(session, tenant_id, payload))
+    def update_tenant(
+        tenant_id: uuid.UUID, payload: TenantUpdate, session: WriteSessionDep, handing_out: HandingOutDep
+    ) -> TenantRead:
+        return read(session, handing_out.caller, service.update(session, tenant_id, payload))[0]
 
     @router.post("/{tenant_id}/administrators", response_model=MemberRead, status_code=201)
     @operation(TENANTS_ADD_ADMINISTRATOR)

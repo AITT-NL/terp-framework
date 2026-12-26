@@ -107,7 +107,7 @@ describe("withAdminArea", () => {
     // Omitted flags default to true: an empty object is the full area.
     const full = withAdminArea(appManifests(), appViews(), {});
     const fullAdmin = full.manifests.find((manifest) => manifest.name === "terp-admin");
-    expect(fullAdmin?.routes).toHaveLength(9);
+    expect(fullAdmin?.routes).toHaveLength(14);
     expect(full.views.TerpAdminHub).toBe(withAdminArea(appManifests(), appViews(), true).views.TerpAdminHub);
   });
 
@@ -122,6 +122,11 @@ describe("withAdminArea", () => {
       "/admin",
       "/admin/audit",
       "/admin/access",
+      "/admin/tenants",
+      "/admin/tenants/new",
+      "/admin/tenants/$tenantId",
+      "/admin/members",
+      "/admin/members/new",
     ]);
 
     // The access screen is section-gated too, and for a reason rather than for symmetry: it
@@ -131,6 +136,14 @@ describe("withAdminArea", () => {
     const trimmed = withoutAccess.manifests.find((m) => m.name === "terp-admin");
     expect(trimmed?.routes.map((route) => route.path)).not.toContain("/admin/access");
     expect(withoutAccess.views.TerpAdminAccess).toBeUndefined();
+  });
+
+  it("gives way to a page of the app, however it writes the parameter in its path", () => {
+    const own = { name: "own", routes: [{ path: "/admin/tenants/:tenantId", view: "OwnTenant" }], nav: [] };
+    const { manifests } = withAdminArea([...appManifests(), own], { ...appViews(), OwnTenant: () => null }, true);
+    const paths = manifests.find((one) => one.name === "terp-admin")!.routes.map((route) => route.path);
+    expect(paths).toContain("/admin/tenants");
+    expect(paths).not.toContain("/admin/tenants/$tenantId");
   });
 
   it("refuses a view-id collision that claims no path (a silent drop would dead-link the hub)", () => {

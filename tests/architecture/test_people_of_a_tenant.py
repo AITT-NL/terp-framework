@@ -173,8 +173,20 @@ def test_whoever_runs_the_app_leaves_a_tenant_they_helped(office: Office) -> Non
     north, south = office.tenant("North", r=(root, ADMIN), b=(boss, ADMIN)), office.tenant("South", r=(root, ADMIN))
     assert office.asks("DELETE", f"tenancy/{north}/administrators/me", by=boss, in_=north) == (403, "permission_denied")
 
+    def own() -> dict[str, bool]:
+        rows = office.asks("GET", "tenancy/", by=root)[1]["items"]
+        alone = [office.asks("GET", f"tenancy/{row['id']}", by=root)[1] for row in rows]
+        assert alone == rows
+        return {row["name"]: row["is_own"] for row in rows}
+
+    office.tenant("West", b=(boss, ADMIN))
+    assert office.asks("PATCH", f"tenancy/{south}", by=root, version=1, is_active=False)[1]["is_own"], "closed, and still theirs"
+    assert own() == {"North": True, "South": True, "West": False}
+
     assert office.asks("DELETE", f"tenancy/{north}/administrators/me", by=root, in_=north) == (204, None)
 
+    assert own() == {"North": False, "South": True, "West": False}
+    assert office.asks("PATCH", f"tenancy/{south}", by=root, version=2, is_active=True)[0] == 200
     assert office.asks("GET", MEMBERS, by=root, in_=north) == (403, "not_a_member")
     assert office.asks("GET", MEMBERS, by=root, in_=south)[1]["total"] == 1, "only out of the one they named"
     assert office.asks("GET", MEMBERS, by=boss, in_=north)[1]["total"] == 1

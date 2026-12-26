@@ -29,6 +29,19 @@ export function rankThresholds(user: CurrentUser): RankThresholds {
 }
 
 /**
+ * The rank *user* has in *module*: the highest of their role in the app, the one they were given
+ * inside that module (ADR 0121), and the one in the tenant they work in, which `/me` names for each
+ * module that is per tenant (ADR 0284). Before there is a tenant nothing counts in those, whatever
+ * somebody's role is. It is what the server's guard computes.
+ */
+export function rankIn(user: CurrentUser, module?: string): number {
+  if (module === undefined) return user.role_rank;
+  const there = user.tenancy?.module_ranks?.[module];
+  if (there !== undefined && !user.tenancy?.current) return -1; // Below every role an app can have.
+  return Math.max(user.role_rank, user.module_ranks?.[module] ?? 0, there ?? 0);
+}
+
+/**
  * Whether a caller may perform `action`, at `roleRank` globally and optionally at
  * `moduleRank` inside the module in question.
  *

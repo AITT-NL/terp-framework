@@ -571,7 +571,21 @@ decision, 0001 onwards.
   Membership is looked up each time, so nobody signs in again to work in another one, and leaving one
   counts at once. `terp tenant` opens the first tenant and says who belongs to it, and
   `terp inspect access` shows which modules the tenants share, and why. An app that does not ask for
-  it works as before. The screens to choose a tenant and manage its people follow (ADR 0284).
+  it works as before (ADR 0284).
+
+- **The browser asks where somebody wants to work, and shows who works there.** In an app with
+  tenants, whoever belongs to several chooses one the first time they sign in. The browser names it
+  in its requests and keeps the choice for each tab, so two tabs can work in two tenants. The user menu says
+  where they are and what they are there, and offers another one. The administration has two areas
+  more. "Organisations" opens, closes and renames a tenant and says who runs it. "People in ..." is for
+  who runs one of them: it adds people and gives them a role there. `can(action, module)`, the menu
+  and the pages of a module count the role in the tenant, as the server does. `useTenant()` tells a
+  screen of your own which one it is. An app without tenants sees none of this (ADR 0284).
+
+- **An answer that comes after somebody signed out changes nothing.** A token that was still being
+  renewed at that moment signed them in again in the browser. And a renewal or a refused request of the
+  session before could end the session of whoever signed in next. Each now counts only in the session
+  it was asked in. This is for every app.
 
 ### Upgrade notes
 
@@ -944,9 +958,16 @@ No check is sure to find these.
   `/api/v1/access/model`. A permission has `held_from` as well. The first and the last also have
   `platform`, the rights of the framework and who holds each. The first has `administrator` and, with a
   permission, `includes`.
-- **The app has a language of its own for the framework's texts.** There are four texts more:
-  `errorCodeExceedsOwnAuthority`, `errorCodeTenantRequired`, `errorCodeNoTenant` and
-  `errorCodeNotAMember`.
+- **The app has a language of its own for the framework's texts.** There are 29 texts more.
+  Four say why something was refused: `errorCodeExceedsOwnAuthority`, `errorCodeTenantRequired`,
+  `errorCodeNoTenant` and `errorCodeNotAMember`. The others are of the screens for tenants, and an
+  app without tenants never shows them, but the catalog still has to have them: `chooseTenant`,
+  `searchByName`, `switchTenant`, `adminTenants`, `adminTenantsDescription`, `createTenant`,
+  `tenantAdministrator`, `tenantAdministratorHint`, `addTenantAdministrator`, `tenantOpen`,
+  `tenantClosed`, `tenantNameTaken`, `renameTenant`, `closeTenant`, `closeTenantConfirm`, `reopenTenant`,
+  `reopenTenantConfirm`, `leaveTenant`, `leaveTenantConfirm`, `adminMembers`,
+  `adminMembersDescription`, `addTenantMember`, `tenantMemberAlready`, `removeTenantMemberConfirm` and
+  `changeTenantRoleConfirm`.
 - **A table of yours refers to `identity_refresh_token` or `identity_account_token`.** That
   reference needs `ON DELETE CASCADE` or `SET NULL`. Without it the ended rows stay, and each
   sign-in or request for a mail logs the warning `expired_rows_kept`. A reference that is checked

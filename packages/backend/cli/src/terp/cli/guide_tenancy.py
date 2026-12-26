@@ -52,6 +52,17 @@ Which tenant a request is about
   null while there is none to say. GET /tenancy/mine lists them.
 - A job runs in the tenant of the request that enqueued it. In tests: tenant_context(tenant_id).
 
+In the browser
+- @terpjs/react-core does all of this. Whoever belongs to several is asked where they want to work
+  the first time they sign in, and can go to another one from the user menu. Each tab keeps its own
+  choice, and a new tab starts with the last one.
+- The administration gets "Organisations", with every tenant, and "People in ...", for who runs
+  one. Leave them out with adminArea: { tenants: false, members: false }.
+- A word of your own, such as "Schools", replaces the text in the locales of the app
+  (adminTenants, createTenant). const { current, refresh } = useTenant() says where somebody works,
+  and looks it up again after a screen of your own changed who belongs where.
+- useCan("write", "invoices"), a route and a menu item with a role count the role in the tenant.
+
 The first tenant
       terp user create boss@example.com --role viewer ; terp user create ann@example.com --role viewer
       terp tenant create "North" --admin boss@example.com
@@ -71,8 +82,9 @@ An app whose rows have a tenant_id already
       terp migrate upgrade
       terp tenant create "South" --id <the tenant_id its rows have>
       terp tenant member add "South" <e-mail or service account> <role>   for everybody who works there
-3. Let every client that works in more than one tenant send Terp-Tenant. Then serve the new version,
-   and take TenantMiddleware and the tenant in the token out.
+3. Let every client of your own that works in more than one tenant send Terp-Tenant; the browser app
+   does so with this version of @terpjs/react-core. Then serve the new version, and take
+   TenantMiddleware and the tenant in the token out.
 
 What a review looks at
 - terp inspect access --app app.main:build says for each module whether tenants share it, and why.

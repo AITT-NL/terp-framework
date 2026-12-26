@@ -81,8 +81,10 @@ also carries JSDoc, so your editor shows the same guidance inline. **Never deep-
 
 | Export | Use |
 |---|---|
-| `renderTerpApp`, `collectModules`, `withAdminArea` | One-call app bootstrap: glob-import `modules/*/module.tsx`, merge the packaged admin area (opt out with `adminArea: false`, or select sections with `adminArea: { users, groups, audit }`; an app route claiming an admin path overrides that screen), build the router, mount provider + auth gate + shell. Options include `logo` (sidebar brand) and `footer`. |
+| `renderTerpApp`, `collectModules`, `withAdminArea` | One-call app bootstrap: glob-import `modules/*/module.tsx`, merge the packaged admin area (opt out with `adminArea: false`, or select sections with `adminArea: { users, groups, audit, access, tenants, members }`; an app route claiming an admin path overrides that screen), build the router, mount provider + auth gate + shell. Options include `logo` (sidebar brand) and `footer`. |
 | `TerpProvider`, `useAuth`, `useTerpClient` | The context root: session state + the typed API client. Drop to this + `buildAppRouter` when you need full control. |
+| `useTenant` | Where the caller works in an app with tenants (ADR 0284): `current` (its id, its name and their role there), `enabled`, `several`, `choose(id)`, and `refresh()` for after a screen of your own changed who belongs where. The client names it in the `Terp-Tenant` header, and each tab keeps its own. |
+| `ChooseTenant`, `SWITCH_TENANT_PATH` | "Where do you want to work?", which `RequireAuth` shows to somebody who belongs to several tenants and has not said. The router has the same choice at `/switch-tenant`, unless an app manifest claims that path. |
 | `buildAppRouter`, `DEFAULT_ROLE_RANKS`, `PROFILE_PATH` | TanStack Router adapter: realises stack-agnostic module manifests (routes + nav + roles) into a real router; throws at build time on a route referencing a missing view. Mounts the built-in `ProfileView` at `/profile` unless an app manifest claims that path. |
 | `createAuthClient` | The auth/session contract implementation (login / refresh / currentUser) over the generated client. |
 | `LoginView` | The standard sign-in screen: username/password, plus optional SSO provider buttons via `ssoProviders` and a dev-only credential-fill button via `devCredentials` (gate it on `import.meta.env.DEV`). A sign-in that failed says why, in the words `useErrorMessage` has for the code; a wrong address or password always reads "Check your credentials". |
@@ -90,14 +92,14 @@ also carries JSDoc, so your editor shows the same guidance inline. **Never deep-
 | `RequireAuth` | Renders children only with a session; pairs with the router so the app mounts only when signed in. |
 | `ThemeProvider`, `ThemeToggle`, `useTheme` | Theming over the shipped palettes — `midday`, `twilight`, `evening`, `night`, `contrast` — plus `system` to follow the OS preference (its dark half is `night`). The earlier names `light`, `dark` and `midnight` are still accepted wherever a theme is named and resolve to midday, evening and night; the toggle writes the new names, so per-palette selectors in an app's own `theme.css` must use them. Applies `data-theme` on `<html>` (the token stylesheet carries every palette) and persists the choice. `defaultTheme` is how an app ships on a named theme — declare it in `layout-contract.json` so a tool can read and rewrite it, or pass the bootstrap option; both is refused. `renderTerpApp` mounts it for every app; the built-in profile page exposes the preference under account Settings. |
 | `LocaleProvider`, `defineAppLocales`, `LanguageSwitcher`, `useLocale`, `LOCALE_EN`, `LOCALE_NL` | The language seam over `UiTextProvider`: `defineAppLocales(i18n, frameworkCatalogs)` validates and merges checked-in app messages with framework chrome, the active locale persists, and the shell offers a picker. Pass `sourceLocale` with `locales`; missing/empty target messages, undocumented source copies, invalid locale selection and a non-English locale without a complete framework-string catalog throw rather than silently falling back. A framework string that counts something (`dataViewResultsRange`, `dataViewSelectAllResults`, `accessUnexplainedRoutes`) is a `PluralText`: one form per plural category, chosen by the count under the active locale's `Intl.PluralRules`, and a catalog must supply exactly the categories its locale uses (`one` and `other` for Dutch; `one`, `few`, `many` and `other` for Polish). `<html lang>` follows the active locale from mount and across every switch. |
-| `UserMenu`, `userInitials` | The signed-in user's menu, pinned by `buildAppRouter` to the bottom of the sidebar: an initials avatar trigger opening the identity block, **Settings** (the built-in profile page) and sign-out. Collapses to the avatar in the icon rail. |
+| `UserMenu`, `userInitials` | The signed-in user's menu, pinned by `buildAppRouter` to the bottom of the sidebar: an initials avatar trigger opening the identity block, **Settings** (the built-in profile page) and sign-out. In an app with tenants it says where they work, and offers another one to who belongs to several. Collapses to the avatar in the icon rail. |
 | `ProfileView` | The built-in profile / settings page (`/profile`): the server-validated identity, theme + language preferences, and sign-out. |
 
 ## Authorization gates (UI-side; the backend re-checks)
 
 | Export | Use |
 |---|---|
-| `Authorized`, `useCan` | Gate UI on `can(module, action)` — write buttons, admin panels. |
+| `Authorized`, `useCan` | Gate UI on `can(action, module)` — write buttons, admin panels. |
 | `usePermissions`, `useHasPermission` | The caller's **named** grants from `GET /me` (ADR 0096), for a screen whose write needs `definitions.publish` rather than a rank. `Authorized` takes an optional `permission` alongside `action`; both must pass, as the server's own guard does. Display only — the backend re-checks. |
 | `canPerform`, `DEFAULT_RANK_THRESHOLDS` | The role-rank predicate behind the gate. |
 | `visibleNav` | Filter nav items to what the current user may see. |
@@ -378,7 +380,7 @@ admin-gated **Admin** sidebar entry opens the `/admin` hub, whose cards lead to
 the overviews; each overview breadcrumbs back to the hub (hub → overview →
 detail, like every screen). Opt out with `adminArea: false`; ship only the
 screens whose capabilities the app mounts with a sections object —
-`adminArea: { groups: false }` is the users + audit profile, first-class (a
+`adminArea: { groups: false }` leaves the groups out, first-class (a
 dropped section loses its routes, hub card and stat call) — or override a
 single screen by claiming its path from an app module.
 
@@ -389,6 +391,8 @@ single screen by claiming its path from an app module.
 | `UsersAdmin`, `UserCreate`, `UserDetail` | `/admin/users`: clickable account overview; `/new`: dedicated provisioning page; `/$userId`: details with header actions and confirmation-gated role, status and password changes. |
 | `GroupsAdmin`, `GroupCreate`, `GroupDetail` | `/admin/groups`: clickable group overview; `/new`: dedicated creation page; `/$groupId`: details with header deletion, member management and permission grants (destructive changes use confirmation dialogs; deletion cascades memberships + grants, ADR 0074). |
 | `AuditLogAdmin` | `/admin/audit`: the append-only trail, rows expanding to identifiers + payload. |
+| The tenants | `/admin/tenants`, `/new` and `/$tenantId`, in an app with tenants: open, close and rename one, and say who runs it. |
+| Their people | `/admin/members` and `/new`: who belongs to the tenant the caller works in, with which role. Nobody changes themselves, or somebody with a higher role there. |
 
 ## Localization
 

@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
+import { ChooseTenant } from "./ChooseTenant";
 import { ErrorState } from "./ErrorState";
-import { useAuth } from "./TerpProvider";
+import { useAuth, useTenant } from "./TerpProvider";
 import { useStrings } from "./uiText";
 
 export interface RequireAuthProps {
@@ -29,6 +30,9 @@ export interface RequireAuthProps {
  * failing, the second one rendered `pending` — nothing — for as long as the page was
  * open. A blank screen with an empty console is the least diagnosable failure the stack
  * can produce, so it now says what happened.
+ *
+ * And a fourth, in an app with tenants: somebody who belongs to several and has not said where they
+ * want to work is asked that first ({@link ChooseTenant}, ADR 0284).
  */
 export function RequireAuth({
   fallback,
@@ -37,6 +41,7 @@ export function RequireAuth({
   children,
 }: RequireAuthProps) {
   const auth = useAuth();
+  const tenant = useTenant();
   const strings = useStrings();
   if (auth.loading()) return <>{pending}</>;
   if (auth.unreachable()) {
@@ -51,5 +56,7 @@ export function RequireAuth({
       </>
     );
   }
-  return <>{auth.currentUser() !== null ? children : fallback}</>;
+  if (auth.currentUser() === null) return <>{fallback}</>;
+  if (tenant.several && tenant.current === null) return <ChooseTenant />;
+  return <>{children}</>;
 }

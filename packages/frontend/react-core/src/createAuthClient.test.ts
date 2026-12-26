@@ -136,6 +136,118 @@ describe("createAuthClient", () => {
     expect(onUnauthorized).toHaveBeenCalledOnce();
   });
 
+  it("clears the session when the replayed request is also rejected with 401, with the new token in place", async () => {
+    // As the provider does it.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () => new Response("{}", { status: 401 })),
+    );
+    const onUnauthorized = vi.fn();
+    let token = "tok";
+    const client = createAuthClient("https://api.test", () => token, {
+      refreshAccessToken: vi.fn(async () => (token = "fresh-token")),
+      onUnauthorized,
+    });
+
+    await client.GET("/api/v1/me/", {});
+    expect(onUnauthorized).toHaveBeenCalledOnce();
+  });
+
+  it("ends the session for a request refused after another one had the token renewed", async () => {
+    let refuse = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        const request = input as Request;
+        if (request.url.endsWith("/users/")) {
+          return new Promise((done) => {
+            refuse = () => done(new Response("{}", { status: 401 }));
+          });
+        }
+        return new Response("{}", { status: request.headers.get("Authorization") === "Bearer t1" ? 401 : 200 });
+      }),
+    );
+    let token = "t1";
+    const refreshAccessToken = vi.fn<() => Promise<string | null>>(async () => (token = "t2"));
+    const onUnauthorized = vi.fn();
+    const client = createAuthClient("https://api.test", () => token, { refreshAccessToken, onUnauthorized });
+
+    const slow = client.GET("/api/v1/users/", {});
+    await client.GET("/api/v1/me/", {});
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    refreshAccessToken.mockResolvedValue(null);
+    refuse();
+    await slow;
+    expect(onUnauthorized).toHaveBeenCalledOnce();
+  });
+
+  describe("a request of the session before", () => {
+    /** Each request is refused. *during* says when somebody signs out and another one signs in. */
+    async function refused(during: "request" | "renewal" | "replay", renewed: string | null = "t2") {
+      let session = 0;
+      let sent = 0;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>(async () => {
+          sent += 1;
+          if (during === "request" || (during === "replay" && sent === 2)) session += 1;
+          return new Response("{}", { status: 401 });
+        }),
+      );
+      const refreshAccessToken = vi.fn(async () => {
+        if (during === "renewal") session += 1;
+        return renewed;
+      });
+      const onUnauthorized = vi.fn();
+      const client = createAuthClient("https://api.test", () => "tok", {
+        refreshAccessToken,
+        onUnauthorized,
+        getSession: () => session,
+      });
+      const { response } = await client.GET("/api/v1/me/", {});
+      expect(response.status).toBe(401);
+      return { sent, renewals: refreshAccessToken.mock.calls.length, ended: onUnauthorized.mock.calls.length };
+    }
+
+    it("neither renews nor ends this one, and is not sent again in it", async () => {
+      expect(await refused("request")).toEqual({ sent: 1, renewals: 0, ended: 0 });
+      expect(await refused("renewal")).toEqual({ sent: 1, renewals: 1, ended: 0 });
+      expect(await refused("renewal", null)).toEqual({ sent: 1, renewals: 1, ended: 0 });
+      expect(await refused("replay")).toEqual({ sent: 2, renewals: 1, ended: 0 });
+    });
+
+    it("does not share its renewal", async () => {
+      let session = 0;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>(async (input) => {
+          const renewed = (input as Request).headers.get("Authorization") === "Bearer t2";
+          return new Response("{}", { status: renewed ? 200 : 401 });
+        }),
+      );
+      const held: ((token: string | null) => void)[] = [];
+      const onUnauthorized = vi.fn();
+      const client = createAuthClient("https://api.test", () => "tok", {
+        refreshAccessToken: () => new Promise((done) => held.push(done)),
+        onUnauthorized,
+        getSession: () => session,
+      });
+      const before = client.GET("/api/v1/me/", {});
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      session += 1;
+      const now = [client.GET("/api/v1/me/", {})];
+      await vi.waitFor(() => expect(held).toHaveLength(2));
+      held[0](null);
+      expect((await before).response.status).toBe(401);
+      now.push(client.GET("/api/v1/me/", {}));
+      await new Promise((done) => setTimeout(done, 20));
+      held[1]("t2");
+      expect((await Promise.all(now)).map(({ response }) => response.status)).toEqual([200, 200]);
+      expect(held).toHaveLength(2);
+      expect(onUnauthorized).not.toHaveBeenCalled();
+    });
+  });
+
   it("does not refresh auth endpoints themselves", async () => {
     vi.stubGlobal(
       "fetch",

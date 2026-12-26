@@ -246,6 +246,12 @@ export interface TerpStrings {
   dismiss: string;
   /** Accessible label of the {@link UserMenu} avatar trigger. */
   accountMenu: string;
+  /** Asked of somebody who belongs to several tenants (ADR 0284), and the title of the page to switch. */
+  chooseTenant: string;
+  /** Label of the search field above a long list of names. */
+  searchByName: string;
+  /** The {@link UserMenu} item that leads to the other tenants somebody belongs to. */
+  switchTenant: string;
   /** Label of the {@link UserMenu} item that opens the profile / settings page. */
   settings: string;
   /** Title of the built-in profile page (and its breadcrumb). */
@@ -302,6 +308,50 @@ export interface TerpStrings {
   /** Access pane: the sidebar/hub entry and its one-line description. */
   adminAccess: string;
   adminAccessDescription: string;
+  /** Admin hub card / overview title of the tenants of the app. Your word for them: customers, branches, schools. */
+  adminTenants: string;
+  /** Admin hub: the description of that card. */
+  adminTenantsDescription: string;
+  /** The action and the page that open a new tenant. */
+  createTenant: string;
+  /** Label: the e-mail address of who runs a tenant. */
+  tenantAdministrator: string;
+  /** Under that field when a tenant is opened. */
+  tenantAdministratorHint: string;
+  /** Action: make somebody the administrator of a tenant. */
+  addTenantAdministrator: string;
+  /** Status of a tenant in which people can work. */
+  tenantOpen: string;
+  /** Status of a tenant that lets nobody in. */
+  tenantClosed: string;
+  /** At the name of a tenant, when another one has it. */
+  tenantNameTaken: string;
+  /** Action: give a tenant another name. */
+  renameTenant: string;
+  /** Action: let nobody work in a tenant any more. */
+  closeTenant: string;
+  /** What closing a tenant does. */
+  closeTenantConfirm: string;
+  /** Action: open a closed tenant again. */
+  reopenTenant: string;
+  /** What opening it again does. */
+  reopenTenantConfirm: string;
+  /** Action: stop belonging to a tenant yourself. */
+  leaveTenant: string;
+  /** What leaving a tenant does. */
+  leaveTenantConfirm: string;
+  /** Admin hub card / overview title of who belongs to the tenant `{name}`. */
+  adminMembers: string;
+  /** Admin hub: the description of that card. */
+  adminMembersDescription: string;
+  /** The action and the page that add somebody to the tenant. */
+  addTenantMember: string;
+  /** At the e-mail address of somebody to add, when they are in the tenant. */
+  tenantMemberAlready: string;
+  /** What taking `{name}` out of the tenant does. */
+  removeTenantMemberConfirm: string;
+  /** Asked before somebody in a tenant gets the role `{role}`; `{name}` is who. */
+  changeTenantRoleConfirm: string;
   /** Access pane: the tile for holding no rung in a module at all. */
   accessNoRung: string;
   /** Access pane: heading above what a rung adds over the one below it. */
@@ -560,6 +610,31 @@ export interface TerpStrings {
 
 export const DEFAULT_STRINGS: TerpStrings = {
   clearSelection: "Clear selection",
+  chooseTenant: "Where do you want to work?",
+  searchByName: "Search by name",
+  switchTenant: "Work somewhere else",
+  adminTenants: "Organisations",
+  adminTenantsDescription: "Open and close them, and say who runs each one",
+  createTenant: "New organisation",
+  tenantAdministrator: "Administrator's email",
+  tenantAdministratorHint: "Leave this empty to add somebody later. The account has to exist.",
+  addTenantAdministrator: "Add administrator",
+  tenantOpen: "Open",
+  tenantClosed: "Closed",
+  tenantNameTaken: "There is already one with this name.",
+  renameTenant: "Rename",
+  closeTenant: "Close",
+  closeTenantConfirm: "Nobody can work here until you open it again. Everything in it is kept.",
+  reopenTenant: "Open again",
+  reopenTenantConfirm: "Everybody who belongs here can work here again.",
+  leaveTenant: "Leave",
+  leaveTenantConfirm: "You can no longer work here, until an administrator adds you again.",
+  adminMembers: "People in {name}",
+  adminMembersDescription: "Who works here, and with which role",
+  addTenantMember: "Add somebody",
+  tenantMemberAlready: "This account can already work here. Change its role in the list.",
+  removeTenantMemberConfirm: "{name} can no longer work here. The account itself stays.",
+  changeTenantRoleConfirm: "{name} gets the role {role} here.",
   clearAllSelections: "Clear all selections",
   comboboxRemove: "Remove",
   comboboxLoading: "Loading…",
