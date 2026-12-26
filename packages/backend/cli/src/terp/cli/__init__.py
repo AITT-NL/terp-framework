@@ -1052,9 +1052,9 @@ Background jobs (terp.core.enqueue + JobCatalog)
               idempotency_key="customers-2026-06-29")
   A handler chains follow-up work the same way: enqueue(ctx.session, job=..., payload=...).
 - Pass IDS, not entities - the payload must round-trip JSON (model_dump(mode="json")).
-  Delivery is at-least-once, so make handlers idempotent (the idempotency_key + your own
-  unique keys). Never read ambient request state in a handler - there is none in a worker;
-  use ctx.session / ctx.actor_id / ctx.tenant_id, all re-bound from the envelope.
+  Delivery is at-least-once and no queue drops a repeat, so the handler has to notice one
+  (ctx.idempotency_key + your own unique keys). A worker has no ambient request state: use
+  ctx.session / ctx.actor_id / ctx.tenant_id, all re-bound from the envelope.
 - The default InProcessJobQueue runs the handler inline in its own audited unit (dev /
   single-process). A user-less job runs as the control-plane system actor
   (ControlPlane(job_system_actor_id=...)), so its writes are never unstamped. Set it:
@@ -1130,9 +1130,9 @@ Durable post-commit delivery (outbox capability)
   (without --forever it drains what is due once and returns, for an external trigger).
   A stop finishes the job in flight and releases the rest of the batch; the process writes
   a heartbeat its container's healthcheck reads (`terp guide jobs`).
-  It leases rows (claim_id + locked_until, SKIP LOCKED), delivers AT LEAST ONCE, retries
-  with exponential backoff, and dead-letters once max_attempts is exhausted. Every
-  handler must therefore be safe to run twice - see `terp guide idempotency`.
+  It leases rows (claim_id + locked_until, SKIP LOCKED), delivers AT LEAST ONCE, retries with
+  exponential backoff, and dead-letters after max_attempts, or at once for an error that is not
+  in RetryPolicy(retry_on=...). A handler must be safe to run twice: `terp guide idempotency`.
 - In production, refuse to boot on the in-process default:
       create_app(..., job_queue=OutboxJobQueue(),
                  require_durable_jobs=get_settings().is_production)
@@ -1212,9 +1212,9 @@ Idempotency (the Idempotency-Key header, terp.core.idempotency)
   Until you opt in, a production boot logs a WARNING saying idempotency is deduplicated
   per worker - the property is stated where you can read it before scaling, because
   after scaling the only symptom is duplicate rows with nothing to connect them to.
-- Background work carries its own key: enqueue(..., idempotency_key="customers-2026-06-29").
-  Job delivery is at-least-once, so a handler must ALSO be safe to run twice on its own -
-  a natural unique constraint in the database is the strongest form of that.
+- Background work carries its own key: enqueue(..., idempotency_key="customers-2026-06-29"),
+  ctx.idempotency_key in the handler. No queue drops a second job with that key, so the handler
+  must be safe to run twice. A unique constraint in the database is the strongest form of that.
 """,
     "realtime": """\
 Realtime push (realtime capability)

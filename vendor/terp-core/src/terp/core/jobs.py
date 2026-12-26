@@ -91,13 +91,11 @@ class JobVisibility(str, Enum):
 
 @dataclass(frozen=True)
 class RetryPolicy:
-    """How a durable runner should retry a failing job (carried, not run, in Phase 1).
+    """How a worker retries a failing job, the same on every durable queue.
 
-    The in-process default executes a job once and lets a failure propagate (fail
-    closed); a later durable outbox / broker adapter reads this policy to retry with
-    exponential backoff and dead-letter after ``max_attempts``. It is declared up front
-    so a handler's retry semantics travel with its :class:`JobDefinition` and do not
-    change when the engine does.
+    The in-process default runs a job once and lets a failure propagate. A worker retries
+    with exponential backoff until ``max_attempts``, or until an error that ``retry_on`` does
+    not name. A narrow ``retry_on`` has to name a lost database connection as well.
     """
 
     max_attempts: int = 5
@@ -111,6 +109,10 @@ class RetryPolicy:
             raise ValueError("RetryPolicy.max_attempts must be at least 1")
         if self.backoff_seconds < 0 or self.max_backoff_seconds < 0:
             raise ValueError("RetryPolicy backoff seconds must be non-negative")
+        if not isinstance(self.retry_on, tuple) or not all(
+            isinstance(error, type) and issubclass(error, BaseException) for error in self.retry_on
+        ):
+            raise ValueError("RetryPolicy.retry_on must be a tuple of exception classes")
 
 
 @dataclass(frozen=True)
@@ -175,13 +177,11 @@ class JobEnvelope:
 class JobContext:
     """The bound context a handler runs inside: the session plus the re-bound identity.
 
-    Handed to the handler by the runner, after it has opened a session and re-bound the
-    envelope's actor / tenant / request id. A handler reads ``session`` to persist
-    through the audited ``BaseService`` chokepoint (so its writes are audited + stamped
-    with no special-casing) and inspects ``attempt`` for idempotency. To chain work it
-    calls the typed :func:`enqueue` chokepoint (``enqueue(ctx.session, job=…, payload=…)``)
-    — never a raw queue — so a follow-up job carries the same no-drift guarantee. It must
-    **not** read ambient request state — there is none in a worker (portability rule 5).
+    Handed to the handler by the runner, with the envelope's actor / tenant / request id
+    re-bound. A write through ``session`` and a ``BaseService`` is audited and stamped as
+    everywhere. ``idempotency_key`` is what :func:`enqueue` was given. To chain work, call
+    ``enqueue(ctx.session, job=…, payload=…)``, never a raw queue. There is no ambient
+    request state to read in a worker (portability rule 5).
     """
 
     session: Session
@@ -189,6 +189,7 @@ class JobContext:
     tenant_id: uuid.UUID | None = None
     request_id: str | None = None
     attempt: int = 1
+    idempotency_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -310,9 +311,8 @@ _DURABLE_QUEUE_ATTR: Final[str] = "__terp_durable_job_queue__"
 def mark_durable_job_queue(queue: JobQueue) -> JobQueue:
     """Mark *queue* as a durable, restart-surviving backend, and return it.
 
-    A durable adapter (a future ``terp-cap-outbox`` / broker queue) wraps itself with
-    this so ``create_app(require_durable_jobs=True)`` accepts it; the in-process default
-    stays unmarked (and would lose jobs on restart).
+    A durable adapter wraps itself with this so ``create_app(require_durable_jobs=True)``
+    accepts it; the in-process default stays unmarked (and would lose jobs on restart).
     """
     setattr(queue, _DURABLE_QUEUE_ATTR, True)
     return queue
@@ -468,14 +468,14 @@ def enqueue(
     """Enqueue one catalog *job* through the active queue (fail closed).
 
     The single producer chokepoint a module calls — the job analogue of
-    :func:`terp.core.emit`. *job* is a typed :class:`JobDefinition` (never a string), and
-    it must **match** its registered :class:`JobCatalog` entry — an unknown name *or* a
-    same-name shadow (different handler / schema) raises :class:`JobError` rather than
-    drifting through. The payload is validated against the **catalog's** canonical schema;
+    :func:`terp.core.emit`. *job* must **match** its registered :class:`JobCatalog` entry: an
+    unknown name *or* a same-name shadow (different handler / schema) raises
+    :class:`JobError`. The payload is validated against the **catalog's** canonical schema;
     the actor (who this context reads as, or refused: ADR 0238), tenant and request id go
-    into the :class:`JobEnvelope` for the runner to re-bind (the design's §7). Returns the
-    queue's opaque job id. The in-process default runs the handler inline in its own unit;
-    a durable adapter persists the envelope on *session* for a worker to drain.
+    into the :class:`JobEnvelope` for the runner to re-bind (the design's §7). No queue drops
+    a job for its *idempotency_key*: the handler reads it, to tell a repeat from new work.
+    Returns the queue's opaque job id. The in-process default runs the handler inline in its
+    own unit; a durable adapter persists the envelope on *session* for a worker to drain.
     """
     registered = _active_catalog.get(job.name)
     if registered is None:

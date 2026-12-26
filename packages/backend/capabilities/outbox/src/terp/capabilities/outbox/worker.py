@@ -7,7 +7,8 @@ double-dispatch), **executes** each — a job through the context-binding
 actor / tenant stamped, the jobs design's §7), an event through the in-process
 handlers — and records the outcome: ``dispatched`` on success, a **retry** with
 exponential backoff, or ``dead_lettered`` once the job's
-:class:`~terp.core.RetryPolicy` ``max_attempts`` is exhausted.
+:class:`~terp.core.RetryPolicy` ``max_attempts`` is exhausted or its ``retry_on`` does not
+name the error.
 
 Delivery is **at-least-once**: a worker that crashes mid-flight loses its lease at
 ``locked_until``, and another reclaims and re-runs the row — so a handler must be
@@ -298,13 +299,14 @@ class OutboxWorker:
         return self._finalize(message, _mutate)
 
     def _finalize_failure(self, message: _Claimed, exc: Exception) -> str:
-        """Retry *message* with backoff, or dead-letter it once its budget is spent."""
+        """Retry *message* with backoff, or dead-letter it when no attempt is left or can help."""
         retry = self._retry_for(message)
+        final = not isinstance(exc, retry.retry_on)
 
         def _mutate(row: OutboxMessage) -> str:
             row.attempts += 1
             row.last_error = _clip(f"{type(exc).__name__}: {exc}")
-            if row.attempts >= retry.max_attempts:
+            if final or row.attempts >= retry.max_attempts:
                 row.status = STATUS_DEAD_LETTERED
                 row.dead_lettered_at = self._clock()
                 return STATUS_DEAD_LETTERED
