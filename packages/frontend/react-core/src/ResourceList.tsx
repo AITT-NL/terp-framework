@@ -48,6 +48,8 @@ export interface ResourceListProps<T extends { id: string }> {
  * composes it with its typed data hook and a row renderer, so every module lists and creates the
  * same way — and the {@link Authorized} write-gate (create form + row actions) is applied for you,
  * not re-implemented per module.
+ * When a change was saved and the list could not be read after it, it says so and offers to read
+ * the list again, so nobody saves the same thing twice.
  * The built-in create form accepts one submission at a time and preserves edits made while
  * saving. A custom form supplied through `renderCreate` owns its own submission state.
  *
@@ -105,10 +107,22 @@ export function ResourceList<T extends { id: string }>({
           </form>
         </Authorized>
       ) : null}
+      {resource.afterWrite === "refreshing" && (
+        <p role="status" data-terp="resource-list-saved">{strings.saved}</p>
+      )}
       {resource.error !== null && (
         <p role="alert" data-terp="resource-list-error">
-          {messageForCode(resource.cause) ?? resource.error}
+          {resource.afterWrite === "refresh_failed"
+            ? [strings.savedNotRefreshed, messageForCode(resource.cause)].filter(Boolean).join(" ")
+            : messageForCode(resource.cause) ?? resource.error}
         </p>
+      )}
+      {resource.afterWrite === "refresh_failed" && (
+        <div>
+          <Button variant="secondary" onClick={() => void resource.reload()}>
+            {strings.refreshList}
+          </Button>
+        </div>
       )}
       {resource.items.length === 0 ? (
         <p data-terp="resource-list-empty">

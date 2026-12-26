@@ -1,7 +1,7 @@
 """Admin (read-only) audit-log router + the discoverable ``ModuleSpec``.
 
-**Admin-only** (``Policy`` requires ``ADMIN``): the audit trail is privileged —
-it records who did what across the whole app. Exposed as ``module`` so the
+**Privileged** (``terp.audit.read``, its administrator's unless the app says otherwise:
+ADR 0283): the audit trail records who did what across the whole app. Exposed as ``module`` so the
 kernel's entry-point discovery mounts it at ``/api/v1/audit`` with no
 composition-root edit. The log has no write surface here: rows are appended by the
 sink inside each mutation's transaction, never through the API.
@@ -12,7 +12,6 @@ from __future__ import annotations
 from fastapi import APIRouter, Query
 
 from terp.core import (
-    ADMIN,
     ModuleAccess,
     ModuleSpec,
     Page,
@@ -23,6 +22,7 @@ from terp.core import (
 )
 
 from terp.capabilities.audit.operations import AUDIT_LIST_EVENTS, AUDIT_READ_ACTIVITY
+from terp.capabilities.audit.permissions import AUDIT_READ
 from terp.capabilities.audit.schemas import AuditActivityRead, AuditEventRead
 from terp.capabilities.audit.service import (
     ACTIVITY_MAX_DAYS,
@@ -85,7 +85,7 @@ module = ModuleSpec(
     access=ModuleAccess.platform_only(
         reason="the audit log is the record every other module is answerable to, so it is never one module's to grant",
     ),
-    policy=Policy(read=ADMIN, write=ADMIN),
+    policy=Policy(read=AUDIT_READ, write=AUDIT_READ),
 )
 
 

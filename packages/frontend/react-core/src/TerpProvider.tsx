@@ -21,7 +21,7 @@ import { createTerpClient } from "@terpjs/contract";
 
 import {
   canPerform,
-  DEFAULT_RANK_THRESHOLDS,
+  rankThresholds,
   type RankThresholds,
 } from "./capabilities";
 import { createAuthClient } from "./createAuthClient";
@@ -60,7 +60,7 @@ const TerpContext = createContext<TerpContextValue | null>(null);
 export interface TerpProviderProps {
   /** Backend API origin, e.g. "https://api.example.com". */
   baseUrl: string;
-  /** Role-rank thresholds for {@link AuthSession.can}; defaults to the bundled ladder. */
+  /** Role-rank thresholds for {@link AuthSession.can}; defaults to the app's own, from `/me`. */
   thresholds?: RankThresholds;
   /**
    * SPA path prefix the IdP redirects back to after an SSO login (ADR 0058); the
@@ -114,7 +114,7 @@ async function loadCurrentUser(client: TerpClient): Promise<CurrentUser> {
  */
 export function TerpProvider({
   baseUrl,
-  thresholds = DEFAULT_RANK_THRESHOLDS,
+  thresholds,
   ssoCallbackPath = DEFAULT_SSO_CALLBACK_PATH,
   children,
 }: TerpProviderProps) {
@@ -330,7 +330,7 @@ export function TerpProvider({
           ? canPerform(
               user.role_rank,
               action,
-              thresholds,
+              thresholds ?? rankThresholds(user),
               module === undefined ? undefined : user.module_ranks?.[module],
             )
           : false,

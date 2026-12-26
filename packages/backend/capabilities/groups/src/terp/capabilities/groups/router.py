@@ -1,8 +1,9 @@
 """Admin ``groups`` router + the discoverable ``ModuleSpec``.
 
-**Admin-only** (``Policy`` requires ``ADMIN``): managing who belongs to which
-permission-bundling group is itself a privileged action, exactly like managing
-grants. Exposed as ``module`` so the kernel's entry-point discovery mounts it at
+**Privileged**: managing who belongs to which permission-bundling group is itself an
+authority, exactly like managing grants, and the app says who has it (ADR 0283; its
+administrator by default). A group that holds more than the caller does is not theirs to fill,
+empty or delete. Exposed as ``module`` so the kernel's entry-point discovery mounts it at
 ``/api/v1/groups`` with no composition-root edit.
 
 Granting a permission *to a group* is not done here — it is an ordinary access
@@ -17,13 +18,13 @@ import uuid
 from fastapi import APIRouter
 
 from terp.core import (
+    HandingOutDep,
     WriteSessionDep,
     ModuleAccess,
     ModuleSpec,
     Page,
     PaginationDep,
     Policy,
-    Roles,
     SessionDep,
     operation,
 )
@@ -39,6 +40,7 @@ from terp.capabilities.groups.operations import (
     GROUPS_REMOVE_MEMBER,
     GROUPS_UPDATE,
 )
+from terp.capabilities.groups.permissions import GROUPS_MANAGE, GROUPS_READ
 from terp.capabilities.groups.schemas import (
     GroupCreate,
     GroupMemberAdd,
@@ -100,7 +102,10 @@ def update_group(
 
 @router.delete("/{group_id}", status_code=204)
 @operation(GROUPS_DELETE)
-def delete_group(group_id: uuid.UUID, session: SessionDep) -> None:
+def delete_group(
+    group_id: uuid.UUID, session: SessionDep, handing_out: HandingOutDep
+) -> None:
+    handing_out.subject(group_id)
     _service.delete(session, group_id)
 
 
@@ -129,8 +134,12 @@ def list_members(
 @router.post("/{group_id}/members", response_model=GroupMemberRead, status_code=201)
 @operation(GROUPS_ADD_MEMBER)
 def add_member(
-    group_id: uuid.UUID, payload: GroupMemberAdd, session: WriteSessionDep
+    group_id: uuid.UUID,
+    payload: GroupMemberAdd,
+    session: WriteSessionDep,
+    handing_out: HandingOutDep,
 ) -> GroupMemberRead:
+    handing_out.subject(group_id)
     return GroupMemberRead.model_validate(
         _service.add_member(session, group_id, payload.user_id)
     )
@@ -139,8 +148,9 @@ def add_member(
 @router.delete("/{group_id}/members/{user_id}", status_code=204)
 @operation(GROUPS_REMOVE_MEMBER)
 def remove_member(
-    group_id: uuid.UUID, user_id: uuid.UUID, session: SessionDep
+    group_id: uuid.UUID, user_id: uuid.UUID, session: SessionDep, handing_out: HandingOutDep
 ) -> None:
+    handing_out.subject(group_id)
     _service.remove_member(session, group_id, user_id)
 
 
@@ -150,5 +160,5 @@ module = ModuleSpec(
     access=ModuleAccess.platform_only(
         reason="group membership decides what grants reach whom, so it sits above any single module's roles",
     ),
-    policy=Policy(read_role=Roles.ADMIN, write_role=Roles.ADMIN),
+    policy=Policy(read=GROUPS_READ, write=GROUPS_MANAGE),
 )

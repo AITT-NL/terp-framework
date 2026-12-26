@@ -14,7 +14,8 @@ Three endpoints, deliberately:
   no-op. There is no force-release endpoint: stealing a live lease is the split brain the
   fence exists to prevent, and an endpoint for it would be a permanent invitation.
 
-All three are privileged operational data, so the policy requires ``ADMIN``. Like the sync
+All three are privileged operational data, so the policy asks for
+``terp.leases.read`` / ``terp.leases.manage`` (ADR 0283). Like the sync
 capability, ``leases`` declares **no** ``terp.capabilities`` entry point: leasing does
 nothing until an app wires a store, so the app mounts this ``module`` explicitly
 (``create_app(specs=[..., leases.module], lease_store=DatabaseLeaseStore())``). Mounting it
@@ -26,7 +27,6 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from terp.core import (
-    ADMIN,
     ModuleSpec,
     Page,
     PaginationDep,
@@ -41,6 +41,7 @@ from terp.capabilities.leases.operations import (
     LEASES_LIST_EXPIRED,
     LEASES_REAP,
 )
+from terp.capabilities.leases.permissions import LEASES_MANAGE, LEASES_READ
 from terp.capabilities.leases.schemas import LeaseReapReport, ResourceLeaseRead
 from terp.capabilities.leases.service import list_leases, reap_now
 
@@ -96,7 +97,7 @@ module = ModuleSpec(
     name="leases",
     router=router,
     jobs=(LEASE_REAP,),
-    policy=Policy(read=ADMIN, write=ADMIN),
+    policy=Policy(read=LEASES_READ, write=LEASES_MANAGE),
 )
 
 

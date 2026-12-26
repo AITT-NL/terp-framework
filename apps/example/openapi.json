@@ -77,6 +77,13 @@
             "title": "Permissions",
             "type": "array"
           },
+          "platform": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformPermissionRead"
+            },
+            "title": "Platform",
+            "type": "array"
+          },
           "roles": {
             "items": {
               "$ref": "#/components/schemas/AccessRoleRead"
@@ -88,6 +95,7 @@
         "required": [
           "roles",
           "permissions",
+          "platform",
           "modules"
         ],
         "title": "AccessModelRead",
@@ -179,6 +187,17 @@
       "AccessPermissionRead": {
         "description": "One declared permission: its name, its rank floor, and what holding it buys.",
         "properties": {
+          "held_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held From"
+          },
           "label": {
             "anyOf": [
               {
@@ -202,7 +221,8 @@
         "required": [
           "name",
           "min_role",
-          "label"
+          "label",
+          "held_from"
         ],
         "title": "AccessPermissionRead",
         "type": "object"
@@ -556,6 +576,17 @@
       "CurrentUser": {
         "description": "The authenticated caller's own identity \u2014 the ``/me`` (who-am-I) response.\n\nThe frontend's session contract pairs this with :class:`AccessToken`. It is the\nserver-validated current identity (resolved through the wired principal provider \u2014\nthe revocable one in the bundled stack), so it reflects the live store, not just the\ntoken's claims. The caller's role is on the wire as both the numeric ``role_rank``\n(the comparable primitive, ADR 0004 / 0022) and a human-readable ``role_name``.",
         "properties": {
+          "administrator_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Administrator Rank"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -588,6 +619,14 @@
           "role_rank": {
             "title": "Role Rank",
             "type": "integer"
+          },
+          "role_ranks": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Role Ranks",
+            "type": "object"
           }
         },
         "required": [
@@ -1875,6 +1914,47 @@
         "title": "Page[WebhookSubscriptionRead]",
         "type": "object"
       },
+      "PlatformPermissionRead": {
+        "description": "One right the framework's own packages ask for, and who has it in this app (ADR 0283).",
+        "properties": {
+          "assigned": {
+            "title": "Assigned",
+            "type": "boolean"
+          },
+          "held_from": {
+            "title": "Held From",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "min_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Role"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "held_from",
+          "min_role",
+          "assigned"
+        ],
+        "title": "PlatformPermissionRead",
+        "type": "object"
+      },
       "ProjectCreate": {
         "properties": {
           "name": {
@@ -3075,7 +3155,7 @@
     },
     "/api/v1/access/model": {
       "get": {
-        "description": "The declared authority surface: the ladder, the permissions, and every module.\n\nThe read half of a permission editor, and the reason the projection it is built on moved\ninto the kernel: this capability cannot import ``terp.cli``, where ``terp inspect access``\nlives. One builder, so the pane and the audit view cannot disagree about who may do what.\n\nDerivation over what ``create_app`` recorded on ``app.state`` \u2014 no database read at all,\nwhich is why it says nothing about *who holds* anything. That question needs the grant\nrows and is a different endpoint.\n\nAdmin-only, through this module's own ``Policy``. The permission topology is a map of\nwhere the doors are, so it is not something an under-privileged caller should be able to\nenumerate; a caller asking what *they themselves* may do is answered by ``GET /me``\n(ADR 0096), which needs no privilege because it only ever reports the caller's own.",
+        "description": "The declared authority surface: the ladder, the permissions, and every module.\n\nThe read half of a permission editor, and the reason the projection it is built on moved\ninto the kernel: this capability cannot import ``terp.cli``, where ``terp inspect access``\nlives. One builder, so the pane and the audit view cannot disagree about who may do what.\n\nDerivation over what ``create_app`` recorded on ``app.state`` \u2014 no database read at all,\nwhich is why it says nothing about *who holds* anything. That question needs the grant\nrows and is a different endpoint.\n\nPrivileged, through this module's own ``Policy``. The permission topology is a map of\nwhere the doors are, so it is not something an under-privileged caller should be able to\nenumerate; a caller asking what *they themselves* may do is answered by ``GET /me``\n(ADR 0096), which needs no privilege because it only ever reports the caller's own.",
         "operationId": "access.get_model",
         "responses": {
           "200": {

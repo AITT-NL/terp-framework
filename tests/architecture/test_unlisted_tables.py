@@ -18,8 +18,10 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import registry
 
-from terp.cli.access import build_access_graph
+from terp.cli.access import build_access_graph, build_access_graph_for_app
 from terp.core import (
+    EDITOR,
+    SIGNED_IN,
     BaseSchema,
     BaseService,
     BaseTable,
@@ -82,7 +84,7 @@ def mount(monkeypatch: pytest.MonkeyPatch) -> Mount:
             monkeypatch.setitem(sys.modules, loaded.__name__, loaded)
         home.module = ModuleSpec(
             name=name or folder,
-            policy=Policy.default(),
+            policy=manifest.pop("policy", Policy.default()),
             ownership=ModuleOwnership(package, registry, folder) if owned else None,
             **manifest,
         )
@@ -179,6 +181,21 @@ def test_a_service_in_the_file_of_the_package_itself_is_seen(mount: Mount, monke
     package.Rates = type("Rates", (_Rates,), {"__module__": package.__name__})
     monkeypatch.setitem(sys.modules, package.__name__, package)
     assert "Add Rates to services=(...)" in _start(spec)
+
+
+@pytest.mark.parametrize("owned", [True, False])
+def test_a_module_for_everybody_with_an_account_is_looked_at(mount: Mount, owned: bool) -> None:
+    """The app reads such a policy in its own roles, in a copy of the manifest (ADR 0283)."""
+    everybody = Policy(read=SIGNED_IN, write=EDITOR)
+    refusal = _start(mount("billing", _Rates, owned=owned, policy=everybody))
+    assert "module 'billing' uses the table 'billing__rate'" in refusal
+
+
+def test_the_report_of_a_running_app_looks_at_a_module_for_everybody(mount: Mount) -> None:
+    module = mount("billing", _Rates, policy=Policy(read=SIGNED_IN, write=EDITOR), jobs=(_JOB,))
+    app = create_app([module], control_plane=_PLANE)
+    warnings = {found["name"]: found["warnings"] for found in build_access_graph_for_app(app)["modules"]}
+    assert any("billing__rate" in warning for warning in warnings["billing"])
 
 
 @pytest.mark.parametrize("owned", [True, False])

@@ -4329,7 +4329,8 @@ th[data-terp="dataview-actions-cell"] > span {
 [data-terp="resource-list-error"] {
   color: var(--color-status-danger);
 }
-[data-terp="resource-list-empty"] {
+[data-terp="resource-list-empty"],
+[data-terp="resource-list-saved"] {
   color: var(--color-fg-muted);
 }
 [data-terp="resource-list-items"] {

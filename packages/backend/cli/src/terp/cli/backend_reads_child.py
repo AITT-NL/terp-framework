@@ -98,7 +98,7 @@ def sign_in(app: FastAPI, *, beside: Person | None = None) -> Person:
         if "terp.capabilities.access" in sys.modules and not beside:
             from terp.capabilities.access import AccessService
 
-            for permission in model.permissions:
+            for permission in model.catalog:
                 AccessService().grant(session, person, permission.name)
     if "terp.capabilities.auth" not in sys.modules:
         return Person(person, None, role.name, tenant)

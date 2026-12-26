@@ -5,6 +5,7 @@ import type { components } from "@terpjs/contract";
 import { Icon } from "../icons";
 import { OverviewPage } from "../OverviewPage";
 import { PageActions } from "../PageActions";
+import { useHasPermission } from "../Authorized";
 import { useTerpClient } from "../TerpProvider";
 import { DataView, HttpDataViewRepository, useServerDataView } from "../dataview";
 import type { DataViewColumn } from "../dataview";
@@ -57,6 +58,7 @@ export function GroupsAdmin() {
   const client = useTerpClient();
   const strings = useStrings();
   const navigate = useNavigate();
+  const manages = useHasPermission("terp.groups.manage");
   const serverQuery = useServerDataView({ initialPageSize: 10 });
 
   const formatDate = useFormatDate();
@@ -89,14 +91,14 @@ export function GroupsAdmin() {
       renderLink={renderAdminCrumb}
       actions={
         <PageActions
-          primary={
+          primary={manages && (
             <Button
               icon={<Icon name="plus" />}
               onClick={() => void navigate({ to: "/admin/groups/new" })}
             >
               {strings.createGroup}
             </Button>
-          }
+          )}
         />
       }
     >

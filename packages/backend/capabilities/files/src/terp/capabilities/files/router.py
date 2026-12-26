@@ -2,7 +2,7 @@
 
 Self-registering (``module``): the kernel's entry-point discovery mounts it at
 ``/api/v1/files`` with no composition-root edit. File storage is a privileged,
-disk/backend-consuming capability, so the policy requires ``ADMIN``; ``File`` also
+disk/backend-consuming capability, so it asks for ``terp.files.read`` / ``terp.files.manage`` (ADR 0283); ``File`` also
 composes ``OwnedMixin``, so the **per-row** write gate (an admin may rename / delete only
 their *own* file) is enforced centrally by ``BaseService`` — the routes carry no ownership
 logic. One route steps outside that policy on purpose and says so on its own line
@@ -49,7 +49,6 @@ from starlette.datastructures import UploadFile
 
 from terp.core import (
     WriteSessionDep,
-    ADMIN,
     ModuleSpec,
     Page,
     PaginationDep,
@@ -74,6 +73,7 @@ from terp.capabilities.files.operations import (
     FILES_UPDATE,
     FILES_UPLOAD,
 )
+from terp.capabilities.files.permissions import FILES_MANAGE, FILES_READ
 from terp.capabilities.files.schemas import FileLinkRead, FileRead, FileUpdate
 from terp.capabilities.files.service import FileService
 
@@ -376,7 +376,7 @@ def delete_file(file_id: uuid.UUID, session: SessionDep) -> None:
 module = ModuleSpec(
     name="files",
     router=router,
-    policy=Policy(read=ADMIN, write=ADMIN),
+    policy=Policy(read=FILES_READ, write=FILES_MANAGE),
     # The declared request-body allowance for /api/v1/files (ADR 0067): the default
     # stored-bytes cap plus multipart framing headroom, so a maximum-size upload fits
     # through the kernel's request-size middleware without widening the global cap.

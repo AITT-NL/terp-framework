@@ -163,14 +163,10 @@ from terp.core.pagination import (
     PaginationDep,
     PaginationParams,
 )
+from terp.core.handing_out import ExceedsOwnAuthorityError, HandingOutDep
 from terp.core.passwords import PasswordPolicy, WeakPasswordError, validate_password
 from terp.core.personal import (
-    PERSONAL,
-    Personal,
-    personal_columns,
-    personal_field_names,
-    personal_fields,
-    redact_personal,
+    PERSONAL, Personal, personal_columns, personal_field_names, personal_fields, redact_personal,
 )
 from terp.core.permissions import (
     ADMIN,
@@ -189,6 +185,7 @@ from terp.core.permissions import (
     register_module_rank_projector,
     register_permission_projector,
 )
+from terp.core.platform_permissions import SIGNED_IN
 from terp.core.operations import OperationCatalog, OperationCoverage, OperationDefinition
 from terp.core.references import (
     OnDelete,
@@ -285,8 +282,10 @@ __all__ = [
     "EventEnvelope",
     "EventError",
     "EventVisibility",
+    "ExceedsOwnAuthorityError",
     "FilterField",
     "FilterOp",
+    "HandingOutDep",
     "HealthDetail",
     "IdempotencyStore",
     "InMemoryCacheStore",
@@ -358,6 +357,7 @@ __all__ = [
     "Roles",
     "RowAccess",
     "Rules",
+    "SIGNED_IN",
     "ScheduleCatalog",
     "ScheduleDefinition",
     "ScheduleLedger",

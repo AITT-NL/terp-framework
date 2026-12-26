@@ -13,6 +13,7 @@ import {
   useServerDataView,
   useTerpClient,
   useToast,
+  useHasPermission,
   useUiText,
   useFormatDate,
 } from "@terpjs/react-core";
@@ -85,6 +86,7 @@ export function WebhooksAdmin() {
   const client = useTerpClient<paths>();
   const toast = useToast();
   const text = useUiText();
+  const manages = useHasPermission("terp.webhooks.manage");
   const serverQuery = useServerDataView({ initialPageSize: 10 });
   const [version, setVersion] = useState(0);
 
@@ -210,7 +212,7 @@ export function WebhooksAdmin() {
       renderLink={renderAdminCrumb}
     >
       <ModuleNav items={WEBHOOKS_TABS} />
-      <Stack as="form" direction="row" gap={2} align="end" wrap onSubmit={onCreate}>
+      {manages && <Stack as="form" direction="row" gap={2} align="end" wrap onSubmit={onCreate}>
         <Field label={{ id: "admin.webhooks.field.targetUrl", message: "Target URL" }}>
           <Input
             type="url"
@@ -252,14 +254,14 @@ export function WebhooksAdmin() {
             <Trans id="admin.webhooks.add" message="Add subscription" />
           )}
         </Button>
-      </Stack>
+      </Stack>}
       <DataView<SubscriptionRead>
         viewId="admin.webhooks"
         repository={repository}
         columns={columns}
         serverQuery={serverQuery}
         pageSizeOptions={[10, 25, 50]}
-        rowActions={(subscription) => [
+        rowActions={manages ? (subscription) => [
           subscription.active
             ? {
                 label: { id: "admin.webhooks.pause", message: "Pause" },
@@ -274,7 +276,7 @@ export function WebhooksAdmin() {
             variant: "destructive",
             onClick: () => setPendingDelete(subscription),
           },
-        ]}
+        ] : undefined}
       />
       <ConfirmDialog
         open={pendingDelete !== null}

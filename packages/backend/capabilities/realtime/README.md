@@ -27,8 +27,8 @@ await publish(NOTICES, Notice(sequence=1, text="Ready"), audience=str(user_id))
 ```
 
 A bidirectional WebSocket channel adds an inbound Pydantic model + handler. Its
-subscription requirement defaults to VIEWER; its inbound requirement defaults
-to EDITOR, and both can be typed `Role`/`Permission` objects. The handler receives
+subscription is open to every account by default (`SIGNED_IN`); its inbound requirement
+defaults to EDITOR. Both take a role, a permission or a right of the framework. The handler receives
 the authenticated principal and a validated model, never an untyped frame. Each
 frame runs in a fresh session that closes when its sync or async handler returns;
 apps with a custom session seam pass it as `message_session_provider` to

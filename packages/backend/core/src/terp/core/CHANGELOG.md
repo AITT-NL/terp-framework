@@ -497,6 +497,18 @@ decision, 0001 onwards.
   and `/health/live` needs none. There is nothing to set, and an ordinary request costs the same
   (ADR 0279).
 
+- **A list can show a new row as soon as it is saved.** After a save, `useResource` read the whole list
+  again before it showed the new row, so a person on a slow connection waited for two requests. Let
+  `create` return the saved row, and say with `placeCreated` where it belongs on the page. The row is
+  then on screen when the save is answered, and the form is free again. The list is still read, and
+  the server's answer replaces the row. Where the place is not certain, `ResourceList` says "Saved"
+  until the list is there. A list without `placeCreated` works as before (ADR 0282).
+
+- **A list that cannot be read after a save says that the change was saved.** It showed only the error
+  of the read, which looks like a save that failed, and somebody who tried again saved it twice.
+  `ResourceList` now says "Your change was saved, but the list could not be refreshed." and has a
+  button that reads the list again. A screen of your own finds it in `afterWrite` (ADR 0282).
+
 - **`terp guide testing` says that a test that writes files makes a folder of its own**
   (`mkdtempSync`). `frontend-diff-mutation` runs several copies of the tests at the same time, and in
   one shared folder they change each other's files and the answer.
@@ -524,6 +536,32 @@ decision, 0001 onwards.
 - **Prefix translation keys during an upgrade.** Run `npx terp-migrate-locale-keys` from
   the frontend to preview the changes to descriptors and catalogs. Review the plan before
   adding `--apply`.
+
+- **The app says who may use the framework's own screens and routes.** They asked for the role `admin`.
+  Now each asks for a right with a name, such as `terp.audit.read` or `terp.users.manage`, and
+  `PermissionModel(platform=...)` says who holds it. `AUDIT_READ.assign(ADMIN, min_role=VIEWER)` lets
+  an administrator grant it to anybody, so an auditor need not be an administrator, and
+  `USERS_MANAGE.assign(EDITOR)` gives it to every editor. Who may manage something also sees it. What
+  the app does not say stays with its administrators, so nothing changes until you say so. The
+  administration shows somebody the sections they may use. `terp inspect access` lists the rights and
+  who holds each one (ADR 0283).
+
+- **An app calls its roles what it likes.** `PermissionModel(administrator=OWNER)` names the role that
+  runs the app; without it that is `admin`, or else the highest. The administration, the last
+  administrator who cannot be removed, the buttons in the browser and `terp user create` follow it. A
+  module that everybody with an account may use asks for `SIGNED_IN`. Their own profile does so too, so
+  a role below rank 10 now reaches it. `SelfService(role=GUEST)` names the role of somebody who opens
+  their own account (ADR 0283).
+
+- **A role can hold a permission without a grant.** `Permission("invoices.export", min_role=VIEWER,
+  held_from=ADMIN)`: administrators have it, and anybody else needs the grant. Without `held_from`
+  everybody needs one, as before (ADR 0283).
+
+- **Nobody hands out more than they hold.** Somebody who may manage accounts, grants or groups can only
+  give a role up to their own and a permission they hold, and can only change, reset or close an account
+  or a group that holds no more than they do. The refusal is a 403 `exceeds_own_authority`.
+  Administrators decide about everything up to their own role. So an administrator can no longer reset
+  the password of an account with a role above theirs. The commands of `terp` are not asked (ADR 0283).
 
 ### Upgrade notes
 
@@ -607,8 +645,8 @@ together when the app does not start. `uv run terp openapi` shows the whole mess
   file" or "points to a missing file".** A merge can leave a key twice, and a mount of a file that is
   not there makes a folder. Restore the committed file.
 - **People open their own accounts, without approval, and the app declares no role with rank 10.**
-  Nobody who opened an account there could sign in. Declare a role with rank 10, or set
-  `SelfService(requires_approval=True)` and give each account its role. An app whose own
+  Nobody who opened an account there could sign in. Name the role they get, `SelfService(role=...)`, or
+  set `SelfService(requires_approval=True)` and give each account its role. An app whose own
   `UsersService` overrides `create_verified` to give another role starts as before (ADR 0265).
 
 **`generated`**, and `architecture` with it: the production files of an app with
@@ -627,6 +665,15 @@ names, with the overrides. When that is only `docker-compose.prod.yml`, nothing 
   so make a new one as well.
 - **`production-readiness` asks for a worker or a scheduler.** The files you deploy run none for the
   jobs or schedules the app declares, so that work never ran. Add the service it names.
+
+**`authz-surface`** is red in two kinds of apps. In other apps this record stays as it is. Read the
+lines it prints, then record them:
+`uv run terp inspect access --app app.main:build --format surface > authz-surface.json`.
+
+- **The app has a role below rank 10.** People with that role now reach what everybody with an account
+  has: who they are, their second factor, closing their account, live updates.
+- **The app has other names for its roles** than `viewer`, `editor` and `admin`. The record now has
+  the app's own names, such as `role:owner` where it said `role:admin`.
 
 **`api-contract`**: `openapi.json` changes for every app with a module, and this check is red where
 the file is committed. Run step 6 of part 1 and commit `openapi.json`. `uv run terp openapi` lists
@@ -712,6 +759,9 @@ that loads the app". These tests can have to change:
 - **A test of a job that calls `purge_expired`** fails when it signs somebody in after the session
   ended, because the sign-in removes the row. Let the test store the ended row after its last
   sign-in.
+- **A test that mounts a router of the framework by hand**, without `create_app`, and gives a grant, a
+  role or a group through it, gets a 401: the router cannot tell who is asking. Build the app with
+  `create_app` in that test.
 - **A test that compares the hash of a password with one that an earlier test stored** can find two
   equal hashes. Within one test, and against the hash of a fixture of a module or a session, two
   hashes still differ. A suite that needs a new hash every time has this in the `conftest.py` in the
@@ -725,6 +775,11 @@ that loads the app". These tests can have to change:
   def terp_passwords_hashed_once():
       pass  # this suite wants a new hash every time
   ```
+
+**`frontend-boundaries`** (`frontend/locale-catalogs-complete`): only for an app with a language other than
+English and Dutch. Two new texts of the framework are missing in it: `savedNotRefreshed` and
+`refreshList`. Add both to each of those catalogs. The lint does not read a catalog that a TypeScript
+file passes to `defineAppLocales`: such an app stops when it opens, and names the same two.
 
 **`routes-drift`**: `copier update` makes the `routes` script in `frontend/package.json`
 `terp-routes --require-params`. A route that stands in your committed
@@ -744,7 +799,7 @@ that loads the app". These tests can have to change:
 longer compiles. It failed at run time on every error that is not a list of fields. Ask
 `Array.isArray(error.detail)` first, or give the result to `unwrap`, which reads both forms. The
 template and the framework's own screens need no change. Does it name `Home.test.tsx`? Then see the
-next check.
+next check. A test that writes out a whole `CurrentUser` needs `role_ranks: {}` in it as well.
 
 **`frontend-tests`** runs your own tests and what `copier update` adds: `main.test.tsx`, and
 `Home.test.tsx` in an app made with the layout `blank` or `list`.
@@ -760,6 +815,10 @@ next check.
   without one. It tests the template's page, so delete it or write it for yours. Where the update
   leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page can
   stand in it without a marker.
+- **A test that answers `/me` itself and opens a screen of the administration** finds the page closed.
+  Add the rights to that answer, such as `permissions: ["terp.users.read", "terp.users.manage"]`. For
+  the same reason the server has to be updated before the browser files, or together with them: against
+  an older server, administrators do not see the administration.
 - **The app has a coverage limit of its own** for the frontend. It can come out under it, because
   `main.test.tsx` loads every module, also one without tests.
 - **A test of your own expects "Sign-in failed. Check your credentials."** after no answer, or after
@@ -859,12 +918,30 @@ No check is sure to find these.
 
 **Accounts and sign-in**
 
+- **The app gives the routes for users, access or groups to a role of its own**, with a policy it
+  replaced. Those people can no longer change an account or a group that holds more than they do, nor
+  grant what they do not hold. Say who holds the right with `PermissionModel(platform=...)` and take
+  the replaced policy out (`terp guide permissions`).
+- **The app has a role above `admin`.** Administrators can no longer open or manage accounts with that
+  role. When that role runs the app, name it: `PermissionModel(administrator=...)`.
+- **A permission of the app has a name that starts with `terp.`** The app does not start and says so.
+  Give it another name, and grant it again. Take the old grants away before you say who holds a right of
+  the framework, because a grant of `terp.users.manage` from before would then work:
+  `terp grant list` shows them for a person, a machine or a group, and `terp grant revoke` takes one
+  away. One that somebody has through a group is taken away from the group, by its id.
+- **Something reads the JSON of `terp inspect access` or `terp inspect control-plane`,** or of
+  `/api/v1/access/model`. A permission has `held_from` as well. The first and the last also have
+  `platform`, the rights of the framework and who holds each. The first has `administrator` and, with a
+  permission, `includes`.
+- **The app has a language of its own for the framework's texts.** There is one text more,
+  `errorCodeExceedsOwnAuthority`.
 - **A table of yours refers to `identity_refresh_token` or `identity_account_token`.** That
   reference needs `ON DELETE CASCADE` or `SET NULL`. Without it the ended rows stay, and each
   sign-in or request for a mail logs the warning `expired_rows_kept`. A reference that is checked
   only at the commit (`DEFERRABLE INITIALLY DEFERRED`) makes the sign-in or the request itself fail.
 - **A script runs `terp user create --role` or `terp service-account create --role`** with a rank no
-  role has. It now stops. Pass a declared one (ADR 0265).
+  role has. It now stops. Pass a declared one (ADR 0265). The names are those of the app's own roles.
+  `viewer`, `editor` and `admin` also work in an app that has a role with rank 10, 20 or 30.
 - **Your principal provider (the function that says who is calling) has a required parameter of its
   own**, such as a header. When it is missing, a dependency of the route that asks for the caller
   used to be skipped. It now runs with `None`. One that refuses an unknown caller now gives its own

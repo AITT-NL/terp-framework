@@ -353,6 +353,8 @@ export const LOCALE_NL: LocaleCatalog = {
     details: "Details",
     requestLabel: "Verzoek",
     saved: "Opgeslagen",
+    savedNotRefreshed: "Je wijziging is opgeslagen, maar de lijst kon niet worden vernieuwd.",
+    refreshList: "Lijst vernieuwen",
     requestFailed: "Het verzoek is mislukt. Probeer opnieuw.",
     dataViewSearchPlaceholder: "Zoeken…",
     dataViewClearSearch: "Zoekopdracht wissen",
@@ -399,6 +401,8 @@ export const LOCALE_NL: LocaleCatalog = {
     errorCodeInvalidToken: "Je sessie is ongeldig. Log opnieuw in.",
     errorCodeAuthenticationRequired: "Log in om verder te gaan.",
     errorCodePermissionDenied: "Je hebt geen toestemming om dit te doen.",
+    errorCodeExceedsOwnAuthority:
+      "Je kunt alleen rechten geven, afnemen of beheren die je zelf hebt. Vraag een beheerder om dit te doen.",
     errorCodeNotFound: "Dit item kon niet worden gevonden.",
     errorCodeConflict:
       "Dit botst met de huidige stand van zaken. Vernieuw de pagina en probeer het opnieuw.",

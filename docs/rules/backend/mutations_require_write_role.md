@@ -12,7 +12,7 @@ A module that exposes a mutating route is a write surface, so its declared polic
 
 ## How Terp realises this
 
-Policy(write=Roles.VIEWER), Policy.tiers(write=...) at the read floor, and default-ladder inversions like Policy(read=Roles.ADMIN, write=Roles.EDITOR) are refused; Policy.default() is the safe shape, and create_app -> _validate_policy_write_tiers covers custom ladders at boot.
+Policy(write=Roles.VIEWER), Policy(write=SIGNED_IN), Policy.tiers(write=...) at the read floor, and default-ladder inversions like Policy(read=Roles.ADMIN, write=Roles.EDITOR) are refused; Policy.default() is the safe shape, and create_app -> _validate_policy_write_tiers covers custom ladders at boot.
 
 ## If you really need an exception
 

@@ -37,6 +37,7 @@ function builtInErrorMessages(strings: TerpStrings): ErrorMessages {
     invalid_token: strings.errorCodeInvalidToken,
     authentication_required: strings.errorCodeAuthenticationRequired,
     permission_denied: strings.errorCodePermissionDenied,
+    exceeds_own_authority: strings.errorCodeExceedsOwnAuthority,
     not_found: strings.errorCodeNotFound,
     conflict: strings.errorCodeConflict,
     stale_data: strings.errorCodeStaleData,

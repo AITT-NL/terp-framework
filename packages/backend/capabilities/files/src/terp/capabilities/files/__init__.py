@@ -31,7 +31,8 @@ retrieves **file objects** through a maintained, secure-by-default surface, with
   engine, the capability owns the ``scan_state`` on the row and refuses to serve bytes
   it rejected. Wiring nothing changes nothing — a file cannot be ``clean`` without
   something having looked at it, so there is no safe default to impose.
-* The discovered, admin-only router at ``/api/v1/files`` uploads, downloads, lists
+* The discovered router at ``/api/v1/files`` (``terp.files.read`` / ``terp.files.manage``,
+  the administrator's unless the app says otherwise: ADR 0283) uploads, downloads, lists
   (``Page[T]``), renames, and deletes; ``OwnedMixin`` makes edit / delete owner-gated
   centrally in ``BaseService`` with zero module code.
 
@@ -68,6 +69,7 @@ from terp.capabilities.files.operations import (
     FILES_UPDATE,
     FILES_UPLOAD,
 )
+from terp.capabilities.files.permissions import FILES_MANAGE, FILES_READ
 from terp.capabilities.files.references import (
     FileRef,
     UndeclaredFileReferenceError,
@@ -116,6 +118,8 @@ __all__ = [
     "ContentTypeMismatchError",
     "DEFAULT_LINK_TTL",
     "DEFAULT_STORAGE_PROFILE",
+    "FILES_MANAGE",
+    "FILES_READ",
     "LINK_TTL_MAX",
     "SIGNED_LINK_PATH",
     "SCAN_CLEAN",

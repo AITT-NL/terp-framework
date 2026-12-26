@@ -58,6 +58,8 @@ def test_access_graph_json_contract_top_level() -> None:
     assert set(graph) == {
         "roles",
         "permissions",
+        "administrator",
+        "platform",
         "modules",
         "scope_predicates",
         "object_authz_predicates",
@@ -232,9 +234,10 @@ def test_access_graph_marks_route_level_permission_dependencies() -> None:
         {
             "name": "widgets.approve",
             "min_role": "editor",
+            "held_from": None,
             "label": "Approve a widget for release",
         },
-        {"name": "widgets.retire", "min_role": "editor", "label": None},
+        {"name": "widgets.retire", "min_role": "editor", "held_from": None, "label": None},
     ]
     # The module edge, so a permission editor can put the row under `widgets` rather than
     # inferring ownership from the dotted prefix. `retire` is declared but unclaimed, which

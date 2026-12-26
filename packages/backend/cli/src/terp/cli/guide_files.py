@@ -5,8 +5,8 @@ from __future__ import annotations
 TOPIC = """\
 File objects (files capability, ADR 0056/0057)
 
-- Upload/download/list/rename/delete ride the admin-only discovered router at
-  /api/v1/files. File declares RowAccess.owner() (ADR 0238): each administrator lists,
+- Upload/download/list/rename/delete ride the discovered router at /api/v1/files, for who
+  holds terp.files.read and terp.files.manage (terp guide permissions). File declares RowAccess.owner() (ADR 0238): each of them lists,
   reads, renames and deletes their own uploads, enforced centrally. A file served through
   a declared FileRef on a row its caller may read, or through an app-signed link, is
   served to that reader too (terp guide ownership).
@@ -72,7 +72,8 @@ File objects (files capability, ADR 0056/0057)
   Serve it THROUGH your own already-authorized row (serve-through delegation): load the
   invoice via your own service (its policy + row scope decide visibility), then
       row, data = FileService().load_for(session, invoice, "attachment_file_id")
-  load_for fail-closes on an undeclared reference; /api/v1/files itself stays ADMIN-only.
+  load_for fail-closes on an undeclared reference; /api/v1/files itself stays with who holds
+  terp.files.read.
 - The local profile's bytes need a volume in production, or they live in the container and
   go with it. The template's production profile (use_files) mounts the files-data volume at
   var/files on api, and deployment.json declares it with its backup policy, so a deploy tool

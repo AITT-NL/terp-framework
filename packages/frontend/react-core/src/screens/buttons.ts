@@ -117,7 +117,8 @@ interface Need {
 
 function need(module: string, role?: string, permission?: string): Need {
   const told = [role && `the role ${role}`, permission && `the permission ${permission}`].filter(Boolean).join(" and ");
-  const action = role === "admin" ? "admin" : "write";
+  // The app says which role holds a right of the framework, so only the right is worth asking.
+  const action = role === "admin" ? "admin" : permission?.startsWith("terp.") ? "read" : "write";
   const props = [
     `action="${action}"`, module && `module="${module}"`, permission && `permission="${permission}"`,
   ];

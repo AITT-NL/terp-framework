@@ -31,6 +31,7 @@ from terp.core import (
     JobCatalog,
     Principal,
     RateLimit,
+    Role,
     Roles,
     StaleDataError,
     get_principal,
@@ -173,6 +174,13 @@ def test_redeeming_the_token_opens_the_account_at_the_viewer_rank_and_only_once(
     assert _rows(engine, AccountToken)[0].used_at is not None
     again = client.post(_VERIFY, json={"token": token, "password": _PASSWORD})
     assert (again.status_code, again.json()["code"]) == (400, "invalid_token")
+
+
+def test_redeeming_the_token_gives_the_role_the_app_named(engine: Any, mail: CapturingMailTransport) -> None:
+    client = _client(engine, role=Role("guest", rank=5))
+    client.post(_SIGN_UP, json={"email": "guest@example.test"})
+    assert client.post(_VERIFY, json={"token": _token(mail), "password": _PASSWORD}).status_code == 201
+    assert [user.role for user in _rows(engine, User)] == [5]
 
 
 def test_an_account_opens_at_the_rank_of_a_sign_up_and_not_at_the_one_of_any_new_account(

@@ -21,6 +21,8 @@ from sqlmodel import Session, SQLModel, create_engine
 from terp.core import (
     AuthenticationError,
     PermissionDeniedError,
+    PermissionModel,
+    Policy,
     Principal,
     Roles,
     get_principal,
@@ -97,6 +99,9 @@ def test_me_router_returns_the_resolved_caller() -> None:
             # per-module rung (ADR 0121). Asserted rather than omitted, because the whole
             # payload is pinned and a new field arriving unnoticed is what this shape is for.
         "module_ranks": {},
+        # What the route adds for a composed app (ADR 0283). This router is mounted without one.
+        "role_ranks": {},
+        "administrator_rank": None,
     }
 
 
@@ -116,7 +121,9 @@ def test_build_me_module_is_named_and_authenticated() -> None:
     assert module.router is not None
     assert module.policy is not None
     assert not module.policy.is_public
-    assert module.policy.read_requirement.min_rank == int(Roles.VIEWER)
+    # Every role of the app, whatever it calls its lowest one; no app has said yet which that is.
+    assert module.policy.read_requirement.kind == "signed_in"
+    assert module.policy.resolved(PermissionModel.default()) == Policy.default()
 
 
 @pytest.fixture

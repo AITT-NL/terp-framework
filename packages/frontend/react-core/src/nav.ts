@@ -1,4 +1,4 @@
-import type { ModuleManifest, NavGroup, NavItem, UiText } from "@terpjs/contract";
+import type { ModuleManifest, ModuleRoute, NavGroup, NavItem, UiText } from "@terpjs/contract";
 
 /**
  * What a manifest's declared visibility is resolved against.
@@ -34,11 +34,17 @@ export interface NavVisibilityContext {
  * Exported because routes need it too. A nav-only gate would hide the link and leave the route
  * reachable by URL — `role` has never had that asymmetry, since it is declared on both
  * `NavItem` and `ModuleRoute`, and `permission` must not introduce one.
+ *
+ * *below* is what a `hub` leads to ({@link routesBelow}); a hub without an open page is closed.
  */
 export function isDeclarationVisible(
-  declaration: { role?: string; permission?: string },
+  declaration: { role?: string; permission?: string; hub?: boolean },
   context: NavVisibilityContext,
+  below: readonly ModuleRoute[] = [],
 ): boolean {
+  if (declaration.hub && !below.some((route) => !route.hub && isDeclarationVisible(route, context))) {
+    return false;
+  }
   if (!context.canSeeRole(declaration.role)) {
     return false;
   }
@@ -46,6 +52,12 @@ export function isDeclarationVisible(
     declaration.permission === undefined ||
     context.permissions.includes(declaration.permission)
   );
+}
+
+/** The routes of *manifest* under *path*: what a hub at that path leads to. */
+export function routesBelow(manifest: ModuleManifest, path: string): ModuleRoute[] {
+  const prefix = path.endsWith("/") ? path : `${path}/`;
+  return manifest.routes.filter((route) => route.path.startsWith(prefix));
 }
 
 /**
@@ -63,8 +75,11 @@ export function visibleNav(
   context: NavVisibilityContext,
 ): NavItem[] {
   return manifests
-    .flatMap((manifest) => manifest.nav ?? [])
-    .filter((item) => isDeclarationVisible(item, context));
+    .flatMap((manifest) =>
+      (manifest.nav ?? []).filter((item) =>
+        isDeclarationVisible(item, context, routesBelow(manifest, item.to)),
+      ),
+    );
 }
 
 /**
@@ -116,8 +131,8 @@ function byOrder<T extends { order?: number }>(values: T[]): T[] {
  * and a diagnostic for a normal state is noise that teaches people to ignore diagnostics.
  *
  * **A section with no items is not emitted.** Reachable on the first render of any app that
- * groups the packaged admin entry's neighbours: `/admin` declares `role: "admin"`, so
- * {@link visibleNav} removes it for everyone else and a group holding only it is left empty. A
+ * groups the packaged admin entry's neighbours: `/admin` is a `hub`, so
+ * {@link visibleNav} removes it for whoever can open none of its pages and a group holding only it is left empty. A
  * label over a void is worse than no label, because it names a place the user is being refused
  * and cannot see.
  *

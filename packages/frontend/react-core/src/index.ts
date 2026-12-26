@@ -4,7 +4,7 @@
 // presentational shell + token-only UI primitives.
 export { TerpProvider, useAuth, useTerpClient } from "./TerpProvider";
 export type { TerpProviderProps } from "./TerpProvider";
-export { canPerform, DEFAULT_RANK_THRESHOLDS } from "./capabilities";
+export { canHandOut, canPerform, DEFAULT_RANK_THRESHOLDS, rankThresholds } from "./capabilities";
 export type { RankThresholds } from "./capabilities";
 export { createAuthClient } from "./createAuthClient";
 export type { AuthClientOptions, TokenGetter } from "./createAuthClient";
@@ -38,7 +38,7 @@ export { ResourceList } from "./ResourceList";
 export type { ResourceListProps } from "./ResourceList";
 export { RequireAuth } from "./RequireAuth";
 export type { RequireAuthProps } from "./RequireAuth";
-export { groupNav, isDeclarationVisible, visibleNav } from "./nav";
+export { groupNav, isDeclarationVisible, routesBelow, visibleNav } from "./nav";
 export type { NavSection, NavVisibilityContext } from "./nav";
 export { activeNavPath, isNavItemActive } from "./navActive";
 export type { NavActiveCandidate } from "./navActive";

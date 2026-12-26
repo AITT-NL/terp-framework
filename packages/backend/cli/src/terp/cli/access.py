@@ -315,6 +315,14 @@ def build_access_graph_for_app(app: FastAPI) -> dict[str, object]:
     return graph
 
 
+def _who_holds(permission: dict) -> str:
+    """In a few words who gets in: by role, by a grant, or both (ADR 0283)."""
+    held, floor = permission.get("held_from"), permission.get("min_role")
+    if held is None:
+        return f"{floor}+ with a grant"
+    return f"{held}+" if floor in (None, held) else f"{held}+, or {floor}+ with a grant"
+
+
 def _render_access_text(graph: dict[str, object]) -> str:
     lines = ["Access graph", "", "Roles"]
     for role in graph["roles"]:  # type: ignore[index, union-attr]
@@ -326,7 +334,13 @@ def _render_access_text(graph: dict[str, object]) -> str:
         lines.append("  <none declared>")
     for permission in permissions:  # type: ignore[union-attr]
         label = f"  {permission['label']}" if permission.get("label") else ""
-        lines.append(f"  {permission['name']}  {permission['min_role']}+{label}")
+        lines.append(f"  {permission['name']}  {_who_holds(permission)}{label}")
+    lines += ["", "What the framework's own screens and routes ask for"]
+    lines += [
+        f"  {asked['name']}  {_who_holds(asked)}  {asked['label']}"
+        f"{'' if asked['assigned'] else '  (by default)'}"
+        for asked in graph.get("platform", ())  # type: ignore[union-attr]
+    ]
     for module in graph["modules"]:  # type: ignore[index, union-attr]
         lines.append("")
         prefix = module["prefix"] or "<no router>"

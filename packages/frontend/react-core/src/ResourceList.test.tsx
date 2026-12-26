@@ -227,6 +227,66 @@ describe("ResourceList", () => {
     expect(screen.queryByText("permission denied for tenant")).not.toBeInTheDocument();
   });
 
+  it("says that a change was saved when only the read after it failed, and reads again on request", () => {
+    const reload = vi.fn(async () => {});
+    const create = vi.fn(async () => {});
+    const resource = fakeResource({
+      items: [{ id: "1", label: "First" }], error: "Failed to fetch", afterWrite: "refresh_failed", reload, create,
+    });
+    render(
+      <TerpProvider baseUrl="https://api.test">
+        <ResourceList resource={resource} renderItem={(row) => <span>{row.label}</span>} />
+      </TerpProvider>,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/^Your change was saved, but the list could not be refreshed\.$/);
+    expect(screen.queryByText(/Failed to fetch/)).not.toBeInTheDocument();
+    expect(screen.getByText("First")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh the list" }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("adds the reason of a failed read when there is copy for its code", () => {
+    const resource = fakeResource({
+      error: "permission denied for tenant",
+      cause: new ApiError("permission denied for tenant", { code: "permission_denied", status: 403 }),
+      afterWrite: "refresh_failed",
+    });
+    render(
+      <TerpProvider baseUrl="https://api.test">
+        <ResourceList resource={resource} renderItem={(row) => <span>{row.label}</span>} />
+      </TerpProvider>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Your change was saved, but the list could not be refreshed. You do not have permission to do this.",
+    );
+  });
+
+  it("offers no refresh for an error that is not about the read after a write", () => {
+    render(
+      <TerpProvider baseUrl="https://api.test">
+        <ResourceList resource={fakeResource({ error: "boom" })} renderItem={(row) => <span>{row.label}</span>} />
+      </TerpProvider>,
+    );
+    expect(screen.queryByRole("button", { name: "Refresh the list" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("confirms a save whose row is not in the list yet", () => {
+    const resource = fakeResource({
+      items: [{ id: "1", label: "First" }], loading: true, afterWrite: "refreshing",
+    });
+    render(
+      <TerpProvider baseUrl="https://api.test">
+        <ResourceList resource={resource} renderItem={(row) => <span>{row.label}</span>} />
+      </TerpProvider>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(/^Saved$/);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("keeps the typed draft when a create fails, so the user can retry", async () => {
     vi.stubGlobal("fetch", editorFetch());
     const create = vi.fn(async () => {

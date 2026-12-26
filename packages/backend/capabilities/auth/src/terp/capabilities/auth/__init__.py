@@ -48,7 +48,6 @@ from terp.capabilities.auth.refresh import (
 from terp.capabilities.auth.router import (
     Authenticator,
     ClientAuthenticator,
-    CurrentUserResolver,
     LoginTenantResolver,
     PrincipalResolver,
     RefreshIssuer,
@@ -59,8 +58,6 @@ from terp.capabilities.auth.router import (
     TokenVersionResolver,
     build_login_module,
     build_login_router,
-    build_me_module,
-    build_me_router,
 )
 from terp.capabilities.auth.schemas import (
     AccessToken,
@@ -86,6 +83,7 @@ from terp.capabilities.auth.tokens import (
     create_access_token,
     decode_access_token,
 )
+from terp.capabilities.auth.whoami import build_me_module, build_me_router
 
 __all__ = [
     "AUTH_LOGIN",

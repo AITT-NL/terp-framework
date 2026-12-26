@@ -79,6 +79,7 @@ from terp.core.row_access import row_access_refusal
 from terp.core.module_spec import ModuleSpec, Policy, decide
 from terp.core.request_authorization import _AUTHORIZATION_SCOPE_KEY, RequestAuthorization, admit, declared_rank_only, request_authorization, retain_authorization
 from terp.core.decisions import decision_set_refusal
+from terp.core.handing_out import configure_permissions
 from terp.core.passwords import configure_password_policy
 from terp.core.operations import OperationCatalog, OperationCoverage
 from terp.core.route_timestamps import module_timestamps_refusal, request_timestamps_refusal
@@ -129,7 +130,7 @@ ModuleRankResolver = Callable[[Session, uuid.UUID, str], int]
 
 @dataclass(frozen=True)
 class Principal:
-    """The authenticated caller the authorization guard checks.
+    """The signed-in caller the guard checks.
 
     Identity + role only. ``role`` is a typed :class:`~terp.core.Role`; the legacy
     ``Roles`` enum is accepted and normalized, so a consumer can issue a principal
@@ -233,7 +234,8 @@ def build_guard(
             ),
         )
         scope[_AUTHORIZATION_SCOPE_KEY] = context
-        applied = effective_policy(policy, getattr(scope.get("route"), "endpoint", None))
+        declared = effective_policy(policy, getattr(scope.get("route"), "endpoint", None))
+        applied = None if declared is None else declared.resolved(permission_model)
         method = request_method(connection)
 
         def evaluate(active: Session):
@@ -271,7 +273,7 @@ def build_guard(
             scope,
             decision,
             module=module_name,
-            policy="module" if applied is policy else "route",
+            policy="module" if declared is policy else "route",
             tier="write" if request_method(connection) in MUTATING_METHODS else "read",
             actor_id=None if principal is None else principal.id,
         )
@@ -1799,7 +1801,7 @@ def create_app(
         resolved_plane, unusable = plane_from_settings(control_plane or ControlPlane.default())
         if unusable is not None:
             raise BootError(f"{unusable} — see: terp guide security")
-        plane_errors = resolved_plane.validation_errors(collected)
+        plane_errors = resolved_plane.validation_errors(collected := resolved_plane.resolved(collected))
         refusals.add("; ".join(plane_errors) if plane_errors else None)
         check(_validate_permission_enforcement, collected, permission_enforcer)
         owners, transition_refusal = transition_owners(collected, permission_enforcer)
@@ -1891,13 +1893,10 @@ def create_app(
 
     configure_audit(resolved_plane.audit, sink=audit_sink)
     configure_events(resolved_plane.events, dispatcher=event_dispatcher)
-    configure_jobs(
-        resolved_plane.jobs,
-        queue=job_queue,
-        system_actor_id=resolved_plane.job_system_actor_id,
-    )
+    configure_jobs(resolved_plane.jobs, queue=job_queue, system_actor_id=resolved_plane.job_system_actor_id)
     configure_schedules(resolved_plane.schedules, ledger=schedule_ledger)
     configure_password_policy(resolved_plane.passwords)
+    configure_permissions(resolved_plane.permissions)
     configure_cache(cache_store)
     configure_leases(lease_store)
     # Secure by default: production hides the FastAPI docs/schema endpoints

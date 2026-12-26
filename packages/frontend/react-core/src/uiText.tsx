@@ -420,6 +420,10 @@ export interface TerpStrings {
   requestLabel: string;
   /** Generic success toast after a saved mutation. */
   saved: string;
+  /** ResourceList: a change was saved, and the list could not be read again after it. */
+  savedNotRefreshed: string;
+  /** ResourceList: reads the list again after that. */
+  refreshList: string;
   /** Generic failure toast when a request did not go through. */
   requestFailed: string;
   /** Combobox: clears the single selection. */
@@ -526,6 +530,8 @@ export interface TerpStrings {
   errorCodeAuthenticationRequired: string;
   /** Error code `permission_denied`. */
   errorCodePermissionDenied: string;
+  /** Error code `exceeds_own_authority`: giving or managing more than one holds oneself. */
+  errorCodeExceedsOwnAuthority: string;
   /** Error code `not_found`. */
   errorCodeNotFound: string;
   /** Error code `conflict`. */
@@ -708,6 +714,8 @@ export const DEFAULT_STRINGS: TerpStrings = {
   details: "Details",
   requestLabel: "Request",
   saved: "Saved",
+  savedNotRefreshed: "Your change was saved, but the list could not be refreshed.",
+  refreshList: "Refresh the list",
   requestFailed: "The request failed. Try again.",
   dataViewSearchPlaceholder: "Search…",
   dataViewClearSearch: "Clear search",
@@ -753,6 +761,8 @@ export const DEFAULT_STRINGS: TerpStrings = {
   errorCodeInvalidToken: "Your session is invalid. Sign in again.",
   errorCodeAuthenticationRequired: "Sign in to continue.",
   errorCodePermissionDenied: "You do not have permission to do this.",
+  errorCodeExceedsOwnAuthority:
+    "You can only give, take or manage what you hold yourself. Ask an administrator to do this.",
   errorCodeNotFound: "This item could not be found.",
   errorCodeConflict: "This conflicts with the current state. Refresh and try again.",
   errorCodeStaleData: "This item was changed by someone else. Refresh and try again.",

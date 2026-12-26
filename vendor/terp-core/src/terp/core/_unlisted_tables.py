@@ -82,7 +82,8 @@ def _packages(
         if owner and loaded.get(owner.registry.__name__) is owner.registry:
             yield spec, owner.package, owner.registry
             continue
-        held = manifests.get(id(spec), {})
+        # An app that reads a policy in its own roles mounts a copy of the manifest (ADR 0283).
+        held = manifests.get(id(getattr(spec, "_manifest", spec)), {})
         package = held.get(spec.name) or ("" if len(held) != 1 else next(iter(held.values())))
         if package:
             yield spec, package, loaded[package + ".module"]
