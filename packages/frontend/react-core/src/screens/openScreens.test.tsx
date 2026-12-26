@@ -590,6 +590,19 @@ describe("what is wrong whoever opens the screen is red", () => {
       expect(found.others).toBe(4);
     });
 
+    it("are known in an app without tenants when something of it leads there", async () => {
+      const Links = () => <Page title="Links"><Link to={"/admin/tenants" as never}>Tenants</Link></Page>;
+      const nav: NavItem[] = [
+        { label: "Shown to all", to: "/admin/members/new" },
+        { label: "Shown to nobody here", to: "/admin/members", permission: "terp.members.read" },
+      ];
+      const found = await open({ "/": Links }, { ...app(USERS), nav });
+      expect(found.red.map(({ on }) => on.map((where) => where.split(" ")[0]))).toEqual([["/admin/members/new"], ["/admin/tenants"]]);
+      expect(said(found)).toEqual(["terp.members.manage", "terp.tenants.read"].map(
+        (name) => `nobody may open it: it asks for permission "${name}", which the administrator of this check does not have`,
+      ));
+    });
+
     it("are opened in an app with tenants, and one that nobody may open is told", async () => {
       const current = { id: ROW, name: "North", role_name: "admin" };
       const held = [...USERS, "terp.tenants.read", "terp.tenants.manage"];
