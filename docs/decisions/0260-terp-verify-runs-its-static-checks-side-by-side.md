@@ -52,7 +52,8 @@ In `full` up to four checks did so for the same answer.
    JSON keeps its shape, with the checks in the order of the profile. Each message on stderr is
    one write, so the lines of two checks never mix, but they can stand between each other.
 9. **Ctrl-C ends the run within seconds.** The run says that it stops, ends every program it started
-   and all that those started, and starts no other check. A check that was ended gets no verdict. A
+   and all that those started, and starts no other check. It halts them all before it ends one, because
+   a program that starts another in between would leave it behind. A check that was ended gets no verdict. A
    second Ctrl-C ends `terp verify` itself at once. An error in Terp's own code ends the run too: the
    main thread finishes the check it is at, and what runs beside it is ended. The error shows its own
    traceback and names the check.
