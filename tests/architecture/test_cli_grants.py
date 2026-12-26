@@ -262,6 +262,18 @@ def test_list_flags_a_stale_grant_rather_than_hiding_it(
     assert "stale" in out
 
 
+def test_a_right_that_comes_with_a_role_is_not_granted_and_an_old_grant_of_it_says_so(
+    app_module: str, tmp_path: pathlib.Path
+) -> None:
+    subject_id = str(_seed_stale_grant(app_module, tmp_path, "terp.access.manage"))
+
+    with pytest.raises(SystemExit, match="'terp.access.manage' comes with the role 'admin'"):
+        _run(app_module, tmp_path, "grant", "add", subject_id, "terp.access.manage")
+    out = _capture(app_module, tmp_path, "grant", "list", subject_id)
+    assert "terp.access.manage   [no effect: a role holds it" in out and "stale" not in out
+    assert "inventory matches" in _capture(app_module, tmp_path, "grant", "check", subject_id, "terp.access.manage", "--exact")
+
+
 def test_check_requires_an_explicit_expectation_and_a_real_catalog(
     app_module: str, tmp_path: pathlib.Path
 ) -> None:

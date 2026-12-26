@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.pool import StaticPool
@@ -50,6 +50,7 @@ from terp.capabilities.users import (
 )
 from terp.capabilities.users.router import module as users_module
 from terp.core import (
+    ADMIN,
     AuditAction,
     BootError,
     ControlPlane,
@@ -59,12 +60,14 @@ from terp.core import (
     OperationCatalog,
     PermissionDeniedError,
     PermissionModel,
+    Policy,
+    Principal,
     Role,
     Roles,
     create_app,
 )
 from terp.core._internal.session_guard import WriteGuardedSession
-from terp.core.app import register_error_handlers
+from terp.core.app import build_guard, register_error_handlers
 from terp.core.db import get_session
 
 from .test_structured_logs import captured
@@ -337,7 +340,10 @@ def test_an_app_put_together_by_hand_has_no_roles_to_ask(engine: Engine) -> None
     app = FastAPI()
     register_error_handlers(app)
     assert users_module.router is not None
-    app.include_router(users_module.router, prefix="/api/v1/users")
+    guard = build_guard(
+        Policy(read=ADMIN, write=ADMIN), principal_provider=lambda: Principal(id=uuid.uuid4(), role=ADMIN)
+    )
+    app.include_router(users_module.router, prefix="/api/v1/users", dependencies=[Depends(guard)])
 
     answer = _served(engine, app).post(
         "/api/v1/users/", json={"email": _EMAIL, "password": _PASSWORD, "role": _NOWHERE}
@@ -350,7 +356,12 @@ def test_an_app_put_together_by_hand_has_no_roles_to_ask(engine: Engine) -> None
 # An app whose visitors open their own accounts
 # --------------------------------------------------------------------------- #
 def _composed(
-    engine: Engine, model: PermissionModel, *, requires_approval: bool, users: type[UsersService] = UsersService
+    engine: Engine,
+    model: PermissionModel,
+    *,
+    requires_approval: bool,
+    users: type[UsersService] = UsersService,
+    role: Role | None = None,
 ) -> FastAPI:
     return create_app(
         [
@@ -361,6 +372,7 @@ def _composed(
                     throttle_store=InMemoryThrottleStore(),
                     link_base="https://app.example.test",
                     requires_approval=requires_approval,
+                    role=role,
                 )
             )
         ],
@@ -400,7 +412,21 @@ def test_an_app_that_opens_accounts_by_itself_declares_the_role_they_get(
     assert "module 'accounts'" in refusal
     assert "rank 10" in refusal
     assert "'member' (15), 'lead' (25), 'admin' (30)" in refusal
+    assert "SelfService(role=...)" in refusal
     assert "requires_approval=True" in refusal
+
+
+@pytest.mark.usefixtures("mail")
+@pytest.mark.parametrize("requires_approval", [True, False])
+def test_an_app_names_the_role_of_who_opens_their_own_account(engine: Engine, requires_approval: bool) -> None:
+    member = Role("member", rank=15)
+
+    assert _composed(engine, _OWN, requires_approval=requires_approval, role=member)
+    for other in (Role("stranger", rank=12), Role("guest", rank=15)):
+        with pytest.raises(BootError, match=rf"opens accounts as '{other.name}' \({other.rank}\), and this app"):
+            _composed(engine, _OWN, requires_approval=requires_approval, role=other)
+    with pytest.raises(ValueError, match="keep one of the two"):
+        _composed(engine, _OWN, requires_approval=requires_approval, role=member, users=_Members)
 
 
 @pytest.mark.usefixtures("mail")
