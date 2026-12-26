@@ -173,6 +173,14 @@ def test_a_test_or_a_migration_serves_no_table(mount: Mount, file: str) -> None:
     assert _start(mount("billing", _Rates, file=file)) == ""
 
 
+def test_a_service_in_the_file_of_the_package_itself_is_seen(mount: Mount, monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = mount("billing")
+    package = ModuleType("shop.modules.billing")
+    package.Rates = type("Rates", (_Rates,), {"__module__": package.__name__})
+    monkeypatch.setitem(sys.modules, package.__name__, package)
+    assert "Add Rates to services=(...)" in _start(spec)
+
+
 @pytest.mark.parametrize("owned", [True, False])
 def test_a_module_in_a_folder_with_another_name_is_looked_at(mount: Mount, owned: bool) -> None:
     assert "Add RatesService" in _start(mount("billing", _Rates, name="invoicing", owned=owned))
@@ -267,9 +275,10 @@ def test_a_module_without_a_service_on_its_own_table_is_named(
 
 def test_modules_that_share_a_table_of_none_of_them_are_named_together(mount: Mount) -> None:
     specs = mount("audit", _Rates), mount("billing", _Rates), mount("quotes", _Rates)
-    refusal = _start(*specs)
-    assert refusal.count("billing__rate") == 1
-    assert "in the ModuleSpec of one of the modules that use it: 'audit', 'billing', 'quotes'" in refusal
+    for given in (specs, specs[::-1]):
+        refusal = _start(*given)
+        assert refusal.count("billing__rate") == 1
+        assert "in the ModuleSpec of one of the modules that use it: 'audit', 'billing', 'quotes'" in refusal
 
 
 def test_of_two_modules_that_share_a_table_the_one_that_can_list_it_is_named(mount: Mount) -> None:
