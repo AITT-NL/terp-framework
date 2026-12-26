@@ -386,6 +386,26 @@ def test_caught_bulk_refusal_poisoning_stays_with_its_savepoint(engine):
         assert row.summary == "Allowed"
 
 
+BULK_HELPERS = {
+    "objects": lambda session: session.bulk_save_objects([Ticket(phase="fixed")]),
+    "inserts": lambda session: session.bulk_insert_mappings(Ticket, [{"phase": "fixed"}]),
+    "updates": lambda session: session.bulk_update_mappings(Ticket, []),
+}
+
+
+@pytest.mark.parametrize("helper", sorted(BULK_HELPERS))
+def test_a_caught_refusal_of_a_bulk_helper_still_refuses_the_whole_write(engine, helper):
+    from terp.core._internal.session_guard import UnauditedWriteError
+
+    with writer(engine) as session:
+        row = Tickets().create(session, Create())
+        with pytest.raises(UnauditedWriteError), write_transaction(session):
+            save(session, row, summary="Undone")
+            with allow_session_writes(), pytest.raises(UnauditedWriteError):
+                BULK_HELPERS[helper](session)
+        assert row.summary == "Initial"
+
+
 def test_audit_tracks_only_judged_and_committed_changes(engine, terp_audit):
     from terp.capabilities.audit import AuditEvent, persist_audit
     from terp.core import AuditPolicy

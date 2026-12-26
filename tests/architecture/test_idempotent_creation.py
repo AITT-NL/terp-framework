@@ -115,4 +115,4 @@ def test_guide_distinguishes_deduplication_from_authorized_replay():
 def test_missing_invalid_or_ambiguous_identity_refuses_without_disclosure(body):
     with pytest.raises(ConflictError) as error:
         StoredResponse(201, (), body).require_json_uuid()
-    assert "private" not in str(error.value)
+    assert str(error.value) == "The stored response does not identify the expected row."

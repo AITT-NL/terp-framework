@@ -58,6 +58,7 @@ from terp.core._internal.session_guard import WriteGuardedSession
 from terp.core.config import Settings
 from terp.core.db import _isolated_test_engine
 
+from .test_structured_logs import captured
 from .write_fixtures import seed_row
 
 _PASSWORD = "a long and unremarkable passphrase"
@@ -294,6 +295,11 @@ def _assert_told_to_come_back(answer: httpx.Response) -> None:
     assert answer.headers["retry-after"] == "30"
 
 
+def _reasons(lines: list[dict[str, Any]]) -> list[object]:
+    """What the log says about each refusal, which its answer does not."""
+    return [line.get("context") for line in lines if line.get("event") == "error.app"]
+
+
 # --------------------------------------------------------------------------- #
 # The limit itself: hashing.py, whoever calls it
 # --------------------------------------------------------------------------- #
@@ -429,8 +435,10 @@ def test_a_full_line_refuses_at_once_and_says_when_to_come_back(stack: _Stack, h
         served = [await first, await second, await _sign_in(stack, "192.0.2.3")]
         return refused, [answer.status_code for answer in served]
 
-    refused, served = asyncio.run(main())
+    with captured() as lines:
+        refused, served = asyncio.run(main())
     _assert_told_to_come_back(refused)
+    assert _reasons(lines) == [{"waiting": 1}], "the log says how long the line was"
     assert served == [200, 200, 200], "the two in front were served, and then there was room again"
 
 
@@ -470,8 +478,10 @@ def test_nobody_waits_longer_than_the_limit(stack: _Stack, hasher: _Hasher, line
         served = [await first, await _sign_in(stack, "192.0.2.2")]
         return refused, still_waiting, [answer.status_code for answer in served]
 
-    refused, still_waiting, served = asyncio.run(main())
+    with captured() as lines:
+        refused, still_waiting, served = asyncio.run(main())
     _assert_told_to_come_back(refused)
+    assert _reasons(lines) == [{"waited_seconds": 0.1}], "the log says how long it waited"
     assert still_waiting == 0, "whoever is refused leaves the line"
     assert served == [200, 200]
 
