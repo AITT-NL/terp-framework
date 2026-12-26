@@ -20,6 +20,8 @@ import type { ModuleManifest, ModuleRoute, NavGroup, RouteParamKinds, UiText } f
 
 import { brandMark } from "./BrandMark";
 import { AppShell } from "./AppShell";
+import { ErrorState } from "./ErrorState";
+import { Page } from "./Page";
 import { ProfileView } from "./ProfileView";
 import type {
   TerpNavigateTarget,
@@ -402,8 +404,14 @@ function DefaultUnauthorized() {
   return <p>{useStrings().unauthorized}</p>;
 }
 
+/** The page for an address whose value is not of the kind that its route declares (ADR 0277). */
 function InvalidAddress() {
-  return <p role="alert">{useStrings().errorCodeNotFound}</p>;
+  const strings = useStrings();
+  return (
+    <Page title={strings.errorTitle}>
+      <ErrorState title={strings.errorCodeNotFound} />
+    </Page>
+  );
 }
 
 /**

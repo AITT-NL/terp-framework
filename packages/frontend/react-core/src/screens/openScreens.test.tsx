@@ -818,13 +818,15 @@ describe("a route that declares the kind of its value (ADR 0277)", () => {
       expect([...opened]).toEqual([ROW]);
     });
 
-    it("is red when that view breaks, and counts when it leads to the right address", async () => {
-      const { View, opened } = keeps();
+    it("is red when that view breaks", async () => {
       const Breaks = () => { throw new Error("It breaks."); };
-      expect(only(await open(recovers(View), { views: { Older: Breaks } }))).toMatchObject({
-        what: "it throws Error: It breaks.", on: ['/orders/3, from "Old" on / (View0)'],
-      });
-      window.history.replaceState(null, "", "/");
+      const found = await open(recovers(keeps().View), { views: { Older: Breaks } });
+      expect(only(found)).toMatchObject({ what: "it throws Error: It breaks.", on: ['/orders/3, from "Old" on / (View0)'] });
+      expect(found).toMatchObject({ ownOpened: 1, unopened: ["/orders/:id"] });
+    });
+
+    it("counts when that view leads to the right address", async () => {
+      const { View, opened } = keeps();
       const Finds = () => <Page title="Older link"><Navigate to={`/orders/${OTHER}` as never} replace /></Page>;
       expect(await open(recovers(View), { views: { Older: Finds } })).toMatchObject({ red: [], notes: [], own: 2, ownOpened: 2 });
       expect([...opened]).toEqual([OTHER]);
