@@ -279,6 +279,8 @@ export class Round {
   private readonly ledOn = new Map<string, string[]>();
   /** What the first example row showed on a route that none of them fits. */
   private readonly misfits = new Map<Route, string>();
+  /** Routes of which it is told that a link leads to their view for another kind of value. */
+  private readonly recovering = new Set<Route>();
   private leftOut: string[] = [];
   /** The screen that is open, and the one that is left while the router is still on its way. */
   private open = START;
@@ -731,7 +733,7 @@ export class Round {
     if (isRouteParam("uuid", value) || isRouteParam("integer", value)) return null;
     if (api.told(value)) return "that value is the text of an example row";
     // A screen can join two fields to one slug, and that is no slug when one of the two is none.
-    const holds = kind === "slug" && api.toldWithin(value, (text) => !isRouteParam(kind, text));
+    const holds = kind === "slug" && api.toldWithin(value, (text) => /[\p{L}\p{N}]/u.test(text) && !isRouteParam(kind, text));
     return holds ? "that value holds the text of an example row" : null;
   }
 
@@ -758,12 +760,14 @@ export class Round {
       if (route.gaps === 0) continue;
       const address = pathname + search;
       const misfit = misfitOf(route, pathname);
-      if (misfit !== undefined && route.invalidParamsView === undefined) {
+      const excuse = misfit === undefined ? null : this.excuseOf(misfit);
+      if (misfit !== undefined && (excuse !== null || route.invalidParamsView === undefined)) {
         const fault = { what: `a link ${doesNotTake(route, misfit)}` };
-        this.tell(`"${words(link)}" (${plain(address)}) on ${name}`, [fault], this.excuseOf(misfit));
+        this.tell(`"${words(link)}" (${plain(address)}) on ${name}`, [fault], excuse);
         continue;
       }
-      if (misfit !== undefined) {
+      if (misfit !== undefined && !this.recovering.has(route)) {
+        this.recovering.add(route);
         const { path, view, invalidParamsView } = route;
         this.note(`a link on ${name} gives ${path} a value for ${misfit.name} that is no ${misfit.kind}: it opens ${invalidParamsView}, the view for such an address, and not ${view}`);
       }

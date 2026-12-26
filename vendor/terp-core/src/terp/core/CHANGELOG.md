@@ -726,8 +726,9 @@ that loads the app". These tests can have to change:
 - **The app had no `routes` script or no `routes.gen.d.ts` before the update.** Then no route stands
   in it yet, and each one with a parameter has to say it. To leave that for later, run
   `npx terp-routes` once in the folder `frontend`. It writes them all in that file.
-- **`terp module add` refuses a module that names no kinds.** Add the `params` in the app the module
-  comes from, and export it again there. An exported file cannot be edited by hand.
+- **`terp module add` refuses a module, because a route of it has a parameter without a kind.** Add
+  the `params` in the app the module comes from, and export it again there. An exported file cannot
+  be edited by hand.
 
 **`frontend-typecheck`**: TypeScript code that reads `error.detail` of a typed error as a list no
 longer compiles. It failed at run time on every error that is not a list of fields. Ask
