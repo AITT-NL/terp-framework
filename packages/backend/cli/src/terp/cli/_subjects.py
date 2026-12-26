@@ -46,13 +46,18 @@ def resolve_subject(session: Session, subject: str) -> tuple[uuid.UUID, str]:
 
     from terp.capabilities.identity import ServiceAccountService
 
-    account = ServiceAccountService().get_by_name(session, subject)
-    if account is None:
+    found = ServiceAccountService().ids_named(session, subject)
+    if len(found) > 1:
+        raise SystemExit(
+            f"more than one service account is named {subject!r}. Pass the id of the one you mean: "
+            "terp service-account list --include-revoked --format json shows them"
+        )
+    if not found:
         raise SystemExit(
             f"no service account named {subject!r} (pass an email for a user, a "
             "service-account name for a machine, or a subject UUID for anything else)"
         )
-    return account.id, f"service account {subject!r}"
+    return found[0], f"service account {subject!r}"
 
 
 __all__ = ["load_app_for_cli", "resolve_subject"]

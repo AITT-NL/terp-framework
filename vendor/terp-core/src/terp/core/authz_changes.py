@@ -207,6 +207,14 @@ def _module_changes(baseline: dict[str, Any], current: dict[str, Any]) -> list[d
                     module=name,
                 )
             )
+        if was.get("per_tenant") != now.get("per_tenant"):
+            # Both ways somebody gains: a role in a tenant counts from now on, or its rows are for all.
+            said = (
+                "is per tenant now, so a role in a tenant counts here"
+                if now.get("per_tenant")
+                else "is no longer per tenant, so a role in the app decides about all of it"
+            )
+            entries.append(_entry("module", f"module {name} {said}", True, module=name))
     return entries
 
 

@@ -33,6 +33,7 @@ RELEASE_054 = {
     ("tickets", "selective", "service.py"): "35b72ffb1cc0b263949842fef658c27327beaef059ed11da139fc2b952786240",
     ("tickets", "code-only", "service.py"): "35b72ffb1cc0b263949842fef658c27327beaef059ed11da139fc2b952786240",
     ("tickets", "selective", "module.py"): "7ffd5d8a2f3d9151124a5b2ef31dd68a528103cd95477dd03cb7d1147f1dc946",
+    ("tickets", "code-only", "module.py"): "1022a09311ea5c1021923891d85240f62a3f8b60dd24a0214882640708357599",
 }
 #: The list 0.54.0 wrote for `tickets`: a new one, and the ones the two list commands made of it.
 LISTS_054 = {
@@ -59,6 +60,7 @@ def as_release_054(name, *files, level="declaration-first"):
         source = re.sub(r"^    # A rule about one row.*\n(?:    # .*\n)*", "", path.read_text(), flags=re.MULTILINE)
         source = re.sub(r"^Use ``create_many``.*\n.*\n", _BATCH_054, source, flags=re.MULTILINE)
         source = re.sub(r"^    # Name the id of each rule.*\n", lambda _: _MANIFEST_054, source, flags=re.MULTILINE)
+        source = source.replace("PER_TENANT, ", "").replace("    tenancy=PER_TENANT,\n", "")
         assert hashlib.sha256(source.encode()).hexdigest() == RELEASE_054[name, level, file], file
         path.write_text(source)
 

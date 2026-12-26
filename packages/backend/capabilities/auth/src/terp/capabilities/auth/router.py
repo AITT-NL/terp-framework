@@ -37,6 +37,7 @@ from terp.core import (
     no_idempotency,
     route_policy,
     settings,
+    app_wide,
 )
 
 from terp.capabilities.auth.machine import add_token_route
@@ -382,6 +383,7 @@ def build_login_module(
         )
     return ModuleSpec(
         name=name,
+        tenancy=app_wide(reason="somebody signs in to the app before they work in a tenant"),
         router=build_login_router(
             authenticate,
             tenant_resolver=tenant_resolver,

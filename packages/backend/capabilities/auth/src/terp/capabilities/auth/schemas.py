@@ -61,6 +61,31 @@ class NativeRefreshRequest(BaseSchema):
     refresh_token: str = Field(min_length=1, max_length=128)
 
 
+class CurrentTenant(BaseSchema):
+    id: uuid.UUID
+    name: str
+    role_name: str | None = None
+    """What the caller is there. ``None`` when the app declares that role no more: it gives nothing."""
+
+
+class CurrentTenancy(BaseSchema):
+    """Where the caller works, in an app with tenants (ADR 0284)."""
+
+    current: CurrentTenant | None = None
+    """The tenant this request is about, or ``None``: the caller has to choose one, or has none."""
+
+    several: bool = False
+    """Whether there is another one to choose. ``GET /tenancy/mine`` lists them."""
+
+    module_ranks: dict[str, int] = {}
+    """The caller's role in the current tenant, for each module that is per tenant.
+
+    Beside ``CurrentUser.module_ranks``, which are the roles somebody gave them inside one module:
+    in a module the highest counts of ``role_rank`` and what both say about it. Without a current
+    tenant each of them is 0, and nothing counts there, whatever the other two say.
+    """
+
+
 class CurrentUser(BaseSchema):
     """The authenticated caller's own identity — the ``/me`` (who-am-I) response.
 
@@ -118,10 +143,15 @@ class CurrentUser(BaseSchema):
     administrator_rank: int | None = None
     """The rank of the role that runs the app, so a screen for it needs no fixed number."""
 
+    tenancy: CurrentTenancy | None = None
+    """Where the caller works and what they are there, or ``None`` for an app without tenants."""
+
 
 __all__ = [
     "AccessToken",
     "ClientCredentialsRequest",
+    "CurrentTenancy",
+    "CurrentTenant",
     "CurrentUser",
     "LoginRequest",
     "NativeRefreshRequest",

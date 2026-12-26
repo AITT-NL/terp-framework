@@ -241,8 +241,9 @@ def test_declaring_the_same_right_again_is_the_same_right() -> None:
 def test_the_browser_knows_the_same_rights_by_name() -> None:
     """A screen that names one with a spelling fault would be closed to everybody, and say nothing."""
     capabilities = pathlib.Path(__file__).parents[2] / "packages" / "backend" / "capabilities"
-    for declares in sorted(capabilities.glob("*/src/terp/capabilities/*/permissions.py")):
-        importlib.import_module(f"terp.capabilities.{declares.parent.name}.permissions")
+    for declares in sorted(capabilities.glob("*/src/terp/capabilities/**/permissions.py")):
+        inside = declares.with_suffix("").parts[declares.parts.index("src") + 1 :]
+        importlib.import_module(".".join(inside))
     source = (capabilities.parents[1] / "frontend" / "contract" / "src" / "manifest.ts").read_text()
     union = source.partition("export type PlatformPermissionName =")[2].partition(";")[0]
 

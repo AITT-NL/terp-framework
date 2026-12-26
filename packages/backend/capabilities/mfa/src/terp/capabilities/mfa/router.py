@@ -32,6 +32,7 @@ from terp.core import (
     get_principal,
     operation,
     no_idempotency,
+    app_wide,
 )
 
 from terp.capabilities.mfa.operations import (
@@ -182,7 +183,10 @@ def build_mfa_module(*, name: str = "mfa") -> ModuleSpec:
     inverts the control.
     """
     return ModuleSpec(
-        name=name, router=router, policy=Policy(read=SIGNED_IN, write=SIGNED_IN)
+        name=name,
+        router=router,
+        tenancy=app_wide(reason="a second factor belongs to an account, which is one for the whole app"),
+        policy=Policy(read=SIGNED_IN, write=SIGNED_IN),
     )
 
 

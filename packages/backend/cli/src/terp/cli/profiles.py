@@ -83,6 +83,11 @@ class ModuleProfile:
         """Every mixin the generated model composes, in declaration order."""
         return self.core_model_mixins + self.capability_model_mixins
 
+    @property
+    def per_tenant(self) -> bool:
+        """Whether the rows belong to a tenant, which the module then says as well (ADR 0284)."""
+        return "TenantScopedMixin" in self.capability_model_mixins
+
 
 #: What the scaffold says about the row access it wrote (ADR 0238).
 _OWNER_NOTE = (
@@ -95,6 +100,12 @@ _OWNER_WRITES_NOTE = (
     "The table declares RowAccess.owner_writes(reason=...): every admitted caller reads every"
     " row, and only its author changes or deletes it. Sharpen the reason to say why. If each"
     " row is one person's, declare RowAccess.owner() (terp guide ownership)."
+)
+_TENANCY_NOTE = (
+    "Until the app knows which tenant a request is about, this module reads no rows and refuses "
+    "every write. Switch tenants on where the app is composed: create_app(..., "
+    "tenancy=Memberships(identity)), with *TENANCY_OPERATIONS in its OperationCatalog (terp guide "
+    "tenancy). An app that binds the tenant with TenantMiddleware needs nothing more."
 )
 _SHARED_NOTE = (
     "The table declares RowAccess.shared(reason=...), so no row has an owner to keep it to."
@@ -173,9 +184,7 @@ PROFILES: dict[str, ModuleProfile] = {
         service_base="TenantScopedService",
         service_import_line="from terp.capabilities.tenancy import TenantScopedService",
         notes=(
-            "Wire the tenant context at the composition root:"
-            " create_app(..., middleware=[Middleware(TenantMiddleware, ...)])"
-            " (terp guide tenancy).",
+            _TENANCY_NOTE,
             _SHARED_NOTE,
         ),
         row_access="shared",
@@ -199,7 +208,7 @@ PROFILES: dict[str, ModuleProfile] = {
         service_base="TenantScopedService",
         service_import_line="from terp.capabilities.tenancy import TenantScopedService",
         notes=(
-            "Wire the tenant context at the composition root (terp guide tenancy).",
+            _TENANCY_NOTE,
             _OWNER_NOTE,
         ),
     ),
@@ -218,7 +227,7 @@ PROFILES: dict[str, ModuleProfile] = {
         service_base="TenantScopedService",
         service_import_line="from terp.capabilities.tenancy import TenantScopedService",
         notes=(
-            "Wire the tenant context at the composition root (terp guide tenancy).",
+            _TENANCY_NOTE,
             _OWNER_WRITES_NOTE,
         ),
         row_access="owner_writes",

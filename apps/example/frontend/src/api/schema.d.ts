@@ -1099,6 +1099,37 @@ export interface components {
             provider: string;
         };
         /**
+         * CurrentTenancy
+         * @description Where the caller works, in an app with tenants (ADR 0284).
+         */
+        CurrentTenancy: {
+            current?: components["schemas"]["CurrentTenant"] | null;
+            /**
+             * Module Ranks
+             * @default {}
+             */
+            module_ranks: {
+                [key: string]: number;
+            };
+            /**
+             * Several
+             * @default false
+             */
+            several: boolean;
+        };
+        /** CurrentTenant */
+        CurrentTenant: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Role Name */
+            role_name?: string | null;
+        };
+        /**
          * CurrentUser
          * @description The authenticated caller's own identity — the ``/me`` (who-am-I) response.
          *
@@ -1141,6 +1172,7 @@ export interface components {
             role_ranks: {
                 [key: string]: number;
             };
+            tenancy?: components["schemas"]["CurrentTenancy"] | null;
         };
         /**
          * FileLinkRead

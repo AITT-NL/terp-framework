@@ -46,6 +46,7 @@ from terp.core import (
     no_idempotency,
     route_policy,
     settings,
+    app_wide,
 )
 
 from terp.capabilities.egress import Observer, Resolver, Sender
@@ -287,6 +288,7 @@ def build_oidc_module(
     """Build the SSO ``ModuleSpec`` (public authorize + callback endpoints)."""
     return ModuleSpec(
         name=name,
+        tenancy=app_wide(reason="somebody signs in to the app before they work in a tenant"),
         router=build_oidc_router(
             providers,
             resolve_or_provision,

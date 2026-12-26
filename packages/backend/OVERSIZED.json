@@ -7,7 +7,7 @@
     "arch/src/terp/arch/rules/migrations.py": 556,
     "arch/src/terp/arch/rules/persistence.py": 922,
     "arch/src/terp/arch/rules/traits.py": 671,
-    "cli/src/terp/cli/__init__.py": 3473,
+    "cli/src/terp/cli/__init__.py": 3455,
     "cli/src/terp/cli/envfile.py": 581,
     "cli/src/terp/cli/envseams.py": 760,
     "cli/src/terp/cli/ports.py": 1009,
@@ -15,7 +15,7 @@
     "cli/src/terp/cli/version.py": 513,
     "cli/src/terp/cli/workbench.py": 527,
     "core/src/terp/core/_internal/middleware.py": 657,
-    "core/src/terp/core/app.py": 2009,
+    "core/src/terp/core/app.py": 1871,
     "core/src/terp/core/base_service.py": 685,
     "core/src/terp/core/jobs.py": 524,
     "core/src/terp/core/leases.py": 784

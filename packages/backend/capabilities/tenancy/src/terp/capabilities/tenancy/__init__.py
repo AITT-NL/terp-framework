@@ -13,9 +13,16 @@ per request from the caller's verified token (the app supplies the resolver, e.g
 ``terp.capabilities.auth.tenant_from_bearer``); tests set it directly. A missing
 context fails closed: scoped reads return nothing and scoped writes raise
 :class:`TenantContextError`.
+
+An app where one person works in several tenants, with a role in each, uses :class:`Memberships`
+(ADR 0284): ``create_app(tenancy=Memberships(identity))``. It keeps who belongs where in two tables
+of its own and binds the tenant itself, so such an app has no :class:`TenantMiddleware`.
 """
 
 from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING
 
 from terp.capabilities.tenancy.context import (
     TenantContextError,
@@ -27,7 +34,43 @@ from terp.capabilities.tenancy.middleware import TenantMiddleware, TenantResolve
 from terp.capabilities.tenancy.models import TenantScopedMixin
 from terp.capabilities.tenancy.service import TenantScopedService
 
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from terp.capabilities.tenancy.members import (
+        MEMBERS_MANAGE,
+        MEMBERS_READ,
+        TENANCY_OPERATIONS,
+        TENANTS_MANAGE,
+        TENANTS_READ,
+        Memberships,
+    )
+
+#: Loaded when somebody asks for one: they come with two tables, which an app that only wants the
+#: mixin does not have.
+_OF_MEMBERS = frozenset(
+    {
+        "MEMBERS_MANAGE",
+        "MEMBERS_READ",
+        "TENANCY_OPERATIONS",
+        "TENANTS_MANAGE",
+        "TENANTS_READ",
+        "Memberships",
+    }
+)
+
+
+def __getattr__(name: str) -> object:
+    if name not in _OF_MEMBERS:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return getattr(importlib.import_module(f"{__name__}.members"), name)
+
+
 __all__ = [
+    "MEMBERS_MANAGE",
+    "MEMBERS_READ",
+    "TENANCY_OPERATIONS",
+    "TENANTS_MANAGE",
+    "TENANTS_READ",
+    "Memberships",
     "TenantContextError",
     "TenantMiddleware",
     "TenantResolver",

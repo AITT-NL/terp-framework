@@ -49,6 +49,9 @@ class RowReader:
     #: Whether a request is being served. With no id, a request reads no owner row and a
     #: job reads the rows nobody owns: what an absent actor owns.
     request: bool
+    #: The rank of the caller's role in the tenant this request is about (ADR 0284). It counts for
+    #: rows that belong to a tenant, which are that tenant's already, and for no other row.
+    tenant_rank: int | None = None
 
 
 _reader: ContextVar[RowReader | None] = ContextVar("terp_row_reader", default=None)
@@ -90,10 +93,10 @@ def _bound(reader: RowReader) -> Iterator[None]:
 
 
 def bind_request_reader(
-    caller_id: uuid.UUID | None, role: Role | None
+    caller_id: uuid.UUID | None, role: Role | None, tenant_rank: int | None = None
 ) -> AbstractContextManager[None]:
     """Serve the block as a request whose caller is *caller_id* holding *role* (``None``: anonymous)."""
-    return _bound(RowReader(caller_id, role, request=True))
+    return _bound(RowReader(caller_id, role, request=True, tenant_rank=tenant_rank))
 
 
 def bind_job_reader(actor_id: uuid.UUID | None) -> AbstractContextManager[None]:

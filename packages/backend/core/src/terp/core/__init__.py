@@ -197,15 +197,10 @@ from terp.core.references import (
     unreachable_reference_actions,
 )
 from terp.core.request_authorization import RequestAuthorization, request_authorization, retain_write_check
+from terp.core.tenants import PER_TENANT, app_wide
 from terp.core.routing import (
-    declared_operation,
-    route_policy,
-    mark_required_permission,
-    required_permission_ref,
-    route_permission_refs,
-    operation,
-    read_only,
-    required_permission,
+    declared_operation, route_policy, mark_required_permission, required_permission_ref,
+    route_permission_refs, operation, read_only, required_permission,
 )
 from terp.core.scheduling import (
     InMemoryScheduleLedger,
@@ -335,6 +330,7 @@ __all__ = [
     "OperationDefinition",
     "OwnedMixin",
     "PERSONAL",
+    "PER_TENANT",
     "Page",
     "PaginationDep",
     "PaginationParams",
@@ -396,6 +392,7 @@ __all__ = [
     "acquire_lease",
     "active_lease_store",
     "aggregate",
+    "app_wide",
     "as_role",
     "assert_references_declare_delete_behaviour",
     "available_transitions",

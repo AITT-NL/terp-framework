@@ -19,6 +19,7 @@ from terp.core.module_spec import ModuleSpec, decide, decide_requirement
 from terp.core.permissions import AuthorizationRequirement, Permission, PermissionModel
 from terp.core.request_authorization import declared_rank_only
 from terp.core.routing import iter_declaring_routes
+from terp.core.tenants import Tenancy, is_per_tenant
 
 if TYPE_CHECKING:
     from terp.core.app import ModuleRankResolver, PermissionEnforcer, Principal
@@ -76,6 +77,7 @@ class TransitionAuthority:
     permissions: PermissionModel
     enforcer: PermissionEnforcer | None
     module_rank: ModuleRankResolver | None
+    tenancy: Tenancy | None = None
 
     def allows(
         self,
@@ -93,10 +95,15 @@ class TransitionAuthority:
         def holds(name: str) -> bool:
             return enforcer is not None and enforcer(session, principal.id, name)
 
-        rank = (
-            None if resolver is None or owner.access is None or not owner.access.assignable
-            else lambda: declared_rank_only(resolver(session, principal.id, owner.name), self.permissions)
-        )
+        assignable = resolver is not None and owner.access is not None and owner.access.assignable
+        tenancy = self.tenancy if is_per_tenant(owner) else None
+
+        def rank() -> int:
+            ranks = [resolver(session, principal.id, owner.name)] if assignable else []
+            if tenancy is not None and (tenant := tenancy.current()) is not None:
+                ranks += [held.rank for held in tenancy.tenants_of(session, principal.id, only=tenant)]
+            return max((declared_rank_only(held, self.permissions) for held in ranks), default=0)
+
         registered = self.permissions.has_role(principal.role)
         if permission is None:
             return decide(owner.policy, method="PATCH", role=principal.role,

@@ -102,6 +102,7 @@ def test_me_router_returns_the_resolved_caller() -> None:
         # What the route adds for a composed app (ADR 0283). This router is mounted without one.
         "role_ranks": {},
         "administrator_rank": None,
+        "tenancy": None,
     }
 
 

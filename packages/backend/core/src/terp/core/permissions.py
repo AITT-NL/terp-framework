@@ -141,6 +141,8 @@ class AuthorizationRequirement:
     held_rank: int | None = None
     #: Grants that give this one too, each with the rank that can use it: managing includes seeing.
     included_in: tuple[tuple[str, int], ...] = ()
+    #: The right of the framework that this role answers, for ``/me``. It decides nothing.
+    asked_as: str | None = field(default=None, compare=False, repr=False)
 
     @classmethod
     def from_role(cls, role: Role) -> AuthorizationRequirement:
@@ -258,10 +260,9 @@ class PermissionModel:
         if requirement.kind == "role" or not requirement.name.startswith(PREFIX):
             return requirement
         assigned = self._permissions_by_name.get(requirement.name)
-        if assigned is None:
-            return AuthorizationRequirement.from_role(self.administrator_role)
-        if assigned.held_from is not None and not assigned.grantable:
-            return AuthorizationRequirement.from_role(assigned.held_from)
+        if assigned is None or (assigned.held_from is not None and not assigned.grantable):
+            holder = self.administrator_role if assigned is None else assigned.held_from
+            return replace(AuthorizationRequirement.from_role(holder), asked_as=requirement.name)
         wider = tuple((p.name, p.min_role.rank) for p in self.platform if included(p.name) == assigned.name)
         return replace(AuthorizationRequirement.from_permission(assigned), included_in=wider)
 

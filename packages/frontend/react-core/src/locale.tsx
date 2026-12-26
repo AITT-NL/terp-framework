@@ -403,6 +403,9 @@ export const LOCALE_NL: LocaleCatalog = {
     errorCodePermissionDenied: "Je hebt geen toestemming om dit te doen.",
     errorCodeExceedsOwnAuthority:
       "Je kunt alleen rechten geven, afnemen of beheren die je zelf hebt. Vraag een beheerder om dit te doen.",
+    errorCodeTenantRequired: "Kies eerst waarin je wilt werken.",
+    errorCodeNoTenant: "Je bent hier nog niet toegevoegd. Vraag een beheerder om je toe te voegen.",
+    errorCodeNotAMember: "Je hebt hier geen toegang meer. Kies een andere, of vraag het een beheerder.",
     errorCodeNotFound: "Dit item kon niet worden gevonden.",
     errorCodeConflict:
       "Dit botst met de huidige stand van zaken. Vernieuw de pagina en probeer het opnieuw.",

@@ -37,15 +37,13 @@ from terp.core import (
     operation,
     no_idempotency,
     route_policy,
+    app_wide,
 )
 from terp.core._internal.row_reader import bind_request_reader  # arch-allow-no-internal-imports: a redeemed ticket is the transport's authenticated caller, so each message it carries is served as that caller, the way the kernel's request binder serves a request (ADR 0238)
 from terp.core.handing_out import active_permission_model
 from terp.core.row_access import _serve
 
-from terp.capabilities.realtime.broker import (
-    SubscriptionEnded,
-    require_shared_broker as _require_shared_broker,
-)
+from terp.capabilities.realtime.broker import SubscriptionEnded, require_shared_broker as _require_shared_broker
 from terp.capabilities.realtime.channel import RealtimeChannel, get_channel
 from terp.capabilities.realtime.operations import (
     REALTIME_MINT_TICKET,
@@ -473,6 +471,7 @@ async def subscribe_websocket(
 module = ModuleSpec(
     name="realtime",
     router=router,
+    tenancy=app_wide(reason="a live channel asks for somebody's role in the app"),
     # Native EventSource/WebSocket constructors cannot attach the in-memory
     # bearer header, so the transport handshake is public at the HTTP layer
     # and authenticates by a 30-second, single-use ticket instead. The mint

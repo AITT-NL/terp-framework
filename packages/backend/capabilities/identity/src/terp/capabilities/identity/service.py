@@ -17,7 +17,7 @@ returns the one-call revocable ``get_principal`` the bundled stack wires by defa
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 
 from sqlmodel import Session, col, select
 
@@ -40,7 +40,7 @@ from terp.core import (
 )
 
 from terp.capabilities.identity.declared_role import declared_role
-from terp.capabilities.identity.models import FederatedIdentity, User
+from terp.capabilities.identity.models import FederatedIdentity, ServiceAccount, User
 from terp.capabilities.identity.service_accounts import ServiceAccountService
 
 
@@ -70,6 +70,22 @@ class IdentityService:
 
     def get_by_id(self, session: Session, user_id: uuid.UUID) -> User | None:
         return session.get(User, user_id)
+
+    def account_id(self, session: Session, email: str) -> uuid.UUID | None:
+        """The account with this address, for a package that keeps no accounts itself (ADR 0284)."""
+        user = self.get_by_email(session, email.strip())
+        return None if user is None else user.id
+
+    def account_names(self, session: Session, ids: Collection[uuid.UUID]) -> Mapping[uuid.UUID, str]:
+        """What to call each of *ids*: a person's address, or a service account's name.
+
+        Two queries for a page of them. One that is gone is not in the answer.
+        """
+        people = session.exec(select(User.id, User.email).where(col(User.id).in_(ids))).all()
+        machines = session.exec(
+            select(ServiceAccount.id, ServiceAccount.name).where(col(ServiceAccount.id).in_(ids))
+        ).all()
+        return {**dict(machines), **dict(people)}
 
     def authenticate(
         self, session: Session, email: str, password: str

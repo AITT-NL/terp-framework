@@ -199,6 +199,29 @@ def test_an_app_whose_reads_all_open_is_green_and_silent(tmp_path, monkeypatch):
     assert list(scratch.iterdir()) == []
 
 
+def test_the_reads_of_an_app_with_tenants_open_too(tmp_path):
+    """Whoever asks belongs to one, or a module that is per tenant would refuse each request (ADR 0284)."""
+    def says(module: tuple[str, str, str], tenancy: str) -> tuple[str, str, str]:
+        table, code, columns = module
+        return table, f"from terp.core import PER_TENANT, app_wide\n{code.replace('policy=Policy', f'tenancy={tenancy}, policy=Policy')}", columns
+
+    root = project(tmp_path, {
+        "regions": says(REGIONS, "PER_TENANT"), "tools": says(TOOLS, 'app_wide(reason="everybody shares them")'),
+    })
+    for name, was, now in (
+        ("app/main.py", "import TenantMiddleware", "import Memberships"),
+        ("app/main.py", "middleware=[Middleware(TenantMiddleware, resolve_tenant=tenant_from_bearer)]", "tenancy=Memberships(_identity)"),
+        ("control_plane/__init__.py", "from terp.core import ControlPlane", "from terp.capabilities.tenancy import TENANCY_OPERATIONS\nfrom terp.core import ControlPlane"),
+        ("control_plane/__init__.py", "*USERS_OPERATIONS,", "*USERS_OPERATIONS, *TENANCY_OPERATIONS,"),
+    ):
+        text = (root / name).read_text(encoding="utf-8")
+        assert was in text, (name, was)
+        (root / name).write_text(text.replace(was, now), encoding="utf-8")
+    code, output = reads(root, answer=100)
+    assert code == 0 and output.startswith("4 of the app's 4 reads and "), output
+    assert "\n" not in output, output
+
+
 def test_every_profile_runs_it():
     for name, checks in PROFILES.items():
         found = [check for check in checks if check.id == "backend-reads"]

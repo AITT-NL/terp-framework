@@ -16,7 +16,7 @@ import uuid
 
 from fastapi import APIRouter
 
-from terp.core import WriteSessionDep, ModuleSpec, Page, PaginationDep, Policy, SessionDep, operation
+from terp.core import WriteSessionDep, ModuleSpec, Page, PaginationDep, Policy, SessionDep, operation, app_wide
 
 from terp.capabilities.webhooks.operations import (
     WEBHOOKS_CREATE_SUBSCRIPTION,
@@ -104,6 +104,7 @@ def list_webhook_deliveries(
 module = ModuleSpec(
     name="webhooks",
     router=router,
+    tenancy=app_wide(reason="a webhook sends an event of the whole app to another system"),
     policy=Policy(read=WEBHOOKS_READ, write=WEBHOOKS_MANAGE),
 )
 

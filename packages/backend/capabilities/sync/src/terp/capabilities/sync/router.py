@@ -17,7 +17,7 @@ import uuid
 
 from fastapi import APIRouter
 
-from terp.core import ModuleSpec, Page, PaginationDep, Policy, SessionDep, operation
+from terp.core import ModuleSpec, Page, PaginationDep, Policy, SessionDep, operation, app_wide
 
 from terp.capabilities.sync.jobs import SYNC_PULL, SYNC_PUSH
 from terp.capabilities.sync.operations import (
@@ -98,6 +98,7 @@ def list_sync_mappings(
 module = ModuleSpec(
     name="sync",
     router=router,
+    tenancy=app_wide(reason="it shows how the app's connections to other systems are running"),
     jobs=(SYNC_PULL, SYNC_PUSH),
     policy=Policy(read=SYNC_READ, write=SYNC_READ),
 )
