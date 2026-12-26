@@ -98,10 +98,10 @@ export type TerpRouteSearchKey = Ungenerated extends true
  * error and a route that declares no search keys refuses the property. Before generating,
  * this is the loose shape.
  */
-export type TerpNavigateTarget = Ungenerated extends true
+export type TerpNavigateTarget = { replace?: boolean } & (Ungenerated extends true
   ? { to: string; params?: Record<string, string>; search?: Record<string, string | undefined> }
   : {
       [P in keyof TerpRouteTable & string]: (keyof TerpRouteTable[P] extends never
         ? { to: P; params?: undefined }
         : { to: P; params: TerpRouteTable[P] }) & { search?: TerpRouteSearch<P> };
-    }[keyof TerpRouteTable & string];
+    }[keyof TerpRouteTable & string]);

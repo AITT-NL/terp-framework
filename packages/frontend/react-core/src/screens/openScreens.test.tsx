@@ -50,6 +50,8 @@ interface App extends Partial<RenderTerpAppOptions> {
   nav?: NavItem[];
   /** What the API answers, by path. Everything else is a 404. */
   api?: Record<string, Answer>;
+  /** Views that no route has as its own. */
+  views?: Record<string, ComponentType>;
   rows?: [string, string][];
   /** Loads the entry file that the page names. */
   start?: (entry: string) => Promise<unknown>;
@@ -81,7 +83,7 @@ afterEach(async () => {
 });
 
 /** Start an app of *screens* and open every one of them. */
-async function open(screens: Screens, { nav, api = {}, rows = [], start, given, ...options }: App = {}): Promise<Found> {
+async function open(screens: Screens, { nav, api = {}, views = {}, rows = [], start, given, ...options }: App = {}): Promise<Found> {
   const { openScreens } = await part<typeof OpenScreens>("openScreens.ts");
   const { likeABrowser, ServedApi: Served } = await part<typeof ServedApi>("servedApi.ts");
   const found: Found = { done: false, red: [], notes: [], own: 0, ownOpened: 0, others: 0, threw: false };
@@ -104,7 +106,7 @@ async function open(screens: Screens, { nav, api = {}, rows = [], start, given, 
   });
   const desk = {
     manifest: { name: "desk", routes: all.map(({ route }) => route), nav: nav ?? [] },
-    views: Object.fromEntries(all.map(({ route, view }) => [route.view, view])),
+    views: { ...views, ...Object.fromEntries(all.map(({ route, view }) => [route.view, view])) },
   };
   await openScreens({
     page: PAGE, api: served, rows, root: "/nowhere", strays: [], lacking: [], moves, found, limit: 120_000, patience: 300,
@@ -732,6 +734,201 @@ describe("an id that was only guessed proves nothing", () => {
     const found = await open({ "/": Home, "/planning/:id": Works }, { rows });
     expect(found).toMatchObject({ red: [], notes: [expect.stringMatching(/^\/planning\/:id \(View1\).*: it throws ReferenceError: .*; not judged, it needs Worker, which /)] });
     expect(opened.size).toBe(1);
+  });
+});
+
+describe("a route that declares the kind of its value (ADR 0277)", () => {
+  const kind = (id: "integer" | "slug" | "uuid"): Partial<ModuleRoute> => ({ params: { id } });
+  /** A screen that keeps which values it was opened with. */
+  function keeps() {
+    const opened = new Set<string>();
+    const View = () => {
+      const id = useRouteParam("id" as never) as string;
+      useEffect(() => void opened.add(id), [id]);
+      return <Page title="Order">{id}</Page>;
+    };
+    return { opened, View };
+  }
+
+  it("is opened with the id of a row that has that kind, also when the table it names has none", async () => {
+    const rows: [string, string][] = [["/api/v1/orders/", ROW], ["/api/v1/numbers/", "7"], ["/api/v1/words/", "big-one"]];
+    const [number, any] = [keeps(), keeps()];
+    const found = await open({ "/": Home, "/orders/:id": [number.View, kind("integer")], "/planning/:id": [any.View, kind("uuid")] }, { rows });
+    expect(found).toMatchObject({ red: [], notes: [], own: 3, ownOpened: 3 });
+    expect([...number.opened, ...any.opened]).toEqual(["7", ROW]);
+  });
+
+  it("is named as not opened where no example row has such an id, and is not red", async () => {
+    const { View, opened } = keeps();
+    const found = await open({ "/": Home, "/orders/:id": [View, kind("integer")], "/planning/:id": [View, kind("integer")] }, { rows: [["/api/v1/orders/", ROW]] });
+    const why = "not opened, no example row fits it: it declares id as integer, and no id of an example row is one. A link on a screen leads this check to it";
+    expect(found).toMatchObject({
+      red: [], own: 3, ownOpened: 1, unopened: ["/orders/:id", "/planning/:id"],
+      notes: [`/orders/:id (View1): ${why}`, `/planning/:id (View2): ${why}`],
+    });
+    expect(opened.size).toBe(0);
+  });
+
+  it("does not open for a link that gives it another kind of value, which is red once", async () => {
+    const { View, opened } = keeps();
+    const Links = () => <Page title="Links">{[0, 1, 2].map((place) => <Link key={place} to={`/orders/${place}` as never}>{`Row ${place}`}</Link>)}</Page>;
+    const found = await open({ "/": Links, "/orders/:id": [View, kind("uuid")] }, { rows: [["/api/v1/orders/", ROW]] });
+    expect(only(found)).toMatchObject({
+      what: "a link gives /orders/:id a value for id that is no uuid, so its screen does not open",
+      on: ['"Row 0" (/orders/0) on / (View0)', '"Row 1" (/orders/1) on / (View0)', '"Row 2" (/orders/2) on / (View0)'],
+    });
+    expect([...opened]).toEqual([ROW]);
+    expect(found.ownOpened).toBe(2);
+  });
+
+  it("does not open for a row that leads to another kind of value, which is red in the same words", async () => {
+    const List = () => <Orders onRowClick={() => window.history.pushState(null, "", "/orders/1")} />;
+    const found = await open({ "/": Home, "/list": List, "/orders/:id": [keeps().View, kind("uuid")] }, { rows: [["/api/v1/orders/", ROW]] });
+    expect(only(found)).toMatchObject({
+      what: "it gives /orders/:id a value for id that is no uuid, so its screen does not open", on: ["the first row on /list (View1)"],
+    });
+    expect(found.ownOpened).toBe(3);
+  });
+
+  it("is not judged where the link has the text of an example row", async () => {
+    const api = { "/api/v1/articles/": { items: [{ id: ROW, name: "Example 1" }] } };
+    const Links = () => <Page title="Links"><Link to={"/articles/Example%201" as never}>Read</Link><Asks path="/api/v1/articles/" /></Page>;
+    const found = await open({ "/": Links, "/articles/:id": [keeps().View, kind("slug")] }, { api });
+    expect(found.red).toEqual([]);
+    expect(found.notes).toEqual([
+      '"Read" (/articles/Example%201) on / (View0): a link gives /articles/:id a value for id that is no slug, so its screen does not open; not judged, that value is the text of an example row',
+      "/articles/:id (View1): not opened, no example row fits it",
+    ]);
+  });
+
+  it("is not judged where the screen joins the text of an example row to another value for a slug", async () => {
+    const api = { "/api/v1/articles/": { items: [{ id: ROW, year: 2026, name: "Example 1", unit: " ", none: "-" }] } };
+    const Links = () => (
+      <Page title="Links">
+        <Link to={"/articles/2026-Example%201" as never}>Read</Link>
+        <Link to={"/articles/2026-no%20slug" as never}>Written</Link>
+        <Link to={"/orders/2026-Example%201" as never}>Never an id</Link>
+        <Asks path="/api/v1/articles/" />
+      </Page>
+    );
+    const { View } = keeps();
+    const found = await open({ "/": Links, "/articles/:id": [View, kind("slug")], "/orders/:id": [View, kind("uuid")] }, { api });
+    expect(found.red.map(({ on }) => on)).toEqual([
+      ['"Written" (/articles/2026-no%20slug) on / (View0)'], ['"Never an id" (/orders/2026-Example%201) on / (View0)'],
+    ]);
+    expect(found.notes).toContain(
+      '"Read" (/articles/2026-Example%201) on / (View0): a link gives /articles/:id a value for id that is no slug, so its screen does not open; not judged, that value holds the text of an example row',
+    );
+  });
+
+  it.each([
+    ["/projects/templates/settings", "/projects/:id/settings", "/projects/templates/:tab"],
+    ["/areas/north/map", "/:id/north/map", "/areas/:name/:view"],
+    ["/files/a/b", "/files/$", "/files/:folder/:id"],
+  ])("is asked of the route that the router opens for %s", async (address, one, other) => {
+    const Links = () => <Page title="Links"><Link to={address as never}>Go</Link></Page>;
+    const screens: Record<string, ReturnType<typeof keeps>["View"]> = {};
+    const opened: string[] = [];
+    for (const path of [one, other]) {
+      screens[path] = () => {
+        const { pathname } = useRouterState({ select: (state) => state.location });
+        useEffect(() => void opened.push(`${path} for ${pathname}`), [pathname]);
+        return <Page title="Here">{path}</Page>;
+      };
+    }
+    // Only the route that does not open declares a kind, and the address has another one for it.
+    const declares = one.includes(":id") ? { [one]: [screens[one]!, kind("uuid")] as Screens[string] } : { [one]: screens[one]! };
+    const found = await open({ "/": Links, ...declares, [other]: screens[other]! });
+    expect(found.red).toEqual([]);
+    expect(opened).toContain(`${other} for ${address}`);
+    expect(opened).not.toContain(`${one} for ${address}`);
+    expect(found.unopened).not.toContain(other);
+  });
+
+  it("is red where the value stands in the source, or is a number or an id of the row", async () => {
+    const api = { "/api/v1/articles/": { items: [{ id: ROW, number: 7, name: "Example 1" }] } };
+    const Links = () => (
+      <Page title="Links">
+        <Link to={"/articles/The%20first" as never}>Written</Link>
+        <Link to={"/orders/7" as never}>Its number</Link>
+        <Link to={`/numbers/${ROW}` as never}>Its id</Link>
+        <Asks path="/api/v1/articles/" />
+      </Page>
+    );
+    const { View } = keeps();
+    const found = await open({
+      "/": Links, "/articles/:id": [View, kind("slug")], "/orders/:id": [View, kind("uuid")], "/numbers/:id": [View, kind("integer")],
+    }, { api });
+    expect(found.red.map(({ on }) => on)).toEqual([
+      ['"Written" (/articles/The%20first) on / (View0)'], ['"Its number" (/orders/7) on / (View0)'], ['"Its id" (/numbers/<id>) on / (View0)'],
+    ]);
+  });
+
+  describe("and has a view for an address with another kind of value", () => {
+    const recovers = (view: ComponentType, id: "integer" | "uuid" = "uuid", screens: Screens = {}): Screens => ({
+      "/": () => <Page title="Links"><Link to={"/orders/3" as never}>Old</Link></Page>,
+      "/orders/:id": [view, { ...kind(id), invalidParamsView: "Older" }], ...screens,
+    });
+
+    const LEADS = "a link on / (View0) gives /orders/:id a value for id that is no uuid: it opens Older, the view for such an address, and not View1";
+
+    it("is told once of a list whose links all lead to that view", async () => {
+      const Older = () => <Page title="Older link">Choose it again</Page>;
+      const List = () => <Page title="Links">{[0, 1, 2].map((place) => <Link key={place} to={`/orders/${place}` as never}>{`Row ${place}`}</Link>)}</Page>;
+      const found = await open({ ...recovers(keeps().View), "/": List }, { views: { Older }, rows: [["/api/v1/orders/", ROW]] });
+      expect(found).toMatchObject({ red: [], notes: [LEADS], own: 2, ownOpened: 2 });
+    });
+
+    it("is told once, also of a link that stands on every screen", async () => {
+      const Older = () => <Page title="Older link"><Link to={"/orders/3" as never}>Old</Link></Page>;
+      const found = await open(recovers(keeps().View, "uuid", { "/list": recovers(Home)["/"]! }), { views: { Older }, rows: [["/api/v1/orders/", ROW]] });
+      expect(found).toMatchObject({ red: [], notes: [LEADS], own: 3, ownOpened: 3 });
+    });
+
+    it("does not open that view with the text of an example row, for that text is made up", async () => {
+      const api = { "/api/v1/articles/": { items: [{ id: ROW, name: "Example 1" }] }, "/api/v1/old/Example 1": refused(422, "Not a number") };
+      const Links = () => <Page title="Links"><Link to={"/articles/Example%201" as never}>Read</Link><Asks path="/api/v1/articles/" /></Page>;
+      const Older = vi.fn(() => <Asks path="/api/v1/old/Example 1" title="Older" />);
+      const found = await open({ "/": Links, "/articles/:id": [keeps().View, { ...kind("slug"), invalidParamsView: "Older" }] }, { api, views: { Older }, rows: [["/api/v1/articles/", ROW]] });
+      expect(found).toMatchObject({ red: [], own: 2, ownOpened: 2 });
+      expect(found.notes).toEqual([
+        '"Read" (/articles/Example%201) on / (View0): a link gives /articles/:id a value for id that is no slug, so its screen does not open; not judged, that value is the text of an example row',
+      ]);
+      expect(Older).not.toHaveBeenCalled();
+    });
+
+    it("counts as opened only when its own view was", async () => {
+      const { View, opened } = keeps();
+      const Older = vi.fn(() => <Page title="Older link">Choose it again</Page>);
+      const without = await open(recovers(View), { views: { Older } });
+      expect(Older).toHaveBeenCalled();
+      expect(without).toMatchObject({ red: [], own: 2, ownOpened: 1, unopened: ["/orders/:id"], notes: [LEADS, "/orders/:id (View1): not opened, no example row fits it"] });
+      window.history.replaceState(null, "", "/");
+      expect(await open(recovers(View), { views: { Older }, rows: [["/api/v1/orders/", ROW]] })).toMatchObject({ red: [], notes: [LEADS], own: 2, ownOpened: 2 });
+      expect([...opened]).toEqual([ROW]);
+    });
+
+    it("is red when that view breaks", async () => {
+      const Breaks = () => { throw new Error("It breaks."); };
+      const found = await open(recovers(keeps().View), { views: { Older: Breaks } });
+      expect(only(found)).toMatchObject({ what: "it throws Error: It breaks.", on: ['/orders/3, from "Old" on / (View0)'] });
+      expect(found).toMatchObject({ ownOpened: 1, unopened: ["/orders/:id"] });
+    });
+
+    it("counts when that view leads to the right address", async () => {
+      const { View, opened } = keeps();
+      const Finds = () => <Page title="Older link"><Navigate to={`/orders/${OTHER}` as never} replace /></Page>;
+      expect(await open(recovers(View), { views: { Older: Finds } })).toMatchObject({ red: [], notes: [LEADS], own: 2, ownOpened: 2 });
+      expect([...opened]).toEqual([OTHER]);
+    });
+
+    it("does not count when that view leads on to another screen, and is still opened with a row", async () => {
+      const { View, opened } = keeps();
+      const Leaves = () => <Navigate to={`/people/${OTHER}` as never} replace />;
+      const found = await open(recovers(View, "uuid", { "/people/:personId": Home }), { views: { Older: Leaves }, rows: [["/api/v1/orders/", ROW]] });
+      expect(found).toMatchObject({ red: [], own: 3, ownOpened: 3, unopened: [] });
+      expect([...opened]).toEqual([ROW]);
+    });
   });
 });
 

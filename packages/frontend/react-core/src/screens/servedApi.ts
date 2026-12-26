@@ -112,6 +112,11 @@ export class ServedApi {
     return this.values.has(text);
   }
 
+  /** Whether *text* holds a value of an answer that *counts*. */
+  toldWithin(text: string, counts: (value: string) => boolean): boolean {
+    return [...this.values].some((value) => value !== "" && text.includes(value) && counts(value));
+  }
+
   /** Whether *word* is one of the words of such a value, as "Big" is of "Big order". */
   toldWord(word: string): boolean {
     return [...this.values].some((value) => wordsOf(value).includes(word));

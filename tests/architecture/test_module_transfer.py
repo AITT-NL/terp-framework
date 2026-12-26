@@ -333,8 +333,10 @@ def test_bad_translation_inventory(project, value, issue):
         transfer.add_plan(target, bundle)
 
 
-def test_frontend_collision_stops_add_before_files_change(project, monkeypatch):
+@pytest.mark.parametrize("command", ["terp-routes", "terp-routes --require-params"])
+def test_frontend_collision_stops_add_before_files_change(project, monkeypatch, command):
     bundle, target = exported(project)
+    write(target, "frontend/package.json", json.dumps({"scripts": {"routes": command}}))
     calls = []
 
     def collision(argv, **kwargs):

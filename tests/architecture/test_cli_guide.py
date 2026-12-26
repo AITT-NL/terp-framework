@@ -720,6 +720,15 @@ def test_the_frontend_guide_says_not_to_offer_what_a_person_may_not_do() -> None
         assert f'"{heading}"' in guide(topic) and "terp guide frontend" in guide(topic)
 
 
+def test_the_frontend_guide_declares_the_kind_of_a_route_parameter() -> None:
+    """A new app's route table is refused without it, so the guide's own example has it."""
+    text = " ".join(guide("frontend").split())
+    assert '{ path: "/records/:recordId", view: "RecordDetail", params: { recordId: "uuid" } }' in text
+    assert 'params: { recordId: routeParam("uuid", row.id) }' in text
+    for kind in ("uuid", "integer", "slug", "string"):
+        assert f"{kind}" in text.split("ADR 0277", 1)[1][:600]
+
+
 def test_the_frontend_guide_types_a_client_call_instead_of_casting_it(tmp_path: pathlib.Path) -> None:
     """Each printed call has the address and the parameters of a route a new module has.
 
