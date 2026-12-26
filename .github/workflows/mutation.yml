@@ -1,19 +1,31 @@
 name: mutation
 
-# The framework's full mutation run (ADR 0232 decision 10). A change to an app is asked about
-# the lines it writes (`diff-mutation`); the framework's own suite is asked about every line,
-# here, weekly, because a full run costs hours that no single pull request should pay. Each
-# package runs in shards (`tools/framework_mutation.py`), and the last job holds the mutants
-# no test detects, per package, to `tools/mutation-record.json`: more is red and names the
-# functions that hold them, and the record only shrinks.
+# The framework asks its own suite once a week: which change to the code main gained would no test
+# notice (ADR 0274)? `question` finds the commit to ask from, `ask` asks each package, and `tell`
+# adds them up. The run is red only when a package could not answer. What no test notices is one
+# GitHub issue, which `tell` brings up to date. No pull request waits for any of this.
 #
-# It runs without a PostgreSQL server: the tests that need one skip, on every run alike, so the
-# counts compare from one run to the next.
+# mutmut asks the five Python packages, and Stryker the three of the front end. Only their rows
+# install Node and Stryker, and no pull request installs Stryker.
+#
+# By hand it asks one package or all of them, the same lines or, with `whole`, every line of code.
+# The outcome is then in the summary of the run only: it changes neither the issue nor the commit
+# the next scheduled run asks from.
 
 on:
   schedule:
     - cron: "17 2 * * 6"
   workflow_dispatch:
+    inputs:
+      package:
+        description: The package to ask
+        type: choice
+        options: [all, core, capabilities, migrations, arch, cli, contract, eslint-boundaries, react-core]
+        default: all
+      whole:
+        description: Ask every line of code, not only what main gained (hours)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,33 +34,76 @@ concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
 
+env:
+  PACKAGES: >-
+    ${{ (inputs.package || 'all') != 'all' && format('["{0}"]', inputs.package)
+    || '["core", "capabilities", "migrations", "arch", "cli", "contract", "eslint-boundaries", "react-core"]' }}
+  FRONTEND: '["contract", "eslint-boundaries", "react-core"]'
+
 jobs:
-  shard:
+  question:
     runs-on: ubuntu-latest
-    timeout-minutes: 345
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { package: core, shard: 0 }
-          - { package: core, shard: 1 }
-          - { package: arch, shard: 0 }
-          - { package: arch, shard: 1 }
-          - { package: cli, shard: 0 }
-          - { package: cli, shard: 1 }
-          - { package: cli, shard: 2 }
-          - { package: cli, shard: 3 }
-          - { package: migrations, shard: 0 }
-          - { package: capabilities, shard: 0 }
-          - { package: capabilities, shard: 1 }
-    env:
-      UV_PYTHON: "3.15"
-      PACKAGE: ${{ matrix.package }}
-      SHARD: ${{ matrix.shard }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      packages: ${{ steps.packages.outputs.packages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Name the packages
+        id: packages
+        run: echo "packages=$PACKAGES" >> "$GITHUB_OUTPUT"
+
+      - name: Find what to ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 tools/mutation_report.py since --question mutation-question/question.json
+
+      - name: Keep the question
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-question
+          path: mutation-question/question.json
+          if-no-files-found: error
+          overwrite: true # a job that is run again
+
+  ask:
+    needs: question
+    runs-on: ubuntu-latest
+    # A run by hand of a whole package may take what GitHub gives one job. The tool stops first in
+    # both cases, and still writes what it found.
+    timeout-minutes: ${{ inputs.whole && 350 || 260 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.question.outputs.packages) }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: terp
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      UV_PYTHON: "3.15"
+      TERP_TEST_POSTGRES_URL: postgresql+psycopg://postgres:terp@localhost:5432/postgres
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -58,44 +113,87 @@ jobs:
       - name: Set up Python
         run: uv python install 3.15
 
-      # The tool tells mutmut to stop after --minutes and writes what it found, well inside the
-      # step's own limit: a shard that outgrows its time still uploads its results, and the
-      # record job names it as unfinished. A step stopped at its limit would write none.
-      - name: Run the shard
-        timeout-minutes: 330
-        run: >-
-          uv run python tools/framework_mutation.py run --package "$PACKAGE" --shard "$SHARD"
-          --work .mutation --minutes 300
+      - name: Set up Node
+        if: ${{ contains(fromJSON(env.FRONTEND), matrix.package) }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
 
-      - name: Keep the shard's results
-        if: always()
+      - name: Install the front end
+        if: ${{ contains(fromJSON(env.FRONTEND), matrix.package) }}
+        run: npm ci
+
+      - name: Install Stryker beside it
+        if: ${{ contains(fromJSON(env.FRONTEND), matrix.package) }}
+        run: uv run python tools/frontend_mutation.py
+
+      - name: Read the question
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutation-question
+          path: mutation-question
+
+      - name: Ask what main gained
+        if: ${{ !inputs.whole }}
+        timeout-minutes: 252
+        run: >-
+          uv run python tools/framework_mutation.py run --package "$PACKAGE"
+          --question mutation-question/question.json --minutes 240
+
+      - name: Ask the whole package
+        if: ${{ inputs.whole }}
+        timeout-minutes: 340
+        run: uv run python tools/framework_mutation.py run --package "$PACKAGE" --whole --minutes 325
+
+      # The folder's name has no dot: the upload leaves a hidden folder out and says nothing.
+      - name: Keep what was found
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutation-${{ matrix.package }}-${{ matrix.shard }}
-          path: .mutation/results-*.json
-          if-no-files-found: ignore
+          name: mutation-results-${{ matrix.package }}
+          path: mutation-results/
+          if-no-files-found: error
+          overwrite: true # a job that is run again
           retention-days: 90
 
-  record:
-    needs: shard
-    if: always()
+  tell:
+    needs: [question, ask]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write # the one issue that lists what no test notices
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-
-      - name: Gather the shards' results
+      - name: Gather the question and the results
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: mutation-*
-          path: .mutation
+          path: mutation-results
           merge-multiple: true
 
-      - name: Hold each package to its record
-        run: uv run python tools/framework_mutation.py check --results .mutation
+      - name: Add them up
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event_name == 'schedule' && '--issue' || '' }}
+        run: >-
+          python3 tools/mutation_report.py tell --question mutation-results/question.json
+          --results mutation-results --packages "$PACKAGES" ${ISSUE:+"$ISSUE"}
+
+      - name: Keep what is open
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-open
+          path: mutation-results/open.json
+          if-no-files-found: error
+          overwrite: true # a job that is run again
+          retention-days: 90

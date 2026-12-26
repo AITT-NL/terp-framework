@@ -170,12 +170,19 @@ jobs:
           uv run --no-sync pytest
           tests/architecture/test_persistence_isolation.py
           tests/architecture/test_worker_transactions.py
+          tests/architecture/test_backend_reads_judgement.py
           tests/architecture/test_sync.py
           tests/architecture/test_sync_transactions.py
           tests/architecture/test_sync_custody.py
           tests/architecture/test_refresh_concurrency_postgres.py
           tests/architecture/test_object_authz.py
           tests/architecture/test_session_write_guard.py
+          tests/architecture/test_core_table_reads.py
+          tests/architecture/test_entity_place_scope.py
+          tests/architecture/test_related_row_scope.py
+          tests/architecture/test_later_load_scope.py
+          tests/architecture/test_shared_table_scope.py
+          tests/architecture/test_audit_retention_command.py
           tests/architecture/test_reference_scope.py
           tests/architecture/test_egress.py
           tests/architecture/test_egress_limits.py
@@ -293,15 +300,26 @@ jobs:
         run: >-
           uv run pytest -q
           tests/architecture/test_migrations_conformance.py
+          tests/architecture/test_database_log.py
           tests/architecture/test_index_replacements.py::test_populated_corpus_accepts_the_split_on_each_database
           tests/architecture/test_audit_activity.py
+          tests/architecture/test_audit_retention_command.py
+          tests/architecture/test_audit_retention_guard.py
+          tests/architecture/test_audit_retention_removal.py
           tests/architecture/test_aggregation.py
           tests/architecture/test_core_table_reads.py
+          tests/architecture/test_entity_place_scope.py
+          tests/architecture/test_related_row_scope.py
+          tests/architecture/test_later_load_scope.py
+          tests/architecture/test_shared_table_scope.py
           tests/architecture/test_personal_data.py
           tests/architecture/test_refused_delete.py
           tests/architecture/test_refused_write_records.py
           tests/architecture/test_required_values.py
           tests/architecture/test_create_many.py
+          tests/architecture/test_storable_values.py
+          tests/architecture/test_late_refusals.py
+          tests/architecture/test_files.py::test_a_filename_the_server_cannot_keep_is_refused_and_leaves_no_file
           tests/architecture/test_declared_archive.py
           tests/architecture/test_declared_calculations.py
           tests/architecture/test_declared_rounding.py
@@ -309,6 +327,7 @@ jobs:
           tests/fixtures/expense/tests/test_expense_operation.py
           tests/architecture/test_rules_surface_review.py
           tests/architecture/test_rule_data.py
+          tests/architecture/test_rule_guide_examples.py
           tests/architecture/test_declared_invariants.py
           tests/architecture/test_declared_comparisons.py
           tests/architecture/test_date_distances.py
@@ -332,6 +351,7 @@ jobs:
           apps/example/tests/test_quotes_rules.py
           tests/architecture/test_write_report.py
           tests/architecture/test_utc_datetime.py
+          tests/architecture/test_waiting_for_a_connection.py
           tests/architecture/test_readiness_postgres.py
           tests/architecture/test_schema_window.py
           tests/architecture/test_seed_checksum.py
@@ -340,6 +360,8 @@ jobs:
           tests/architecture/test_sync_custody.py
           tests/architecture/test_cli_reseal_json.py
           tests/architecture/test_cli_reseal_batches.py
+          tests/outside/test_recorded_answers.py
+          tests/outside/test_same_moment.py
 
   # The signer image (ADR 0187 decision 6): the operator's own toolchain `terp release sign`
   # runs from, built from this commit's wheels and the lock's hashes, and run. Nothing here
@@ -634,6 +656,9 @@ jobs:
           # is grown: a fresh render was red here once, over the template's own seed
           # module, and only the hub variant ran deptry, after it had been grown.
           uv run deptry .
+          # The first run of ty from the wheels and the render's own dev group (ADR 0256): the
+          # check is red without its settings file, without ty and for a wrong call.
+          uv run terp verify --only backend-calls
 
       # diff-mutation (ADR 0232) as a generated app's CI runs it: the render's whole suite in
       # mutmut's copy, its architecture-gate module left out, over a change planted here. A
@@ -884,6 +909,58 @@ jobs:
           # frontend lint refuses the probe's static strings) judges what was rendered.
           rm src/confirm-dialog.acceptance.test.tsx
 
+      # The step above ran the template's main.test.tsx in every layout: the app opens, up to the page
+      # to sign in. No other check of the full profile opens it, so one that stops before that page,
+      # or on it, has to be red there, with the sentence that says what is wrong.
+      - name: See an app that does not open refused by its own tests
+        if: matrix.variant == 'default-blank'
+        working-directory: /tmp/acceptance-app/frontend
+        run: |
+          set -euo pipefail
+          # $1: what the red tests say. Outside GITHUB_ACTIONS, where vitest would put the failure
+          # that is wanted here on the page of this green job, and without the colours that CI turns
+          # on, which stand between the words looked for below.
+          refused() {
+            if env -u GITHUB_ACTIONS NO_COLOR=1 npm test > /tmp/does-not-open.txt 2>&1; then
+              echo "an app that does not open passed its own tests: $1" >&2
+              exit 1
+            fi
+            # The test itself fails, too: one that does not wait for the page passes, and the error
+            # that comes after it makes the run red all the same.
+            for said in 'FAIL  src/main.test.tsx' "$1"; do
+              grep -qF "$said" /tmp/does-not-open.txt || { cat /tmp/does-not-open.txt; exit 1; }
+            done
+          }
+          cp index.html layout-contract.json src/main.tsx /tmp/
+          node -e '
+            const fs = require("node:fs");
+            const declared = JSON.parse(fs.readFileSync("layout-contract.json", "utf8"));
+            declared.shell = { ...declared.shell, navPlacement: "top" };
+            fs.writeFileSync("layout-contract.json", JSON.stringify(declared));
+          '
+          refused 'shell.navPlacement is "top"'
+          cp /tmp/layout-contract.json layout-contract.json
+
+          # A page to sign in of the app's own, which breaks: only a test that gets that far meets it.
+          # Nothing opened until then: not the text that index.html shows, nor an element around the
+          # page that is still empty.
+          sed -i 's|<div id="root"></div>|<div id="root">Loading</div>|' index.html
+          grep -qF '<div id="root">Loading</div>' index.html
+          echo 'export default function SignIn(): never { throw new Error("this page to sign in breaks"); }' > src/SignIn.tsx
+          sed -i -e '1i import { lazy, Suspense } from "react";\nconst SignIn = lazy(() => import("./SignIn"));' \
+            -e 's|^renderTerpApp({$|&\n  login: <main><Suspense><SignIn /></Suspense></main>,|' src/main.tsx
+          grep -q '<SignIn />' src/main.tsx
+          refused 'this page to sign in breaks'
+          cp /tmp/index.html index.html
+          cp /tmp/main.tsx src/main.tsx
+          rm src/SignIn.tsx
+
+          # An index.html that does not start the app. Vite builds this one, too: it only warns that
+          # the app is not in it.
+          sed -i 's| type="module"||' index.html
+          refused 'index.html starts the app'
+          cp /tmp/index.html index.html
+
       # frontend-diff-mutation (ADR 0232) as a generated app's CI runs it: Stryker and its vitest
       # runner from the template's own devDependencies, Terp's configuration, over changes made
       # here. A module `terp new module` writes is green as it stands, or every pull request that
@@ -983,6 +1060,52 @@ jobs:
           done
           rm -rf frontend/src/modules/limits .git
 
+      # frontend-screens (ADR 0257): every screen of the rendered app, on the app's own API. Only
+      # here do the packed package, whose test opens the screens from node_modules, the template
+      # and the check meet. Every route of every variant opens. In the hub variant, which has a
+      # module of its own by now, a request without its id is red, with the file and the line, and
+      # so is a button that sends what somebody with the lowest role may not do (ADR 0272).
+      - name: Run frontend-screens over the rendered app
+        if: matrix.variant != 'api-only'
+        working-directory: /tmp/acceptance-app
+        env:
+          UV_FIND_LINKS: /tmp/terp-wheels
+        run: |
+          set -euo pipefail
+          uv run terp verify --profile full --only frontend-screens --format json \
+            > /tmp/frontend-screens.json || { cat /tmp/frontend-screens.json; exit 1; }
+          # As many opened as there are, and at least one.
+          grep -E '"([1-9][0-9]*) of the app.s \1 routes and [1-9][0-9]* of the framework.s opened' \
+            /tmp/frontend-screens.json || { cat /tmp/frontend-screens.json; exit 1; }
+          if [ "${{ matrix.variant }}" = hub-all-capabilities ]; then
+            list=frontend/src/modules/switch/SwitchList.tsx
+            cp "$list" /tmp/SwitchList.tsx
+            sed -i -e 's/ResourceList, useResource }/ResourceList, unwrap, useResource, useTerpClient }/' \
+              -e 's#^  const resource = .*#  const client = useTerpClient<never>() as any;\n  const resource = useResource<{ id: string; name: string }, string>({\n    list: async () => unwrap<any>(await client.GET("/api/v1/switch/{item_id}", {})),\n  });#' \
+              "$list"
+            # `terp verify` writes a check's report to stderr.
+            if uv run terp verify --profile full --only frontend-screens > /tmp/frontend-screens-red.txt 2>&1; then
+              cat /tmp/frontend-screens-red.txt
+              echo "a request without its id passed frontend-screens" >&2
+              exit 1
+            fi
+            grep -F "GET /api/v1/switch/{item_id} still holds a name in braces" /tmp/frontend-screens-red.txt
+            grep -E "frontend/src/modules/switch/SwitchList.tsx:[0-9]+$" /tmp/frontend-screens-red.txt
+            cp /tmp/SwitchList.tsx "$list"
+            sed -i -e 's/import { OverviewPage, /import { Button, OverviewPage, useTerpClient, /' \
+              -e 's#^  const resource = .*#  const client = useTerpClient<never>() as any;\n&#' \
+              -e 's#<OverviewPage title={moduleTitle}>#<OverviewPage title={moduleTitle} actions={<Button onClick={async () => { await client.POST("/api/v1/switch/", { body: { name: "Hall" } }); }}>Save</Button>}>#' \
+              "$list"
+            if uv run terp verify --profile full --only frontend-screens > /tmp/frontend-screens-red.txt 2>&1; then
+              cat /tmp/frontend-screens-red.txt
+              echo "a button that is always refused passed frontend-screens" >&2
+              exit 1
+            fi
+            grep -F 'the button "Save" sends POST /api/v1/switch/, which needs the role editor' /tmp/frontend-screens-red.txt
+            grep -E "frontend/src/modules/switch/SwitchList.tsx:[0-9]+$" /tmp/frontend-screens-red.txt
+            mv /tmp/SwitchList.tsx "$list"
+          fi
+
       # The generated workbench publishes its host ports through REQUIRED variables
       # (ADR 0134), and the generated CI's conformance job had never assigned them, so
       # `docker compose up` refused before anything ran. Nothing here started that stack,
@@ -1074,9 +1197,10 @@ jobs:
         run: uv run python tools/copier_round_trip.py --copier "uvx copier"
 
       # The reference app is held to `terp verify` itself, not to a list restated here: the
-      # quick profile is every static check (env seams, the workbench declaration, deploy
-      # safety, production readiness, the gate over all three source roots, the declared
-      # package boundaries, the frontend's). The steps above already ran the rest of `full`.
+      # quick profile is every read of the app opened once and every static check (env seams, the
+      # workbench declaration, deploy safety, production readiness, the gate over all three source
+      # roots, the declared package boundaries, the frontend's). The steps above already ran the
+      # rest of `full`.
       - name: Hold the reference app to its own verify profile (reference)  # zizmor: ignore[adhoc-packages]
         if: matrix.variant == 'reference'
         working-directory: /tmp/acceptance-app

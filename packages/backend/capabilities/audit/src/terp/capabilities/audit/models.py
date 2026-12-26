@@ -1,10 +1,15 @@
-"""The append-only audit log table — the durable record behind the core seam.
+"""The append-only audit log table — the durable record behind the core seam — and how long it is kept.
 
 A row is one immutable fact: *actor* performed *action* on *target* during request
 *request_id*, at *created_at*. It is written **only** by
 :func:`terp.capabilities.audit.sink.persist_audit` (the sink ``create_app`` wires
-into the core audit seam) and never updated or deleted, so it can answer "who did
-what, when" long after the fact.
+into the core audit seam) and never updated, so it can answer "who did what, when" long
+after the fact. A row is deleted only when the app declares ``AuditPolicy(retention_days=...)``
+and the row is older than that; without a declared value every row stays (ADR 0268). The
+database refuses everything else.
+
+:class:`AuditRetention` holds the number the database goes by. ``terp migrate upgrade`` writes
+it, as the owner of the tables, and the database refuses it to every other role.
 
 Append-only by design, it composes :class:`~terp.core.UUIDPrimaryKeyMixin` rather
 than ``BaseTable``: there is no ``updated_at`` (rows never change) and no
@@ -23,10 +28,10 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 
-from sqlalchemy import JSON
+from sqlalchemy import JSON, CheckConstraint
 from sqlmodel import Column, Field, SQLModel
 
-from terp.core import RowAccess, UtcDateTime, UUIDPrimaryKeyMixin
+from terp.core import BaseTable, RowAccess, UtcDateTime, UUIDPrimaryKeyMixin
 
 
 def _utc_now() -> datetime:
@@ -57,4 +62,20 @@ class AuditEvent(UUIDPrimaryKeyMixin, SQLModel, table=True):  # arch-allow-table
     )
 
 
-__all__ = ["AuditEvent"]
+class AuditRetention(BaseTable, table=True):
+    """At most one row: how long the audit log is kept, as the owner recorded it (ADR 0268)."""
+
+    __tablename__ = "audit_retention"
+    row_access: ClassVar[RowAccess] = RowAccess.shared(
+        reason="one setting of the whole app, written by terp migrate upgrade and nobody else"
+    )
+    # A thousand years: a round limit, well within what both databases can count back from today.
+    __table_args__ = (CheckConstraint("days BETWEEN 1 AND 365000", name="days"),)
+
+    #: A row of the audit log may be deleted when it is older than this.
+    days: int
+    #: No row may be deleted before this moment.
+    starts_at: datetime = Field(sa_column=Column(UtcDateTime(), nullable=False))
+
+
+__all__ = ["AuditEvent", "AuditRetention"]

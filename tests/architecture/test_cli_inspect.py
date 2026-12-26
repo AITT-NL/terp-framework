@@ -345,8 +345,14 @@ def test_render_json_covers_non_default_platform_policies() -> None:
     }
     assert payload["security"]["rate_limit"]["enabled"] is False
     assert payload["schedules"] == [
-        {"name": "billing.nightly", "cron": "0 2 * * *", "job": "billing.sync", "misfire": "skip"}
-    ], "the declared misfire policy travels with the schedule (ADR 0191)"
+        {
+            "name": "billing.nightly",
+            "cron": "0 2 * * *",
+            "timezone": "UTC",
+            "job": "billing.sync",
+            "misfire": "skip",
+        }
+    ], "the declared zone and misfire policy travel with the schedule (ADR 0191, ADR 0281)"
     assert payload["job_system_actor"] is True
 
 
@@ -449,11 +455,11 @@ def test_render_text_covers_non_default_platform_policies() -> None:
         ),
     )
     rendered = _render_text(plane, [])
-    assert "retention=90 days" in rendered
+    assert "retention=90 days, older rows are removed" in rendered
     assert "RELAXED (kiosk PINs)" in rendered
     assert "cors allow https://app.example" in rendered
     assert "rate_limit DISABLED" in rendered
-    assert "billing.nightly  0 2 * * *  -> billing.sync  misfire=skip" in rendered
+    assert "billing.nightly  0 2 * * * UTC  -> billing.sync  misfire=skip" in rendered
 
     disabled = ControlPlane(
         audit=AuditPolicy.disabled(reason="prototype spike"),

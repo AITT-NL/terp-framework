@@ -14,6 +14,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterator
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from fastapi import FastAPI
@@ -395,16 +396,23 @@ def test_authenticate_refusals_burn_a_dummy_verify(
         assert len(burned) == 3
 
 
-def test_verify_password_dummy_builds_lazily_and_reuses_the_hash() -> None:
+def test_verify_password_dummy_builds_lazily_and_reuses_the_hash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One hash for all refusals: hashing on each would make a refusal cost more than a check.
+
+    Counted on a stand-in: a test session keeps the hasher's answers (ADR 0261), so a hash that
+    is built again is the same string.
+    """
     from terp.capabilities.auth import hashing
 
-    # Reset the lazy cache so both branches are exercised deterministically.
-    hashing._dummy_hash = None
+    hasher = Mock()
+    monkeypatch.setattr(hashing, "_password_hash", hasher)
+    monkeypatch.setattr(hashing, "_dummy_hash", None)
     hashing.verify_password_dummy()  # first call builds the dummy hash
-    built = hashing._dummy_hash
-    assert built is not None
+    assert hashing._dummy_hash is hasher.hash.return_value
     hashing.verify_password_dummy()  # second call reuses it
-    assert hashing._dummy_hash is built
+    assert (hasher.hash.call_count, hasher.verify.call_count) == (1, 2)
 
 
 def test_duplicate_email_maps_to_conflict(engine: Engine) -> None:

@@ -1,8 +1,8 @@
 """The durable schedule ledger: each schedule's last settled slot, in the app's own database.
 
 A scheduler is a process, and a deploy stops it. A cron time that passes while it is down
-leaves no trace in the scheduler (APScheduler and Celery beat keep their state in memory or
-a file the next container does not have), so a restarted scheduler cannot know it missed a
+leaves no trace in the scheduler (APScheduler keeps its state in memory, which the next
+container does not have), so a restarted scheduler cannot know it missed a
 tick, let alone apply the schedule's declared misfire policy to it. This ledger is that
 memory (ADR 0191): :func:`terp.core.settle_schedule` reads the last slot of a schedule,
 decides, and moves the record on with a compare-and-set.

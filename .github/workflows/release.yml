@@ -49,7 +49,6 @@ on:
           - packages/backend/capabilities/realtime
           - packages/backend/capabilities/redis
           - packages/backend/capabilities/scheduler_apscheduler
-          - packages/backend/capabilities/scheduler_celery_beat
           - packages/backend/capabilities/sync
           - packages/backend/capabilities/tenancy
           - packages/backend/capabilities/users

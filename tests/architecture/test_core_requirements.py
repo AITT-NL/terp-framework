@@ -1,4 +1,11 @@
-"""terp-core refuses the one opentelemetry-api release on which every request answers 500.
+"""What terp-core's requirements say of two packages that an app takes through others.
+
+**SQLAlchemy.** The request session writes the row scope into the SQL that SQLAlchemy makes, and the
+tests of that run on the lowest version that an app can have. So terp-core names that version itself,
+beside sqlmodel, which brings SQLAlchemy. That makes it a direct dependency, which the minimum-runtime
+lane resolves at its floor.
+
+**opentelemetry-api.** terp-core refuses the one release on which every request answers 500.
 
 opentelemetry-api 1.46.0 made every argument of ``get_logger`` after the name keyword-only.
 Every fastapi from 0.162 to 0.165.1 builds its request telemetry with
@@ -13,7 +20,7 @@ positional argument but 3 positional arguments (and 1 keyword-only argument) wer
 A generated app declares neither fastapi nor opentelemetry-api; it takes both through
 terp-core. So terp-core's requirements are the one place an exclusion reaches every app's
 lock, and the manifest read here is the one its published metadata is built from. Every
-line in it that names the package counts, however it is spelled: ``opentelemetry_api`` and
+line in it that names a package counts, however it is spelled: ``opentelemetry_api`` and
 ``OpenTelemetry.API`` are the same distribution to a resolver, and a ceiling written that
 way caps apps just the same.
 
@@ -59,6 +66,8 @@ _ADVISED = {
     "1.45.1": "GHSA-mf5v-w3w3-f6cg",
     "1.44.0": "GHSA-xcq7-p3pf-p88h, GHSA-mf5v-w3w3-f6cg",
 }
+#: The lowest SQLAlchemy that the tests of the row scope run on, and the one before it.
+_LOWEST_SQLALCHEMY, _BEFORE_IT = "2.0.44", "2.0.43"
 #: The operators that put an upper limit on what resolves, and those that put a lower one.
 _CEILINGS = frozenset({"<", "<=", "~=", "==", "==="})
 _FLOORS = frozenset({">", ">="})
@@ -69,18 +78,16 @@ def _lowest_working() -> str:
     return min(_WORKING_BELOW, key=Version)
 
 
-def _opentelemetry_api() -> SpecifierSet:
-    """What terp-core's unconditional requirements allow of opentelemetry-api."""
+def _allowed(package: str, remedy: str) -> SpecifierSet:
+    """What terp-core's unconditional requirements allow of *package*."""
     project = tomllib.loads(_CORE_PYPROJECT.read_text(encoding="utf-8"))["project"]
     named = [
         requirement
         for requirement in map(Requirement, project["dependencies"])
-        if canonicalize_name(requirement.name) == "opentelemetry-api"
+        if canonicalize_name(requirement.name) == package
     ]
     assert named, (
-        "terp-core's dependencies no longer name opentelemetry-api, so an app can resolve "
-        f"{_BROKEN} beside fastapi and answer every request with a 500. Keep "
-        f'"opentelemetry-api>={_lowest_working()},!={_BROKEN}" in [project] dependencies of '
+        f"terp-core's dependencies no longer name {package}, so {remedy} in [project] dependencies of "
         "packages/backend/core/pyproject.toml: an extra reaches only the apps that ask for it"
     )
     allowed = SpecifierSet()
@@ -90,6 +97,15 @@ def _opentelemetry_api() -> SpecifierSet:
         )
         allowed &= requirement.specifier
     return allowed
+
+
+def _opentelemetry_api() -> SpecifierSet:
+    """What terp-core's unconditional requirements allow of opentelemetry-api."""
+    return _allowed(
+        "opentelemetry-api",
+        f"an app can resolve {_BROKEN} beside fastapi and answer every request with a 500. Keep "
+        f'"opentelemetry-api>={_lowest_working()},!={_BROKEN}"',
+    )
 
 
 def _remedy_below(allowed: SpecifierSet, version: str) -> str:
@@ -143,4 +159,21 @@ def test_terp_core_keeps_opentelemetry_api_above_the_parsing_advisories() -> Non
             f"opentelemetry-api{allowed} admits {version}, which carries {advisories}; the "
             "minimum-runtime lane resolves it and its audit fails. Keep the floor at "
             f"{_lowest_working()}"
+        )
+
+
+def test_terp_core_names_the_lowest_sqlalchemy_that_its_row_scope_is_tested_on() -> None:
+    allowed = _allowed(
+        "sqlalchemy",
+        "an app can keep one that the row scope is not tested on. Keep "
+        f'"sqlalchemy>={_LOWEST_SQLALCHEMY}"',
+    )
+    assert not allowed.contains(_BEFORE_IT), (
+        f"sqlalchemy{allowed} admits {_BEFORE_IT}, and the row scope is tested on {_LOWEST_SQLALCHEMY} and up. "
+        "Run the test files of the minimum-runtime lane on a lower version before you allow it"
+    )
+    for version in (_LOWEST_SQLALCHEMY, "2.0.59", "2.1.10", "2.2.0"):
+        assert allowed.contains(version), (
+            f"sqlalchemy{allowed} refuses {version}. A higher floor makes apps upgrade, and a ceiling "
+            "keeps the next security fix from them. When the floor has to rise, change this test with it"
         )

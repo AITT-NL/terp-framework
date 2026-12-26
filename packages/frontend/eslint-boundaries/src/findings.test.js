@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ESLint } from "eslint";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import terpBoundaries, { catalogRuleIds } from "./index.js";
 import { asCheckReport, renderEnvelope } from "./findings.js";
@@ -25,7 +25,10 @@ const SPEC_ROOT = path.dirname(
 const FINDINGS_BIN = fileURLToPath(new URL("./findings.js", import.meta.url));
 
 const roots = [];
-const scratchRoot = path.resolve("node_modules/.cache/terp-findings-tests");
+// A folder of this run's own: a mutation run plays several runs of this file side by side.
+fs.mkdirSync("node_modules/.cache", { recursive: true });
+const scratchRoot = fs.mkdtempSync(path.resolve("node_modules/.cache/terp-findings-tests-"));
+afterAll(() => fs.rmSync(scratchRoot, { recursive: true, force: true }));
 let rootCounter = 0;
 
 function appRoot(files) {
@@ -474,8 +477,9 @@ describe("terp-boundaries-lint (the bin)", () => {
     const changes = [
       // A release that no longer reads "undo".
       ["node_modules/@terpjs/react-core/strings.manifest.json", () => manifest({ refresh: "text" })],
+      // Code that looks at no call. It is added below what stands there, whatever that is.
       ["node_modules/@terpjs/eslint-boundaries/src/frameworkStrings.js", (text) =>
-        text.replace("const keys = [...manifest.kinds.keys()];", "const keys = [];")],
+        `${text}\nframeworkStringsVisitor = () => ({ CallExpression() {} });\n`],
     ];
 
     const refused = run();

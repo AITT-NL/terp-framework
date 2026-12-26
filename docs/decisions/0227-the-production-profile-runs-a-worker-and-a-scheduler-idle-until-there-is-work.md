@@ -9,7 +9,10 @@
   durable job in the example's production stack. Amended on 2026-12-23 by
   [ADR 0262](0262-an-idle-worker-or-scheduler-gives-its-memory-back.md): an idle one no longer
   keeps the app in memory, and the scheduler also idles where an engine is installed and no
-  schedule is declared (decision 2 and the third consequence).
+  schedule is declared (decision 2 and the third consequence). Amended on 2026-12-25 by
+  [ADR 0280](0280-one-engine-fires-schedules.md): Celery beat fires no declared schedule, so what
+  decisions 2, 3, 7 and 8 say of it no longer holds, and `terp jobs scheduler` is asked for in every
+  app that declares one. Decision 7 is amended below: the check reads the declared profile.
 - **Date:** 2026-11-26.
 - **Relates:** builds on [ADR 0181](0181-terp-supplies-the-inside-of-a-deployable.md) decision 1,
   which names the worker and the scheduler as processes of the shape Terp supplies, and on
@@ -149,3 +152,23 @@ not that anything drains it, and no check looked for the processes.
   `"own"` app to hand-edit a template-owned file, which then diverges on every `copier update`.
 - **Install `terp-cli[jobs]` in every app** so the two commands always have their engines.
   Rejected for decision 4's reason.
+
+## Amendment (2026-12-25): both checks read the profile that is declared
+
+Decision 7 read `docker-compose.prod.yml` only, as `deploy-safety` did, and said so. That was honest
+and wrong in both directions. An app may name its profile as it likes
+([ADR 0184](0184-a-deployment-declares-its-units.md)): with `"compose": {"file": "deploy/compose.yml"}`
+both checks found no profile and were green, over a file with a password in it. And a worker added in
+an override was reported as missing.
+
+- **One reader, for both checks** (`terp.cli.deployed_profile`). It takes `compose.file` and
+  `compose.overrides` from `deployment.json` and merges them with the resolver the truth check of
+  `deployment` uses. Without a declaration, or with an unmanaged one, it reads
+  `docker-compose.prod.yml` when that is there.
+- **What cannot be read is a red.** A declared file that does not exist and a declaration that does
+  not parse are never "nothing to check". The `deployment` check is red for them too, and says more.
+- **What runs is asked of the merged profile, what is written of each file.** A port that an override
+  takes away with `!reset` is not published. A password that an override replaces is still in the
+  first file, and in version control. `x-terp-allow` counts for the service in every file.
+- **The runtime-role overlay defines nothing.** Where a declaration lists `compose.runtime-role.yml`
+  as an override, a service that only the overlay names is still one that Compose refuses.

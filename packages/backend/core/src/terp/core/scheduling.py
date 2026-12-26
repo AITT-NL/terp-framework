@@ -6,7 +6,7 @@ cron", without naming a scheduler engine. It sits beside the jobs seam (ADR 0043
 that sits beside the event bus: a :class:`ScheduleDefinition` references a typed
 :class:`~terp.core.JobDefinition` (never a bare string), a :class:`ScheduleCatalog` indexes
 them and rejects duplicates, and a :class:`Scheduler` ABC is the one method an engine adapter
-(APScheduler in-process under ``terp jobs scheduler``, or Celery beat) fills.
+(APScheduler, under ``terp jobs scheduler``) fills.
 
 ``terp.core`` is layer 0, so this module imports **no** scheduler engine (no ``apscheduler``
 / ``celery`` / ``croniter``): the cron string is opaque here and parsed by the adapter. A
@@ -54,9 +54,10 @@ import logging
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from enum import StrEnum
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 from sqlmodel import Session
 
@@ -85,6 +86,21 @@ def _is_dotted_token(value: str) -> bool:
         part and part.replace("_", "").replace("-", "").isalnum()
         for part in value.split(".")
     )
+
+
+def _zone(name: object) -> tzinfo:
+    """The time zone called *name*, and a refusal for anything that names none."""
+    if name == "UTC":  # needs no time zone database, which a Windows machine may lack
+        return UTC
+    try:
+        if not isinstance(name, str):
+            raise TypeError(name)
+        return ZoneInfo(name)
+    except (TypeError, ValueError, LookupError, OSError) as exc:
+        raise ValueError(
+            "ScheduleDefinition.timezone must be the name of a time zone, such as "
+            f"'Europe/Amsterdam', got {name!r} (on Windows the package tzdata holds the names)"
+        ) from exc
 
 
 class Misfire(StrEnum):
@@ -119,13 +135,21 @@ class ScheduleDefinition:
     :class:`~terp.core.JobDefinition` catalog constant (never a bare string — the no-drift
     guarantee the jobs / event seams already enforce) and carries an explicit cron. The cron
     string is **opaque to the kernel** (layer 0 imports no cron parser); an engine adapter
-    parses it. ``payload_factory`` produces the payload to enqueue each tick (``None`` →
+    parses it, as a crontab line has it: five fields, and in the last one 0 and 7 are Sunday,
+    1 is Monday and ``1-5`` is ``mon-fri``, whatever the engine underneath counts from.
+    ``payload_factory`` produces the payload to enqueue each tick (``None`` →
     the job's empty/default payload), so a schedule whose payload depends on "now" stays
-    dynamic — an adapter re-evaluates it each fire (both shipped adapters route every tick
-    through this factory rather than freezing a payload at registration).
+    dynamic — an adapter re-evaluates it each fire (it routes every tick through this
+    factory rather than freezing a payload at registration).
 
     *misfire* is required and keyword-only: what a tick that fell due while no scheduler ran
     should become is a property of the work, which only its author knows (ADR 0191).
+
+    *timezone* is the zone the cron is read in, by its name: UTC, or ``"Europe/Amsterdam"`` for
+    a time on the clock there. It is never the zone of the machine (ADR 0281). On the night the
+    clock goes back, a schedule at an hour runs once, the first time that hour comes, and one
+    with ``*`` for its hour goes on through both. On the night it goes forward, a time that does
+    not come runs as much later as the clock moved. *zone* is the same zone for an adapter.
     """
 
     name: str
@@ -133,8 +157,15 @@ class ScheduleDefinition:
     cron: str
     payload_factory: Callable[[], Any] | None = None
     misfire: Misfire = field(kw_only=True)
+    timezone: str = field(default="UTC", kw_only=True)
+
+    @property
+    def zone(self) -> tzinfo:
+        """The time zone an adapter reads the cron in."""
+        return _zone(self.timezone)
 
     def __post_init__(self) -> None:
+        _zone(self.timezone)
         if not _is_dotted_token(self.name):
             raise ValueError(
                 f"ScheduleDefinition.name must be a dotted token, got {self.name!r}"
@@ -214,13 +245,13 @@ class ScheduleCatalog:
 class Scheduler(ABC):
     """A backend that triggers a :class:`ScheduleDefinition` on its cron (the engine seam).
 
-    The one method an adapter implements (APScheduler in-process, Celery beat, …). The kernel
+    The one method an adapter implements (APScheduler, the one that ships). The kernel
     never runs a scheduler — a scheduler is a separate process (like the outbox worker), so a
     deployment builds the app to configure the live :class:`ScheduleCatalog`, then a chosen
     adapter :meth:`register_all` + starts it. A cron outside the app declares no schedule: it
     calls ``terp jobs run <job>`` (ADR 0227). :func:`trigger_schedule` fires one schedule once.
-    Both shipped adapters settle each tick through :func:`settle_schedule`, so a schedule's
-    misfire policy holds whichever engine fires it.
+    An adapter settles each tick through :func:`settle_schedule`, so a schedule's misfire
+    policy holds whichever engine fires it.
     """
 
     @abstractmethod

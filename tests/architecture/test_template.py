@@ -244,6 +244,18 @@ def test_the_blank_start_page_comes_with_its_test_and_no_other_layout_gets_it() 
     assert len(shown) == 4 and [text for text in shown if "=".join(text) not in held] == []
 
 
+def test_every_layout_comes_with_a_test_that_opens_the_app() -> None:
+    """No other check of the full profile opens the app: one that stopped with an error before its first
+    page passed them all. Template acceptance runs this test in every layout, and in three apps that do
+    not open."""
+    import yaml
+
+    test = "frontend/src/main.test.tsx"
+    assert 'await import("./main")' in (_PROJECT / test).read_text(encoding="utf-8")
+    config = yaml.safe_load((_TEMPLATE / "copier.yml").read_text(encoding="utf-8"))
+    assert [left_out for left_out in config["_exclude"] if test in left_out] == []
+
+
 def test_frontend_template_ships_checked_complete_app_locales() -> None:
     declaration = json.loads(
         (_PROJECT / "frontend" / "i18n.json.jinja").read_text(encoding="utf-8")
@@ -707,6 +719,21 @@ def test_the_template_rulebook_lists_every_guide_topic() -> None:
         f"the rulebook lists {sorted(listed - expected)} that the CLI does not have, "
         f"and omits {sorted(expected - listed)} that it does"
     )
+
+
+def test_the_rulebook_begins_with_where_a_rule_and_a_right_belong() -> None:
+    """The action first, then where to look it up: an agent acts on the first words of a point."""
+    rulebook = (_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8")
+    points = [" ".join(point.split()) for point in re.split(r"^- ", rulebook, flags=re.MULTILINE)]
+    rule = "A rule about a row goes on its table, not in the service: look it up in the table at the top of"
+    assert any(point.startswith(f"{rule} `uv run terp guide business-rules`.") for point in points)
+    right = "- Do not offer what a person may not do (`uv run terp guide frontend`)"
+    assert rulebook.count(right) == 1
+    # An app without a frontend has no screen to offer it on.
+    before = rulebook[: rulebook.index(right)]
+    assert before.rindex("{%- if frontend %}") > before.rindex("{%- endif %}")
+    entry = " ".join((_TEMPLATE / "AGENTS.md").read_text(encoding="utf-8").split())
+    assert f"{rule} `uv run terp guide business-rules`." in entry
 
 
 def test_project_ships_a_seed() -> None:
@@ -1933,7 +1960,9 @@ def test_the_agent_rulebook_and_readme_carry_the_generated_upgrade() -> None:
     a missed render is red under `terp verify --only generated`. Both documents an app reads
     say so, and the rulebook lists the check among the ones a test failure cannot explain."""
     rulebook = (_PROJECT / "AGENTS.md.jinja").read_text(encoding="utf-8")
-    assert "Seven of the profile's checks ask questions the test suite cannot" in rulebook
+    assert "Nine of the profile's checks ask questions the test suite cannot" in rulebook
+    assert "- `backend-calls` — does a call leave out what its function needs?" in rulebook
+    assert "- `backend-reads` — does every read of this app open?" in rulebook
     assert "- `diff-mutation` — would a test notice each line this change writes going wrong?" in rulebook
     assert "`frontend-diff-mutation` asks the same of the lines a change writes under `frontend/src`" in rulebook
     assert "`// Stryker disable next-line` comment stands only beside a\n  counted" in rulebook

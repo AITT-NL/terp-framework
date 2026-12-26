@@ -28,9 +28,9 @@ one is refused (ADR 0125) — because a nightly tick whose rows name no actor is
 answer a provenance column must not give. Outside production the boot warns and
 ``terp jobs`` names it.
 
-APScheduler runs **in one process** with no distributed lock, so for a multi-instance
-deployment use an external scheduler / Celery beat (or a single leader) to avoid duplicate
-ticks (the design's §17). It depends only on ``terp-core`` + ``apscheduler`` and imports the
+APScheduler runs **in one process** with no distributed lock, so run one scheduler, however
+many API and worker processes there are (ADR 0227). It is the one engine that fires declared
+schedules, also where the jobs run on Celery (ADR 0280). It depends only on ``terp-core`` + ``apscheduler`` and imports the
 engine solely behind the scheduler seam (``no_adhoc_background_runtime`` keeps it out of app
 code).
 """

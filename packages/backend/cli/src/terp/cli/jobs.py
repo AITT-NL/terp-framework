@@ -16,9 +16,9 @@ The jobs seam (ADR 0043) is driven from the CLI two ways:
   (:mod:`terp.cli.heartbeat`, ADR 0191), and each stops cleanly on SIGTERM or SIGINT: the
   worker finishes the job it is running and releases the rest of its batch, the
   scheduler lets the ticks in flight finish. Where there is provably nothing to do (no
-  outbox installed for the worker; for the scheduler, no schedule declared, or the
-  schedules firing on Celery beat) each idles instead of exiting, beating until it is
-  stopped (ADR 0227), in a process that no longer holds the app (ADR 0262).
+  outbox installed for the worker; for the scheduler, no schedule declared) each idles
+  instead of exiting, beating until it is stopped (ADR 0227), in a process that no longer
+  holds the app (ADR 0262).
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from terp.core import ControlPlane, enqueue, is_durable_schedule_ledger
 from terp.core.db import get_session
 from terp.core.jobs import active_job_catalog
 
-from terp.cli.background_services import APSCHEDULER, CELERY_BEAT, CELERY_JOBS, OUTBOX, installed
+from terp.cli.background_services import APSCHEDULER, CELERY_JOBS, OUTBOX, installed
 from terp.cli.heartbeat import (
     SCHEDULER_BEAT_SECONDS,
     SCHEDULER_STALE_AFTER,
@@ -343,8 +343,8 @@ def _default_scheduler() -> object:
         raise SystemExit(
             "terp jobs scheduler requires the terp-cap-scheduler-apscheduler "
             "capability, which is not installed. Add terp-cap-scheduler-apscheduler "
-            "to the app's dependencies, install `terp-cli[scheduler]` (or the combined "
-            "`terp-cli[jobs]` extra), or run schedules with Celery beat."
+            "to the app's dependencies, or install `terp-cli[scheduler]` (or the combined "
+            "`terp-cli[jobs]` extra)."
         ) from exc
     from terp.cli._engine import cli_engine, cli_session_factory
 
@@ -383,14 +383,13 @@ def run_scheduler_command(
     for tests.
 
     An app that declares no schedule has provably nothing to fire: the catalog is fixed once
-    the app is built, so an installed engine is not started for it (ADR 0262). Without the
-    APScheduler engine, an app that installs the Celery beat capability fires its schedules on
-    beat. In both the scheduler idles instead of exiting (ADR 0227): one log line, a heartbeat
-    every ``SCHEDULER_BEAT_SECONDS`` against the same bound, and a wait for the stop signal,
-    because the production profile runs a scheduler in every app and an exit there is a restart
-    loop. *hand_over* is :func:`run_worker_command`'s. An injected *scheduler* always runs.
-    A declared schedule with neither engine still refuses, naming the package: there is
-    work, and nothing would do it.
+    the app is built, so an installed engine is not started for it (ADR 0262). The scheduler
+    then idles instead of exiting (ADR 0227): one log line, a heartbeat every
+    ``SCHEDULER_BEAT_SECONDS`` against the same bound, and a wait for the stop signal, because
+    the production profile runs a scheduler in every app and an exit there is a restart loop.
+    *hand_over* is :func:`run_worker_command`'s. An injected *scheduler* always runs. A
+    declared schedule without the engine refuses, naming the package: there is work, and
+    nothing would do it.
     """
     heartbeat = Heartbeat("scheduler", stale_after=SCHEDULER_STALE_AFTER, path=heartbeat_path)
     heartbeat.clear()
@@ -403,39 +402,20 @@ def run_scheduler_command(
 
     catalog = active_schedule_catalog()
     stopping = stop if stop is not None else Event()
-    no_engine = scheduler is None and not _scheduler_engine_installed()
-    beat = no_engine and installed(CELERY_BEAT)
-    on_beat = beat and bool(catalog.schedules)
-    if on_beat or (scheduler is None and not catalog.schedules):
-        if on_beat:
-            why = (
-                "terp-cap-scheduler-apscheduler is not installed and "
-                "terp-cap-scheduler-celery-beat is, so the schedules this app declares fire on "
-                "Celery beat, not here: run `celery -A <your celery app> beat` and a Celery "
-                "worker for its ticks, `celery -A <your celery app> worker`, as services (or "
-                "both in one, `celery -A <your celery app> worker -B`)"
-            )
-            idled = (
-                "terp-cap-scheduler-apscheduler is not installed, and schedules fire on Celery beat"
-            )
-        elif no_engine:
-            why = (
-                "this app declares no schedule and terp-cap-scheduler-apscheduler is not "
-                "installed, so there is nothing to fire here. "
-            ) + (
-                "Celery beat would fire any it declares (terp-cap-scheduler-celery-beat is "
-                "installed)"
-                if beat
-                else "Declare a schedule on the control plane and install "
-                "terp-cap-scheduler-apscheduler to give it work"
-            )
-            idled = "no schedule declared and terp-cap-scheduler-apscheduler is not installed"
-        else:
+    if scheduler is None and not catalog.schedules:
+        if _scheduler_engine_installed():
             why = (
                 "this app declares no schedule, so terp-cap-scheduler-apscheduler has nothing "
                 "to fire. Declare a schedule on the control plane to give it work"
             )
             idled = "no schedule declared"
+        else:
+            why = (
+                "this app declares no schedule and terp-cap-scheduler-apscheduler is not "
+                "installed, so there is nothing to fire here. Declare a schedule on the control "
+                "plane and install terp-cap-scheduler-apscheduler to give it work"
+            )
+            idled = "no schedule declared and terp-cap-scheduler-apscheduler is not installed"
         _logger.info("terp jobs scheduler idles: %s (ADR 0227).", why)
         return idle(
             heartbeat,

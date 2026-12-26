@@ -16,6 +16,7 @@ from jsonschema import Draft202012Validator
 from terp_spec import spec_dir
 
 from terp.cli.authz_surface import is_pinned
+from terp.cli.rule_inspection import given
 from terp.cli.rule_locks import check_locks, lock_changes, same_lock
 from terp.cli.rule_steps import ordered_bound, rendered
 from terp.cli.rule_text import body_text, lock_change_text
@@ -319,7 +320,7 @@ def holds_modules(root):
 
 def live_record(root):
     """The record ``terp inspect schema --format surface`` writes, from a fresh interpreter."""
-    return _inspect_json(
+    return given("record", root) or _inspect_json(
         root,
         "from terp.cli import main; main()",
         "inspect",

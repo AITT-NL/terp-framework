@@ -7,6 +7,8 @@
   (Phase D) + §10, [ADR 0006](0006-cross-cutting-controls-and-opinionation-policy.md)
   (Tier A/B/C + the "quadruple"), [ADR 0002](0002-control-plane-and-auditable-module-authority.md)
   §3.2 (two kinds of "off")
+- **Amended by:** [ADR 0268](0268-the-audit-log-is-kept-as-long-as-the-app-declares.md)
+  (2026-12-25): `retention_days` is acted on. The audit sink removes older rows, and no worker does.
 
 ---
 

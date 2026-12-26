@@ -7,12 +7,16 @@ then ``terp guide <topic>`` for a copy-pasteable recipe.
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import runpy
+import subprocess
 import sys
+import textwrap
 
 import pytest
+from pydantic import ValidationError
 
 from terp.core import RateLimit
 from terp.core._request_rate import _RateLimits
@@ -629,6 +633,15 @@ def test_the_theming_topic_names_every_palette_that_ships() -> None:
     assert not missing, f"terp guide theming does not name {missing}"
 
 
+def test_the_testing_topic_says_a_test_that_writes_files_makes_its_own_folder() -> None:
+    """Stryker plays several copies of the tests at the same time in one copy of the front end."""
+    _, _, frontend = " ".join(guide("testing").split()).partition("THE FRONTEND HALF")
+    assert (
+        "A test that writes files makes a folder of its own (`mkdtempSync`): the check runs several copies of the "
+        "tests at the same time, and in one shared folder they change each other's files and the answer."
+    ) in frontend
+
+
 def test_the_guide_never_counts_a_set_that_grows() -> None:
     """No "five palettes" anywhere in the guide's own text.
 
@@ -659,6 +672,79 @@ def test_the_module_recipe_says_to_mount_the_module() -> None:
     assert "app/main.py" in text, "the recipe must name the composition root"
     assert "create_app" in text, "the recipe must show the module being registered"
     assert "serves no routes" in text, "the recipe must say what happens if you skip it"
+
+
+def test_the_module_recipe_updates_a_required_column_and_one_that_may_be_emptied(tmp_path: pathlib.Path) -> None:
+    """The printed update schema refuses ``null`` for a column the row requires, and takes it for ``note``.
+
+    A field typed ``int | None`` tells the client that ``null`` is fine, and the row then refuses it
+    (ADR 0253). The recipe prints the two forms side by side, so an author copies the right one.
+    """
+    text = guide("module")
+    printed = re.search(r"^     class InvoiceUpdate\(BaseUpdateSchema\):.*?(?=^     class )", text, re.MULTILINE | re.DOTALL)
+    assert printed, "the recipe prints no update schema"
+    schemas = tmp_path / "schemas.py"
+    schemas.write_text(
+        "from sqlmodel import Field\nfrom terp.core import BaseUpdateSchema\n\n" + textwrap.dedent(printed[0]),
+        encoding="utf-8",
+    )
+    update = runpy.run_path(str(schemas))["InvoiceUpdate"]
+    assert set(update.model_fields) == {"version", "amount_cents", "note"}
+    assert update(version=1).model_dump(exclude_unset=True) == {"version": 1}
+    assert update(version=1, amount_cents=5, note=None).note is None
+    with pytest.raises(ValidationError):
+        update(version=1, amount_cents=None)
+    with pytest.raises(ValidationError):
+        update(version=1, note="x" * 81)
+
+
+def test_the_service_recipe_saves_with_every_argument_and_names_the_import() -> None:
+    text = guide("service")
+    assert "self._save(session, row, AuditAction.UPDATED)" in text
+    assert "AuditAction from terp.core" in " ".join(text.split())
+    assert "an empty list of ids" in " ".join(text.split())
+
+
+def test_the_frontend_guide_says_not_to_offer_what_a_person_may_not_do() -> None:
+    """The code itself is compiled: see test_guide_snippets.py."""
+    heading = "What a person may not do is not offered"
+    text = guide("frontend")
+    assert heading in text.splitlines()
+    part = text.split(f"{heading}\n", 1)[1]
+    for named in ("Authorized", 'role: "editor"', "useCan(", 'permission="invoices.approve"', "ResourceList", "Link", "Button"):
+        assert named in part, f"terp guide frontend does not name {named}"
+    said = " ".join(part.split())
+    assert 'ResourceList asks the same for its create form and its row actions: give it module="invoices"' in said
+    assert "action or permission where the Policy asks more" in said
+    for topic in ("forms", "permissions"):
+        assert f'"{heading}"' in guide(topic) and "terp guide frontend" in guide(topic)
+
+
+def test_the_frontend_guide_types_a_client_call_instead_of_casting_it(tmp_path: pathlib.Path) -> None:
+    """Each printed call has the address and the parameters of a route a new module has.
+
+    The typed client refuses any other, and the guide says so on the line below the calls.
+    """
+    from terp.cli import new_module
+
+    text = guide("frontend")
+    assert "Never write `as any` on a client call" in " ".join(text.split())
+    new_module("invoices", root=tmp_path, frontend=False)
+    script = (
+        "import json; from app.modules.invoices.module import module; from terp.core import create_app; "
+        "print(json.dumps(create_app([module]).openapi()['paths']))"
+    )
+    result = subprocess.run([sys.executable, "-c", script], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    paths = json.loads(result.stdout.splitlines()[-1])
+    calls = re.findall(r'client\.GET\("([^"]+)",\s*\{ params: \{ (.*) \} \}\)', text)
+    assert {address for address, _ in calls} == {"/api/v1/invoices/", "/api/v1/invoices/{item_id}"}
+    for address, params in calls:
+        sent = {(place, name) for place, names in re.findall(r"(\w+): \{ ([^}]*) \}", params)
+                for name in re.findall(r"(\w+):", names)}
+        known = {(row["in"], row["name"]) for row in paths[address]["get"]["parameters"]}
+        assert sent and sent <= known, f"terp guide frontend sends {address} what it does not take"
+        assert {(row["in"], row["name"]) for row in paths[address]["get"]["parameters"] if row["required"]} <= sent
 
 
 def test_the_module_recipe_carries_the_codegen_chain_in_order() -> None:

@@ -27,7 +27,7 @@ from __future__ import annotations
 import sys
 import uuid
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import IntEnum
@@ -223,8 +223,7 @@ def _serve[S](session: S) -> S:
     return session
 
 
-@contextmanager
-def _reading_through(session: object, *, flushing: bool) -> Iterator[None]:
+def _reading_through(session: object, *, flushing: bool) -> AbstractContextManager[None]:
     """Judge the owner reads of this block as reads through *session* (the guard's seam).
 
     The session guard enters it around every read it scopes, and the reference check around
@@ -232,7 +231,13 @@ def _reading_through(session: object, *, flushing: bool) -> Iterator[None]:
     each sets its own; and it can only narrow: a served session with no reader sees no owner
     row, and a flush honours no vouch.
     """
-    token = _session_read.set(_SessionRead(serves_a_caller(session), flushing))
+    return _reading_as(_SessionRead(serves_a_caller(session), flushing))
+
+
+@contextmanager
+def _reading_as(read: _SessionRead | None) -> Iterator[None]:
+    """The same for a read that :data:`_session_read` named before, when its SQL is sent."""
+    token = _session_read.set(read)
     try:
         yield
     finally:

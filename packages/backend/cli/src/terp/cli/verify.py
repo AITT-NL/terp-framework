@@ -3,10 +3,12 @@
 The single source of truth for "what does green mean" (the gate a human, an
 agent, CI, and a driving tool such as Terp Studio all run): a **profile** is a
 named list of checks (id, category, command, input scope), declared here as
-data and executed sequentially in the project root. Three profiles ratchet up:
+data and run in the project root: the platform's static checks beside each other,
+everything else alone (ADR 0260). Three profiles ratchet up:
 
-* ``quick`` — static enforcement only (architecture gate, frontend boundary
-  lint, frontend typecheck): cheap enough to run after every agent turn.
+* ``quick`` — the static checks (architecture gate, frontend boundary lint,
+  frontend typecheck, and the Python calls that cannot work), and every read of
+  the app opened once: cheap enough to run after every agent turn.
 * ``full`` — the merge bar: quick plus the backend test suite, the delegated
   generic AppSec baseline (ruff ``S``, ADR 0085), the delegated dependency
   hygiene check (deptry — is every distribution this app imports declared?), and
@@ -51,12 +53,14 @@ import textwrap
 import tomllib
 from dataclasses import dataclass
 
-from terp.cli.verify_checks import AUTHZ_SURFACE, DIFF_MUTATIONS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
+from terp.cli.verify_checks import APPSEC_BASELINE, AUTHZ_SURFACE, BACKEND_CALLS, BACKEND_READS, DECISION_EXAMPLES, DEPENDENCY_HYGIENE, DIFF_MUTATIONS, FRONTEND_SUITES, FRONTEND_TESTS, NAMED_RUNNERS, QUICK_RULE_CHECKS, RELEASE_RULE_CHECKS, RULE_CHECKS, VerifyCheck, run_named_check
 from terp.cli.authz_surface import pinned_problem, verdict as _authz_verdict
 from terp.cli.dependency_audit import NPM_SCOPE
 from terp.cli.dependency_scan import dependency_checks
 from terp.cli.npm_tree import argv_workspace as _npm_workspace
 from terp.cli.npm_tree import node_modules_problem as _node_modules_problem
+from terp.cli.rule_inspection import one_inspection
+from terp.cli.verify_order import run_in_lines, say
 
 #: How much of a failing check's combined output the envelope keeps (fail-closed
 #: on unbounded output; enough to show the actual errors).
@@ -253,6 +257,16 @@ NON_GOALS: tuple[VerifyNonGoal, ...] = (
         ),
         instead="run `terp verify --profile full`; put logic in what a handler calls; assert a text that matters",
     ),
+    VerifyNonGoal(
+        id="python-types",
+        reason=(
+            "Python types are not checked in general. `backend-calls` finds a call that leaves out, "
+            "repeats or invents an argument, and not a wrong type of argument or a schema made "
+            "without a required field: most of what a type checker says of an app on SQLModel is "
+            "no mistake (ADR 0256)"
+        ),
+        instead="a test that runs the line: `terp guide testing`",
+    ),
 )
 
 
@@ -394,10 +408,10 @@ _GENERATED = VerifyCheck(
 # fail in opposite directions: a broken dev stack does not come up and you know
 # at once, while a broken deployment comes up perfectly and you find out from a
 # bill or a breach. So this one enforces PROPERTIES rather than checking a
-# declaration for truthfulness -- a declaration cannot help when the danger is
-# not a lie. It constrains nothing about shape: any containers, any networking,
-# any provider, any architecture passes, which is what keeps an enforced
-# envelope compatible with the deployment freedom the platform protects.
+# declaration for truthfulness -- a declaration cannot help when the danger is not a lie.
+# It constrains nothing about shape: any containers, networking, provider or architecture
+# passes, which keeps an enforced envelope compatible with the freedom to deploy. The files
+# `deployment.json` names may bear any name, so the scope errs toward triggering.
 _DEPLOY_SAFETY = VerifyCheck(
     id="deploy-safety",
     # "architecture" is where this profile puts security checks (the AppSec
@@ -405,7 +419,7 @@ _DEPLOY_SAFETY = VerifyCheck(
     # surface and not worth widening for one entry.
     category="architecture",
     command="terp verify --only deploy-safety",
-    scope=("docker-compose.prod.yml",),
+    scope=("deployment.json", "**/*.yml", "**/*.yaml"),
     runner="deploy-safety",
 )
 
@@ -416,7 +430,7 @@ _PRODUCTION_READINESS = VerifyCheck(
     category="architecture",
     command="terp verify --only production-readiness",
     scope=(
-        "control_plane/**/*.py", "docker-compose.prod.yml", "compose.runtime-role.yml",
+        "control_plane/**/*.py", "deployment.json", "**/*.yml", "**/*.yaml",
         "pyproject.toml", "uv.lock",
     ),
     runner="production-readiness",
@@ -443,29 +457,6 @@ _PACKAGE_BOUNDARIES = VerifyCheck(
     command="lint-imports",
     scope=("pyproject.toml", "**/*.py"),
     runner="package-boundaries",
-)
-
-# "Is every distribution this app imports actually declared?" — the question no
-# Terp rule can answer. The import-name to distribution-name mapping (`yaml` comes
-# from PyYAML) needs installed metadata, and `terp.arch` reads source, never
-# `pyproject.toml`; hand-rolling the mapping inside the gate would be a worse copy
-# of a solved problem. So it is delegated, following the appsec-baseline precedent
-# (ADR 0085, ADR 0033) — and it is BLOCKING, unlike the advisory run the platform
-# does over its own packages. The failure it catches is a green gate over an
-# undeclared driver import on a path no test reaches: the app works on the machine
-# where a transitive dependency happens to be installed and fails on a clean one.
-# Advisory is not a control.
-#
-# `full`, not `quick`: the question is a shipping property, not a per-turn one, and
-# answering it needs a resolved environment that `quick` deliberately does not
-# assume. Conditional on the app declaring `[tool.deptry]`, so an app that never
-# adopted it is unaffected — and declared-but-unrunnable is a RED, not a skip.
-_DEPENDENCY_HYGIENE = VerifyCheck(
-    id="dependency-hygiene",
-    category="architecture",
-    command="uv run deptry .",
-    scope=("pyproject.toml", "uv.lock", "**/*.py"),
-    runner="dependency-hygiene",
 )
 
 _FRONTEND_BOUNDARIES = VerifyCheck(
@@ -527,33 +518,6 @@ _BACKEND_TESTS = VerifyCheck(
     category="backend-tests",
     command="uv run pytest",
     scope=("app/**", "control_plane/**", "tests/**", "conformance/**"),
-)
-
-_APPSEC_BASELINE = VerifyCheck(
-    id="appsec-baseline",
-    category="architecture",
-    command="uv run ruff check .",
-    scope=("app/**", "control_plane/**", "tests/**"),
-)
-
-# The frontend's unit-test seam, and the counterpart to `backend-tests`. Until it existed
-# the only frontend test layer was the Playwright suite in `conformance/`, which needs a
-# running stack and answers "does the app work"; nothing ran the layer between a type check
-# and a browser. So presentation logic with branches -- an empty state, a formatter, a
-# plural rule, a column definition -- had nowhere to be tested that CI executes, and the
-# `test-adequacy` assurance lane composed nothing for the frontend because nothing existed
-# to compose.
-#
-# Conditional on the app declaring a `test` script, so an app rendered before the seam is
-# unaffected rather than newly red -- and, following `dependency-hygiene`, a declared but
-# unrunnable script is a RED rather than a skip. An app that says it has tests and cannot
-# run them is the case this is here to catch.
-_FRONTEND_TESTS = VerifyCheck(
-    id="frontend-tests",
-    category="frontend-tests",
-    command="npm --prefix frontend test",
-    scope=("frontend/**", "app/**"),
-    runner="frontend-tests",
 )
 
 _FRONTEND_BUILD = VerifyCheck(
@@ -632,6 +596,8 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PRODUCTION_READINESS,
         _ARCHITECTURE,
         _PACKAGE_BOUNDARIES,
+        BACKEND_CALLS,
+        BACKEND_READS,
         _FRONTEND_BOUNDARIES,
         _ROUTES_DRIFT,
         _API_CONTRACT,
@@ -649,10 +615,10 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PRODUCTION_READINESS,
         _ARCHITECTURE,
         _PACKAGE_BOUNDARIES,
-        _DEPENDENCY_HYGIENE,
-        _BACKEND_TESTS,
-        *DIFF_MUTATIONS,
-        _APPSEC_BASELINE,
+        BACKEND_CALLS,
+        DEPENDENCY_HYGIENE,
+        BACKEND_READS,
+        APPSEC_BASELINE,
         AUTHZ_SURFACE,
         *RULE_CHECKS,
         _DEPENDENCY_AUDIT_PYTHON,
@@ -662,8 +628,11 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _API_CONTRACT,
         _API_CLIENT,
         _FRONTEND_TYPECHECK,
-        _FRONTEND_TESTS,
         _FRONTEND_BUILD,
+        _BACKEND_TESTS,
+        DECISION_EXAMPLES,
+        *FRONTEND_SUITES,
+        *DIFF_MUTATIONS,
     ),
     "release": (
         _PLATFORM_INSTALL,
@@ -676,10 +645,10 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _PRODUCTION_READINESS,
         _ARCHITECTURE,
         _PACKAGE_BOUNDARIES,
-        _DEPENDENCY_HYGIENE,
-        _BACKEND_TESTS,
-        *DIFF_MUTATIONS,
-        _APPSEC_BASELINE,
+        BACKEND_CALLS,
+        DEPENDENCY_HYGIENE,
+        BACKEND_READS,
+        APPSEC_BASELINE,
         AUTHZ_SURFACE,
         *RELEASE_RULE_CHECKS,
         _DEPENDENCY_AUDIT_PYTHON,
@@ -690,8 +659,11 @@ PROFILES: dict[str, tuple[VerifyCheck, ...]] = {
         _API_CONTRACT,
         _API_CLIENT,
         _FRONTEND_TYPECHECK,
-        _FRONTEND_TESTS,
         _FRONTEND_BUILD,
+        _BACKEND_TESTS,
+        DECISION_EXAMPLES,
+        *FRONTEND_SUITES,
+        *DIFF_MUTATIONS,
         _API_DOCS_DRIFT,
         _CONFORMANCE,
     ),
@@ -1755,7 +1727,7 @@ def _run_dependency_hygiene(root: pathlib.Path) -> tuple[int, str]:
             "this app imports is one it depends on; see `terp guide "
             f"dependency-hygiene`) ({NOT_APPLICABLE})",
         )
-    exit_code, output = _run_subprocess(_DEPENDENCY_HYGIENE, root)
+    exit_code, output = _run_subprocess(DEPENDENCY_HYGIENE, root)
     if exit_code != 0 and "deptry" in output and "not found" in output.lower():
         output += (
             "\n  This app declares [tool.deptry] but deptry is not installed, so the "
@@ -1775,8 +1747,8 @@ def _run_frontend_tests(root: pathlib.Path) -> tuple[int, str]:
 
     Skips with a note for an app with no frontend or no `test` script -- upgrading the
     framework must not fail a gate for a seam the app never adopted -- and for an app
-    whose declared suite has no test files yet. That last one is every freshly generated
-    app: the template ships no screen of its own to test, the first test file arrives with
+    whose declared suite has no test files yet. That last one was every freshly generated
+    app until the template came with a test that opens it: the first test file arrived with
     the first `terp new module`, and vitest answers an empty suite with exit code 1. This
     sentence used to call that state "mid-adoption, not broken" while the code passed the
     exit code straight through, so a new project's own CI was red before anyone wrote a
@@ -1800,7 +1772,7 @@ def _run_frontend_tests(root: pathlib.Path) -> tuple[int, str]:
             "tests skipped (declare one to enable: it is the only layer that runs "
             f"presentation logic without a live stack; see `terp guide frontend`) ({NOT_APPLICABLE})",
         )
-    exit_code, output = _run_subprocess(_FRONTEND_TESTS, root)
+    exit_code, output = _run_subprocess(FRONTEND_TESTS, root)
     if exit_code != 0 and "No test files found" in output:
         return 0, (
             f"{NOTE_PREFIX}the frontend suite has no test files yet - skipped, not failed "
@@ -2111,10 +2083,8 @@ def run_verify_command(
                         print(f"    {'':<12}{line}")
         return 0
 
-    results: list[dict[str, object]] = []
-    all_ok = True
-    for check in checks:
-        print(f"verify: {check.id} ({check.command})", file=sys.stderr)
+    def run_one(check: VerifyCheck) -> tuple[dict[str, object], str]:
+        say(f"verify: {check.id} ({check.command})")
         reports: list[dict] = []
         extra: dict[str, object] = {}
         if check.runner == "architecture":
@@ -2161,7 +2131,7 @@ def run_verify_command(
             exit_code, output = _run_production_readiness(project_root)
         elif check.runner == "authz-surface":
             exit_code, output, extra = _authz_verdict(project_root, _DEFAULT_APP_REF, NOTE_PREFIX)
-        elif check.runner == "rules" or check.runner == "diff-mutation" or check.runner == "frontend-diff-mutation":
+        elif check.runner in NAMED_RUNNERS:
             exit_code, output, extra = run_named_check(check, project_root, profile, NOTE_PREFIX)
         elif check.runner == "api-contract":
             from terp.cli.api_contract_check import run_api_contract_check
@@ -2181,29 +2151,27 @@ def run_verify_command(
             exit_code, output = _run_subprocess(check, project_root)
             reports = _reports_in(output)
         ok = exit_code == 0
-        all_ok = all_ok and ok
         applicable = extra.get("applicable", _applicable(ok, output))
-        print(
-            f"verify: {check.id} {'ok' if ok else f'FAILED (exit {exit_code})'}"
-            + ("" if applicable else f" ({NOT_APPLICABLE})"),
-            file=sys.stderr,
-        )
+        said = f"verify: {check.id} {'ok' if ok else f'FAILED (exit {exit_code})'}"
+        said += "" if applicable else f" ({NOT_APPLICABLE})"
         if fmt == "text" and (not ok or output.startswith(NOTE_PREFIX)):
-            print(output[-_OUTPUT_TAIL_CHARS:], file=sys.stderr)
-        results.append(
-            {
-                "id": check.id,
-                "category": check.category,
-                "command": check.command,
-                "scope": list(check.scope),
-                "ok": ok,
-                "applicable": applicable,
-                "exit_code": exit_code,
-                "output_tail": output[-_OUTPUT_TAIL_CHARS:],
-                "reports": reports,
-                **extra,
-            }
-        )
+            said += f"\n{output[-_OUTPUT_TAIL_CHARS:]}"
+        return {
+            "id": check.id,
+            "category": check.category,
+            "command": check.command,
+            "scope": list(check.scope),
+            "ok": ok,
+            "applicable": applicable,
+            "exit_code": exit_code,
+            "output_tail": output[-_OUTPUT_TAIL_CHARS:],
+            "reports": reports,
+            **extra,
+        }, said
+
+    with one_inspection(project_root, checks):
+        results = run_in_lines(checks, run_one)
+    all_ok = all(result["ok"] for result in results)
 
     if fmt == "json":
         print(
@@ -2220,9 +2188,9 @@ def run_verify_command(
         document = assurance_document(results)
         print(json.dumps(document, indent=2))
         verdict = "holds" if document["ok"] else "does NOT hold"
-        print(f"verify: the release-assurance claim {verdict}", file=sys.stderr)
+        say(f"verify: the release-assurance claim {verdict}")
         return 0 if document["ok"] else 1
     else:
         ran = ", ".join(check.id for check in checks) if selected else f"profile {profile}"
-        print(f"verify: {ran} is {'green' if all_ok else 'RED'}", file=sys.stderr)
+        say(f"verify: {ran} is {'green' if all_ok else 'RED'}")
     return 0 if all_ok else 1

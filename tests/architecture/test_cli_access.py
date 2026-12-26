@@ -20,7 +20,7 @@ _CLI_SRC = _REPO_ROOT / "packages" / "backend" / "cli" / "src"
 sys.path.insert(0, str(_CLI_SRC))
 
 from terp.cli import inspect_access, main
-from terp.cli.access import build_access_graph, render_access
+from terp.cli.access import build_access_graph, render_access, render_access_graph
 
 _MODULES = (
     "app.modules.journals.module:module",
@@ -880,3 +880,267 @@ def test_access_graph_carries_a_declared_operation_and_null_without_one() -> Non
     declared = endpoints[("DELETE",)]["operation"]
     assert declared == {"id": "widgets.delete", "label": "Delete a widget"}
     assert endpoints[("GET",)]["operation"] is None
+
+
+# --------------------------------------------------------------------------- #
+# What a list offers: the declarations of a service, beside the service
+# --------------------------------------------------------------------------- #
+_NOTHING_DECLARED = {
+    "filters": [],
+    "sort": [],
+    "default_sort": ["created_at", "id"],
+    "measures": [],
+    "dimensions": [],
+    "time_buckets": [],
+}
+
+
+def _listed_graph(*, set_later: dict[str, object] | None = None, **declared: object) -> dict:
+    """The graph of one module whose service declares *declared* over the users table.
+
+    A class with a wrong filter or sort is refused where it is defined. *set_later* is set on
+    the finished class: nothing looks at that, so a wrong declaration can still get here.
+    """
+    from fastapi import APIRouter
+
+    from terp.capabilities.identity import User
+    from terp.core import BaseService, ControlPlane, ModuleSpec, Policy
+
+    service = type("ListedService", (BaseService,), {"model": User, **declared})
+    for name, value in (set_later or {}).items():
+        setattr(service, name, value)
+    spec = ModuleSpec(
+        name="people", router=APIRouter(), policy=Policy.default(), services=(service,)
+    )
+    return build_access_graph(ControlPlane.default(), [spec])
+
+
+def _listed(**declared: object) -> dict:
+    ((entry,),) = [module["models"] for module in _listed_graph(**declared)["modules"]]
+    assert {"list", "append_only"} <= set(entry), f"the entry has only {sorted(entry)}"
+    return entry
+
+
+def test_a_service_shows_which_filters_sorts_and_figures_its_list_offers() -> None:
+    from sqlalchemy import func
+
+    from terp.capabilities.identity import User
+    from terp.core import FilterField, SortField
+    from terp.core.aggregation import Dimension, Measure, TimeBucket
+
+    entry = _listed(
+        filterable=(
+            FilterField("active", User.is_active),
+            FilterField("q", User.email, op="contains"),
+            FilterField("from", User.created_at, op="gte", zone="Europe/Amsterdam"),
+            FilterField("mail", func.lower(User.email)),
+        ),
+        sortable=[SortField("address", User.email)],
+        default_sort=("-address",),
+        measures=(Measure("people"), Measure("roles", User.role, "count_distinct")),
+        dimensions=(Dimension("role", User.role),),
+        time_buckets=(TimeBucket("joined", User.created_at, steps=("month",)),),
+    )
+    assert entry["list"] == {
+        "filters": [
+            {"name": "active", "column": "is_active", "op": "eq"},
+            {"name": "q", "column": "email", "op": "contains"},
+            {"name": "from", "column": "created_at", "op": "gte", "zone": "Europe/Amsterdam"},
+            {"name": "mail", "column": "lower(identity_user.email)", "op": "eq"},
+        ],
+        "sort": [{"name": "address", "column": "email"}],
+        "default_sort": ["-address"],
+        "measures": [
+            {"name": "people", "column": None, "op": "count"},
+            {"name": "roles", "column": "role", "op": "count_distinct"},
+        ],
+        "dimensions": [{"name": "role", "column": "role"}],
+        "time_buckets": [{"name": "joined", "column": "created_at", "steps": ["month"]}],
+    }
+    json.dumps(entry)
+
+
+def test_a_service_that_declares_nothing_shows_empty_lists_and_the_order_it_gives() -> None:
+    entry = _listed()
+    assert set(entry) == {
+        "model", "table", "service", "traits", "read_scope", "write_authority",
+        "list", "append_only",
+    }
+    assert entry["list"] == _NOTHING_DECLARED
+    assert entry["append_only"] is False
+    assert _listed(append_only=True)["append_only"] is True
+
+
+def test_no_default_sort_at_all_is_the_order_the_service_gives() -> None:
+    assert _listed(default_sort=None)["list"] == _NOTHING_DECLARED
+
+
+def test_an_append_only_that_code_works_out_is_null_and_the_text_says_so() -> None:
+    declared = {"append_only": property(lambda self: False)}
+    assert _listed(**declared)["append_only"] is None
+    text = render_access_graph(_listed_graph(**declared))
+    assert "    append-only: worked out in code\n" in text
+    assert "never changed" not in text
+
+
+def test_one_text_as_default_sort_is_one_key() -> None:
+    from terp.capabilities.identity import User
+    from terp.core import SortField
+
+    entry = _listed(sortable=(SortField("address", User.email),), default_sort="-address")
+    assert entry["list"]["default_sort"] == ["-address"]
+
+
+@pytest.mark.parametrize(
+    ("declaration", "key"),
+    [("filterable", "filters"), ("sortable", "sort"), ("default_sort", "default_sort")],
+)
+def test_a_declaration_code_works_out_is_null_and_the_text_says_so(
+    declaration: str, key: str
+) -> None:
+    declared = {declaration: property(lambda self: ())}
+    assert _listed(**declared)["list"] == {**_NOTHING_DECLARED, key: None}
+    text = render_access_graph(_listed_graph(**declared))
+    assert text.count("worked out in code") == 1
+
+
+@pytest.mark.parametrize("declared", [("email",), "email", None], ids=["item", "text", "none"])
+def test_a_wrong_declaration_does_not_break_the_command(declared: object) -> None:
+    entry = _listed(set_later={"sortable": declared})
+    assert entry["list"]["sort"] == [{"name": None, "column": None}]
+    text = render_access_graph(_listed_graph(set_later={"sortable": declared}))
+    assert "    sorts: <not readable>\n" in text
+
+
+@pytest.mark.parametrize(
+    ("declaration", "key", "label", "more"),
+    [
+        ("filterable", "filters", "filters", {"op": None}),
+        ("sortable", "sort", "sorts", {}),
+        ("measures", "measures", "figures", {"op": None}),
+    ],
+)
+def test_a_model_column_where_a_declaration_belongs_does_not_break_the_command(
+    declaration: str, key: str, label: str, more: dict[str, object]
+) -> None:
+    """A mapped column has a ``name`` and a method ``op``, and is still none of these.
+
+    A dimension or a time bucket of another kind never comes this far: its class is refused.
+    """
+    from terp.capabilities.identity import User
+
+    graph = _listed_graph(set_later={declaration: (User.created_at,)})
+    ((entry,),) = [module["models"] for module in graph["modules"]]
+    assert entry["list"][key] == [{"name": None, "column": None, **more}]
+    assert json.loads(render_access_graph(graph, "json"))["modules"][0]["models"] == [entry]
+    assert f"    {label}: <not readable>\n" in render_access_graph(graph)
+
+
+def test_a_name_a_column_and_a_step_that_are_no_text_do_not_break_the_command() -> None:
+    from terp.capabilities.identity import User
+    from terp.core import SortField
+    from terp.core.aggregation import TimeBucket
+
+    keyed = type("Keyed", (), {"key": object(), "__str__": lambda self: "keyed"})()
+    graph = _listed_graph(
+        set_later={"sortable": (SortField(5, User.email), SortField("a", keyed))},
+        time_buckets=(TimeBucket("joined", User.created_at, steps=(5,)),),
+    )
+    offers = json.loads(render_access_graph(graph, "json"))["modules"][0]["models"][0]["list"]
+    assert offers["sort"] == [{"name": None, "column": "email"}, {"name": "a", "column": "keyed"}]
+    assert offers["time_buckets"][0]["steps"] == ["5"]
+    text = render_access_graph(graph)
+    assert "    sorts: <not readable> on email; a on keyed\n" in text
+
+
+def test_a_dimension_where_a_time_bucket_belongs_does_not_break_the_command() -> None:
+    from terp.capabilities.identity import User
+    from terp.core.aggregation import Dimension
+
+    graph = _listed_graph(time_buckets=(Dimension("joined", User.created_at),))
+    offers = json.loads(render_access_graph(graph, "json"))["modules"][0]["models"][0]["list"]
+    assert offers["time_buckets"] == [{"name": None, "column": None, "steps": []}]
+    assert "    figures over time: <not readable>\n" in render_access_graph(graph)
+
+
+def test_a_service_of_another_kind_claims_no_list() -> None:
+    from terp.cli.access import _model_json
+
+    entry = _model_json(type("Reader", (), {"model": type("Row", (), {})}))
+    assert "list" in entry and entry["list"] is None
+    assert entry["append_only"] is False
+
+
+def test_the_text_form_shows_what_a_list_offers() -> None:
+    from terp.capabilities.identity import User
+    from terp.core import FilterField, SortField
+    from terp.core.aggregation import Dimension, Measure, TimeBucket
+
+    text = render_access_graph(
+        _listed_graph(
+            filterable=(
+                FilterField("is_active", User.is_active),
+                FilterField("from", User.created_at, op="gte", zone="Europe/Amsterdam"),
+            ),
+            sortable=(SortField("address", User.email),),
+            default_sort=("-address",),
+            measures=(Measure("people"), Measure("roles", User.role, "count_distinct")),
+            dimensions=(Dimension("role", User.role),),
+            time_buckets=(TimeBucket("joined", User.created_at),),
+            append_only=True,
+        )
+    )
+    assert (
+        "    filters: is_active eq; from gte on created_at (days in Europe/Amsterdam)\n"
+        "    sorts: address on email\n"
+        "    order when none is asked: -address\n"
+        "    figures: people count; roles count_distinct on role\n"
+        "    figures per: role\n"
+        "    figures over time: joined on created_at (day, week, month)\n"
+        "    append-only: a row is never changed or deleted\n"
+    ) in text
+    quiet = render_access_graph(_listed_graph())
+    assert "    order when none is asked: created_at, id\n" in quiet
+    for absent in ("filters:", "sorts:", "figures", "append-only"):
+        assert absent not in quiet
+
+
+def test_a_document_an_earlier_release_wrote_is_still_shown_as_text() -> None:
+    graph = _listed_graph(append_only=True)
+    ((entry,),) = [module["models"] for module in graph["modules"]]
+    del entry["list"], entry["append_only"]
+    try:
+        text = render_access_graph(graph)
+    except KeyError as missing:
+        raise AssertionError(f"the text form needs {missing}") from missing
+    assert "  data User (identity_user)" in text
+    assert "order when none" not in text and "append-only" not in text
+
+
+def test_a_service_of_the_framework_shows_the_filters_it_declares() -> None:
+    from terp.capabilities.users import UsersService
+    from terp.cli.access import _model_json
+
+    entry = _model_json(UsersService)
+    assert "list" in entry, f"the entry has only {sorted(entry)}"
+    assert entry["list"] == {
+        **_NOTHING_DECLARED,
+        "filters": [
+            {"name": "email", "column": "email", "op": "contains"},
+            {"name": "is_active", "column": "is_active", "op": "eq"},
+        ],
+    }
+
+
+def test_the_example_app_shows_a_list_for_every_service_a_module_declares() -> None:
+    entries = [entry for module in _app_graph()["modules"] for entry in module["models"]]
+    assert {"NoteService", "QuoteService"} <= {entry["service"] for entry in entries}
+    assert all(entry.get("list") == _NOTHING_DECLARED for entry in entries)
+
+
+def test_the_authority_record_says_nothing_about_lists() -> None:
+    """``--format surface`` is a committed record a person approves; it stays as it was."""
+    surface = render_access_graph(_app_graph(), "surface")
+    assert surface.strip() == (_REPO_ROOT / "apps/example/authz-surface.json").read_text(
+        encoding="utf-8"
+    ).strip()

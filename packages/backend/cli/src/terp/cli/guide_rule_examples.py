@@ -1,6 +1,11 @@
-"""The part of the business rules guide about examples: what they show and which ones a rule needs."""
+"""The ``terp guide rule-examples`` topic: what an example shows, and which ones a rule needs."""
 
-EXAMPLES = """\
+TOPIC = """\
+Examples for declared rules and decisions
+
+An example is one write or one request with the outcome its owner expects. Declare the rule first:
+terp guide business-rules. The quote in the examples below is the one that guide declares.
+
 Verify a decision made in code
 
 A Custom entry stays described until its owner's examples pass through its
@@ -64,6 +69,9 @@ expectation, build its record and compute its revision:
 Store the records together in {"schemaVersion": 1, "examples": [...]}.
 Use decimal strings. For an update include the prior row's relevant fields in
 before and only the requested patch in changes.
+Boundary examples need the inputs read by their rule, not every required field
+of the table. The request test supplies other required fields in its fixture.
+Keep unrelated edits in the separate historical cases described below.
 
     uv run terp inspect schema --format json
     uv run terp verify --only rule-examples
@@ -203,9 +211,82 @@ only moves ends_at before starts_at. Datetimes compare as instants, whatever
 offset an example writes. Two dates a rule sets days apart are asked for at that
 distance: for + timedelta(days=2), 2 days after starts_on accepted and 1 day refused.
 
+Prepare this checklist before adding optional cases. Each compared column needs
+its own update; an integer-bound update does not replace a date-comparison update.
+
+    criterion                inputs to record
+    equal columns            both values equal, with the rule's expected outcome
+    one step apart           both values, one step on the side that changes the outcome
+    update the left alone    both values in before; only the left in changes
+    update the right alone   both values in before; only the right in changes
+    nullable input           null and present, with the other inputs that decide the rule
+    integer floor/ceiling    the last accepted integer and first refused integer
+
+For the two update cases, start with non-null compared values that satisfy the
+comparison, then move one across the other so it no longer holds. Starting with
+null and replacing it by a refused date tests null handling, but does not cover
+moving that column across the other. Keep null handling as its own example.
+
+For col("closes_on").is_null() | (col("closes_on") >= col("opens_on")),
+these five proposed records cover the null test and all four comparison cases.
+Compute each contentHash with example_content_hash before storing them. Only the
+owner confirms them; proposed cases are still listed in verify JSON.
+
+```json
+[
+  {"id": "periods.no-close", "ruleId": "periods.order", "operation": "create",
+   "changes": {"opens_on": "2026-03-01", "closes_on": null}, "grants": [],
+   "expected": {"outcome": "accepted"}},
+  {"id": "periods.equal", "ruleId": "periods.order", "operation": "create",
+   "changes": {"opens_on": "2026-03-01", "closes_on": "2026-03-01"}, "grants": [],
+   "expected": {"outcome": "accepted"}},
+  {"id": "periods.day-before", "ruleId": "periods.order", "operation": "create",
+   "changes": {"opens_on": "2026-03-01", "closes_on": "2026-02-28"}, "grants": [],
+   "expected": {"outcome": "refused", "reason": "validation_failed"}},
+  {"id": "periods.move-close", "ruleId": "periods.order", "operation": "update",
+   "before": {"opens_on": "2026-03-01", "closes_on": "2026-03-02"},
+   "changes": {"closes_on": "2026-02-28"}, "grants": [],
+   "expected": {"outcome": "refused", "reason": "validation_failed"}},
+  {"id": "periods.move-open", "ruleId": "periods.order", "operation": "update",
+   "before": {"opens_on": "2026-03-01", "closes_on": "2026-03-02"},
+   "changes": {"opens_on": "2026-03-03"}, "grants": [],
+   "expected": {"outcome": "refused", "reason": "validation_failed"}}
+]
+```
+
 For example, an expense above 25.00 requires a receipt date. With receipt_date null,
 25.00 passes and an edit to 25.01 gets "validation_failed". With a receipt date,
 25.01 passes through the receipt clause. That case covers the receipt date check.
 The two examples without a receipt date cover the decimal boundary.
+
+Measure the examples for a changed rule
+
+    uv run terp rules mutate --rule quotes.margin --format json
+    uv run terp rules mutate --compare-rules previous-surface.json
+
+The advisory pilot runs typed examples against one edited expression at a time.
+Read baselineDisagreements first. A detection names the proposed and confirmed
+examples separately. Surviving edits with a witness give synthetic inputs for
+the owner to decide. Equivalent and duplicate edits do not count as detections.
+Unresolved means the analysis could not establish a difference. A move edit is
+graded against the rule's update examples where the declaration alone decides
+the step: an undeclared move conflicts, and a missing grant is
+permission_denied. A writer refused while holding the grant met the
+permission's role floor, so that example settles no edit. A move edit no
+example tells apart is operation_required, with the question an example would
+answer: add that example, or name an operation test. Stateful effects need an
+operation test. Run the app's normal pytest setup on a
+disposable test database. Pass an app-relative file or test function that takes the
+unchanged example record as a pytest parameter. From the worked quote app run
+
+    uv run terp rules mutate --rule quotes.status-flow --operation-test tests/test_quotes_rules.py::test_rule_example --format json
+
+The worker selects cases for that rule and checks the original first. It installs
+one edited validator in a fresh pytest process for writes matching the recorded
+operation, prior values and normalized changes. A move without a matching replay
+is unresolved. Each application test supplies the grants and asserts the outcome.
+Read operationEvidence for the exact tests that detected the edit, passed, were
+skipped or could not establish a result. Only a failing assertion after a changed
+service decision can detect an edit. Collection and fixture failures stay visible.
 
 """

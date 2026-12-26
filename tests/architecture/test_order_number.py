@@ -18,7 +18,15 @@ from tests.architecture.test_exact_filter import (
     run,
 )
 from tests.architecture.test_exact_filter import proposal as exact_filter
-from tests.architecture.module_shape_fixtures import assert_registry_kept, other_shape
+from tests.architecture.module_shape_fixtures import (
+    LIST,
+    as_release_054,
+    assert_list_of_release_054,
+    assert_only_added,
+    assert_registry_kept,
+    list_as_release_054,
+    other_shape,
+)
 
 VERSIONS = Path("app/modules/tickets/migrations/versions")
 
@@ -94,6 +102,7 @@ def test_rehearsal_preserves_earlier_values_and_rejects_replayed_approval(
     assert applied["status"] == "applied"
     assert_editor_test_kept()
     assert_registry_kept("tickets", registered())
+    assert '<ResourceList module="tickets" resource={resource} ' in LIST.read_text()
     models = Path("app/modules/tickets/models.py").read_text()
     assert f'__tablename__ = "{table()}"' in models and "order_number" in models
     assert Path("demo.db").read_bytes() == old
@@ -154,6 +163,93 @@ def test_refuse_drift_or_ambiguous_migration_history(initial, tmp_path):
     path.write_text(path.read_text().replace("length=64", "length=8"))
     with pytest.raises(ValueError, match="history"):
         proposal()
+
+
+@pytest.mark.parametrize("level", ["declaration-first", "selective"])
+def test_a_module_of_an_earlier_release_keeps_its_comments(tmp_path, monkeypatch, level):
+    """0.54.0 wrote other comments about rules. Its modules take the field, and no new comment with it."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    Path("pyproject.toml").write_text(f'[tool.terp]\ndecisions = "{level}"\n')
+    project()
+    migrate("make", "tickets")
+    as_release_054("tickets", "models.py", "service.py", "module.py", level=level)
+    list_as_release_054()
+    commit()
+    models = Path("app/modules/tickets/models.py")
+    before = models.read_text()
+    assert proposal(proposal()["revision"])["status"] == "applied"
+    assert proposal()["status"] == "unchanged"
+    assert run("git", "diff", "--name-only", "app").splitlines() == [
+        "app/modules/tickets/models.py",
+        "app/modules/tickets/schemas.py",
+    ]
+    assert_only_added(
+        before, models.read_text(), "    order_number: str | None = Field(default=None, max_length=64)"
+    )
+    assert_list_of_release_054("order-number")
+
+
+def test_a_code_only_module_of_an_earlier_release_keeps_its_list(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    Path("pyproject.toml").write_text('[tool.terp]\ndecisions = "code-only"\n')
+    project()
+    migrate("make", "tickets")
+    list_as_release_054()
+    commit()
+    assert proposal(proposal()["revision"])["status"] == "applied"
+    assert_list_of_release_054("order-number")
+    assert proposal()["status"] == "unchanged"
+
+
+@pytest.mark.parametrize("backend", ["today", "0.54.0"])
+def test_a_list_of_another_release_than_its_backend_is_refused(tmp_path, monkeypatch, backend):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    project()
+    migrate("make", "tickets")
+    if backend == "today":
+        list_as_release_054()
+    else:
+        as_release_054("tickets", "models.py", "service.py", "module.py")
+    commit()
+    with pytest.raises(ValueError, match="custom"):
+        proposal()
+
+
+@pytest.mark.parametrize(
+    "level,file",
+    [
+        ("declaration-first", "models.py"),
+        ("declaration-first", "service.py"),
+        ("declaration-first", "module.py"),
+        ("selective", "models.py"),
+        ("selective", "service.py"),
+    ],
+)
+def test_one_file_with_the_comments_of_another_release_is_refused(tmp_path, monkeypatch, level, file):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    Path("pyproject.toml").write_text(f'[tool.terp]\ndecisions = "{level}"\n')
+    project()
+    migrate("make", "tickets")
+    as_release_054("tickets", file, level=level)
+    commit()
+    with pytest.raises(ValueError, match="custom"):
+        proposal()
+
+
+@pytest.mark.parametrize("level", ["selective", "code-only"])
+def test_a_module_of_another_decision_level_is_recognised(tmp_path, monkeypatch, level):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    Path("pyproject.toml").write_text(f'[tool.terp]\ndecisions = "{level}"\n')
+    project()
+    migrate("make", "tickets")
+    commit()
+    assert proposal(proposal()["revision"])["status"] == "applied"
+    assert proposal()["status"] == "unchanged"
 
 
 def test_localized_labels_and_invalid_requests(initial):

@@ -426,7 +426,7 @@ def test_shared_reads_and_changes_every_row(engine: Engine) -> None:
 
 
 def test_the_request_session_narrows_a_plain_orm_read(engine: Engine) -> None:
-    """Not only base_query: the session's loader criteria hold a select that bypasses it."""
+    """Not only base_query: the session writes the row scope into a select that bypasses it."""
     _seed(engine, _Privates(), ALICE, BOB)
     with WriteGuardedSession(engine) as session, bind_request_reader(ALICE, Role("viewer", 10)):
         assert {row.label for row in session.exec(select(_Private)).all()} == {str(ALICE)}

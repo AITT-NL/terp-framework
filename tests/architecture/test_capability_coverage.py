@@ -108,6 +108,19 @@ def test_tokens_sign_and_require_the_registered_audience_and_issuer() -> None:
         decode_access_token(jwt.encode({**base, "sub": "not-a-uuid"}, _KEY, algorithm="HS256"))
 
 
+def test_a_tenant_that_is_not_an_id_is_refused() -> None:
+    token = create_access_token(subject=uuid.uuid4(), role=Roles.EDITOR)
+    key = _derived_signing_key(_KEY)
+    claims = jwt.decode(token, key, algorithms=["HS256"], audience=TOKEN_AUDIENCE)
+    for tenant in ("not-an-id", 7, ["a"]):
+        refused: object = None
+        try:
+            decode_access_token(jwt.encode({**claims, "tenant": tenant}, key, algorithm="HS256"))
+        except Exception as exc:
+            refused = exc
+        assert isinstance(refused, AuthenticationError), repr(refused)
+
+
 def test_rotation_fallback_verifies_old_tokens_but_never_signs_new_ones(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

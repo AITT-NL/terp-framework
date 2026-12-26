@@ -123,6 +123,13 @@ class AuditPolicy:
     the field was there, and the row it points at holds the value for as long as the
     row exists. That is not overridable. Disabling audit is a conscious, greppable act
     (:meth:`disabled`) — a security control may not be silently absent.
+
+    :attr:`retention_days` is how long the trail is kept, and ``None``, the default, is for
+    ever. With a number, rows older than that many days are **deleted** while the app is
+    in use, and that cannot be undone (ADR 0268). ``terp migrate upgrade`` records the number in
+    the database, which refuses to delete a younger row; the first deletion comes seven days
+    after a first or a lower number was recorded. It needs ``terp.capabilities.audit``: the
+    log-only default stores no trail to delete from.
     """
 
     enabled: bool = True

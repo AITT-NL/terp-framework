@@ -281,7 +281,8 @@ def _bookings(root: Path, package: str, decisions: str = "Decisions()") -> str:
     folder = root / package / "modules/bookings"
     service = folder / "service.py"
     source = service.read_text(encoding="utf-8")
-    assert source.rstrip().endswith("model = Booking")
+    body = source.split("    model = Booking\n", 1)[1].splitlines()
+    assert all(line.startswith("    ") for line in body)  # what follows still belongs to the class
     source = source.replace("import BaseService\n", "import BaseService, ConflictError\n")
     service.write_text(source.rstrip() + OVERRIDES, encoding="utf-8")
     manifest = folder / "module.py"

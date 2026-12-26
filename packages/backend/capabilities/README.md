@@ -4,7 +4,7 @@ Opt‑in cross‑cutting capabilities, each its own `terp-cap-*` distribution.
 Built so far: **`auth`, `identity`, `access`, `audit`, `eventbus`, `tenancy`,
 `users`, `groups`, `files`, `webhooks`, `oidc`, `mfa`, `outbox`, `leases`, `sync`, `egress`,
 `mail`, `realtime`, `redis`,
-`jobs_celery`, `scheduler_apscheduler`, and `scheduler_celery_beat`**.
+`jobs_celery`, and `scheduler_apscheduler`**.
 Capabilities that expose a router
 **self‑register** via a `terp.capabilities` entry point
 (`create_app(discover_capabilities=True)`); a **library** capability like
@@ -41,7 +41,6 @@ Built capabilities (design §3.1, §6):
 | **redis** (shared Idempotency/Throttle/Cache stores, ADR 0078; realtime tickets and the cross-process realtime broker (ADR 0176) / OIDC state behind `[realtime]` / `[oidc]`, or both with `[all]`) | `terp-cap-redis` | `terp.capabilities.redis` |
 | **jobs_celery** (Celery job backend) | `terp-cap-jobs-celery` | `terp.capabilities.jobs_celery` |
 | **scheduler_apscheduler** (APScheduler backend) | `terp-cap-scheduler-apscheduler` | `terp.capabilities.scheduler_apscheduler` |
-| **scheduler_celery_beat** (Celery beat backend) | `terp-cap-scheduler-celery-beat` | `terp.capabilities.scheduler_celery_beat` |
 
 The **base profile** (design §13, Phase 2) is core + auth + identity + users +
 groups + access + audit — the set `template/project/pyproject.toml.jinja` requires

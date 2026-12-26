@@ -10,8 +10,9 @@ when no user originated the work. The *same* catalog handler therefore runs unde
 exactly as under the in-process default — the engine swap touches no domain code.
 
 On failure the task maps the job's :class:`~terp.core.RetryPolicy` onto Celery's own retry:
-it reschedules with the policy's exponential backoff until ``max_attempts`` is reached, then
-lets the exception propagate (Celery routes it to its dead-letter / error handling). So a
+it reschedules with the policy's exponential backoff until ``max_attempts`` is reached, or
+until an error that ``retry_on`` does not name, then lets the exception propagate (Celery
+routes it to its dead-letter / error handling). So a
 job's retry budget travels with its :class:`~terp.core.JobDefinition` across the engine
 boundary rather than being re-specified per broker.
 
@@ -84,8 +85,8 @@ def _execute_envelope(
 
     Rebuilds the envelope (stamping *attempt*), runs it through :func:`run_job`, and:
     returns ``None`` on success; **re-raises** the handler's exception once the job's retry
-    budget is spent (``attempt`` reached ``max_attempts`` — Celery then routes it to its
-    error handling); otherwise returns a :class:`_RetryDirective` the thin task body turns
+    budget is spent (``attempt`` reached ``max_attempts``) or when its ``retry_on`` does not
+    name the error (Celery then routes it to its error handling); otherwise returns a :class:`_RetryDirective` the thin task body turns
     into ``self.retry(...)``. Splitting the decision out keeps the engine-coupled retry call
     a one-liner and the policy logic unit-testable without a broker.
     """
@@ -94,7 +95,7 @@ def _execute_envelope(
         run_job(job_envelope, session_factory=job_session_factory)
     except Exception as exc:  # any handler failure becomes a retry / terminal raise
         policy = _retry_for(job_envelope.name, default_retry)
-        if attempt >= policy.max_attempts:
+        if attempt >= policy.max_attempts or not isinstance(exc, policy.retry_on):
             raise
         return _RetryDirective(
             exc=exc,

@@ -151,7 +151,7 @@ such as a service on a server or an image of your own, has to be told where it r
 | `TERP_EDGE_HOPS` | no | The proxy hop a deploy tool's own edge puts in front of the app, set by that tool: `1` on a unit reached through the edge alone, unset (or `0`) otherwise. On a unit a caller can reach directly it would trust an `X-Forwarded-For` entry that caller wrote. `create_app` adds it to the count `SecurityConfig.trusted_proxy_hops` declares, which counts only the app's own proxies (ADR 0220). Any other value refuses the boot. Platform-owned: `environment.schema.json` may not declare it |
 | `HTTPS_PROXY` | no | The forward proxy a host whose only way out is one sends outbound `https` through, set by the deploy tool: `http://host:port`, or `http://user:password@host:port` where the proxy asks for credentials. The egress client tunnels each declared request through it with `CONNECT`, and the proxy resolves the name (ADR 0242). A value it cannot read refuses the boot. Executor-owned: a release may not set it, in either spelling. On Linux only this spelling is read, never `https_proxy`; on Windows, whose environment ignores case, the two are one variable |
 | `NO_PROXY` | no | The destinations reached directly beside `HTTPS_PROXY`: `*`, host names, domains (`.example.com`), IPv4 and IPv6 addresses and CIDR networks, comma-separated, each but `*` with an optional `:port`, by the grammar terp-spec states in `docs/proxy-variables.md`. Loopback is always direct. An entry the client cannot read refuses the boot (ADR 0242). Executor-owned |
-| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` / `DB_POOL_TIMEOUT` / `DB_POOL_RECYCLE` | no | Pool tuning (ADR 0024) |
+| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` / `DB_POOL_TIMEOUT` / `DB_POOL_RECYCLE` | no | Pool tuning (ADR 0024). When every connection is in use, a request waits for one, and fails if it gets none within `DB_POOL_TIMEOUT` seconds. The requests that wait do not hold up the others (ADR 0279) |
 | `REFRESH_TOKEN_TTL_SECONDS` / `REFRESH_FAMILY_TTL_SECONDS` | no | Session windows (ADR 0054). A later sign-in removes the rows of a session that ended, so no job has to (ADR 0267) |
 | `REFRESH_COOKIE_SECURE` | no | Derived on in production; do not disable |
 | `PASSWORD_HASH_CONCURRENCY` | no | How many passwords one API process checks at once (default 2, ADR 0250). Each takes 64 MiB. A value below 1 refuses the boot. See *Sign-ins and memory* below |
@@ -342,6 +342,20 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
   a backup nobody has restored is a hypothesis. The platform's own PostgreSQL lane runs
   exactly that drill on every push (`tests/architecture/test_migrations_conformance.py`),
   so the shape is there to copy.
+- **How long the audit log is kept:** for ever, unless the control plane declares
+  `AuditPolicy(retention_days=...)`. `terp migrate upgrade` then records the number, says how many
+  rows are older, and the app deletes those from seven days later on (ADR 0268). This cannot be
+  undone. Three things to know:
+  - A backup still holds the rows that the log no longer has, for as long as you keep the backup.
+  - A restored older backup is cleaned again.
+  - The app removes rows when it writes to the audit log, at most 1,000 in one transaction. Where
+    nobody changes anything, nothing goes until the next change.
+
+  To stop it at any moment, take the value out or raise it, and run `terp migrate upgrade`. The command
+  waits for the changes that are removing rows at that moment, not for the rest of the old rows.
+
+  The warning `audit_retention_not_recorded` in the app's log means that the database does not know
+  the declared number: run `terp migrate upgrade`.
 - **Secrets:** environment only; nothing falls back to a dev default in the prod
   profile. `SECRET_KEY` rotates without signing anyone out or losing a sealed value —
   follow [Rotating `SECRET_KEY`](#rotating-secret_key) below, in order.
@@ -363,18 +377,18 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
 - **Background work runs in the profile's `worker` and `scheduler`** (ADR 0227): `terp jobs
   worker --forever` drains the durable outbox and `terp jobs scheduler` fires the declared
   schedules, both on the backend image. The template's profile always runs the two. With nothing
-  to do (the worker: no `terp-cap-outbox` installed; the scheduler: no schedule declared, or
-  schedules that fire on Celery beat) each logs why once, keeps its heartbeat fresh and waits,
+  to do (the worker: no `terp-cap-outbox` installed; the scheduler: no schedule declared)
+  each logs why once, keeps its heartbeat fresh and waits,
   so an app without jobs notices nothing but two quiet containers. Each of those holds 8 to 9 MiB,
   because it gives the app's memory back once it knows that there is nothing to do (ADR 0262). It
   builds the app to find that out, so leave it about 100 MiB for the first seconds.
   Wire `OutboxJobQueue` and the worker drains it; declare a schedule and install
   `terp-cap-scheduler-apscheduler` (and keep the schedule ledger in the database) and the
-  scheduler fires it. The worker scales (`docker compose up --scale worker=3`); the scheduler
+  scheduler fires it, also where the jobs run on Celery (ADR 0280). The worker scales (`docker compose up --scale worker=3`); the scheduler
   stays one. An external cron calls `terp jobs run <job>` and declares no schedule, or each tick
   fires twice. `terp verify --only production-readiness` fails when the control plane declares
-  work and the profile runs no process for the engine installed (`terp jobs worker`, a Celery
-  worker, `terp jobs scheduler`, or beat with a Celery worker to run its ticks), and when
+  work and the profile runs no process for it (`terp jobs worker` or a Celery worker for a job,
+  `terp jobs scheduler` for a schedule), and when
   `compose.runtime-role.yml` names a service the profile does not define, which Compose refuses:
   an app on `"build": "generated"` declares the two units and renders. The reference app
   (`apps/reference`) runs both, and a companion service, in both of its compose profiles.
@@ -387,6 +401,25 @@ Two opt-in tiers on PostgreSQL, applied in order (ADR 0070 / ADR 0071):
   secrets, and personal data where a model declares the field `Personal` (`terp guide
   personal-data`); an undeclared value is written as logged. OpenTelemetry wiring is on the
   roadmap.
+- **The database server's log:** `terp migrate upgrade` sets PostgreSQL's `log_error_verbosity` to
+  `terse` for the app's database, once (ADR 0275). An error is then the line `ERROR` with the rule
+  and the line `STATEMENT`, without `DETAIL`, `HINT`, `QUERY` and `CONTEXT`. The app's own record of
+  a refused write names the constraint, the table and the column. For the long form for a while, run
+  this as a superuser, and start the app's units again so that they connect again:
+
+  ```sql
+  ALTER DATABASE app SET log_error_verbosity TO 'default';
+  ```
+
+  Keep the quotes: without them the statement removes the value, and the next migration sets
+  `terse`. Any value you set yourself, for the database, for the migration role or for the server,
+  stays. `ALTER DATABASE app RESET log_error_verbosity` hands it back to `terp migrate`. On a
+  managed database the migration role usually may not set it. The migration then goes on, and says
+  once what an administrator can run. On PostgreSQL 15 and later an administrator can also let the
+  migration do it: `GRANT SET ON PARAMETER log_error_verbosity TO <owning role>`. Where a managed
+  server has no superuser, set the parameter in the provider's own settings of the server. A
+  `pg_restore --create` by a role that may not set it gets an error for that one statement: restore
+  as an administrator, or make the database first and leave `--create` out.
 
 ## Rolling back a release
 

@@ -73,6 +73,13 @@ The access model (three layers) — profiles + the access graph
   Include a service for every table, even one used only by internal writes. On startup
   Terp checks services loaded in each mounted module's package against those models.
   Register services imported lazily too. Startup cannot see files it has never loaded.
+  Beside each service stands its `list`: the filters, sort orders and figures a caller may
+  ask for, on which column, and the order without one (null: worked out in code).
+- WHAT DO YOU WANT TO KNOW, and which command says it (each takes --format json):
+      who reaches a route or a row, what a list offers    terp inspect access --app app.main:build
+      tables, columns, defaults, declared rules           terp inspect schema
+      modules, limits by path, headers, cookie, page size terp inspect control-plane --app app.main:build
+      business decisions, and a module's own code         terp inspect decisions
 - RECORDING that guarded data was read — the write trail does not cover this:
       from terp.core import emit_disclosure
       emit_disclosure(target_type="payroll_export", target_id=str(period.id))

@@ -9,7 +9,8 @@ no engine and changes no ``terp.core``.
   is never serialized back out.
 * An app wires :func:`enqueue_webhook_deliveries` to a catalog event with the eventbus
   ``@subscribe`` decorator, so when the event fires the matching deliveries are enqueued **on
-  the producer's session** — atomically with the business write (no dual-write).
+  the producer's session** — atomically with the business write (no dual-write). Only an event
+  declared with ``visibility=EventVisibility.PUBLIC`` is sent.
 * The :data:`WEBHOOK_DELIVER` job (drained by the outbox worker, ``terp jobs worker``) signs
   the payload (HMAC-SHA256), re-checks the target against the SSRF denylist, POSTs with a
   strict timeout and no redirect following, records a :class:`WebhookDelivery`, and lets a
@@ -66,7 +67,11 @@ from terp.capabilities.webhooks.schemas import (
     WebhookSubscriptionRead,
     WebhookSubscriptionUpdate,
 )
-from terp.capabilities.webhooks.service import WebhookSubscriptionService, list_deliveries
+from terp.capabilities.webhooks.service import (
+    WebhookEventError,
+    WebhookSubscriptionService,
+    list_deliveries,
+)
 from terp.capabilities.webhooks.ssrf import (
     CLOUD_METADATA_ADDRESS,
     PinnedTarget,
@@ -100,6 +105,7 @@ __all__ = [
     "WebhookDeliveryError",
     "WebhookDeliveryPayload",
     "WebhookDeliveryRead",
+    "WebhookEventError",
     "WebhookResponse",
     "WebhookSecretError",
     "WebhookSender",

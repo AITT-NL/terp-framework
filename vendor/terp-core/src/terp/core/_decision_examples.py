@@ -331,7 +331,7 @@ def run_decision_example(app: Any, client: Any, example: DecisionExample, *,
     if getattr(client, "app", None) is not app:
         raise AssertionError(
             f"{example.id}: client must call app, the composed app whose routes declare the "
-            "operations: pass TestClient(app) (terp guide business-rules)"
+            "operations: pass TestClient(app) (terp guide rule-examples)"
         )
     ran = _revision(example)
     if example.expected.get("outcome") not in _EXPECTED:
@@ -343,7 +343,7 @@ def run_decision_example(app: Any, client: Any, example: DecisionExample, *,
         if grant is None:
             raise AssertionError(
                 f"{example.id} grants its caller {list(example.grants)}: pass grant=, a function "
-                "that gives the caller of client one permission (terp guide business-rules)"
+                "that gives the caller of client one permission (terp guide rule-examples)"
             )
         for permission in example.grants:
             grant(permission)
