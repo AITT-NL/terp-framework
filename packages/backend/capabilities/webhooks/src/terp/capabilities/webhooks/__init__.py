@@ -5,7 +5,7 @@ Built **only** on the shipped ports: the jobs seam (:func:`terp.core.enqueue` + 
 no engine and changes no ``terp.core``.
 
 * A consumer registers an owner-scoped :class:`WebhookSubscription` through the discovered,
-  admin-only router at ``/api/v1/webhooks``; the signing ``secret`` is supplied on create and
+  router at ``/api/v1/webhooks`` (``terp.webhooks.read`` / ``.manage``); the signing ``secret`` is supplied on create and
   is never serialized back out.
 * An app wires :func:`enqueue_webhook_deliveries` to a catalog event with the eventbus
   ``@subscribe`` decorator, so when the event fires the matching deliveries are enqueued **on
@@ -54,6 +54,7 @@ from terp.capabilities.webhooks.operations import (
     WEBHOOKS_OPERATIONS,
     WEBHOOKS_UPDATE_SUBSCRIPTION,
 )
+from terp.capabilities.webhooks.permissions import WEBHOOKS_MANAGE, WEBHOOKS_READ
 from terp.capabilities.webhooks.router import module, router
 from terp.capabilities.webhooks.sealing import (
     WebhookSecretError,
@@ -98,7 +99,9 @@ __all__ = [
     "WEBHOOKS_GET_SUBSCRIPTION",
     "WEBHOOKS_LIST_DELIVERIES",
     "WEBHOOKS_LIST_SUBSCRIPTIONS",
+    "WEBHOOKS_MANAGE",
     "WEBHOOKS_OPERATIONS",
+    "WEBHOOKS_READ",
     "WEBHOOKS_UPDATE_SUBSCRIPTION",
     "WEBHOOK_DELIVER",
     "WebhookDelivery",

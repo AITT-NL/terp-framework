@@ -103,6 +103,7 @@ def check_no_adhoc_permission_literals(
 
 from terp.arch.rules._policy_source import (
     DEFAULT_ROLE_RANKS,
+    READ_FLOOR,
     has_mutating_route,
     module_policy_calls,
     policy_kwarg,
@@ -118,7 +119,7 @@ def check_mutations_require_write_role(
     A module that exposes ``POST`` / ``PUT`` / ``PATCH`` / ``DELETE`` is a write
     surface, so its ``Policy`` must gate writes **at or above** the read tier —
     otherwise anyone who can read can also mutate (privilege inversion). Two shapes are
-    caught statically: the write tier set to the read floor ``VIEWER``
+    caught statically: the write tier set to the read floor ``VIEWER`` or ``SIGNED_IN``
     (``Policy(write=Roles.VIEWER)`` / ``Policy.tiers(write=…)``), and a default-ladder
     inversion where the write rank is below the read rank (``Policy(read=Roles.ADMIN,
     write=Roles.EDITOR)``, or ``Policy(read=Roles.ADMIN)`` where write defaults to the
@@ -151,7 +152,7 @@ def check_mutations_require_write_role(
             continue  # a public module is governed by public_modules_are_read_only
         write_node = policy_kwarg(call, "write", "write_role")
         read_node = policy_kwarg(call, "read", "read_role")
-        at_read_floor = write_node is not None and base_name(write_node) == "VIEWER"
+        at_read_floor = write_node is not None and base_name(write_node) in READ_FLOOR
         write_rank = static_default_rank(write_node, absent=DEFAULT_ROLE_RANKS["EDITOR"])
         read_rank = static_default_rank(read_node, absent=DEFAULT_ROLE_RANKS["VIEWER"])
         inverted = write_rank is not None and read_rank is not None and write_rank < read_rank

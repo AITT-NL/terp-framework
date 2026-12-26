@@ -84,8 +84,8 @@ class CurrentUser(BaseSchema):
     the user was entitled to. This is the same set the guard enforces, projected for
     display, so a UI can hide exactly what would be refused.
 
-    Empty for an app that mounts no grant capability (there are no named permissions to
-    hold), which is why it defaults rather than being required. It is a *display* input,
+    What the caller's role holds without a grant is in here too, the framework's own
+    authorities included (``terp.users.read``, ADR 0283). It is a *display* input,
     never an authorization decision: the server re-checks every request, and a client that
     trusts this list has moved the gate to the wrong side of the wire.
     """
@@ -106,6 +106,17 @@ class CurrentUser(BaseSchema):
     Empty for an app that mounts no assignment capability, and a *display* input on exactly
     the same terms as ``permissions``: the guard re-resolves on every request.
     """
+
+    role_ranks: dict[str, int] = {}
+    """The app's own roles up to the caller's highest one, by name (ADR 0283).
+
+    A screen that asks for a role by name needs its rank to compare, and only the app knows
+    which roles there are. ``viewer``, ``editor`` and ``admin`` are in here whenever the app has
+    them. Another role that is not in here is above the caller, or does not exist.
+    """
+
+    administrator_rank: int | None = None
+    """The rank of the role that runs the app, so a screen for it needs no fixed number."""
 
 
 __all__ = [

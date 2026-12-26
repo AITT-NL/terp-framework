@@ -4,7 +4,7 @@
 :class:`~terp.core.AuditPolicy` registry, and an emit chokepoint whose default sink
 only logs). This opt-in capability supplies the **durable** half: an append-only
 :class:`AuditEvent` table, the :func:`persist_audit` sink, and a self-registering,
-admin-only router to read the trail. The trail is kept for ever, or for as long as the app
+router to read the trail, for who holds ``terp.audit.read``. The trail is kept for ever, or for as long as the app
 declares with ``AuditPolicy(retention_days=...)`` (ADR 0268).
 
 Wiring is a single composition-root line — ``create_app(...,
@@ -22,6 +22,7 @@ from terp.capabilities.audit.operations import (
     AUDIT_OPERATIONS,
     AUDIT_READ_ACTIVITY,
 )
+from terp.capabilities.audit.permissions import AUDIT_READ
 from terp.capabilities.audit.router import module, router
 from terp.capabilities.audit.schemas import (
     AuditActionCount,
@@ -36,6 +37,7 @@ from terp.capabilities.audit.sink import persist_audit
 __all__ = [
     "AUDIT_LIST_EVENTS",
     "AUDIT_OPERATIONS",
+    "AUDIT_READ",
     "AUDIT_READ_ACTIVITY",
     "AuditActionCount",
     "AuditActivityRead",

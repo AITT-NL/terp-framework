@@ -1,7 +1,8 @@
 """Admin ``access`` (grants) router + the discoverable ``ModuleSpec``.
 
-**Admin-only** (``Policy`` requires ``ADMIN``): managing who holds which
-permission is itself a privileged action. Exposed as ``module`` so the kernel's
+**Privileged**: managing who holds which permission is itself an authority, and the app says
+who has it (ADR 0283; its administrator by default). Whoever has it gives and takes only what
+they hold themselves. Exposed as ``module`` so the kernel's
 entry-point discovery mounts it at ``/api/v1/access`` with no composition-root
 edit. Modules then gate their own actions with ``require_permission`` against the
 grants administered here.
@@ -22,13 +23,13 @@ from terp.core import (
     WriteSessionDep,
     ControlPlane,
     ErrorDetail,
+    HandingOutDep,
     ModuleAccess,
     build_access_model,
     ModuleSpec,
     Page,
     PaginationDep,
     Policy,
-    Roles,
     SessionDep,
     ValidationFailedError,
     operation,
@@ -48,6 +49,7 @@ from terp.capabilities.access.operations import (
     ACCESS_LIST_GRANTS,
     ACCESS_REVOKE_MODULE_ROLE,
 )
+from terp.capabilities.access.permissions import ACCESS_MANAGE, ACCESS_READ
 from terp.capabilities.access.schemas import (
     AccessModelRead,
     GrantCreate,
@@ -116,7 +118,8 @@ def _refuse_undeclared(request: Request, permission: str) -> None:
             "against what it declares; grants are refused rather than stored unverified",
             details=(ErrorDetail(code="no_control_plane", loc="permission"),),
         )
-    catalog = {p.name: p.min_role.name for p in plane.permissions.permissions}
+    # One that every role above its floor holds is no choice here: the grant would do nothing.
+    catalog = {p.name: p.min_role.name for p in plane.permissions.catalog if p.grantable}
     if permission in catalog:
         return
     raise ValidationFailedError(
@@ -152,7 +155,7 @@ def get_access_model(request: Request) -> AccessModelRead:
     which is why it says nothing about *who holds* anything. That question needs the grant
     rows and is a different endpoint.
 
-    Admin-only, through this module's own ``Policy``. The permission topology is a map of
+    Privileged, through this module's own ``Policy``. The permission topology is a map of
     where the doors are, so it is not something an under-privileged caller should be able to
     enumerate; a caller asking what *they themselves* may do is answered by ``GET /me``
     (ADR 0096), which needs no privilege because it only ever reports the caller's own.
@@ -186,7 +189,7 @@ def get_subject_access(
 
     refs = subject_refs_for(session, subject_id)
     by_id = {ref.id: ref for ref in refs}
-    declared_permissions = {p.name: p for p in plane.permissions.permissions}
+    declared_permissions = {p.name: p for p in plane.permissions.catalog}
     ranks = {role.rank: role.name for role in plane.permissions.roles}
     assignable = {
         spec.name
@@ -270,9 +273,13 @@ def list_grants(
 @router.post("/grants", response_model=GrantRead, status_code=201)
 @operation(ACCESS_CREATE_GRANT)
 def create_grant(
-    payload: GrantCreate, request: Request, session: WriteSessionDep
+    payload: GrantCreate,
+    request: Request,
+    session: WriteSessionDep,
+    handing_out: HandingOutDep,
 ) -> GrantRead:
     _refuse_undeclared(request, payload.permission)
+    handing_out.permission(payload.permission)
     return GrantRead.model_validate(
         _service.grant(session, payload.subject_id, payload.permission)
     )
@@ -280,7 +287,10 @@ def create_grant(
 
 @router.delete("/grants/{grant_id}", status_code=204)
 @operation(ACCESS_DELETE_GRANT)
-def delete_grant(grant_id: uuid.UUID, session: SessionDep) -> None:
+def delete_grant(
+    grant_id: uuid.UUID, session: SessionDep, handing_out: HandingOutDep
+) -> None:
+    handing_out.permission(_service.get(session, grant_id).permission)
     _service.delete(session, grant_id)
 
 
@@ -294,6 +304,7 @@ def assign_module_role(
     payload: ModuleRoleAssign,
     request: Request,
     session: WriteSessionDep,
+    handing_out: HandingOutDep,
 ) -> ModuleRoleRead:
     # ``PUT``, not ``POST``: the pair in the path is the fact's identity, the table's unique
     # constraint says a subject holds at most one rung per module, and ``assign`` is already
@@ -302,22 +313,26 @@ def assign_module_role(
     # first reading whether a row exists.
     plane, specs = _declarations(request)
     validate_assignment(plane, specs, module, payload.role_rank)
+    held = _module_roles.assigned(session, subject_id, module)
+    handing_out.module_role(module, payload.role_rank, *(() if held is None else (held.role_rank,)))
     return ModuleRoleRead.model_validate(
-        _module_roles.assign(session, subject_id, module, payload.role_rank)
+        _module_roles.replace(session, held, subject_id, module, payload.role_rank)
     )
 
 
 @router.delete("/subjects/{subject_id}/module-roles/{module}", status_code=204)
 @operation(ACCESS_REVOKE_MODULE_ROLE)
 def revoke_module_role(
-    subject_id: uuid.UUID, module: str, session: SessionDep
+    subject_id: uuid.UUID, module: str, session: SessionDep, handing_out: HandingOutDep
 ) -> None:
     # Validates nothing, and returns 204 whether or not a row was there. A module the app has
     # stopped declaring assignable is exactly the assignment that most needs clearing, so
     # checking the catalog here would make it unreachable — the same reason
     # ``terp grant revoke`` does not check its own. And a 404 for "already absent" would make
     # a retry of a successful revoke look like a failure.
-    _module_roles.revoke(session, subject_id, module)
+    if (held := _module_roles.assigned(session, subject_id, module)) is not None:
+        handing_out.module_role(module, held.role_rank)
+        _module_roles.take_away(session, held)
 
 
 module = ModuleSpec(
@@ -326,5 +341,5 @@ module = ModuleSpec(
     access=ModuleAccess.platform_only(
         reason="administering grants is the authority that hands out every other authority; a per-module admin here would be a way around the ladder",
     ),
-    policy=Policy(read_role=Roles.ADMIN, write_role=Roles.ADMIN),
+    policy=Policy(read=ACCESS_READ, write=ACCESS_MANAGE),
 )

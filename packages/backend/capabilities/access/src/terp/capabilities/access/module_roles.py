@@ -40,9 +40,10 @@ from terp.capabilities.access.schemas import ModuleRoleCreate, ModuleRoleUpdate
 class ModuleRoleService(BaseService[ModuleRole, ModuleRoleCreate, ModuleRoleUpdate]):
     model = ModuleRole
 
-    def _find(
+    def assigned(
         self, session: Session, subject_id: uuid.UUID, module: str
     ) -> ModuleRole | None:
+        """The rung given to *subject_id* itself in *module*, if there is one."""
         return session.exec(
             select(ModuleRole).where(
                 ModuleRole.subject_id == subject_id, ModuleRole.module == module
@@ -60,7 +61,16 @@ class ModuleRoleService(BaseService[ModuleRole, ModuleRoleCreate, ModuleRoleUpda
         through the audited chokepoint, since a change to who may do what is exactly the kind
         of write the audit log exists for.
         """
-        existing = self._find(session, subject_id, module)
+        existing = self.assigned(session, subject_id, module)
+        return self.replace(session, existing, subject_id, module, role_rank)
+
+    def replace(
+        self, session: Session, existing: ModuleRole | None, subject_id: uuid.UUID, module: str, role_rank: int
+    ) -> ModuleRole:
+        """Do what :meth:`assign` does, for a caller that has judged *existing*, or that there is none.
+
+        So a rung that somebody else gave in between is a 409, and is not replaced unseen.
+        """
         if existing is not None:
             if existing.role_rank == role_rank:
                 return existing
@@ -77,11 +87,15 @@ class ModuleRoleService(BaseService[ModuleRole, ModuleRoleCreate, ModuleRoleUpda
         and insisting it still qualifies would make it unreachable — the same reason
         ``terp grant revoke`` does not check its catalog.
         """
-        existing = self._find(session, subject_id, module)
+        existing = self.assigned(session, subject_id, module)
         if existing is None:
             return False
-        self._remove(session, existing)
+        self.take_away(session, existing)
         return True
+
+    def take_away(self, session: Session, existing: ModuleRole) -> None:
+        """Remove *existing*, for a caller that has judged it: a 409 when it changed since."""
+        self._remove(session, existing)
 
     def highest_rank(self, session: Session, subject_id: uuid.UUID, module: str) -> int:
         """The highest rank *subject_id* holds in *module* over the expanded subject set.

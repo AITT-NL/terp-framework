@@ -158,6 +158,8 @@ class AccountsService:
             email=email,
             hashed_password=hash_password(password),
             active=not self._declaration.requires_approval,
+            # Not passed when the app says nothing: a service of its own may not take it.
+            **({} if self._declaration.role is None else {"role": self._declaration.role.rank}),
         )
         self._tokens.consume(session, row)
         return user

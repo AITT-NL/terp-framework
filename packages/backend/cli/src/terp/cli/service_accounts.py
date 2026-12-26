@@ -63,7 +63,7 @@ def create_service_account_command(
     from terp.capabilities.identity.schemas import ServiceAccountCreate
     from terp.core import AppError
 
-    rank = resolve_role(role)
+    rank = resolve_role(role, app)
     refuse_undeclared_role(app, rank)
     expires_at = (
         datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=expires_in_days)

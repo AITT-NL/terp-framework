@@ -79,7 +79,13 @@ def authz_surface(graph: Mapping[str, Any]) -> dict[str, Any]:
         for role in sorted(graph.get("roles", ()), key=lambda item: item["rank"])
     ]
     permissions = [
-        {"name": permission["name"], "min_role": permission["min_role"]}
+        {
+            "name": permission["name"],
+            "min_role": permission["min_role"],
+            # Only where it is set, so a record written before it existed still says the same.
+            **({"held_from": held} if (held := permission.get("held_from")) else {}),
+            **({"includes": more} if (more := permission.get("includes")) else {}),
+        }
         for permission in sorted(
             graph.get("permissions", ()), key=lambda item: item["name"]
         )
@@ -113,7 +119,9 @@ def authz_surface(graph: Mapping[str, Any]) -> dict[str, Any]:
         }
         for module in sorted(graph.get("modules", ()), key=lambda item: item["name"])
     ]
-    return {"authz_surface": 1, "roles": roles, "permissions": permissions, "modules": modules}
+    # As with held_from: only where the app says it.
+    runs = {"administrator": role} if (role := graph.get("administrator")) else {}
+    return {"authz_surface": 1, "roles": roles, **runs, "permissions": permissions, "modules": modules}
 
 
 def render_authz_surface(graph: Mapping[str, Any]) -> str:

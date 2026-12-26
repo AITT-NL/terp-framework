@@ -4,7 +4,7 @@ Separate from :mod:`terp.capabilities.sync.service` because they answer a differ
 question with different rules. The service *writes* — every mutation through the audited
 ``BaseService`` chokepoint, under the source's lease. These only *read*, on behalf of an
 operator looking at what a reconcile did, and they take an optional ``tenant_id`` to narrow
-a view rather than to enforce isolation (the router's ``ADMIN`` policy is what gates access
+a view rather than to enforce isolation (the router's ``terp.sync.read`` is what gates access
 to them at all).
 
 They compose the services' ``base_query()`` where the model has row scope, so a read here

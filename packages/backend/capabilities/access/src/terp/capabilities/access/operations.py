@@ -1,4 +1,4 @@
-"""Operation declarations for the ``access`` capability's admin-only grants routes.
+"""Operation declarations for the ``access`` capability's routes.
 
 Each route below declares what it does in plain English (ADR 0102), so a
 non-technical reader can see the effect of granting or revoking a permission
