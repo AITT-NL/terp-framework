@@ -165,6 +165,12 @@ describe("declared parameter kinds", () => {
     ] }], { title: "Test", views: { Kit: () => null } })).toThrow(/exactly.*kitId/);
   });
 
+  it("refuses a recovery view that no address could open", () => {
+    const Kit = () => null;
+    expect(() => buildAppRouter([{ name: "items", routes: [{ path, view: "Kit", invalidParamsView: "Kit" }] }],
+      { title: "Test", views: { Kit } })).toThrow(/\/kits\/:kitId.*invalidParamsView.*params/);
+  });
+
   it("keeps the recovery component behind the same named permission", async () => {
     const { visited } = mount("/kits/8", true, undefined, "kits.read");
     expect(await screen.findByText("You do not have access to this page.")).toBeInTheDocument();

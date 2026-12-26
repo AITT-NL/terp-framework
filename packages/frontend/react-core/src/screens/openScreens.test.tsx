@@ -801,6 +801,50 @@ describe("a route that declares the kind of its value (ADR 0277)", () => {
     ]);
   });
 
+  it("is not judged where the screen joins the text of an example row to another value for a slug", async () => {
+    const api = { "/api/v1/articles/": { items: [{ id: ROW, year: 2026, name: "Example 1" }] } };
+    const Links = () => (
+      <Page title="Links">
+        <Link to={"/articles/2026-Example%201" as never}>Read</Link>
+        <Link to={"/articles/2026-no%20slug" as never}>Written</Link>
+        <Link to={"/orders/2026-Example%201" as never}>Never an id</Link>
+        <Asks path="/api/v1/articles/" />
+      </Page>
+    );
+    const { View } = keeps();
+    const found = await open({ "/": Links, "/articles/:id": [View, kind("slug")], "/orders/:id": [View, kind("uuid")] }, { api });
+    expect(found.red.map(({ on }) => on)).toEqual([
+      ['"Written" (/articles/2026-no%20slug) on / (View0)'], ['"Never an id" (/orders/2026-Example%201) on / (View0)'],
+    ]);
+    expect(found.notes).toContain(
+      '"Read" (/articles/2026-Example%201) on / (View0): a link gives /articles/:id a value for id that is no slug, so its screen does not open; not judged, that value holds the text of an example row',
+    );
+  });
+
+  it.each([
+    ["/projects/templates/settings", "/projects/:id/settings", "/projects/templates/:tab"],
+    ["/areas/north/map", "/:id/north/map", "/areas/:name/:view"],
+    ["/files/a/b", "/files/$", "/files/:folder/:id"],
+  ])("is asked of the route that the router opens for %s", async (address, one, other) => {
+    const Links = () => <Page title="Links"><Link to={address as never}>Go</Link></Page>;
+    const screens: Record<string, ReturnType<typeof keeps>["View"]> = {};
+    const opened: string[] = [];
+    for (const path of [one, other]) {
+      screens[path] = () => {
+        const { pathname } = useRouterState({ select: (state) => state.location });
+        useEffect(() => void opened.push(`${path} for ${pathname}`), [pathname]);
+        return <Page title="Here">{path}</Page>;
+      };
+    }
+    // Only the route that does not open declares a kind, and the address has another one for it.
+    const declares = one.includes(":id") ? { [one]: [screens[one]!, kind("uuid")] as Screens[string] } : { [one]: screens[one]! };
+    const found = await open({ "/": Links, ...declares, [other]: screens[other]! });
+    expect(found.red).toEqual([]);
+    expect(opened).toContain(`${other} for ${address}`);
+    expect(opened).not.toContain(`${one} for ${address}`);
+    expect(found.unopened).not.toContain(other);
+  });
+
   it("is red where the value stands in the source, or is a number or an id of the row", async () => {
     const api = { "/api/v1/articles/": { items: [{ id: ROW, number: 7, name: "Example 1" }] } };
     const Links = () => (
@@ -826,14 +870,23 @@ describe("a route that declares the kind of its value (ADR 0277)", () => {
       "/orders/:id": [view, { ...kind(id), invalidParamsView: "Older" }], ...screens,
     });
 
+    const LEADS = "a link on / (View0) gives /orders/:id a value for id that is no uuid: it opens Older, the view for such an address, and not View1";
+
+    it("is told once of a list whose links all lead to that view", async () => {
+      const Older = () => <Page title="Older link">Choose it again</Page>;
+      const List = () => <Page title="Links">{[0, 1, 2].map((place) => <Link key={place} to={`/orders/${place}` as never}>{`Row ${place}`}</Link>)}</Page>;
+      const found = await open({ ...recovers(keeps().View), "/": List }, { views: { Older }, rows: [["/api/v1/orders/", ROW]] });
+      expect(found).toMatchObject({ red: [], notes: [LEADS], own: 2, ownOpened: 2 });
+    });
+
     it("counts as opened only when its own view was", async () => {
       const { View, opened } = keeps();
       const Older = vi.fn(() => <Page title="Older link">Choose it again</Page>);
       const without = await open(recovers(View), { views: { Older } });
       expect(Older).toHaveBeenCalled();
-      expect(without).toMatchObject({ red: [], own: 2, ownOpened: 1, unopened: ["/orders/:id"], notes: ["/orders/:id (View1): not opened, no example row fits it"] });
+      expect(without).toMatchObject({ red: [], own: 2, ownOpened: 1, unopened: ["/orders/:id"], notes: [LEADS, "/orders/:id (View1): not opened, no example row fits it"] });
       window.history.replaceState(null, "", "/");
-      expect(await open(recovers(View), { views: { Older }, rows: [["/api/v1/orders/", ROW]] })).toMatchObject({ red: [], notes: [], own: 2, ownOpened: 2 });
+      expect(await open(recovers(View), { views: { Older }, rows: [["/api/v1/orders/", ROW]] })).toMatchObject({ red: [], notes: [LEADS], own: 2, ownOpened: 2 });
       expect([...opened]).toEqual([ROW]);
     });
 
@@ -847,7 +900,7 @@ describe("a route that declares the kind of its value (ADR 0277)", () => {
     it("counts when that view leads to the right address", async () => {
       const { View, opened } = keeps();
       const Finds = () => <Page title="Older link"><Navigate to={`/orders/${OTHER}` as never} replace /></Page>;
-      expect(await open(recovers(View), { views: { Older: Finds } })).toMatchObject({ red: [], notes: [], own: 2, ownOpened: 2 });
+      expect(await open(recovers(View), { views: { Older: Finds } })).toMatchObject({ red: [], notes: [LEADS], own: 2, ownOpened: 2 });
       expect([...opened]).toEqual([OTHER]);
     });
 

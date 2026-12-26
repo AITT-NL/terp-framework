@@ -413,6 +413,14 @@ describe("path parameter contracts", () => {
     expect(refusal).toThrow(/module\.tsx  \/bins\/:binId needs params for binId/);
     expect(refusal).toThrow(/npm --prefix frontend run routes -- --inspect/);
     expect(refusal).not.toThrow(/kits\/:kitId|partial route table/);
+    // A formatter that went over the table changes no route in it.
+    const table = path.join(cwd, "src/routes.gen.d.ts");
+    const made = fs.readFileSync(table, "utf8");
+    fs.writeFileSync(table, made
+      .replace('    "/kits/:kitId": { kitId: string };', "\t'/kits/:kitId': {\r\n\t\tkitId: string\r\n\t}"));
+    write('{path:"/kits/:kitId"}, {path:"/parts/$partId/:year"}');
+    expect(run(["--require-params"], options)).toBe(0);
+    expect(fs.readFileSync(table, "utf8")).toBe(made);
     // Another name for the parameter is a new route, and a declared one cannot go back.
     write('{path:"/kits/:id"}');
     expect(refusal).toThrow(/needs params for id/);
@@ -432,6 +440,13 @@ describe("path parameter contracts", () => {
     const result = extractRoutes(input, "bad.tsx");
     expect(result.problems.join("")).toMatch(/bad.tsx:\d+/);
     expect(result.routes).toEqual([]);
+  });
+
+  it("refuses a view for other values on a route that declares no kinds, for it would never open", () => {
+    const { routes, problems } = extractRoutes(manifest('{ path: "/r/:id", view: "R", invalidParamsView: "Older" }'), "bad.tsx");
+    expect(problems).toEqual([expect.stringMatching(/^bad\.tsx:\d+: .*\/r\/:id.*invalidParamsView.*params/)]);
+    expect(routes).toEqual([]);
+    expect(extractRoutes(manifest('{ path: "/r/:id", view: "R", params: { id: "uuid" }, invalidParamsView: "Older" }'), "good.tsx").problems).toEqual([]);
   });
 
   it("refuses conflicting declarations across both path spellings", () => {
