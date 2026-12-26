@@ -11,7 +11,13 @@ import {
 } from "./index.js";
 
 function visitSource(source, filePath, onNode) {
-  const { ast, visitorKeys } = tseslint.parser.parseForESLint(source, { filePath, range: true });
+  let parsed;
+  try {
+    parsed = tseslint.parser.parseForESLint(source, { filePath, range: true });
+  } catch (error) {
+    throw new Error(`${filePath}:${error.lineNumber}: ${error.message}`, { cause: error });
+  }
+  const { ast, visitorKeys } = parsed;
   function visit(node) {
     if (!node) return;
     onNode(node);
@@ -64,7 +70,14 @@ function migrateCatalogs(locales, moves, retained, originals) {
     const original = { ...messages };
     const allowed = new Set(allowIdentical);
     for (const [destination, id] of moves) {
-      if (!Object.hasOwn(original, id)) continue;
+      if (!Object.hasOwn(original, id)) {
+        // An entry under the new key that no source text uses belongs to an older text.
+        if (Object.hasOwn(original, destination) && !retained.has(destination)) {
+          throw new Error(`${locale}: ${destination} already has a translation, and ${id}, ` +
+            `which becomes ${destination}, has none: translate ${id} or remove the entry of ${destination}`);
+        }
+        continue;
+      }
       if (originals.get(id) === null) {
         throw new Error(`${locale}: conflicting source messages share the translation for ${id}`);
       }
@@ -161,7 +174,7 @@ export function migrateLocaleKeys(root, apply = false) {
     const owner = translationOwner(relative);
     const source = fs.readFileSync(file, "utf8");
     const offsets = [];
-    for (const { id, message, literal } of descriptors(source, file)) {
+    for (const { id, message, literal } of descriptors(source, relative)) {
       const move = owner && !id.startsWith(owner + ".");
       const key = move ? owner + "." + id : id;
       remember(originals, id, message);

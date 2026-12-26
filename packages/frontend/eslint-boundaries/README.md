@@ -23,7 +23,9 @@ The command moves existing translations and `allowIdentical` entries in `i18n.js
 A key used in more than one module gets one copy per module. A static descriptor
 outside the modules keeps the old key in use. Conflicting translations, duplicate
 catalog keys and spreads that can override a literal stop the plan before any files
-change. Resolve those entries and rerun the preview.
+change. So does a text without a translation whose new key already has one in the
+catalog, because that entry belongs to an older text. Resolve those entries and rerun
+the preview.
 
 The command stages replacements beside each file and checks for concurrent edits.
 If a write fails it tries to restore each file already changed. If that fails too,
