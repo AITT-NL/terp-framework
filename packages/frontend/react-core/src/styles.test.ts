@@ -2315,6 +2315,7 @@ describe("cascade structure", () => {
       "resource-list-empty",
       "resource-list-items",
       "resource-list-row",
+      "resource-list-saved",
       "module-nav",
       "module-nav-list",
       "module-nav-link",

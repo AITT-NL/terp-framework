@@ -353,6 +353,8 @@ export const LOCALE_NL: LocaleCatalog = {
     details: "Details",
     requestLabel: "Verzoek",
     saved: "Opgeslagen",
+    savedNotRefreshed: "Je wijziging is opgeslagen, maar de lijst kon niet worden vernieuwd.",
+    refreshList: "Lijst vernieuwen",
     requestFailed: "Het verzoek is mislukt. Probeer opnieuw.",
     dataViewSearchPlaceholder: "Zoeken…",
     dataViewClearSearch: "Zoekopdracht wissen",

@@ -274,6 +274,7 @@ const MARKERS = [
   "resource-list-error",
   "resource-list-items",
   "resource-list-row",
+  "resource-list-saved",
   "spinner-ring",
   "splitpage-panes",
   "splitpane",
