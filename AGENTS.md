@@ -172,9 +172,9 @@ a guard to make a change pass:
   serialization before commit. Use `service.create_many(session, items)` for independent
   inserts and `write_transaction(session)` for a mix of writes. Keep nested writes, durable
   audit and outbox records on that session.
+  Generated CRUD does this already. A live authorization check must read the store.
 - Include a service for every table a module serves in `ModuleSpec.services`, including
   internal writes. Check the resulting rows with `uv run terp inspect access --app app.main:build` before review.
-  Generated CRUD does this already. A live authorization check must read the store.
 - A completed idempotency key refuses replay by default. Use `idempotent_replay`
   only with a read-only dependency that authorizes disclosure of the original
   response under current access. See `uv run terp guide idempotency`.
