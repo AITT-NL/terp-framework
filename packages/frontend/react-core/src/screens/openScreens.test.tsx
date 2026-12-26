@@ -801,6 +801,25 @@ describe("a route that declares the kind of its value (ADR 0277)", () => {
     ]);
   });
 
+  it("is red where the value stands in the source, or is a number or an id of the row", async () => {
+    const api = { "/api/v1/articles/": { items: [{ id: ROW, number: 7, name: "Example 1" }] } };
+    const Links = () => (
+      <Page title="Links">
+        <Link to={"/articles/The%20first" as never}>Written</Link>
+        <Link to={"/orders/7" as never}>Its number</Link>
+        <Link to={`/numbers/${ROW}` as never}>Its id</Link>
+        <Asks path="/api/v1/articles/" />
+      </Page>
+    );
+    const { View } = keeps();
+    const found = await open({
+      "/": Links, "/articles/:id": [View, kind("slug")], "/orders/:id": [View, kind("uuid")], "/numbers/:id": [View, kind("integer")],
+    }, { api });
+    expect(found.red.map(({ on }) => on)).toEqual([
+      ['"Written" (/articles/The%20first) on / (View0)'], ['"Its number" (/orders/7) on / (View0)'], ['"Its id" (/numbers/<id>) on / (View0)'],
+    ]);
+  });
+
   describe("and has a view for an address with another kind of value", () => {
     const recovers = (view: ComponentType, id: "integer" | "uuid" = "uuid", screens: Screens = {}): Screens => ({
       "/": () => <Page title="Links"><Link to={"/orders/3" as never}>Old</Link></Page>,
@@ -832,10 +851,12 @@ describe("a route that declares the kind of its value (ADR 0277)", () => {
       expect([...opened]).toEqual([OTHER]);
     });
 
-    it("does not count when that view leads on to another screen", async () => {
-      const Leaves = () => <Navigate to={"/" as never} replace />;
-      const found = await open(recovers(keeps().View), { views: { Older: Leaves } });
-      expect(found).toMatchObject({ red: [], own: 2, ownOpened: 1, unopened: ["/orders/:id"] });
+    it("does not count when that view leads on to another screen, and is still opened with a row", async () => {
+      const { View, opened } = keeps();
+      const Leaves = () => <Navigate to={`/people/${OTHER}` as never} replace />;
+      const found = await open(recovers(View, "uuid", { "/people/:personId": Home }), { views: { Older: Leaves }, rows: [["/api/v1/orders/", ROW]] });
+      expect(found).toMatchObject({ red: [], own: 3, ownOpened: 3, unopened: [] });
+      expect([...opened]).toEqual([ROW]);
     });
   });
 });
