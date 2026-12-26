@@ -93,6 +93,12 @@ customers.
   in every tenant somebody belongs to. A live channel asks for the role in the app. An audit row does not name
   the tenant. Inviting somebody who has no account is the app's own work. Each can be added when an app needs it.
 
+- **The browser** keeps the choice for each tab, and a new tab starts where the last choice was. It names the
+  tenant from the first answer on, also for who has only one, so being added to a second stops nothing. Going to
+  another one loads the page again, so no screen shows a row of the one before. A tenant that is refused is asked
+  about once: the page starts again in the one that is left, or asks where to work.
+- The screens call a tenant an organisation. That is a text like every other, which an app replaces.
+
 ## Alternatives considered
 
 - **The tenant in the token.** It saves the query. But then somebody signs in again to switch, and two tabs of
