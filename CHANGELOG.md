@@ -563,6 +563,16 @@ decision, 0001 onwards.
   Administrators decide about everything up to their own role. So an administrator can no longer reset
   the password of an account with a role above theirs. The commands of `terp` are not asked (ADR 0283).
 
+- **One person works in several tenants, with a role in each.** `create_app(tenancy=Memberships(identity))`
+  gives an app a list of tenants and of who belongs to which one. Somebody can be an editor in one and
+  a reader in another, and whoever runs one tenant manages its people and runs nothing outside it.
+  Each module says whose rows it has, `tenancy=PER_TENANT` or `tenancy=app_wide(reason=...)`, and the
+  app does not start while one leaves it open. A request names its tenant in the `Terp-Tenant` header.
+  Membership is looked up each time, so nobody signs in again to work in another one, and leaving one
+  counts at once. `terp tenant` opens the first tenant and says who belongs to it, and
+  `terp inspect access` shows which modules the tenants share, and why. An app that does not ask for
+  it works as before. The screens to choose a tenant and manage its people follow (ADR 0284).
+
 ### Upgrade notes
 
 These notes have three parts. Every app does part 1. Part 2 says what to do about a red check, by
@@ -593,9 +603,10 @@ frontend leaves out the commands with `npm`.
 6. `uv run terp openapi` writes `openapi.json` again, which now says what an error looks like. Then
    `npm --prefix frontend run generate` makes the typed client from it.
 7. Only when you develop with a database of your own, one that `DATABASE_URL` names, also a SQLite
-   file: `uv run terp migrate upgrade` adds the table `audit_retention` and an index to it. Without
-   one there is nothing to upgrade, and the command stops and says so. The Compose workbench and our
-   production profile run it themselves.
+   file: `uv run terp migrate upgrade` adds the table `audit_retention` and an index to it, and in an
+   app that installs `terp-cap-tenancy` the empty tables `tenancy_tenant` and `tenancy_member`.
+   Without a database there is nothing to upgrade, and the command stops and says so. The Compose
+   workbench and our production profile run it themselves.
 8. `uv run terp verify --profile full` checks the app. Look up each red check in part 2.
 9. Commit all of it together, and build the images again.
 
@@ -933,8 +944,9 @@ No check is sure to find these.
   `/api/v1/access/model`. A permission has `held_from` as well. The first and the last also have
   `platform`, the rights of the framework and who holds each. The first has `administrator` and, with a
   permission, `includes`.
-- **The app has a language of its own for the framework's texts.** There is one text more,
-  `errorCodeExceedsOwnAuthority`.
+- **The app has a language of its own for the framework's texts.** There are four texts more:
+  `errorCodeExceedsOwnAuthority`, `errorCodeTenantRequired`, `errorCodeNoTenant` and
+  `errorCodeNotAMember`.
 - **A table of yours refers to `identity_refresh_token` or `identity_account_token`.** That
   reference needs `ON DELETE CASCADE` or `SET NULL`. Without it the ended rows stay, and each
   sign-in or request for a mail logs the warning `expired_rows_kept`. A reference that is checked
@@ -1088,6 +1100,14 @@ No check is sure to find these.
   take its `timezone=` out, because the schedule says it.
 - **The app handles a signal of its own**, such as SIGUSR1 or SIGHUP. It no longer reacts to it in
   an idle worker or scheduler. The signal does nothing there.
+- **The app has tenants.** Nothing has to change: `TenantMiddleware` and a tenant in the token keep
+  working. For a role in each tenant, `terp guide tenancy` says how to switch an app whose rows have a
+  `tenant_id` already. The order matters. Write `authz-surface.json` again, then open each tenant
+  with the id its rows have and give its people a role there, with the new code and before it serves:
+  from then on nobody works in a tenant they do not belong to.
+- **Something compares the whole answer of `/me`.** It has one key more, `tenancy`, which is `null` in an
+  app without tenants. And `module_ranks` now names only the modules that take roles of their own, with
+  0 for a rank that the app declares no more. Such a role counted nowhere already.
 - **The app has tenants and background jobs.** A handler that takes the tenant from its payload and
   opens `tenant_context(...)` keeps working. It can use the tenant of the job instead, which is there
   without it. A call of `register_job_tenant_context` with the two functions of the tenancy
