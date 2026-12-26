@@ -1,22 +1,25 @@
 """Grouped inserts retain the service's write contract on both database engines."""
 
 import uuid
+from decimal import Decimal
 from typing import ClassVar
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import CheckConstraint, event
 from sqlmodel import Field, SQLModel, create_engine, select
 
 from terp.capabilities.audit import AuditEvent, persist_audit
 from terp.core import (
     ActorStampedMixin, AuditAction, BaseSchema, BaseService, BaseTable, BaseUpdateSchema,
-    ConflictError, OwnedMixin, PermissionDeniedError, RowAccess, bind_audit_actor,
+    ConflictError, OnDelete, OwnedMixin, PermissionDeniedError, Ref, RowAccess, bind_audit_actor,
     write_transaction,
 )
 from terp.core._internal.session_guard import (
     ReadOnlyRequestError, WriteGuardedSession, read_only_request,
 )
 from terp.core.audit import set_audit_sink
+from terp.core.errors import AppError
+from terp.core.rules import Derived, Invariant, Rules, col
 
 
 class _Receipt(BaseTable, OwnedMixin, ActorStampedMixin, table=True):
@@ -34,10 +37,40 @@ class _Receipts(BaseService[_Receipt, _Input, BaseUpdateSchema]):
     append_only = True
 
 
+class _Line(BaseTable, OwnedMixin, table=True):
+    """A row that can be refused in each way the database and the rules know."""
+
+    __tablename__ = "test_grouped_line"
+    __table_args__ = (CheckConstraint("number <> 13", name="ck_test_grouped_line_number"),)
+    row_access: ClassVar[RowAccess] = RowAccess.owner()
+    number: int = Field(unique=True)
+    title: str
+    price: Decimal = Field(default=Decimal(0), max_digits=6, decimal_places=2)
+    fee: Decimal = Field(default=Decimal(0), max_digits=6, decimal_places=2)
+    receipt_id: uuid.UUID | None = Ref(
+        "test_grouped_receipt.id", on_delete=OnDelete.RESTRICT, default=None, nullable=True
+    )
+    rules: ClassVar[Rules] = Rules(
+        Invariant("line.price", col("price") >= 0, says="A price is not negative."),
+        Derived("line.fee", "fee", col("price"), says="The fee is the price."),
+    )
+
+
+class _LineInput(BaseSchema):
+    number: int
+    title: str | None = "a line"
+    price: Decimal = Decimal(3)
+    receipt_id: uuid.UUID | None = None
+
+
+class _Lines(BaseService[_Line, _LineInput, BaseUpdateSchema]):
+    model = _Line
+
+
 @pytest.fixture
 def session(terp_db_url):
     engine = create_engine(terp_db_url)
-    SQLModel.metadata.create_all(engine, tables=[_Receipt.__table__, AuditEvent.__table__])
+    SQLModel.metadata.create_all(engine, tables=[_Receipt.__table__, _Line.__table__, AuditEvent.__table__])
     set_audit_sink(persist_audit)
     try:
         with WriteGuardedSession(engine) as active, bind_audit_actor(uuid.uuid4()):
@@ -120,3 +153,45 @@ def test_no_empty_commit_and_no_writes_from_a_read_only_route(session):
     existing.rollback()
     with read_only_request(True), pytest.raises(ReadOnlyRequestError):
         _Receipts().create_many(session, _items(1, 2))
+
+
+class _Undone(Exception):
+    """Ends a unit of work and hands on what it had written."""
+
+
+def _outcome(session, write):
+    """What *write* stores, without what differs for each new row, or how it is refused."""
+    try:
+        with write_transaction(session):
+            write()
+            rows = session.exec(select(_Line).order_by(_Line.number)).all()
+            trail = {item.target_id: item for item in session.exec(select(AuditEvent)).all()}
+            assert len(trail) == len(rows)
+            raise _Undone([
+                (row.number, row.title, row.fee, row.owner_id, row.version, item.action, item.actor_id, item.rules)
+                for row in rows
+                for item in [trail[str(row.id)]]
+            ])
+    except _Undone as undone:
+        return None, undone.args[0]
+    except AppError as error:
+        return error.code, (type(error), error.status_code, str(error), error.details, error.log_context)
+
+
+@pytest.mark.parametrize(("fault", "refused"), [
+    ({}, {}),
+    ({"number": 3}, {"sqlite": "conflict", "postgresql": "conflict"}),
+    ({"number": 13}, {"sqlite": "conflict", "postgresql": "conflict"}),
+    ({"receipt_id": uuid.UUID(int=1)}, {"sqlite": "conflict", "postgresql": "conflict"}),
+    ({"title": None}, {"sqlite": "required_value", "postgresql": "required_value"}),
+    ({"title": "a\x00b"}, {"postgresql": "value_not_storable"}),
+    ({"price": Decimal(-1)}, {"sqlite": "validation_failed", "postgresql": "validation_failed"}),
+], ids=["none", "a value twice", "a check", "a missing row", "no value", "a zero character", "a rule"])
+def test_a_group_is_kept_and_refused_as_its_rows_are_one_by_one(session, fault, refused):
+    """The flush that is left out changes neither what is stored nor what is said."""
+    items = [_LineInput(**({"number": number} | (fault if number == 4 else {}))) for number in range(1, 7)]
+    single = _outcome(session, lambda: [_Lines().create(session, item) for item in items])
+    grouped = _outcome(session, lambda: _Lines().create_many(session, items))
+    assert single[0] == refused.get(session.get_bind().dialect.name)
+    assert grouped == single
+    assert not session.exec(select(_Line)).all()
