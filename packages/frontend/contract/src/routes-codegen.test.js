@@ -365,6 +365,126 @@ describe("the CLI's write and --check modes", () => {
   });
 });
 
+describe("path parameter contracts", () => {
+  it("generates checked types for each kind and fails on stale kinds", () => {
+    const cwd = appWithModules({ logs: manifest(
+      '{ path: "/logs/$accountId/:year/:key/:title", params: { accountId: "uuid", year: "integer", key: "slug", title: "string" } }',
+    ) });
+    const options = { cwd, log: () => {} };
+    expect(run(["--require-params"], options)).toBe(0);
+    const out = path.join(cwd, "src/routes.gen.d.ts");
+    const table = fs.readFileSync(out, "utf8");
+    for (const kind of ["uuid", "integer", "slug", "string"]) {
+      expect(table).toContain(`import("@terpjs/contract").RouteParam<"${kind}">`);
+    }
+    expect(run(["--require-params", "--check"], options)).toBe(0);
+    fs.writeFileSync(out, table.replace('"uuid"', '"slug"'));
+    expect(run(["--check"], options)).toBe(1);
+  });
+
+  it("inspects legacy names without editing files or treating names as types", () => {
+    const cwd = appWithModules({ books: manifest('{path:"/books/:bookId/:partIndex"}') });
+    const messages = [];
+    const options = { cwd, log: (message) => messages.push(message) };
+    expect(run(["--require-params", "--inspect"], options)).toBe(0);
+    expect(messages.join("\n")).toMatch(/suggested.*bookId.*uuid.*partIndex/);
+    expect(messages.join("\n")).toContain("Review partIndex");
+    expect(fs.existsSync(path.join(cwd, "src/routes.gen.d.ts"))).toBe(false);
+    expect(() => run(["--require-params"], options)).toThrow(/needs params/);
+    expect(() => run(["--check", "--inspect"], options)).toThrow(/separately/);
+    expect(run([], options)).toBe(0);
+  });
+
+  it("asks a declaration of new routes, and leaves those that the committed table has without one", () => {
+    const old = manifest('{path:"/kits/:kitId"}, {path:"/parts/$partId/:year"}');
+    const cwd = appWithModules({ kits: old });
+    const messages = [];
+    const options = { cwd, log: (message) => messages.push(message) };
+    // An app that has its routes from before, and then takes the new script.
+    expect(run([], options)).toBe(0);
+    expect(run(["--require-params", "--check"], options)).toBe(0);
+    expect(messages.at(-1)).toContain("without declared params: /kits/:kitId, /parts/:partId/:year");
+    expect(run(["--require-params"], options)).toBe(0);
+
+    const file = path.join(cwd, "src/modules/kits/module.tsx");
+    const write = (routes) => fs.writeFileSync(file, manifest(routes));
+    write('{path:"/kits/:kitId"}, {path:"/bins/:binId"}');
+    const refusal = () => run(["--require-params"], options);
+    expect(refusal).toThrow(/module\.tsx  \/bins\/:binId needs params for binId/);
+    expect(refusal).toThrow(/npm --prefix frontend run routes -- --inspect/);
+    expect(refusal).not.toThrow(/kits\/:kitId|partial route table/);
+    // A formatter that went over the table changes no route in it.
+    const table = path.join(cwd, "src/routes.gen.d.ts");
+    const made = fs.readFileSync(table, "utf8");
+    fs.writeFileSync(table, made
+      .replace('    "/kits/:kitId": { kitId: string };', "\t'/kits/:kitId': {\r\n\t\tkitId: string\r\n\t}"));
+    write('{path:"/kits/:kitId"}, {path:"/parts/$partId/:year"}');
+    expect(run(["--require-params"], options)).toBe(0);
+    expect(fs.readFileSync(table, "utf8")).toBe(made);
+    // Another name for the parameter is a new route, and a declared one cannot go back.
+    write('{path:"/kits/:id"}');
+    expect(refusal).toThrow(/needs params for id/);
+    write('{path:"/kits/:kitId",params:{kitId:"uuid"}}');
+    expect(run(["--require-params"], options)).toBe(0);
+    expect(messages.at(-1)).not.toContain("without declared params");
+    write('{path:"/kits/:kitId"}');
+    expect(refusal).toThrow(/needs params for kitId/);
+  });
+
+  it.each([
+    'params: {}', 'params: { other: "uuid" }', 'params: { id: "index" }',
+    'params: { id: "uuid", id: "string" }', 'params: { id: kind }', 'params: { ...keys }',
+    'params: keys', 'params', 'params: { id: "uuid" }, ...more', '["params"]: { id: "uuid" }',
+  ])("rejects ambiguous declarations with a location (%s)", (declaration) => {
+    const input = manifest(`{ path: "/r/:id", ${declaration} }`);
+    const result = extractRoutes(input, "bad.tsx");
+    expect(result.problems.join("")).toMatch(/bad.tsx:\d+/);
+    expect(result.routes).toEqual([]);
+  });
+
+  it("refuses a view for other values on a route that declares no kinds, for it would never open", () => {
+    const { routes, problems } = extractRoutes(manifest('{ path: "/r/:id", view: "R", invalidParamsView: "Older" }'), "bad.tsx");
+    expect(problems).toEqual([expect.stringMatching(/^bad\.tsx:\d+: .*\/r\/:id.*invalidParamsView.*params/)]);
+    expect(routes).toEqual([]);
+    expect(extractRoutes(manifest('{ path: "/r/:id", view: "R", params: { id: "uuid" }, invalidParamsView: "Older" }'), "good.tsx").problems).toEqual([]);
+  });
+
+  it("refuses conflicting declarations across both path spellings", () => {
+    expect(() => renderRouteTable([
+      { path: "/r/:id", params: { id: "integer" } }, { path: "/r/$id" },
+    ])).toThrow(/Conflicting/);
+  });
+
+  it("catches ambiguous destinations even when the keys have different names", () => {
+    const byId = { path: "/kits/:id", params: { id: "uuid" } };
+    const byKey = { path: "/Kits/$key/", params: { key: "slug" } };
+    expect(() => renderRouteTable([byId, byKey])).toThrow(/Conflicting.*kits.*Kits/);
+    expect(() => renderRouteTable([{ path: byKey.path }, byId])).toThrow(/Conflicting/);
+    expect(() => renderRouteTable([byId, { path: byKey.path }])).toThrow(/Conflicting/);
+    expect(() => renderRouteTable([{ path: byId.path }, { path: byKey.path }])).not.toThrow();
+    expect(() => renderRouteTable([byId, { path: "/kits/new" }])).not.toThrow();
+  });
+
+  it("checks candidate modules with the receiving app's policy", () => {
+    const cwd = appWithModules({ home: manifest('{path:"/"}') });
+    const file = path.join(cwd, "incoming.tsx");
+    const check = () => run(["--require-params", "--check-add", file], { cwd });
+    fs.writeFileSync(file, manifest('{path:"/orders/:id"}'));
+    expect(check).toThrow(/needs params/);
+    fs.writeFileSync(file, manifest('{path:"/orders/:id",params:{id:"integer"}}'));
+    expect(check()).toBe(0);
+  });
+
+  it("asks it of the module that comes in, and not of the routes the app has", () => {
+    const cwd = appWithModules({ kits: manifest('{path:"/kits/:kitId"}') });
+    const file = path.join(cwd, "incoming.tsx");
+    fs.writeFileSync(file, manifest('{path:"/orders/:id",params:{id:"integer"}}'));
+    expect(run(["--require-params", "--check-add", file], { cwd })).toBe(0);
+    fs.writeFileSync(file, manifest('{path:"/orders/:id"}'));
+    expect(() => run(["--require-params", "--check-add", file], { cwd })).toThrow(/orders\/:id needs params for id/);
+  });
+});
+
 describe("checking a module before adding its source", () => {
   function check(installed, incoming) {
     const cwd = appWithModules({ home: manifest(installed) });

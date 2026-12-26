@@ -364,7 +364,7 @@ def _check_routes(root, directory, name, data):
     if len(manifests) != 1:
         raise ValueError(f"Expected one frontend manifest for {name!r}")
     config = read_document(_path(root, "frontend/package.json"))
-    if config.get("scripts", {}).get("routes") != "terp-routes":
+    if config.get("scripts", {}).get("routes") not in ("terp-routes", "terp-routes --require-params"):
         raise ValueError(
             "Review custom frontend routes manually. Expected terp-routes."
         )

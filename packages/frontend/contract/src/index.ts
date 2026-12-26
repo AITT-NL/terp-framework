@@ -5,6 +5,8 @@ export type { components, operations, paths } from "./schema";
 
 // Stack-agnostic UI contract: the module/route/nav manifest and the auth/session shape.
 export { defineModuleManifest } from "./manifest";
+export { indexRouteParams, isRouteParam, routeParam } from "./routeParams.js";
+export type { RouteParam, RouteParamKind, RouteParamKinds } from "./routeParams.js";
 export { ICON_NAMES } from "./icons";
 export type { IconName } from "./icons";
 export type {
