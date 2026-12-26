@@ -1,5 +1,6 @@
 """Grouped inserts retain the service's write contract on both database engines."""
 
+import inspect
 import uuid
 from decimal import Decimal
 from typing import ClassVar
@@ -128,6 +129,11 @@ def test_create_override_is_authoritative_even_when_the_caller_catches_its_refus
             Restricted().create_many(session, _items(1, 2))
     assert not session.exec(select(_Receipt)).all()
     assert not session.exec(select(AuditEvent)).all()
+
+
+def test_save_takes_what_an_override_of_it_takes():
+    """An option that an app's own `_save` does not know makes each type checker refuse it."""
+    assert list(inspect.signature(BaseService._save).parameters) == ["self", "session", "entity", "action"]
 
 
 def test_existing_save_override_keeps_its_signature_and_per_row_flush(session):

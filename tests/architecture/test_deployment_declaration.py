@@ -116,6 +116,25 @@ def test_invalid_json_is_refused_rather_than_ignored(tmp_path) -> None:
     assert "deployment.json is not valid JSON" in _readable_messages(project(tmp_path, "{ nope"))
 
 
+@pytest.mark.parametrize("found", ["folder", "link to nothing", "link to itself"])
+def test_a_declaration_that_is_no_file_is_not_an_app_without_one(tmp_path, found) -> None:
+    root = project(tmp_path, None)
+    path = root / "deployment.json"
+    if found == "folder":
+        path.mkdir()
+    else:
+        path.symlink_to("deployment.json" if found == "link to itself" else "gone.json")
+    assert "deployment.json is not a file" in _readable_messages(root)
+
+
+def test_a_declaration_behind_a_link_is_read(tmp_path) -> None:
+    root = project(tmp_path, seed())
+    (root / "deployment.json").rename(root / "deploy.json")
+    (root / "deployment.json").symlink_to("deploy.json")
+    declared, findings = readable(root)
+    assert findings == [] and isinstance(declared, Declaration)
+
+
 @pytest.mark.parametrize("raw", [[1, 2], "text", None], ids=["list", "string", "null"])
 def test_a_declaration_that_is_not_an_object_is_refused(raw) -> None:
     assert "deployment.json must contain one JSON object" in _refused(raw)

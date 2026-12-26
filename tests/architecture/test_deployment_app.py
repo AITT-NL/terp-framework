@@ -247,6 +247,10 @@ def test_the_runner_says_what_it_did_in_every_state(tmp_path) -> None:
     assert _run(project(tmp_path / "absent", None)) == (
         0, "no deployment.json - deployment not declared (not applicable)"
     )
+    folder = project(tmp_path / "folder", None)
+    (folder / "deployment.json").mkdir()
+    code, output = _run(folder)
+    assert code == 1 and "not applicable" not in output
     code, output = _run(project(tmp_path / "unmanaged", {"unmanaged": True, "reason": "a platform team deploys it"}))
     assert code == 0 and "unmanaged: a platform team deploys it" in output
     code, output = _run(project(tmp_path / "unreadable", "{ nope"))

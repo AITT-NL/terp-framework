@@ -15,6 +15,8 @@ from typing import ClassVar
 
 import pytest
 from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import registry
 
 from terp.cli.access import build_access_graph
 from terp.core import (
@@ -96,6 +98,11 @@ def _start(*specs: ModuleSpec) -> str:
     except BootError as refusal:
         return str(refusal)
     return ""
+
+
+def _hold(monkeypatch: pytest.MonkeyPatch, folder: str) -> None:
+    """Put the model of the rates in the package of one module."""
+    monkeypatch.setattr(_Rate, "__module__", f"shop.modules.{folder}.models")
 
 
 def _warnings(*specs: ModuleSpec) -> dict[str, list[str]]:
@@ -218,3 +225,109 @@ def test_what_is_loaded_later_does_not_stop_the_next_start(
     assert _start(spec) == ""
     with pytest.raises(ValueError, match="ExportService"):
         build_access_graph(_PLANE, [spec])
+
+
+def test_the_module_that_holds_the_model_lists_the_table(mount: Mount, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Listed by two modules, a table has no module that owns it, and its status moves are gone."""
+    _hold(monkeypatch, "billing")
+    billing, audit = mount("billing", _Rates), mount("audit", _Rates)
+    for specs in ((billing, audit), (audit, billing)):
+        refusal = _start(*specs)
+        assert "Add RatesService to services=(...) in the ModuleSpec of 'billing'" in refusal
+        assert "'audit'" not in refusal
+    assert _start(mount("billing", _Rates, services=(_Rates,)), audit) == ""
+
+
+def test_a_table_its_own_module_cannot_list_is_not_asked_of_another(
+    mount: Mount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _hold(monkeypatch, "billing")
+    specs = mount("billing", _Rates, jobs=(_JOB,)), mount("audit", _Rates)
+    assert _start(*specs) == ""
+    warnings = _warnings(*specs)
+    assert "background jobs" in warnings["billing"][0] and warnings["audit"] == []
+
+
+@pytest.mark.parametrize("jobs", [(), (_JOB,)])
+def test_a_module_without_a_service_on_its_own_table_is_named(
+    mount: Mount, monkeypatch: pytest.MonkeyPatch, jobs: tuple[JobDefinition, ...]
+) -> None:
+    """Only another module has a service. It is not told to list the table, also not beside a job."""
+    _hold(monkeypatch, "billing")
+    specs = mount("audit", _Rates), mount("billing", jobs=jobs)
+    refusal = _start(*specs)
+    assert "ModuleSpec of 'audit'" not in refusal
+    if jobs:
+        assert refusal == ""
+        (warning,) = _warnings(*specs)["audit"]
+        assert "background jobs reach module 'billing'" in warning
+    else:
+        assert "add a service for it to services=(...) in the ModuleSpec of 'billing'" in refusal
+
+
+def test_modules_that_share_a_table_of_none_of_them_are_named_together(mount: Mount) -> None:
+    specs = mount("audit", _Rates), mount("billing", _Rates), mount("quotes", _Rates)
+    refusal = _start(*specs)
+    assert refusal.count("billing__rate") == 1
+    assert "module 'audit' uses" in refusal and "'billing', 'quotes' use it as well" in refusal
+    assert "the ModuleSpec of one of them" in refusal
+
+
+def test_of_two_modules_that_share_a_table_the_one_that_can_list_it_is_named(mount: Mount) -> None:
+    specs = mount("audit", _Rates, jobs=(_JOB,)), mount("billing", _Rates)
+    refusal = _start(*specs)
+    assert "Add RatesService to services=(...) in the ModuleSpec of 'billing'" in refusal
+    assert "'audit'" not in refusal
+
+
+def test_a_test_of_one_module_is_told_to_mount_the_one_with_the_job(mount: Mount) -> None:
+    """The app starts. Its part does not, and following the message would stop the app."""
+    rates, nightly = mount("billing", _Rates), mount("nightly", jobs=(_JOB,), requires=("billing",))
+    assert _start(rates, nightly) == ""
+    assert "also mount the modules whose background jobs reach it" in _start(rates)
+
+
+def test_a_service_that_a_function_made_is_named_as_the_file_names_it(mount: Mount) -> None:
+    spec = mount("billing")
+    code = sys.modules["shop.modules.billing.service"]
+    made = {"__module__": code.__name__, "__qualname__": "make.<locals>.Service"}
+    code.RateService = type("Service", (_Rates,), made)
+    refusal = _start(spec)
+    assert "through shop.modules.billing.service.RateService," in refusal
+    assert "Add RateService to services=(...)" in refusal
+
+
+def test_a_second_name_for_a_service_is_not_the_one_named(mount: Mount) -> None:
+    spec = mount("billing", _Rates)
+    code = sys.modules["shop.modules.billing.service"]
+    code.AllRates = code.RatesService
+    assert "Add RatesService to services=(...)" in _start(spec)
+
+
+def test_a_model_on_a_select_is_not_a_table(mount: Mount) -> None:
+    class Cheap:
+        row_access = RowAccess.shared(reason="Everybody calculates with the rates.")
+
+    mapped = registry()
+    mapped.map_imperatively(Cheap, select(_Rate.__table__).subquery())
+    try:
+        cheap = type("Cheap", (BaseService,), {"model": Cheap})
+        assert _start(mount("billing", cheap)) == ""
+    finally:
+        mapped.dispose()
+
+
+def test_a_table_that_two_models_share_is_listed_once(mount: Mount) -> None:
+    class Fee(BaseTable, table=True):
+        __tablename__ = "billing__fee"
+        row_access: ClassVar[RowAccess] = RowAccess.shared(reason="Everybody calculates with the fees.")
+
+    class SameFee(BaseTable, table=True):
+        __tablename__ = "billing__fee"
+        __table_args__: ClassVar[dict[str, bool]] = {"extend_existing": True}
+        row_access: ClassVar[RowAccess] = RowAccess.shared(reason="Everybody calculates with the fees.")
+
+    fees = type("Fees", (BaseService,), {"model": Fee})
+    same = type("SameFees", (BaseService,), {"model": SameFee})
+    assert "billing__fee" in _start(mount("billing", same))
+    assert _start(mount("billing", fees, same, services=(fees,))) == ""

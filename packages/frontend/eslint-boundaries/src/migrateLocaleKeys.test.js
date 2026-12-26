@@ -151,6 +151,36 @@ it("refuses to reuse a translation for two different source messages", () => {
   expect(read(notes)).toBe(source);
 });
 
+it("does not take the translation of an older text for one that has none", () => {
+  const source = 'const text = { id: "title", message: "Title" };';
+  write(notes, source);
+  catalog({ "notes.title": "Een oude titel" });
+  const original = read("i18n.json");
+  expect(() => migrateLocaleKeys(root, true)).toThrow(
+    /nl: notes\.title already has a translation, and title, which becomes notes\.title, has none/,
+  );
+  expect(read(notes)).toBe(source);
+  expect(read("i18n.json")).toBe(original);
+});
+
+it("keeps a translation that the same text already uses under the new key", () => {
+  write(notes, 'const old = { id: "title", message: "Title" }; const next = { id: "notes.title", message: "Title" };');
+  catalog({ "notes.title": "Titel" });
+  expect(migrateLocaleKeys(root, true)).toMatchObject({ files: 1, keys: 1 });
+  expect(JSON.parse(read("i18n.json")).locales.nl.messages).toEqual({ "notes.title": "Titel" });
+});
+
+it("moves a text that has no translation in any language", () => {
+  write(notes, 'const text = { id: "subtitle", message: "Subtitle" };');
+  expect(migrateLocaleKeys(root, true)).toMatchObject({ files: 1, keys: 1 });
+  expect(JSON.parse(read("i18n.json")).locales.nl.messages).toEqual({ title: "Titel", sku: "SKU" });
+});
+
+it("names the file that it cannot parse", () => {
+  write(notes, "const text = ;");
+  expect(() => migrateLocaleKeys(root, true)).toThrow(/^src\/modules\/notes\/Entry\.tsx:1: /);
+});
+
 it("protects duplicate catalog entries from silent loss on rewrite", () => {
   const source = 'const text = { id: "title", message: "Title" };';
   write(notes, source);
