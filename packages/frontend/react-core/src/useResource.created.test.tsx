@@ -239,6 +239,16 @@ describe("a save and a read that end differently", () => {
     expect(result.current.afterWrite).toBeUndefined();
   });
 
+  it("a later read that fails is not about a save that the list has shown", async () => {
+    const { result, reads } = await shown({ items: ["a"], total: 1 }, { create: async (name) => name, placeCreated: last });
+    await start(() => result.current.create("b"));
+    await act(async () => { reads[0]?.resolve({ items: ["a", "b"], total: 2 }); });
+    await start(() => result.current.reload());
+    await act(async () => { reads[1]?.reject(new Error("Unavailable")); });
+    expect(result.current).toMatchObject({ items: ["a", "b"], error: "Unavailable" });
+    expect(result.current.afterWrite).toBeUndefined();
+  });
+
   it("a first read that fails is no saved write", async () => {
     const { result } = renderHook(() =>
       useResource<string, string>({ list: async () => { throw new Error("Unavailable"); } }));

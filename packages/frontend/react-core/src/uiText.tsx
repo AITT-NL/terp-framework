@@ -420,6 +420,10 @@ export interface TerpStrings {
   requestLabel: string;
   /** Generic success toast after a saved mutation. */
   saved: string;
+  /** ResourceList: a change was saved, and the list could not be read again after it. */
+  savedNotRefreshed: string;
+  /** ResourceList: reads the list again after that. */
+  refreshList: string;
   /** Generic failure toast when a request did not go through. */
   requestFailed: string;
   /** Combobox: clears the single selection. */
@@ -708,6 +712,8 @@ export const DEFAULT_STRINGS: TerpStrings = {
   details: "Details",
   requestLabel: "Request",
   saved: "Saved",
+  savedNotRefreshed: "Your change was saved, but the list could not be refreshed.",
+  refreshList: "Refresh the list",
   requestFailed: "The request failed. Try again.",
   dataViewSearchPlaceholder: "Search…",
   dataViewClearSearch: "Clear search",

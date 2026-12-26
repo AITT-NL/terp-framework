@@ -159,6 +159,8 @@
     "details": "text",
     "requestLabel": "text",
     "saved": "text",
+    "savedNotRefreshed": "text",
+    "refreshList": "text",
     "requestFailed": "text",
     "dataViewSearchPlaceholder": "text",
     "dataViewClearSearch": "text",
