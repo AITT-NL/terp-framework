@@ -175,6 +175,8 @@ def test_a_change_whose_every_mutant_a_test_notices_is_green(tmp_path: pathlib.P
     assert (config["testRunner"], config["checkers"]) == ("terp", ["terp"])
     # Stryker's own limit is on the clock, so far away that only a test that waits meets it.
     assert config["timeoutMS"] == 300_000
+    # The baseline runs every test with coverage in a single worker.
+    assert config["dryRunTimeoutMinutes"] == 12
     # The wording of a text is not asked about; how many workers is Stryker's to say, as Node
     # follows a container's quota by itself.
     assert config["mutator"] == {"excludedMutations": ["StringLiteral"]}
@@ -357,6 +359,19 @@ def test_a_missing_or_unsupported_stryker_is_red_and_names_the_install(
     assert report.startswith("frontend-diff-mutation cannot judge this change: ")
     assert said in report and STRYKER_INSTALL in report
     assert not stryker.ran()
+
+
+def test_a_timeout_before_mutation_is_named_even_after_a_long_stack_trace(
+    tmp_path: pathlib.Path, stryker: _Stryker
+) -> None:
+    root = _project(tmp_path / "app")
+    _write(root, {LIMITS: _source("killed")})
+    # A stale report must never count when the baseline failed.
+    stryker("killed", exit_code=1, say="Initial test run timed out!\n" + "stack trace\n" * 250)
+    code, report, extra = run_frontend_diff_mutation(root)
+    assert code == 1 and not extra
+    assert "initial test run timed out after 12 minutes" in report
+    assert "no mutant was judged" in report
 
 
 def test_the_check_refuses_to_reach_a_verdict_it_cannot_read(
