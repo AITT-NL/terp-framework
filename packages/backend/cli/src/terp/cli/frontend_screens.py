@@ -96,10 +96,13 @@ def _not_run(root: pathlib.Path, note_prefix: str) -> tuple[int, str] | None:
     if not re.search(r"\bvitest\b", test):
         return 0, (
             f"{note_prefix}the `test` script in frontend/package.json does not run vitest, so no screen was opened "
-            "(see `terp guide testing`)"
+            "(see `terp guide testing`) (not applicable)"
         )
     if not (frontend / "index.html").is_file():
-        return 0, f"{note_prefix}no frontend/index.html, which says what starts the app, so no screen was opened"
+        return 0, (
+            f"{note_prefix}no frontend/index.html, which says what starts the app, so no screen was opened "
+            "(not applicable)"
+        )
     if problem := node_modules_problem(root, "frontend"):
         return 1, problem
     lacking = [f'"{name}@{version}"' for name, version in NEEDED.items() if not _installed(frontend, name)]
@@ -109,7 +112,10 @@ def _not_run(root: pathlib.Path, note_prefix: str) -> tuple[int, str] | None:
             f"npm --prefix frontend install --save-dev {' '.join(lacking)}"
         )
     if not _installed(frontend, "@terpjs/react-core"):
-        return 0, f"{note_prefix}the frontend does not use @terpjs/react-core, so its screens are not known here"
+        return 0, (
+            f"{note_prefix}the frontend does not use @terpjs/react-core, so its screens are not known here "
+            "(not applicable)"
+        )
     if not (frontend / _CONFIG).is_file():
         return 1, (
             "the installed @terpjs/react-core is of an older release than this command and cannot open the screens: "

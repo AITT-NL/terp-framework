@@ -1,3 +1,5 @@
+import type { CurrentUser } from "@terpjs/contract";
+
 import type { AdminRoleOption } from "./useAccessLadder";
 
 export type { AdminRoleOption } from "./useAccessLadder";
@@ -30,4 +32,17 @@ export function adminRoleLabel(rungs: readonly AdminRoleOption[], rank: number):
  */
 export function lowestRank(rungs: readonly AdminRoleOption[]): number | null {
   return rungs.length === 0 ? null : rungs[0].rank;
+}
+
+/** The rungs a caller at *ownRank* can give: nobody hands out more than they hold (ADR 0283). */
+export function rungsToGive(rungs: readonly AdminRoleOption[], ownRank: number): AdminRoleOption[] {
+  return rungs.filter((rung) => rung.rank <= ownRank);
+}
+
+/**
+ * Whether *user* can say who runs a tenant. That is the administrator role, which nobody gives who
+ * holds less than it in the app, also not somebody who may open and close tenants (ADR 0283).
+ */
+export function appointsAdministrators(user: CurrentUser | null): boolean {
+  return user?.administrator_rank != null && user.role_rank >= user.administrator_rank;
 }

@@ -1,10 +1,9 @@
 """Authenticated ticket mint + SSE/WebSocket transport endpoints.
 
-The HTTP mint endpoint runs behind the capability's normal deny-by-default
-``Policy`` and receives the live principal from the app's configured auth seam.
-It applies the channel's typed authority requirement, then captures that
-principal in a 30-second, single-use ticket. Browser-native transports redeem
-the opaque ticket at handshake; the bearer token never enters a URL.
+The HTTP mint endpoint runs behind the capability's normal deny-by-default ``Policy`` and
+receives the live principal from the app's configured auth seam. It applies the channel's typed
+authority requirement, then captures that principal in a 30-second, single-use ticket.
+Browser-native transports redeem it at handshake; the bearer token never enters a URL.
 """
 
 from __future__ import annotations
@@ -28,7 +27,7 @@ from terp.core import (
     PermissionDeniedError,
     PermissionEnforcer,
     Policy,
-    Roles,
+    SIGNED_IN,
     Principal,
     SessionDep,
     bind_audit_actor,
@@ -38,14 +37,13 @@ from terp.core import (
     operation,
     no_idempotency,
     route_policy,
+    app_wide,
 )
 from terp.core._internal.row_reader import bind_request_reader  # arch-allow-no-internal-imports: a redeemed ticket is the transport's authenticated caller, so each message it carries is served as that caller, the way the kernel's request binder serves a request (ADR 0238)
+from terp.core.handing_out import active_permission_model
 from terp.core.row_access import _serve
 
-from terp.capabilities.realtime.broker import (
-    SubscriptionEnded,
-    require_shared_broker as _require_shared_broker,
-)
+from terp.capabilities.realtime.broker import SubscriptionEnded, require_shared_broker as _require_shared_broker
 from terp.capabilities.realtime.channel import RealtimeChannel, get_channel
 from terp.capabilities.realtime.operations import (
     REALTIME_MINT_TICKET,
@@ -124,7 +122,7 @@ def _authorize_requirement(
     session: Session,
 ) -> None:
     decision = decide_requirement(
-        requirement,
+        active_permission_model().resolve(requirement),
         role=principal.role,
         holds_permission=(
             None if _permission_enforcer is None
@@ -239,12 +237,12 @@ router = APIRouter(tags=["realtime"])
 # its module is, and its own `principal is None` check was the only thing standing
 # in front of it (ADR 0148).
 #
-# VIEWER on the write tier, not the EDITOR a bare `Policy.default()` would impose:
+# Every role on the write tier, not the EDITOR a bare `Policy.default()` would impose:
 # minting a ticket is a POST that subscribes, not one that changes anything, and the
 # authority that actually decides is the channel's own `_authorize` below. Defaulting
 # here would have refused every VIEWER a realtime channel, which is most of the people
 # a realtime channel exists for.
-@route_policy(Policy(read=Roles.VIEWER, write=Roles.VIEWER))
+@route_policy(Policy(read=SIGNED_IN, write=SIGNED_IN))
 @operation(REALTIME_MINT_TICKET)
 @no_idempotency
 def mint_ticket(
@@ -473,6 +471,7 @@ async def subscribe_websocket(
 module = ModuleSpec(
     name="realtime",
     router=router,
+    tenancy=app_wide(reason="a live channel asks for somebody's role in the app"),
     # Native EventSource/WebSocket constructors cannot attach the in-memory
     # bearer header, so the transport handshake is public at the HTTP layer
     # and authenticates by a 30-second, single-use ticket instead. The mint

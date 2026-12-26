@@ -31,7 +31,9 @@ RELEASE_054 = {
     ("tickets", "declaration-first", "module.py"): "d343a68c85365db705023c0eac755e472e0ddd70a5f2086e1a0f308d003b45aa",
     ("tickets", "selective", "models.py"): "55418519b02e47d43c300b9b017d88f1f8f56454a13a1975c6cb934dda8b4079",
     ("tickets", "selective", "service.py"): "35b72ffb1cc0b263949842fef658c27327beaef059ed11da139fc2b952786240",
+    ("tickets", "code-only", "service.py"): "35b72ffb1cc0b263949842fef658c27327beaef059ed11da139fc2b952786240",
     ("tickets", "selective", "module.py"): "7ffd5d8a2f3d9151124a5b2ef31dd68a528103cd95477dd03cb7d1147f1dc946",
+    ("tickets", "code-only", "module.py"): "1022a09311ea5c1021923891d85240f62a3f8b60dd24a0214882640708357599",
 }
 #: The list 0.54.0 wrote for `tickets`: a new one, and the ones the two list commands made of it.
 LISTS_054 = {
@@ -40,6 +42,7 @@ LISTS_054 = {
     "order-number": "894ae2df02d19b86e98e1c83a3e892c67ccc77866423789ee6fb9d2f195a4d36",
 }
 LIST = Path("frontend/src/modules/tickets/TicketsList.tsx")
+_BATCH_054 = "For an atomic batch, see ``write_transaction(session)`` in ``terp guide service``.\n"
 _MANIFEST_054 = '''\
     # Declaration-first (`terp guide business-rules`). For example, on a table with
     # a decimal discount_pct, import Invariant, Rules and col from terp.core in models.py.
@@ -55,7 +58,9 @@ def as_release_054(name, *files, level="declaration-first"):
     for file in files:
         path = Path("app/modules", name, file)
         source = re.sub(r"^    # A rule about one row.*\n(?:    # .*\n)*", "", path.read_text(), flags=re.MULTILINE)
+        source = re.sub(r"^Use ``create_many``.*\n.*\n", _BATCH_054, source, flags=re.MULTILINE)
         source = re.sub(r"^    # Name the id of each rule.*\n", lambda _: _MANIFEST_054, source, flags=re.MULTILINE)
+        source = source.replace("PER_TENANT, ", "").replace("    tenancy=PER_TENANT,\n", "")
         assert hashlib.sha256(source.encode()).hexdigest() == RELEASE_054[name, level, file], file
         path.write_text(source)
 

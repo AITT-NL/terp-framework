@@ -242,7 +242,7 @@ def test_create_hook_can_advance_its_own_pending_row_only(engine):
 
 def create_batch(service, session, items):
     with write_transaction(session):
-        return [service.create(session, item).id for item in items]
+        return [row.id for row in service.create_many(session, items)]
 
 
 def test_service_guide_batches_once_and_rolls_back_a_late_refusal(engine):

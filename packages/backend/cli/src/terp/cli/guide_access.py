@@ -69,8 +69,14 @@ The access model (three layers) — profiles + the access graph
   One document: roles, permissions, every endpoint's method/path/requirement, each
   declared service's model traits (owned / tenant-scoped / soft-delete), read scope,
   write authority, and warnings (e.g. OwnedMixin gates writes only). `--format json`
-  is the stable Studio contract; declare services=(InvoiceService,) on the ModuleSpec
-  so the data layer is visualizable — an undeclared data layer is a warning.
+  is the stable Studio contract. Declare services=(InvoiceService,) on the ModuleSpec.
+  Include a service for every table the module owns, even one used only by internal writes.
+  One module lists a table: the one that holds its model. The app does not start while a
+  loaded file of a module has a service on a table that no module lists; the message names
+  what to add. A table the module may not list keeps the app starting and is a warning
+  here: a table without owners that background jobs reach, or one that belongs to another
+  module. The start does not see a service in a file that is not loaded yet, nor one that a
+  function in another file made. List those too.
   Beside each service stands its `list`: the filters, sort orders and figures a caller may
   ask for, on which column, and the order without one (null: worked out in code).
 - WHAT DO YOU WANT TO KNOW, and which command says it (each takes --format json):

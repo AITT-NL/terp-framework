@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import logging
 import pathlib
+import stat
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -79,7 +80,13 @@ def authz_surface(graph: Mapping[str, Any]) -> dict[str, Any]:
         for role in sorted(graph.get("roles", ()), key=lambda item: item["rank"])
     ]
     permissions = [
-        {"name": permission["name"], "min_role": permission["min_role"]}
+        {
+            "name": permission["name"],
+            "min_role": permission["min_role"],
+            # Only where it is set, so a record written before it existed still says the same.
+            **({"held_from": held} if (held := permission.get("held_from")) else {}),
+            **({"includes": more} if (more := permission.get("includes")) else {}),
+        }
         for permission in sorted(
             graph.get("permissions", ()), key=lambda item: item["name"]
         )
@@ -89,6 +96,8 @@ def authz_surface(graph: Mapping[str, Any]) -> dict[str, Any]:
             "name": module["name"],
             "policy": module.get("policy"),
             "access": module.get("access"),
+            # Only where a role in a tenant counts, so only in an app with tenants.
+            **({"per_tenant": True} if (module.get("tenancy") or {}).get("per_tenant") else {}),
             "rows": {
                 table: {key: rows[key] for key in ("access", "seen_by", "relations") if key in rows}
                 for table, rows in sorted((module.get("rows") or {}).items())
@@ -113,7 +122,9 @@ def authz_surface(graph: Mapping[str, Any]) -> dict[str, Any]:
         }
         for module in sorted(graph.get("modules", ()), key=lambda item: item["name"])
     ]
-    return {"authz_surface": 1, "roles": roles, "permissions": permissions, "modules": modules}
+    # As with held_from: only where the app says it.
+    runs = {"administrator": role} if (role := graph.get("administrator")) else {}
+    return {"authz_surface": 1, "roles": roles, **runs, "permissions": permissions, "modules": modules}
 
 
 def render_authz_surface(graph: Mapping[str, Any]) -> str:
@@ -143,12 +154,38 @@ def served_twice(surface: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def _record_size(path: pathlib.Path) -> int | None:
+    """Only an absent path means the app has no record to check."""
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        if path.is_symlink():
+            raise ValueError(f"{SURFACE_ARTIFACT} points to a missing file") from None
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"{SURFACE_ARTIFACT} must be a regular file")
+    return info.st_size
+
+
+def _read_record(path: pathlib.Path) -> Any:
+    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        record = dict(pairs)
+        if len(record) != len(pairs):
+            raise ValueError(f"{SURFACE_ARTIFACT} contains duplicate JSON keys")
+        return record
+
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+
+
 def read_baseline(root: pathlib.Path) -> Any:
     """The committed baseline, or ``None`` when the project has not adopted the check."""
     path = root / SURFACE_ARTIFACT
-    if not path.is_file():
+    if _record_size(path) is None:
         return None
-    return json.loads(path.read_text(encoding="utf-8"))
+    record = _read_record(path)
+    if record is None:
+        raise ValueError("null is not a surface (a JSON object)")
+    return record
 
 
 def served_routes(app: FastAPI) -> dict[str, frozenset[str]]:
@@ -262,12 +299,12 @@ def _problem(
 ) -> str | None:
     """What stands between the composed app and its record, or ``None`` when they agree."""
     try:
-        record = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        record = _read_record(path)
+    except (OSError, ValueError, RecursionError) as exc:
         return _unreadable(str(exc))
     if not isinstance(record, dict):
         return _unreadable("it is not a JSON object")
-    model = build_access_model(plane, specs)
+    model = build_access_model(plane, specs, tenants=getattr(app.state, "terp_tenancy", None) is not None)
     current = authz_surface(model)
     modules: Any = model["modules"]
     unseen = unseen_routes(unplaced_routes(served_routes(app), modules), current)
@@ -328,18 +365,23 @@ def startup_refusal(
     else an empty record is an unreadable one, and refused.
     """
     path = pathlib.Path.cwd() / SURFACE_ARTIFACT
-    if not path.is_file():
-        if not local:
-            _logger.info(
-                "no %s in the working directory, so the routes this app serves were not "
-                "compared with a record (ADR 0212). Adopt the check with: %s",
-                SURFACE_ARTIFACT,
-                ADOPT_HINT,
-            )
-        return None
-    if local and path.stat().st_size == 0:
-        return None
-    problem = _problem(app, plane, specs, path)
+    try:
+        size = _record_size(path)
+    except (OSError, ValueError) as exc:
+        problem = _unreadable(str(exc))
+    else:
+        if size is None:
+            if not local:
+                _logger.info(
+                    "no %s in the working directory, so the routes this app serves were not "
+                    "compared with a record (ADR 0212). Adopt the check with: %s",
+                    SURFACE_ARTIFACT,
+                    ADOPT_HINT,
+                )
+            return None
+        if local and size == 0:
+            return None
+        problem = _problem(app, plane, specs, path)
     if problem is None:
         if not local:
             _logger.info("%s matches the routes this app serves", SURFACE_ARTIFACT)

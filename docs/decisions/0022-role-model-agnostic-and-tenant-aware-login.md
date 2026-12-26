@@ -4,7 +4,10 @@
 - **Date:** 2026-06-25
 - **Amended by:** [ADR 0265](0265-a-value-that-cannot-be-stored-is-refused-at-its-field.md) (2026-12-24): a rank the
   app does not declare is refused where it is given, and a sign-in with one is a 403
-  `undeclared_role`.
+  `undeclared_role`. And by [ADR 0283](0283-the-framework-asks-for-a-named-right-and-the-app-says-who-holds-it.md) (2026-12-26):
+  the packages beside the kernel name no role either. And by
+  [ADR 0284](0284-one-person-a-role-in-each-tenant.md) (2026-12-26): a request names its tenant, and
+  the token no longer has to.
 - **Context phase:** Phase 2 (base profile), adversarial-review follow-ups
 - **Relates:** [ADR 0014](0014-adversarial-review-hardening.md) (the adversarial
   review — finding **H7**), [ADR 0004](0004-typed-principal-role.md) (the typed

@@ -77,7 +77,7 @@ def run_deployment_check(project_root: pathlib.Path) -> tuple[int, str]:
     if findings:
         return 1, _render(findings, (), unreadable=True)
     if declared is None:
-        return 0, f"no {DEPLOYMENT_FILE} - deployment not declared"
+        return 0, f"no {DEPLOYMENT_FILE} - deployment not declared (not applicable)"
     if isinstance(declared, Unmanaged):
         return 0, (
             f"{DEPLOYMENT_FILE} declares this app unmanaged: {declared.reason}\n"

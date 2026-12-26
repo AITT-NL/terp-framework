@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from datetime import timedelta
 from urllib.parse import urlsplit
 
-from terp.core import ThrottleStore, settings
+from terp.core import Role, ThrottleStore, settings
 
 from terp.capabilities.users.service import UsersService
 
@@ -93,6 +93,7 @@ class SelfService:
     URL fragment, which a browser never sends to a server. *second_factor* is the one the
     app's login consults, wired the same way (``build_login_module(..., second_factor=...)``):
     closing an account whose second factor is enrolled then asks for a code from it too.
+    *role* is the one somebody gets who opens their own account; without it, the role with rank 10.
     """
 
     reason: str
@@ -107,12 +108,18 @@ class SelfService:
     reset_ttl: timedelta = timedelta(hours=1)
     messages: AccountMessages = field(default_factory=AccountMessages)
     second_factor: SecondFactor | None = None
+    role: Role | None = None
 
     def __post_init__(self) -> None:
         if not self.reason or not self.reason.strip():
             raise ValueError(
                 "SelfService(reason=...) requires a non-empty justification: its routes let "
                 "anyone open an account (ADR 0196)."
+            )
+        if self.role is not None and self.gives_a_role_itself:
+            raise ValueError(
+                "SelfService(role=...) and a create_verified of your own UsersService both say which "
+                "role a new account gets; keep one of the two"
             )
         parts = urlsplit(self.link_base)
         if parts.scheme not in ("https", "http") or not parts.netloc or parts.query or parts.fragment:
@@ -140,6 +147,11 @@ class SelfService:
                 "production boot is REFUSED in this state.",
                 "; ".join(problems),
             )
+
+    @property
+    def gives_a_role_itself(self) -> bool:
+        """Whether the app's own service opens the accounts, and so says their role."""
+        return type(self.users).create_verified is not UsersService.create_verified
 
     def production_problems(self) -> list[str]:
         """What a production boot refuses about this declaration, environment-independent.

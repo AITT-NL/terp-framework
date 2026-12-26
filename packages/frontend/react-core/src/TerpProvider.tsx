@@ -21,10 +21,11 @@ import { createTerpClient } from "@terpjs/contract";
 
 import {
   canPerform,
-  DEFAULT_RANK_THRESHOLDS,
+  rankIn,
+  rankThresholds,
   type RankThresholds,
 } from "./capabilities";
-import { createAuthClient } from "./createAuthClient";
+import { createAuthClient, TENANT_HEADER } from "./createAuthClient";
 import {
   completeSsoCallback,
   DEFAULT_SSO_CALLBACK_PATH,
@@ -33,6 +34,7 @@ import {
   parseSsoCallback,
   type SsoCallbackParams,
 } from "./sso";
+import { forgetTenant, rememberedTenant, rememberTenant, stayInTenant } from "./tenant";
 import { unwrap } from "./unwrap";
 
 /**
@@ -48,11 +50,35 @@ export interface SsoSession {
   error: unknown;
 }
 
+/** The tenant somebody works in, of the ones they belong to (ADR 0284). */
+export interface TenantSession {
+  /**
+   * Where the caller works now, and what they are there. `null` while they have to choose, when
+   * they belong to none, and in an app without tenants.
+   */
+  current: NonNullable<NonNullable<CurrentUser["tenancy"]>["current"]> | null;
+  /** Whether the app has tenants at all. */
+  enabled: boolean;
+  /** Whether the caller belongs to more than one, so there is something to choose. */
+  several: boolean;
+  /**
+   * Work in the tenant *id* from now on, in this tab. When this page already showed another one it
+   * is loaded again from the start, so nothing of the one before stays on the screen.
+   *
+   * Answers `false` when they do not work there now, because they do not belong to it any more. A page
+   * that is loaded again finds that out then, and asks where they want to work.
+   */
+  choose(id: string): Promise<boolean>;
+  /** Look up again where the caller belongs, after something that changed it. */
+  refresh(): Promise<void>;
+}
+
 interface TerpContextValue {
   baseUrl: string;
   client: TerpClient;
   auth: AuthSession;
   sso: SsoSession;
+  tenant: TenantSession;
 }
 
 const TerpContext = createContext<TerpContextValue | null>(null);
@@ -60,7 +86,7 @@ const TerpContext = createContext<TerpContextValue | null>(null);
 export interface TerpProviderProps {
   /** Backend API origin, e.g. "https://api.example.com". */
   baseUrl: string;
-  /** Role-rank thresholds for {@link AuthSession.can}; defaults to the bundled ladder. */
+  /** Role-rank thresholds for {@link AuthSession.can}; defaults to the app's own, from `/me`. */
   thresholds?: RankThresholds;
   /**
    * SPA path prefix the IdP redirects back to after an SSO login (ADR 0058); the
@@ -97,8 +123,10 @@ function bootTimeout(): AbortSignal | undefined {
     : undefined;
 }
 
-async function loadCurrentUser(client: TerpClient): Promise<CurrentUser> {
-  const user = unwrap(await client.GET("/api/v1/me/", { signal: bootTimeout() }));
+/** Who is signed in, and what they are in the tenant *named*, whatever other requests name now. */
+async function loadCurrentUser(client: TerpClient, named: string | null): Promise<CurrentUser> {
+  const headers = { [TENANT_HEADER]: named ?? "" };
+  const user = unwrap(await client.GET("/api/v1/me/", { signal: bootTimeout(), headers }));
   if (!user) {
     throw new Error("failed to load the current user");
   }
@@ -114,11 +142,27 @@ async function loadCurrentUser(client: TerpClient): Promise<CurrentUser> {
  */
 export function TerpProvider({
   baseUrl,
-  thresholds = DEFAULT_RANK_THRESHOLDS,
+  thresholds,
   ssoCallbackPath = DEFAULT_SSO_CALLBACK_PATH,
   children,
 }: TerpProviderProps) {
   const tokenRef = useRef<string | null>(null);
+  const tenantRef = useRef<string | null | undefined>(undefined);
+  if (tenantRef.current === undefined) tenantRef.current = rememberedTenant();
+  // The tenant this page has shown: its screens may still hold what they read there.
+  const shownTenantRef = useRef<string | null>(null);
+  // The one that was chosen, until the server has answered about it.
+  const wantedTenantRef = useRef<string | null>(null);
+  // The app is off the screen until it is known where they work, so no screen holds anything.
+  const coveredRef = useRef(false);
+  // The page is being loaded again. What was kept for the next one is not for this one to change.
+  const leavingRef = useRef(false);
+  // Counts the questions about who is signed in and where. Only the answer to the last one counts,
+  // and whoever asked before it in the same session gets that answer too.
+  const questionRef = useRef(0);
+  const lastAnswerRef = useRef<Promise<CurrentUser> | null>(null);
+  // Counts the sessions that ended, so what was asked for in one is not used in the next.
+  const endedRef = useRef(0);
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [ssoError, setSsoError] = useState<unknown>(null);
@@ -157,8 +201,19 @@ export function TerpProvider({
     };
   }, []);
 
+  // Single-flight: concurrent callers (a StrictMode double boot effect, the 401 middleware
+  // racing the boot refresh) share one /refresh round-trip instead of racing the rotation.
+  // One session does not wait for the renewal of the one before it.
+  const refreshInFlightRef = useRef<Promise<string | null> | null>(null);
+
   const clearSession = useCallback(() => {
     tokenRef.current = null;
+    // No screen is left that shows a tenant, and no answer about this session matters any more.
+    shownTenantRef.current = null;
+    wantedTenantRef.current = null;
+    questionRef.current += 1;
+    endedRef.current += 1;
+    refreshInFlightRef.current = null;
     if (mountedRef.current) setUser(null);
   }, []);
 
@@ -167,19 +222,16 @@ export function TerpProvider({
     [baseUrl],
   );
 
-  // Single-flight: concurrent callers (a StrictMode double boot effect, the 401 middleware
-  // racing the boot refresh) share one /refresh round-trip instead of racing the rotation.
-  const refreshInFlightRef = useRef<Promise<string | null> | null>(null);
-
   const refreshAccessToken = useCallback((): Promise<string | null> => {
     const existing = refreshInFlightRef.current;
     if (existing) return existing;
+    const ended = endedRef.current;
     const attempt = refreshClient
       .POST("/api/v1/auth/refresh", { signal: bootTimeout() })
       .then(({ data, error }) => {
         // An answer arrived, whatever it said: the backend is reachable.
         noAnswerRef.current = false;
-        if (error || !data) {
+        if (error || !data || endedRef.current !== ended) {
           return null;
         }
         tokenRef.current = data.access_token;
@@ -191,11 +243,14 @@ export function TerpProvider({
         return null;
       })
       .finally(() => {
-        refreshInFlightRef.current = null;
+        if (refreshInFlightRef.current === attempt) refreshInFlightRef.current = null;
       });
     refreshInFlightRef.current = attempt;
     return attempt;
   }, [refreshClient]);
+
+  // Set below: the client needs it, and it needs the client.
+  const tenantRefusedRef = useRef<(named: string | null) => void>(() => undefined);
 
   // One client per provider; its middleware reads the live token from the ref, sends refresh
   // cookies, and on a 401 tries one refresh+replay before clearing the session (ADR 0054/0031).
@@ -204,8 +259,118 @@ export function TerpProvider({
       createAuthClient(baseUrl, () => tokenRef.current, {
         refreshAccessToken,
         onUnauthorized: clearSession,
+        getSession: () => endedRef.current,
+        getTenant: () => tenantRef.current ?? null,
+        onTenantRefused: (named) => tenantRefusedRef.current(named),
       }),
     [baseUrl, clearSession, refreshAccessToken],
+  );
+
+  /** Load the page again from its start, so nothing of a tenant stays on the screen. */
+  const startAgain = useCallback((): void => {
+    leavingRef.current = true;
+    window.location.assign("/");
+  }, []);
+
+  const uncover = useCallback((): void => {
+    if (!coveredRef.current) return;
+    coveredRef.current = false;
+    if (mountedRef.current) setLoading(false);
+  }, []);
+
+  /**
+   * Ask who is signed in and where they work, and show the app to them. It is about the tenant they
+   * just chose, or the one this tab has. When that one is not theirs (any more) the server is asked
+   * without a name, and says the one there is, if there is one.
+   *
+   * Until the answer is there every other request goes on naming the tenant that is on the screen.
+   * When another question was asked in the meantime, only the answer to that one is used, for both.
+   * After they signed out no answer changes anything, and each gets its own.
+   */
+  const lookUp = useCallback((): Promise<CurrentUser> => {
+    const question = (questionRef.current += 1);
+    const ended = endedRef.current;
+    const wanted = wantedTenantRef.current;
+    const named = wanted ?? tenantRef.current ?? null;
+    const ask = async (): Promise<CurrentUser> => {
+      const me = await loadCurrentUser(client, named);
+      const refused = named !== null && me.tenancy && !me.tenancy.current;
+      return refused ? loadCurrentUser(client, null) : me;
+    };
+    const use = (me: CurrentUser): CurrentUser => {
+      if (!mountedRef.current) return me;
+      const now = me.tenancy?.current?.id ?? null;
+      if (!leavingRef.current) {
+        if (named !== now) forgetTenant(me.tenancy ? named : null);
+        // Named from now on, so being added to a second one stops nothing in this tab.
+        if (now !== null) (now === wanted ? rememberTenant : stayInTenant)(now);
+      }
+      if (shownTenantRef.current !== null && shownTenantRef.current !== now && !coveredRef.current) {
+        startAgain();
+        return me;
+      }
+      shownTenantRef.current = now;
+      tenantRef.current = now;
+      wantedTenantRef.current = null;
+      setUser(me);
+      uncover();
+      return me;
+    };
+    const overtaken = () =>
+      questionRef.current !== question && endedRef.current === ended ? lastAnswerRef.current : null;
+    const answer = ask().then(
+      (me) => overtaken() ?? (questionRef.current === question ? use(me) : me),
+      (error: unknown) => {
+        const last = overtaken();
+        if (last === null) throw error;
+        return last;
+      },
+    );
+    lastAnswerRef.current = answer;
+    return answer;
+  }, [client, startAgain, uncover]);
+
+  const refreshTenant = useCallback(async (): Promise<void> => {
+    if (tokenRef.current !== null) await lookUp();
+  }, [lookUp]);
+
+  const askedAgainRef = useRef(false);
+  tenantRefusedRef.current = (named) => {
+    // One question for all that were refused at once, and none for a tenant that was left already.
+    if (askedAgainRef.current || named !== tenantRef.current) return;
+    askedAgainRef.current = true;
+    void refreshTenant()
+      .catch(() => undefined) // The screen that was refused says so itself.
+      .finally(() => {
+        askedAgainRef.current = false;
+      });
+  };
+
+  const chooseTenant = useCallback(
+    async (id: string): Promise<boolean> => {
+      const shown = shownTenantRef.current;
+      // Unless they are on their way to another one.
+      if (id === shown && wantedTenantRef.current === null && !leavingRef.current) return true;
+      if (shown !== null && rememberTenant(id)) {
+        startAgain();
+        return true;
+      }
+      // A browser that keeps nothing would come back where it was. So there the app is taken off the
+      // screen, and put back when it is known where they work.
+      if (shown !== null) {
+        coveredRef.current = true;
+        setLoading(true);
+      }
+      wantedTenantRef.current = id;
+      try {
+        const me = await lookUp();
+        return me.tenancy?.current?.id === id;
+      } finally {
+        if (wantedTenantRef.current === id) wantedTenantRef.current = null;
+        if (shown !== null) uncover();
+      }
+    },
+    [lookUp, startAgain, uncover],
   );
 
   const login = useCallback(
@@ -215,12 +380,11 @@ export function TerpProvider({
         throw new Error("login failed");
       }
       tokenRef.current = token.access_token;
-      const me = await loadCurrentUser(client);
+      const me = await lookUp();
       setUnreachable(false);
-      setUser(me);
       return me;
     },
-    [client],
+    [client, lookUp],
   );
 
   const logout = useCallback(async (): Promise<void> => {
@@ -233,40 +397,45 @@ export function TerpProvider({
 
   const refresh = useCallback(async (): Promise<CurrentUser | null> => {
     const startingToken = tokenRef.current;
+    const ended = endedRef.current;
     const token = await refreshAccessToken();
     // Unmounted while the request was out: there is no session left to restore, so ask
     // for no user and set nothing.
     if (!mountedRef.current) return null;
     if (!token) {
-      if (tokenRef.current === startingToken) clearSession();
+      if (endedRef.current === ended && tokenRef.current === startingToken) clearSession();
       return null;
     }
-    const me = await loadCurrentUser(client).catch(() => null);
+    const asked = lookUp();
+    const question = questionRef.current;
+    const me = await asked.catch(() => null);
     if (!mountedRef.current) return null;
     if (!me) {
-      if (tokenRef.current === token) clearSession();
+      if (tokenRef.current === token && questionRef.current === question) clearSession();
       return null;
     }
-    setUser(me);
     return me;
-  }, [client, clearSession, refreshAccessToken]);
+  }, [clearSession, lookUp, refreshAccessToken]);
 
   // Finish an in-flight SSO redirect: clean the URL first (the code/state are single-use
   // and must not survive a reload), then exchange them for a normal Terp session.
   const completePendingSso = useCallback(
     async (pending: SsoCallbackParams): Promise<void> => {
+      const ended = endedRef.current;
+      let installed = false;
       try {
         const token = await completeSsoCallback(client, pending.provider, pending);
         if (!mountedRef.current) return;
         tokenRef.current = token;
-        const me = await loadCurrentUser(client);
-        if (mountedRef.current) setUser(me);
+        installed = true;
+        await lookUp();
       } catch (error) {
-        tokenRef.current = null;
+        // Not the token of somebody who signed in another way in the meantime.
+        if (installed && endedRef.current === ended) tokenRef.current = null;
         if (mountedRef.current) setSsoError(error);
       }
     },
-    [client],
+    [client, lookUp],
   );
 
   useEffect(() => {
@@ -321,18 +490,13 @@ export function TerpProvider({
       currentUser: () => user,
       loading: () => loading,
       unreachable: () => unreachable,
-      // `module` names the module the action happens in, so a per-module rung can raise the
-      // answer. Omitted, the gate is the global rank exactly as before — which is the honest
+      // `module` names the module the action happens in, so a role inside it, or in the tenant the
+      // caller works in, can raise the answer. Omitted, the gate is the global rank exactly as before — which is the honest
       // default for a screen that is not a module's own, and keeps every existing caller
       // correct rather than silently widened.
       can: (action: Action, module?: string) =>
         user
-          ? canPerform(
-              user.role_rank,
-              action,
-              thresholds,
-              module === undefined ? undefined : user.module_ranks?.[module],
-            )
+          ? canPerform(rankIn(user, module), action, thresholds ?? rankThresholds(user))
           : false,
     }),
     [login, logout, refresh, user, loading, unreachable, thresholds],
@@ -352,9 +516,21 @@ export function TerpProvider({
     [beginSso, ssoError],
   );
 
+  const tenancy = user?.tenancy;
+  const tenant = useMemo<TenantSession>(
+    () => ({
+      current: tenancy?.current ?? null,
+      enabled: Boolean(tenancy),
+      several: tenancy?.several ?? false,
+      choose: chooseTenant,
+      refresh: refreshTenant,
+    }),
+    [tenancy, chooseTenant, refreshTenant],
+  );
+
   const value = useMemo<TerpContextValue>(
-    () => ({ baseUrl, client, auth, sso }),
-    [baseUrl, client, auth, sso],
+    () => ({ baseUrl, client, auth, sso, tenant }),
+    [baseUrl, client, auth, sso, tenant],
   );
 
   return <TerpContext.Provider value={value}>{children}</TerpContext.Provider>;
@@ -400,4 +576,9 @@ export function useAuth(): AuthSession {
 /** The current {@link SsoSession}: begin an SSO login, or read the last SSO failure. */
 export function useSso(): SsoSession {
   return useTerp().sso;
+}
+
+/** The current {@link TenantSession}: where the caller works, and how to work somewhere else. */
+export function useTenant(): TenantSession {
+  return useTerp().tenant;
 }

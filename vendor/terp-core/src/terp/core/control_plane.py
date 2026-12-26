@@ -10,12 +10,20 @@ from types import ModuleType
 from terp.core.audit import AuditPolicy
 from terp.core.events import EventCatalog, EventDefinition
 from terp.core.jobs import JobCatalog, JobDefinition
-from terp.core.module_spec import ModuleSpec
+from terp.core.module_spec import ModuleSpec, Policy
 from terp.core.operations import OperationCatalog, OperationDefinition
 from terp.core.passwords import PasswordPolicy
 from terp.core.permissions import Permission, PermissionModel
+from terp.core.routing import declared_route_policy, iter_declaring_routes
 from terp.core.scheduling import ScheduleCatalog, ScheduleDefinition
 from terp.core.security import SecurityConfig
+
+
+def _in_own_roles(spec: ModuleSpec, policy: Policy) -> ModuleSpec:
+    """A copy of *spec* that knows its manifest, which is how a check finds the module's files."""
+    answer = replace(spec, policy=policy)
+    object.__setattr__(answer, "_manifest", spec)
+    return answer
 
 
 @dataclass(frozen=True)
@@ -62,8 +70,18 @@ class ControlPlane:
         """Compatibility control plane for existing apps."""
         return cls()
 
+    def resolved(self, specs: Sequence[ModuleSpec]) -> list[ModuleSpec]:
+        """*specs* with each policy in this app's own roles (ADR 0283). Idempotent."""
+        return [
+            spec
+            if spec.policy is None or (policy := spec.policy.resolved(self.permissions)) is spec.policy
+            else _in_own_roles(spec, policy)
+            for spec in specs
+        ]
+
     def validation_errors(self, specs: Sequence[ModuleSpec]) -> tuple[str, ...]:
         """Return every control-plane reference error in *specs*."""
+        specs = self.resolved(specs)
         errors: list[str] = []
         registered = (
             {file.__name__.split(".")[-1]: file for file in self.module_authority.registries}
@@ -134,13 +152,30 @@ class ControlPlane:
         the floor the policy carries, and is displayed everywhere as the floor that was
         declared.
         """
-        if spec.policy is None or spec.policy.is_public:
-            return []
-        requirements = (spec.policy.read_requirement, spec.policy.write_requirement)
+        # A route's own policy replaces the module's, so the same permission may not be held by
+        # another role there (ADR 0283).
+        routes = () if spec.router is None else iter_declaring_routes(spec.router.routes)
+        cited = [spec.policy, *(declared_route_policy(route.endpoint) for route in routes)]
         errors = [
+            f"module {spec.name!r} policy cites {requirement.label!r} with another held_from than "
+            "the control plane declares, so a role would get in without the grant the "
+            "declaration asks, or be refused where it asks none. Reference the declared object."
+            for requirement in dict.fromkeys(
+                self.permissions.held_otherwise(
+                    asked
+                    for policy in cited
+                    if policy is not None and not policy.is_public
+                    for asked in (policy.read_requirement, policy.write_requirement)
+                )
+            )
+        ]
+        if spec.policy is None or spec.policy.is_public:
+            return errors
+        requirements = (spec.policy.read_requirement, spec.policy.write_requirement)
+        errors.extend(
             f"module {spec.name!r} policy references undeclared {requirement.label!r}"
             for requirement in self.permissions.missing_requirements(requirements)
-        ]
+        )
         # Deduplicated because a policy very commonly cites the same authority for both
         # reads and writes, and this message is long enough that saying it twice in one
         # semicolon-joined BootError buries the second half of the error.

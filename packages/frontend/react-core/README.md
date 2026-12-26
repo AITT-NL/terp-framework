@@ -81,8 +81,10 @@ also carries JSDoc, so your editor shows the same guidance inline. **Never deep-
 
 | Export | Use |
 |---|---|
-| `renderTerpApp`, `collectModules`, `withAdminArea` | One-call app bootstrap: glob-import `modules/*/module.tsx`, merge the packaged admin area (opt out with `adminArea: false`, or select sections with `adminArea: { users, groups, audit }`; an app route claiming an admin path overrides that screen), build the router, mount provider + auth gate + shell. Options include `logo` (sidebar brand) and `footer`. |
+| `renderTerpApp`, `collectModules`, `withAdminArea` | One-call app bootstrap: glob-import `modules/*/module.tsx`, merge the packaged admin area (opt out with `adminArea: false`, or select sections with `adminArea: { users, groups, audit, access, tenants, members }`; an app route claiming an admin path overrides that screen), build the router, mount provider + auth gate + shell. Options include `logo` (sidebar brand) and `footer`. |
 | `TerpProvider`, `useAuth`, `useTerpClient` | The context root: session state + the typed API client. Drop to this + `buildAppRouter` when you need full control. |
+| `useTenant` | Where the caller works in an app with tenants (ADR 0284): `current` (its id, its name and their role there), `enabled`, `several`, `choose(id)`, and `refresh()` for after a screen of your own changed who belongs where. The client names it in the `Terp-Tenant` header, and each tab keeps its own. |
+| `ChooseTenant`, `SWITCH_TENANT_PATH` | "Where do you want to work?", which `RequireAuth` shows to somebody who belongs to several tenants and has not said. The router has the same choice at `/switch-tenant`, unless an app manifest claims that path. |
 | `buildAppRouter`, `DEFAULT_ROLE_RANKS`, `PROFILE_PATH` | TanStack Router adapter: realises stack-agnostic module manifests (routes + nav + roles) into a real router; throws at build time on a route referencing a missing view. Mounts the built-in `ProfileView` at `/profile` unless an app manifest claims that path. |
 | `createAuthClient` | The auth/session contract implementation (login / refresh / currentUser) over the generated client. |
 | `LoginView` | The standard sign-in screen: username/password, plus optional SSO provider buttons via `ssoProviders` and a dev-only credential-fill button via `devCredentials` (gate it on `import.meta.env.DEV`). A sign-in that failed says why, in the words `useErrorMessage` has for the code; a wrong address or password always reads "Check your credentials". |
@@ -90,14 +92,14 @@ also carries JSDoc, so your editor shows the same guidance inline. **Never deep-
 | `RequireAuth` | Renders children only with a session; pairs with the router so the app mounts only when signed in. |
 | `ThemeProvider`, `ThemeToggle`, `useTheme` | Theming over the shipped palettes — `midday`, `twilight`, `evening`, `night`, `contrast` — plus `system` to follow the OS preference (its dark half is `night`). The earlier names `light`, `dark` and `midnight` are still accepted wherever a theme is named and resolve to midday, evening and night; the toggle writes the new names, so per-palette selectors in an app's own `theme.css` must use them. Applies `data-theme` on `<html>` (the token stylesheet carries every palette) and persists the choice. `defaultTheme` is how an app ships on a named theme — declare it in `layout-contract.json` so a tool can read and rewrite it, or pass the bootstrap option; both is refused. `renderTerpApp` mounts it for every app; the built-in profile page exposes the preference under account Settings. |
 | `LocaleProvider`, `defineAppLocales`, `LanguageSwitcher`, `useLocale`, `LOCALE_EN`, `LOCALE_NL` | The language seam over `UiTextProvider`: `defineAppLocales(i18n, frameworkCatalogs)` validates and merges checked-in app messages with framework chrome, the active locale persists, and the shell offers a picker. Pass `sourceLocale` with `locales`; missing/empty target messages, undocumented source copies, invalid locale selection and a non-English locale without a complete framework-string catalog throw rather than silently falling back. A framework string that counts something (`dataViewResultsRange`, `dataViewSelectAllResults`, `accessUnexplainedRoutes`) is a `PluralText`: one form per plural category, chosen by the count under the active locale's `Intl.PluralRules`, and a catalog must supply exactly the categories its locale uses (`one` and `other` for Dutch; `one`, `few`, `many` and `other` for Polish). `<html lang>` follows the active locale from mount and across every switch. |
-| `UserMenu`, `userInitials` | The signed-in user's menu, pinned by `buildAppRouter` to the bottom of the sidebar: an initials avatar trigger opening the identity block, **Settings** (the built-in profile page) and sign-out. Collapses to the avatar in the icon rail. |
+| `UserMenu`, `userInitials` | The signed-in user's menu, pinned by `buildAppRouter` to the bottom of the sidebar: an initials avatar trigger opening the identity block, **Settings** (the built-in profile page) and sign-out. In an app with tenants it says where they work, and offers another one to who belongs to several. Collapses to the avatar in the icon rail. |
 | `ProfileView` | The built-in profile / settings page (`/profile`): the server-validated identity, theme + language preferences, and sign-out. |
 
 ## Authorization gates (UI-side; the backend re-checks)
 
 | Export | Use |
 |---|---|
-| `Authorized`, `useCan` | Gate UI on `can(module, action)` — write buttons, admin panels. |
+| `Authorized`, `useCan` | Gate UI on `can(action, module)` — write buttons, admin panels. |
 | `usePermissions`, `useHasPermission` | The caller's **named** grants from `GET /me` (ADR 0096), for a screen whose write needs `definitions.publish` rather than a rank. `Authorized` takes an optional `permission` alongside `action`; both must pass, as the server's own guard does. Display only — the backend re-checks. |
 | `canPerform`, `DEFAULT_RANK_THRESHOLDS` | The role-rank predicate behind the gate. |
 | `visibleNav` | Filter nav items to what the current user may see. |
@@ -178,6 +180,58 @@ area) are not keyed — the file stays a pure function of the app's own manifest
 a generated file every helper falls back to `string`, so adopting is opt-in: add the
 `routes` script, generate, commit.
 
+### Stable links and parameter kinds (ADR 0277)
+
+Link to the key that stays with a record across deletions and reordering. In the
+module manifest, declare the kinds of all parameters on the route together.
+
+```ts
+{ path: "/records/:recordId", view: "RecordDetail", params: { recordId: "uuid" } }
+```
+
+```tsx
+import { routeParam } from "@terpjs/contract";
+import { useTerpNavigate } from "@terpjs/react-core";
+
+const navigate = useTerpNavigate();
+void navigate({ to: "/records/:recordId", params: { recordId: routeParam("uuid", row.id) } });
+```
+
+`useRouteParams("/records/:recordId")` returns the checked value, ready to pass
+to another UUID route. Use `isRouteParam(kind, value)` when the caller can
+recover from bad input. `routeParam` throws on bad input.
+
+| Kind | Accepted URL text |
+| --- | --- |
+| `uuid` | Hyphenated UUID, any version |
+| `integer` | Signed decimal without leading zeroes, kept as text to preserve precision |
+| `slug` | ASCII letters and digits separated by single hyphens or underscores |
+| `string` | Any nonempty segment except `.` and `..`, including domain names and Unicode |
+
+Use `npm --prefix frontend run routes -- --inspect` to preview suggestions.
+Review each suggestion against the domain. A name ending in `Id` can still
+refer to a slug or an external key. Regenerate and typecheck after editing.
+An app that exists can opt in one route at a time, together with the routes below it:
+when `/records/:recordId/lines` declares nothing and its view reads
+`useRouteParams("/records/:recordId")`, a wrong address there ends in an error and not in
+the missing-item page. With the routes script
+`terp-routes --require-params`, which the template writes, each new route with a
+parameter has to declare it. A route that the committed table already holds without
+a declaration stays as it is, and `npm run routes` names it.
+
+An invalid bookmark shows a localized missing-item page. A route can name
+an `invalidParamsView` for migration, next to its `params`. Register it in the module's views, read
+the original values with `useRouteParam`, validate them before use and pass
+`replace: true` to navigation after a successful lookup. Only redirect when
+the old address identifies a single record reliably.
+
+`terp verify --only frontend-screens` opens a route with the id of an example row that has
+the declared kind. When there is none, as for a route that takes a number, it names the
+route as not opened: a link on a screen leads the check there. A link that gives the
+route another kind of value is red. When the route has a recovery view, the check opens
+that one through the link and names the link: a link on a screen of the app should lead
+to the record. The recovery view does not count as the route.
+
 ### Slot-typed layout contracts (opt-in, ADR 0079)
 
 An app can ratchet the archetype control further with a named **layout contract**,
@@ -225,11 +279,11 @@ marker, counted by the escape-hatch budget.
 | `DataView` + family | **The single sanctioned surface for data collections**: repository-driven table/card view with search, sorting, pagination, column management, selection + batch actions, row actions, expandable rows, persisted view preferences, and pointer/keyboard row activation for overview-to-detail navigation. A collection that is one section of a page takes `title`, its heading with its count beside it once read; a column takes `status` for a dot before its word, `bar` for its numbers drawn as bars against the largest shown, or `history` for each row's recent runs as a `StatusHistory` (ADR 0169 §5, §6). See [`src/dataview/README.md`](src/dataview/README.md) for the full guide (client-side and server-side recipes). |
 | `InMemoryDataViewRepository`, `HttpDataViewRepository` | Data repositories (client-side / server-side); `useServerDataView` keeps server query state in the URL. |
 | `InMemoryViewStateRepository`, `LocalStorageViewStateRepository` | Preference persistence seam. |
-| `useResource` | Load rows and an optional total, reload, or create and reload. Pass `{ list, clearOnReload: true }` to clear both rows and total during a reload and after a failed read. The default keeps them. |
+| `useResource` | Load rows and an optional total, reload, or create and reload. Pass `{ list, clearOnReload: true }` to clear both rows and total during a reload and after a failed read. The default keeps them. With `placeCreated` a created row is on screen as soon as it is saved: `create` returns the saved row, and `placeCreated(saved, page)` returns the rows to show, or `undefined` when the row may not belong on this page. The list is still read again, and the server's answer replaces it. `afterWrite` says that a change was saved and the read after it is in flight (`"refreshing"`) or failed (`"refresh_failed"`); `reload` writes nothing. |
 | `useRecord` | Load one record, reload or mutate. For a validation result use `useRecord({ get, clearOnReload: true }, [id, version])` so `item` stays `null` until the latest read succeeds. Use `loading` and `error` to distinguish pending, failed and absent results. The server must still check any action. |
 | `useRealtimeChannel` | The sanctioned typed SSE/WebSocket seam for the optional realtime capability: mints a short-lived one-use ticket via the authenticated generated client, validates every inbound JSON payload with the channel's runtime type guard, and exposes connection state / last message / WebSocket send. App modules never touch raw transports. |
 | `useCreateDraft(initialDraft)` | An optional hook for custom create forms. Edit with `setDraft`, pass `submitting` to the button, and call `submit(value => save(value))`. It accepts one save at a time and preserves edits made during the request. |
-| `ResourceList` | The standard simple CRUD list screen: titled section, write-gated create form and row actions, loading/error/empty states. `module`, `action` (default `"write"`) and `permission` say who gets the form and the actions, as on `Authorized`; give it the `module` its rows belong to. Composable — screens needing more render their own React. |
+| `ResourceList` | The standard simple CRUD list screen: titled section, write-gated create form and row actions, loading/error/empty states, and a way to read the list again when a change was saved and that read failed. `module`, `action` (default `"write"`) and `permission` say who gets the form and the actions, as on `Authorized`; give it the `module` its rows belong to. Composable — screens needing more render their own React. |
 | `routeFieldErrors` | Split a failure's `fields` into the ones this form renders (`shown`, ready for `Field`'s `error`) and whether anything was `leftover`. The branch that matters is `leftover`: a reason naming a field the form has no input for would otherwise set state nobody reads and suppress the toast on the way out, so the user presses Save and *nothing at all* happens. |
 | `randomUuid` | A cryptographically random v4 UUID in every context. `crypto.randomUUID` is secure-context-only while `lib.dom` declares it unconditionally, so calling it on a plain-http origin is a synchronous `TypeError` that type-checks cleanly and never fires on localhost. Falls back to `crypto.getRandomValues` (not secure-context-gated) for the same entropy, and throws rather than reaching for `Math.random`. Reach for it wherever the client mints an id -- an `Idempotency-Key`, an optimistic row key. |
 | `unwrap`, `unwrapOptional`, `ApiError` | Turn a generated-client result into data-or-throw; `ApiError` carries the envelope's `code` / `status` / `requestId`, plus `fields` — the per-field reasons of a 422, keyed by dotted path, ready to hand to `Field`'s `error` prop (`{}` when the failure names no field). `unwrapOptional` returns `null` on a 404 instead — for resources whose absence is a normal state (a `/latest` snapshot not yet published), the client-side analog of `BaseService.find` beside `get`. |
@@ -326,7 +380,7 @@ admin-gated **Admin** sidebar entry opens the `/admin` hub, whose cards lead to
 the overviews; each overview breadcrumbs back to the hub (hub → overview →
 detail, like every screen). Opt out with `adminArea: false`; ship only the
 screens whose capabilities the app mounts with a sections object —
-`adminArea: { groups: false }` is the users + audit profile, first-class (a
+`adminArea: { groups: false }` leaves the groups out, first-class (a
 dropped section loses its routes, hub card and stat call) — or override a
 single screen by claiming its path from an app module.
 
@@ -337,6 +391,8 @@ single screen by claiming its path from an app module.
 | `UsersAdmin`, `UserCreate`, `UserDetail` | `/admin/users`: clickable account overview; `/new`: dedicated provisioning page; `/$userId`: details with header actions and confirmation-gated role, status and password changes. |
 | `GroupsAdmin`, `GroupCreate`, `GroupDetail` | `/admin/groups`: clickable group overview; `/new`: dedicated creation page; `/$groupId`: details with header deletion, member management and permission grants (destructive changes use confirmation dialogs; deletion cascades memberships + grants, ADR 0074). |
 | `AuditLogAdmin` | `/admin/audit`: the append-only trail, rows expanding to identifiers + payload. |
+| The tenants | `/admin/tenants`, `/new` and `/$tenantId`, in an app with tenants: open, close and rename one, and say who runs it. |
+| Their people | `/admin/members` and `/new`: who belongs to the tenant the caller works in, with which role. Nobody changes themselves, or somebody with a higher role there. |
 
 ## Localization
 

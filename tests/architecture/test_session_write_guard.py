@@ -275,6 +275,28 @@ def test_writes_inside_scope_are_permitted(
     assert names == {"z"}
 
 
+def test_the_session_gives_what_it_was_asked_to_the_real_one(
+    guarded_session: WriteGuardedSession,
+) -> None:
+    """In the order of the arguments or by their names, as SQLAlchemy takes them."""
+    asked = ({"mapper": inspect(_GuardWidget)}, {"stream_results": True})
+    with allow_session_writes():
+        for connection in (
+            lambda: guarded_session.connection(*asked),
+            lambda: guarded_session.connection(bind_arguments=asked[0], execution_options=asked[1]),
+        ):
+            assert connection().get_execution_options()["stream_results"] is True
+            guarded_session.rollback()
+        widget = _GuardWidget(name="before")
+        guarded_session.add(widget)
+        record_write(guarded_session, widget, "append")
+        guarded_session.commit()
+        changed = {"id": widget.id, "name": "after", "version": widget.version}
+        guarded_session.bulk_update_mappings(inspect(_GuardWidget), mappings=[changed])
+        guarded_session.commit()
+    assert guarded_session.exec(select(_GuardWidget.name)).all() == ["after"]
+
+
 def test_base_service_persists_through_guarded_session(
     guarded_session: WriteGuardedSession,
 ) -> None:

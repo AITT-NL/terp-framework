@@ -41,6 +41,7 @@ from terp.capabilities.users.operations import (
     USERS_RESET_PASSWORD,
     USERS_UPDATE,
 )
+from terp.capabilities.users.permissions import USERS_MANAGE, USERS_READ
 from terp.capabilities.users.router import module, router
 from terp.capabilities.users.schemas import (
     UserAdminUpdate,
@@ -66,6 +67,8 @@ __all__ = [
     "AccountTokenService",
     "AccountsService",
     "SelfService",
+    "USERS_MANAGE",
+    "USERS_READ",
     "build_accounts_module",
     "build_accounts_router",
     "USERS_DEACTIVATE",

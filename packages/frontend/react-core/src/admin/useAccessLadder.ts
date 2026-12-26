@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
-import { useTerpClient } from "../TerpProvider";
+import { useHasPermission } from "../Authorized";
+import { useAuth, useTerpClient } from "../TerpProvider";
 import { unwrap } from "../unwrap";
 import type { TerpStrings } from "../uiText";
 
@@ -51,9 +52,10 @@ export interface AccessLadder {
 /**
  * The app's declared role ladder, read from the access model.
  *
- * Admin-only, like the endpoint — every screen that needs a ladder is already behind the
- * `role: "admin"` route guard, so there is no case where this is fetched by a caller the
- * server would refuse.
+ * The model is read by whoever holds `terp.access.read`. Without it the ladder is what `/me`
+ * tells every caller, the app's roles up to their own, and `modules` is empty (ADR 0283): those
+ * are the roles somebody who may only manage accounts can give. They are also there at once, so a
+ * form can be used while the model is on its way, and when it does not come.
  *
  * A rung the framework has no translation for renders under its declared name rather than as
  * `rank 25`, which is what the old rank-only fallback produced. The name is the app author's
@@ -61,6 +63,8 @@ export interface AccessLadder {
  */
 export function useAccessLadder(strings: TerpStrings): AccessLadder {
   const client = useTerpClient();
+  const readsModel = useHasPermission("terp.access.read");
+  const ownRoles = useAuth().currentUser()?.role_ranks;
   const [rungs, setRungs] = useState<AdminRoleOption[]>([]);
   const [modules, setModules] = useState<ModuleRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -68,6 +72,17 @@ export function useAccessLadder(strings: TerpStrings): AccessLadder {
 
   useEffect(() => {
     let live = true;
+    const ladder = (roles: readonly { name: string; rank: number }[]): AdminRoleOption[] =>
+      [...roles]
+        .sort((a, b) => a.rank - b.rank)
+        .map(({ name, rank }) => ({ rank, name, label: packagedLabel(strings, name) ?? name }));
+    if (ownRoles !== undefined) {
+      setRungs(ladder(Object.entries(ownRoles).map(([name, rank]) => ({ name, rank }))));
+    }
+    if (!readsModel) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     // `unwrap` is how every hook in here reads a typed response: it throws the `ApiError`
     // whose stable `code` the error-message machinery maps to copy, rather than leaving each
@@ -76,15 +91,7 @@ export function useAccessLadder(strings: TerpStrings): AccessLadder {
       try {
         const model = unwrap(await client.GET("/api/v1/access/model", {}));
         if (!live) return;
-        setRungs(
-          [...model.roles]
-            .sort((a, b) => a.rank - b.rank)
-            .map((role) => ({
-              rank: role.rank,
-              name: role.name,
-              label: packagedLabel(strings, role.name) ?? role.name,
-            })),
-        );
+        setRungs(ladder(model.roles));
         setModules(buildModuleRows(model));
         setError(null);
       } catch (cause: unknown) {
@@ -96,7 +103,7 @@ export function useAccessLadder(strings: TerpStrings): AccessLadder {
     return () => {
       live = false;
     };
-  }, [client, strings]);
+  }, [client, strings, readsModel, ownRoles]);
 
   return { rungs, modules, loading, error };
 }

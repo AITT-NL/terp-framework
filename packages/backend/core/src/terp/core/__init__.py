@@ -163,14 +163,10 @@ from terp.core.pagination import (
     PaginationDep,
     PaginationParams,
 )
+from terp.core.handing_out import ExceedsOwnAuthorityError, HandingOutDep
 from terp.core.passwords import PasswordPolicy, WeakPasswordError, validate_password
 from terp.core.personal import (
-    PERSONAL,
-    Personal,
-    personal_columns,
-    personal_field_names,
-    personal_fields,
-    redact_personal,
+    PERSONAL, Personal, personal_columns, personal_field_names, personal_fields, redact_personal,
 )
 from terp.core.permissions import (
     ADMIN,
@@ -189,6 +185,7 @@ from terp.core.permissions import (
     register_module_rank_projector,
     register_permission_projector,
 )
+from terp.core.platform_permissions import SIGNED_IN
 from terp.core.operations import OperationCatalog, OperationCoverage, OperationDefinition
 from terp.core.references import (
     OnDelete,
@@ -200,15 +197,10 @@ from terp.core.references import (
     unreachable_reference_actions,
 )
 from terp.core.request_authorization import RequestAuthorization, request_authorization, retain_write_check
+from terp.core.tenants import PER_TENANT, app_wide
 from terp.core.routing import (
-    declared_operation,
-    route_policy,
-    mark_required_permission,
-    required_permission_ref,
-    route_permission_refs,
-    operation,
-    read_only,
-    required_permission,
+    declared_operation, route_policy, mark_required_permission, required_permission_ref,
+    route_permission_refs, operation, read_only, required_permission,
 )
 from terp.core.scheduling import (
     InMemoryScheduleLedger,
@@ -285,8 +277,10 @@ __all__ = [
     "EventEnvelope",
     "EventError",
     "EventVisibility",
+    "ExceedsOwnAuthorityError",
     "FilterField",
     "FilterOp",
+    "HandingOutDep",
     "HealthDetail",
     "IdempotencyStore",
     "InMemoryCacheStore",
@@ -336,6 +330,7 @@ __all__ = [
     "OperationDefinition",
     "OwnedMixin",
     "PERSONAL",
+    "PER_TENANT",
     "Page",
     "PaginationDep",
     "PaginationParams",
@@ -358,6 +353,7 @@ __all__ = [
     "Roles",
     "RowAccess",
     "Rules",
+    "SIGNED_IN",
     "ScheduleCatalog",
     "ScheduleDefinition",
     "ScheduleLedger",
@@ -396,6 +392,7 @@ __all__ = [
     "acquire_lease",
     "active_lease_store",
     "aggregate",
+    "app_wide",
     "as_role",
     "assert_references_declare_delete_behaviour",
     "available_transitions",

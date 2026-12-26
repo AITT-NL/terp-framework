@@ -1,4 +1,4 @@
-import type { ModuleManifest, NavGroup, NavItem, UiText } from "@terpjs/contract";
+import type { ModuleManifest, ModuleRoute, NavGroup, NavItem, UiText } from "@terpjs/contract";
 
 /**
  * What a manifest's declared visibility is resolved against.
@@ -11,8 +11,11 @@ import type { ModuleManifest, NavGroup, NavItem, UiText } from "@terpjs/contract
  * vocabulary with no source behind it.
  */
 export interface NavVisibilityContext {
-  /** Whether the caller clears a named role's floor — the existing `role` gate, unchanged. */
-  canSeeRole: (role: string | undefined) => boolean;
+  /**
+   * Whether the caller clears a named role's floor. *module* is the one that declares it: a role
+   * they have there, or in the tenant they work in, counts beside their role in the app.
+   */
+  canSeeRole: (role: string | undefined, module?: string) => boolean;
   /**
    * The caller's named grants, from `CurrentUser.permissions`.
    *
@@ -34,18 +37,35 @@ export interface NavVisibilityContext {
  * Exported because routes need it too. A nav-only gate would hide the link and leave the route
  * reachable by URL — `role` has never had that asymmetry, since it is declared on both
  * `NavItem` and `ModuleRoute`, and `permission` must not introduce one.
+ *
+ * *below* is what a `hub` leads to ({@link routesBelow}); a hub without an open page is closed.
+ * *module* is the module that declares it, whose own roles count.
  */
 export function isDeclarationVisible(
-  declaration: { role?: string; permission?: string },
+  declaration: { role?: string; permission?: string; hub?: boolean },
   context: NavVisibilityContext,
+  below: readonly ModuleRoute[] = [],
+  module?: string,
 ): boolean {
-  if (!context.canSeeRole(declaration.role)) {
+  if (
+    declaration.hub &&
+    !below.some((route) => !route.hub && isDeclarationVisible(route, context, [], module))
+  ) {
+    return false;
+  }
+  if (!context.canSeeRole(declaration.role, module)) {
     return false;
   }
   return (
     declaration.permission === undefined ||
     context.permissions.includes(declaration.permission)
   );
+}
+
+/** The routes of *manifest* under *path*: what a hub at that path leads to. */
+export function routesBelow(manifest: ModuleManifest, path: string): ModuleRoute[] {
+  const prefix = path.endsWith("/") ? path : `${path}/`;
+  return manifest.routes.filter((route) => route.path.startsWith(prefix));
 }
 
 /**
@@ -63,8 +83,11 @@ export function visibleNav(
   context: NavVisibilityContext,
 ): NavItem[] {
   return manifests
-    .flatMap((manifest) => manifest.nav ?? [])
-    .filter((item) => isDeclarationVisible(item, context));
+    .flatMap((manifest) =>
+      (manifest.nav ?? []).filter((item) =>
+        isDeclarationVisible(item, context, routesBelow(manifest, item.to), manifest.name),
+      ),
+    );
 }
 
 /**
@@ -116,8 +139,8 @@ function byOrder<T extends { order?: number }>(values: T[]): T[] {
  * and a diagnostic for a normal state is noise that teaches people to ignore diagnostics.
  *
  * **A section with no items is not emitted.** Reachable on the first render of any app that
- * groups the packaged admin entry's neighbours: `/admin` declares `role: "admin"`, so
- * {@link visibleNav} removes it for everyone else and a group holding only it is left empty. A
+ * groups the packaged admin entry's neighbours: `/admin` is a `hub`, so
+ * {@link visibleNav} removes it for whoever can open none of its pages and a group holding only it is left empty. A
  * label over a void is worse than no label, because it names a place the user is being refused
  * and cannot see.
  *

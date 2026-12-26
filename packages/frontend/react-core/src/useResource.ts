@@ -30,9 +30,24 @@ export interface Resource<T, TCreate> {
    * consumers treat an absent cause the same as `null` (no code-mapped copy).
    */
   cause?: unknown;
+  /**
+   * What the reader has to know about the last write, when the rows do not show it by themselves.
+   *
+   * - `"refresh_failed"`: the write was saved, and the read after it failed. `error` is about that
+   *   read. Say that the change was saved, and offer `reload`: it reads again and writes nothing.
+   * - `"refreshing"`: a created row was saved, `placeCreated` did not say where it belongs, and the
+   *   read that will show it is in flight. Only a source with `placeCreated` gets this.
+   *
+   * Absent when there is nothing to say. Optional so hand-built `Resource` objects keep compiling.
+   */
+  afterWrite?: "refreshing" | "refresh_failed";
   /** Re-run the list query. */
   reload: () => Promise<void>;
-  /** Create a row via `source.create`, then reload. Rejects if the resource is read-only. */
+  /**
+   * Create a row via `source.create`, then reload. Rejects if the resource is read-only.
+   * It ends when the list is read again, or, for a source with `placeCreated`, as soon as the
+   * row is saved.
+   */
   create: (input: TCreate) => Promise<void>;
   /** Run any module-specific mutation (delete, custom action), surface failures, then reload. */
   mutate: (operation: () => Promise<void>) => Promise<void>;
@@ -49,6 +64,8 @@ export interface ResourcePage<T> {
   items: T[];
   /** Absent when the server was not asked to count; never 0 standing in for unknown. */
   total?: number;
+  /** How many rows a page holds at most, when the server said. */
+  limit?: number;
 }
 
 /** How a module fetches (and optionally creates) its rows — typically typed contract-client calls. */
@@ -70,8 +87,54 @@ export interface ResourceSource<T, TCreate> {
    * exact -- a page is an object and rows are an array, with nothing in between.
    */
   list: () => Promise<T[] | ResourcePage<T>>;
-  /** Optional create (e.g. a typed client POST); omit for a read-only resource. */
-  create?: (input: TCreate) => Promise<void>;
+  /**
+   * Optional create (e.g. a typed client POST); omit for a read-only resource. Return the saved
+   * row when the source has `placeCreated`.
+   */
+  create?: (input: TCreate) => Promise<T | void>;
+  /**
+   * Show a created row as soon as the server saved it, without waiting for the list to be read
+   * again. Gets the row that `create` returned and the page on screen; returns the rows to show
+   * until that read answers, or `undefined` when the row may not belong on this page: another
+   * filter, another order, a next page. The reader is then told that the row was saved, and the
+   * read shows where it is.
+   *
+   * ```ts
+   * // The oldest row comes first, so a new one is last, on the last page, when that has room.
+   * placeCreated: (saved, { items, total, limit = 0 }) =>
+   *   items.length === total && total < limit ? [...items, saved] : undefined,
+   * ```
+   *
+   * The server's answer always replaces what is returned here. It is not asked when that could
+   * show a row twice or in the wrong list: another read answered during the save, the list was
+   * not read yet, its dependencies changed, or the source sets `clearOnReload`.
+   */
+  placeCreated?: (saved: T, page: ResourcePage<T>) => T[] | undefined;
+}
+
+/** What belongs to one collection: the rows of one set of dependencies, and its reads and writes. */
+function openCollection<T, TCreate>(source: ResourceSource<T, TCreate>) {
+  return {
+    source,
+    active: true,
+    latestRead: 0,
+    /** How many reads put a page on screen. */
+    answeredReads: 0,
+    /** The page on screen, for a write that ends between two renders. */
+    shown: undefined as ResourcePage<T> | undefined,
+    emptyItems: [] as T[],
+  };
+}
+
+/** The rows to show for a saved row, or `undefined` when its place on the page is not certain. */
+function placed<T>(place: (saved: T, page: ResourcePage<T>) => T[] | undefined, saved: T, page: ResourcePage<T>) {
+  try {
+    return place(saved, page);
+  } catch (caught) {
+    // The row is saved. Told as a failed create, the form would keep its draft and save it twice.
+    console.error("useResource: placeCreated failed, so the saved row is shown by the next read", caught);
+    return undefined;
+  }
 }
 
 /**
@@ -87,6 +150,7 @@ export interface ResourceSource<T, TCreate> {
  * Each dependency change starts with empty rows and a loading state. Refreshing the same
  * collection keeps its rows visible unless the source sets `clearOnReload`.
  * Only the latest read publishes its result.
+ * A source with `placeCreated` shows a created row as soon as it is saved.
  */
 export function useResource<T, TCreate = void>(
   source: ResourceSource<T, TCreate>,
@@ -95,7 +159,7 @@ export function useResource<T, TCreate = void>(
   // Inline source functions change every render. Only the declared dependencies identify
   // a different collection, whose reads and writes have their own lifetime.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const scope = useMemo(() => ({ source, active: true, latestRead: 0, emptyItems: [] as T[] }), deps);
+  const scope = useMemo(() => openCollection(source), deps);
   useLayoutEffect(() => { scope.source = source; }, [scope, source]);
   useLayoutEffect(() => {
     scope.active = true;
@@ -105,47 +169,65 @@ export function useResource<T, TCreate = void>(
     };
   }, [scope]);
 
-  const [page, setPage] = useState<{ scope: typeof scope; data: ResourcePage<T> }>();
-  const [failure, setFailure] = useState<{ scope: typeof scope; message: string; cause: unknown }>();
+  const [page, setPage] = useState<{ scope: typeof scope; data: ResourcePage<T> | undefined }>();
+  const [failure, setFailure] = useState<{ scope: typeof scope; message: string; cause: unknown; ofRead: boolean }>();
   const [finished, setFinished] = useState<typeof scope>();
+  // The last write that was saved and that no read has shown yet; `unplaced` when the reader
+  // sees no sign of it in the rows.
+  const [unread, setUnread] = useState<{ scope: typeof scope; unplaced: boolean }>();
 
-  const fail = useCallback((cause: unknown) => {
-    setFailure({ scope, cause, message: cause instanceof Error ? cause.message : String(cause) });
+  const show = useCallback((data: ResourcePage<T> | undefined) => {
+    scope.shown = data;
+    setPage({ scope, data });
+  }, [scope]);
+
+  const fail = useCallback((cause: unknown, ofRead: boolean) => {
+    setFailure({ scope, cause, message: cause instanceof Error ? cause.message : String(cause), ofRead });
   }, [scope]);
 
   const reload = useCallback(async () => {
     if (!scope.active) return;
     const request = ++scope.latestRead;
-    if (scope.source.clearOnReload) setPage(undefined);
+    if (scope.source.clearOnReload) show(undefined);
     setFinished(undefined);
     setFailure(undefined);
     try {
       const answer = await scope.source.list();
       if (request === scope.latestRead) {
-        setPage({ scope, data: Array.isArray(answer) ? { items: answer } : answer });
+        scope.answeredReads += 1;
+        show(Array.isArray(answer) ? { items: answer } : answer);
+        setUnread(undefined);
       }
     } catch (caught) {
-      if (request === scope.latestRead) fail(caught);
+      if (request === scope.latestRead) fail(caught, true);
     } finally {
       if (request === scope.latestRead) setFinished(scope);
     }
-  }, [scope, fail]);
+  }, [scope, show, fail]);
 
   useEffect(() => { void reload(); }, [reload]);
 
-  const mutate = useCallback(
-    async (operation: () => Promise<void>) => {
+  const write = useCallback(
+    async <TSaved>(operation: () => Promise<TSaved>): Promise<TSaved> => {
       if (!scope.active) throw new Error("This resource is no longer active.");
       setFailure(undefined);
       try {
-        await operation();
+        return await operation();
       } catch (caught) {
-        if (scope.active) fail(caught);
+        if (scope.active) fail(caught, false);
         throw caught;
       }
+    },
+    [scope, fail],
+  );
+
+  const mutate = useCallback(
+    async (operation: () => Promise<void>) => {
+      await write(operation);
+      setUnread({ scope, unplaced: false });
       await reload();
     },
-    [scope, reload, fail],
+    [scope, reload, write],
   );
 
   const create = useCallback(
@@ -154,19 +236,40 @@ export function useResource<T, TCreate = void>(
       if (!createFn) {
         throw new Error("This resource is read-only (no create was provided).");
       }
-      await mutate(() => createFn(input));
+      const readsBefore = scope.answeredReads;
+      const saved = await write(() => createFn(input));
+      const { placeCreated, clearOnReload } = scope.source;
+      if (!placeCreated) {
+        setUnread({ scope, unplaced: false });
+        await reload();
+        return;
+      }
+      // Only the page that was there when the save began is sure not to hold the row yet.
+      const before = scope.active && !clearOnReload && scope.answeredReads === readsBefore ? scope.shown : undefined;
+      const items = before && saved !== undefined ? placed(placeCreated, saved as T, before) : undefined;
+      if (before && items) {
+        show({ ...before, items, ...(before.total !== undefined && { total: before.total + 1 }) });
+      }
+      setUnread({ scope, unplaced: !items });
+      void reload();
     },
-    [scope, mutate],
+    [scope, show, reload, write],
   );
 
   const data = page?.scope === scope ? page.data : undefined;
   const currentFailure = failure?.scope === scope ? failure : undefined;
+  const loading = finished !== scope;
+  const waiting = unread?.scope === scope ? unread : undefined;
+  let afterWrite: Resource<T, TCreate>["afterWrite"];
+  if (waiting && currentFailure?.ofRead) afterWrite = "refresh_failed";
+  else if (waiting?.unplaced && loading) afterWrite = "refreshing";
   return {
     items: data?.items ?? scope.emptyItems,
     total: data?.total,
-    loading: finished !== scope,
+    loading,
     error: currentFailure?.message ?? null,
     cause: currentFailure ? currentFailure.cause : null,
+    afterWrite,
     reload,
     create,
     mutate,

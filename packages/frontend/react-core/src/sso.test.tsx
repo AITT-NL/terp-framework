@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { TerpClient } from "@terpjs/contract";
 
 import { LoginView } from "./LoginView";
-import { TerpProvider, useAuth } from "./TerpProvider";
+import { TerpProvider, useAuth, useTerpClient } from "./TerpProvider";
 import { parseSsoCallback } from "./sso";
 
 function json(body: unknown, status = 200): Response {
@@ -127,6 +128,87 @@ describe("SSO login (ADR 0058)", () => {
     const failure = await screen.findByRole("alert");
     expect(failure).toHaveTextContent("Single sign-on failed. Try again.");
     expect(window.location.pathname).toBe("/");
+  });
+
+  it.each(["the callback", "the question who it is"])("leaves whoever signed in another way in the meantime signed in when %s fails late", async (late) => {
+    window.history.replaceState({}, "", "/auth/callback/dex?code=c1&state=s1");
+    let fail: (() => void) | undefined;
+    const tokens: (string | null)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        const request = input as Request;
+        const token = request.headers.get("authorization");
+        if (request.url.endsWith("/callback")) {
+          if (late === "the callback") {
+            return new Promise((done) => {
+              fail = () => done(json({}, 500));
+            });
+          }
+          return json({ access_token: "sso-token", token_type: "bearer" });
+        }
+        if (request.url.endsWith("/auth/login")) return json({ access_token: "own-token", token_type: "bearer" });
+        if (request.url.endsWith("/auth/logout")) return new Response(null, { status: 204 });
+        if (request.url.endsWith("/users/")) tokens.push(token);
+        if (request.url.endsWith("/me/") && token === "Bearer sso-token") {
+          return new Promise((done) => {
+            fail = () => done(json({}, 500));
+          });
+        }
+        return json({ id: "1", email: "own@acme.test", role_rank: 10, role_name: "viewer" });
+      }),
+    );
+    let auth!: ReturnType<typeof useAuth>;
+    let client!: TerpClient;
+    function Peek() {
+      auth = useAuth();
+      client = useTerpClient();
+      return <CurrentEmail />;
+    }
+    render(
+      <TerpProvider baseUrl="https://api.test">
+        <Peek />
+      </TerpProvider>,
+    );
+    await waitFor(() => expect(fail).toBeDefined());
+    if (late !== "the callback") await auth.logout();
+    await auth.login({ email: "own@acme.test", password: "pw" });
+    fail?.();
+    await new Promise((done) => setTimeout(done, 20));
+    await client.GET("/api/v1/users/", {});
+    expect(tokens).toEqual(["Bearer own-token"]);
+    expect(screen.getByText("own@acme.test")).toBeInTheDocument();
+  });
+
+  it("keeps no token when it fails after that was renewed", async () => {
+    window.history.replaceState({}, "", "/auth/callback/dex?code=c1&state=s1");
+    const tokens: (string | null)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        const request = input as Request;
+        const token = request.headers.get("authorization");
+        if (request.url.endsWith("/callback")) return json({ access_token: "sso-token", token_type: "bearer" });
+        if (request.url.endsWith("/auth/refresh")) return json({ access_token: "renewed", token_type: "bearer" });
+        if (request.url.endsWith("/users/")) tokens.push(token);
+        if (token === "Bearer renewed") throw new TypeError("offline");
+        return json({}, 401);
+      }),
+    );
+    let client!: TerpClient;
+    function Peek() {
+      client = useTerpClient();
+      return null;
+    }
+    render(
+      <TerpProvider baseUrl="https://api.test">
+        <Peek />
+        <LoginView ssoProviders={[{ name: "dex" }]} />
+      </TerpProvider>,
+    );
+    await screen.findByRole("alert");
+    await client.GET("/api/v1/users/", {});
+    expect(tokens).toEqual([null]);
   });
 
   const FAILED = "Single sign-on failed. Try again.";

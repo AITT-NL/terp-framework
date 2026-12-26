@@ -265,6 +265,24 @@ def test_a_record_that_cannot_be_read_refuses(
     assert "Restore the committed file from version control" in message
 
 
+@pytest.mark.parametrize("broken_link", [False, True])
+def test_an_invalid_record_path_is_never_an_absent_record(
+    project: pathlib.Path, monkeypatch: pytest.MonkeyPatch, broken_link: bool,
+) -> None:
+    from terp.cli.authz_surface import verdict
+
+    record = project / SURFACE_ARTIFACT
+    if broken_link:
+        record.symlink_to(project / "missing.json")
+    else:
+        record.mkdir()
+    _deployed(monkeypatch)
+    with pytest.raises(BootError, match="cannot be read"):
+        _app()
+    result = verdict(project, "app.main:build", "note: ")
+    assert result.exit_code == 1 and result.fields["authority_state"] == "unseen"
+
+
 def test_a_record_that_is_not_text_refuses(
     project: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

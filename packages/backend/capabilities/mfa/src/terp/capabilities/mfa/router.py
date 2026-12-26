@@ -27,11 +27,12 @@ from terp.core import (
     PermissionDeniedError,
     Policy,
     Principal,
-    Roles,
+    SIGNED_IN,
     SessionDep,
     get_principal,
     operation,
     no_idempotency,
+    app_wide,
 )
 
 from terp.capabilities.mfa.operations import (
@@ -175,14 +176,17 @@ def disable(
 def build_mfa_module(*, name: str = "mfa") -> ModuleSpec:
     """The self-scoped second-factor ``ModuleSpec`` for authenticated users.
 
-    VIEWER on the write tier, not the EDITOR a bare ``Policy.default()`` would impose.
+    Every role on the write tier, not the EDITOR a bare ``Policy.default()`` would impose.
     Enrolling is a POST, but it changes nothing except the caller's own security, and a
     read-only account is not a second-class one: gating this at EDITOR would deny a
     second factor to exactly the accounts an application hands out most freely, which
     inverts the control.
     """
     return ModuleSpec(
-        name=name, router=router, policy=Policy(read=Roles.VIEWER, write=Roles.VIEWER)
+        name=name,
+        router=router,
+        tenancy=app_wide(reason="a second factor belongs to an account, which is one for the whole app"),
+        policy=Policy(read=SIGNED_IN, write=SIGNED_IN),
     )
 
 

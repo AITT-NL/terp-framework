@@ -42,6 +42,7 @@ from terp.core import (
     OwnedMixin,
     SoftDeleteMixin,
 )
+from terp.core._unlisted_tables import UnlistedTable, unlisted_tables
 from terp.core.authz import build_access_model
 from terp.core.authz_surface import (
     API_PREFIX,
@@ -110,7 +111,7 @@ def _model_json(service: type) -> dict[str, object] | None:
     }
 
 
-def _module_warnings(spec: ModuleSpec) -> list[str]:
+def _module_warnings(spec: ModuleSpec, unlisted: Sequence[UnlistedTable]) -> list[str]:
     """Honest gaps the Studio must not paper over (fail-visible, never silent)."""
     warnings: list[str] = []
     if spec.policy is None:
@@ -138,6 +139,7 @@ def _module_warnings(spec: ModuleSpec) -> list[str]:
                 "caller the policy admits reads every row unless a registered scope predicate "
                 "narrows them"
             )
+    warnings.extend(f"{table}. Its rows are not in this report" for table in unlisted)
     return warnings
 
 
@@ -148,6 +150,7 @@ def build_access_graph(
     kernel_routes: Sequence[dict[str, object]] = (),
     omitted_routes: Sequence[dict[str, object]] = (),
     undeclared_subscribers: Sequence[dict[str, object]] = (),
+    tenants: bool = False,
 ) -> dict[str, object]:
     """The Access Graph as plain data: roles -> modules -> endpoints -> data traits.
 
@@ -161,7 +164,12 @@ def build_access_graph(
     are supplied by :func:`build_access_graph_for_app`, which reconciles the graph
     against the composed app; both are empty for a hand-passed module list.
     """
-    model = build_access_model(plane, specs)
+    # Hand-passed modules do not go through create_app. A composed app can
+    # also have imported more services since startup.
+    unlisted = unlisted_tables(specs)
+    if missing := [str(table) for table in unlisted if not table.kept_out]:
+        raise ValueError("\n".join(missing))
+    model = build_access_model(plane, specs, tenants=tenants)
     by_name = {spec.name: spec for spec in specs}
     for module in model["modules"]:
         # The two fields only an audit wants, merged onto the shared projection rather than
@@ -174,7 +182,9 @@ def build_access_graph(
             if entry is not None
         ]
         module["models"] = models
-        module["warnings"] = _module_warnings(spec)
+        module["warnings"] = _module_warnings(
+            spec, [table for table in unlisted if table.module == spec.name]
+        )
     return {
         **model,
         "scope_predicates": [
@@ -297,6 +307,7 @@ def build_access_graph_for_app(app: FastAPI) -> dict[str, object]:
         specs,
         kernel_routes=kernel_routes,
         undeclared_subscribers=_undeclared_subscriber_alarms(specs),
+        tenants=getattr(app.state, "terp_tenancy", None) is not None,
     )
     # Every served ``/api/v1`` method must map to a module endpoint; one that does not is
     # a route the record cannot hold, which the surface check and the app's own startup
@@ -304,6 +315,14 @@ def build_access_graph_for_app(app: FastAPI) -> dict[str, object]:
     modules: list = graph["modules"]  # type: ignore[assignment]
     graph["omitted_routes"] = unplaced_routes(served, modules)
     return graph
+
+
+def _who_holds(permission: dict) -> str:
+    """In a few words who gets in: by role, by a grant, or both (ADR 0283)."""
+    held, floor = permission.get("held_from"), permission.get("min_role")
+    if held is None:
+        return f"{floor}+ with a grant"
+    return f"{held}+" if floor in (None, held) else f"{held}+, or {floor}+ with a grant"
 
 
 def _render_access_text(graph: dict[str, object]) -> str:
@@ -317,7 +336,13 @@ def _render_access_text(graph: dict[str, object]) -> str:
         lines.append("  <none declared>")
     for permission in permissions:  # type: ignore[union-attr]
         label = f"  {permission['label']}" if permission.get("label") else ""
-        lines.append(f"  {permission['name']}  {permission['min_role']}+{label}")
+        lines.append(f"  {permission['name']}  {_who_holds(permission)}{label}")
+    lines += ["", "What the framework's own screens and routes ask for"]
+    lines += [
+        f"  {asked['name']}  {_who_holds(asked)}  {asked['label']}"
+        f"{'' if asked['assigned'] else '  (by default)'}"
+        for asked in graph.get("platform", ())  # type: ignore[union-attr]
+    ]
     for module in graph["modules"]:  # type: ignore[index, union-attr]
         lines.append("")
         prefix = module["prefix"] or "<no router>"
@@ -350,6 +375,12 @@ def _render_access_text(graph: dict[str, object]) -> str:
                 lines.append(f"  access platform-only ({access['platform_reason']})")
             elif access["assignable"]:
                 lines.append(f"  access assignable as {access['label']!r}")
+        if (tenancy := module.get("tenancy")) is not None:
+            lines.append(
+                "  tenants each has its own: a role in the tenant counts here"
+                if tenancy["per_tenant"]
+                else f"  tenants all share it: a role in a tenant does not count here ({tenancy['reason']})"
+            )
         claimed = module.get("permissions") or []
         if claimed:
             lines.append(f"  permissions {', '.join(claimed)}")

@@ -2,9 +2,11 @@
 // usage conventions: the provider/hooks that wire a tree to @terpjs/contract, the
 // capability gate, the authorization guard, the TanStack Router adapter, and the
 // presentational shell + token-only UI primitives.
-export { TerpProvider, useAuth, useTerpClient } from "./TerpProvider";
+export { TerpProvider, useAuth, useTenant, useTerpClient } from "./TerpProvider";
+export type { TenantSession } from "./TerpProvider";
+export { ChooseTenant } from "./ChooseTenant";
 export type { TerpProviderProps } from "./TerpProvider";
-export { canPerform, DEFAULT_RANK_THRESHOLDS } from "./capabilities";
+export { canHandOut, canPerform, DEFAULT_RANK_THRESHOLDS, rankIn, rankThresholds } from "./capabilities";
 export type { RankThresholds } from "./capabilities";
 export { createAuthClient } from "./createAuthClient";
 export type { AuthClientOptions, TokenGetter } from "./createAuthClient";
@@ -38,7 +40,7 @@ export { ResourceList } from "./ResourceList";
 export type { ResourceListProps } from "./ResourceList";
 export { RequireAuth } from "./RequireAuth";
 export type { RequireAuthProps } from "./RequireAuth";
-export { groupNav, isDeclarationVisible, visibleNav } from "./nav";
+export { groupNav, isDeclarationVisible, routesBelow, visibleNav } from "./nav";
 export type { NavSection, NavVisibilityContext } from "./nav";
 export { activeNavPath, isNavItemActive } from "./navActive";
 export type { NavActiveCandidate } from "./navActive";
@@ -232,6 +234,7 @@ export {
   buildAppRouter,
   DEFAULT_ROLE_RANKS,
   PROFILE_PATH,
+  SWITCH_TENANT_PATH,
   useRouteParam,
   useRouteParams,
   useRouteSearch,

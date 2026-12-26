@@ -879,11 +879,19 @@ def test_what_cannot_be_ranked_is_a_widening_and_a_renamed_answer_is_not() -> No
     assert "answers per rung changed" in renamed["change"]
 
 
-def test_an_unreadable_baseline_is_red_and_says_to_restore_it(tmp_path: pathlib.Path) -> None:
+def test_a_malformed_module_is_a_verdict_instead_of_a_traceback(tmp_path: pathlib.Path) -> None:
+    (tmp_path / SURFACE_ARTIFACT).write_text('{"modules":[3]}', encoding="utf-8")
+    result = verdict(tmp_path, "tests.architecture.test_authz_surface:_strict_app", "note: ")
+    assert result.exit_code == 1
+    assert result.fields["authority_unseen"][0]["kind"] == "unreadable_baseline"
+
+
+@pytest.mark.parametrize("contents", ["", "null", "[" * 10000, '{"modules":[],"modules":[]}'])
+def test_an_unreadable_baseline_is_red_and_says_to_restore_it(tmp_path: pathlib.Path, contents: str) -> None:
     """An empty file is what a failed `> authz-surface.json` leaves behind. It was a crash;
     now it is a red check that says to restore the committed file rather than write over
     it, which would accept whatever the app serves now."""
-    (tmp_path / SURFACE_ARTIFACT).write_text("", encoding="utf-8")
+    (tmp_path / SURFACE_ARTIFACT).write_text(contents, encoding="utf-8")
     result = verdict(tmp_path, "app.main:build", "note: ")
     assert result.exit_code == 1
     assert result.fields["authority_state"] == "unseen"

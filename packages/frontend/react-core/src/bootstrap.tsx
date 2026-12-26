@@ -18,7 +18,7 @@ import type { ErrorMessages } from "./errorMessages";
 import { LocaleProvider } from "./locale";
 import { installPreviewBridge } from "./previewBridge";
 import type { LocaleCatalog } from "./locale";
-import { buildAppRouter } from "./router";
+import { buildAppRouter, routerPath } from "./router";
 import type { SsoProvider } from "./sso";
 import { ThemeProvider } from "./theme";
 import type { LegacyTheme, Theme } from "./theme";
@@ -52,6 +52,13 @@ export interface AdminAreaSections {
    * app without it would ship a nav entry leading to a 404.
    */
   access?: boolean;
+  /**
+   * The screens that open, close and rename the tenants of the app and say who runs each
+   * (terp-cap-tenancy, ADR 0284). In an app without tenants they are not there anyway.
+   */
+  tenants?: boolean;
+  /** The screens with the people of the tenant the caller works in. */
+  members?: boolean;
 }
 
 /** Route-path prefix per admin section, used to filter the packaged manifest. */
@@ -60,6 +67,8 @@ const ADMIN_SECTION_PREFIXES: Record<keyof AdminAreaSections, string> = {
   groups: "/admin/groups",
   audit: "/admin/audit",
   access: "/admin/access",
+  tenants: "/admin/tenants",
+  members: "/admin/members",
 };
 
 function resolveAdminSections(
@@ -71,6 +80,8 @@ function resolveAdminSections(
     groups: sections.groups !== false,
     audit: sections.audit !== false,
     access: sections.access !== false,
+    tenants: sections.tenants !== false,
+    members: sections.members !== false,
   };
 }
 
@@ -295,8 +306,9 @@ export function withAdminArea(
       (section) =>
         sections[section] || !path.startsWith(ADMIN_SECTION_PREFIXES[section]),
     );
+  // In one spelling: an app may write the parameter of a path as `:id` and the packaged one is `$id`.
   const claimed = new Set(
-    manifests.flatMap((manifest) => manifest.routes.map((route) => route.path)),
+    manifests.flatMap((manifest) => manifest.routes.map((route) => routerPath(route.path))),
   );
   const routes = adminModule.manifest.routes.filter(
     (route) => !claimed.has(route.path) && sectionAllows(route.path),
@@ -319,7 +331,7 @@ export function withAdminArea(
     return { manifests, views };
   }
   const merged = { ...views };
-  const allSections = sections.users && sections.groups && sections.audit && sections.access;
+  const allSections = Object.values(sections).every(Boolean);
   for (const route of routes) {
     if (route.view === "TerpAdminHub" && !allSections) {
       // The hub mirrors the selection: one card per kept section (and no stat

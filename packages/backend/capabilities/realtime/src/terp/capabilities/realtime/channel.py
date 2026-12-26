@@ -23,8 +23,9 @@ from terp.core import (
     Principal,
     Role,
     Roles,
-    as_role,
 )
+from terp.core.permissions import requirement_from
+from terp.core.platform_permissions import SIGNED_IN, PlatformPermission, SignedIn
 
 _CHANNEL_RE = re.compile(r"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$")
 
@@ -42,23 +43,21 @@ def global_audience(_session: Session, _principal: Principal) -> str:
     return "global"
 
 
-RealtimeAuthzRef = AuthorizationRequirement | Permission | Role | Roles
+RealtimeAuthzRef = AuthorizationRequirement | Permission | PlatformPermission | Role | Roles | SignedIn
 
 
 def _requirement(value: RealtimeAuthzRef) -> AuthorizationRequirement:
     if isinstance(value, AuthorizationRequirement):
         return value
-    if isinstance(value, Permission):
-        return AuthorizationRequirement.from_permission(value)
-    return AuthorizationRequirement.from_role(as_role(value))
+    return requirement_from(value)
 
 
 @dataclass(frozen=True, init=False)
 class RealtimeChannel:
     """One typed, authorized realtime stream.
 
-    ``requirement`` is the read authority for minting a ticket. Role floors and
-    permissions use the same normalized objects as ``Policy``; a permission is
+    ``requirement`` is the read authority for minting a ticket. It takes what a ``Policy``
+    takes: a role, a permission, a named right of the framework or ``SIGNED_IN``. A permission is
     denied fail-closed unless the realtime capability is configured with a
     permission enforcer. Each ``on_message`` call receives a fresh per-frame
     session that closes when the handler completes. ``inbound_model`` /
@@ -81,7 +80,7 @@ class RealtimeChannel:
         outbound_model: type[BaseModel],
         *,
         mode: Literal["sse", "websocket"] = "sse",
-        requirement: RealtimeAuthzRef = Roles.VIEWER,
+        requirement: RealtimeAuthzRef = SIGNED_IN,
         inbound_requirement: RealtimeAuthzRef = Roles.EDITOR,
         inbound_model: type[BaseModel] | None = None,
         on_message: InboundHandler | None = None,

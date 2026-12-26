@@ -7,6 +7,8 @@
  * makes this slower. Two limits for a screen are on the clock. Red is only what is wrong whoever opens
  * the screen, and what this check itself had no hand in.
  */
+import { isRouteParam, type RouteParamKind, type RouteParamKinds } from "@terpjs/contract";
+
 import { causeHere, isNotFound, lacks, STAND_IN, thrown as inWords, said } from "./causes";
 import { showPage } from "./page";
 import { NO_ANSWER, outside, ownLine, plain, silent, type Call, type ServedApi } from "./servedApi";
@@ -80,10 +82,17 @@ export interface Route {
   permission?: string;
   /** The parts of the path that take a value. */
   gaps: number;
+  /** The kind of each value, where the route declares them (ADR 0277). */
+  kinds?: RouteParamKinds;
+  view: string;
+  /** The view that it has for an address with another kind of value. */
+  invalidParamsView?: string;
   /** It declares values in its address, so an address without them may be incomplete. */
   searches: boolean;
   pattern: RegExp;
   requires: string;
+  /** Opened without a link to it. A screen for tenants is not, in an app without them. */
+  byItself: boolean;
   state: "not tried" | "opened" | "failed" | "led on";
 }
 
@@ -118,7 +127,14 @@ const HEARD = " (heard on this screen, and it can come from one before it)";
 const GUESS = ". That may be the id of something else: a link on a screen leads this check to the right one";
 const START = "the start of the app";
 export const PROFILE = "/profile";
+/** The page to work in another tenant, which the framework has beside the profile. */
+const SWITCH_TENANT = "/switch-tenant";
 const PACKAGED = "terp-admin";
+/**
+ * What the packaged areas for tenants ask for. An app without tenants has nobody who may open them, and
+ * nothing of the framework leads there. So they are opened only when something of the app does.
+ */
+const FOR_TENANTS = /^terp\.(tenants|members)\./;
 
 export const marked = (name: string): string => `[data-terp="${name}"]`;
 const SKELETON = marked("dataview-skeleton");
@@ -129,6 +145,17 @@ const PICTURED = "img, svg, canvas, video, iframe, input, select, textarea";
 const main = (): Element => document.querySelector("main") ?? document.body;
 export const words = (element: Element | null): string => (element?.textContent ?? "").replace(/\s+/g, " ").trim();
 const isGap = (part: string): boolean => /^[:$]/.test(part);
+
+/**
+ * Of two routes that take one address, which the router opens: at the first part where they differ, a
+ * plain part goes before a value, and a value before the rest of an address.
+ */
+function asTheRouter(one: Route, other: Route): number {
+  const [mine, others] = [one, other].map(({ path }) =>
+    path.split("/").filter(Boolean).map((part) => (part === "$" ? 2 : Number(isGap(part)))));
+  const place = mine!.findIndex((part, number) => part !== others![number]);
+  return place === -1 ? 0 : mine![place]! - (others![place] ?? 0);
+}
 
 /** Whether the screen shows more than its title and that it is loading. */
 function showsContent(): boolean {
@@ -191,6 +218,25 @@ export function tableOf(route: string, paths: readonly string[]): string | undef
   return best > 0 && fitting.length === 1 ? fitting[0] : undefined;
 }
 
+/** The values that *pathname* gives to *route*, each with the name it has there. */
+function valuesOf(route: Route, pathname: string): [name: string, value: string][] {
+  const given = pathname.split("/").filter(Boolean);
+  return route.path.split("/").filter(Boolean)
+    .flatMap((part, place) => (isGap(part) ? [[part.slice(1), decodeURIComponent(given[place] ?? "")] as [string, string]] : []));
+}
+
+/** The first value in *pathname* that *route* does not take: the router opens its screen for no such address. */
+function misfitOf(route: Route, pathname: string): Misfit | undefined {
+  for (const [name, value] of valuesOf(route, pathname)) {
+    const kind = route.kinds?.[name];
+    if (kind !== undefined && !isRouteParam(kind, value)) return { name, kind, value };
+  }
+  return undefined;
+}
+
+const doesNotTake = (route: Route, { name, kind }: Misfit): string =>
+  `gives ${route.path} a value for ${name} that is no ${kind}, so its screen does not open`;
+
 const holed = (call: Call): boolean => /\{\w+\}/.test(call.address);
 /** Refused as wrong, or failed. Any other refusal can be right for these examples. */
 const isWrong = (call: Call): boolean =>
@@ -202,6 +248,13 @@ const isApiError = (error: unknown): boolean => (error as Error | null)?.name ==
 
 /** *call* without the values it asks with: the same for each page of a list, and each time it is asked. */
 export const asked = (call: Call): string => `${call.method} ${plain(call.address).replace(/=[^&]*/g, "=")}`;
+
+/** A value in an address that is not of the kind that the route declares, so its screen does not open. */
+interface Misfit {
+  name: string;
+  kind: RouteParamKind;
+  value: string;
+}
 
 /** What a screen asked for: of the API, and of other hosts by Node's own connections. */
 interface Seen {
@@ -215,6 +268,8 @@ interface Consequence {
   thrown?: Thrown;
   /** The screen says itself that something failed. */
   shown?: boolean;
+  /** The value in the address that the route does not take. */
+  misfit?: Misfit;
 }
 
 export class Round {
@@ -233,6 +288,8 @@ export class Round {
   private readonly ledOn = new Map<string, string[]>();
   /** What the first example row showed on a route that none of them fits. */
   private readonly misfits = new Map<Route, string>();
+  /** Routes of which it is told that a link leads to their view for another kind of value. */
+  private readonly recovering = new Set<Route>();
   private leftOut: string[] = [];
   /** The screen that is open, and the one that is left while the router is still on its way. */
   private open = START;
@@ -278,16 +335,16 @@ export class Round {
       found.done = true;
       return;
     }
-    this.routes = routesOf();
+    this.routes = routesOf(given.api.hasTenants);
     found.own = this.routes.filter((route) => route.own).length;
     this.checkMenus();
     const first = this.routeAt("/");
     if (first === undefined) this.say('no route opens "/", where the app starts', "the start", []);
     else await this.look("/", first.name, why, first);
 
-    for (const route of this.routes) if (route.gaps === 0 && route.state === "not tried") await this.go(route.path, route.name, route);
+    for (const route of this.routes) if (route.byItself && route.gaps === 0 && route.state === "not tried") await this.go(route.path, route.name, route);
     await this.followLinks();
-    for (const route of this.routes) if (route.gaps === 1 && route.state === "not tried") await this.openWithRow(route);
+    for (const route of this.routes) if (route.byItself && route.gaps === 1 && route.state === "not tried") await this.openWithRow(route);
     await this.followLinks();
     this.clear();
     if (!this.isOver()) {
@@ -351,13 +408,20 @@ export class Round {
   /** Open a route that no link led to with the ids of the example rows, the likely ones first. */
   private async openWithRow(route: Route): Promise<void> {
     const { rows, api } = this.given;
+    const withId = (id: string): string => route.path.split("/").map((part) => (isGap(part) ? id : part)).join("/");
+    const misfits = rows.map(([, id]) => misfitOf(route, withId(id)));
+    if (misfits[0] !== undefined && misfits.every(Boolean)) {
+      const { name, kind } = misfits[0];
+      this.misfits.set(route, `: it declares ${name} as ${kind}, and no id of an example row is one. A link on a screen leads this check to it`);
+      return;
+    }
+    const fitting = rows.filter((_, number) => misfits[number] === undefined);
     const table = tableOf(route.path, rows.map(([path]) => path));
     const names = route.path.toLowerCase().split(/[^a-z0-9]+/).map((word) => word.replace(/id$/, "")).filter((word) => word.length > 2);
     const fits = (path: string): number =>
       path === table ? Infinity : names.filter((word) => path.toLowerCase().includes(word)).length;
-    for (const [path, id] of [...rows].sort(([one], [other]) => (fits(one) === fits(other) ? 0 : fits(other) - fits(one)))) {
-      const address = route.path.split("/").map((part) => (isGap(part) ? id : part)).join("/");
-      if (await this.go(address, `${route.name}, with the id of an example row`, route, { id, meant: path === table })) return;
+    for (const [path, id] of fitting.sort(([one], [other]) => (fits(one) === fits(other) ? 0 : fits(other) - fits(one)))) {
+      if (await this.go(withId(id), `${route.name}, with the id of an example row`, route, { id, meant: path === table })) return;
       if (this.shown !== "" && !this.misfits.has(route)) {
         this.misfits.set(route, `: with the id of a row of ${path} ${this.shown.replace(/\.$/, "")}${GUESS}`);
       }
@@ -424,10 +488,12 @@ export class Round {
     const opened = this.judge(name, why, route.searches && !address.includes("?"));
     const there = this.routeAt(this.pathname());
     const ledOn = there !== undefined && there.path !== route.path;
-    if (route.state !== "opened") route.state = !opened ? "failed" : ledOn ? "led on" : "opened";
+    // The view for an address with another kind of value is not the screen of the route.
+    const isRecovery = misfitOf(route, there?.path === route.path ? this.pathname() : at(address)!.pathname) !== undefined;
+    if (route.state !== "opened" && !isRecovery) route.state = !opened ? "failed" : ledOn ? "led on" : "opened";
     if (ledOn) {
       // The screen of the other route opens by itself. This may be the only way to its record.
-      if (there.gaps > 0 && !this.linked.has(there)) this.linked.set(there, [this.pathname(), name]);
+      if (there.gaps > 0) this.link(there, name);
       if (route.own) this.ledOn.set(plain(this.pathname()), [...(this.ledOn.get(plain(this.pathname())) ?? []), name]);
       return false;
     }
@@ -450,8 +516,13 @@ export class Round {
     this.open = from;
     this.judge(from, why);
     const route = this.routeAt(this.pathname());
-    if (route && !this.linked.has(route)) this.linked.set(route, [this.pathname(), from]);
+    if (route) this.link(route, from);
     await this.back(address);
+  }
+
+  /** Keep the address that is open now as the one that opens *route*, unless there is one. */
+  private link(route: Route, from: string): void {
+    if (!this.linked.has(route) && misfitOf(route, this.pathname()) === undefined) this.linked.set(route, [this.pathname(), from]);
   }
 
   private async openTabs(address: string, name: string): Promise<void> {
@@ -620,6 +691,8 @@ export class Round {
     if (watched.denied && route !== undefined) (this.given.found.closed ??= []).push(route.path);
     if (watched.denied) return [{ what: `nobody may open it${route?.requires ?? ""}` }];
     if (this.routes.length > 0 && route === undefined) return [{ what: `it leads to ${this.pathname()}, which no route opens` }];
+    const misfit = route && route.invalidParamsView === undefined ? misfitOf(route, this.pathname()) : undefined;
+    if (misfit !== undefined) return [{ what: `it ${doesNotTake(route!, misfit)}`, misfit }];
     const refused = this.given.api.calls.filter(isRefused).map(asWords);
     const answers = refused.length > 0 ? ` (${[...new Set(refused)].join("; ")})` : "";
     const error = this.shownError();
@@ -636,6 +709,8 @@ export class Round {
   private excuse(after: Consequence[], why: string | null, incomplete: boolean, seen = this.seen()): string | null {
     const { lacking } = this.given;
     const { calls } = seen;
+    const misfit = after.find((one) => one.misfit)?.misfit;
+    if (misfit !== undefined) return this.excuseOf(misfit);
     for (const call of calls) {
       if (call.excuse !== null) return call.excuse;
       // As `backend-reads` has it: a declared error of a system that is not there on this machine.
@@ -661,6 +736,16 @@ export class Round {
     return incomplete && !watched.denied ? "it was opened without the values its route declares in the address" : null;
   }
 
+  /** An example row has a plain text where its field does not say what it takes. Its id and its numbers are what they are. */
+  private excuseOf({ kind, value }: Misfit): string | null {
+    const { api } = this.given;
+    if (isRouteParam("uuid", value) || isRouteParam("integer", value)) return null;
+    if (api.told(value)) return "that value is the text of an example row";
+    // A screen can join two fields to one slug, and that is no slug when one of the two is none.
+    const holds = kind === "slug" && api.toldWithin(value, (text) => /[\p{L}\p{N}]/u.test(text) && !isRouteParam(kind, text));
+    return holds ? "that value holds the text of an example row" : null;
+  }
+
   protected shownError(): string | null {
     const shown = main().querySelector(marked("error-state"));
     return shown && words(shown);
@@ -681,11 +766,24 @@ export class Round {
         if (pathname !== "/" && !this.lost.has(pathname)) this.say(`a link leads to ${plain(pathname)}, which no route opens`, from, []);
         continue;
       }
-      if (route.gaps === 0) continue;
-      const own = pathname.split("/").filter(Boolean);
-      const values = route.path.split("/").filter(Boolean).flatMap((part, place) => (isGap(part) ? [decodeURIComponent(own[place] ?? "")] : []));
       const address = pathname + search;
-      if (values.some((value) => this.given.api.told(value))) {
+      if (route.gaps === 0) {
+        if (!route.byItself && !this.linked.has(route)) this.linked.set(route, [address, from]);
+        continue;
+      }
+      const misfit = misfitOf(route, pathname);
+      const excuse = misfit === undefined ? null : this.excuseOf(misfit);
+      if (misfit !== undefined && (excuse !== null || route.invalidParamsView === undefined)) {
+        const fault = { what: `a link ${doesNotTake(route, misfit)}` };
+        this.tell(`"${words(link)}" (${plain(address)}) on ${name}`, [fault], excuse);
+        continue;
+      }
+      if (misfit !== undefined && !this.recovering.has(route)) {
+        this.recovering.add(route);
+        const { path, view, invalidParamsView } = route;
+        this.note(`a link on ${name} gives ${path} a value for ${misfit.name} that is no ${misfit.kind}: it opens ${invalidParamsView}, the view for such an address, and not ${view}`);
+      }
+      if (misfit === undefined && valuesOf(route, pathname).some(([, value]) => this.given.api.told(value))) {
         if (!this.linked.has(route)) this.linked.set(route, [address, from]);
       } else if (!this.written.has(address) && [...this.written.values()].filter((one) => one.route === route).length < MOST_WRITTEN) {
         this.written.set(address, { route, from });
@@ -709,7 +807,7 @@ export class Round {
 
   protected routeAt(pathname: string): Route | undefined {
     if (!isReadable(pathname)) return undefined;
-    return this.routes.filter((route) => route.pattern.test(pathname)).sort((one, other) => one.gaps - other.gaps)[0];
+    return this.routes.filter((route) => route.pattern.test(pathname)).sort(asTheRouter)[0];
   }
 
   protected note(text: string): void {
@@ -738,15 +836,21 @@ function asWords(call: Call): string {
   return `${answer}: no operation of the API ${call.status === 405 ? `at this address takes ${call.method}` : "has this address"}`;
 }
 
-function routesOf(): Route[] {
-  const routes = watched.manifests.flatMap((module) => module.routes.map((route) => ({ ...route, module: module.name, own: module.name !== PACKAGED })));
-  if (!routes.some((route) => route.path === PROFILE)) routes.push({ path: PROFILE, view: "profile", module: PACKAGED, own: false });
-  return routes.map(({ path, view, module, role, permission, search, own }) => {
+function routesOf(hasTenants: boolean): Route[] {
+  const routes = watched.manifests
+    .flatMap((module) => module.routes.map((route) => ({ ...route, module: module.name, own: module.name !== PACKAGED })));
+  const builtIn = [{ path: PROFILE, view: "profile" }, { path: SWITCH_TENANT, view: "switch-tenant" }];
+  for (const one of builtIn) if (!routes.some(({ path }) => path === one.path)) routes.push({ ...one, module: PACKAGED, own: false });
+  return routes.map(({ path, view, module, role, permission, search, own, params, invalidParamsView }) => {
     const asked = [role && `role "${role}"`, permission && `permission "${permission}"`].filter(Boolean).join(" and ");
+    const isForTenants = !own && (path === SWITCH_TENANT || FOR_TENANTS.test(permission ?? ""));
     return {
       path, own, module, role, permission, name: `${path} (${view})`, pattern: pattern(path), state: "not tried",
       gaps: path.split("/").filter(isGap).length,
+      kinds: params,
+      view, invalidParamsView,
       searches: (search ?? []).length > 0,
+      byItself: hasTenants || !isForTenants,
       requires: asked && `: it asks for ${asked}, which the administrator of this check does not have`,
     };
   });

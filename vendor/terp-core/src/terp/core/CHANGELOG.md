@@ -423,6 +423,16 @@ decision, 0001 onwards.
   may be emptied. `terp guide service` prints `self._save` with all its arguments and its import. The
   template's `AGENTS.md` begins its point about rules with what to do, and has a point about rights.
 
+- **A route says what its parameter is.** A bookmark that holds the place of a row in a list opens
+  another row after an edit. A route can now declare `params: { recordId: "uuid" }`. The other kinds
+  are `integer`, `slug` and `string`. For an address with another kind of value the view does not
+  open: the page says that the item could not be found, or shows the view that the route names as
+  `invalidParamsView`, to the same people. `useTerpNavigate` refuses such a value before it goes
+  there, and the generated types know the kind. In a new app each route with a parameter declares
+  it. In an app that exists each new one does, and the others stay as they are. The check
+  `frontend-screens` opens such a route with an example row of its kind, and is red when a link on a
+  screen gives it another one (ADR 0277).
+
 - **A 405 names every method the path has.** A request with a method that a path does not take gets
   a 405, and its `Allow` header says which methods it does take. It named those of the first route
   only: `PUT /api/v1/notes/{id}` answered `Allow: GET`, while the path also has PATCH and DELETE.
@@ -487,9 +497,95 @@ decision, 0001 onwards.
   and `/health/live` needs none. There is nothing to set, and an ordinary request costs the same
   (ADR 0279).
 
+- **A list can show a new row as soon as it is saved.** After a save, `useResource` read the whole list
+  again before it showed the new row, so a person on a slow connection waited for two requests. Let
+  `create` return the saved row, and say with `placeCreated` where it belongs on the page. The row is
+  then on screen when the save is answered, and the form is free again. The list is still read, and
+  the server's answer replaces the row. Where the place is not certain, `ResourceList` says "Saved"
+  until the list is there. A list without `placeCreated` works as before (ADR 0282).
+
+- **A list that cannot be read after a save says that the change was saved.** It showed only the error
+  of the read, which looks like a save that failed, and somebody who tried again saved it twice.
+  `ResourceList` now says "Your change was saved, but the list could not be refreshed." and has a
+  button that reads the list again. A screen of your own finds it in `afterWrite` (ADR 0282).
+
 - **`terp guide testing` says that a test that writes files makes a folder of its own**
   (`mkdtempSync`). `frontend-diff-mutation` runs several copies of the tests at the same time, and in
   one shared folder they change each other's files and the answer.
+
+- **An app does not start while a module uses a table that no module lists.** The record of who
+  sees which rows is made from the services in `ModuleSpec.services`, so a table whose service was
+  left out stood in no record. The message names the service to add, and the module that holds the
+  model where several modules use the table. A table that the module may not list, such as one
+  without owners that a background job reaches, does not stop the start, and `terp inspect access`
+  shows it as a warning. Terp looks at the loaded files of the app's own modules, without their
+  `tests`. A second service on a listed table needs no entry (ADR 0238).
+
+- **Skipped checks give no assurance verdict.** `terp verify` says `ok (not applicable)`, and
+  `"applicable": false` in the JSON, for a check of something the app does not use: a record of the
+  authority, the business rules, the API or its reference that is not committed, route types,
+  package boundaries, dependency hygiene, a deployment file, a client or a frontend test suite that
+  is not there. A missing record that the app requires still fails, and so does a `deployment.json`
+  that is a folder or a link that leads to no file. The check of the API reference needs a readable
+  Git checkout.
+
+- **Create independent rows together.** `service.create_many(session, items)` groups standard
+  inserts into flushes of up to 16 rows and commits once. A later refusal rolls back the
+  whole batch including durable audit. Custom create methods still run for every row.
+
+- **Prefix translation keys during an upgrade.** Run `npx terp-migrate-locale-keys` from
+  the frontend to preview the changes to descriptors and catalogs. Review the plan before
+  adding `--apply`.
+
+- **The app says who may use the framework's own screens and routes.** They asked for the role `admin`.
+  Now each asks for a right with a name, such as `terp.audit.read` or `terp.users.manage`, and
+  `PermissionModel(platform=...)` says who holds it. `AUDIT_READ.assign(ADMIN, min_role=VIEWER)` lets
+  an administrator grant it to anybody, so an auditor need not be an administrator, and
+  `USERS_MANAGE.assign(EDITOR)` gives it to every editor. Who may manage something also sees it. What
+  the app does not say stays with its administrators, so nothing changes until you say so. The
+  administration shows somebody the sections they may use. `terp inspect access` lists the rights and
+  who holds each one (ADR 0283).
+
+- **An app calls its roles what it likes.** `PermissionModel(administrator=OWNER)` names the role that
+  runs the app; without it that is `admin`, or else the highest. The administration, the last
+  administrator who cannot be removed, the buttons in the browser and `terp user create` follow it. A
+  module that everybody with an account may use asks for `SIGNED_IN`. Their own profile does so too, so
+  a role below rank 10 now reaches it. `SelfService(role=GUEST)` names the role of somebody who opens
+  their own account (ADR 0283).
+
+- **A role can hold a permission without a grant.** `Permission("invoices.export", min_role=VIEWER,
+  held_from=ADMIN)`: administrators have it, and anybody else needs the grant. Without `held_from`
+  everybody needs one, as before (ADR 0283).
+
+- **Nobody hands out more than they hold.** Somebody who may manage accounts, grants or groups can only
+  give a role up to their own and a permission they hold, and can only change, reset or close an account
+  or a group that holds no more than they do. The refusal is a 403 `exceeds_own_authority`.
+  Administrators decide about everything up to their own role. So an administrator can no longer reset
+  the password of an account with a role above theirs. The commands of `terp` are not asked (ADR 0283).
+
+- **One person works in several tenants, with a role in each.** `create_app(tenancy=Memberships(identity))`
+  gives an app a list of tenants and of who belongs to which one. Somebody can be an editor in one and
+  a reader in another, and whoever runs one tenant manages its people and runs nothing outside it.
+  Each module says whose rows it has, `tenancy=PER_TENANT` or `tenancy=app_wide(reason=...)`, and the
+  app does not start while one leaves it open. A request names its tenant in the `Terp-Tenant` header.
+  Membership is looked up each time, so nobody signs in again to work in another one, and leaving one
+  counts at once. `terp tenant` opens the first tenant and says who belongs to it, and
+  `terp inspect access` shows which modules the tenants share, and why. An app that does not ask for
+  it works as before (ADR 0284).
+
+- **The browser asks where somebody wants to work, and shows who works there.** In an app with
+  tenants, whoever belongs to several chooses one the first time they sign in. The browser names it
+  in its requests and keeps the choice for each tab, so two tabs can work in two tenants. The user menu says
+  where they are and what they are there, and offers another one. The administration has two areas
+  more. "Organisations" opens, closes and renames a tenant and says who runs it. "People in ..." is for
+  who runs one of them: it adds people and gives them a role there. `can(action, module)`, the menu
+  and the pages of a module count the role in the tenant, as the server does. `useTenant()` tells a
+  screen of your own which one it is. An app without tenants sees none of this (ADR 0284).
+
+- **An answer that comes after somebody signed out changes nothing.** A token that was still being
+  renewed at that moment signed them in again in the browser. And a renewal or a refused request of the
+  session before could end the session of whoever signed in next. Each now counts only in the session
+  it was asked in. This is for every app.
 
 ### Upgrade notes
 
@@ -521,9 +617,10 @@ frontend leaves out the commands with `npm`.
 6. `uv run terp openapi` writes `openapi.json` again, which now says what an error looks like. Then
    `npm --prefix frontend run generate` makes the typed client from it.
 7. Only when you develop with a database of your own, one that `DATABASE_URL` names, also a SQLite
-   file: `uv run terp migrate upgrade` adds the table `audit_retention` and an index to it. Without
-   one there is nothing to upgrade, and the command stops and says so. The Compose workbench and our
-   production profile run it themselves.
+   file: `uv run terp migrate upgrade` adds the table `audit_retention` and an index to it, and in an
+   app that installs `terp-cap-tenancy` the empty tables `tenancy_tenant` and `tenancy_member`.
+   Without a database there is nothing to upgrade, and the command stops and says so. The Compose
+   workbench and our production profile run it themselves.
 8. `uv run terp verify --profile full` checks the app. Look up each red check in part 2.
 9. Commit all of it together, and build the images again.
 
@@ -562,14 +659,28 @@ together when the app does not start. `uv run terp openapi` shows the whole mess
   in a subclass, or by an assignment after the class. Such a list worked, but the class itself
   declares no such field. Declare both in the body of the same class, or make `sortable` a
   `property`. A shared base that only names the order can leave `model` to its subclasses.
+- **The message says that a module "uses the table" of a service "and no module lists a service for
+  that table".** Add the service it names to `services=(...)` in the `ModuleSpec` of the module it
+  names. List a table in one module only: with two there is no owner for its status moves. When the
+  next start asks who sees the rows of that table, declare `row_access` on its model, as
+  `uv run terp guide ownership` shows. Where `authz-surface.json` is committed, its owner looks at
+  the new rows, and then you write it again with
+  `uv run terp inspect access --app app.main:build --format surface > authz-surface.json`.
+- **The message says that `authz-surface.json` "contains duplicate JSON keys", "must be a regular
+  file" or "points to a missing file".** A merge can leave a key twice, and a mount of a file that is
+  not there makes a folder. Restore the committed file.
 - **People open their own accounts, without approval, and the app declares no role with rank 10.**
-  Nobody who opened an account there could sign in. Declare a role with rank 10, or set
-  `SelfService(requires_approval=True)` and give each account its role. An app whose own
+  Nobody who opened an account there could sign in. Name the role they get, `SelfService(role=...)`, or
+  set `SelfService(requires_approval=True)` and give each account its role. An app whose own
   `UsersService` overrides `create_verified` to give another role starts as before (ADR 0265).
 
 **`generated`**, and `architecture` with it: the production files of an app with
 `"build": "generated"` changed. Run `uv run terp deployment render`, commit the result and build the
 images again.
+
+**`deployment`**, and with it `architecture`, `locks` and the two checks below, can be red when
+`deployment.json` is a folder or a link that leads to no file. Until now the app then counted as one
+without a deploy declaration. Restore the file, or remove what stands in its place.
 
 **`deploy-safety`** and **`production-readiness`** now read the compose files that `deployment.json`
 names, with the overrides. When that is only `docker-compose.prod.yml`, nothing changes.
@@ -579,6 +690,15 @@ names, with the overrides. When that is only `docker-compose.prod.yml`, nothing 
   so make a new one as well.
 - **`production-readiness` asks for a worker or a scheduler.** The files you deploy run none for the
   jobs or schedules the app declares, so that work never ran. Add the service it names.
+
+**`authz-surface`** is red in two kinds of apps. In other apps this record stays as it is. Read the
+lines it prints, then record them:
+`uv run terp inspect access --app app.main:build --format surface > authz-surface.json`.
+
+- **The app has a role below rank 10.** People with that role now reach what everybody with an account
+  has: who they are, their second factor, closing their account, live updates.
+- **The app has other names for its roles** than `viewer`, `editor` and `admin`. The record now has
+  the app's own names, such as `role:owner` where it said `role:admin`.
 
 **`api-contract`**: `openapi.json` changes for every app with a module, and this check is red where
 the file is committed. Run step 6 of part 1 and commit `openapi.json`. `uv run terp openapi` lists
@@ -593,6 +713,9 @@ what changed:
   take `null`. The tool calls these breaking. A request with such a `null` was already refused, with
   a 409. Python code that builds one of these update schemas leaves a field out instead of passing
   `None`.
+
+**`api-docs-drift`** is red when a committed file of the API reference is gone or is a link. Restore
+it, or remove both files from git to stop using the check.
 
 **`backend-calls`** finds a Python call that cannot work.
 
@@ -627,6 +750,9 @@ what changed:
 **`backend-tests`** runs your own tests. When `deployment` is red too, look first under "Every check
 that loads the app". These tests can have to change:
 
+- **A test that mounts one module** and stops with "uses the table", while the app itself starts. A
+  background job of another module reaches that table, so the module may not list it. Mount the
+  module with the job in the test as well: `create_app([module, nightly_module])`.
 - **A test that expects a 409 for an empty required field** now expects a 422 `required_value`.
 - **A test that expects a 500, or a 201, for a value that cannot be stored** expects the new answer,
   such as a 422 `value_not_storable`. A test that reads the 409's sentence for a check rule of the
@@ -658,6 +784,9 @@ that loads the app". These tests can have to change:
 - **A test of a job that calls `purge_expired`** fails when it signs somebody in after the session
   ended, because the sign-in removes the row. Let the test store the ended row after its last
   sign-in.
+- **A test that mounts a router of the framework by hand**, without `create_app`, and gives a grant, a
+  role or a group through it, gets a 401: the router cannot tell who is asking. Build the app with
+  `create_app` in that test.
 - **A test that compares the hash of a password with one that an earlier test stored** can find two
   equal hashes. Within one test, and against the hash of a fixture of a module or a session, two
   hashes still differ. A suite that needs a new hash every time has this in the `conftest.py` in the
@@ -672,11 +801,30 @@ that loads the app". These tests can have to change:
       pass  # this suite wants a new hash every time
   ```
 
+**`frontend-boundaries`** (`frontend/locale-catalogs-complete`): only for an app with a language other than
+English and Dutch. Two new texts of the framework are missing in it: `savedNotRefreshed` and
+`refreshList`. Add both to each of those catalogs. The lint does not read a catalog that a TypeScript
+file passes to `defineAppLocales`: such an app stops when it opens, and names the same two.
+
+**`routes-drift`**: `copier update` makes the `routes` script in `frontend/package.json`
+`terp-routes --require-params`. A route that stands in your committed
+`frontend/src/routes.gen.d.ts` stays as it is, so the update itself turns nothing red.
+
+- **You add a route with a parameter later, or give a parameter another name.** Say on that route
+  what the parameter is, such as `params: { recordId: "uuid" }`. `terp guide frontend` has the lines,
+  and `npm --prefix frontend run routes -- --inspect` suggests a kind for each route.
+- **The app had no `routes` script or no `routes.gen.d.ts` before the update.** Then no route stands
+  in it yet, and each one with a parameter has to say it. To leave that for later, run
+  `npx terp-routes` once in the folder `frontend`. It writes them all in that file.
+- **`terp module add` refuses a module, because a route of it has a parameter without a kind.** Add
+  the `params` in the app the module comes from, and export it again there. An exported file cannot
+  be edited by hand.
+
 **`frontend-typecheck`**: TypeScript code that reads `error.detail` of a typed error as a list no
 longer compiles. It failed at run time on every error that is not a list of fields. Ask
 `Array.isArray(error.detail)` first, or give the result to `unwrap`, which reads both forms. The
 template and the framework's own screens need no change. Does it name `Home.test.tsx`? Then see the
-next check.
+next check. A test that writes out a whole `CurrentUser` needs `role_ranks: {}` in it as well.
 
 **`frontend-tests`** runs your own tests and what `copier update` adds: `main.test.tsx`, and
 `Home.test.tsx` in an app made with the layout `blank` or `list`.
@@ -692,6 +840,10 @@ next check.
   without one. It tests the template's page, so delete it or write it for yours. Where the update
   leaves conflict markers in `Home.tsx`, keep your page whole: lines of the template's page can
   stand in it without a marker.
+- **A test that answers `/me` itself and opens a screen of the administration** finds the page closed.
+  Add the rights to that answer, such as `permissions: ["terp.users.read", "terp.users.manage"]`. For
+  the same reason the server has to be updated before the browser files, or together with them: against
+  an older server, administrators do not see the administration.
 - **The app has a coverage limit of its own** for the frontend. It can come out under it, because
   `main.test.tsx` loads every module, also one without tests.
 - **A test of your own expects "Sign-in failed. Check your credentials."** after no answer, or after
@@ -791,12 +943,38 @@ No check is sure to find these.
 
 **Accounts and sign-in**
 
+- **The app gives the routes for users, access or groups to a role of its own**, with a policy it
+  replaced. Those people can no longer change an account or a group that holds more than they do, nor
+  grant what they do not hold. Say who holds the right with `PermissionModel(platform=...)` and take
+  the replaced policy out (`terp guide permissions`).
+- **The app has a role above `admin`.** Administrators can no longer open or manage accounts with that
+  role. When that role runs the app, name it: `PermissionModel(administrator=...)`.
+- **A permission of the app has a name that starts with `terp.`** The app does not start and says so.
+  Give it another name, and grant it again. Take the old grants away before you say who holds a right of
+  the framework, because a grant of `terp.users.manage` from before would then work:
+  `terp grant list` shows them for a person, a machine or a group, and `terp grant revoke` takes one
+  away. One that somebody has through a group is taken away from the group, by its id.
+- **Something reads the JSON of `terp inspect access` or `terp inspect control-plane`,** or of
+  `/api/v1/access/model`. A permission has `held_from` as well. The first and the last also have
+  `platform`, the rights of the framework and who holds each. The first has `administrator` and, with a
+  permission, `includes`.
+- **The app has a language of its own for the framework's texts.** There are 29 texts more.
+  Four say why something was refused: `errorCodeExceedsOwnAuthority`, `errorCodeTenantRequired`,
+  `errorCodeNoTenant` and `errorCodeNotAMember`. The others are of the screens for tenants, and an
+  app without tenants never shows them, but the catalog still has to have them: `chooseTenant`,
+  `searchByName`, `switchTenant`, `adminTenants`, `adminTenantsDescription`, `createTenant`,
+  `tenantAdministrator`, `tenantAdministratorHint`, `addTenantAdministrator`, `tenantOpen`,
+  `tenantClosed`, `tenantNameTaken`, `renameTenant`, `closeTenant`, `closeTenantConfirm`, `reopenTenant`,
+  `reopenTenantConfirm`, `leaveTenant`, `leaveTenantConfirm`, `adminMembers`,
+  `adminMembersDescription`, `addTenantMember`, `tenantMemberAlready`, `removeTenantMemberConfirm` and
+  `changeTenantRoleConfirm`.
 - **A table of yours refers to `identity_refresh_token` or `identity_account_token`.** That
   reference needs `ON DELETE CASCADE` or `SET NULL`. Without it the ended rows stay, and each
   sign-in or request for a mail logs the warning `expired_rows_kept`. A reference that is checked
   only at the commit (`DEFERRABLE INITIALLY DEFERRED`) makes the sign-in or the request itself fail.
 - **A script runs `terp user create --role` or `terp service-account create --role`** with a rank no
-  role has. It now stops. Pass a declared one (ADR 0265).
+  role has. It now stops. Pass a declared one (ADR 0265). The names are those of the app's own roles.
+  `viewer`, `editor` and `admin` also work in an app that has a role with rank 10, 20 or 30.
 - **Your principal provider (the function that says who is calling) has a required parameter of its
   own**, such as a header. When it is missing, a dependency of the route that asks for the caller
   used to be skipped. It now runs with `None`. One that refuses an unknown caller now gives its own
@@ -912,6 +1090,16 @@ No check is sure to find these.
   `terp rules check-data` lists the stored rows the new rule would refuse. The owner's sentence then
   comes in `details[0].msg` of the refusal, as for every declared rule, and no longer in `detail`. A
   test that reads it there turns the check `backend-tests` red until it reads the new place.
+- **You want the check on the addresses of a route you have.** Add its `params` and run
+  `uv run terp routes`. Then the type check names each `navigate` that gives the route plain text:
+  write `routeParam("uuid", row.id)` there, from `@terpjs/contract`. A test that opens the screen at
+  an address such as `/records/1` needs an id of the declared kind. Declare the routes below it in the
+  same change, such as `/records/:recordId/lines`: when a screen there reads
+  `useRouteParams("/records/:recordId")`, it stops with an error at an address with a wrong value.
+- **An effect that uses `useTerpNavigate` runs less often.** The function it gives now stays the same
+  from one render to the next. An effect with only `navigate` in its list ran after every render, and
+  now runs once. Put in the list what the effect reads: `[navigate, saved]`. A screen that stays open
+  after somebody saves is the sign.
 - **You use a `<ResourceList>`.** It shows its form and row actions to the same people as before.
   When people have a role in one module only, or when a module's policy asks more than an editor,
   add `module="..."` (and `action="admin"`) to it. A list without `createPlaceholder`,
@@ -933,6 +1121,14 @@ No check is sure to find these.
   take its `timezone=` out, because the schedule says it.
 - **The app handles a signal of its own**, such as SIGUSR1 or SIGHUP. It no longer reacts to it in
   an idle worker or scheduler. The signal does nothing there.
+- **The app has tenants.** Nothing has to change: `TenantMiddleware` and a tenant in the token keep
+  working. For a role in each tenant, `terp guide tenancy` says how to switch an app whose rows have a
+  `tenant_id` already. The order matters. Write `authz-surface.json` again, then open each tenant
+  with the id its rows have and give its people a role there, with the new code and before it serves:
+  from then on nobody works in a tenant they do not belong to.
+- **Something compares the whole answer of `/me`.** It has one key more, `tenancy`, which is `null` in an
+  app without tenants. And `module_ranks` now names only the modules that take roles of their own, with
+  0 for a rank that the app declares no more. Such a role counted nowhere already.
 - **The app has tenants and background jobs.** A handler that takes the tenant from its payload and
   opens `tenant_context(...)` keeps working. It can use the tenant of the job instead, which is there
   without it. A call of `register_job_tenant_context` with the two functions of the tenancy
@@ -987,6 +1183,9 @@ No check is sure to find these.
   list that `--list` gives, stand in that new order. `taskset -c 0 uv run terp verify` runs one
   check after another. `quick` holds more memory for a few seconds: 436 MiB in place of 301 for a
   new app on four processors.
+- **A program counts the checks that `terp verify` passed.** More checks now say `ok (not
+  applicable)`, and `"applicable": false` in the JSON, because the app does not use what they check.
+  Count those as neither passed nor failed. `ok` stays `true` and the exit code stays the same.
 - **A check of yours reads the list of processes.** It finds an idle worker as
   `python -I -S .../_idle_process.py worker`, and no longer as `terp jobs worker --forever`. The
   scheduler is the same. Read the heartbeat instead (the file the process keeps writing while it

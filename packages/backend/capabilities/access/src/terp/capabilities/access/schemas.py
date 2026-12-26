@@ -94,6 +94,20 @@ class AccessPermissionRead(BaseSchema):
     #: ``None`` where the app has not written one. Distinguished from a missing key on
     #: purpose — a pane must be able to tell "no label declared" from "this payload is old".
     label: str | None
+    #: The role from which up nobody needs the grant, or ``None``: everybody does (ADR 0283).
+    held_from: str | None
+
+
+class PlatformPermissionRead(BaseSchema):
+    """One right the framework's own packages ask for, and who has it in this app (ADR 0283)."""
+
+    name: str
+    label: str
+    held_from: str
+    #: The lowest role that can get it as a grant, or ``None`` where only the role gives it.
+    min_role: str | None
+    #: ``False`` where the app said nothing, so the role that runs the app holds it.
+    assigned: bool
 
 
 class AccessRoleOutcomeRead(BaseSchema):
@@ -167,6 +181,7 @@ class AccessModelRead(BaseSchema):
 
     roles: list[AccessRoleRead]
     permissions: list[AccessPermissionRead]
+    platform: list[PlatformPermissionRead]
     modules: list[AccessModuleRead]
 
 

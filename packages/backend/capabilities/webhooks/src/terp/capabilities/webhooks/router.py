@@ -2,7 +2,7 @@
 
 Self-registering (``module``): the kernel's entry-point discovery mounts it at
 ``/api/v1/webhooks`` with no composition-root edit. Webhooks are a privileged, SSRF-sensitive
-outbound-network capability, so the policy requires ``ADMIN``; ``WebhookSubscription`` also
+outbound-network capability, so it asks for ``terp.webhooks.read`` / ``terp.webhooks.manage`` (ADR 0283); ``WebhookSubscription`` also
 composes ``OwnedMixin``, so the **per-row** write gate (an admin may edit / delete only their
 *own* subscription) is enforced centrally by ``BaseService`` — the routes carry no ownership
 logic. The signing ``secret`` is supplied on create / update and is **never** returned
@@ -16,7 +16,7 @@ import uuid
 
 from fastapi import APIRouter
 
-from terp.core import WriteSessionDep, ADMIN, ModuleSpec, Page, PaginationDep, Policy, SessionDep, operation
+from terp.core import WriteSessionDep, ModuleSpec, Page, PaginationDep, Policy, SessionDep, operation, app_wide
 
 from terp.capabilities.webhooks.operations import (
     WEBHOOKS_CREATE_SUBSCRIPTION,
@@ -26,6 +26,7 @@ from terp.capabilities.webhooks.operations import (
     WEBHOOKS_LIST_SUBSCRIPTIONS,
     WEBHOOKS_UPDATE_SUBSCRIPTION,
 )
+from terp.capabilities.webhooks.permissions import WEBHOOKS_MANAGE, WEBHOOKS_READ
 from terp.capabilities.webhooks.schemas import (
     WebhookDeliveryRead,
     WebhookSubscriptionCreate,
@@ -103,7 +104,8 @@ def list_webhook_deliveries(
 module = ModuleSpec(
     name="webhooks",
     router=router,
-    policy=Policy(read=ADMIN, write=ADMIN),
+    tenancy=app_wide(reason="a webhook sends an event of the whole app to another system"),
+    policy=Policy(read=WEBHOOKS_READ, write=WEBHOOKS_MANAGE),
 )
 
 

@@ -75,6 +75,12 @@ def test_me_returns_the_authenticated_user(app_db: FastAPI, make_user) -> None:
         # Empty: this caller holds no per-module rung (ADR 0121). Pinned with the rest of the
         # payload, so a field appearing or vanishing is a visible change rather than a silent one.
         "module_ranks": {},
+        # The app's roles up to the caller's own, and always these three where the app has them:
+        # a screen asks for one by name.
+        "role_ranks": {"viewer": 10, "editor": 20, "admin": 30},
+        "administrator_rank": 30,
+        # This app has no tenants (ADR 0284).
+        "tenancy": None,
     }
 
 

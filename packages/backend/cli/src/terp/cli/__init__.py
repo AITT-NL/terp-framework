@@ -10,6 +10,8 @@ import sys
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
+from terp.core import BootError
+
 if TYPE_CHECKING:  # terp-arch stays off the common `terp guide` / `terp inspect` path
     from terp.arch import ScanRoot
 
@@ -86,7 +88,9 @@ from terp.cli import (
     guide_ownership,
     guide_operations,
     guide_passwords,
+    guide_permissions,
     guide_service,
+    guide_tenancy,
     guide_testing,
     guide_theming,
     guide_security,
@@ -102,6 +106,7 @@ from terp.cli.service_accounts import (
     render_service_accounts,
     revoke_service_account_command,
 )
+from terp.cli import tenants
 from terp.cli.users import create_user_command
 from terp.cli.envfile import run_env_command
 from terp.cli.outbox import render_backlog, render_dead_letters
@@ -442,6 +447,7 @@ Authorization (Policy)
 - Every ModuleSpec carries a Policy (deny-by-default):
       Policy.default()                      authenticated; read VIEWER, write EDITOR
       Policy(read=VIEWER, write=ADMIN)       typed roles (terp.core: VIEWER/EDITOR/ADMIN)
+      Policy(read=SIGNED_IN, write=EDITOR)   SIGNED_IN: every role your app declares
       Policy.public(reason="health probe")   the ONLY way to drop authentication
 - Fine-grained permissions need a per-subject GRANT, not just a role:
       Policy(write=Permission("invoices.approve", min_role=EDITOR))
@@ -459,144 +465,7 @@ Authorization (Policy)
   declared constant, not its name. no_adhoc_permission_literals refuses the literal.
 - Choosing between a role and a permission, and the grant lifecycle: `terp guide permissions`.
 """,
-    "permissions": """\
-Permissions — when to add one, and how it reaches a subject
-
-WHEN A PERMISSION IS THE RIGHT ANSWER
-- The role ladder answers "how much of this app may you touch?" - VIEWER < EDITOR
-  < ADMIN, coarse and comparable. A permission answers "may you do this ONE thing?"
-  and is not comparable to anything.
-- Add a permission when the authority is NARROWER than a role and does not belong
-  on the ladder: an integration that may export invoices but must not edit them; a
-  finance user who may approve but is not an app admin.
-- Do NOT add a permission for something every EDITOR should be able to do - that is
-  the role, and a permission held by everyone is a checkbox nobody reads.
-- Do NOT model a role as three permissions. The ladder exists so authority stays
-  comparable; a bag of permissions cannot answer "is this account privileged?".
-
-DECLARE IT
-      from terp.core import EDITOR, LabelCoverage, Permission, PermissionModel
-      APPROVE = Permission(
-          "invoices.approve",
-          min_role=EDITOR,
-          label="Approve an invoice for payment",
-      )
-  min_role is a FLOOR, not a shortcut: the caller must clear it AND hold the grant.
-  Both checks are real - the floor stops a grant from smuggling authority to a
-  subject the app never intended to trust that far.
-- label says what HOLDING it buys, in one sentence, in the source language. It is the
-  text a permission editor puts beside the row it asks an administrator to tick, and
-  "invoices.approve" is an identifier that happens to be readable, not an explanation.
-  Optional today; gated by LabelCoverage on the permission model, the same OFF / WARN /
-  STRICT staging operation coverage uses (`terp guide operations`). STRICT is the
-  destination - set it once your permissions carry labels:
-      PermissionModel(permissions=(APPROVE,), label_coverage=LabelCoverage.STRICT)
-- Enforce it on the module (Policy(write=APPROVE)) or on one route
-  (dependencies=[Depends(require_permission(APPROVE))]) - the declared constant, never
-  the name as a string: no_adhoc_permission_literals refuses that.
-- Wire the enforcer once, or the app refuses to boot (fail closed - a Permission
-  requirement with nothing to enforce it would silently pass):
-      create_app(..., permission_enforcer=terp.capabilities.access.enforce_permission)
-
-GRANT IT
-      terp grant add ops@acme.test invoices.approve
-      terp grant add nightly-sync invoices.export     # a service account, by name
-      terp grant list ops@acme.test                   # "why can it do that?"
-      terp grant revoke ops@acme.test invoices.approve
-  A subject is named the way you name it - a user email, a service-account name, or
-  a subject UUID. POST /api/v1/access/grants makes the same check and returns the
-  catalog in the error details, so both write paths agree about the same table.
-  An unknown permission is refused WITH the app's catalog printed,
-  because a grant of a string the app never checks is a silent no-op, not a lenient
-  grant. Grants are stored per subject id with no foreign key, which is what lets a
-  user, a service account and a group all be granted the same way; a group grant
-  reaches every member (`terp guide access`).
-- Mind the floor: granting a permission to a subject BELOW its min_role stores a row
-  that the rank check will shadow. `terp grant add` warns when it sees this.
-
-CHECK PROVISIONING
-      terp grant check nightly-sync invoices.export
-      terp grant check nightly-sync invoices.export invoices.read --exact
-  Check compares names only and makes no grant changes. Pass the permissions
-  required by a workflow to enforce a minimum. Add --exact to refuse extra
-  grants too, including obsolete names and grants inherited through groups.
-  With --exact alone the expected set is empty. A mismatch exits nonzero.
-  This checks the grant inventory only. Roles, active credentials, row scope
-  and route policies still determine access. Verify those through the routes.
-
-A ROLE INSIDE ONE MODULE (a different question)
-- A permission is "may you do this ONE thing". A module role is "which tier are you
-  in HERE" - editor in one module, viewer everywhere else. Neither is expressible as
-  the other, which is why both exist.
-- Reach for it when the answer differs per module rather than per action. Raising
-  someone's global rank to let them write in one place is the workaround this
-  replaces.
-- The module opts in, and must say what it is called:
-      ModuleSpec(..., access=ModuleAccess(label="Invoices", assignable=True))
-  A module that says nothing takes no part - that is the secure default. A module
-  that administers the platform's own authority refuses outright:
-      access=ModuleAccess.platform_only(reason="...")
-  because per-module admin THERE is a way around the ladder, not a use of it.
-- Wire the resolver once, or the app refuses to boot (the same fail-closed shape as
-  permission_enforcer - a rung nobody can resolve would be assigned and do nothing):
-      create_app(..., module_rank_resolver=terp.capabilities.access.resolve_module_rank)
-- Assign it:
-      terp module-role add ops@acme.test invoices editor
-      terp module-role list ops@acme.test
-      terp module-role revoke ops@acme.test invoices
-  Same subject naming as `terp grant`. An unknown role is refused WITH the app's
-  ladder; a module that has not opted in is refused with the ones that have.
-- ADDITIVE ONLY. The effective rank in a module is the HIGHEST of the global role and
-  every module role the subject holds (directly or through a group). There is no
-  per-module deny, ever - assigning `viewer` in a module to an admin does not demote
-  them. A system where authority can be subtracted somewhere is one where nobody can
-  answer "why can this person do that?".
-- See the whole declared catalog and every module's policy:
-      terp inspect control-plane --app app.main:build
-
-THE FAILURE MODE THIS EXISTS TO PREVENT
-  An integration needs one narrow capability, granting looks like work, so someone
-  makes it an admin "for now". Least privilege loses to a ten-second workaround. If
-  you catch yourself widening a role to unblock one call, that call wants a
-  permission - and the grant is one command (ADR 0089).
-
-IN THE FRONTEND
-
-  Show a button only to who may use it: "What a person may not do is not offered" in
-  `terp guide frontend`.
-
-LET THE FRONTEND'S COPIES STOP TYPE-CHECKING WHEN YOU RENAME ONE
-
-  A client gates a route, a nav entry and a control on the same names you declared
-  here. Spelled as bare strings they fail in one of two SILENT directions when you
-  rename or re-floor a permission: over-gating, where a screen 403s for someone who
-  may use it, or under-gating, where a link renders and every request behind it
-  fails. Only a hand-written end-to-end test catches either.
-
-  `terp openapi` emits your permission and role names into the contract as enums, so
-  `npm run generate` turns them into string-literal unions. Six lines hand them to
-  the manifest types:
-
-      // frontend/src/access.d.ts
-      import type { components } from "./api/schema";
-
-      declare module "@terpjs/contract" {
-        interface TerpAccessVocabulary {
-          permission: components["schemas"]["TerpPermission"];
-          role: components["schemas"]["TerpRole"];
-        }
-      }
-
-  After that a misspelled or removed permission fails at `npm run typecheck`, at
-  every manifest and every `useHasPermission` call that used it. The file names TYPES
-  rather than values, so unlike the strings it replaces it cannot itself drift.
-
-  ADOPT IT ONCE YOU HAVE A PERMISSION, not before. An app that declares none emits no
-  `TerpPermission` schema -- an empty enum would generate `never` and break every
-  client that touched the type -- so the scaffold does not ship this file. Without it
-  both props stay plain `string`, exactly as before, which is why adopting is opt-in
-  and skipping costs nothing.
-""",
+    "permissions": guide_permissions.TOPIC,
     "access": guide_access.TOPIC,
     "soft-delete": """\
 Recoverable deletes (SoftDeleteMixin)
@@ -874,32 +743,7 @@ Leases: expiring, fenced custody of work (leases capability)
   heartbeat_at / lease_expires_at). The no_manual_lease_columns rule refuses them: a
   hand-rolled lease has no fence, so a paused worker writes over its successor.
 """,
-    "tenancy": """\
-Multi-tenant rows (tenancy capability)
-
-- Mix TenantScopedMixin into the model and give it a TenantScopedService. Importing
-  the mixin registers the tenant row predicate, so EVERY read of that model is
-  filtered to the current tenant automatically and create stamps tenant_id; a missing
-  tenant context fails closed (reads empty, writes raise).
-      class Doc(BaseTable, TenantScopedMixin, table=True): ...
-      class DocService(TenantScopedService[Doc, DocCreate, DocUpdate]): model = Doc
-- Never filter tenant_id by hand — the framework owns the predicate (the gate forbids it).
-- A reference stays inside its tenant. Every flush checks each Ref it writes against
-  the target model's row scope, so a row cannot point at another
-  tenant's row (nor at a soft-deleted one): the write fails with the same 409 a missing
-  target gets, and says nothing about the other tenant. Nothing to wire - it follows from
-  the predicate the mixin registers.
-- The current tenant comes from the request (TenantMiddleware binds the JWT `tenant` claim)
-  and goes with a job it enqueues; in tests use tenant_context(tenant_id).
-- Wire it through the create_app middleware seam — never add_middleware (the gate
-  forbids it):
-      from starlette.middleware import Middleware
-      from terp.capabilities.auth import tenant_from_bearer
-      create_app(specs, principal_provider=get_principal,
-                 middleware=[Middleware(TenantMiddleware, resolve_tenant=tenant_from_bearer)])
-  Sign the tenant into the token at login with
-  build_login_module(authenticate, tenant_resolver=...).
-""",
+    "tenancy": guide_tenancy.TOPIC,
     "security": guide_security.TOPIC,
     "logging": """\
 Logging (one JSON record per line, the terp-log/1 schema, ADR 0188)
@@ -2935,8 +2779,7 @@ def _build_parser() -> argparse.ArgumentParser:
     user_create_parser.add_argument("email", help="The user's email address")
     user_create_parser.add_argument(
         "--role",
-        default="admin",
-        help="viewer / editor / admin or an integer rank (default: admin)",
+        help="A role the app declares, by name or rank (default: the one that runs the app)",
     )
     user_create_parser.add_argument(
         "--app",
@@ -2964,7 +2807,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sa_create_parser.add_argument(
         "--role",
         required=True,
-        help="viewer / editor / admin or an integer rank (required: an integration's "
+        help="A role the app declares, by name or rank (required: an integration's "
         "authority is chosen, never inherited)",
     )
     sa_create_parser.add_argument(
@@ -3063,6 +2906,8 @@ def _build_parser() -> argparse.ArgumentParser:
         _p.add_argument(
             "--app-root", default=".", help="App root placed first on sys.path (default: .)"
         )
+
+    tenants.add_parser(subcommands)
 
     module_role_parser = subcommands.add_parser(
         "module-role",
@@ -3184,15 +3029,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         emit(render_jobs(args.object))
         return
     if args.command == "inspect" and args.inspect_command == "access":
-        emit(
-            inspect_access(
-                args.object,
-                modules=args.module,
-                app=args.app,
-                app_root=args.app_root,
-                fmt=args.format,
-            )
-        )
+        try:
+            emit(inspect_access(
+                args.object, modules=args.module, app=args.app,
+                app_root=args.app_root, fmt=args.format,
+            ))
+        except (ValueError, BootError) as exc:
+            parser.exit(1, f"{exc}\n")
         return
     if args.command == "inspect" and (handler := getattr(args, "inspect_handler", None)):
         raise SystemExit(handler(args))
@@ -3521,6 +3364,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         else:
             command = {"add": grant_add_command, "revoke": grant_revoke_command}
             emit(command[args.grant_command](args.subject, args.permission, **options))
+        return
+    if args.command == "tenant":
+        emit(tenants.run(args))
         return
     if args.command == "module-role":
         if args.module_role_command == "list":

@@ -43,6 +43,9 @@ def handler(body: str, given: str = "session, pagination, principal, item_id, pa
 PLAIN = {
     "get": "return BookingRead.model_validate(_service.get(session, item_id))",
     "create": "return BookingRead.model_validate(_service.create(session, payload))",
+    "create many": (
+        "rows = _service.create_many(session, payload)\nreturn [BookingRead.model_validate(row) for row in rows]"
+    ),
     "update": "return BookingRead.model_validate(_service.update(session, item_id, payload))",
     "delete": "_service.delete(session, item_id)",
     "delete, then nothing": "_service.delete(session, item_id)\nreturn None",

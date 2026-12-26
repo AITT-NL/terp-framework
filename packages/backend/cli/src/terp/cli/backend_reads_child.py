@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fastapi import FastAPI
+from sqlmodel import Session
 
 from terp.cli._engine import cli_engine, cli_session
 from terp.cli._appref import load_app, push_app_root
@@ -82,8 +83,9 @@ def sign_in(app: FastAPI, *, beside: Person | None = None) -> Person:
     """Make one administrator, and the token the app's own sign-in would give them.
 
     Every request carries that token, so the app reads its caller as it always does. The token
-    has a tenant, because a tenant-aware table refuses a write without one. With *beside* it is
-    somebody of the same tenant with the lowest declared role and no permission.
+    has a tenant, because a tenant-aware table refuses a write without one. An app that keeps its
+    tenants itself gets one, with this person in it. With *beside* it is somebody of the same
+    tenant with the lowest declared role and no permission.
     """
     model = app.state.terp_control_plane.permissions
     role = (min if beside else max)(model.roles, key=lambda declared: declared.rank)
@@ -98,13 +100,29 @@ def sign_in(app: FastAPI, *, beside: Person | None = None) -> Person:
         if "terp.capabilities.access" in sys.modules and not beside:
             from terp.capabilities.access import AccessService
 
-            for permission in model.permissions:
+            for permission in model.catalog:
                 AccessService().grant(session, person, permission.name)
+        if "terp.capabilities.tenancy.members" in sys.modules:
+            tenant = _joins(app, session, person, role.rank, beside) or tenant
     if "terp.capabilities.auth" not in sys.modules:
         return Person(person, None, role.name, tenant)
     from terp.capabilities.auth import create_access_token
 
     return Person(person, create_access_token(subject=person, role=role, tenant=tenant), role.name, tenant)
+
+
+def _joins(app: FastAPI, session: Session, person: uuid.UUID, rank: int, beside: Person | None) -> uuid.UUID | None:
+    """The tenant *person* now belongs to, their only one, so no request has to name it (ADR 0284)."""
+    from terp.capabilities.tenancy import tenant_context
+    from terp.capabilities.tenancy.members import Memberships, MembersService, TenantsService
+
+    if not isinstance(getattr(app.state, "terp_tenancy", None), Memberships):
+        return None
+    if beside is None:
+        return TenantsService().open(session, f"terp verify {person}", first=(person, rank)).id
+    with tenant_context(beside.tenant):
+        MembersService().add(session, person, rank)
+    return beside.tenant
 
 
 # --------------------------------------------------------------------------- #

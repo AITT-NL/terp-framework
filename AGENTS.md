@@ -169,8 +169,13 @@ a guard to make a change pass:
 ## Record changes
 
 - Use `WriteSessionDep` for routes that return a DTO after a write. FastAPI finishes
-  serialization before commit. Use `write_transaction(session)` for service batches. Keep nested writes, durable audit and outbox records on that session.
+  serialization before commit. Use `service.create_many(session, items)` for independent
+  inserts and `write_transaction(session)` for a mix of writes. Keep nested writes, durable
+  audit and outbox records on that session.
   Generated CRUD does this already. A live authorization check must read the store.
+- Include a service for every table a module owns in `ModuleSpec.services`, including
+  internal writes. Check the resulting rows with `uv run terp inspect access --app app.main:build` before review.
+  It warns of a table that the module may not list, such as one without owners that a background job reaches.
 - A completed idempotency key refuses replay by default. Use `idempotent_replay`
   only with a read-only dependency that authorizes disclosure of the original
   response under current access. See `uv run terp guide idempotency`.
@@ -217,6 +222,9 @@ in [packages/frontend/react-core/README.md](packages/frontend/react-core/README.
   `--font-family-heading` and `--font-weight-heading`, `--radius-control` and
   `--radius-container` rather than the scale step behind them, and `roles.test.ts` in
   react-core holds every reader, and everything still on a step, to exact lists.
+- Start a module translation key with its directory name and a dot. To upgrade existing
+  descriptors, preview `npx terp-migrate-locale-keys` in the frontend and review the plan
+  before using `--apply`. Check dynamic lookups and rerun the boundary lint.
 - **Localization is a checked contract** — app-authored `src/**` copy uses `{ id, message }`
   descriptors or `Trans`, every target entry lives in `frontend/i18n.json`, and adding a
   non-English locale includes a complete framework `TerpStrings` catalog. The lint and runtime

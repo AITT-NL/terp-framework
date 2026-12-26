@@ -1,5 +1,5 @@
 import { Page } from "./Page";
-import { useAuth } from "./TerpProvider";
+import { useAuth, useTenant } from "./TerpProvider";
 import { LanguageSwitcher } from "./locale";
 import { Stack } from "./layout";
 import { ThemeToggle } from "./theme";
@@ -21,6 +21,7 @@ export function ProfileView() {
   const auth = useAuth();
   const strings = useStrings();
   const user = auth.currentUser();
+  const { current } = useTenant();
   if (user === null) {
     return null; // RequireAuth gates the shell; this is unreachable when signed out.
   }
@@ -33,6 +34,11 @@ export function ProfileView() {
             <Stack gap={0}>
               <strong data-terp="profile-email">{user.email}</strong>
               <p data-terp="profile-role">{strings.role}: {user.role_name}</p>
+              {current !== null && (
+                <p data-terp="profile-role">
+                  {[current.name, current.role_name].filter(Boolean).join(": ")}
+                </p>
+              )}
             </Stack>
           </Stack>
         </div>

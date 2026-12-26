@@ -40,6 +40,7 @@ from terp.core.base_models import OwnedMixin
 from terp.core.errors import PermissionDeniedError
 from terp.core.permissions import Role, as_role
 from terp.core.relations import Relation, Relations
+from terp.core.tenants import is_tenant_scoped
 
 if TYPE_CHECKING:
     from sqlmodel.sql.expression import SelectOfScalar
@@ -260,7 +261,8 @@ def owner_read_scope(model: type, query: SelectOfScalar) -> SelectOfScalar:
     The reader is the one the kernel bound, never the audit actor, which code may rebind:
 
     * A request's caller: the rows they own. A caller ranking at or above ``seen_by``: every
-      row. A request with no caller (a public module): no row.
+      row. For rows of a tenant their role in that tenant counts too (ADR 0284). A request with
+      no caller (a public module): no row.
     * A job: the rows its actor owns, whether it runs in a worker or inline in a request.
       A job with no actor (nobody originated it and no system actor stands in) reads the
       rows nobody owns, which is what an absent actor owns.
@@ -297,12 +299,12 @@ def owner_read_scope(model: type, query: SelectOfScalar) -> SelectOfScalar:
 
         actor = audit_actor_ctx.get()
         return query if actor is None else query.where(owner == actor)
-    if (
-        reader.role is not None
-        and access.seen_by is not None
-        and reader.role.rank >= access.seen_by.rank
-    ):
-        return query
+    if reader.role is not None and access.seen_by is not None:
+        ranks = [reader.role.rank]
+        if reader.tenant_rank is not None and is_tenant_scoped(model):
+            ranks.append(reader.tenant_rank)
+        if max(ranks) >= access.seen_by.rank:
+            return query
     if reader.id is not None:
         return query.where(owner == reader.id)
     return query.where(false()) if reader.request else query.where(owner.is_(None))

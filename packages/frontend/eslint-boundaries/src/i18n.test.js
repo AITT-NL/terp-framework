@@ -57,6 +57,27 @@ function publicUiTextPropertyNames() {
 
 const source = 'export const title = { id: "widgets.title", message: "Widgets" };';
 
+describe("the kinds of a route's parameters (ADR 0277)", () => {
+  const route = (declaration) => `import { defineModuleManifest } from "@terpjs/contract";
+export const manifest = defineModuleManifest({ name: "books", routes: [
+  { path: "/books/:label/:title", view: "Book", ${declaration} },
+] });`;
+  const lint = async (declaration) => (await lintWithCatalog(
+    { sourceLocale: "en", locales: { en: {} } }, route(declaration), "src/modules/books/module.tsx",
+  )).map(({ ruleId }) => ruleId);
+
+  it("are no text for a person, also where a parameter is named like one", async () => {
+    expect(await lint('params: { label: "slug", title: "string" }')).toEqual([]);
+    expect(await lint('params: { "label": "integer", "title": "uuid" }')).toEqual([]);
+  });
+
+  it("are only the four words, and only in params", async () => {
+    expect(await lint('params: { label: "slug", title: "A good book" }')).toEqual(["terp/no-untranslated-ui"]);
+    expect(await lint('other: { label: "slug" }')).toEqual(["terp/no-untranslated-ui"]);
+    expect(await lint('params: { inner: { title: "string" } }')).toEqual(["terp/no-untranslated-ui"]);
+  });
+});
+
 describe("locale catalog completeness", () => {
   it("fails closed when authored descriptors have no i18n declaration", async () => {
     const messages = await lintWithoutCatalog(source);

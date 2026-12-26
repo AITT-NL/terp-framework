@@ -7,7 +7,8 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { LoadingState } from "../LoadingState";
 import { Stack } from "../layout";
 import { TileGroup } from "../ui/TileGroup";
-import { useTerpClient } from "../TerpProvider";
+import { useHasPermission } from "../Authorized";
+import { useAuth, useTerpClient } from "../TerpProvider";
 import { useStrings } from "../uiText";
 import { useToast } from "../toast";
 import { unwrap } from "../unwrap";
@@ -71,12 +72,17 @@ function ModuleStrip({
   held,
   floor,
   busy,
+  rungs,
+  mine,
   onPick,
 }: {
   row: ModuleRow;
   held: HeldModuleRole[];
   floor: string | null;
   busy: boolean;
+  rungs: readonly AdminRoleOption[];
+  /** The caller's own rank in this module: above it is not theirs to give or to take (ADR 0283). */
+  mine: number;
   onPick: (row: ModuleRow, value: string) => void;
 }) {
   const strings = useStrings();
@@ -93,7 +99,11 @@ function ModuleStrip({
       </Stack>
       <TileGroup
         label={row.label}
-        tiles={tilesFor(row, strings)}
+        // A rung the caller may not give is not offered. One the subject holds stays in view.
+        tiles={tilesFor(row, strings).filter(
+          ({ value }) =>
+            value === direct?.role || !rungs.some((rung) => rung.name === value && rung.rank > mine),
+        )}
         // Three states, not two. No row selects the real `no access` tile; a live rung selects
         // its own; and a rung whose rank the app no longer declares reports `role: null`, which
         // selects *nothing* — with the stale note below saying why. Collapsing that third state
@@ -101,7 +111,7 @@ function ModuleStrip({
         // nothing, which is the one case where saying so is the whole point.
         value={direct === null ? NO_ACCESS : direct.role}
         floor={floor}
-        disabled={busy}
+        disabled={busy || (direct !== null && direct.role_rank > mine)}
         onCommit={(value) => onPick(row, value)}
       />
       {floor !== null && (
@@ -148,6 +158,8 @@ export function ModuleAccessPanel({ subjectId, globalRank = null }: ModuleAccess
   const strings = useStrings();
   const toast = useToast();
   const { rungs, modules, loading, error } = useAccessLadder(strings);
+  const manages = useHasPermission("terp.access.manage");
+  const me = useAuth().currentUser();
   const [held, setHeld] = useState<HeldModuleRole[]>([]);
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
@@ -214,6 +226,15 @@ export function ModuleAccessPanel({ subjectId, globalRank = null }: ModuleAccess
       !assignable.some((row) => row.name === entry.module),
   );
   const floor = rungAtOrBelow(rungs, globalRank);
+  // What the caller may give and take in a module: up to their own role there. A rank the app no
+  // longer declares gives them nothing, as on the server.
+  const mineIn = (module: string): number => {
+    const own = me?.role_rank ?? 0;
+    // Nothing is above the highest role, a rank from before the app changed its roles neither.
+    if (rungs.length > 0 && rungs.every((rung) => rung.rank <= own)) return Infinity;
+    const inside = me?.module_ranks?.[module] ?? 0;
+    return Math.max(own, rungs.some((rung) => rung.rank === inside) ? inside : 0);
+  };
 
   function onPick(row: ModuleRow, value: string) {
     const entry = directRung(held, row.name);
@@ -306,7 +327,7 @@ export function ModuleAccessPanel({ subjectId, globalRank = null }: ModuleAccess
         <Alert
           key={`orphan:${entry.module}`}
           tone="warning"
-          actions={
+          actions={manages && entry.role_rank <= mineIn(entry.module) && (
             // The only action the declarations still permit here, so it is the only one
             // offered — a strip would hold rungs the server would refuse to store.
             <Button
@@ -318,7 +339,7 @@ export function ModuleAccessPanel({ subjectId, globalRank = null }: ModuleAccess
             >
               {strings.revoke}
             </Button>
-          }
+          )}
         >
           {strings.moduleAccessOrphaned
             .replace("{role}", entry.role ?? String(entry.role_rank))
@@ -339,7 +360,9 @@ export function ModuleAccessPanel({ subjectId, globalRank = null }: ModuleAccess
           row={row}
           held={held}
           floor={floor}
-          busy={busy || settling}
+          busy={busy || settling || !manages}
+          rungs={rungs}
+          mine={mineIn(row.name)}
           onPick={onPick}
         />
       ))}

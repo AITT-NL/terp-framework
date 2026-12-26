@@ -1,7 +1,7 @@
 """The HOLDER's surface: one endpoint, so a worker outside this process can stay alive.
 
 Separate from ``router.py`` on purpose, and the separation is the design. That router is an
-operator's window — three endpoints, all ``ADMIN``, and a documented refusal to offer a
+operator's window — three endpoints, for who holds ``terp.leases.*``, and a documented refusal to offer a
 force-release, because stealing a live lease is the split brain the fence exists to prevent.
 A worker proving it is still working is not an operator action, so folding a heartbeat into
 that module would have meant either making every worker an admin or quietly widening a gate
@@ -51,11 +51,12 @@ from terp.core import (
     ModuleSpec,
     PermissionDeniedError,
     Policy,
-    Roles,
+    SIGNED_IN,
     Principal,
     SessionDep,
     get_principal,
     operation,
+    app_wide,
 )
 
 from terp.capabilities.leases.operations import LEASES_HEARTBEAT
@@ -130,7 +131,7 @@ def holder_module(*, resolve_holder: HolderResolver, name: str = "custody") -> M
     own word for what a lease is — and it reads as what the caller is doing (*keeping* its
     custody) rather than as a second way to administer leases.
 
-    Authenticated, at ``VIEWER`` for both — not ``ADMIN``, and deliberately not the
+    Authenticated, any role of the app for both — not ``ADMIN``, and deliberately not the
     ``EDITOR`` that ``Policy.default()`` asks of a write. A heartbeat is a holder's report
     about its OWN claim: the only thing it can change is the expiry of a lease the caller
     already holds, and the authorization that matters is the holder mapping plus the epoch
@@ -140,8 +141,9 @@ def holder_module(*, resolve_holder: HolderResolver, name: str = "custody") -> M
     """
     return ModuleSpec(
         name=name,
+        tenancy=app_wide(reason="leases keep the processes of the whole app apart"),
         router=build_holder_router(resolve_holder),
-        policy=Policy(read=Roles.VIEWER, write=Roles.VIEWER),
+        policy=Policy(read=SIGNED_IN, write=SIGNED_IN),
     )
 
 

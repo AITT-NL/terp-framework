@@ -16,7 +16,7 @@ happen. The posture is **default-deny + explicit delegation**:
   :meth:`~terp.capabilities.files.FileService.load_for` — which fail-closes on any
   column not declared with :func:`FileRef` (:class:`UndeclaredFileReferenceError`).
   Access to the file thus provably follows the referencing record's access, the raw
-  ``/api/v1/files`` surface stays ADMIN-only, and delegation widens to exactly one
+  ``/api/v1/files`` surface stays with who holds ``terp.files.read``, and delegation widens to exactly one
   already-authorized row — never by an implicit, registry-wide grant.
 * Creating or changing that pointer requires the writer to see the target under
   its row scope and satisfy its object-write authorization. This is checked on

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canPerform, DEFAULT_RANK_THRESHOLDS, type RankThresholds } from "./capabilities";
+import { canHandOut, canPerform, DEFAULT_RANK_THRESHOLDS, rankThresholds, type RankThresholds } from "./capabilities";
 
 describe("canPerform", () => {
   it("gates by the default viewer/editor/admin ladder", () => {
@@ -40,5 +40,37 @@ describe("canPerform with a per-module rung", () => {
 
   it("ignores a rung for a threshold it still does not reach", () => {
     expect(canPerform(10, "admin", DEFAULT_RANK_THRESHOLDS, 20)).toBe(false);
+  });
+});
+
+describe("rankThresholds", () => {
+  const user = { id: "u", email: "u@example.com", role_rank: 90, role_name: "owner", permissions: [], module_ranks: {} };
+
+  it("takes the ranks of the caller's own app, and the role that runs it", () => {
+    expect(
+      rankThresholds({ ...user, role_ranks: { viewer: 1, editor: 7, owner: 90 }, administrator_rank: 90 }),
+    ).toEqual({ read: 1, write: 7, admin: 90 });
+  });
+
+  it("keeps the bundled rank for what the answer does not name", () => {
+    expect(rankThresholds({ ...user, role_ranks: { owner: 90 } })).toEqual(DEFAULT_RANK_THRESHOLDS);
+    expect(rankThresholds({ ...user, role_ranks: {} })).toEqual(DEFAULT_RANK_THRESHOLDS);
+  });
+});
+
+describe("canHandOut", () => {
+  const user = {
+    id: "u", email: "u@example.com", role_rank: 30, role_name: "x", permissions: [] as string[],
+    module_ranks: {}, role_ranks: {},
+  };
+
+  it.each([
+    ["nobody is signed in", null, false],
+    ["the bundled administrator", user, true],
+    ["somebody of the role that runs the app", { ...user, administrator_rank: 20 }, true],
+    ["somebody below it who holds nothing", { ...user, administrator_rank: 90 }, false],
+    ["somebody below it who holds it", { ...user, administrator_rank: 90, permissions: ["a.b"] }, true],
+  ])("%s", (_who, caller, may) => {
+    expect(canHandOut(caller, "a.b")).toBe(may);
   });
 });

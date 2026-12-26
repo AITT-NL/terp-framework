@@ -124,6 +124,7 @@ def inspect_control_plane(
         composed = _load_composed_app(app, app_root)
         plane = composed.state.terp_control_plane
         specs = list(composed.state.terp_module_specs)
+    specs = plane.resolved(specs)
     if fmt == "mermaid":
         return _render_mermaid(plane, specs)
     if fmt == "json":
@@ -212,10 +213,12 @@ def _render_json(
             for role in sorted(plane.permissions.roles, key=lambda item: item.rank)
         ],
         "permissions": [
-            {"name": permission.name, "min_role": permission.min_role.name}
-            for permission in sorted(
-                plane.permissions.permissions, key=lambda item: item.name
-            )
+            {
+                "name": permission.name,
+                "min_role": permission.min_role.name,
+                "held_from": None if permission.held_from is None else permission.held_from.name,
+            }
+            for permission in sorted(plane.permissions.catalog, key=lambda item: item.name)
         ],
         "modules": [_module_json(spec) for spec in sorted(specs, key=lambda item: item.name)],
         "events": [
@@ -298,10 +301,11 @@ def _render_text(
         lines.append(f"  {role.name} ({role.rank})")
     lines.append("")
     lines.append("Permissions")
-    if not plane.permissions.permissions:
+    if not plane.permissions.catalog:
         lines.append("  <none declared>")
-    for permission in sorted(plane.permissions.permissions, key=lambda item: item.name):
-        lines.append(f"  {permission.name}  {permission.min_role.name}+")
+    for permission in sorted(plane.permissions.catalog, key=lambda item: item.name):
+        held = f", {permission.held_from.name}+ without a grant" if permission.held_from else ""
+        lines.append(f"  {permission.name}  {permission.min_role.name}+{held}")
     lines.append("")
     lines.append("Modules")
     if not specs:

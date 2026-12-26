@@ -58,6 +58,8 @@ def test_access_graph_json_contract_top_level() -> None:
     assert set(graph) == {
         "roles",
         "permissions",
+        "administrator",
+        "platform",
         "modules",
         "scope_predicates",
         "object_authz_predicates",
@@ -232,9 +234,10 @@ def test_access_graph_marks_route_level_permission_dependencies() -> None:
         {
             "name": "widgets.approve",
             "min_role": "editor",
+            "held_from": None,
             "label": "Approve a widget for release",
         },
-        {"name": "widgets.retire", "min_role": "editor", "label": None},
+        {"name": "widgets.retire", "min_role": "editor", "held_from": None, "label": None},
     ]
     # The module edge, so a permission editor can put the row under `widgets` rather than
     # inferring ownership from the dotted prefix. `retire` is declared but unclaimed, which
@@ -525,6 +528,19 @@ def test_main_inspect_access_prints_graph(capsys) -> None:
     )
     graph = json.loads(capsys.readouterr().out)
     assert [m["name"] for m in graph["modules"]] == ["notes"]
+
+
+def test_inspect_access_reports_incomplete_inventory_without_a_traceback(monkeypatch, capsys):
+    from terp.core import BootError
+
+    def incomplete(*args, **kwargs):
+        raise BootError("Missing service for table receipts")
+
+    monkeypatch.setattr("terp.cli.inspect_access", incomplete)
+    with pytest.raises(SystemExit) as exc:
+        main(["inspect", "access", "--app", "app.main:app"])
+    assert exc.value.code == 1
+    assert capsys.readouterr().err == "Missing service for table receipts\n"
 
 
 def test_inspect_access_rejects_wrong_object_type() -> None:

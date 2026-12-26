@@ -18,7 +18,25 @@ export interface AuthClientOptions {
    * signed-in shell over empty data.
    */
   onUnauthorized?: () => void;
+  /**
+   * Which session this is; another number once somebody signed out. A request of the session before
+   * is not sent again in this one, and does not renew or end it.
+   */
+  getSession?: () => number;
+  /** The tenant this tab works in, named in the `Terp-Tenant` header of each request (ADR 0284). */
+  getTenant?: () => string | null;
+  /**
+   * Called when a request is refused over the tenant: the caller does not belong to *named* any
+   * more, or has to choose one. The provider then asks who the caller is again.
+   */
+  onTenantRefused?: (named: string | null) => void;
 }
+
+/** The header in which a request names the tenant it is about. */
+export const TENANT_HEADER = "Terp-Tenant";
+
+/** The codes of a refusal that another tenant, or a choice, would solve. */
+const TENANT_REFUSALS = ["not_a_member", "tenant_required"];
 
 /**
  * Create a {@link TerpClient} that attaches `Authorization: Bearer <token>` to every
@@ -34,41 +52,64 @@ export function createAuthClient(
   options: AuthClientOptions = {},
 ): TerpClient {
   const client = createTerpClient({ baseUrl, credentials: "include" });
-  const retryRequests = new Map<string, Request>();
-  let refreshInFlight: Promise<string | null> | null = null;
+  const session = () => options.getSession?.() ?? 0;
+  const retryRequests = new Map<string, { request: Request; session: number }>();
+  let refreshInFlight: { session: number; token: Promise<string | null> } | null = null;
   client.use({
     onRequest({ request, id, schemaPath }) {
       const token = getToken();
       if (token) {
         request.headers.set("Authorization", `Bearer ${token}`);
       }
+      // Before the copy below: what is sent again after a refresh is still about the same tenant,
+      // also when somebody chose another one in the meantime.
+      // A request can name one itself, or with an empty name none.
+      const tenant = request.headers.get(TENANT_HEADER) ?? options.getTenant?.();
+      if (token && tenant && !isAuthEndpoint(schemaPath)) {
+        request.headers.set(TENANT_HEADER, tenant);
+      } else {
+        request.headers.delete(TENANT_HEADER);
+      }
       if (token && !isAuthEndpoint(schemaPath)) {
-        retryRequests.set(id, request.clone());
+        retryRequests.set(id, { request: request.clone(), session: session() });
       }
       return request;
     },
-    async onResponse({ id, response, schemaPath }) {
-      const retryRequest = retryRequests.get(id);
+    async onResponse({ request, id, response, schemaPath }) {
+      const named = request.headers.get(TENANT_HEADER);
+      const retry = retryRequests.get(id);
       retryRequests.delete(id);
       if (
         response.status !== 401 ||
         getToken() === null ||
         isAuthEndpoint(schemaPath) ||
-        retryRequest === undefined
+        retry === undefined ||
+        retry.session !== session()
       ) {
+        await tellIfTheTenantIsRefused(response, named, options);
         return response;
       }
-      const refreshed = await refreshOnce(options.refreshAccessToken, () => refreshInFlight, (next) => {
-        refreshInFlight = next;
-      });
+      // Shared by all who are refused at once in the same session.
+      if (refreshInFlight?.session !== retry.session) {
+        const token = options.refreshAccessToken?.() ?? Promise.resolve(null);
+        const mine = { session: retry.session, token };
+        refreshInFlight = mine;
+        void token.finally(() => {
+          if (refreshInFlight === mine) refreshInFlight = null;
+        }).catch(() => undefined);
+      }
+      const refreshed = await refreshInFlight.token;
+      // They signed out while it was being renewed.
+      if (retry.session !== session()) return response;
       if (refreshed) {
-        retryRequest.headers.set("Authorization", `Bearer ${refreshed}`);
-        const replayed = await fetch(retryRequest);
-        if (replayed.status === 401) {
+        retry.request.headers.set("Authorization", `Bearer ${refreshed}`);
+        const replayed = await fetch(retry.request);
+        if (replayed.status === 401 && retry.session === session()) {
           // The subject was revoked between refresh and replay: the session is dead even
           // though the refresh succeeded — clear it so the app falls back to login.
           options.onUnauthorized?.();
         }
+        await tellIfTheTenantIsRefused(replayed, named, options);
         return replayed;
       }
       options.onUnauthorized?.();
@@ -83,17 +124,16 @@ export function createAuthClient(
   return client;
 }
 
-function refreshOnce(
-  refreshAccessToken: AuthClientOptions["refreshAccessToken"],
-  getInFlight: () => Promise<string | null> | null,
-  setInFlight: (next: Promise<string | null> | null) => void,
-): Promise<string | null> {
-  if (!refreshAccessToken) return Promise.resolve(null);
-  const existing = getInFlight();
-  if (existing) return existing;
-  const next = refreshAccessToken().finally(() => setInFlight(null));
-  setInFlight(next);
-  return next;
+async function tellIfTheTenantIsRefused(
+  response: Response,
+  named: string | null,
+  options: AuthClientOptions,
+): Promise<void> {
+  if (response.status !== 403 || !options.onTenantRefused) return;
+  // A copy: whoever asked still reads the answer itself.
+  const body: unknown = await response.clone().json().catch(() => null);
+  const code = (body as { code?: unknown } | null)?.code;
+  if (typeof code === "string" && TENANT_REFUSALS.includes(code)) options.onTenantRefused(named);
 }
 
 function isAuthEndpoint(schemaPath: string): boolean {

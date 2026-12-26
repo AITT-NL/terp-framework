@@ -118,8 +118,6 @@ def generated(
 ) -> Generated:
     """ADR 0187 decision 3: is every generator-owned file the render of the declaration?"""
     root = pathlib.Path(project_root)
-    if not (root / DEPLOYMENT_FILE).is_file():
-        return Generated(False, f"no {DEPLOYMENT_FILE}: nothing is generated here", Drift())
     resolved = table or published_table()
     declared, findings = readable(root, resolved, packages)
     if findings:
@@ -128,6 +126,8 @@ def generated(
             f"{DEPLOYMENT_FILE} cannot be read, which `terp verify --only deployment` reports",
             Drift(),
         )
+    if declared is None:
+        return Generated(False, f"no {DEPLOYMENT_FILE}: nothing is generated here", Drift())
     if isinstance(declared, Unmanaged):
         return Generated(False, f"{DEPLOYMENT_FILE} is unmanaged: {declared.reason}", Drift())
     assert isinstance(declared, Declaration)

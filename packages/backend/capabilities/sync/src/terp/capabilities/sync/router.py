@@ -3,7 +3,7 @@
 Sync is driven by jobs (``SYNC_PULL`` / ``SYNC_PUSH``), not by clients, so this router exposes
 **reads only** — an operator's window into what the reconcile did (runs + counts), why
 (per-record logs), and the current identity ledger (mappings). All three are privileged
-operational data, so the policy requires ``ADMIN``.
+operational data, so the policy asks for ``terp.sync.read`` (ADR 0283).
 
 Unlike a self-registering capability, ``sync`` declares **no** ``terp.capabilities``
 entry point: a sync does nothing until an app registers a :class:`SyncSource`, so the app mounts
@@ -17,7 +17,7 @@ import uuid
 
 from fastapi import APIRouter
 
-from terp.core import ADMIN, ModuleSpec, Page, PaginationDep, Policy, SessionDep, operation
+from terp.core import ModuleSpec, Page, PaginationDep, Policy, SessionDep, operation, app_wide
 
 from terp.capabilities.sync.jobs import SYNC_PULL, SYNC_PUSH
 from terp.capabilities.sync.operations import (
@@ -26,6 +26,7 @@ from terp.capabilities.sync.operations import (
     SYNC_LIST_RUNS,
     SYNC_LIST_RUN_LOGS,
 )
+from terp.capabilities.sync.permissions import SYNC_READ
 from terp.capabilities.sync.schemas import (
     SyncMappingRead,
     SyncRecordLogRead,
@@ -97,8 +98,9 @@ def list_sync_mappings(
 module = ModuleSpec(
     name="sync",
     router=router,
+    tenancy=app_wide(reason="it shows how the app's connections to other systems are running"),
     jobs=(SYNC_PULL, SYNC_PUSH),
-    policy=Policy(read=ADMIN, write=ADMIN),
+    policy=Policy(read=SYNC_READ, write=SYNC_READ),
 )
 
 

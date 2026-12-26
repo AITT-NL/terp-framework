@@ -155,6 +155,9 @@ def test_a_reference_that_refuses_the_removal_leaves_a_scrubbed_account_without_
     assert laptop.get("/api/v1/me/").status_code == 401
     (warning,) = [r.getMessage() for r in caplog.records if r.name == "terp.capabilities.users.service"]
     assert "a reference refused deleting its row" in warning
+    assert f"closing account {leaving}:" in warning
+    reason = "elsewhere" if db_engine.dialect.name == "postgresql" else "FOREIGN KEY"
+    assert reason in warning.partition("(ADR 0196)")[2], "the database's own reason stands at the end"
 
 
 def test_an_account_that_is_deleted_ends_its_sessions_in_the_same_write(
@@ -229,6 +232,7 @@ def test_the_log_says_scrubbed_only_when_it_was_and_blames_no_reference_alone(
     else:
         assert not refused and _account(db_engine, leaving) == _scrubbed(leaving)
         assert len(said) == 1 and "refresh_revoker" in said[0] and "scrubbed instead" in said[0]
+        assert said[0].partition("(ADR 0196).")[2].strip() == "", "no database refused, so there is no reason of one"
 
 
 def test_a_new_account_has_no_sessions_to_end(db_session: Session) -> None:

@@ -259,10 +259,31 @@ def test_the_access_model_is_served_to_an_admin_and_refused_to_everyone_else(
             "name": "notes.delete",
             "min_role": "editor",
             "label": "Delete a note someone else wrote",
+            "held_from": None,
         },
-        {"name": "quotes.approve", "min_role": "editor", "label": "Approve or reopen a quote"},
-        {"name": "quotes.place", "min_role": "editor", "label": "Place an approved quote"},
+        {
+            "name": "quotes.approve",
+            "min_role": "editor",
+            "label": "Approve or reopen a quote",
+            "held_from": None,
+        },
+        {
+            "name": "quotes.place",
+            "min_role": "editor",
+            "label": "Place an approved quote",
+            "held_from": None,
+        },
     ]
+    # Who holds what the framework's own packages ask for: this app says nothing, so its
+    # administrator does (ADR 0283).
+    held = {asked["name"]: asked for asked in body["platform"]}
+    assert held["terp.audit.read"] == {
+        "name": "terp.audit.read",
+        "label": "Read the audit trail",
+        "held_from": "admin",
+        "min_role": None,
+        "assigned": False,
+    }
 
     notes = next(module for module in body["modules"] if module["name"] == "notes")
     assert notes["access"] == {
@@ -592,6 +613,7 @@ def test_the_access_routes_fail_closed_when_the_app_declares_no_control_plane(db
     """
     from terp.capabilities.access.router import router as access_router
     from terp.core.app import register_error_handlers
+    from terp.core.handing_out import handing_out
 
     app = FastAPI()
     register_error_handlers(app)
@@ -614,9 +636,15 @@ def test_the_access_routes_fail_closed_when_the_app_declares_no_control_plane(db
     # The writer refuses through the same helper, which is the point of it being one helper:
     # a projection that cannot be built and an assignment that cannot be validated are the
     # same missing fact, and two copies of the check could disagree about it.
-    assignment = client.put(
-        f"/api/v1/access/subjects/{subject}/module-roles/notes", json={"role_rank": 20}
-    )
+    #
+    # Nobody has decided who the caller is here, so without one the writer refuses before that:
+    # it compares what is handed out with what the caller holds (ADR 0283).
+    written = {
+        "url": f"/api/v1/access/subjects/{subject}/module-roles/notes", "json": {"role_rank": 20}
+    }
+    assert client.put(**written).status_code == 401
+    app.dependency_overrides[handing_out] = lambda: None
+    assignment = client.put(**written)
     assert assignment.status_code == 400
     assert "no control plane" in assignment.json()["detail"]
 

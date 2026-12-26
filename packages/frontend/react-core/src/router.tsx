@@ -14,11 +14,23 @@ import {
   type RouterHistory,
 } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { ModuleManifest, NavGroup, UiText } from "@terpjs/contract";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { indexRouteParams, isRouteParam } from "@terpjs/contract";
+import type {
+  CurrentUser,
+  ModuleManifest,
+  ModuleRoute,
+  NavGroup,
+  RouteParamKinds,
+  UiText,
+} from "@terpjs/contract";
 
 import { brandMark } from "./BrandMark";
 import { AppShell } from "./AppShell";
+import { rankIn } from "./capabilities";
+import { SwitchTenant } from "./ChooseTenant";
+import { ErrorState } from "./ErrorState";
+import { Page } from "./Page";
 import { ProfileView } from "./ProfileView";
 import type {
   TerpNavigateTarget,
@@ -33,13 +45,14 @@ import {
   resolveLayoutDeclaration,
   type LayoutDeclaration,
 } from "./layoutDeclaration";
-import { isDeclarationVisible, visibleNav } from "./nav";
+import { isDeclarationVisible, routesBelow, visibleNav, type NavVisibilityContext } from "./nav";
 import { NavLinkContext, VisibleNavContext } from "./navLink";
 import type { NavLinkRenderer } from "./navLink";
 import { PageMarkerContext } from "./pageMarker";
 import { TrailLabelsContext, TrailMemoryContext, trailMemory } from "./trailMemory";
 import {
   RouteSearchContext,
+  canonicalRoutePath,
   declaredSearchKeys,
   indexSearchKeys,
   useRouteSearchIndex,
@@ -57,6 +70,9 @@ export const DEFAULT_ROLE_RANKS: Record<string, number> = {
 
 /** The built-in profile / settings route (an app manifest claiming the path wins). */
 export const PROFILE_PATH = "/profile";
+
+/** The built-in page to work in another tenant (ADR 0284); an app manifest claiming the path wins. */
+export const SWITCH_TENANT_PATH = "/switch-tenant";
 
 /**
  * How long a routed view may go unframed before the page-archetype guard refuses it.
@@ -112,6 +128,12 @@ export function routerPath(path: string): string {
 /** Read the router's params bag, whatever route matched (a hook: it reads router state). */
 function useCurrentParams(): Record<string, string | undefined> {
   return useParams({ strict: false }) as Record<string, string | undefined>;
+}
+
+const ParamContext = createContext<ReturnType<typeof indexRouteParams>>(new Map());
+
+function invalidParam(kinds: RouteParamKinds | undefined, values: Record<string, unknown> | undefined) {
+  return kinds && Object.keys(kinds).find((key) => !isRouteParam(kinds[key]!, values?.[key]));
 }
 
 /** The shared refusal both param reads raise, phrased as a directive. */
@@ -182,6 +204,9 @@ export function useRouteParam(name: TerpRouteParamName): string {
  */
 export function useRouteParams<P extends TerpRoutePath>(path: P): TerpRouteParams<P> {
   const params = useCurrentParams();
+  const kinds = useContext(ParamContext).get(canonicalRoutePath(path));
+  const invalid = invalidParam(kinds, params);
+  if (invalid) throw new Error(`Invalid ${invalid} on ${path}. Read raw recovery values with useRouteParam.`);
   const declared = declaredParamNames(path);
   const resolved: Record<string, string> = {};
   for (const name of declared) {
@@ -216,9 +241,14 @@ function declaredParamNames(path: string): string[] {
  */
 export function useTerpNavigate(): (target: TerpNavigateTarget) => Promise<void> {
   const navigate = useNavigate();
-  return (target: TerpNavigateTarget) =>
-    navigate({
+  const declarations = useContext(ParamContext);
+  return useCallback((target: TerpNavigateTarget) => {
+    const kinds = declarations.get(canonicalRoutePath(target.to));
+    const invalid = invalidParam(kinds, target.params);
+    if (invalid) throw new Error(`Invalid ${invalid} on ${target.to}. Expected ${kinds![invalid]}.`);
+    return navigate({
       to: routerPath(target.to),
+      replace: target.replace,
       // The reducer form, not a bare object: on a router whose route tree is built at
       // runtime TanStack types `params` as a reducer (or `true`), and merging over the
       // previous params is also the honest semantic for an in-place param change.
@@ -230,6 +260,7 @@ export function useTerpNavigate(): (target: TerpNavigateTarget) => Promise<void>
       // which is also the only form that stays checkable against the declared key set.
       search: dropUndefined(target.search),
     });
+  }, [declarations, navigate]);
 }
 
 /**
@@ -327,7 +358,10 @@ export interface BuildAppRouterOptions {
    * error at all — modules ship independently of the app, so `groupNav` lets it fall open.
    */
   navGroups?: readonly NavGroup[];
-  /** Role-name -> minimum rank; an unknown role is denied (fail closed). */
+  /**
+   * Role-name -> minimum rank; an unknown role is denied (fail closed). Defaults to the app's own
+   * roles, from `/me`, so an app that names its own needs no map here (ADR 0283).
+   */
   roleRanks?: Record<string, number>;
   /** Rendered when the current user may not access a route (default: a simple message). */
   unauthorized?: ComponentType;
@@ -385,6 +419,16 @@ function DefaultUnauthorized() {
   return <p>{useStrings().unauthorized}</p>;
 }
 
+/** The page for an address whose value is not of the kind that its route declares (ADR 0277). */
+function InvalidAddress() {
+  const strings = useStrings();
+  return (
+    <Page title={strings.errorTitle}>
+      <ErrorState title={strings.errorCodeNotFound} />
+    </Page>
+  );
+}
+
 /**
  * Build a TanStack Router from module manifests. The root route renders the {@link AppShell}
  * (logo + title brand, a role-filtered icon/label sidebar of TanStack `Link`s, the
@@ -398,7 +442,15 @@ export function buildAppRouter(
   manifests: readonly ModuleManifest[],
   options: BuildAppRouterOptions,
 ) {
-  const roleRanks = options.roleRanks ?? DEFAULT_ROLE_RANKS;
+  const visibilityOf = (user: CurrentUser | null): NavVisibilityContext => ({
+    canSeeRole: (role, module) =>
+      allows(
+        options.roleRanks ?? user?.role_ranks ?? DEFAULT_ROLE_RANKS,
+        user === null ? null : rankIn(user, module),
+        role,
+      ),
+    permissions: user?.permissions ?? [],
+  });
   const Unauthorized = options.unauthorized ?? DefaultUnauthorized;
   // The declaration and the options collapse into one set before anything reads them, so
   // every consumer below sees a single answer per key and cannot pick a different precedence.
@@ -452,9 +504,11 @@ export function buildAppRouter(
     );
   }
   const missingViews = manifests.flatMap((manifest) =>
-    manifest.routes
-      .filter((route) => options.views[route.view] === undefined)
-      .map((route) => `${manifest.name}:${route.path} -> ${route.view}`),
+    manifest.routes.flatMap((route) =>
+      [route.view, route.invalidParamsView]
+        .filter((name) => name !== undefined && options.views[name] === undefined)
+        .map((name) => `${manifest.name}:${route.path} -> ${name}`),
+    ),
   );
   if (missingViews.length > 0) {
     throw new Error(
@@ -467,19 +521,16 @@ export function buildAppRouter(
   // published per router through a context (never a module-level table, which every router
   // in the process would share).
   const searchKeys = new Map(indexSearchKeys(manifests));
-  if (!searchKeys.has(PROFILE_PATH)) {
-    searchKeys.set(PROFILE_PATH, []);
+  const declarations = indexRouteParams(manifests.flatMap((manifest) => manifest.routes));
+  for (const path of [PROFILE_PATH, SWITCH_TENANT_PATH]) {
+    if (!searchKeys.has(path)) searchKeys.set(path, []);
   }
 
   function Shell() {
     const strings = useStrings();
     const router = useRouter();
     const user = useAuth().currentUser();
-    const rank = user?.role_rank ?? null;
-    const nav = visibleNav(manifests, {
-      canSeeRole: (role) => allows(roleRanks, rank, role),
-      permissions: user?.permissions ?? [],
-    });
+    const nav = visibleNav(manifests, visibilityOf(user));
     // The shell decides which nav item is current and needs the path to do it. Selected, so the
     // subscription re-renders only when the pathname itself changes — the same mechanism
     // ModuleNav already uses.
@@ -519,6 +570,7 @@ export function buildAppRouter(
       // used to degrade the app silently: a raw anchor, a full page reload, no error.
       <NavLinkContext.Provider value={renderNavLink}>
       <TrailLabelsContext.Provider value={trailLabels}>
+      <ParamContext.Provider value={declarations}>
       <AppShell
         title={options.title}
         logo={brandMark(layout.brand?.logo) ?? options.logo}
@@ -570,6 +622,10 @@ export function buildAppRouter(
               closeNavigation();
               void router.navigate({ to: PROFILE_PATH });
             }}
+            onSwitchTenant={() => {
+              closeNavigation();
+              void router.navigate({ to: SWITCH_TENANT_PATH });
+            }}
           />
         )}
       >
@@ -577,6 +633,7 @@ export function buildAppRouter(
           <Outlet />
         </VisibleNavContext.Provider>
       </AppShell>
+      </ParamContext.Provider>
       </TrailLabelsContext.Provider>
       </NavLinkContext.Provider>
     );
@@ -587,29 +644,46 @@ export function buildAppRouter(
   function guardedRoute(
     path: string,
     View: ComponentType,
-    declaration: { role?: string; permission?: string },
+    declaration: Pick<ModuleRoute, "role" | "permission" | "invalidParamsView"> & { hub?: boolean },
     viewName: string,
+    below: readonly ModuleRoute[] = [],
+    module?: string,
   ): AnyRoute {
+    const kinds = declarations.get(canonicalRoutePath(path));
+    const recoveryName = declaration.invalidParamsView;
     function RouteComponent() {
       const user = useAuth().currentUser();
       // The trail's memory, bound to the path THIS view's match is at (ADR 0173): the leaf is
       // remembered as this page's name, never as the name of a location the router has moved on to.
       const trailLabels = useContext(TrailLabelsContext);
-      const ownPath = useMatch({ strict: false }).pathname;
+      const { pathname: ownPath, params } = useMatch({ strict: false });
       const memory = useMemo(
         () => (trailLabels === null ? null : trailMemory(trailLabels, ownPath)),
         [trailLabels, ownPath],
       );
-      const rank = user?.role_rank ?? null;
       // The same resolution the sidebar uses, and using it here is what stops `permission` from
       // becoming a cosmetic gate: hiding a link while leaving its route reachable by URL is not
       // a weaker version of authorization, it is the appearance of it. `role` has never had that
       // asymmetry — it is declared on both NavItem and ModuleRoute — so `permission` does not
       // get to introduce one.
-      const allowed = isDeclarationVisible(declaration, {
-        canSeeRole: (role) => allows(roleRanks, rank, role),
-        permissions: user?.permissions ?? [],
-      });
+      const allowed = isDeclarationVisible(declaration, visibilityOf(user), below, module);
+      if (!allowed) return <Unauthorized />;
+      const invalid = invalidParam(kinds, params);
+      if (invalid && !recoveryName) return <InvalidAddress />;
+      const name = invalid ? recoveryName! : viewName;
+      return (
+        <RouteSearchContext.Provider value={searchKeys}>
+          <TrailMemoryContext.Provider value={memory}>
+            <LayoutContractContext.Provider value={layoutContract}>
+              <ScreenFrame key={name} name={name} Screen={invalid ? options.views[name]! : View} />
+            </LayoutContractContext.Provider>
+          </TrailMemoryContext.Provider>
+        </RouteSearchContext.Provider>
+      );
+    }
+
+    // Key by view so that a recovery page cannot satisfy the destination's page guard.
+    function ScreenFrame({ name, Screen }: { name: string; Screen: ComponentType }) {
       // The runtime half of the "every routed view is a page archetype" control: Page
       // (composed by OverviewPage / DetailPage / HubPage) marks the render; a routed view
       // that mounted without any archetype in its tree is refused, fail closed. The check
@@ -619,7 +693,7 @@ export function buildAppRouter(
       const marked = useRef(false);
       const [unframed, setUnframed] = useState(false);
       useEffect(() => {
-        if (!allowed || marked.current) {
+        if (marked.current) {
           return;
         }
         const timer = setTimeout(() => {
@@ -628,30 +702,17 @@ export function buildAppRouter(
           }
         }, ARCHETYPE_GRACE_MS);
         return () => clearTimeout(timer);
-      }, [allowed]);
+      }, []);
       if (unframed && !marked.current) {
         throw new Error(
-          `Terp routed view "${viewName}" must render a react-core page archetype ` +
+          `Terp routed view "${name}" must render a react-core page archetype ` +
             `(${ARCHETYPE_NAMES}) so every screen keeps the breadcrumb/title/error frame.`,
         );
       }
-      if (!allowed) {
-        return <Unauthorized />;
-      }
       return (
-        <RouteSearchContext.Provider value={searchKeys}>
-          <TrailMemoryContext.Provider value={memory}>
-          <LayoutContractContext.Provider value={layoutContract}>
-            <PageMarkerContext.Provider
-              value={() => {
-                marked.current = true;
-              }}
-            >
-              <View />
-            </PageMarkerContext.Provider>
-          </LayoutContractContext.Provider>
-          </TrailMemoryContext.Provider>
-        </RouteSearchContext.Provider>
+        <PageMarkerContext.Provider value={() => { marked.current = true; }}>
+          <Screen />
+        </PageMarkerContext.Provider>
       );
     }
     return createRoute({
@@ -663,14 +724,23 @@ export function buildAppRouter(
 
   const childRoutes: AnyRoute[] = manifests.flatMap((manifest) =>
     manifest.routes.map((route) =>
-      guardedRoute(route.path, options.views[route.view]!, route, route.view),
+      guardedRoute(
+        route.path,
+        options.views[route.view]!,
+        route,
+        route.view,
+        routesBelow(manifest, route.path),
+        manifest.name,
+      ),
     ),
   );
-  const profileClaimed = manifests.some((manifest) =>
-    manifest.routes.some((route) => route.path === PROFILE_PATH),
-  );
-  if (!profileClaimed) {
+  const claimed = (path: string) =>
+    manifests.some((manifest) => manifest.routes.some((route) => route.path === path));
+  if (!claimed(PROFILE_PATH)) {
     childRoutes.push(guardedRoute(PROFILE_PATH, ProfileView, {}, "profile"));
+  }
+  if (!claimed(SWITCH_TENANT_PATH)) {
+    childRoutes.push(guardedRoute(SWITCH_TENANT_PATH, SwitchTenant, {}, "switch-tenant"));
   }
 
   const routeTree = rootRoute.addChildren(childRoutes);

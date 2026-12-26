@@ -55,10 +55,15 @@ from terp.core import write_transaction
 
 def create_batch(service, session, items):
     with write_transaction(session):
-        return [service.create(session, item).id for item in items]
+        return [row.id for row in service.create_many(session, items)]
 ```
 
-  Each save still checks its rules and permissions, emits audit and flushes.
+  Use create_many for independent inserts. Every row goes through the audited
+  service with its normal rules, actor, owner and hooks. Standard inserts flush
+  in groups of up to 16 (batch_size). Queries or hooks can flush sooner. Services
+  overriding create or _save keep their own per-row calls. A group never commits
+  separately. Use individual calls when later writes depend on earlier ones. Read
+  the rows inside write_transaction, as here: after a commit each one is queried again.
   Nested calls join the outer transaction. For an HTTP response that must
   serialize before commit, use WriteSessionDep on the route. Let errors escape
   the outer unit. Retry only a replayable operation, from

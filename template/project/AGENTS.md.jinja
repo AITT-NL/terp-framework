@@ -139,9 +139,9 @@ or `python` will not resolve.
   sees only for themselves, pass `--row-access owner --tenant-scope application`. For rows
   everyone reads but only their author changes (bookings, comments), pass
   `--row-access owner-writes --tenant-scope application`.
-  `--tenant-scope tenant` needs an app that binds a tenant on each request
-  (`TenantMiddleware`, which a new app does not wire): without one, a tenant-scoped
-  module reads no rows and refuses every write.
+  `--tenant-scope tenant` needs an app that knows which tenant a request is about, which a new
+  app does not (`uv run terp guide tenancy` says how, with `create_app(tenancy=...)`): without it, a
+  tenant-scoped module reads no rows and refuses every write.
   See `uv run terp guide access` for other choices, including named profiles.
 - **What does this app do?** Ask it before you open the source. Each command also takes
   `--format json`:
@@ -423,8 +423,13 @@ Two boundaries are never autonomous agent decisions:
 ## Record changes
 
 - Use `WriteSessionDep` for routes that return a DTO after a write. FastAPI finishes
-  serialization before commit. Use `write_transaction(session)` for service batches. Keep nested writes, durable audit and outbox records on that session.
+  serialization before commit. Use `service.create_many(session, items)` for independent
+  inserts and `write_transaction(session)` for a mix of writes. Keep nested writes, durable
+  audit and outbox records on that session.
   Generated CRUD does this already. A live authorization check must read the store.
+- Include a service for every table a module owns in `ModuleSpec.services`, including
+  internal writes. Check the resulting rows with `uv run terp inspect access --app app.main:build` before review.
+  It warns of a table that the module may not list, such as one without owners that a background job reaches.
 - A completed idempotency key refuses replay by default. Use `idempotent_replay`
   only with a read-only dependency that authorizes disclosure of the original
   response under current access. See `uv run terp guide idempotency`.
@@ -631,7 +636,9 @@ sentence some readers cannot read.
   anywhere under `frontend/src/` must use `{ id, message }` for `UiText` props or
   `<Trans id message />` for JSX
   bodies; plain strings are only for dynamic business data, identifiers, commands and product
-  names. Add every changed id to **every non-source locale** in the same change.
+  names. Start each module key with its directory name and a dot. To upgrade existing
+  descriptors, preview `npx terp-migrate-locale-keys` from `frontend/`, then use `--apply`
+  after review. Add every changed id to **every non-source locale** in the same change.
   `npm --prefix frontend run lint` rejects bare UI literals, empty/missing translations, and
   copied source text unless its id is explicitly documented in `allowIdentical` (proper nouns
   and acronyms only). Never silence either translation rule or raise its escape budget. The
@@ -672,4 +679,11 @@ until `uv run terp routes` extracts them into the committed
 `uv run terp verify` refuses a stale table (the `routes-drift` check, before the
 typecheck) and prints the command. A route whose `path` is not a plain string literal is
 refused by name, because a partial table would make a real path look wrong.
+
+Declare a literal `params` map on each parameterised route: `uv run terp routes` and
+the `routes-drift` check refuse a new route without one (ADR 0277). Use a stable key
+for links to records, e.g. `params: { recordId: "uuid" }` and
+`routeParam("uuid", row.id)` from `@terpjs/contract` when navigating. Other
+keys may use `integer`, `slug` or `string`. Preview suggestions with
+`npm --prefix frontend run routes -- --inspect`. Review list positions carefully.
 {%- endif %}

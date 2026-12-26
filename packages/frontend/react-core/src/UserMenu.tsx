@@ -1,6 +1,6 @@
 import { Icon } from "./icons";
 import { injectTerpStyles } from "./styles";
-import { useAuth } from "./TerpProvider";
+import { useAuth, useTenant } from "./TerpProvider";
 import { Avatar } from "./ui/Avatar";
 import { Menu, MenuItem } from "./ui/Menu";
 import { useStrings } from "./uiText";
@@ -20,6 +20,11 @@ export interface UserMenuProps {
   /** Opens the settings / profile page; rendered as the menu's first item when provided. */
   onSettings?: () => void;
   /**
+   * Opens the page to work in another tenant (ADR 0284). An item for it is there only for somebody
+   * who belongs to several.
+   */
+  onSwitchTenant?: () => void;
+  /**
    * Open the panel on mount (uncontrolled), the shape every other disclosure in the package
    * takes. It is also the only way to render the panel deterministically, and the panel is
    * where this component's own geometry lives — so without it those rules ship unpainted by
@@ -28,9 +33,27 @@ export interface UserMenuProps {
   defaultOpen?: boolean;
 }
 
+/** Where the caller works and what they are there, or their role in an app without tenants. */
+function usePlaceAndRole(): string {
+  const user = useAuth().currentUser();
+  const { current } = useTenant();
+  if (current === null) return user?.role_name ?? "";
+  // A role in the app counts in each tenant too, so the one there says too little of whoever has more.
+  const tenantRank = Math.max(0, ...Object.values(user?.tenancy?.module_ranks ?? {}));
+  const role = (user?.role_rank ?? 0) > tenantRank ? user?.role_name : current.role_name;
+  return [current.name, role].filter(Boolean).join(" · ");
+}
+
 /** The signed-in user's account menu. */
-export function UserMenu({ collapsed = false, onSettings, defaultOpen }: UserMenuProps = {}) {
+export function UserMenu({
+  collapsed = false,
+  onSettings,
+  onSwitchTenant,
+  defaultOpen,
+}: UserMenuProps = {}) {
   const auth = useAuth();
+  const { several } = useTenant();
+  const placeAndRole = usePlaceAndRole();
   const strings = useStrings();
   const user = auth.currentUser();
   if (user === null) {
@@ -43,7 +66,7 @@ export function UserMenu({ collapsed = false, onSettings, defaultOpen }: UserMen
       {!collapsed && (
         <span data-terp="user-menu-identity">
           <span data-terp="user-menu-email">{user.email}</span>
-          <span data-terp="user-menu-role">{user.role_name}</span>
+          <span data-terp="user-menu-role">{placeAndRole}</span>
         </span>
       )}
     </>
@@ -82,7 +105,7 @@ export function UserMenu({ collapsed = false, onSettings, defaultOpen }: UserMen
               correction with no visual and no new UI string. */}
           <div role="group" data-terp="user-menu-header">
             <span>{user.email}</span>
-            <span data-terp="user-menu-role">{user.role_name}</span>
+            <span data-terp="user-menu-role">{placeAndRole}</span>
           </div>
           {onSettings !== undefined && (
             <MenuItem
@@ -91,6 +114,16 @@ export function UserMenu({ collapsed = false, onSettings, defaultOpen }: UserMen
               onSelect={() => {
                 close(true);
                 onSettings();
+              }}
+            />
+          )}
+          {onSwitchTenant !== undefined && several && (
+            <MenuItem
+              label={strings.switchTenant}
+              icon={<Icon name="building" />}
+              onSelect={() => {
+                close(true);
+                onSwitchTenant();
               }}
             />
           )}

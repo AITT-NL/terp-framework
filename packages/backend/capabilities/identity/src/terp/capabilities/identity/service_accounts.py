@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from sqlmodel import Session, select
@@ -83,6 +84,10 @@ class ServiceAccountService(
         return session.exec(
             select(ServiceAccount).where(ServiceAccount.name == name)
         ).first()
+
+    def ids_named(self, session: Session, name: str) -> Sequence[uuid.UUID]:
+        """The first two accounts called *name*: enough to know whether the name says which one."""
+        return session.exec(select(ServiceAccount.id).where(ServiceAccount.name == name).limit(2)).all()
 
     def provision(
         self, session: Session, data: ServiceAccountCreate

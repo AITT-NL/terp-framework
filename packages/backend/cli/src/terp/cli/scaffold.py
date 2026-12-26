@@ -26,7 +26,7 @@ from terp.cli.profiles import DEFAULT_PROFILE, ModuleProfile, get_profile
 from terp.cli.scaffold_access_test import access_test
 from terp.cli.scaffold_authority import plan_authority
 from terp.cli.scaffold_frontend import frontend_files
-from terp.cli.scaffold_rules import RuleComments, manifest_rules, service_rules, table_rule
+from terp.cli.scaffold_rules import RuleComments, batch_writes, manifest_rules, service_rules, table_rule
 from terp.core.decisions import DecisionLevel
 
 
@@ -170,7 +170,7 @@ def _service_py(
     return f'''\
 """``{name}`` service — CRUD is inherited from ``{base}`` (audited, OCC, scoped).
 
-For an atomic batch, see ``write_transaction(session)`` in ``terp guide service``.
+{batch_writes(comments)}
 """
 
 from __future__ import annotations
@@ -259,7 +259,10 @@ def _module_py(
     comments: RuleComments = RuleComments.TODAY,
 ) -> str:
     model = _model_name(name)
-    core_imports = ", ".join(sorted((*profile.policy_imports, "Decisions")))
+    # A module that 0.54.0 wrote does not say it, and is compared with what 0.54.0 wrote.
+    says = profile.per_tenant and comments is RuleComments.TODAY
+    core_imports = ", ".join(sorted((*profile.policy_imports, "Decisions", *(["PER_TENANT"] if says else []))))
+    tenancy = "    tenancy=PER_TENANT,\n" if says else ""
     expression, comment = manifest_rules(level, comments)
     imports = (
         f"from terp.core.module_names import ModuleOwnership\nfrom control_plane.modules import {name} as registry\n"
@@ -282,7 +285,7 @@ from {package}.modules.{name}.service import {model}Service
 module = ModuleSpec(
     name="{name}",
 {owner}    router=router,
-    policy={profile.policy_expr},
+{tenancy}    policy={profile.policy_expr},
     services=({model}Service,),
     # {comment}
     decisions={expression},

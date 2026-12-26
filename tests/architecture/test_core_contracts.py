@@ -117,14 +117,14 @@ def test_build_access_model_carries_the_pane_surface_and_not_the_audit_extras() 
     )
 
     model = build_access_model(plane, [spec])
-    assert set(model) == {"roles", "permissions", "modules"}
+    assert set(model) == {"administrator", "roles", "permissions", "platform", "modules"}
     assert model["roles"] == [
         {"name": "viewer", "rank": 10},
         {"name": "editor", "rank": 20},
         {"name": "admin", "rank": 30},
     ]
     assert model["permissions"] == [
-        {"name": "notes.delete", "min_role": "editor", "label": "Delete a note"}
+        {"name": "notes.delete", "min_role": "editor", "held_from": None, "label": "Delete a note"}
     ]
     (module,) = model["modules"]
     assert set(module) == {

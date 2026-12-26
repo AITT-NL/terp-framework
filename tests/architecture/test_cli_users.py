@@ -18,7 +18,7 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _CLI_SRC = _REPO_ROOT / "packages" / "backend" / "cli" / "src"
 sys.path.insert(0, str(_CLI_SRC))
 
-from terp.core import Roles, settings
+from terp.core import ControlPlane, PermissionModel, Role, Roles, settings
 from terp.core._internal.engine import reset_engine
 
 from terp.cli import main
@@ -74,6 +74,41 @@ def test_resolve_role_accepts_names() -> None:
     assert resolve_role("viewer") == int(Roles.VIEWER)
 
 
+def _app_with(*roles: tuple[str, int]) -> FastAPI:
+    app = FastAPI()
+    model = PermissionModel(roles=tuple(Role(name, rank=rank) for name, rank in roles))
+    app.state.terp_control_plane = ControlPlane(permissions=model)
+    return app
+
+
+@pytest.mark.parametrize(
+    ("roles", "asked", "rank"),
+    [
+        ((("guest", 5), ("Boss", 90)), "boss", 90),
+        ((("lead", 20), ("Lead", 40)), "Lead", 40),
+        # The framework's names keep their rank where the app has a role there, and no such name.
+        ((("guest", 5), ("manager", 30)), "admin", 30),
+        ((("manager", 30), ("admin", 40)), "Admin", 40),
+        ((("guest", 5), ("boss", 90)), None, 90),
+        ((("admin", 30), ("board", 40)), None, 30),
+    ],
+)
+def test_resolve_role_reads_the_apps_own_roles(
+    roles: tuple[tuple[str, int], ...], asked: str | None, rank: int
+) -> None:
+    assert resolve_role(asked, _app_with(*roles)) == rank
+
+
+@pytest.mark.parametrize(
+    ("roles", "asked"),
+    [((("lead", 20), ("Lead", 40)), "LEAD"), ((("guest", 5), ("boss", 90)), "admin")],
+    ids=["two names that only differ in capitals", "a rank the app has no role at"],
+)
+def test_resolve_role_does_not_guess(roles: tuple[tuple[str, int], ...], asked: str) -> None:
+    with pytest.raises(SystemExit, match=" / ".join(name for name, _ in roles)):
+        resolve_role(asked, _app_with(*roles))
+
+
 def test_resolve_role_accepts_an_integer_rank() -> None:
     assert resolve_role("25") == 25
 
@@ -116,6 +151,32 @@ def test_create_user_provisions_an_admin(tmp_path: pathlib.Path) -> None:
     )
     assert "created user 'admin@acme.test'" in message
     assert f"role rank {int(Roles.ADMIN)}" in message
+
+
+@pytest.mark.parametrize(("asked", "rank"), [((), 90), (("--role", "staff"), 50)], ids=["nothing said", "a name"])
+def test_the_commands_give_an_account_a_role_of_the_app(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    asked: tuple[str, ...],
+    rank: int,
+) -> None:
+    """``terp user create`` as an operator types it, in an app with none of the framework's names."""
+    name = _write_app(tmp_path)
+    own = _USER_APP.replace("create_app([])", "create_app([], control_plane=PLANE)").replace(
+        "def build():",
+        "from terp.core import ControlPlane, PermissionModel, Role\n"
+        "PLANE = ControlPlane(permissions=PermissionModel("
+        "roles=(Role('guest', 5), Role('staff', 50), Role('owner', 90))))\n\n\ndef build():",
+    )
+    (tmp_path / "user_app.py").write_text(own, encoding="utf-8")
+    monkeypatch.setenv("TERP_USER_PASSWORD", _STRONG_PASSWORD)
+    where = ("--app", f"{name}:app", "--app-root", str(tmp_path))
+    main(["user", "create", "someone@acme.test", *asked, *where])
+    assert f"role rank {rank}" in capsys.readouterr().out
+    if asked:
+        main(["service-account", "create", "nightly", *asked, *where])
+        assert str(rank) in capsys.readouterr().out
 
 
 def test_create_user_is_idempotent(tmp_path: pathlib.Path) -> None:

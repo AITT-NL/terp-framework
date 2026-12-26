@@ -453,7 +453,7 @@ describe("a button that is always refused is red", () => {
     expect(found.red.map(({ what, on, repair }) => [what, on, repair])).toEqual([
       ['the button "Register" leads to /orders/new, which needs the role editor', ["/ (View0)"], [AROUND]],
       ['the button "Open details: First" leads to /orders/:orderId/edit, which needs the role admin', ["/ (View0)"], ['put <Authorized action="admin" module="desk"> around it']],
-      ['the link "People" leads to /admin/users, which needs the role admin', ["/more (View1)"], ['put <Authorized action="admin"> around it']],
+      ['the link "People" leads to /admin/users, which needs the permission terp.users.read', ["/more (View1)"], ['put <Authorized action="read" permission="terp.users.read"> around it']],
       ['the link "New order" leads to /orders/new, which needs the role editor', ["/more (View1)"], [AROUND]],
       ['the link "Closed" leads to /closed, which needs the permission orders.close', ["/more (View1)"], ['put <Authorized action="write" module="desk" permission="orders.close"> around it']],
     ]);
@@ -777,6 +777,17 @@ describe("where the round ends early, it says so", () => {
     expect(found).toMatchObject({
       red: [], notes: ["2 screen(s) did not open for the role viewer, so no button on them was pressed: /costs (View1); /orders/:orderId (View2)"],
     });
+  });
+
+  it("not for a route that no example row fits, and the view for its old addresses is pressed too", async () => {
+    const Links = () => <Page title="Links"><Link to={"/orders/3" as never}>Old</Link></Page>;
+    const Order = () => <Page title="Order">{useRouteParam("id" as never) as string}</Page>;
+    const Older = () => <Nothing><Sends /></Nothing>;
+    const found = await press({ "/": Links, "/orders/:id": [Order, { params: { id: "uuid" }, invalidParamsView: "View2" }], "/older": Older }, {
+      api: { [SAVES]: guarded() }, given: { rows: [["/api/v1/numbers/", "3"]], unopened: ["/orders/:id"] },
+    });
+    expect(only(found).on).toEqual(["/older (View2)", "/orders/:id (View1)"]);
+    expect(found).toMatchObject({ notes: [], own: 3, ownOpened: 2 });
   });
 
   it("for an app of which no page opens for this person", async () => {

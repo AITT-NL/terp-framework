@@ -61,6 +61,31 @@ class NativeRefreshRequest(BaseSchema):
     refresh_token: str = Field(min_length=1, max_length=128)
 
 
+class CurrentTenant(BaseSchema):
+    id: uuid.UUID
+    name: str
+    role_name: str | None = None
+    """What the caller is there. ``None`` when the app declares that role no more: it gives nothing."""
+
+
+class CurrentTenancy(BaseSchema):
+    """Where the caller works, in an app with tenants (ADR 0284)."""
+
+    current: CurrentTenant | None = None
+    """The tenant this request is about, or ``None``: the caller has to choose one, or has none."""
+
+    several: bool = False
+    """Whether there is another one to choose. ``GET /tenancy/mine`` lists them."""
+
+    module_ranks: dict[str, int] = {}
+    """The caller's role in the current tenant, for each module that is per tenant.
+
+    Beside ``CurrentUser.module_ranks``, which are the roles somebody gave them inside one module:
+    in a module the highest counts of ``role_rank`` and what both say about it. Without a current
+    tenant each of them is 0, and nothing counts there, whatever the other two say.
+    """
+
+
 class CurrentUser(BaseSchema):
     """The authenticated caller's own identity — the ``/me`` (who-am-I) response.
 
@@ -84,8 +109,8 @@ class CurrentUser(BaseSchema):
     the user was entitled to. This is the same set the guard enforces, projected for
     display, so a UI can hide exactly what would be refused.
 
-    Empty for an app that mounts no grant capability (there are no named permissions to
-    hold), which is why it defaults rather than being required. It is a *display* input,
+    What the caller's role holds without a grant is in here too, the framework's own
+    authorities included (``terp.users.read``, ADR 0283). It is a *display* input,
     never an authorization decision: the server re-checks every request, and a client that
     trusts this list has moved the gate to the wrong side of the wire.
     """
@@ -107,10 +132,26 @@ class CurrentUser(BaseSchema):
     the same terms as ``permissions``: the guard re-resolves on every request.
     """
 
+    role_ranks: dict[str, int] = {}
+    """The app's own roles up to the caller's highest one, by name (ADR 0283).
+
+    A screen that asks for a role by name needs its rank to compare, and only the app knows
+    which roles there are. ``viewer``, ``editor`` and ``admin`` are in here whenever the app has
+    them. Another role that is not in here is above the caller, or does not exist.
+    """
+
+    administrator_rank: int | None = None
+    """The rank of the role that runs the app, so a screen for it needs no fixed number."""
+
+    tenancy: CurrentTenancy | None = None
+    """Where the caller works and what they are there, or ``None`` for an app without tenants."""
+
 
 __all__ = [
     "AccessToken",
     "ClientCredentialsRequest",
+    "CurrentTenancy",
+    "CurrentTenant",
     "CurrentUser",
     "LoginRequest",
     "NativeRefreshRequest",

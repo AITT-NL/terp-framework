@@ -24,13 +24,14 @@ from terp.core import (
     Policy,
     Principal,
     RateLimit,
-    Roles,
+    SIGNED_IN,
     SessionDep,
     client_ip,
     get_principal,
     is_shared_throttle_store,
     operation,
     route_policy,
+    app_wide,
 )
 from terp.core.account_roles import opens_accounts_at
 
@@ -47,7 +48,7 @@ from terp.capabilities.users.operations import (
     ACCOUNTS_VERIFY,
 )
 from terp.capabilities.users.self_service import AccountDeletion, SelfService
-from terp.capabilities.users.service import SIGN_UP_RANK, UsersService
+from terp.capabilities.users.service import SIGN_UP_RANK
 
 _logger = logging.getLogger("terp.capabilities.users.accounts")
 
@@ -176,8 +177,9 @@ def build_accounts_router(declaration: SelfService) -> APIRouter:
         return AccountOpened(active=user.is_active)
 
     # An app's own service can give another role here, and only that service knows which.
-    as_the_framework_does = type(declaration.users).create_verified is UsersService.create_verified
-    if as_the_framework_does and not declaration.requires_approval:
+    if declaration.role is not None:
+        opens_accounts_at(verify, declaration.role)
+    elif not declaration.gives_a_role_itself and not declaration.requires_approval:
         opens_accounts_at(verify, SIGN_UP_RANK)
 
     @router.post("/password-reset", status_code=202, response_model=AccountRequestAccepted)
@@ -205,7 +207,7 @@ def build_accounts_router(declaration: SelfService) -> APIRouter:
         return Response(status_code=204)
 
     @router.post("/me/close", status_code=204)
-    @route_policy(Policy.tiers(read=Roles.VIEWER, write=Roles.VIEWER))
+    @route_policy(Policy.tiers(read=SIGNED_IN, write=SIGNED_IN))
     @operation(ACCOUNTS_CLOSE)
     @takes_a_turn
     def close(
@@ -291,6 +293,7 @@ def build_accounts_module(declaration: SelfService, *, name: str = "accounts") -
     credentials = RateLimit.credentials()
     return ModuleSpec(
         name=name,
+        tenancy=app_wide(reason="an account is one for the whole app, whatever tenants it belongs to"),
         router=build_accounts_router(declaration),
         policy=Policy.public_write(
             reason="self-service account routes must be reachable by someone with no account"

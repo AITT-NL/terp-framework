@@ -132,7 +132,7 @@ def propose(args):
         ) = before
         # A stock table, module and service must all agree on the permission profile, the decision
         # level and the release whose comments they have, and the table, module and router on
-        # whether the app registers the module. A code-only module has the same text in both
+        # whether the app registers the module. A code-only module has the same table in both
         # releases, so its list says which one wrote it: today's names its module.
         shape = next(
             (

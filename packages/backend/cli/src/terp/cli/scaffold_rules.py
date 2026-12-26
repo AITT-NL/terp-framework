@@ -10,7 +10,8 @@ class RuleComments(Enum):
 
     ``terp rules exact-filter`` and ``order-number`` compare whole files and write them again, so
     a module keeps the set it has. All its files have the same one. Its list goes with them:
-    0.54.0 wrote one that does not name its module (``scaffold_frontend.list_gate``).
+    0.54.0 wrote one that does not name its module (``scaffold_frontend.list_gate``), and no
+    ``tenancy=PER_TENANT`` in a manifest.
     """
 
     TODAY = "today"
@@ -69,6 +70,16 @@ def table_rule(name: str, level: DecisionLevel, comments: RuleComments) -> str:
     # rules: ClassVar[Rules] = Rules(
     #     Invariant("{name}.name", col("name").not_equals(""), says="The name is filled in."))
 '''
+
+
+def batch_writes(comments: RuleComments) -> str:
+    """How a service writes several rows at once, in the text at the top of its file."""
+    if comments is RuleComments.RELEASE_054:
+        return "For an atomic batch, see ``write_transaction(session)`` in ``terp guide service``."
+    return (
+        "Use ``create_many`` for independent inserts. Combine other writes in\n"
+        "``write_transaction(session)`` as shown in ``terp guide service``."
+    )
 
 
 def service_rules(level: DecisionLevel, comments: RuleComments) -> str:

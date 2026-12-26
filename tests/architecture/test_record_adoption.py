@@ -11,6 +11,9 @@ from terp.cli import new_module
 ROOT = Path(__file__).resolve().parents[2]
 ADOPTION = {
     # feature: (existing consumer, executable example)
+    "create_many": (
+        "packages/backend/cli/src/terp/cli/guide_service.py", "tests/architecture/test_declared_transitions.py",
+    ),
     "write_transaction": (
         "packages/backend/cli/src/terp/cli/guide_service.py", "tests/architecture/test_declared_transitions.py",
     ),

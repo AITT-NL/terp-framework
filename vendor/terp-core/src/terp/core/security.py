@@ -22,6 +22,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
+from terp.core.tenants import TENANT_HEADER
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from starlette.requests import Request
 
@@ -54,6 +56,7 @@ _DEFAULT_CORS_HEADERS: Final[tuple[str, ...]] = (
     "Authorization",
     "Content-Type",
     "X-Request-ID",
+    TENANT_HEADER,
 )
 
 
