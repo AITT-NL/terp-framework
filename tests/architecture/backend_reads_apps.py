@@ -196,12 +196,12 @@ def fails():
 {more}
 
 
-module = ModuleSpec(name="figures", router=router, services=({services}), policy=Policy.default())
+module = ModuleSpec(name="figures", router=router, policy=Policy.default())
 '''
 
 
 def figures(root: pathlib.Path, more: str = "", services: str = "") -> pathlib.Path:
-    code = FIGURE.replace("{more}", more).replace("{services}", services)
+    code = FIGURE.replace("{more}", more).replace("router=router", f"router=router, services=({services})")
     return project(root, {"figures": ("figure", code, "")})
 
 

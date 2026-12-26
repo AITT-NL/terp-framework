@@ -135,10 +135,11 @@ def test_a_module_of_an_earlier_release_keeps_its_comments(tmp_path, monkeypatch
 
 
 def test_a_code_only_module_of_an_earlier_release_keeps_its_list(tmp_path, monkeypatch):
-    """Its backend says the same in both releases, so only the list tells which one wrote it."""
+    """Its table and manifest say the same in both releases. Its service and its list do not."""
     monkeypatch.chdir(tmp_path)
     Path("pyproject.toml").write_text('[tool.terp]\ndecisions = "code-only"\n')
     project()
+    as_release_054("tickets", "service.py", level="code-only")
     list_as_release_054()
     commit()
     assert proposal(proposal()["revision"])["status"] == "applied"

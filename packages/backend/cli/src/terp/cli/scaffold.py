@@ -26,7 +26,7 @@ from terp.cli.profiles import DEFAULT_PROFILE, ModuleProfile, get_profile
 from terp.cli.scaffold_access_test import access_test
 from terp.cli.scaffold_authority import plan_authority
 from terp.cli.scaffold_frontend import frontend_files
-from terp.cli.scaffold_rules import RuleComments, manifest_rules, service_rules, table_rule
+from terp.cli.scaffold_rules import RuleComments, batch_writes, manifest_rules, service_rules, table_rule
 from terp.core.decisions import DecisionLevel
 
 
@@ -170,7 +170,7 @@ def _service_py(
     return f'''\
 """``{name}`` service — CRUD is inherited from ``{base}`` (audited, OCC, scoped).
 
-For an atomic batch, see ``write_transaction(session)`` in ``terp guide service``.
+{batch_writes(comments)}
 """
 
 from __future__ import annotations

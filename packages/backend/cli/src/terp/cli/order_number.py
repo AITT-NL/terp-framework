@@ -179,8 +179,8 @@ def propose(args):
         listing = before[10]
         # The module and router must agree on whether the app registers the module,
         # and the module, table and service on its decision level and on the release whose
-        # comments they have. A code-only module has the same text in both, so its list says
-        # which one wrote it: today's names its module.
+        # comments they have. A code-only module has the same table and manifest in both, so
+        # its service and its list say which one wrote it: today's list names its module.
         shape = next(
             (
                 (level, registered, comments)
