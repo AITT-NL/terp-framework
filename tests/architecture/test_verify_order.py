@@ -411,6 +411,32 @@ def test_a_program_that_starts_while_the_run_stops_is_ended_too(run) -> None:
     assert hanging.ends + again.ends == [_ENDED] * 2
 
 
+def test_a_program_that_was_started_while_we_looked_is_ended_too(monkeypatch) -> None:
+    """The one that started it is ended, so it has no parent of ours to find it by any more."""
+    source = """
+import subprocess, sys
+input()
+subprocess.Popen([sys.executable, "-c", "import time; print('there', flush=True); time.sleep(12); print('by itself')"])
+input()
+"""
+    look = programs._processes
+    with (
+        programs.ending_what_runs(threading.Event(), lambda _: None) as end,
+        subprocess.Popen([sys.executable, "-c", source], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as first,
+    ):
+
+        def look_too_early() -> list[tuple[int, int]]:
+            monkeypatch.setattr(programs, "_processes", look)
+            seen = look()
+            print(file=first.stdin, flush=True)
+            assert first.stdout.readline() == "there\n"
+            return seen
+
+        monkeypatch.setattr(programs, "_processes", look_too_early)
+        end()
+        assert first.stdout.read() == "", "the second one went on and ended by itself"
+
+
 def test_an_error_of_our_own_ends_a_program_that_hangs(run) -> None:
     hanging = Hanging()
 
@@ -477,7 +503,7 @@ def test_the_run_stops_before_its_programs_end(monkeypatch) -> None:
                 signal.raise_signal(signal.SIGINT)
             finally:
                 program.communicate("\n", timeout=PATIENCE)
-    assert seen == [True]
+    assert seen == [True, True], "halted, then ended"
 
 
 def test_who_asks_for_a_run_keeps_its_own_way_with_ctrl_c(run) -> None:

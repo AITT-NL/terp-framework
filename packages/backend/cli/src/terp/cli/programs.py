@@ -30,6 +30,12 @@ def _processes(proc: pathlib.Path = pathlib.Path("/proc")) -> list[tuple[int, in
     return found
 
 
+def _signal(processes: list[int], name: str) -> None:
+    for process in processes:
+        with suppress(OSError):  # it has ended
+            os.kill(process, getattr(signal, name))
+
+
 @contextmanager
 def ending_what_runs(stopping: Event, say: Callable[[str], None]) -> Iterator[Callable[[], None]]:
     """Give a function that ends every program started in here, with all that those started.
@@ -40,14 +46,20 @@ def ending_what_runs(stopping: Event, say: Callable[[str], None]) -> Iterator[Ca
     there = {process for process, parent in _processes() if parent == os.getpid()}
     asked = False
 
+    def ours() -> list[int]:
+        processes, found = _processes(), [os.getpid()]
+        for one in found:  # it grows on the way: the programs of a program follow it
+            found += [process for process, parent in processes if parent == one and process not in there]
+        return found[1:]
+
     def end() -> None:
-        processes = _processes()
-        ours = [os.getpid()]
-        for one in ours:  # it grows on the way: the programs of a program follow it
-            ours += [process for process, parent in processes if parent == one and process not in there]
-        for process in ours[1:]:
-            with suppress(OSError):  # it has ended
-                os.kill(process, signal.SIGKILL)
+        # One that starts another after we looked would leave it behind, with no parent to find it
+        # by. A halted program starts nothing, so halt them until no new one is there.
+        halted: list[int] = []
+        while new := [process for process in ours() if process not in halted]:
+            _signal(new, "SIGSTOP")
+            halted += new
+        _signal(halted, "SIGKILL")
 
     def interrupted(*_: object) -> None:
         nonlocal asked
