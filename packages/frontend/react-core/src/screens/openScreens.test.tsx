@@ -802,7 +802,7 @@ describe("a route that declares the kind of its value (ADR 0277)", () => {
   });
 
   it("is not judged where the screen joins the text of an example row to another value for a slug", async () => {
-    const api = { "/api/v1/articles/": { items: [{ id: ROW, year: 2026, name: "Example 1" }] } };
+    const api = { "/api/v1/articles/": { items: [{ id: ROW, year: 2026, name: "Example 1", unit: " ", none: "-" }] } };
     const Links = () => (
       <Page title="Links">
         <Link to={"/articles/2026-Example%201" as never}>Read</Link>
@@ -877,6 +877,24 @@ describe("a route that declares the kind of its value (ADR 0277)", () => {
       const List = () => <Page title="Links">{[0, 1, 2].map((place) => <Link key={place} to={`/orders/${place}` as never}>{`Row ${place}`}</Link>)}</Page>;
       const found = await open({ ...recovers(keeps().View), "/": List }, { views: { Older }, rows: [["/api/v1/orders/", ROW]] });
       expect(found).toMatchObject({ red: [], notes: [LEADS], own: 2, ownOpened: 2 });
+    });
+
+    it("is told once, also of a link that stands on every screen", async () => {
+      const Older = () => <Page title="Older link"><Link to={"/orders/3" as never}>Old</Link></Page>;
+      const found = await open(recovers(keeps().View, "uuid", { "/list": recovers(Home)["/"]! }), { views: { Older }, rows: [["/api/v1/orders/", ROW]] });
+      expect(found).toMatchObject({ red: [], notes: [LEADS], own: 3, ownOpened: 3 });
+    });
+
+    it("does not open that view with the text of an example row, for that text is made up", async () => {
+      const api = { "/api/v1/articles/": { items: [{ id: ROW, name: "Example 1" }] }, "/api/v1/old/Example 1": refused(422, "Not a number") };
+      const Links = () => <Page title="Links"><Link to={"/articles/Example%201" as never}>Read</Link><Asks path="/api/v1/articles/" /></Page>;
+      const Older = vi.fn(() => <Asks path="/api/v1/old/Example 1" title="Older" />);
+      const found = await open({ "/": Links, "/articles/:id": [keeps().View, { ...kind("slug"), invalidParamsView: "Older" }] }, { api, views: { Older }, rows: [["/api/v1/articles/", ROW]] });
+      expect(found).toMatchObject({ red: [], own: 2, ownOpened: 2 });
+      expect(found.notes).toEqual([
+        '"Read" (/articles/Example%201) on / (View0): a link gives /articles/:id a value for id that is no slug, so its screen does not open; not judged, that value is the text of an example row',
+      ]);
+      expect(Older).not.toHaveBeenCalled();
     });
 
     it("counts as opened only when its own view was", async () => {
