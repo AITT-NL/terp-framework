@@ -503,17 +503,19 @@ decision, 0001 onwards.
 
 - **An app does not start while a module uses a table that no module lists.** The record of who
   sees which rows is made from the services in `ModuleSpec.services`, so a table whose service was
-  left out stood in no record. The message names the service to add. A table that the module may not
-  list, such as one without owners that a background job reaches, does not stop the start, and
-  `terp inspect access` shows it as a warning. Terp looks at the loaded files of the app's own
-  modules, without their `tests`. A second service on a listed table needs no entry (ADR 0238).
+  left out stood in no record. The message names the service to add, and the module that holds the
+  model where several modules use the table. A table that the module may not list, such as one
+  without owners that a background job reaches, does not stop the start, and `terp inspect access`
+  shows it as a warning. Terp looks at the loaded files of the app's own modules, without their
+  `tests`. A second service on a listed table needs no entry (ADR 0238).
 
 - **Skipped checks give no assurance verdict.** `terp verify` says `ok (not applicable)`, and
   `"applicable": false` in the JSON, for a check of something the app does not use: a record of the
   authority, the business rules, the API or its reference that is not committed, route types,
   package boundaries, dependency hygiene, a deployment file, a client or a frontend test suite that
-  is not there. A missing record that the app requires still fails. The check of the API reference
-  needs a readable Git checkout.
+  is not there. A missing record that the app requires still fails, and so does a `deployment.json`
+  that is a folder or a link that leads to no file. The check of the API reference needs a readable
+  Git checkout.
 
 - **Create independent rows together.** `service.create_many(session, items)` groups standard
   inserts into flushes of up to 16 rows and commits once. A later refusal rolls back the
@@ -595,8 +597,9 @@ together when the app does not start. `uv run terp openapi` shows the whole mess
   declares no such field. Declare both in the body of the same class, or make `sortable` a
   `property`. A shared base that only names the order can leave `model` to its subclasses.
 - **The message says that a module "uses the table" of a service "and no module lists a service for
-  that table".** Add the service it names to `services=(...)` in the `ModuleSpec` of that module. When
-  the next start asks who sees the rows of that table, declare `row_access` on its model, as
+  that table".** Add the service it names to `services=(...)` in the `ModuleSpec` of the module it
+  names. List a table in one module only: with two there is no owner for its status moves. When the
+  next start asks who sees the rows of that table, declare `row_access` on its model, as
   `uv run terp guide ownership` shows. Where `authz-surface.json` is committed, its owner looks at
   the new rows, and then you write it again with
   `uv run terp inspect access --app app.main:build --format surface > authz-surface.json`.
@@ -611,6 +614,10 @@ together when the app does not start. `uv run terp openapi` shows the whole mess
 **`generated`**, and `architecture` with it: the production files of an app with
 `"build": "generated"` changed. Run `uv run terp deployment render`, commit the result and build the
 images again.
+
+**`deployment`**, and with it `architecture`, `locks` and the two checks below, can be red when
+`deployment.json` is a folder or a link that leads to no file. Until now the app then counted as one
+without a deploy declaration. Restore the file, or remove what stands in its place.
 
 **`deploy-safety`** and **`production-readiness`** now read the compose files that `deployment.json`
 names, with the overrides. When that is only `docker-compose.prod.yml`, nothing changes.
@@ -671,6 +678,9 @@ it, or remove both files from git to stop using the check.
 **`backend-tests`** runs your own tests. When `deployment` is red too, look first under "Every check
 that loads the app". These tests can have to change:
 
+- **A test that mounts one module** and stops with "uses the table", while the app itself starts. A
+  background job of another module reaches that table, so the module may not list it. Mount the
+  module with the job in the test as well: `create_app([module, nightly_module])`.
 - **A test that expects a 409 for an empty required field** now expects a 422 `required_value`.
 - **A test that expects a 500, or a 201, for a value that cannot be stored** expects the new answer,
   such as a 422 `value_not_storable`. A test that reads the 409's sentence for a check rule of the

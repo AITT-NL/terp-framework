@@ -262,15 +262,14 @@ def test_a_module_without_a_service_on_its_own_table_is_named(
         (warning,) = _warnings(*specs)["audit"]
         assert "background jobs reach module 'billing'" in warning
     else:
-        assert "add a service for it to services=(...) in the ModuleSpec of 'billing'" in refusal
+        assert "Add a service for it to services=(...) in the ModuleSpec of 'billing'" in refusal
 
 
 def test_modules_that_share_a_table_of_none_of_them_are_named_together(mount: Mount) -> None:
     specs = mount("audit", _Rates), mount("billing", _Rates), mount("quotes", _Rates)
     refusal = _start(*specs)
     assert refusal.count("billing__rate") == 1
-    assert "module 'audit' uses" in refusal and "'billing', 'quotes' use it as well" in refusal
-    assert "the ModuleSpec of one of them" in refusal
+    assert "in the ModuleSpec of one of the modules that use it: 'audit', 'billing', 'quotes'" in refusal
 
 
 def test_of_two_modules_that_share_a_table_the_one_that_can_list_it_is_named(mount: Mount) -> None:

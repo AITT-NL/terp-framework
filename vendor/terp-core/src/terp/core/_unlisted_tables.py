@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import ModuleType
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
+
+from sqlalchemy import Table
 
 from terp.core._requires_graph import _job_reach
 from terp.core.base_models import OwnedMixin
@@ -39,17 +41,26 @@ class UnlistedTable:
     module: str
     table: str
     service: str
-    #: Why the start would refuse the module if it listed the service; empty when it can.
+    #: Why the start would refuse the service if it was listed; empty when it can be.
     kept_out: str = ""
+    #: The mounted module whose package holds the model. It owns the table, so it lists it.
+    home: str = ""
+    #: The other modules that use the table and can list it, when none of them is its home.
+    others: tuple[str, ...] = ()
 
     def __str__(self) -> str:
         used = f"module {self.module!r} uses the table {self.table!r} through {self.service}"
         if self.kept_out:
-            return f"{used}. Its ModuleSpec cannot list that service: {self.kept_out}"
+            return f"{used}. That service cannot be listed: {self.kept_out}"
+        what, where = self.service.rpartition(".")[2], repr(self.module)
+        if self.home not in ("", self.module):
+            what, where = "a service for it", f"{self.home!r}, which holds its model"
+        elif self.others:
+            also = ", ".join(map(repr, self.others))
+            what, where = "a service for it", f"one of the modules that use it: {self.module!r}, {also}"
         return (
-            f"{used}, and no module lists a service for that table. Add "
-            f"{self.service.rpartition('.')[2]} to services=(...) in the ModuleSpec of "
-            f"{self.module!r} (terp guide access)"
+            f"{used}, and no module lists a service for that table. Add {what} to "
+            f"services=(...) in the ModuleSpec of {where} (terp guide access)"
         )
 
 
@@ -77,23 +88,29 @@ def _packages(
             yield spec, package, loaded[package + ".module"]
 
 
-def _services(file: ModuleType) -> Iterator[tuple[type[BaseService], type]]:
-    """The services a file defines itself, each with the table it binds."""
-    for value in tuple(vars(file).values()):
+def _services(file: ModuleType) -> Iterator[tuple[str, type[BaseService], type]]:
+    """The services a file defines itself: the name in the file, the class and its model."""
+    for name, value in tuple(vars(file).items()):
         # `isinstance(value, type)` is also true for an object that pretends to be a class.
         if not (issubclass(type(value), type) and value.__module__ == file.__name__):
             continue
         model = getattr(value, "model", None)
-        if issubclass(value, BaseService) and isinstance(model, type) and hasattr(model, "__table__"):
-            yield value, model
+        # A model can also be mapped on a select, which is no table to list.
+        table = getattr(model, "__table__", None)
+        if issubclass(value, BaseService) and isinstance(model, type) and isinstance(table, Table):
+            yield name, value, model
+
+
+def _within(name: str, package: str) -> bool:
+    return name == package or name.startswith(package + ".")
 
 
 def _kept_out(spec: ModuleSpec, service: type, model: type, reached_by_jobs: set[str]) -> str:
     """Why listing *service* is refused as well, by the check that would refuse it."""
     if spec.name in reached_by_jobs and not issubclass(model, OwnedMixin):
         return (
-            "background jobs reach this module, and those may only reach services whose rows "
-            "have an owner (terp guide jobs)"
+            f"background jobs reach module {spec.name!r}, and those may only reach services "
+            "whose rows have an owner (terp guide jobs)"
         )
     if spec.ownership is None:
         return ""
@@ -111,36 +128,64 @@ def unlisted_tables(
     With *at_first_start* those are the files that were loaded when the app first started.
     """
     loaded = {name: file for name, file in sys.modules.copy().items() if isinstance(file, ModuleType)}
-    listed = {id(getattr(service, "model", None)) for spec in specs for service in spec.services}
+    models = (getattr(service, "model", None) for spec in specs for service in spec.services)
+    listed = {id(getattr(model, "__table__", None)) for model in models}
     reached_by_jobs = {reached.name for _, reached in _job_reach(specs)}
-    found: dict[tuple[str, str], tuple[int, UnlistedTable]] = {}
-    for spec, package, manifest in _packages(specs, loaded):
+    packages = list(_packages(specs, loaded))
+    # For each table the entry of each module that uses it.
+    found: dict[str, dict[str, tuple[int, bool, UnlistedTable]]] = {}
+    for spec, package, manifest in packages:
         files = frozenset(
             name
             for name in loaded
-            if (name == package or name.startswith(package + "."))
-            and not _NOT_SERVED & set(name.removeprefix(package).split("."))
+            if _within(name, package) and not _NOT_SERVED & set(name.removeprefix(package).split("."))
         )
         if at_first_start:
             files = _at_first_start.setdefault(manifest, files)
         for name in files & loaded.keys():
-            for service, model in _services(loaded[name]):
-                if id(model) in listed:
+            for own_name, service, model in _services(loaded[name]):
+                if id(model.__table__) in listed:
                     continue
-                entry = UnlistedTable(
-                    spec.name,
-                    model.__table__.fullname,
-                    f"{name}.{service.__qualname__}",
-                    _kept_out(spec, service, model, reached_by_jobs),
+                homes = (other for other, held, _ in packages if _within(model.__module__, held))
+                home = next(homes, None)
+                kept_out = _kept_out(spec, service, model, reached_by_jobs) or (
+                    _kept_out(home, service, model, reached_by_jobs) if home else ""
                 )
-                # Of several services on one table, name the one the others derive from.
-                candidate = (len(service.__mro__), entry)
-                key = (entry.module, entry.table)
-                found[key] = min(found.get(key, candidate), candidate)
-    return sorted(entry for _, entry in found.values())
+                table = model.__table__.fullname
+                entry = UnlistedTable(
+                    spec.name, table, f"{name}.{own_name}", kept_out, home.name if home else ""
+                )
+                # Of several services on one table, name the one the others derive from, and a
+                # class that the file has under two names by its own.
+                candidate = (len(service.__mro__), own_name != service.__name__, entry)
+                uses = found.setdefault(table, {})
+                uses[spec.name] = min(uses.get(spec.name, candidate), candidate)
+    return sorted(
+        entry for uses in found.values() for entry in _to_list([use[-1] for use in uses.values()])
+    )
+
+
+def _to_list(uses: Sequence[UnlistedTable]) -> list[UnlistedTable]:
+    """Of the modules that use one table, the one that lists it.
+
+    A table that two modules list has no owner, and its status moves need one. So the message
+    asks it of one module, and of the one that holds the model where that is mounted.
+    """
+    if own := [use for use in uses if use.home == use.module]:
+        return own
+    if not (able := sorted(use for use in uses if not use.kept_out)):
+        return list(uses)
+    return [replace(able[0], others=tuple(use.module for use in able[1:]))]
 
 
 def unlisted_tables_refusal(specs: Sequence[ModuleSpec]) -> str | None:
     """Why the composition may not start: tables a module uses, and can list, but does not."""
     problems = [entry for entry in unlisted_tables(specs, at_first_start=True) if not entry.kept_out]
-    return "; ".join(map(str, problems)) or None
+    if not problems:
+        return None
+    # What jobs reach is known for the mounted modules only, so a part of an app can be refused
+    # for a table that the whole app may not list.
+    return "; ".join(map(str, problems)) + (
+        ". If the whole app starts and a test of one module does not, also mount the modules "
+        "whose background jobs reach it in that test"
+    )

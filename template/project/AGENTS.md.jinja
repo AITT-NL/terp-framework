@@ -427,8 +427,9 @@ Two boundaries are never autonomous agent decisions:
   inserts and `write_transaction(session)` for a mix of writes. Keep nested writes, durable
   audit and outbox records on that session.
   Generated CRUD does this already. A live authorization check must read the store.
-- Include a service for every table a module serves in `ModuleSpec.services`, including
+- Include a service for every table a module owns in `ModuleSpec.services`, including
   internal writes. Check the resulting rows with `uv run terp inspect access --app app.main:build` before review.
+  It warns of a table that the module may not list, such as one without owners that a background job reaches.
 - A completed idempotency key refuses replay by default. Use `idempotent_replay`
   only with a read-only dependency that authorizes disclosure of the original
   response under current access. See `uv run terp guide idempotency`.

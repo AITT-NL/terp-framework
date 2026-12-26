@@ -428,17 +428,18 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         if not apply_object_authz(type(entity), entity, audit_actor_ctx.get(), action):
             raise PermissionDeniedError()
 
-    def _save(
-        self, session: Session, entity: ModelT, action: AuditAction, *, _flush: bool = True,
-    ) -> ModelT:
+    def _save(self, session: Session, entity: ModelT, action: AuditAction) -> ModelT:
         """Stage a row with its audit record and the revisions of the rules that judged it.
 
         All custom mutations use this path. It stamps the actor, sets the owner on insert
         and authorizes edits of existing rows, including soft deletes (ADRs 0012, 0029).
         Every flush checks reference scope (ADR 0178). Only the outermost write or
-        write_transaction commits. A nested save flushes for constraint errors unless
-        create_many groups it with the next insert in the same transaction (ADR 0038).
+        write_transaction commits. A nested save flushes for constraint errors (ADR 0038).
         """
+        return self.__save(session, entity, action, flush=True)
+
+    def __save(self, session: Session, entity: ModelT, action: AuditAction, *, flush: bool) -> ModelT:
+        """:meth:`_save`, where ``create_many`` lets the last insert of a group flush them all."""
         state = sa_inspect(entity, raiseerr=False)
         if action is AuditAction.CREATED and state is not None and state.has_identity:
             # A caller-supplied audit action cannot turn an existing row into an
@@ -482,7 +483,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                     self._after_write(session, entity, action)
                 held |= _personal_in_flight(session, entity)
                 if not outermost:
-                    if _flush:
+                    if flush:
                         session.flush()
                     return entity
                 commit_validation.commit(session)
@@ -603,13 +604,12 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
         entity = self.model(**self._dump(data))
         return self._save(session, entity, AuditAction.CREATED)
 
-    def create_many(
-        self, session: Session, items: Iterable[CreateT], *, batch_size: int = 16,
-    ) -> list[ModelT]:
+    def create_many(self, session: Session, items: Iterable[CreateT], *, batch_size: int = 16) -> list[ModelT]:
         """Create independent rows in order and commit once, or join the caller's transaction.
 
-        Group flushes only for the standard insert. Overrides may need the previous
-        insert visible immediately. Hooks, rules and queries may also flush earlier.
+        Group flushes only for the standard insert. Overrides may need the previous insert
+        visible immediately. Hooks, rules and queries may also flush earlier. Its own commit
+        expires the rows, so reading one queries it. In a ``write_transaction`` it does not.
         """
         if batch_size < 1:
             raise ValueError("batch_size must be positive")
@@ -630,7 +630,7 @@ class BaseService(Generic[ModelT, CreateT, UpdateT]):
                 for index, item in enumerate(group, 1):
                     entity = self.model(**self._dump(item))
                     last = index == len(group)
-                    rows.append(self._save(session, entity, AuditAction.CREATED, _flush=last))
+                    rows.append(self.__save(session, entity, AuditAction.CREATED, flush=last))
         return rows
 
     def update(self, session: Session, entity_id: uuid.UUID, data: UpdateT) -> ModelT:
