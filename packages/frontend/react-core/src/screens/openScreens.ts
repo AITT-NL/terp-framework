@@ -125,7 +125,11 @@ const HEARD = " (heard on this screen, and it can come from one before it)";
 const GUESS = ". That may be the id of something else: a link on a screen leads this check to the right one";
 const START = "the start of the app";
 export const PROFILE = "/profile";
+/** The page to work in another tenant, which the framework has beside the profile. */
+const SWITCH_TENANT = "/switch-tenant";
 const PACKAGED = "terp-admin";
+/** What the packaged areas for tenants ask for. An app without tenants does not have those areas. */
+const FOR_TENANTS = /^terp\.(tenants|members)\./;
 
 export const marked = (name: string): string => `[data-terp="${name}"]`;
 const SKELETON = marked("dataview-skeleton");
@@ -326,7 +330,7 @@ export class Round {
       found.done = true;
       return;
     }
-    this.routes = routesOf();
+    this.routes = routesOf(given.api.hasTenants);
     found.own = this.routes.filter((route) => route.own).length;
     this.checkMenus();
     const first = this.routeAt("/");
@@ -824,9 +828,12 @@ function asWords(call: Call): string {
   return `${answer}: no operation of the API ${call.status === 405 ? `at this address takes ${call.method}` : "has this address"}`;
 }
 
-function routesOf(): Route[] {
-  const routes = watched.manifests.flatMap((module) => module.routes.map((route) => ({ ...route, module: module.name, own: module.name !== PACKAGED })));
-  if (!routes.some((route) => route.path === PROFILE)) routes.push({ path: PROFILE, view: "profile", module: PACKAGED, own: false });
+function routesOf(hasTenants: boolean): Route[] {
+  const routes = watched.manifests
+    .flatMap((module) => module.routes.map((route) => ({ ...route, module: module.name, own: module.name !== PACKAGED })))
+    .filter(({ own, permission }) => own || hasTenants || !FOR_TENANTS.test(permission ?? ""));
+  const builtIn = [{ path: PROFILE, view: "profile" }, ...(hasTenants ? [{ path: SWITCH_TENANT, view: "switch-tenant" }] : [])];
+  for (const one of builtIn) if (!routes.some(({ path }) => path === one.path)) routes.push({ ...one, module: PACKAGED, own: false });
   return routes.map(({ path, view, module, role, permission, search, own, params, invalidParamsView }) => {
     const asked = [role && `role "${role}"`, permission && `permission "${permission}"`].filter(Boolean).join(" and ");
     return {

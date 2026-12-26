@@ -98,6 +98,8 @@ customers.
   another one loads the page again, so no screen shows a row of the one before. A tenant that is refused is asked
   about once: the page starts again in the one that is left, or asks where to work.
 - The screens call a tenant an organisation. That is a text like every other, which an app replaces.
+- `terp verify` opens the screens for tenants only in an app that has them (`frontend-screens`, ADR 0257). In
+  another app nobody has the right to open them, and that is no fault of the app.
 
 ## Alternatives considered
 
