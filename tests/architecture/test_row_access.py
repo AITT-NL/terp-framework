@@ -642,7 +642,9 @@ def test_composition_refuses_an_internal_service_missing_from_the_record(
     mount(_Shareds)
     # A same-named spec in another app does not inherit this package's classes.
     create_app([ModuleSpec(name="drafts", policy=Policy.default())])
-    other = ModuleOwnership(package, ModuleType(registry.__name__), "drafts")
+    elsewhere = ModuleType(registry.__name__)
+    elsewhere.LEGACY_TABLES = registry.LEGACY_TABLES
+    other = ModuleOwnership(package, elsewhere, "drafts")
     create_app([ModuleSpec(name="drafts", policy=Policy.default(), ownership=other)])
 
 

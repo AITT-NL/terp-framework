@@ -127,7 +127,14 @@ def test_a_job_that_reaches_the_module_counts_as_well(mount: Mount) -> None:
     rates = mount("billing", _Rates)
     nightly = mount("nightly", jobs=(_JOB,), requires=("billing",))
     assert _start(rates, nightly) == ""
-    assert "background jobs" in _warnings(rates, nightly)["billing"][0]
+    warnings = _warnings(rates, nightly)
+    assert "background jobs" in warnings["billing"][0] and warnings["nightly"] == []
+
+
+def test_modules_with_jobs_that_require_each_other_get_an_answer(mount: Mount) -> None:
+    rates = mount("billing", requires=("nightly",))
+    nightly = mount("nightly", jobs=(_JOB,), requires=("billing",))
+    assert "cycle" in _start(rates, nightly)
 
 
 def test_a_table_with_owners_is_listed_beside_a_job(mount: Mount) -> None:
@@ -140,8 +147,9 @@ def test_a_table_that_another_module_lists_is_in_the_report(mount: Mount, owned:
     """A service of its own on a capability's table, or on that of a module it requires."""
     owner = mount("billing", _Rates, owned=owned, services=(_Rates,))
     reader = mount("quotes", _Rates, owned=owned, requires=("billing",))
-    assert _start(owner, reader) == ""
-    assert _warnings(owner, reader) == {"billing": [], "quotes": []}
+    for specs in ((owner, reader), (reader, owner)):
+        assert _start(*specs) == ""
+        assert _warnings(*specs) == {"billing": [], "quotes": []}
 
 
 def test_a_table_of_another_module_that_nobody_lists_is_named_in_the_report(mount: Mount) -> None:
@@ -153,12 +161,49 @@ def test_a_table_of_another_module_that_nobody_lists_is_named_in_the_report(moun
     assert "'billing__rate'" in warning and "belongs to 'quotes'" in warning
 
 
-def test_a_test_double_is_not_a_table_the_app_serves(mount: Mount) -> None:
-    assert _start(mount("billing", _Rates, file="tests.test_rates")) == ""
+@pytest.mark.parametrize("file", ["tests.test_rates", "migrations.fill"])
+def test_a_test_or_a_migration_serves_no_table(mount: Mount, file: str) -> None:
+    assert _start(mount("billing", _Rates, file=file)) == ""
 
 
-def test_a_module_in_a_folder_with_another_name_is_looked_at(mount: Mount) -> None:
-    assert "RatesService" in _start(mount("billing", _Rates, name="invoicing"))
+@pytest.mark.parametrize("owned", [True, False])
+def test_a_module_in_a_folder_with_another_name_is_looked_at(mount: Mount, owned: bool) -> None:
+    assert "Add RatesService" in _start(mount("billing", _Rates, name="invoicing", owned=owned))
+
+
+@pytest.mark.parametrize("older_first", [True, False])
+@pytest.mark.parametrize(("name", "said"), [("billing", "Add RatesService"), ("invoicing", "")])
+def test_a_module_that_two_files_hold_is_the_one_of_the_folder_with_its_name(
+    mount: Mount, monkeypatch: pytest.MonkeyPatch, name: str, said: str, older_first: bool
+) -> None:
+    """Which file is loaded first decides nothing. Without a folder of that name it is neither."""
+    older = ModuleType("shop.modules.accounts.module")
+    if older_first:
+        monkeypatch.setitem(sys.modules, older.__name__, older)
+    older.module = mount("billing", _Rates, name=name)
+    monkeypatch.setitem(sys.modules, older.__name__, older)
+    refusal = _start(older.module)
+    assert said in refusal and bool(refusal) is bool(said)
+
+
+def test_one_service_is_named_for_a_table_the_one_the_others_derive_from(mount: Mount) -> None:
+    spec = mount("billing", _Rates)
+    code = sys.modules["shop.modules.billing.service"]
+    for name in ("AllRates", "ZeroRates"):
+        setattr(code, name, type(name, (code.RatesService,), {"__module__": code.__name__}))
+    refusal = _start(spec)
+    assert "Add RatesService to" in refusal and refusal.count("billing__rate") == 1
+
+
+def test_an_object_that_pretends_to_be_a_class_is_not_a_service(mount: Mount) -> None:
+    class Stand:
+        __class__ = property(lambda self: type)
+
+    spec = mount("billing")
+    code = sys.modules["shop.modules.billing.service"]
+    code.stand = Stand()
+    code.stand.__module__ = code.__name__
+    assert _start(spec) == ""
 
 
 def test_what_is_loaded_later_does_not_stop_the_next_start(
