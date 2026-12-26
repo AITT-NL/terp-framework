@@ -12,16 +12,16 @@ requires-python = ">=3.13"
 # instead: `UV_FIND_LINKS=/path/to/terp-wheels uv sync` (the platform repo's
 # template-acceptance CI job installs exactly this way).
 dependencies = [
-    "terp-core==0.54.0",
-    "terp-cli==0.54.0",
-    "terp-migrations==0.54.0",
+    "terp-core==0.55.0",
+    "terp-cli==0.55.0",
+    "terp-migrations==0.55.0",
     # Base profile: secure-by-default auth + identity + admin + audit.
-    "terp-cap-auth==0.54.0",
-    "terp-cap-identity==0.54.0",
-    "terp-cap-users==0.54.0",
-    "terp-cap-groups==0.54.0",
-    "terp-cap-access==0.54.0",
-    "terp-cap-audit==0.54.0",
+    "terp-cap-auth==0.55.0",
+    "terp-cap-identity==0.55.0",
+    "terp-cap-users==0.55.0",
+    "terp-cap-groups==0.55.0",
+    "terp-cap-access==0.55.0",
+    "terp-cap-audit==0.55.0",
     # The ASGI server and the PostgreSQL driver are RUNTIME dependencies, so uv.lock pins
     # them with everything else and the production image installs exactly that version
     # (`uv sync --locked --no-dev`, Dockerfile.prod): what ships is what the gate audited.
@@ -31,19 +31,19 @@ dependencies = [
     "psycopg[binary]>=3.2",
 {%- if use_files %}
     # File uploads: streamed storage + admin surface (auto-discovered, ADR 0056).
-    "terp-cap-files==0.54.0",
+    "terp-cap-files==0.55.0",
 {%- endif %}
 {%- if use_sso %}
     # Single sign-on via OIDC (ADR 0058) — wired in app/auth.py, enabled by OIDC_* env.
-    "terp-cap-oidc==0.54.0",
+    "terp-cap-oidc==0.55.0",
 {%- endif %}
 {%- if use_events %}
     # Domain events: typed catalog + in-process dispatch (ADR 0008).
-    "terp-cap-eventbus==0.54.0",
+    "terp-cap-eventbus==0.55.0",
 {%- endif %}
 {%- if use_realtime %}
     # Realtime: typed, policy-gated SSE + WebSocket channels (auto-discovered).
-    "terp-cap-realtime==0.54.0",
+    "terp-cap-realtime==0.55.0",
 {%- endif %}
 ]
 
@@ -72,7 +72,7 @@ dependencies = [
 # ty is what the backend-calls check runs (ADR 0256): it finds a Python call that leaves out
 # what its function needs. The check hands ty its own settings, so a [tool.ty] here is for
 # your editor alone. The range is the one the check takes: a framework release moves it.
-dev = ["pytest>=8.0", "httpx2>=2.0", "pytest-cov>=5.0", "terp-arch==0.54.0", "terp-cap-egress==0.54.0", "ruff>=0.6", "deptry>=0.20", "mutmut>=3.10.0,<4", "ty>=1.5.0,<1.6"]
+dev = ["pytest>=8.0", "httpx2>=2.0", "pytest-cov>=5.0", "terp-arch==0.55.0", "terp-cap-egress==0.55.0", "ruff>=0.6", "deptry>=0.20", "mutmut>=3.10.0,<4", "ty>=1.5.0,<1.6"]
 
 # deptry: is every distribution this project imports one it declares? The
 # question no Terp rule can answer -- mapping an import name to a distribution
@@ -144,7 +144,7 @@ addopts = "-q"
 # runtime it installed itself -- never on one a stray import installed at collection
 # time. A new project starts clean, which is the one cheap moment to adopt it; turning
 # it off later means accepting that a suite can be green together and red alone.
-required_plugins = ["terp-core==0.54.0"]
+required_plugins = ["terp-core==0.55.0"]
 terp_strict_isolation = true
 
 # The delegated generic AppSec baseline (ADR 0085): ruff's bandit-derived `S`

@@ -4,18 +4,18 @@ build-backend = "hatchling.build"
 
 [project]
 name = "terp-cli"
-version = "0.54.0"
+version = "0.55.0"
 description = "Terp command-line tool — inspect, scaffolding, migrations, checks, api-docs."
 requires-python = ">=3.13"
 license = "Apache-2.0"
 dependencies = [
-    "terp-core==0.54.0",
+    "terp-core==0.55.0",
     # `terp migrate` delegates to terp-migrations (lazily imported), keeping Alembic
     # off the path for `terp inspect` / `terp guide` while making migrations work.
-    "terp-migrations==0.54.0",
+    "terp-migrations==0.55.0",
     # `terp guide rules` projects the live rule registry; terp-arch is imported lazily
     # (only when that topic is rendered), so it stays off the common `terp guide` path.
-    "terp-arch==0.54.0",
+    "terp-arch==0.55.0",
     # Inspect JS, JSX and TypeScript as data without running the app or requiring Node.
     "tree-sitter>=0.25,<0.28",
     "tree-sitter-typescript>=0.23.2,<0.24",
@@ -36,11 +36,11 @@ dependencies = [
 # or a scheduler engine into apps that only use inspect/check/migrate. Deployments can select
 # one process role, while `jobs` is the convenient complete jobs-process bundle.
 [project.optional-dependencies]
-worker = ["terp-cap-outbox==0.54.0"]
-scheduler = ["terp-cap-scheduler-apscheduler==0.54.0"]
+worker = ["terp-cap-outbox==0.55.0"]
+scheduler = ["terp-cap-scheduler-apscheduler==0.55.0"]
 jobs = [
-    "terp-cap-outbox==0.54.0",
-    "terp-cap-scheduler-apscheduler==0.54.0",
+    "terp-cap-outbox==0.55.0",
+    "terp-cap-scheduler-apscheduler==0.55.0",
 ]
 # `terp release` and `terp promote` (ADR 0187): the DSSE signature (cryptography), the lock's
 # markers (packaging), and the one declared way to a registry, an index and the vulnerability
@@ -48,7 +48,7 @@ jobs = [
 # them both commands refuse to run, and never skip a verification.
 release = [
     "cryptography>=46",
-    "terp-cap-egress==0.54.0",
+    "terp-cap-egress==0.55.0",
 ]
 
 [project.entry-points."terp.testing"]
