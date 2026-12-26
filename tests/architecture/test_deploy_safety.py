@@ -20,12 +20,10 @@ import pathlib
 
 import yaml
 
-from terp.cli.deploy_safety import (
-    ALLOW_FIELD,
-    DEPLOY_PROFILES,
-    audit,
-    run_deploy_safety_check,
-)
+from terp.cli.deploy_safety import ALLOW_FIELD, audit, run_deploy_safety_check
+from terp.cli.deployed_profile import DEFAULT_PROFILE
+
+from .deployment_fixtures import profile, project, seed
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -33,7 +31,7 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 def _app(tmp_path: pathlib.Path, compose: dict) -> pathlib.Path:
     root = tmp_path / "app"
     root.mkdir(exist_ok=True)
-    (root / DEPLOY_PROFILES[0]).write_text(yaml.safe_dump(compose), encoding="utf-8")
+    (root / DEFAULT_PROFILE).write_text(yaml.safe_dump(compose), encoding="utf-8")
     return root
 
 
@@ -349,7 +347,7 @@ def test_the_check_reads_the_deployment_profile_and_says_so(tmp_path) -> None:
     code, output = run_deploy_safety_check(root)
 
     assert code == 0
-    assert DEPLOY_PROFILES[0] in output
+    assert DEFAULT_PROFILE in output
 
 
 def test_an_unparsable_deployment_profile_is_refused_rather_than_skipped(
@@ -357,7 +355,7 @@ def test_an_unparsable_deployment_profile_is_refused_rather_than_skipped(
 ) -> None:
     root = tmp_path / "app"
     root.mkdir()
-    (root / DEPLOY_PROFILES[0]).write_text("services: [oh: no: yes", encoding="utf-8")
+    (root / DEFAULT_PROFILE).write_text("services: [oh: no: yes", encoding="utf-8")
 
     assert run_deploy_safety_check(root)[0] == 1
 
@@ -457,3 +455,122 @@ def test_a_service_built_from_a_dockerfile_names_no_image_family() -> None:
     }
 
     assert _invariants(compose) == ["literal-secret"]
+
+
+# --- which files are the deployment ----------------------------------------
+
+
+def _declared(file: str, *overrides: str) -> dict:
+    declaration = seed()
+    declaration["compose"] = {"file": file, **({"overrides": list(overrides)} if overrides else {})}
+    return declaration
+
+
+_LITERAL = {"services": {"api": {"environment": {"SECRET_KEY": "hunter2-and-more"}}}}
+
+
+def test_the_file_the_declaration_names_is_the_one_that_is_read(tmp_path) -> None:
+    """A deploy tool runs what ``deployment.json`` names. The template's file beside it may be
+    a leftover, and a green about that one says nothing about what ships."""
+    root = project(
+        tmp_path,
+        _declared("deploy/compose.yml"),
+        files={"deploy/compose.yml": yaml.safe_dump(_LITERAL)},
+    )
+
+    code, output = run_deploy_safety_check(root)
+
+    assert code == 1, output
+    assert "[literal-secret]" in output and "SECRET_KEY" in output
+    assert "deploy/compose.yml" in output
+
+
+def test_a_port_that_an_override_publishes_is_exposure(tmp_path) -> None:
+    """The override names no image, so on its own it is no datastore. The merged service is."""
+    root = project(
+        tmp_path,
+        _declared(DEFAULT_PROFILE, "deploy/ports.yml"),
+        files={"deploy/ports.yml": yaml.safe_dump({"services": {"db": {"ports": ["5432:5432"]}}})},
+    )
+
+    code, output = run_deploy_safety_check(root)
+
+    assert code == 1, output
+    assert "[published-datastore]" in output and "5432:5432" in output
+
+
+def test_a_port_that_an_override_takes_away_is_not(tmp_path) -> None:
+    compose = profile()
+    compose["services"]["db"]["ports"] = ["5432:5432"]
+    root = project(
+        tmp_path,
+        _declared(DEFAULT_PROFILE, "deploy/closed.yml"),
+        compose,
+        files={"deploy/closed.yml": "services:\n  db:\n    ports: !reset []\n"},
+    )
+
+    code, output = run_deploy_safety_check(root)
+
+    assert code == 0, output
+    assert f"{DEFAULT_PROFILE} + deploy/closed.yml" in output
+
+
+def test_a_credential_that_an_override_replaces_is_still_in_the_file(tmp_path) -> None:
+    """It does not ship, and it is in version control for ever, which is what this refuses."""
+    compose = profile()
+    compose["services"]["api"]["environment"]["SECRET_KEY"] = "hunter2-and-more"
+    fixed = {"services": {"api": {"environment": {"SECRET_KEY": "${SECRET_KEY:?}"}}}}
+    root = project(
+        tmp_path,
+        _declared(DEFAULT_PROFILE, "deploy/fixed.yml"),
+        compose,
+        files={"deploy/fixed.yml": yaml.safe_dump(fixed)},
+    )
+
+    code, output = run_deploy_safety_check(root)
+
+    assert code == 1, output
+    assert f"sets SECRET_KEY to a literal value in {DEFAULT_PROFILE}" in output
+
+
+def test_an_accepted_risk_holds_in_every_file_of_the_profile(tmp_path) -> None:
+    compose = profile()
+    compose["services"]["api"][ALLOW_FIELD] = {"literal-secret": "a demo with invented data"}
+    root = project(
+        tmp_path,
+        _declared(DEFAULT_PROFILE, "deploy/demo.yml"),
+        compose,
+        files={"deploy/demo.yml": yaml.safe_dump(_LITERAL)},
+    )
+
+    assert run_deploy_safety_check(root)[0] == 0
+
+
+def test_a_declared_file_that_is_not_there_is_not_nothing_to_check(tmp_path) -> None:
+    root = project(tmp_path, _declared("deploy/compose.yml"))
+
+    code, output = run_deploy_safety_check(root)
+
+    assert code == 1, output
+    assert '"deploy/compose.yml" does not exist' in output
+
+
+def test_a_declaration_that_cannot_be_read_names_the_check_that_says_why(tmp_path) -> None:
+    root = project(tmp_path, "{")
+
+    code, output = run_deploy_safety_check(root)
+
+    assert code == 1, output
+    assert "deployment.json" in output and "terp verify --only deployment" in output
+
+
+def test_an_unmanaged_deployment_keeps_the_check_of_the_template_file(tmp_path) -> None:
+    """The declaration says that no tool can drive the deploy, and names no file. A compose
+    file that is there is checked as it always was."""
+    unmanaged = {"unmanaged": True, "reason": "deployed by hand"}
+    root = project(tmp_path, unmanaged, _LITERAL)
+    assert run_deploy_safety_check(root)[0] == 1
+
+    (root / DEFAULT_PROFILE).unlink()
+    code, output = run_deploy_safety_check(root)
+    assert code == 0 and "nothing to check" in output

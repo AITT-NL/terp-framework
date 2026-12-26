@@ -52,15 +52,11 @@ from __future__ import annotations
 
 import pathlib
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-import yaml
-
-#: The deployment profile the template generates. An app with none of these
-#: passes as a no-op, like every other generator-backed check: adopting the
-#: toolchain must never redden a gate over a file the app does not have.
-DEPLOY_PROFILES = ("docker-compose.prod.yml",)
+from terp.cli.deployed_profile import DEFAULT_PROFILE, deployed_profile
 
 #: The Compose extension field carrying an accepted risk. ``x-`` prefixed
 #: fields are ignored by Compose itself, so the escape costs nothing at runtime.
@@ -183,8 +179,16 @@ def _names_a_secret(key: str) -> bool:
     return any(hint in upper for hint in SECRET_NAME_HINTS)
 
 
-def audit(compose: dict[str, Any]) -> list[Finding]:
+def audit(
+    compose: dict[str, Any], files: Mapping[str, dict[str, Any]] | None = None
+) -> list[Finding]:
     """Check one parsed deployment profile against the envelope.
+
+    *compose* is what runs, so a port counts when the merged profile publishes it. *files*
+    is what is written, by file name: a credential counts in every file that holds one,
+    because an override that replaces it takes it out of the deployment and not out of
+    version control. A risk that is accepted anywhere in the profile is accepted for the
+    service, and without *files* the profile is its own one file.
 
     Pure, so the whole envelope is testable without a filesystem -- and so it can
     later be run against a *resolved* plan (``docker compose config``) rather
@@ -192,17 +196,22 @@ def audit(compose: dict[str, Any]) -> list[Finding]:
     can satisfy a file and still deploy something dangerous, because the danger
     is in the rendered result.
     """
+    services = _services(compose)
+    findings: list[Finding] = []
+    for name, service in services.items():
+        findings.extend(_datastore_exposure(name, service))
+    for file, written in ({"": compose} if files is None else files).items():
+        for name, service in _services(written).items():
+            if not _allowed(services.get(name, {}), "literal-secret"):
+                findings.extend(_literal_secrets(name, service, f" in {file}" if file else ""))
+    return findings
+
+
+def _services(compose: dict[str, Any]) -> dict[str, dict[str, Any]]:
     services = compose.get("services")
     if not isinstance(services, dict):
-        return []
-    findings: list[Finding] = []
-    for name in sorted(services):
-        service = services[name]
-        if not isinstance(service, dict):
-            continue
-        findings.extend(_datastore_exposure(name, service))
-        findings.extend(_literal_secrets(name, service))
-    return findings
+        return {}
+    return {name: services[name] for name in sorted(services) if isinstance(services[name], dict)}
 
 
 def _datastore_exposure(name: str, service: dict[str, Any]) -> list[Finding]:
@@ -229,17 +238,16 @@ def _datastore_exposure(name: str, service: dict[str, Any]) -> list[Finding]:
     ]
 
 
-def _literal_secrets(name: str, service: dict[str, Any]) -> list[Finding]:
-    excused = _allowed(service, "literal-secret")
+def _literal_secrets(name: str, service: dict[str, Any], where: str) -> list[Finding]:
     findings: list[Finding] = []
     for key, value in sorted(_environment(service).items()):
-        if not _names_a_secret(key) or not value.strip() or excused:
+        if not _names_a_secret(key) or not value.strip():
             continue
         if "${" not in value:
             findings.append(
                 Finding(
                     "literal-secret",
-                    f"Service {name!r} sets {key} to a literal value.",
+                    f"Service {name!r} sets {key} to a literal value{where}.",
                     "A credential written into a compose file is a credential "
                     "in version control, in every clone of it, and in its whole "
                     f"history. Take it from the environment instead: "
@@ -258,7 +266,7 @@ def _literal_secrets(name: str, service: dict[str, Any]) -> list[Finding]:
                 Finding(
                     "literal-secret",
                     f"Service {name!r} gives {key} the fallback value "
-                    f"{weak[0]!r}.",
+                    f"{weak[0]!r}{where}.",
                     "A default credential is a literal credential that looks "
                     "like an interpolation, and it is the version of this "
                     f"mistake that survives review. Use ``${{{key}:?{key} is "
@@ -270,29 +278,20 @@ def _literal_secrets(name: str, service: dict[str, Any]) -> list[Finding]:
 
 
 def run_deploy_safety_check(project_root: pathlib.Path) -> tuple[int, str]:
-    """The ``deploy-safety`` verify runner: ``(exit_code, output)``."""
-    profiles = [
-        path
-        for path in (project_root / name for name in DEPLOY_PROFILES)
-        if path.is_file()
-    ]
-    if not profiles:
-        return 0, (
-            "no deployment profile found "
-            f"({', '.join(DEPLOY_PROFILES)}) - nothing to check"
-        )
-    findings: list[Finding] = []
-    for path in profiles:
-        try:
-            compose = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        except (OSError, yaml.YAMLError) as exc:
-            return 1, _render([Finding("unreadable", f"{path.name}: {exc}")])
-        findings.extend(audit(compose))
+    """The ``deploy-safety`` verify runner: ``(exit_code, output)``.
+
+    An app that deploys no compose file passes as a no-op, like every other
+    generator-backed check: adopting the toolchain must never redden a gate over a
+    file the app does not have.
+    """
+    profile = deployed_profile(project_root)
+    if profile is None:
+        return 0, f"no deployment profile found ({DEFAULT_PROFILE}) - nothing to check"
+    if profile.problem:
+        return 1, _render([Finding("unreadable", profile.problem)])
+    findings = audit(profile.compose, profile.files)
     if not findings:
-        return 0, (
-            f"{', '.join(path.name for path in profiles)}: no datastore is "
-            "published and no credential is literal"
-        )
+        return 0, f"{profile.label}: no datastore is published and no credential is literal"
     return 1, _render(findings)
 
 

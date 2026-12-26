@@ -31,14 +31,12 @@ Independent of declared work, ``compose.runtime-role.yml`` must not name a servi
 profile does not define: Compose refuses that stack. It is how a generated build meets a
 template update whose overlay names a ``worker`` its own profile has not rendered yet.
 
-Only ``docker-compose.prod.yml`` and that overlay are read, with the Compose-aware loader of
-``terp.arch.deployment.profile`` (its ``!reset`` and ``!override`` tags), as ``deploy-safety``
-reads the one file: not the ``compose.file`` or ``compose.overrides`` a ``deployment.json``
-may name, so a worker added in an override reads as missing. A project with no
-``docker-compose.prod.yml`` is deployed some other way, and which process runs its work is
-the deploy tool's business (ADR 0184): a note, never a red. A file that does not parse is a
-red, as in ``deploy-safety``, and so is one that holds no mapping, which the loader refuses
-as Compose would; one with no services runs none.
+The profile is what ``deployment.json`` names, its overrides merged over it, or
+``docker-compose.prod.yml`` where nothing is declared (:mod:`terp.cli.deployed_profile`), as
+``deploy-safety`` reads it. A project with neither is deployed some other way, and which
+process runs its work is the deploy tool's business (ADR 0184): a note, never a red. A file
+that does not parse is a red, as in ``deploy-safety``, and so is one that holds no mapping,
+which the loader refuses as Compose would; one with no services runs none.
 """
 
 from __future__ import annotations
@@ -48,12 +46,16 @@ import pathlib
 import re
 import shlex
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
+from terp.cli.deployed_profile import (
+    DEFAULT_PROFILE,
+    DeployedProfile,
+    deployed_profile,
+    read_compose,
+)
 from terp.core import ControlPlane
-
-#: The production profile read for the processes, the file ``deploy-safety`` audits.
-PROD_PROFILE = "docker-compose.prod.yml"
 
 #: The overlay that gives the profile's services the runtime role (ADR 0227).
 RUNTIME_ROLE_OVERLAY = "compose.runtime-role.yml"
@@ -176,16 +178,6 @@ def _runs(service: dict[str, Any]) -> set[str]:
     return found
 
 
-def _load(path: pathlib.Path) -> tuple[dict[str, Any], str | None]:
-    from terp.arch.deployment.profile import profile_from_text
-
-    compose, findings = profile_from_text(path.read_text(encoding="utf-8"), path.name)
-    if not findings:
-        return compose, None
-    said = " ".join(findings[0].message.removeprefix("compose.file ").split())
-    return {}, f"profile: what {path.name} deploys cannot be established: {said}"
-
-
 def _services(compose: dict[str, Any]) -> dict[str, Any]:
     services = compose.get("services")
     return services if isinstance(services, dict) else {}
@@ -220,22 +212,34 @@ def _remedy(role: str, *, terp: bool = True, celery: bool = False, install: bool
     return " ".join(said)
 
 
-def _overlay_problem(project_root: pathlib.Path, services: dict[str, Any]) -> str | None:
-    """The services the runtime-role overlay names and the profile does not define."""
+def _overlay_problem(project_root: pathlib.Path, profile: DeployedProfile) -> str | None:
+    """The services the runtime-role overlay names and the profile does not define.
+
+    A declaration may list the overlay among its overrides, which merges it into the
+    profile, so what it names itself defines nothing.
+    """
     path = project_root / RUNTIME_ROLE_OVERLAY
     if not path.is_file():
         return None
-    overlay, unreadable = _load(path)
-    missing = [name for name in _services(overlay) if name not in services]
-    if unreadable or not missing:
-        return unreadable
+    overlay, unreadable = read_compose(path)
+    if unreadable:
+        return f"profile: {unreadable}"
+    defined = {
+        service
+        for name, compose in profile.files.items()
+        if name != RUNTIME_ROLE_OVERLAY
+        for service in _services(compose)
+    }
+    missing = [name for name in _services(overlay) if name not in defined]
+    if not missing:
+        return None
     listed = ", ".join(f"`{name}`" for name in missing)
     return (
-        f"profile: {RUNTIME_ROLE_OVERLAY} names {listed}, which {PROD_PROFILE} does not "
+        f"profile: {RUNTIME_ROLE_OVERLAY} names {listed}, which {profile.label} does not "
         f'define, so Compose refuses the stack (service "{missing[0]}" has neither an image '
         'nor a build context specified). Under "build": "generated", declare the missing '
         'units in deployment.json and run `uv run terp deployment render`; under "build": '
-        f'"own", re-render the template (`copier update`), add the services to {PROD_PROFILE}, '
+        f'"own", re-render the template (`copier update`), add the services to {profile.label}, '
         "or point the overlay at your own service names and remove its entries for services "
         "you do not run."
     )
@@ -245,30 +249,41 @@ def _runners(*named: tuple[str, bool]) -> str:
     return " or ".join(name for name, present in named if present)
 
 
-def _worker_problem(jobs: Sequence[str], *, outbox: bool, celery: bool) -> str:
+def _worker_problem(label: str, jobs: Sequence[str], *, outbox: bool, celery: bool) -> str:
     runners = _runners(("`terp jobs worker --forever`", outbox), ("a Celery worker", celery))
     return (
         f"jobs: the control plane declares {len(jobs)} job(s) ({_named(jobs)}) and no service "
-        f"in {PROD_PROFILE} runs {runners}, so a job enqueued on the app's durable queue is "
+        f"in {label} runs {runners}, so a job enqueued on the app's durable queue is "
         "never run, and nothing at boot says so. "
         + _remedy("worker", terp=outbox, celery=celery)
     )
 
 
-def _scheduler_problem(schedules: Sequence[str], *, apscheduler: bool) -> str:
+def _scheduler_problem(label: str, schedules: Sequence[str], *, apscheduler: bool) -> str:
     return (
         f"schedules: the control plane declares {len(schedules)} schedule(s) "
-        f"({_named(schedules)}) and no service in {PROD_PROFILE} runs `terp jobs scheduler`, "
+        f"({_named(schedules)}) and no service in {label} runs `terp jobs scheduler`, "
         "so no declared schedule ever fires, and nothing at boot says so. "
         + _remedy("scheduler", install=not apscheduler)
     )
 
 
-def profile_problems(
-    project_root: pathlib.Path, plane: ControlPlane
-) -> tuple[list[str], str | None, list[str]]:
-    """``(problems, note, runs)``: what the profile lacks, the note when there is no profile
-    to read, and the processes it was found to run for the declared work."""
+@dataclass(frozen=True)
+class DeclaredWork:
+    """What the deployed profile does for the declared work.
+
+    *problems* is what it lacks, *runs* the processes it was found to run, *note* the reason
+    this half was not judged, and *label* the files that were read.
+    """
+
+    problems: list[str] = field(default_factory=list)
+    runs: list[str] = field(default_factory=list)
+    note: str | None = None
+    label: str = DEFAULT_PROFILE
+
+
+def declared_work(project_root: pathlib.Path, plane: ControlPlane) -> DeclaredWork:
+    """Hold the profile *project_root* deploys against the work *plane* declares."""
     from terp.cli.verify import NOTE_PREFIX
 
     jobs = [job.name for job in plane.jobs.jobs]
@@ -281,41 +296,41 @@ def profile_problems(
         for role, need in (("the worker", need_worker), ("the scheduler", bool(schedules)))
         if need
     ]
-    profile = project_root / PROD_PROFILE
-    if not profile.is_file():
+    if not needed and not (project_root / RUNTIME_ROLE_OVERLAY).is_file():
+        return DeclaredWork()
+    profile = deployed_profile(project_root)
+    if profile is None:
         note = (
-            f"{NOTE_PREFIX}no {PROD_PROFILE} - whether a service runs {' and '.join(needed)} "
+            f"{NOTE_PREFIX}no {DEFAULT_PROFILE} - whether a service runs {' and '.join(needed)} "
             "the declared work needs was not judged: which process runs it is the deploy "
             "tool's business (ADR 0184)"
         )
-        return [], note if needed else None, []
-    if not needed and not (project_root / RUNTIME_ROLE_OVERLAY).is_file():
-        return [], None, []
-    compose, unreadable = _load(profile)
-    if unreadable:
-        return [unreadable], None, []
-    services = _services(compose)
-    problems = [problem for problem in (_overlay_problem(project_root, services),) if problem]
+        return DeclaredWork(note=note if needed else None)
+    label = profile.label
+    if profile.problem:
+        return DeclaredWork([f"profile: {profile.problem}"], label=label)
+    services = _services(profile.compose)
+    problems = [problem for problem in (_overlay_problem(project_root, profile),) if problem]
     running = set().union(*(_runs(s) for s in services.values() if isinstance(s, dict)))
     drains = {*(["terp-worker"] if outbox else []), *(["celery-worker"] if celery else [])}
     runs: list[str] = []
     if need_worker and running & drains:
         runs.append("worker")
     elif need_worker:
-        problems.append(_worker_problem(jobs, outbox=outbox, celery=celery))
+        problems.append(_worker_problem(label, jobs, outbox=outbox, celery=celery))
     if schedules and "terp-scheduler" not in running:
-        problems.append(_scheduler_problem(schedules, apscheduler=apscheduler))
+        problems.append(_scheduler_problem(label, schedules, apscheduler=apscheduler))
     elif schedules and apscheduler:
         runs.append("scheduler")
     elif schedules:
         problems.append(
-            f"schedules: {PROD_PROFILE} runs `terp jobs scheduler` for {len(schedules)} "
+            f"schedules: {label} runs `terp jobs scheduler` for {len(schedules)} "
             f"declared schedule(s) ({_named(schedules)}) and {_APSCHEDULER_DIST} is not "
             "installed, so that scheduler stops at start (and, under a restart policy, "
             "restarts in a loop) and no schedule fires. Install it (`uv add "
             f"{_APSCHEDULER_DIST}`)."
         )
-    return problems, None, runs
+    return DeclaredWork(problems, runs, label=label)
 
 
 def declared_work_verdict(
@@ -329,22 +344,22 @@ def declared_work_verdict(
     the whole output. The note that this half was not judged is kept in either verdict; a
     green otherwise names the processes it found.
     """
-    problems, note, runs = profile_problems(project_root, plane)
+    work = declared_work(project_root, plane)
     red = (
-        f"{PROD_PROFILE} would not run this app as declared (ADR 0227):\n"
-        + "\n".join(f"  {problem}" for problem in problems)
-        if problems
+        f"{work.label} would not run this app as declared (ADR 0227):\n"
+        + "\n".join(f"  {problem}" for problem in work.problems)
+        if work.problems
         else ""
     )
 
     def finish(exit_code: int, output: str) -> tuple[int, str]:
         if exit_code or red:
-            parts = (output if exit_code else "", red, note or "")
+            parts = (output if exit_code else "", red, work.note or "")
             return exit_code or 1, "\n".join(part for part in parts if part)
-        if note is not None:
-            return 0, f"{note}\n{output}"
-        if runs:
-            return 0, f"{output}, and {PROD_PROFILE} runs the " + " and the ".join(runs)
+        if work.note is not None:
+            return 0, f"{work.note}\n{output}"
+        if work.runs:
+            return 0, f"{output}, and {work.label} runs the " + " and the ".join(work.runs)
         return 0, output
 
     return finish
@@ -354,9 +369,9 @@ __all__ = [
     "APSCHEDULER",
     "CELERY_JOBS",
     "OUTBOX",
-    "PROD_PROFILE",
     "RUNTIME_ROLE_OVERLAY",
+    "DeclaredWork",
+    "declared_work",
     "declared_work_verdict",
     "installed",
-    "profile_problems",
 ]

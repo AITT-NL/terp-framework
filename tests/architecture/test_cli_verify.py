@@ -38,6 +38,8 @@ from terp.cli.verify import (
     _run_subprocess,
 )
 
+from .deployment_fixtures import seed
+
 _EXAMPLE_ROOT = _REPO_ROOT / "apps" / "example"
 
 #: The gate categories a driving tool understands (the Studio's issue tabs).
@@ -1361,6 +1363,58 @@ def test_the_runtime_role_overlay_names_only_services_the_profile_defines(
             "or point the overlay at your own service names and remove its entries for "
             "services you do not run" in output
         )
+
+
+def _declare_profile(root: pathlib.Path, file: str, *overrides: str) -> None:
+    declaration = seed()
+    declaration["compose"] = {"file": file, **({"overrides": list(overrides)} if overrides else {})}
+    (root / "deployment.json").write_text(json.dumps(declaration), encoding="utf-8")
+
+
+def test_a_worker_in_a_declared_override_counts(
+    tmp_path: pathlib.Path, fresh_control_plane_import: None, engines: None
+) -> None:
+    """`deployment.json` says which files a deploy merges. The check read the first one only,
+    and asked for a worker that runs."""
+    _write_control_plane(tmp_path, _READY_PLANE)
+    _write_prod_profile(tmp_path, _PROFILE_WITHOUT_WORK)
+    (tmp_path / "compose.jobs.yml").write_text("services:\n" + _WORKER, encoding="utf-8")
+    _declare_profile(tmp_path, "docker-compose.prod.yml", "compose.jobs.yml")
+    exit_code, output = _run_production_readiness(tmp_path)
+    assert exit_code == 0, output
+    assert output.endswith("docker-compose.prod.yml + compose.jobs.yml runs the worker"), output
+
+
+def test_a_declared_profile_of_another_name_is_judged(
+    tmp_path: pathlib.Path, fresh_control_plane_import: None, engines: None
+) -> None:
+    """Without the template's file it was a note that nothing was judged, over an app whose
+    declaration names the file."""
+    _write_control_plane(tmp_path, _READY_PLANE)
+    (tmp_path / "compose.live.yml").write_text(_PROFILE_WITHOUT_WORK, encoding="utf-8")
+    _declare_profile(tmp_path, "compose.live.yml")
+    exit_code, output = _run_production_readiness(tmp_path)
+    assert exit_code == 1, output
+    assert output.startswith("compose.live.yml would not run this app as declared")
+    assert "no service in compose.live.yml runs `terp jobs worker --forever`" in output, output
+
+    (tmp_path / "compose.live.yml").unlink()
+    exit_code, output = _run_production_readiness(tmp_path)
+    assert exit_code == 1, output
+    assert 'cannot be established: "compose.live.yml" does not exist' in output, output
+
+
+def test_the_runtime_role_overlay_does_not_define_what_it_names(
+    tmp_path: pathlib.Path, fresh_control_plane_import: None, engines: None
+) -> None:
+    """Also when the declaration lists it as an override, which puts it in the profile."""
+    _write_control_plane(tmp_path, _IDLE_PLANE)
+    _write_prod_profile(tmp_path, _PROFILE_WITHOUT_WORK)
+    (tmp_path / "compose.runtime-role.yml").write_text(_OVERLAY, encoding="utf-8")
+    _declare_profile(tmp_path, "docker-compose.prod.yml", "compose.runtime-role.yml")
+    exit_code, output = _run_production_readiness(tmp_path)
+    assert exit_code == 1, output
+    assert "compose.runtime-role.yml names `worker`, `scheduler`" in output, output
 
 
 def test_no_profile_leaves_the_process_half_to_the_deploy_tool_as_a_note(
