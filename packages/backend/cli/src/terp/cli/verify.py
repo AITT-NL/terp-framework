@@ -73,8 +73,8 @@ _OUTPUT_TAIL_CHARS = 20_000
 #: only in `--format json`: an opt-in nobody is told about does not get adopted.
 NOTE_PREFIX = "note: "
 
-#: The words a check's first line carries when it has nothing to judge: the seam it checks
-#: is one this app never has (an API-only app's frontend, ADR 0202). Such a check passes
+#: A check's first line carries these words when it has nothing to judge, including an
+#: absent workspace (ADR 0202) or an optional baseline never adopted. Such a check passes
 #: without a verdict: the JSON record says `applicable: false`, and an assurance lane
 #: composed only of such checks is `not-run`, never `passed`. A red check is always a
 #: verdict, whatever its words.
@@ -1538,6 +1538,19 @@ def _run_production_readiness(project_root: pathlib.Path) -> tuple[int, str]:
     return finish(0, "the declared control plane boots in production (security, passwords, jobs)")
 
 
+def _frontend_scripts(root: pathlib.Path) -> dict[str, str]:
+    """Only a readable manifest can establish that a check was never adopted."""
+    manifest = root / "frontend" / "package.json"
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        scripts = data.get("scripts", {}) if isinstance(data, dict) else None
+        if not isinstance(scripts, dict) or not all(isinstance(s, str) for s in scripts.values()):
+            raise ValueError("expected an object with an optional map of script commands")
+        return scripts
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError(f"frontend/package.json is unreadable ({exc})") from exc
+
+
 def _run_routes_drift(root: pathlib.Path) -> tuple[int, str]:
     """Refuse a committed route table that no longer matches the module manifests.
 
@@ -1546,19 +1559,19 @@ def _run_routes_drift(root: pathlib.Path) -> tuple[int, str]:
     turn an app's gate red for a feature it has not wired yet; adding the ``routes``
     script is what turns the gate on.
     """
-    from terp.cli.routes import ADOPT_HINT, routes_argv, routes_script_wired
+    from terp.cli.routes import ADOPT_HINT, ROUTES_SCRIPT, routes_argv
 
-    frontend = root / "frontend"
     missing = _missing_workspace(root, "frontend", "routes-drift")
     if missing is not None:
         return missing
-    if not routes_script_wired(frontend):
-        # A note, not silence: this passes by SKIPPING, and the reader is the only one
-        # who can turn it on. Announcing that only in `--format json` is how the opt-in
-        # stayed unadopted.
+    try:
+        scripts = _frontend_scripts(root)
+    except ValueError as exc:
+        return 1, str(exc)
+    if ROUTES_SCRIPT not in scripts:
         return (
             0,
-            f"{NOTE_PREFIX}route types not adopted - drift check skipped ({ADOPT_HINT})",
+            f"{NOTE_PREFIX}route types not adopted - drift check skipped ({NOT_APPLICABLE}). {ADOPT_HINT}",
         )
     problem = _node_modules_problem(root, "frontend")
     if problem is not None:
@@ -1583,47 +1596,27 @@ def _run_api_docs_drift(root: pathlib.Path) -> tuple[int, str]:
     shape ``routes-drift`` has, and for the same reason: upgrading the framework must not
     turn an app's gate red for a feature it never wired.
 
-    "Tracked", specifically, and not "``docs/`` exists". The first version asked the
-    directory question, then compared with ``git diff``, which reports nothing for an
-    untracked file. Every app with a ``docs/`` directory of its own — which is most of
-    them — therefore got a permanent green over a comparison that could not fail, plus
-    two untracked files after every run. A check that cannot go red is worse than no
-    check, because the profile counts it as evidence.
-
-    Half-adopted is a **RED**, not a skip: with one of the pair tracked the diff silently
-    covers half the surface, which is the same lie in miniature. And the diff names the
-    two artifacts rather than ``docs/``, so an app's own uncommitted documentation edit is
-    no longer reported as API drift.
+    Ask Git even when docs/ is missing, since tracked files may have been deleted.
+    Refuse partial adoption because git diff ignores untracked files. Limit the
+    comparison to the pair so unrelated documentation edits do not count as drift.
     """
     from terp.cli import api_docs
+    from terp.cli.api_contract_check import contract_tracking
 
     docs = root / "docs"
-    if not docs.is_dir():
-        return (
-            0,
-            f"{NOTE_PREFIX}no docs/ - api reference not adopted, drift check skipped "
-            f"({_API_DOCS_ADOPT_HINT})",
-        )
     relatives = [f"docs/{name}" for name in _API_DOCS_ARTIFACTS]
-    probes = {
-        relative: _run_argv(["git", "ls-files", "--error-unmatch", "--", relative], root)
-        for relative in relatives
-    }
-    if any(probe.returncode == _NOT_FOUND for probe in probes.values()):
-        # Not "untracked, skipped": without git there is no answer to whether the pair is
-        # tracked, and reading that silence as "no" would turn this check green over a
-        # comparison it never made.
-        return (
-            _NOT_FOUND,
-            "git: executable not found on PATH - the drift check asks git whether "
-            f"{' + '.join(relatives)} are tracked, so it cannot run without it",
-        )
-    tracked = [relative for relative, probe in probes.items() if probe.returncode == 0]
+    tracked = []
+    for relative in relatives:
+        probe = contract_tracking(root, relative)
+        if probe.state == "unknown":
+            return probe.exit_code, probe.refusal("the API docs check cannot run", relative)
+        if probe.state == "tracked":
+            tracked.append(relative)
     if not tracked:
         return (
             0,
             f"{NOTE_PREFIX}api reference not tracked - drift check skipped "
-            f"({_API_DOCS_ADOPT_HINT})",
+            f"({NOT_APPLICABLE}). {_API_DOCS_ADOPT_HINT}",
         )
     if len(tracked) != len(relatives):
         missing = sorted(set(relatives) - set(tracked))
@@ -1633,6 +1626,10 @@ def _run_api_docs_drift(root: pathlib.Path) -> tuple[int, str]:
             f"the surface: {', '.join(missing)} is untracked. Commit it, or remove "
             f"{', '.join(tracked)} to opt out of the check entirely.",
         )
+    for relative in tracked:
+        path = root / relative
+        if docs.is_symlink() or path.is_symlink() or not path.is_file():
+            return 1, f"{relative} is tracked but missing or linked. Restore it before verifying."
     previous = pathlib.Path.cwd()
     try:
         # api_docs writes relative to cwd through the live kernel import.
@@ -1688,7 +1685,7 @@ def _run_package_boundaries(root: pathlib.Path) -> tuple[int, str]:
             0,
             f"{NOTE_PREFIX}no [tool.importlinter] in pyproject.toml - package graph "
             "check skipped (declare contracts to enable; see `terp guide "
-            "package-boundaries`)",
+            f"package-boundaries`) ({NOT_APPLICABLE})",
         )
     return _run_subprocess(_PACKAGE_BOUNDARIES, root)
 
@@ -1728,7 +1725,7 @@ def _run_dependency_hygiene(root: pathlib.Path) -> tuple[int, str]:
             f"{NOTE_PREFIX}no [tool.deptry] in pyproject.toml - dependency hygiene "
             "skipped (declare it to enable: it answers whether every distribution "
             "this app imports is one it depends on; see `terp guide "
-            "dependency-hygiene`)",
+            f"dependency-hygiene`) ({NOT_APPLICABLE})",
         )
     exit_code, output = _run_subprocess(DEPENDENCY_HYGIENE, root)
     if exit_code != 0 and "deptry" in output and "not found" in output.lower():
@@ -1765,26 +1762,22 @@ def _run_frontend_tests(root: pathlib.Path) -> tuple[int, str]:
     if not manifest.is_file():
         return 1, "frontend/ holds no package.json, so its tests cannot run: restore the manifest"
     try:
-        declared = json.loads(manifest.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        return 1, (
-            f"frontend/package.json is unreadable ({exc}), so whether this app declares "
-            "a frontend test suite cannot be established"
-        )
-    scripts = declared.get("scripts")
-    if not isinstance(scripts, dict) or not scripts.get("test"):
+        scripts = _frontend_scripts(root)
+    except ValueError as exc:
+        return 1, str(exc)
+    if not scripts.get("test"):
         return (
             0,
             f"{NOTE_PREFIX}no `test` script in frontend/package.json - frontend unit "
             "tests skipped (declare one to enable: it is the only layer that runs "
-            "presentation logic without a live stack; see `terp guide frontend`)",
+            f"presentation logic without a live stack; see `terp guide frontend`) ({NOT_APPLICABLE})",
         )
     exit_code, output = _run_subprocess(FRONTEND_TESTS, root)
     if exit_code != 0 and "No test files found" in output:
         return 0, (
             f"{NOTE_PREFIX}the frontend suite has no test files yet - skipped, not failed "
             "(`uv run terp new module <name>` scaffolds the first one beside its list "
-            "view)\n" + output
+            f"view) ({NOT_APPLICABLE})\n" + output
         )
     if exit_code != 0 and "vitest" in output and "not found" in output.lower():
         output += (
@@ -1825,24 +1818,19 @@ def _run_api_client(root: pathlib.Path) -> tuple[int, str]:
     from terp.cli.api_contract import CONTRACT_ARTIFACT
     from terp.cli.api_contract_check import contract_tracking, export_for_client
 
-    frontend = root / "frontend"
     missing = _missing_workspace(root, "frontend", "api-client")
     if missing is not None:
         return missing
-    manifest = frontend / "package.json"
     try:
-        scripts = json.loads(manifest.read_text(encoding="utf-8")).get("scripts") or {}
-    except (OSError, json.JSONDecodeError):
-        return 1, (
-            f"{manifest.relative_to(root).as_posix()} is unreadable, so whether this "
-            "app generates an API client cannot be established"
-        )
+        scripts = _frontend_scripts(root)
+    except ValueError as exc:
+        return 1, str(exc)
     if "generate" not in scripts:
         return (
             0,
             f"{NOTE_PREFIX}no `generate` script in frontend/package.json - API client "
             "codegen skipped (add one running openapi-typescript over ../openapi.json "
-            "into ./src/api/schema.d.ts to enable)",
+            f"into ./src/api/schema.d.ts to enable) ({NOT_APPLICABLE})",
         )
     problem = _node_modules_problem(root, "frontend")
     if problem is not None:

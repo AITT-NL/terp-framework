@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import logging
 import pathlib
+import stat
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -151,12 +152,38 @@ def served_twice(surface: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def _record_size(path: pathlib.Path) -> int | None:
+    """Only an absent path means the app has no record to check."""
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        if path.is_symlink():
+            raise ValueError(f"{SURFACE_ARTIFACT} points to a missing file") from None
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"{SURFACE_ARTIFACT} must be a regular file")
+    return info.st_size
+
+
+def _read_record(path: pathlib.Path) -> Any:
+    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        record = dict(pairs)
+        if len(record) != len(pairs):
+            raise ValueError(f"{SURFACE_ARTIFACT} contains duplicate JSON keys")
+        return record
+
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+
+
 def read_baseline(root: pathlib.Path) -> Any:
     """The committed baseline, or ``None`` when the project has not adopted the check."""
     path = root / SURFACE_ARTIFACT
-    if not path.is_file():
+    if _record_size(path) is None:
         return None
-    return json.loads(path.read_text(encoding="utf-8"))
+    record = _read_record(path)
+    if record is None:
+        raise ValueError("null is not a surface (a JSON object)")
+    return record
 
 
 def served_routes(app: FastAPI) -> dict[str, frozenset[str]]:
@@ -270,8 +297,8 @@ def _problem(
 ) -> str | None:
     """What stands between the composed app and its record, or ``None`` when they agree."""
     try:
-        record = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        record = _read_record(path)
+    except (OSError, ValueError, RecursionError) as exc:
         return _unreadable(str(exc))
     if not isinstance(record, dict):
         return _unreadable("it is not a JSON object")
@@ -336,18 +363,23 @@ def startup_refusal(
     else an empty record is an unreadable one, and refused.
     """
     path = pathlib.Path.cwd() / SURFACE_ARTIFACT
-    if not path.is_file():
-        if not local:
-            _logger.info(
-                "no %s in the working directory, so the routes this app serves were not "
-                "compared with a record (ADR 0212). Adopt the check with: %s",
-                SURFACE_ARTIFACT,
-                ADOPT_HINT,
-            )
-        return None
-    if local and path.stat().st_size == 0:
-        return None
-    problem = _problem(app, plane, specs, path)
+    try:
+        size = _record_size(path)
+    except (OSError, ValueError) as exc:
+        problem = _unreadable(str(exc))
+    else:
+        if size is None:
+            if not local:
+                _logger.info(
+                    "no %s in the working directory, so the routes this app serves were not "
+                    "compared with a record (ADR 0212). Adopt the check with: %s",
+                    SURFACE_ARTIFACT,
+                    ADOPT_HINT,
+                )
+            return None
+        if local and size == 0:
+            return None
+        problem = _problem(app, plane, specs, path)
     if problem is None:
         if not local:
             _logger.info("%s matches the routes this app serves", SURFACE_ARTIFACT)

@@ -58,23 +58,23 @@ class Tracking:
     exit_code: int = 0
     said: str = ""
 
-    def refusal(self, consequence: str) -> str:
+    def refusal(self, consequence: str, artifact: str = CONTRACT_ARTIFACT) -> str:
         """The red for a check that cannot go on without git's answer, naming the remedy."""
         from terp.cli.verify import _NOT_FOUND
 
         if self.exit_code == _NOT_FOUND:
             return (
-                f"{self.said} - git is asked whether {CONTRACT_ARTIFACT} is tracked, so "
+                f"{self.said} - git is asked whether {artifact} is tracked, so "
                 f"{consequence}; install git, or run the gate where it is installed"
             )
         return (
-            f"git could not say whether {CONTRACT_ARTIFACT} is tracked "
+            f"git could not say whether {artifact} is tracked "
             f"(git ls-files exited {self.exit_code}):\n  {self.said}\n"
             f"so {consequence}. {_REMEDY}"
         )
 
 
-def contract_tracking(root: pathlib.Path) -> Tracking:
+def contract_tracking(root: pathlib.Path, artifact: str = CONTRACT_ARTIFACT) -> Tracking:
     """Ask git whether the contract is tracked, and keep its answer apart from its silence.
 
     ``git ls-files --error-unmatch`` exits 1 and names the pathspec for a file git does not
@@ -84,7 +84,7 @@ def contract_tracking(root: pathlib.Path) -> Tracking:
     from terp.cli.verify import _run_argv
 
     completed = _run_argv(
-        ["git", "ls-files", "--error-unmatch", "--", CONTRACT_ARTIFACT], root, env={"LC_ALL": "C"}
+        ["git", "ls-files", "--error-unmatch", "--", artifact], root, env={"LC_ALL": "C"}
     )
     if completed.returncode == 0:
         return Tracking("tracked")
@@ -98,7 +98,7 @@ def run_api_contract_check(project_root: pathlib.Path) -> tuple[int, str]:
     """Refuse a change to the app's API that its committed contract does not record."""
     from terp.cli._appref import load_app, push_app_root
     from terp.cli.openapi import openapi_document
-    from terp.cli.verify import NOTE_PREFIX
+    from terp.cli.verify import NOTE_PREFIX, NOT_APPLICABLE
 
     tracking = contract_tracking(project_root)
     if tracking.state == "unknown":
@@ -109,7 +109,7 @@ def run_api_contract_check(project_root: pathlib.Path) -> tuple[int, str]:
         return (
             0,
             f"{NOTE_PREFIX}{CONTRACT_ARTIFACT} is not tracked - the API contract is not "
-            f"pinned, drift check skipped (adopt with: {ADOPT_HINT})",
+            f"pinned, drift check skipped ({NOT_APPLICABLE}). Adopt with: {ADOPT_HINT}",
         )
     try:
         committed = read_contract(project_root)
@@ -124,7 +124,7 @@ def run_api_contract_check(project_root: pathlib.Path) -> tuple[int, str]:
     if not (project_root / "app").is_dir():
         return 0, (
             f"{NOTE_PREFIX}no app/ package - {CONTRACT_ARTIFACT} is tracked, but nothing here "
-            f"composes {APP_REF} to hold it to; skipped"
+            f"composes {APP_REF} to hold it to; skipped ({NOT_APPLICABLE})"
         )
     push_app_root(project_root)
     try:

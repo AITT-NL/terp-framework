@@ -14,6 +14,28 @@
 
 ---
 
+## Amendment (2026-12-26): grouped inserts
+
+An application inserting independent rows can already use `write_transaction` to commit
+once. Each nested save also flushes the session. For an import of 500 rows that can mean
+500 round trips for the rows alone, plus their audit records.
+
+`BaseService.create_many(session, items, batch_size=16)` uses that transaction boundary.
+Each standard insert still passes through `_save`. The last insert in a group flushes
+pending rows inside the same error handling as an ordinary create. Rules, actor and
+owner stamps, audit and hooks run per row. A query or nested write may flush earlier.
+Overrides of `create` and `_save` keep their usual calls and flush timing. A failed
+group refuses the entire transaction, including earlier groups and durable audit.
+When two rows of one group are both refused, the answer can name either of them. One by one
+it is always the first. A `create` loads its row again after its commit. `create_many` does not
+where it commits itself, so reading such a row queries it. The signature of `_save` stays as it
+was, because applications override it. The choice when to flush is in a private method behind it.
+
+Callers supply independent inputs. Use individual calls within `write_transaction`
+when a later operation needs a previous insert to have reached the database.
+The executable checks in `tests/architecture/test_create_many.py` count flushes and
+commits, exercise overrides and check rollback on SQLite and PostgreSQL.
+
 ## Context
 
 Audit auto-emit (ADR 0007) committed *inside* each write: `BaseService._save` and

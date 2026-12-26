@@ -10,6 +10,8 @@ import sys
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
+from terp.core import BootError
+
 if TYPE_CHECKING:  # terp-arch stays off the common `terp guide` / `terp inspect` path
     from terp.arch import ScanRoot
 
@@ -3048,15 +3050,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         emit(render_jobs(args.object))
         return
     if args.command == "inspect" and args.inspect_command == "access":
-        emit(
-            inspect_access(
-                args.object,
-                modules=args.module,
-                app=args.app,
-                app_root=args.app_root,
-                fmt=args.format,
-            )
-        )
+        try:
+            emit(inspect_access(
+                args.object, modules=args.module, app=args.app,
+                app_root=args.app_root, fmt=args.format,
+            ))
+        except (ValueError, BootError) as exc:
+            parser.exit(1, f"{exc}\n")
         return
     if args.command == "inspect" and (handler := getattr(args, "inspect_handler", None)):
         raise SystemExit(handler(args))

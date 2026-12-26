@@ -23,7 +23,9 @@ from terp.arch._ast import iter_python_files, parse
 
 _MOUNTS = frozenset({"get", "post", "put", "patch", "delete", "api_route", "websocket"})
 #: What a plain route asks of its service, once, and how it writes the answer as a response.
-_STANDARD = frozenset({"list", "list_by_cursor", "get", "create", "update", "delete", "aggregate_page"})
+_STANDARD = frozenset(
+    {"list", "list_by_cursor", "get", "create", "create_many", "update", "delete", "aggregate_page"}
+)
 _RESPONSE = frozenset({"model_validate", "of"})
 _KEYWORDS = frozenset({"skip", "limit", "sort", "pagination", "filters"})
 

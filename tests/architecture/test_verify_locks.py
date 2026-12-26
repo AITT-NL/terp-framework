@@ -175,7 +175,12 @@ def test_an_app_no_deploy_tool_builds_is_told_as_a_note(
 def test_a_declaration_that_cannot_be_read_is_held_as_managed(tmp_path, monkeypatch) -> None:
     # Only a file that reads as unmanaged says a tool does not build the app.
     _answers(monkeypatch)
-    code, output = run_locks_check(_app(tmp_path, "{not json", **{"uv.lock": ""}))
+    code, output = run_locks_check(_app(tmp_path / "text", "{not json", **{"uv.lock": ""}))
+    assert code == 1
+    assert "- uv.lock is missing." in output
+    root = _app(tmp_path / "folder", None, **{"uv.lock": ""})
+    (root / "deployment.json").mkdir()
+    code, output = run_locks_check(root)
     assert code == 1
     assert "- uv.lock is missing." in output
 

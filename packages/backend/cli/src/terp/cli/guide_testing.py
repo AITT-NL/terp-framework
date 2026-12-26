@@ -44,6 +44,8 @@ def test_a_viewer_reads_but_cannot_create(terp_module_db) -> None:
   assigning it again changes who sends the next request: the author, a peer with the
   same role, a lower role. Each request runs what production runs: the Policy, row
   access, the declared rules and the error envelope, whose "code" names the refusal.
+- A test that mounts one module, whose table a background job of another module reaches,
+  mounts that other module too: create_app([module, nightly_module]).
 - A module that declares a Permission, requires a capability or names an operation is
   composed the way app/main.py composes it. Pass the same pieces, and call
   terp_module_db() with no models AFTER create_app, so it creates every table the

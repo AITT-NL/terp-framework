@@ -42,6 +42,7 @@ from terp.core import (
     OwnedMixin,
     SoftDeleteMixin,
 )
+from terp.core._unlisted_tables import UnlistedTable, unlisted_tables
 from terp.core.authz import build_access_model
 from terp.core.authz_surface import (
     API_PREFIX,
@@ -110,7 +111,7 @@ def _model_json(service: type) -> dict[str, object] | None:
     }
 
 
-def _module_warnings(spec: ModuleSpec) -> list[str]:
+def _module_warnings(spec: ModuleSpec, unlisted: Sequence[UnlistedTable]) -> list[str]:
     """Honest gaps the Studio must not paper over (fail-visible, never silent)."""
     warnings: list[str] = []
     if spec.policy is None:
@@ -138,6 +139,7 @@ def _module_warnings(spec: ModuleSpec) -> list[str]:
                 "caller the policy admits reads every row unless a registered scope predicate "
                 "narrows them"
             )
+    warnings.extend(f"{table}. Its rows are not in this report" for table in unlisted)
     return warnings
 
 
@@ -161,6 +163,11 @@ def build_access_graph(
     are supplied by :func:`build_access_graph_for_app`, which reconciles the graph
     against the composed app; both are empty for a hand-passed module list.
     """
+    # Hand-passed modules do not go through create_app. A composed app can
+    # also have imported more services since startup.
+    unlisted = unlisted_tables(specs)
+    if missing := [str(table) for table in unlisted if not table.kept_out]:
+        raise ValueError("\n".join(missing))
     model = build_access_model(plane, specs)
     by_name = {spec.name: spec for spec in specs}
     for module in model["modules"]:
@@ -174,7 +181,9 @@ def build_access_graph(
             if entry is not None
         ]
         module["models"] = models
-        module["warnings"] = _module_warnings(spec)
+        module["warnings"] = _module_warnings(
+            spec, [table for table in unlisted if table.module == spec.name]
+        )
     return {
         **model,
         "scope_predicates": [

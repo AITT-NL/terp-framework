@@ -281,6 +281,8 @@ INSTALL = "npm --prefix frontend install --save-dev"
 def test_a_frontend_that_cannot_be_opened_says_why(tmp_path, changed, code, said):
     found, text = _verify(_frontend(_app(tmp_path), **changed))
     assert found == code and said in text, text
+    # A frontend these screens are not made for has no verdict: the first line says so.
+    assert ("not applicable" in text.splitlines()[0]) is (code == 0), text
 
 
 def test_a_project_without_a_frontend_an_app_an_install_or_node(tmp_path, monkeypatch):

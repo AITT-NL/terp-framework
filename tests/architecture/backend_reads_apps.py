@@ -200,8 +200,9 @@ module = ModuleSpec(name="figures", router=router, policy=Policy.default())
 '''
 
 
-def figures(root: pathlib.Path, more: str = "") -> pathlib.Path:
-    return project(root, {"figures": ("figure", FIGURE.replace("{more}", more), "")})
+def figures(root: pathlib.Path, more: str = "", services: str = "") -> pathlib.Path:
+    code = FIGURE.replace("{more}", more).replace("router=router", f"router=router, services=({services})")
+    return project(root, {"figures": ("figure", code, "")})
 
 
 #: A module whose routes the framework's CRUD factory writes: name of the table, code, columns.

@@ -11,12 +11,12 @@
     "cli/src/terp/cli/envfile.py": 581,
     "cli/src/terp/cli/envseams.py": 760,
     "cli/src/terp/cli/ports.py": 1009,
-    "cli/src/terp/cli/verify.py": 2208,
+    "cli/src/terp/cli/verify.py": 2196,
     "cli/src/terp/cli/version.py": 513,
     "cli/src/terp/cli/workbench.py": 527,
     "core/src/terp/core/_internal/middleware.py": 657,
-    "core/src/terp/core/app.py": 2038,
-    "core/src/terp/core/base_service.py": 686,
+    "core/src/terp/core/app.py": 2009,
+    "core/src/terp/core/base_service.py": 685,
     "core/src/terp/core/jobs.py": 524,
     "core/src/terp/core/leases.py": 784
   }

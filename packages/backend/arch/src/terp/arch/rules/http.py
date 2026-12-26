@@ -400,7 +400,7 @@ _SAFE_METHOD_NAMES = frozenset({"GET", "HEAD", "OPTIONS"})
 # "service") so an unrelated ``.update()`` / ``.delete()`` (a dict, a header map) is
 # not flagged.
 _BASESERVICE_WRITE_PRIMITIVES = frozenset({"_save", "_remove"})
-_CRUD_MUTATORS = frozenset({"create", "update", "delete"})
+_CRUD_MUTATORS = frozenset({"create", "create_many", "update", "delete"})
 
 
 def _call_route_methods(keywords: list[ast.keyword]) -> set[str] | None:

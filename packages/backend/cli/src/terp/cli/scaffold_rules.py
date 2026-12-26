@@ -71,6 +71,16 @@ def table_rule(name: str, level: DecisionLevel, comments: RuleComments) -> str:
 '''
 
 
+def batch_writes(comments: RuleComments) -> str:
+    """How a service writes several rows at once, in the text at the top of its file."""
+    if comments is RuleComments.RELEASE_054:
+        return "For an atomic batch, see ``write_transaction(session)`` in ``terp guide service``."
+    return (
+        "Use ``create_many`` for independent inserts. Combine other writes in\n"
+        "``write_transaction(session)`` as shown in ``terp guide service``."
+    )
+
+
 def service_rules(level: DecisionLevel, comments: RuleComments) -> str:
     """Where a rule goes that an author is about to write in the service."""
     if level is DecisionLevel.CODE_ONLY or comments is RuleComments.RELEASE_054:

@@ -110,10 +110,10 @@ def _managed(project_root: pathlib.Path) -> str | None:
     """Why the app is NOT held to its locks, or None when it is (a managed app)."""
     from terp.arch.deployment import DEPLOYMENT_FILE, Unmanaged, published_table, readable
 
-    if not (project_root / DEPLOYMENT_FILE).is_file():
-        return f"no {DEPLOYMENT_FILE}: no deploy tool builds this app from its locks"
     declared, findings = readable(project_root, published_table())
-    if not findings and isinstance(declared, Unmanaged):
+    if declared is None and not findings:
+        return f"no {DEPLOYMENT_FILE}: no deploy tool builds this app from its locks"
+    if isinstance(declared, Unmanaged):
         return f"{DEPLOYMENT_FILE} declares this app unmanaged: {declared.reason}"
     return None
 

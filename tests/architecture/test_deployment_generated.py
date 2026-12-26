@@ -423,6 +423,11 @@ def test_every_other_state_is_silent(tmp_path, declaration, reason) -> None:
     assert run_generated_check(root) == (0, f"{reason} (nothing to compare with a render)")
 
 
+def test_a_declaration_that_is_no_file_is_not_an_app_without_one(tmp_path) -> None:
+    (tmp_path / "deployment.json").mkdir()
+    assert generated(tmp_path).reason.startswith("deployment.json cannot be read")
+
+
 def test_the_rule_reports_each_finding_against_its_file(tmp_path) -> None:
     root = _project(tmp_path)
     (root / "Dockerfile.prod").write_text("FROM scratch\n", encoding="utf-8")

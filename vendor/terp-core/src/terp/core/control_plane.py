@@ -10,13 +10,20 @@ from types import ModuleType
 from terp.core.audit import AuditPolicy
 from terp.core.events import EventCatalog, EventDefinition
 from terp.core.jobs import JobCatalog, JobDefinition
-from terp.core.module_spec import ModuleSpec
+from terp.core.module_spec import ModuleSpec, Policy
 from terp.core.operations import OperationCatalog, OperationDefinition
 from terp.core.passwords import PasswordPolicy
 from terp.core.permissions import Permission, PermissionModel
 from terp.core.routing import declared_route_policy, iter_declaring_routes
 from terp.core.scheduling import ScheduleCatalog, ScheduleDefinition
 from terp.core.security import SecurityConfig
+
+
+def _in_own_roles(spec: ModuleSpec, policy: Policy) -> ModuleSpec:
+    """A copy of *spec* that knows its manifest, which is how a check finds the module's files."""
+    answer = replace(spec, policy=policy)
+    object.__setattr__(answer, "_manifest", spec)
+    return answer
 
 
 @dataclass(frozen=True)
@@ -68,7 +75,7 @@ class ControlPlane:
         return [
             spec
             if spec.policy is None or (policy := spec.policy.resolved(self.permissions)) is spec.policy
-            else replace(spec, policy=policy)
+            else _in_own_roles(spec, policy)
             for spec in specs
         ]
 

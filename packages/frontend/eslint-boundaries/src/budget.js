@@ -45,7 +45,7 @@ function parsedReviewDate(value) {
 }
 
 /** Every app-authored `src/**` source file under *root*, recursively. */
-export function sourceFiles(root) {
+export function sourceFiles(root, { rejectLinks = false } = {}) {
   const sourceRoot = path.join(root, "src");
   if (!fs.existsSync(sourceRoot)) {
     return [];
@@ -54,6 +54,7 @@ export function sourceFiles(root) {
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
+      if (rejectLinks && entry.isSymbolicLink()) throw new Error(`Refusing a symbolic link: ${full}`);
       if (entry.isDirectory()) {
         if (full === path.join(sourceRoot, "api")) continue;
         walk(full);

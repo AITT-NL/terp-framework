@@ -251,9 +251,40 @@ has: a table's change under its `module`, a route's personal fields under its `e
   declared services bind, so a table a route still reads can leave it in the same change its
   declaration widens. Leaving is a change for the owner to approve.
 
-The record therefore covers served tables. A table a module reads without listing a service, or
-reaches only through a relationship, is held by the declaration, the build-time rule and the
-check at mapping, and its declaration's diff is in the source, not in the record.
+**Amended on 2026-12-26: a table that no module lists.** A module can serve several tables and
+leave one out of its manifest, and the first record then looks complete. So the start, and the
+access report, compare the services with the tables that modules list. Looked at are the loaded
+files of each mounted module's package, without its `tests` and `migrations` folders. A service
+defined there, on a table that no mounted module lists, stops the start; the message names the
+module, the table and the service to add to `ModuleSpec.services`. A second service on a listed
+table adds no decision about rows, so it is not asked for.
+
+- **Asked of one module.** A table that two modules list has no owning module, and its status
+  moves need one. So the message names the mounted module whose package holds the model, also when
+  only another module has a service on it. Where none of them holds it, the message names the
+  modules that use it and asks one of them. Where its own module may not list it, no other module
+  is asked to.
+- **Refused only where listing is the answer.** Two checks refuse some services when they are
+  listed: background jobs may only reach services whose rows have an owner (ADR 0109), and a
+  module lists only tables that carry its own name. A table that one of them keeps out does not
+  stop the start. `terp inspect access` names it as a warning of the module, with the reason.
+  This is worked out from the modules that are mounted. A test that mounts one module, whose table
+  a job of another module reaches, mounts that other module as well.
+- **The same answer at a second start.** A worker, a schedule process and `terp openapi` start the
+  app twice, and a file can be loaded in between that an API never loads. So the start looks at
+  the files that were loaded when the app first started in that process. A process that loads a
+  file of a module before its first start does look at that file. The report looks at everything
+  that is loaded when it is made.
+- **Found by identity, without importing.** The package comes from `ModuleOwnership` or, for an
+  older app, from the file `modules/<name>/module.py` that holds the mounted manifest itself. A
+  second app in the same process is not looked at. No file is imported to look into it, so a
+  service in a file that nothing has loaded is not seen. Nor is one that a function in another
+  file made, because its class belongs to that file. List both by hand. A model that is mapped on a
+  select has no table of its own and is not looked at.
+
+A table that is reached only through a relationship is still held by its declaration, the
+build-time rule and the check at mapping, and its declaration's diff is in the source, not in the
+record.
 
 The reason sentence is not in the record. Its wording moves for honest reasons, and the record
 would churn on it until nobody read the diff; the reviewer reads it in the source beside the

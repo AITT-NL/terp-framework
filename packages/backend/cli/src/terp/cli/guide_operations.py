@@ -26,6 +26,8 @@ Route operations (what a route does for the person calling it, ADR 0102)
   If the original template catalog is empty, the command registers an existing module
   with empty sets. It never grants operations by default during migration.
   Move custom permission, job, schedule and event catalogs explicitly. Preserve stored names.
+- For existing module translations, preview npx terp-migrate-locale-keys in frontend/.
+  Review each new key, repeat with --apply, check any dynamic references and run npm run lint.
 - Declare typed operations in your control plane (never bare strings or a value built
   inline at the call site):
       NOTES_DELETE = OperationDefinition(id="notes.delete_note", label="Delete a note")

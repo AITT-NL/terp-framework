@@ -10,6 +10,7 @@ from pathlib import Path
 from terp.cli import scaffold
 from terp.cli.profiles import PROFILES
 from terp.cli.proposal import _need, review, run_proposal, shapes
+from terp.cli.scaffold_rules import RuleComments
 from terp.core.decisions import DecisionLevel
 
 # Where a registered manifest imports its ownership and its registry.
@@ -174,8 +175,12 @@ def _check_api(inputs, nullable, schemas, service, router):
     """
     module = inputs["module"]
     model = scaffold._model_name(module)
-    stock = scaffold._service_py(model, module, "app", PROFILES["shared"], DecisionLevel.DECLARATION_FIRST)
-    _need(ast.dump(ast.parse(service)) == ast.dump(ast.parse(stock)), "binding")
+    level = DecisionLevel.DECLARATION_FIRST
+    stock = [
+        ast.dump(ast.parse(scaffold._service_py(model, module, "app", PROFILES["shared"], level, comments)))
+        for comments in RuleComments
+    ]
+    _need(ast.dump(ast.parse(service)) in stock, "binding")
     found = ast.dump(ast.parse(router))
     shape = [
         registered
