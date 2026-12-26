@@ -15,7 +15,8 @@ EVERY SCREEN IS OPENED ONCE FOR YOU. `terp verify --profile full --only frontend
 starts your frontend in its own Vitest, on that same app with its example rows, and opens
 every route, the first row of the first list on each screen and every tab. Red are a
 screen that throws, stays loading or shows an error, a request the API refuses as wrong,
-and a link or menu entry to an address no route opens. A refusal that can be right for the
+a link or menu entry to an address no route opens, and a link with a value that the route
+does not take (`params` in module.tsx). A refusal that can be right for the
 administrator who looks, such as a 404, is named. If a browser has what a screen misses
 here, give it a stand-in in frontend/vitest.setup.ts.
   Then it opens the app as somebody with the lowest role and presses the buttons on your

@@ -209,14 +209,22 @@ recover from bad input. `routeParam` throws on bad input.
 Use `npm --prefix frontend run routes -- --inspect` to preview suggestions.
 Review each suggestion against the domain. A name ending in `Id` can still
 refer to a slug or an external key. Regenerate and typecheck after editing.
-Existing projects can opt in one route at a time. Set the routes script to
-`terp-routes --require-params` to require coverage, as new projects do.
+An app that exists can opt in one route at a time. With the routes script
+`terp-routes --require-params`, which the template writes, each new route with a
+parameter has to declare it. A route that the committed table already holds without
+a declaration stays as it is, and `npm run routes` names it.
 
-An invalid bookmark shows a localized missing-item message. A route can name
+An invalid bookmark shows a localized missing-item page. A route can name
 an `invalidParamsView` for migration. Register it in the module's views, read
 the original values with `useRouteParam`, validate them before use and pass
 `replace: true` to navigation after a successful lookup. Only redirect when
 the old address identifies a single record reliably.
+
+`terp verify --only frontend-screens` opens a route with the id of an example row that has
+the declared kind. When there is none, as for a route that takes a number, it names the
+route as not opened: a link on a screen leads the check there. A link that gives the
+route another kind of value is red. A recovery view opens when a link leads to it, and
+does not count as the route.
 
 ### Slot-typed layout contracts (opt-in, ADR 0079)
 

@@ -54,11 +54,6 @@ decision, 0001 onwards.
 - The updates of users, groups, webhooks and files refuse `null` for a field the row requires, and
   their API contract no longer offers it. A field that is left out keeps its value, as before.
 
-- **Declare the kinds of route parameters.** A module route can declare UUIDs,
-  decimal integers, slugs and strings. The router checks links and bookmarks before
-  opening a view. Run `npm --prefix frontend run routes -- --inspect` for suggestions.
-  New projects require declarations. Existing projects can adopt per route (ADR 0277).
-
 - **The mutation checks no longer count a test that ran out of time as one that noticed.**
   `diff-mutation` and `frontend-diff-mutation` ask whether a test fails when a line you changed is
   wrong. They make small mistakes in that line, one at a time, and each mistake is a mutant. On a
@@ -428,6 +423,16 @@ decision, 0001 onwards.
   may be emptied. `terp guide service` prints `self._save` with all its arguments and its import. The
   template's `AGENTS.md` begins its point about rules with what to do, and has a point about rights.
 
+- **A route says what its parameter is.** A bookmark that holds the place of a row in a list opens
+  another row after an edit. A route can now declare `params: { recordId: "uuid" }`. The other kinds
+  are `integer`, `slug` and `string`. For an address with another kind of value the view does not
+  open: the page says that the item could not be found, or shows the view that the route names as
+  `invalidParamsView`, to the same people. `useTerpNavigate` refuses such a value before it goes
+  there, and the generated types know the kind. In a new app each route with a parameter declares
+  it. In an app that exists each new one does, and the others stay as they are. The check
+  `frontend-screens` opens such a route with an example row of its kind, and is red when a link on a
+  screen gives it another one (ADR 0277).
+
 - **A 405 names every method the path has.** A request with a method that a path does not take gets
   a 405, and its `Allow` header says which methods it does take. It named those of the first route
   only: `PUT /api/v1/notes/{id}` answered `Allow: GET`, while the path also has PATCH and DELETE.
@@ -677,6 +682,17 @@ that loads the app". These tests can have to change:
       pass  # this suite wants a new hash every time
   ```
 
+**`routes-drift`**: `copier update` makes the `routes` script in `frontend/package.json`
+`terp-routes --require-params`. A route that stands in your committed
+`frontend/src/routes.gen.d.ts` stays as it is, so the update itself turns nothing red.
+
+- **You add a route with a parameter later, or give a parameter another name.** Say on that route
+  what the parameter is, such as `params: { recordId: "uuid" }`. `terp guide frontend` has the lines,
+  and `npm --prefix frontend run routes -- --inspect` suggests a kind for each route.
+- **The app had no `routes` script or no `routes.gen.d.ts` before the update.** Then no route stands
+  in it yet, and each one with a parameter has to say it. To leave that for later, run
+  `npx terp-routes` once in the folder `frontend`. It writes them all in that file.
+
 **`frontend-typecheck`**: TypeScript code that reads `error.detail` of a typed error as a list no
 longer compiles. It failed at run time on every error that is not a list of fields. Ask
 `Array.isArray(error.detail)` first, or give the result to `unwrap`, which reads both forms. The
@@ -917,6 +933,10 @@ No check is sure to find these.
   `terp rules check-data` lists the stored rows the new rule would refuse. The owner's sentence then
   comes in `details[0].msg` of the refusal, as for every declared rule, and no longer in `detail`. A
   test that reads it there turns the check `backend-tests` red until it reads the new place.
+- **You want the check on the addresses of a route you have.** Add its `params` and run
+  `uv run terp routes`. Then the type check names each `navigate` that gives the route plain text:
+  write `routeParam("uuid", row.id)` there, from `@terpjs/contract`. A test that opens the screen at
+  an address such as `/records/1` needs an id of the declared kind.
 - **You use a `<ResourceList>`.** It shows its form and row actions to the same people as before.
   When people have a role in one module only, or when a module's policy asks more than an editor,
   add `module="..."` (and `action="admin"`) to it. A list without `createPlaceholder`,
