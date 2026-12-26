@@ -312,5 +312,10 @@ def test_a_guide_calls_the_write_chokepoint_with_every_argument() -> None:
     for topic, name, arguments in calls:
         sent = ast.parse(f"f({arguments})", mode="eval").body
         assert isinstance(sent, ast.Call)
-        wanted = len(inspect.signature(getattr(BaseService, name)).parameters) - 1
-        assert len(sent.args) == wanted, f"terp guide {topic}: self.{name}({arguments})"
+        # An option, which stands after the `*` and has a value of its own, may be left out.
+        wanted = [
+            parameter
+            for parameter in inspect.signature(getattr(BaseService, name)).parameters.values()
+            if parameter.kind is not parameter.KEYWORD_ONLY or parameter.default is parameter.empty
+        ]
+        assert len(sent.args) == len(wanted) - 1, f"terp guide {topic}: self.{name}({arguments})"
