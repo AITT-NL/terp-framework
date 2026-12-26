@@ -613,6 +613,19 @@ function containsStaticAuthoredCopy(node) {
   return false;
 }
 
+/** What a route's `params` says of each parameter in its path (ADR 0277). */
+const ROUTE_PARAM_KINDS = new Set(["uuid", "integer", "slug", "string"]);
+
+/**
+ * Whether *property* names the kind of a route's parameter: `params: { title: "string" }`. It is
+ * no text, though a parameter can have the name of a component's text property.
+ */
+function isRouteParamKind(property) {
+  const declaration = property.parent?.parent;
+  return declaration?.type === "Property" && propertyName(declaration) === "params" &&
+    ROUTE_PARAM_KINDS.has(staticString(property.value));
+}
+
 const untranslatedMessage =
   "Static user-facing text must use a UiText descriptor or <Trans id=... message=... /> " +
   "and must be present in frontend/i18n.json.";
@@ -718,7 +731,7 @@ const noUntranslatedUi = {
       },
       Property(node) {
         if (!UI_TEXT_PROPERTIES.has(propertyName(node))) return;
-        if (!containsStaticAuthoredCopy(node.value)) return;
+        if (!containsStaticAuthoredCopy(node.value) || isRouteParamKind(node)) return;
         // A locale catalog's label and strings are what it translates to, not copy.
         if (isLocaleCatalogText(context, node)) return;
         context.report({

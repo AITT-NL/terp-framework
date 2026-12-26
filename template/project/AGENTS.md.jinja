@@ -678,4 +678,11 @@ until `uv run terp routes` extracts them into the committed
 `uv run terp verify` refuses a stale table (the `routes-drift` check, before the
 typecheck) and prints the command. A route whose `path` is not a plain string literal is
 refused by name, because a partial table would make a real path look wrong.
+
+Declare a literal `params` map on each parameterised route: `uv run terp routes` and
+the `routes-drift` check refuse a new route without one (ADR 0277). Use a stable key
+for links to records, e.g. `params: { recordId: "uuid" }` and
+`routeParam("uuid", row.id)` from `@terpjs/contract` when navigating. Other
+keys may use `integer`, `slug` or `string`. Preview suggestions with
+`npm --prefix frontend run routes -- --inspect`. Review list positions carefully.
 {%- endif %}
