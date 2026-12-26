@@ -199,9 +199,9 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         name="tenancy",
-        summary="Tenant isolation by construction (session-level filter + insert stamp).",
+        summary="Tenants with people and roles of their own, and rows that stay apart by construction.",
         kind="library",
-        wiring="install_tenancy(...) at the composition root",
+        wiring="create_app(tenancy=Memberships(identity)); TenantScopedMixin on the tables of a tenant",
         guide="tenancy",
     ),
     Capability(

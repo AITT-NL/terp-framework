@@ -196,7 +196,7 @@ def test_a_code_only_module_of_an_earlier_release_keeps_its_list(tmp_path, monke
     Path("pyproject.toml").write_text('[tool.terp]\ndecisions = "code-only"\n')
     project()
     migrate("make", "tickets")
-    as_release_054("tickets", "service.py", level="code-only")
+    as_release_054("tickets", "module.py", "service.py", level="code-only")
     list_as_release_054()
     commit()
     assert proposal(proposal()["revision"])["status"] == "applied"

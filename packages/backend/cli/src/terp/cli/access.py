@@ -150,6 +150,7 @@ def build_access_graph(
     kernel_routes: Sequence[dict[str, object]] = (),
     omitted_routes: Sequence[dict[str, object]] = (),
     undeclared_subscribers: Sequence[dict[str, object]] = (),
+    tenants: bool = False,
 ) -> dict[str, object]:
     """The Access Graph as plain data: roles -> modules -> endpoints -> data traits.
 
@@ -168,7 +169,7 @@ def build_access_graph(
     unlisted = unlisted_tables(specs)
     if missing := [str(table) for table in unlisted if not table.kept_out]:
         raise ValueError("\n".join(missing))
-    model = build_access_model(plane, specs)
+    model = build_access_model(plane, specs, tenants=tenants)
     by_name = {spec.name: spec for spec in specs}
     for module in model["modules"]:
         # The two fields only an audit wants, merged onto the shared projection rather than
@@ -306,6 +307,7 @@ def build_access_graph_for_app(app: FastAPI) -> dict[str, object]:
         specs,
         kernel_routes=kernel_routes,
         undeclared_subscribers=_undeclared_subscriber_alarms(specs),
+        tenants=getattr(app.state, "terp_tenancy", None) is not None,
     )
     # Every served ``/api/v1`` method must map to a module endpoint; one that does not is
     # a route the record cannot hold, which the surface check and the app's own startup
@@ -373,6 +375,12 @@ def _render_access_text(graph: dict[str, object]) -> str:
                 lines.append(f"  access platform-only ({access['platform_reason']})")
             elif access["assignable"]:
                 lines.append(f"  access assignable as {access['label']!r}")
+        if (tenancy := module.get("tenancy")) is not None:
+            lines.append(
+                "  tenants each has its own: a role in the tenant counts here"
+                if tenancy["per_tenant"]
+                else f"  tenants all share it: a role in a tenant does not count here ({tenancy['reason']})"
+            )
         claimed = module.get("permissions") or []
         if claimed:
             lines.append(f"  permissions {', '.join(claimed)}")

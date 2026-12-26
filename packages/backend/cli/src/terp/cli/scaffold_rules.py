@@ -10,7 +10,8 @@ class RuleComments(Enum):
 
     ``terp rules exact-filter`` and ``order-number`` compare whole files and write them again, so
     a module keeps the set it has. All its files have the same one. Its list goes with them:
-    0.54.0 wrote one that does not name its module (``scaffold_frontend.list_gate``).
+    0.54.0 wrote one that does not name its module (``scaffold_frontend.list_gate``), and no
+    ``tenancy=PER_TENANT`` in a manifest.
     """
 
     TODAY = "today"

@@ -266,9 +266,9 @@ def test_somebody_with_the_lowest_role_is_told_from_the_administrator(app):
     """Of the same tenant, so they see the same example rows; and with no permission."""
     lowest = _lowest(app)
     people = [app.ask("GET", "/api/v1/me/", token=token)[2] for token in (app.found["token"], lowest["token"])]
-    assert [(one["role_name"], one["role_rank"], one["permissions"]) for one in people] == [
-        ("admin", 30, [*PermissionModel().held_by_role(30), "vault.open"]), ("viewer", 10, []),
-    ]
+    assert [(one["role_name"], one["role_rank"]) for one in people] == [("admin", 30), ("viewer", 10)]
+    # One the app declares and grants, and one that the role holds; the app runs in a process of its own.
+    assert {"vault.open", "terp.users.manage"} <= set(people[0]["permissions"]) and people[1]["permissions"] == []
     assert lowest["role"] == "viewer" and _tenant(lowest["token"]) == _tenant(app.found["token"])
     pages = [app.ask("GET", "/api/v1/tools/", token=token)[2]["items"] for token in ("", lowest["token"])]
     assert pages[0] == pages[1] and len(pages[0]) == 2

@@ -139,9 +139,9 @@ or `python` will not resolve.
   sees only for themselves, pass `--row-access owner --tenant-scope application`. For rows
   everyone reads but only their author changes (bookings, comments), pass
   `--row-access owner-writes --tenant-scope application`.
-  `--tenant-scope tenant` needs an app that binds a tenant on each request
-  (`TenantMiddleware`, which a new app does not wire): without one, a tenant-scoped
-  module reads no rows and refuses every write.
+  `--tenant-scope tenant` needs an app that knows which tenant a request is about, which a new
+  app does not (`uv run terp guide tenancy` says how, with `create_app(tenancy=...)`): without it, a
+  tenant-scoped module reads no rows and refuses every write.
   See `uv run terp guide access` for other choices, including named profiles.
 - **What does this app do?** Ask it before you open the source. Each command also takes
   `--format json`:

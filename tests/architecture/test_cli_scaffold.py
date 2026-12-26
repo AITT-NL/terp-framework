@@ -492,7 +492,8 @@ def test_tenant_profile_message_teaches_the_tenancy_wiring(
 ) -> None:
     paths = new_module("invoices", root=tmp_path, profile="tenant-private")
     message = new_module_message("invoices", paths, profile="tenant-private")
-    assert "TenantMiddleware" in message
+    assert "create_app(..., tenancy=Memberships(identity))" in message
+    assert "tenancy=PER_TENANT," in (tmp_path / "app/modules/invoices/module.py").read_text(encoding="utf-8")
     assert "terp guide tenancy" in message
     # The table's reason says what tenancy does for it: one literal, however it is wrapped.
     models = ast.parse((tmp_path / "app/modules/invoices/models.py").read_text(encoding="utf-8"))

@@ -259,7 +259,10 @@ def _module_py(
     comments: RuleComments = RuleComments.TODAY,
 ) -> str:
     model = _model_name(name)
-    core_imports = ", ".join(sorted((*profile.policy_imports, "Decisions")))
+    # A module that 0.54.0 wrote does not say it, and is compared with what 0.54.0 wrote.
+    says = profile.per_tenant and comments is RuleComments.TODAY
+    core_imports = ", ".join(sorted((*profile.policy_imports, "Decisions", *(["PER_TENANT"] if says else []))))
+    tenancy = "    tenancy=PER_TENANT,\n" if says else ""
     expression, comment = manifest_rules(level, comments)
     imports = (
         f"from terp.core.module_names import ModuleOwnership\nfrom control_plane.modules import {name} as registry\n"
@@ -282,7 +285,7 @@ from {package}.modules.{name}.service import {model}Service
 module = ModuleSpec(
     name="{name}",
 {owner}    router=router,
-    policy={profile.policy_expr},
+{tenancy}    policy={profile.policy_expr},
     services=({model}Service,),
     # {comment}
     decisions={expression},

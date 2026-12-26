@@ -59,6 +59,8 @@ SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 _WIDTH = 88
+#: Parameters kept for apps that pass them already. The page is for what somebody writes now.
+_SUPERSEDED = {"tenant_scoped"}
 _ADDRESS = re.compile(r"<(?:function|class) ([\w.]+)(?: at 0x[0-9a-fA-F]+)?>")
 
 
@@ -99,6 +101,7 @@ def _call_shape(obj: object) -> str:
             else inspect.Parameter.empty,
         )
         for parameter in signature.parameters.values()
+        if parameter.name not in _SUPERSEDED
     ]
     returns = signature.return_annotation
     shape = signature.replace(
@@ -199,9 +202,9 @@ def render() -> str:
         "",
         "Each name a module file uses: how to call or override it, then the first paragraph",
         "of its docstring. Every name imports from terp.core, at the version this app runs on.",
-        "The recipes and their reasons are in the topic guides",
+        "Recipes and reasons are in the topic guides",
         "(terp guide service, business-rules, permissions, testing).",
-        "For specific entries run terp guide api --only FilterField Measure Dimension.",
+        "One entry: terp guide api --only FilterField.",
         *habits(),
     ]
     for title, names in SECTIONS:

@@ -90,6 +90,7 @@ from terp.cli import (
     guide_passwords,
     guide_permissions,
     guide_service,
+    guide_tenancy,
     guide_testing,
     guide_theming,
     guide_security,
@@ -105,6 +106,7 @@ from terp.cli.service_accounts import (
     render_service_accounts,
     revoke_service_account_command,
 )
+from terp.cli import tenants
 from terp.cli.users import create_user_command
 from terp.cli.envfile import run_env_command
 from terp.cli.outbox import render_backlog, render_dead_letters
@@ -741,32 +743,7 @@ Leases: expiring, fenced custody of work (leases capability)
   heartbeat_at / lease_expires_at). The no_manual_lease_columns rule refuses them: a
   hand-rolled lease has no fence, so a paused worker writes over its successor.
 """,
-    "tenancy": """\
-Multi-tenant rows (tenancy capability)
-
-- Mix TenantScopedMixin into the model and give it a TenantScopedService. Importing
-  the mixin registers the tenant row predicate, so EVERY read of that model is
-  filtered to the current tenant automatically and create stamps tenant_id; a missing
-  tenant context fails closed (reads empty, writes raise).
-      class Doc(BaseTable, TenantScopedMixin, table=True): ...
-      class DocService(TenantScopedService[Doc, DocCreate, DocUpdate]): model = Doc
-- Never filter tenant_id by hand — the framework owns the predicate (the gate forbids it).
-- A reference stays inside its tenant. Every flush checks each Ref it writes against
-  the target model's row scope, so a row cannot point at another
-  tenant's row (nor at a soft-deleted one): the write fails with the same 409 a missing
-  target gets, and says nothing about the other tenant. Nothing to wire - it follows from
-  the predicate the mixin registers.
-- The current tenant comes from the request (TenantMiddleware binds the JWT `tenant` claim)
-  and goes with a job it enqueues; in tests use tenant_context(tenant_id).
-- Wire it through the create_app middleware seam — never add_middleware (the gate
-  forbids it):
-      from starlette.middleware import Middleware
-      from terp.capabilities.auth import tenant_from_bearer
-      create_app(specs, principal_provider=get_principal,
-                 middleware=[Middleware(TenantMiddleware, resolve_tenant=tenant_from_bearer)])
-  Sign the tenant into the token at login with
-  build_login_module(authenticate, tenant_resolver=...).
-""",
+    "tenancy": guide_tenancy.TOPIC,
     "security": guide_security.TOPIC,
     "logging": """\
 Logging (one JSON record per line, the terp-log/1 schema, ADR 0188)
@@ -2930,6 +2907,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "--app-root", default=".", help="App root placed first on sys.path (default: .)"
         )
 
+    tenants.add_parser(subcommands)
+
     module_role_parser = subcommands.add_parser(
         "module-role",
         help="Assign, list and revoke a subject's role inside one module (raises their "
@@ -3385,6 +3364,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         else:
             command = {"add": grant_add_command, "revoke": grant_revoke_command}
             emit(command[args.grant_command](args.subject, args.permission, **options))
+        return
+    if args.command == "tenant":
+        emit(tenants.run(args))
         return
     if args.command == "module-role":
         if args.module_role_command == "list":
