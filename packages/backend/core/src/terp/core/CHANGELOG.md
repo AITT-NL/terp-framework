@@ -487,6 +487,18 @@ decision, 0001 onwards.
   and `/health/live` needs none. There is nothing to set, and an ordinary request costs the same
   (ADR 0279).
 
+- **A list can show a new row as soon as it is saved.** After a save, `useResource` read the whole list
+  again before it showed the new row, so a person on a slow connection waited for two requests. Let
+  `create` return the saved row, and say with `placeCreated` where it belongs on the page. The row is
+  then on screen when the save is answered, and the form is free again. The list is still read, and
+  the server's answer replaces the row. Where the place is not certain, `ResourceList` says "Saved"
+  until the list is there. A list without `placeCreated` works as before (ADR 0282).
+
+- **A list that cannot be read after a save says that the change was saved.** It showed only the error
+  of the read, which looks like a save that failed, and somebody who tried again saved it twice.
+  `ResourceList` now says "Your change was saved, but the list could not be refreshed." and has a
+  button that reads the list again. A screen of your own finds it in `afterWrite` (ADR 0282).
+
 - **`terp guide testing` says that a test that writes files makes a folder of its own**
   (`mkdtempSync`). `frontend-diff-mutation` runs several copies of the tests at the same time, and in
   one shared folder they change each other's files and the answer.
@@ -671,6 +683,11 @@ that loads the app". These tests can have to change:
   def terp_passwords_hashed_once():
       pass  # this suite wants a new hash every time
   ```
+
+**`frontend-boundaries`** (`frontend/locale-catalogs-complete`): only for an app with a language other than
+English and Dutch. Two new texts of the framework are missing in it: `savedNotRefreshed` and
+`refreshList`. Add both to each of those catalogs. The lint does not read a catalog that a TypeScript
+file passes to `defineAppLocales`: such an app stops when it opens, and names the same two.
 
 **`frontend-typecheck`**: TypeScript code that reads `error.detail` of a typed error as a list no
 longer compiles. It failed at run time on every error that is not a list of fields. Ask
