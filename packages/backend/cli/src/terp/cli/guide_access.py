@@ -70,9 +70,12 @@ The access model (three layers) — profiles + the access graph
   declared service's model traits (owned / tenant-scoped / soft-delete), read scope,
   write authority, and warnings (e.g. OwnedMixin gates writes only). `--format json`
   is the stable Studio contract. Declare services=(InvoiceService,) on the ModuleSpec.
-  Include a service for every table, even one used only by internal writes. On startup
-  Terp checks services loaded in each mounted module's package against those models.
-  Register services imported lazily too. Startup cannot see files it has never loaded.
+  Include a service for every table, even one used only by internal writes. The app does
+  not start while a loaded file of a module has a service on a table that no module lists;
+  the message names the service to add. A table the module may not list keeps the app
+  starting and is a warning here: a table without owners that background jobs reach, or
+  one that belongs to another module. List a service that is imported later too, because
+  the start does not see a file that is not loaded yet.
   Beside each service stands its `list`: the filters, sort orders and figures a caller may
   ask for, on which column, and the order without one (null: worked out in code).
 - WHAT DO YOU WANT TO KNOW, and which command says it (each takes --format json):

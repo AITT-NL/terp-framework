@@ -87,7 +87,8 @@ from terp.core._boot_refusals import BootError, Refusals
 from terp.core._error_contract import _TerpApp
 from terp.core._declared_operations import _apply_declared_operations, _iter_api_routes, _validate_hand_written_summaries
 from terp.core._request_size import _mounts_after_guard, _request_size_override_map
-from terp.core._requires_graph import _find_requires_cycle
+from terp.core._requires_graph import _find_requires_cycle, _job_reach
+from terp.core._unlisted_tables import unlisted_tables_refusal
 from terp.core.authz_surface import startup_refusal
 from terp.core.rules_surface import startup_rules_refusal
 from terp.core.boot_checks import boot_check_refusal
@@ -1001,65 +1002,34 @@ def validate_background_jobs_preserve_ownership(specs: Sequence[ModuleSpec]) -> 
     ships; ``tests/architecture/test_jobs.py`` pins that the marker does not silence
     this check and that neither message promises it does.
     """
-    by_name = {spec.name: spec for spec in specs}
-
-    # The declared edges, restricted to modules that exist — the same restriction, for the
-    # same reason, that `declared_dependency_graph` applies in the build half: a `requires`
-    # entry naming a capability is the boot-time presence declaration, not an edge, and
-    # `create_app` has already validated that every entry is one or the other. Filtering
-    # once here means the walk below can trust every name it handles.
-    edges = {
-        spec.name: tuple(dep for dep in spec.requires if dep in by_name) for spec in specs
-    }
-
-    def reachable(start: str) -> set[str]:
-        """*start* and every module it can reach across declared ``requires`` edges.
-
-        The `seen` guard is for a DIAMOND — two modules requiring the same third — not only
-        for a cycle, which `requires` validation already refuses.
-        """
-        seen: set[str] = set()
-        stack = [start]
-        while stack:
-            name = stack.pop()
-            if name in seen:
+    for spec, reached in _job_reach(specs):
+        for service in reached.services:
+            model = getattr(service, "model", None)
+            if not isinstance(model, type) or issubclass(model, OwnedMixin):
                 continue
-            seen.add(name)
-            stack.extend(edges[name])
-        return seen
-
-    for spec in specs:
-        if not spec.jobs:
-            continue
-        for name in sorted(reachable(spec.name)):
-            reached = by_name[name]
-            for service in reached.services:
-                model = getattr(service, "model", None)
-                if not isinstance(model, type) or issubclass(model, OwnedMixin):
-                    continue
-                where = (
-                    "and service"
-                    if reached.name == spec.name
-                    else f"and reaches module {reached.name!r} across a declared "
-                    f"`requires` edge, whose service"
-                )
-                raise BootError(
-                    f"module {spec.name!r} declares background jobs {where} "
-                    f"{service.__name__!r} binds unowned model {model.__name__!r}; "
-                    "scheduled work runs as the system actor, which is not an ownership "
-                    "bypass. Two routes out: (1) the rows belong to users -> compose "
-                    "OwnedMixin on the model; (2) the work is lease-shaped (reclaiming "
-                    "what a dead worker held) -> register_lease_reaper does it without a "
-                    "job declaration, firing per LAPSED lease only. For genuine "
-                    "cross-owner maintenance there is no supported route yet: no "
-                    "maintenance-authority capability ships, and the budgeted "
-                    "`# arch-allow-no-manual-ownership-checks: <reason>` marker clears "
-                    "the BUILD gate only — this check runs at composition and reads no "
-                    "source markers, which is why you are seeing it. Put the job and the "
-                    "unowned service in different modules with NO `requires` edge between "
-                    "them — an edge restores the reach and this check follows it "
-                    "(ADR 0109) — or raise the gap (backend/no_manual_ownership_checks)."
-                )
+            where = (
+                "and service"
+                if reached.name == spec.name
+                else f"and reaches module {reached.name!r} across a declared "
+                f"`requires` edge, whose service"
+            )
+            raise BootError(
+                f"module {spec.name!r} declares background jobs {where} "
+                f"{service.__name__!r} binds unowned model {model.__name__!r}; "
+                "scheduled work runs as the system actor, which is not an ownership "
+                "bypass. Two routes out: (1) the rows belong to users -> compose "
+                "OwnedMixin on the model; (2) the work is lease-shaped (reclaiming "
+                "what a dead worker held) -> register_lease_reaper does it without a "
+                "job declaration, firing per LAPSED lease only. For genuine "
+                "cross-owner maintenance there is no supported route yet: no "
+                "maintenance-authority capability ships, and the budgeted "
+                "`# arch-allow-no-manual-ownership-checks: <reason>` marker clears "
+                "the BUILD gate only — this check runs at composition and reads no "
+                "source markers, which is why you are seeing it. Put the job and the "
+                "unowned service in different modules with NO `requires` edge between "
+                "them — an edge restores the reach and this check follows it "
+                "(ADR 0109) — or raise the gap (backend/no_manual_ownership_checks)."
+            )
 
 
 def _validate_shared_throttle_store(
@@ -1853,6 +1823,7 @@ def create_app(
         check(_validate_permission_labels, resolved_plane)
         check(validate_background_jobs_preserve_ownership, collected)
         refusals.add(row_access_refusal(collected, resolved_plane.permissions))
+        refusals.add(unlisted_tables_refusal(collected))
         refusals.add(account_role_refusal(collected, resolved_plane.permissions))
         check(_validate_shared_throttle_store, throttle_store, require_shared_throttle_store)
         check(_validate_durable_jobs, job_queue, require_durable_jobs)

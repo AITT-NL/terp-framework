@@ -630,10 +630,10 @@ def test_composition_refuses_an_internal_service_missing_from_the_record(
         with pytest.raises(BootError) as caught:
             mount(*services)
         message = str(caught.value)
-        assert "'drafts' leaves table '_ra_shared'" in message
+        assert "'drafts' uses the table '_ra_shared'" in message
         assert message.count(internal.__name__ + ".Store") == 1
-        assert "ModuleSpec.services" in message
-        with pytest.raises(ValueError, match="ModuleSpec.services"):
+        assert "Add Store to services=(...) in the ModuleSpec of 'drafts'" in message
+        with pytest.raises(ValueError, match="Add Store to services="):
             build_access_graph(ControlPlane.default(), [manifest.module])
     mount(internal.Store)
     graph = build_access_graph(ControlPlane.default(), [manifest.module])

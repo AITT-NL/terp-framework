@@ -251,18 +251,30 @@ has: a table's change under its `module`, a route's personal fields under its `e
   declared services bind, so a table a route still reads can leave it in the same change its
   declaration widens. Leaving is a change for the owner to approve.
 
-**Amendment proposed 2026-12-24.** A module can serve several tables and leave just one
-out of its manifest. The first record would then look complete. At composition and when
-building the access graph, check each table bound by a loaded `BaseService` defined
-in the mounted application module. Refuse an absent model with the table, service and
-module name. An additional filtered service on a listed model adds no new row decision.
-The author declares the service explicitly and reviews the resulting authority change.
+**Amended on 2026-12-26: a table that no module lists.** A module can serve several tables and
+leave one out of its manifest, and the first record then looks complete. So the start, and the
+access report, compare the services with the tables that modules list. Looked at are the loaded
+files of each mounted module's package, without its `tests` and `migrations` folders. A service
+defined there, on a table that no mounted module lists, stops the start; the message names the
+module, the table and the service to add to `ModuleSpec.services`. A second service on a listed
+table adds no decision about rows, so it is not asked for.
 
-Use the package from `ModuleOwnership` or, for older apps, the package whose
-`modules/<name>/module.py` exports the mounted manifest itself. Never import files for
-discovery or enumerate every service in the process. A lazy import can escape this check
-until the file loads. A table reached only through a relationship remains covered by
-its declaration, the build-time rule and the mapping check.
+- **Refused only where listing is the answer.** Two checks refuse some services when they are
+  listed: background jobs may only reach services whose rows have an owner (ADR 0109), and a
+  module lists only tables that carry its own name. A table that one of them keeps out does not
+  stop the start. `terp inspect access` names it as a warning of the module, with the reason.
+- **The same answer in each process.** A worker, a schedule process and `terp openapi` start the
+  app twice, and a file can be loaded in between that an API never loads. So the start looks at
+  the files that were loaded when the app first started in that process. The report looks at
+  everything that is loaded when it is made.
+- **Found by identity, without importing.** The package comes from `ModuleOwnership` or, for an
+  older app, from the file `modules/<name>/module.py` that holds the mounted manifest itself. A
+  second app in the same process is not looked at. No file is imported to look into it, so a
+  service in a file that nothing has loaded is not seen.
+
+A table that is reached only through a relationship is still held by its declaration, the
+build-time rule and the check at mapping, and its declaration's diff is in the source, not in the
+record.
 
 The reason sentence is not in the record. Its wording moves for honest reasons, and the record
 would churn on it until nobody read the diff; the reviewer reads it in the source beside the

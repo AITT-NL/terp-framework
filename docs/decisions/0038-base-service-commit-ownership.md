@@ -14,7 +14,7 @@
 
 ---
 
-## Grouped inserts (amendment proposed 2026-12-24)
+## Amendment (2026-12-26): grouped inserts
 
 An application inserting independent rows can already use `write_transaction` to commit
 once. Each nested save also flushes the session. For an import of 500 rows that can mean
@@ -26,6 +26,8 @@ pending rows inside the same error handling as an ordinary create. Rules, actor 
 owner stamps, audit and hooks run per row. A query or nested write may flush earlier.
 Overrides of `create` and `_save` keep their usual calls and flush timing. A failed
 group refuses the entire transaction, including earlier groups and durable audit.
+When two rows of one group are both refused, the answer can name either of them. One by one
+it is always the first.
 
 Callers supply independent inputs. Use individual calls within `write_transaction`
 when a later operation needs a previous insert to have reached the database.
