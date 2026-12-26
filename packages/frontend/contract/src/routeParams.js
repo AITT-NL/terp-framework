@@ -46,12 +46,20 @@ export function checkRouteParams(path, params) {
   }
 }
 
+/** Without declared kinds every value is right, so a view for the others would never open. */
+export function checkRecovery(path, params) {
+  if (params === undefined) {
+    throw new Error(`Route ${path} names an invalidParamsView, which opens for no address before the route declares its params`);
+  }
+}
+
 /** Keep declarations per router. Duplicate routes must agree even across dialects. */
 export function indexRouteParams(routes) {
   const index = new Map();
   const destinations = new Map();
-  for (const { path, params } of routes) {
+  for (const { path, params, invalidParamsView } of routes) {
     checkRouteParams(path, params);
+    if (invalidParamsView !== undefined) checkRecovery(path, params);
     const key = canonicalPath(path);
     // A URL doesn't carry the placeholder name. Two different keys for one
     // destination would make the generator promise a check the router can't select.

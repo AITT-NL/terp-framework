@@ -33,7 +33,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import ts from "typescript";
-import { canonicalPath, checkRouteParams, indexRouteParams, paramNamesOf, routeShape } from "./routeParams.js";
+import { canonicalPath, checkRecovery, checkRouteParams, indexRouteParams, paramNamesOf, routeShape } from "./routeParams.js";
 
 export { canonicalPath, paramNamesOf };
 
@@ -63,7 +63,10 @@ function paramDeclaration(element, routePath) {
     throw new Error("Write params as a plain property");
   }
   const declarations = element.properties.filter((entry) => entry.name?.text === "params");
-  if (declarations.length === 0) return undefined;
+  if (declarations.length === 0) {
+    if (element.properties.some((entry) => entry.name?.text === "invalidParamsView")) checkRecovery(routePath);
+    return undefined;
+  }
   const value = declarations[0].initializer;
   if (declarations.length !== 1 || !value || !ts.isObjectLiteralExpression(value) ||
       element.properties.filter((entry) => entry.name?.text === "path").length !== 1 ||
@@ -296,6 +299,9 @@ export function renderRouteTable(routes) {
   return lines.join("\n");
 }
 
+/** A line of the table as it reads without the white space and the marks that a formatter changes. */
+const unformatted = (text) => text.replace(/[\s;,]+/g, "").replaceAll("'", '"');
+
 const needsParams = (label, route) =>
   `${label}  ${route.path} needs params for ${paramNamesOf(route.path).join(", ")}`;
 
@@ -321,6 +327,7 @@ export function generateRouteTable(
   const routes = [];
   const problems = [];
   const unmet = [];
+  const kept = unformatted(committed);
   for (const file of files) {
     const label = path.relative(process.cwd(), file).split(path.sep).join("/");
     const result = extractRoutes(fs.readFileSync(file, "utf8"), label);
@@ -330,7 +337,7 @@ export function generateRouteTable(
       const description = `${label}  ${route.path}`;
       if (requireParams && !route.params) {
         const key = canonicalPath(route.path);
-        if (committed.includes(tableLine(key))) undeclared(key);
+        if (kept.includes(unformatted(tableLine(key)))) undeclared(key);
         else unmet.push(needsParams(label, route));
       }
       if (inspect) {

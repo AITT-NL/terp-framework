@@ -11,6 +11,7 @@ export function paramNamesOf(path: string): string[];
 export function canonicalPath(path: string): string;
 export function routeShape(path: string): string;
 export function checkRouteParams(path: string, params?: RouteParamKinds): void;
+export function checkRecovery(path: string, params?: RouteParamKinds): void;
 export function indexRouteParams(
-  routes: readonly { path: string; params?: RouteParamKinds }[],
+  routes: readonly { path: string; params?: RouteParamKinds; invalidParamsView?: string }[],
 ): ReadonlyMap<string, RouteParamKinds | undefined>;

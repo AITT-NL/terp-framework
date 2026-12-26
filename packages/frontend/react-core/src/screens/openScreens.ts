@@ -84,8 +84,9 @@ export interface Route {
   gaps: number;
   /** The kind of each value, where the route declares them (ADR 0277). */
   kinds?: RouteParamKinds;
-  /** It has a view of its own for an address with another kind of value. */
-  recovers: boolean;
+  view: string;
+  /** The view that it has for an address with another kind of value. */
+  invalidParamsView?: string;
   /** It declares values in its address, so an address without them may be incomplete. */
   searches: boolean;
   pattern: RegExp;
@@ -135,6 +136,17 @@ const PICTURED = "img, svg, canvas, video, iframe, input, select, textarea";
 const main = (): Element => document.querySelector("main") ?? document.body;
 export const words = (element: Element | null): string => (element?.textContent ?? "").replace(/\s+/g, " ").trim();
 const isGap = (part: string): boolean => /^[:$]/.test(part);
+
+/**
+ * Of two routes that take one address, which the router opens: at the first part where they differ, a
+ * plain part goes before a value, and a value before the rest of an address.
+ */
+function asTheRouter(one: Route, other: Route): number {
+  const [mine, others] = [one, other].map(({ path }) =>
+    path.split("/").filter(Boolean).map((part) => (part === "$" ? 2 : Number(isGap(part)))));
+  const place = mine!.findIndex((part, number) => part !== others![number]);
+  return place === -1 ? 0 : mine![place]! - (others![place] ?? 0);
+}
 
 /** Whether the screen shows more than its title and that it is loading. */
 function showsContent(): boolean {
@@ -668,7 +680,7 @@ export class Round {
     if (watched.denied && route !== undefined) (this.given.found.closed ??= []).push(route.path);
     if (watched.denied) return [{ what: `nobody may open it${route?.requires ?? ""}` }];
     if (this.routes.length > 0 && route === undefined) return [{ what: `it leads to ${this.pathname()}, which no route opens` }];
-    const misfit = route && !route.recovers ? misfitOf(route, this.pathname()) : undefined;
+    const misfit = route && route.invalidParamsView === undefined ? misfitOf(route, this.pathname()) : undefined;
     if (misfit !== undefined) return [{ what: `it ${doesNotTake(route!, misfit)}`, misfit }];
     const refused = this.given.api.calls.filter(isRefused).map(asWords);
     const answers = refused.length > 0 ? ` (${[...new Set(refused)].join("; ")})` : "";
@@ -714,9 +726,13 @@ export class Round {
   }
 
   /** An example row has a plain text where its field does not say what it takes. Its id and its numbers are what they are. */
-  private excuseOf({ value }: Misfit): string | null {
-    const isText = !isRouteParam("uuid", value) && !isRouteParam("integer", value);
-    return isText && this.given.api.told(value) ? "that value is the text of an example row" : null;
+  private excuseOf({ kind, value }: Misfit): string | null {
+    const { api } = this.given;
+    if (isRouteParam("uuid", value) || isRouteParam("integer", value)) return null;
+    if (api.told(value)) return "that value is the text of an example row";
+    // A screen can join two fields to one slug, and that is no slug when one of the two is none.
+    const holds = kind === "slug" && api.toldWithin(value, (text) => !isRouteParam(kind, text));
+    return holds ? "that value holds the text of an example row" : null;
   }
 
   protected shownError(): string | null {
@@ -742,10 +758,14 @@ export class Round {
       if (route.gaps === 0) continue;
       const address = pathname + search;
       const misfit = misfitOf(route, pathname);
-      if (misfit !== undefined && !route.recovers) {
+      if (misfit !== undefined && route.invalidParamsView === undefined) {
         const fault = { what: `a link ${doesNotTake(route, misfit)}` };
         this.tell(`"${words(link)}" (${plain(address)}) on ${name}`, [fault], this.excuseOf(misfit));
         continue;
+      }
+      if (misfit !== undefined) {
+        const { path, view, invalidParamsView } = route;
+        this.note(`a link on ${name} gives ${path} a value for ${misfit.name} that is no ${misfit.kind}: it opens ${invalidParamsView}, the view for such an address, and not ${view}`);
       }
       if (misfit === undefined && valuesOf(route, pathname).some(([, value]) => this.given.api.told(value))) {
         if (!this.linked.has(route)) this.linked.set(route, [address, from]);
@@ -771,7 +791,7 @@ export class Round {
 
   protected routeAt(pathname: string): Route | undefined {
     if (!isReadable(pathname)) return undefined;
-    return this.routes.filter((route) => route.pattern.test(pathname)).sort((one, other) => one.gaps - other.gaps)[0];
+    return this.routes.filter((route) => route.pattern.test(pathname)).sort(asTheRouter)[0];
   }
 
   protected note(text: string): void {
@@ -809,7 +829,7 @@ function routesOf(): Route[] {
       path, own, module, role, permission, name: `${path} (${view})`, pattern: pattern(path), state: "not tried",
       gaps: path.split("/").filter(isGap).length,
       kinds: params,
-      recovers: invalidParamsView !== undefined,
+      view, invalidParamsView,
       searches: (search ?? []).length > 0,
       requires: asked && `: it asks for ${asked}, which the administrator of this check does not have`,
     };

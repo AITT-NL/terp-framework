@@ -127,7 +127,8 @@ export interface ModuleRoute {
   /** Optional path kinds. When present, declare every segment, e.g. { recordId: "uuid" }. */
   params?: RouteParamKinds;
   /** Optional recovery view for old bookmarks. It inherits the route's access checks
-   * and reads raw segments with useRouteParam. The normal view never receives them. */
+   * and reads raw segments with useRouteParam. The normal view never receives them.
+   * It needs `params`: without them every value is right and it would never open. */
   invalidParamsView?: string;
   /** Stack-agnostic view identifier the adapter resolves to a component. */
   view: string;
