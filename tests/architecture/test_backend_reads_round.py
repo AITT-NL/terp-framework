@@ -402,7 +402,7 @@ router.add_api_route("/totals", Totals(), response_model=Figure, methods=["GET"]
 def pages() -> tuple[str, str, str]:
     """One round over an app that disables every logger there is, and shows only warnings."""
     with tempfile.TemporaryDirectory() as folder:
-        root = figures(pathlib.Path(folder), PAGES)
+        root = figures(pathlib.Path(folder), PAGES, services="Rows,")
         main = (root / "app/main.py").read_text(encoding="utf-8")
         quiet = "{'version': 1, 'root': {'level': 'WARNING'}}"
         write(root, {"app/main.py": f"{main}\nimport logging.config\n\nlogging.config.dictConfig({quiet})\n"})

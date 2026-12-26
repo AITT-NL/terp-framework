@@ -196,12 +196,13 @@ def fails():
 {more}
 
 
-module = ModuleSpec(name="figures", router=router, policy=Policy.default())
+module = ModuleSpec(name="figures", router=router, services=({services}), policy=Policy.default())
 '''
 
 
-def figures(root: pathlib.Path, more: str = "") -> pathlib.Path:
-    return project(root, {"figures": ("figure", FIGURE.replace("{more}", more), "")})
+def figures(root: pathlib.Path, more: str = "", services: str = "") -> pathlib.Path:
+    code = FIGURE.replace("{more}", more).replace("{services}", services)
+    return project(root, {"figures": ("figure", code, "")})
 
 
 #: A module whose routes the framework's CRUD factory writes: name of the table, code, columns.
