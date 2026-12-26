@@ -10,7 +10,7 @@ publishes from the same tag
 The full rationale trail lives in [docs/decisions/](https://github.com/AITT-NL/terp-framework/tree/main/docs/decisions) — one ADR per
 decision, 0001 onwards.
 
-## Unreleased
+## 0.55.1 — 2026-12-26
 
 - **A large frontend suite gets twelve minutes to start mutation testing.** Before trying
   any change, Stryker runs the whole suite in one worker with per-test coverage. It would
