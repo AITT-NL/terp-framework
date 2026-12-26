@@ -266,7 +266,7 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
         email: str,
         hashed_password: str,
         active: bool,
-        role: int = SIGN_UP_RANK,
+        role: int | None = None,
     ) -> User:
         """Create the account a proven address asked for (ADR 0196), at the viewer rank or at *role*.
 
@@ -279,7 +279,7 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
         user = User(
             email=email,
             hashed_password=hashed_password,
-            role=role,
+            role=SIGN_UP_RANK if role is None else role,
             is_active=active,
         )
         return self._save(session, user, AuditAction.CREATED)

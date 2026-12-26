@@ -965,6 +965,14 @@ def test_a_model_with_a_kind_in_another_registry_is_judged_every_time(judged) ->
     assert (read(), read(), read(), len(judged)) == ([], [], [], 3)
 
 
+def test_an_app_with_one_model_does_not_judge_its_read_again(judged, monkeypatch) -> None:
+    """That model leads to all there are, itself, and to nothing outside them."""
+    monkeypatch.setattr(scoping, "_mapped", {"mappers": (inspect(Tag),)})
+    for _ in range(2):
+        assert scoping._core_only_reads(select(Tag), {inspect(Tag)}) == []
+    assert len(judged) == 1
+
+
 def test_a_core_read_does_not_set_up_the_relationships(judged, monkeypatch) -> None:
     # Models may still be missing at that moment: a relationship that names one would fail.
     monkeypatch.setattr(Mapper, "relationships", property(lambda mapper: pytest.fail("asked for")))

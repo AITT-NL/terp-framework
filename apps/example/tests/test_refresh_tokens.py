@@ -9,8 +9,10 @@ so a revoked session cannot refresh its way back in.
 
 from __future__ import annotations
 
+import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -20,7 +22,7 @@ from sqlalchemy import Engine, event, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from identity_fixtures import refresh_row
+from identity_fixtures import FixtureUsers, refresh_row
 from terp.capabilities.identity import RefreshToken, RefreshTokenService, User, remove_expired
 from terp.capabilities.users import UsersService
 from terp.core import AuthenticationError, Roles, settings, write_transaction
@@ -186,12 +188,41 @@ def test_refresh_rechecks_the_subject_is_still_active(app_db: FastAPI, make_user
     # Simulate a race/partial wiring: the refresh token row is still live, but the subject
     # itself has gone inactive. `/refresh` must rebuild an ACTIVE principal from the store,
     # so it refuses instead of minting a fresh access token from a live cookie alone.
-    from identity_fixtures import FixtureUsers
-
     inactive = FixtureUsers().deactivate_at_current_epoch(db_session, uid)
     assert not inactive.is_active and inactive.token_version == 0
 
     assert client.post("/api/v1/auth/refresh").status_code == 401
+
+
+# --- a session from before the epoch of its account was stored ----------------- #
+def test_an_older_session_goes_on_at_the_epoch_of_its_own_account(
+    db_session: Session, make_user
+) -> None:
+    """It takes that epoch at its first renewal, and is held to it from then on."""
+    service = RefreshTokenService()
+    # Another account, stored first and at another epoch.
+    UsersService().revoke_sessions(db_session, make_user("other@example.test", "correct horse battery"))
+    user_id = make_user("older@example.test", "correct horse battery")
+    older = service.issue(db_session, user_id)
+    assert refresh_row(db_session, older).token_version is None
+
+    renewed = service.rotate(db_session, older)
+
+    assert renewed is not None
+    assert (renewed.user_id, renewed.token_version) == (user_id, 0)
+
+
+def test_an_older_session_of_a_deactivated_account_ends(db_session: Session, make_user) -> None:
+    service = RefreshTokenService()
+    user_id = make_user("closed@example.test", "correct horse battery")
+    older = service.issue(db_session, user_id)
+    FixtureUsers().deactivate_at_current_epoch(db_session, user_id)
+
+    assert service.rotate(db_session, older) is None
+
+    row = refresh_row(db_session, older)
+    db_session.refresh(row)
+    assert row.revoked_at is not None
 
 
 # --- service-level expiry (idle + absolute family cap) ----------------------- #
@@ -289,6 +320,24 @@ def test_a_session_is_removed_from_the_moment_it_ends_and_not_before(
     assert advance_refresh_clock(1) == ends_at
     service.issue(db_session, uuid.uuid4())
     assert digest not in _stored(db_engine)
+
+
+@pytest.mark.parametrize("zone", ["Pacific/Auckland", "America/New_York"])
+def test_a_session_ends_at_the_same_moment_whatever_the_clock_of_the_host_shows(
+    db_engine: Engine, db_session: Session, monkeypatch: pytest.MonkeyPatch, zone: str
+) -> None:
+    now = datetime.now(UTC)
+    _ended, runs = _store_sessions_ending_at(db_engine, [now - timedelta(hours=1), now + timedelta(hours=1)])
+    try:
+        with monkeypatch.context() as host:
+            host.setenv("TZ", zone)
+            time.tzset()
+            removed = remove_expired(db_session, RefreshToken)
+    finally:
+        time.tzset()
+    db_session.commit()
+
+    assert (removed, _stored(db_engine)) == (1, {runs})
 
 
 def test_one_sign_in_removes_at_most_a_thousand_rows_and_the_oldest_first(
@@ -418,6 +467,49 @@ def test_purge_expired_sends_one_delete_and_reads_no_row(
 
     assert sent == ["DELETE"]
     assert _stored(db_engine) == set()
+
+
+@contextmanager
+def _statements(engine: Engine) -> Iterator[list[str]]:
+    """What is sent to the database meanwhile."""
+    sent: list[str] = []
+
+    def record(conn, cursor, statement, parameters, context, executemany) -> None:
+        sent.append(" ".join(statement.split()))
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        yield sent
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+
+
+def test_a_sign_in_reads_none_of_the_rows_it_removes(db_engine: Engine, db_session: Session) -> None:
+    """There can be a thousand of them, and nobody asks which they were."""
+    now = datetime.now(UTC)
+    _store_sessions_ending_at(db_engine, [now - timedelta(days=1), now - timedelta(days=2)])
+
+    with _statements(db_engine) as sent:
+        assert remove_expired(db_session, RefreshToken) == 2
+
+    (asked,) = [statement for statement in sent if "identity_refresh_token" in statement]
+    assert asked.startswith("DELETE ")
+    assert " RETURNING " not in asked
+
+
+def test_a_refused_renewal_asks_for_one_ended_token_and_not_for_all(
+    db_engine: Engine, db_session: Session, make_user
+) -> None:
+    """A session of weeks has thousands, and a tab that was left open goes on asking."""
+    service = RefreshTokenService()
+    signed_out = service.issue(db_session, make_user("out@example.test", "correct horse battery"))
+    service.revoke_presented(db_session, signed_out)
+
+    with _statements(db_engine) as sent:
+        assert service.rotate(db_session, signed_out) is None
+
+    (asked,) = [statement for statement in sent if "revoked_at IS NOT NULL" in statement]
+    assert " LIMIT " in asked
 
 
 def test_the_moment_a_session_ends_is_indexed_in_the_migrated_database(db_engine: Engine) -> None:

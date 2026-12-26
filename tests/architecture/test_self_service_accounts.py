@@ -183,6 +183,16 @@ def test_redeeming_the_token_gives_the_role_the_app_named(engine: Any, mail: Cap
     assert [user.role for user in _rows(engine, User)] == [5]
 
 
+def test_an_account_opens_at_the_rank_of_a_sign_up_and_not_at_the_one_of_any_new_account(
+    engine: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The start of an app asks whether it declares this rank, so it is this one the account gets."""
+    monkeypatch.setattr(service, "SIGN_UP_RANK", 15)
+    with WriteGuardedSession(engine) as session:
+        UsersService().create_verified(session, email="new@example.test", hashed_password="x", active=True)
+    assert [user.role for user in _rows(engine, User)] == [15]
+
+
 def test_whoever_asks_cannot_choose_the_password_the_account_opens_with(engine: Any, mail: CapturingMailTransport) -> None:
     client = _client(engine)
     requesters_own = "the requester's own long passphrase"
@@ -833,6 +843,12 @@ def test_every_route_declares_a_published_operation_and_none_is_discovered(mail:
     assert not [route for route in discovered.router.routes if "sign-up" in getattr(route, "path", "")], (
         "the auto-discovered users module never carries the self-service routes"
     )
+
+
+def test_the_api_description_keeps_the_five_routes_together(engine: Any, mail: CapturingMailTransport) -> None:
+    paths = _client(engine).app.openapi()["paths"]
+    tags = [operation.get("tags") for path in paths.values() for operation in path.values()]
+    assert tags == [["accounts"]] * 5
 
 
 def test_an_app_writes_its_own_mail_copy(engine: Any, mail: CapturingMailTransport) -> None:
