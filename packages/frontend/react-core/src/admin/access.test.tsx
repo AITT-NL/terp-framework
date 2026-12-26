@@ -262,6 +262,12 @@ function stubAccessFetch(
         email: "admin@example.com",
         role_rank: 30,
         role_name: "admin",
+        permissions: [
+          "terp.access.manage", "terp.access.read", "terp.audit.read", "terp.groups.manage",
+          "terp.groups.read", "terp.users.manage", "terp.users.read",
+        ],
+        role_ranks: { viewer: 10, editor: 20, approver: 25, admin: 30 },
+        administrator_rank: 30,
       });
     }
     if (path.endsWith("/api/v1/access/model")) {

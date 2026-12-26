@@ -10,6 +10,7 @@ import { DashboardPage } from "../DashboardPage";
 import { useFormatDate, useFormatNumber } from "../format";
 import { HubCard } from "../HubPage";
 import type { RenderHubCardLink } from "../HubPage";
+import { usePermissions } from "../Authorized";
 import type { AdminAreaSections } from "../bootstrap";
 import { NavIcon } from "../icons";
 import { Grid } from "../layout";
@@ -126,16 +127,18 @@ function sum(days: readonly AuditDayCount[]): number {
  * it, and the overviews breadcrumb back to it, keeping the hub -> overview -> detail layering
  * every Terp screen follows. `sections` (default: all) mirrors the app's `adminArea` selection:
  * a dropped section loses its card, its figure, its reads and, for the audit log, its charts.
+ * So does one the caller may not read: they get the sections they have a right to (ADR 0283).
  */
 export function AdminHub({ sections }: { sections?: AdminAreaSections } = {}) {
   const strings = useStrings();
   const formatDate = useFormatDate();
   const formatNumber = useFormatNumber();
+  const held = usePermissions();
   const selected = {
-    users: sections?.users !== false,
-    groups: sections?.groups !== false,
-    audit: sections?.audit !== false,
-    access: sections?.access !== false,
+    users: sections?.users !== false && held.includes("terp.users.read"),
+    groups: sections?.groups !== false && held.includes("terp.groups.read"),
+    audit: sections?.audit !== false && held.includes("terp.audit.read"),
+    access: sections?.access !== false && held.includes("terp.access.read"),
   };
   const data = useHubData(selected);
   const activity = data.activity;

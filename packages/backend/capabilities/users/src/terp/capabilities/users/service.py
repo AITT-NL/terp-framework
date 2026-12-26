@@ -9,7 +9,8 @@ capability. Reads (``list`` / ``get``) are inherited unchanged.
 A safety invariant guards the admin surface itself: an action that would leave the
 system with **no active administrator** — deactivating or demoting the last active
 admin — is refused (fail-closed), so an admin can never lock every administrator
-out of the admin-only routes.
+out of managing accounts. An administrator is whoever has the role that runs the app
+(``PermissionModel.administrator``, ADR 0283).
 """
 
 from __future__ import annotations
@@ -27,12 +28,17 @@ from terp.capabilities.auth import hash_password
 from terp.capabilities.auth._demo import DEMO_PASSWORD
 from terp.core import AppError, AuditAction, BaseService, ConflictError, FilterField, Roles, StaleDataError, validate_password
 
+from terp.core.handing_out import active_permission_model
 from terp.core.request_authorization import consume_write_credential
 
 from terp.capabilities.identity import User
 from terp.capabilities.users.schemas import UserAdminUpdate, UserProvision
 
-_ADMIN_RANK = int(Roles.ADMIN)
+
+def _administrator_rank() -> int:
+    """From which rank up an account runs the app: its own administrator role (ADR 0283)."""
+    return active_permission_model().administrator_role.rank
+
 
 
 _logger = logging.getLogger("terp.capabilities.users.service")
@@ -195,7 +201,7 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
         """
         with self._admin_invariant_lock:
             user = self.get(session, entity_id)
-            if data.role is not None and int(data.role) < _ADMIN_RANK:
+            if data.role is not None and int(data.role) < _administrator_rank():
                 if actor_id is not None and user.id == actor_id:
                     raise SelfAdminActionError()
                 if self._is_last_active_admin(session, user):
@@ -223,8 +229,8 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
     ) -> User:
         """Deactivate / reactivate a user (audited) — preferred over a hard delete.
 
-        Deactivating the last active administrator is refused, so the admin-only
-        surface can never be locked out for everyone. A deactivation also bumps the
+        Deactivating the last active administrator is refused, so there is
+        always somebody left who can manage the app. A deactivation also bumps the
         token epoch, so the user's outstanding tokens stop working at once — defense in
         depth atop the principal seam's mid-session ``is_active`` re-check (ADR 0031).
         """
@@ -254,9 +260,15 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
         return self._save(session, user, AuditAction.UPDATED)
 
     def create_verified(
-        self, session: Session, *, email: str, hashed_password: str, active: bool
+        self,
+        session: Session,
+        *,
+        email: str,
+        hashed_password: str,
+        active: bool,
+        role: int | None = None,
     ) -> User:
-        """Create the account a proven address asked for (ADR 0196), at the viewer rank.
+        """Create the account a proven address asked for (ADR 0196), at the viewer rank or at *role*.
 
         The address was proven by redeeming a token mailed to it, and the password was given
         with that redemption, held to the policy and hashed there, so it is the mail
@@ -267,7 +279,7 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
         user = User(
             email=email,
             hashed_password=hashed_password,
-            role=SIGN_UP_RANK,
+            role=SIGN_UP_RANK if role is None else role,
             is_active=active,
         )
         return self._save(session, user, AuditAction.CREATED)
@@ -375,7 +387,7 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
 
     def _is_last_active_admin(self, session: Session, user: User) -> bool:
         """True when *user* is an active admin and no other active admin remains."""
-        if not (user.is_active and user.role >= _ADMIN_RANK):
+        if not (user.is_active and user.role >= _administrator_rank()):
             return False
         return self._active_admin_count(session) <= 1
 
@@ -383,7 +395,7 @@ class UsersService(BaseService[User, UserProvision, UserAdminUpdate]):
         """Count active admins, locking those rows where the database supports it."""
         admins = session.exec(
             select(User)
-            .where(User.is_active, User.role >= _ADMIN_RANK)  # type: ignore[arg-type]
+            .where(User.is_active, User.role >= _administrator_rank())  # type: ignore[arg-type]
             .with_for_update()
         ).all()
         return len(admins)

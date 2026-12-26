@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from terp.core.authz_floors import administrator_rank, floors_fell, policy_narrows
 from terp.core.row_access import OWNER, OWNER_WRITES, SHARED
 
 #: How far one rung's answer reaches. A ``grant`` reaches whoever holds the permission. Every
@@ -174,56 +175,6 @@ def _endpoint_change(
     )
 
 
-def _floor(requirement: object, surface: dict[str, Any]) -> tuple[int, bool] | None:
-    """``(rank, needs a grant)`` for a ``role:`` or ``permission:`` requirement, or ``None``."""
-    kind, _, name = str(requirement).partition(":")
-    ranks = {role["name"]: role["rank"] for role in surface.get("roles", ())}
-    if kind == "role":
-        return (ranks[name], False) if name in ranks else None
-    if kind == "permission":
-        floors = {item["name"]: item["min_role"] for item in surface.get("permissions", ())}
-        floor = floors.get(name)
-        return (ranks[floor], True) if floor in ranks else None
-    return None
-
-
-def _requirement_narrows(
-    was: object, now: object, baseline: dict[str, Any], current: dict[str, Any]
-) -> bool:
-    if was == now:
-        return True
-    old, new = _floor(was, baseline), _floor(now, current)
-    if old is None or new is None:
-        return False
-    (old_rank, old_grant), new_rank = old, new[0]
-    # A permission moved to another permission, or to a role, admits people who were not
-    # admitted before: a role admits its whole rung, a different permission other holders.
-    if old_grant:
-        return False
-    return new_rank >= old_rank
-
-
-def _policy_narrows(
-    was: Any, now: Any, baseline: dict[str, Any], current: dict[str, Any]
-) -> bool:
-    if was == now or now is None:
-        return True  # no policy refuses every caller
-    if was is None:
-        return False
-    if now.get("public"):
-        return bool(was.get("public")) and not (
-            now.get("allows_public_writes") and not was.get("allows_public_writes")
-        )
-    if was.get("public"):
-        return True
-    if was.get("authenticated") and not now.get("authenticated"):
-        return False
-    return all(
-        _requirement_narrows(was.get(tier), now.get(tier), baseline, current)
-        for tier in ("read", "write")
-    )
-
-
 def _module_changes(baseline: dict[str, Any], current: dict[str, Any]) -> list[dict[str, Any]]:
     """A module's own policy and access, compared on their own.
 
@@ -242,7 +193,7 @@ def _module_changes(baseline: dict[str, Any], current: dict[str, Any]) -> list[d
                 _entry(
                     "module",
                     f"module {name}: policy {was.get('policy')!r} -> {now.get('policy')!r}",
-                    not _policy_narrows(was.get("policy"), now.get("policy"), baseline, current),
+                    not policy_narrows(was.get("policy"), now.get("policy"), baseline, current),
                     module=name,
                 )
             )
@@ -364,19 +315,6 @@ def _as_written_now(record: dict[str, Any]) -> dict[str, Any]:
     return {**record, "modules": modules}
 
 
-def _floors_fell(baseline: dict[str, Any], current: dict[str, Any]) -> bool:
-    """Whether a permission declared on both sides now has a lower floor (or one unknown)."""
-    before = {item["name"]: item["min_role"] for item in baseline.get("permissions", ())}
-    after = {item["name"]: item["min_role"] for item in current.get("permissions", ())}
-    old_ranks = {role["name"]: role["rank"] for role in baseline.get("roles", ())}
-    new_ranks = {role["name"]: role["rank"] for role in current.get("roles", ())}
-    for name in before.keys() & after.keys():
-        old, new = old_ranks.get(before[name]), new_ranks.get(after[name])
-        if old is None or new is None or new < old:
-            return True
-    return False
-
-
 def authority_changes(
     baseline: dict[str, Any],
     current: dict[str, Any],
@@ -443,12 +381,20 @@ def authority_changes(
                 True,
             )
         )
+    if baseline.get("administrator") != current.get("administrator"):
+        entries.append(
+            _entry(
+                "administrator",
+                f"the role that runs the app changed: {baseline.get('administrator')} -> {current.get('administrator')}",
+                administrator_rank(current) < administrator_rank(baseline),
+            )
+        )
     if baseline.get("permissions") != current.get("permissions"):
         entries.append(
             _entry(
                 "permissions",
                 "the declared permissions or their floors changed",
-                _floors_fell(baseline, current),
+                floors_fell(baseline, current),
             )
         )
     # Anything the entries above do not name is still a change to who can reach what, or to

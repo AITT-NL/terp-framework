@@ -7,7 +7,8 @@ capability adds **fine-grained, per-permission** authorization on top:
 * a persisted :class:`Grant` (subject ↦ open, app-defined permission token),
 * an :class:`AccessService` (idempotent ``grant`` / ``revoke`` / ``has_permission``),
 * a fail-closed :func:`require_permission` dependency modules mount on a route,
-* a **self-registering**, admin-only ``access`` router to administer grants.
+* a **self-registering** ``access`` router to administer grants, for who holds
+  ``terp.access.read`` / ``terp.access.manage`` (ADR 0283) and never past their own authority.
 
 It also owns the other half of "who may do what": a :class:`ModuleRole` records that a
 subject holds a rung *inside one module*, and :func:`resolve_module_rank` fills the kernel's
@@ -54,6 +55,7 @@ from terp.capabilities.access.operations import (
     ACCESS_OPERATIONS,
     ACCESS_REVOKE_MODULE_ROLE,
 )
+from terp.capabilities.access.permissions import ACCESS_MANAGE, ACCESS_READ
 from terp.capabilities.access.router import module, router
 from terp.capabilities.access.schemas import (
     AccessModelRead,
@@ -71,7 +73,9 @@ __all__ = [
     "ACCESS_GET_MODEL",
     "ACCESS_GET_SUBJECT",
     "ACCESS_LIST_GRANTS",
+    "ACCESS_MANAGE",
     "ACCESS_OPERATIONS",
+    "ACCESS_READ",
     "ACCESS_REVOKE_MODULE_ROLE",
     "AccessModelRead",
     "AccessService",

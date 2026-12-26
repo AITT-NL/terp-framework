@@ -250,7 +250,7 @@ def test_render_json_covers_public_missing_policy_and_catalogs() -> None:
         ModuleSpec(name="bare"),
     ]
     payload = json.loads(_render_json(plane, specs))
-    assert payload["permissions"] == [{"name": "billing.read", "min_role": "viewer"}]
+    assert payload["permissions"] == [{"name": "billing.read", "min_role": "viewer", "held_from": None}]
     modules = {m["name"]: m for m in payload["modules"]}
     assert modules["open"]["policy"] == {"public": True, "public_reason": "health probe"}
     assert modules["open"]["emits"] == ["billing.created"]

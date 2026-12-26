@@ -46,6 +46,7 @@ from terp.capabilities.leases.operations import (
     LEASES_OPERATIONS,
     LEASES_REAP,
 )
+from terp.capabilities.leases.permissions import LEASES_MANAGE, LEASES_READ
 from terp.capabilities.leases.reaper import ReapResult, reap_expired_leases
 from terp.capabilities.leases.router import module, router
 from terp.capabilities.leases.schedule import lease_reap_schedule
@@ -67,7 +68,9 @@ __all__ = [
     "LEASES_HEARTBEAT",
     "LEASES_LIST",
     "LEASES_LIST_EXPIRED",
+    "LEASES_MANAGE",
     "LEASES_OPERATIONS",
+    "LEASES_READ",
     "LEASES_REAP",
     "LEASE_REAP",
     "LeaseHeartbeat",

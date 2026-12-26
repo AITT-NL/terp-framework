@@ -67,18 +67,24 @@ from terp.capabilities.realtime.transport import (
     open_subscription,
 )
 from terp.core import AuthorizationRequirement
+from terp.capabilities.audit import AUDIT_READ
 from terp.core import (
+    ADMIN,
     EDITOR,
+    SIGNED_IN,
     VIEWER,
     ControlPlane,
     OperationCatalog,
     Permission,
     PermissionDeniedError,
+    PermissionModel,
     Principal,
+    Role,
     create_app,
     get_principal,
     get_session,
 )
+from terp.core.handing_out import active_permission_model, configure_permissions
 
 
 class Notice(BaseModel):
@@ -311,6 +317,31 @@ def test_ticket_mint_enforces_mode_role_permission_and_live_principal() -> None:
             session,  # type: ignore[arg-type]
             principal=None,
         )
+
+
+def test_a_channel_asks_for_a_named_right_or_for_an_account_as_a_policy_does() -> None:
+    """ADR 0283: who that is, the app says, so it is worked out when somebody asks for a ticket."""
+    staff = Role("staff", rank=5)
+    own = PermissionModel(roles=(staff, ADMIN), platform=(AUDIT_READ.assign(staff),))
+    register_channel(RealtimeChannel("trail.live", Notice, requirement=AUDIT_READ))
+    register_channel(RealtimeChannel("news.live", Notice, requirement=SIGNED_IN))
+    configure_realtime(principal_validator=lambda _principal, _credential: True)
+
+    def gets_in(channel: str) -> bool:
+        try:
+            ask = TicketRequest(channel=channel, transport="sse")
+            return bool(mint_ticket(ask, _request(), None, principal=_principal(staff)).ticket)  # type: ignore[arg-type]
+        except PermissionDeniedError:
+            return False
+
+    before = active_permission_model()
+    try:
+        configure_permissions(PermissionModel(roles=own.roles))
+        assert (gets_in("trail.live"), gets_in("news.live")) == (False, True)
+        configure_permissions(own)
+        assert (gets_in("trail.live"), gets_in("news.live")) == (True, True)
+    finally:
+        configure_permissions(before)
 
 
 def test_publish_validates_messages_and_broker_fans_out() -> None:

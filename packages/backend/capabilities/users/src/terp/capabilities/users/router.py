@@ -1,6 +1,7 @@
 """Admin user-management router + the discoverable ``ModuleSpec``.
 
-Admin-only (``Policy`` requires ``ADMIN`` for both read and write). Mounted at
+The app says who may read and who may manage accounts (ADR 0283; its administrator by
+default), and nobody opens or manages an account that holds more than their own. Mounted at
 ``/api/v1/users`` purely via entry-point discovery — it owns the
 user-administration surface over the identity store: list / get / provision /
 edit / deactivate / reactivate / reset password. Deactivation is preferred over
@@ -15,6 +16,7 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from terp.core import (
     ErrorDetail,
+    HandingOutDep,
     WriteSessionDep,
     ModuleAccess,
     ModuleSpec,
@@ -22,14 +24,13 @@ from terp.core import (
     PaginationDep,
     Policy,
     Principal,
-    Roles,
     SessionDep,
     ValidationFailedError,
     get_principal,
     operation,
 )
 
-from terp.capabilities.identity import RefreshTokenService
+from terp.capabilities.identity import RefreshTokenService, User
 from terp.capabilities.users.operations import (
     USERS_DEACTIVATE,
     USERS_GET,
@@ -39,6 +40,7 @@ from terp.capabilities.users.operations import (
     USERS_RESET_PASSWORD,
     USERS_UPDATE,
 )
+from terp.capabilities.users.permissions import USERS_MANAGE, USERS_READ
 from terp.capabilities.users.schemas import (
     UserAdminUpdate,
     UserPasswordReset,
@@ -78,6 +80,17 @@ def _refuse_undeclared_role(request: Request, rank: int) -> None:
     )
 
 
+def _manageable(session: SessionDep, user_id: uuid.UUID, handing_out: HandingOutDep) -> User:
+    """The account, unless it holds more than the caller, who could then use it.
+
+    The route keeps it until its write: the service then writes this same row, so an account that
+    somebody gave a higher role in between is a 409 and not changed.
+    """
+    account = _service.get(session, user_id)
+    handing_out.subject(user_id, rank=account.role)
+    return account
+
+
 @router.get("/", response_model=Page[UserRead])
 @operation(USERS_LIST)
 def list_users(
@@ -107,8 +120,14 @@ def list_users(
 
 @router.post("/", response_model=UserRead, status_code=201)
 @operation(USERS_PROVISION)
-def provision_user(request: Request, payload: UserProvision, session: WriteSessionDep) -> UserRead:
+def provision_user(
+    request: Request,
+    payload: UserProvision,
+    session: WriteSessionDep,
+    handing_out: HandingOutDep,
+) -> UserRead:
     _refuse_undeclared_role(request, payload.role)
+    handing_out.role(payload.role)
     return UserRead.model_validate(_service.create(session, payload))
 
 
@@ -125,14 +144,17 @@ def update_user(
     user_id: uuid.UUID,
     payload: UserAdminUpdate,
     session: WriteSessionDep,
+    handing_out: HandingOutDep,
     principal: Principal | None = Depends(get_principal),
 ) -> UserRead:
     if payload.role is not None:
         _refuse_undeclared_role(request, payload.role)
+        handing_out.role(payload.role)
+    account = _manageable(session, user_id, handing_out)
     return UserRead.model_validate(
         _service.update(
             session,
-            user_id,
+            account.id,
             payload,
             actor_id=principal.id if principal is not None else None,
         )
@@ -144,12 +166,14 @@ def update_user(
 def deactivate_user(
     user_id: uuid.UUID,
     session: WriteSessionDep,
+    handing_out: HandingOutDep,
     principal: Principal | None = Depends(get_principal),
 ) -> UserRead:
+    account = _manageable(session, user_id, handing_out)
     return UserRead.model_validate(
         _service.set_active(
             session,
-            user_id,
+            account.id,
             active=False,
             actor_id=principal.id if principal is not None else None,
         )
@@ -158,17 +182,24 @@ def deactivate_user(
 
 @router.post("/{user_id}/reactivate", response_model=UserRead)
 @operation(USERS_REACTIVATE)
-def reactivate_user(user_id: uuid.UUID, session: WriteSessionDep) -> UserRead:
-    return UserRead.model_validate(_service.set_active(session, user_id, active=True))
+def reactivate_user(
+    user_id: uuid.UUID, session: WriteSessionDep, handing_out: HandingOutDep
+) -> UserRead:
+    account = _manageable(session, user_id, handing_out)
+    return UserRead.model_validate(_service.set_active(session, account.id, active=True))
 
 
 @router.post("/{user_id}/reset-password", response_model=UserRead)
 @operation(USERS_RESET_PASSWORD)
 def reset_user_password(
-    user_id: uuid.UUID, payload: UserPasswordReset, session: WriteSessionDep
+    user_id: uuid.UUID,
+    payload: UserPasswordReset,
+    session: WriteSessionDep,
+    handing_out: HandingOutDep,
 ) -> UserRead:
+    account = _manageable(session, user_id, handing_out)
     return UserRead.model_validate(
-        _service.reset_password(session, user_id, payload.password)
+        _service.reset_password(session, account.id, payload.password)
     )
 
 
@@ -178,5 +209,5 @@ module = ModuleSpec(
     access=ModuleAccess.platform_only(
         reason="provisioning and deactivating accounts is the platform's own authority, not a role anyone holds in one module",
     ),
-    policy=Policy(read_role=Roles.ADMIN, write_role=Roles.ADMIN),
+    policy=Policy(read=USERS_READ, write=USERS_MANAGE),
 )

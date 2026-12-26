@@ -267,7 +267,7 @@ def test_somebody_with_the_lowest_role_is_told_from_the_administrator(app):
     lowest = _lowest(app)
     people = [app.ask("GET", "/api/v1/me/", token=token)[2] for token in (app.found["token"], lowest["token"])]
     assert [(one["role_name"], one["role_rank"], one["permissions"]) for one in people] == [
-        ("admin", 30, ["vault.open"]), ("viewer", 10, []),
+        ("admin", 30, [*PermissionModel().held_by_role(30), "vault.open"]), ("viewer", 10, []),
     ]
     assert lowest["role"] == "viewer" and _tenant(lowest["token"]) == _tenant(app.found["token"])
     pages = [app.ask("GET", "/api/v1/tools/", token=token)[2]["items"] for token in ("", lowest["token"])]

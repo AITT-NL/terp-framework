@@ -1,4 +1,4 @@
-"""terp.capabilities.groups — admin-managed user groups that bundle permissions.
+"""terp.capabilities.groups — user groups that bundle permissions.
 
 The kernel ``Policy`` guard enforces the coarse role ladder; the access
 capability adds per-permission grants. This capability adds the missing
@@ -7,7 +7,8 @@ middle: **groups** — named sets of users that hold grants *collectively*:
 * persisted :class:`Group` / :class:`GroupMember` tables (flat, no nesting),
 * an audited :class:`GroupsService` (CRUD + idempotent membership management;
   deleting a group cascades to its memberships and its grants atomically),
-* a **self-registering**, admin-only ``groups`` router at ``/api/v1/groups``,
+* a **self-registering** ``groups`` router at ``/api/v1/groups``, for who holds
+  ``terp.groups.read`` / ``terp.groups.manage`` (ADR 0283),
 * the access subject-expansion bridge: importing this package registers
   :func:`~terp.capabilities.groups.expander.expand_group_memberships`, so a
   grant whose subject is a group id is effective for every member — through
@@ -36,6 +37,7 @@ from terp.capabilities.groups.operations import (
     GROUPS_REMOVE_MEMBER,
     GROUPS_UPDATE,
 )
+from terp.capabilities.groups.permissions import GROUPS_MANAGE, GROUPS_READ
 from terp.capabilities.groups.router import module, router
 from terp.capabilities.groups.schemas import (
     GroupCreate,
@@ -57,7 +59,9 @@ __all__ = [
     "GROUPS_GET",
     "GROUPS_LIST",
     "GROUPS_LIST_MEMBERS",
+    "GROUPS_MANAGE",
     "GROUPS_OPERATIONS",
+    "GROUPS_READ",
     "GROUPS_REMOVE_MEMBER",
     "GROUPS_UPDATE",
     "Group",

@@ -102,7 +102,10 @@ def module_policy_calls(tree: ast.Module) -> list[ast.Call]:
 # A *custom* role's rank is not knowable from a source scan, so those are compared by
 # their resolved rank at boot (``create_app`` -> ``validate_policy_write_tiers``); this
 # rule is the early-warning build-time half.
-DEFAULT_ROLE_RANKS: dict[str, int] = {"VIEWER": 10, "EDITOR": 20, "ADMIN": 30}
+# ``SIGNED_IN`` is every role of the app, so it stands below the first one (ADR 0283).
+DEFAULT_ROLE_RANKS: dict[str, int] = {"SIGNED_IN": 0, "VIEWER": 10, "EDITOR": 20, "ADMIN": 30}
+#: The write tiers that let everybody write who can read.
+READ_FLOOR = frozenset({"SIGNED_IN", "VIEWER"})
 
 
 def policy_kwarg(call: ast.Call, *names: str) -> ast.expr | None:

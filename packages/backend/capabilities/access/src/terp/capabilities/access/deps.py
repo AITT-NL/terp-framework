@@ -78,21 +78,24 @@ def require_permission(permission: str | Permission) -> Callable[..., None]:
         model = None if context is None else context.permission_model
         declared = (
             None if model is None else next(
-                (item for item in model.permissions if item.name == permission_name), None
+                (item for item in model.catalog if item.name == permission_name), None
             )
         )
         if model is not None and (
             declared is None
-            or isinstance(permission, Permission) and permission.min_role != declared.min_role
+            or isinstance(permission, Permission) and not permission.same_authority(declared)
         ):
             raise PermissionDeniedError()
         resolved = declared if declared is not None else permission
         if not isinstance(resolved, Permission):
             raise PermissionDeniedError()
+        asked = AuthorizationRequirement.from_permission(resolved)
+        if model is not None:
+            asked = model.resolve(asked)
 
         def allowed(active: Session) -> bool:
             return decide_requirement(
-                AuthorizationRequirement.from_permission(resolved),
+                asked,
                 role=principal.role,
                 role_is_registered=model is None or model.has_role(principal.role),
                 holds_permission=lambda name: _service.has_permission(active, principal.id, name),

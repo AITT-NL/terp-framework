@@ -1,6 +1,6 @@
 """``terp user create`` — provision (or confirm) a user straight against the app's store.
 
-Closes the first-administrator bootstrap: the admin-only ``/users`` API cannot mint the
+Closes the first-administrator bootstrap: the ``/users`` API cannot mint the
 *first* administrator (no admin exists yet to authorize the call), so an operator needs an
 out-of-band seam. This builds the app (so ``create_app`` has configured the engine and the
 durable audit sink), opens a session on the live database, and provisions through the
@@ -33,16 +33,30 @@ _ROLE_ALIASES = {
 }
 
 
-def resolve_role(value: str) -> int:
-    """Resolve a ``--role`` value: a name (viewer / editor / admin) or an integer rank."""
-    key = value.strip().lower()
-    if key in _ROLE_ALIASES:
-        return _ROLE_ALIASES[key]
+def resolve_role(value: str | None, app: FastAPI | None = None) -> int:
+    """Resolve a ``--role`` value: the name of a role *app* declares, or an integer rank.
+
+    ``None`` is the role that runs the app (ADR 0283). Without a composed app the names are
+    the framework's own ladder's.
+    """
+    plane = None if app is None else getattr(app.state, "terp_control_plane", None)
+    ranks = _ROLE_ALIASES if plane is None else {role.name: role.rank for role in plane.permissions.roles}
+    if value is None:
+        return ranks["admin"] if plane is None else plane.permissions.administrator_role.rank
+    key = value.strip()
+    if key in ranks:
+        return ranks[key]
+    # Written with other capitals it still names a role, unless the app has two such names.
+    alike = {rank for name, rank in ranks.items() if name.lower() == key.lower()}
+    # The framework's three names go on meaning their rank in an app that has a role there.
+    alike = alike or {_ROLE_ALIASES.get(key.lower())}.intersection(ranks.values())
+    if len(alike) == 1:
+        return alike.pop()
     try:
         rank = int(value)
     except ValueError:
         raise SystemExit(
-            f"--role must be viewer / editor / admin or an integer rank, not {value!r}"
+            f"--role must be {' / '.join(sorted(ranks, key=ranks.__getitem__))} or an integer rank, not {value!r}"
         ) from None
     if rank < 0:
         raise SystemExit("--role rank must be >= 0")
@@ -71,7 +85,7 @@ def read_password(env_var: str) -> str:
 def create_user_command(
     email: str,
     *,
-    role: str = "admin",
+    role: str | None = None,
     app_ref: str = "app.main:app",
     app_root: str | pathlib.Path = ".",
     password_env: str = "TERP_USER_PASSWORD",  # noqa: S107 - the env var *name*, not a secret
@@ -90,7 +104,7 @@ def create_user_command(
     from terp.capabilities.users import UserProvision, UsersService
     from terp.core import AppError
 
-    rank = resolve_role(role)
+    rank = resolve_role(role, app)
     refuse_undeclared_role(app, rank)
     service = UsersService()
     with contextlib.closing(get_session()) as gen:

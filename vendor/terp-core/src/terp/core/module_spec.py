@@ -24,6 +24,7 @@ rule, so an unauthenticated mutation needs a budgeted opt-out (ADR 0040).
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from copy import copy
 from dataclasses import dataclass, field
 from enum import IntEnum
 
@@ -32,15 +33,18 @@ from fastapi import APIRouter
 from terp.core.decisions import Decisions
 from terp.core.events import EventDefinition
 from terp.core.jobs import JobDefinition
+from terp.core.module_access import ModuleAccess
 from terp.core.module_names import ModuleOwnership
 from terp.core.security import RateLimit
 from terp.core.routing import MUTATING_METHODS
 from terp.core.permissions import (
     AuthorizationRequirement,
     Permission,
+    PermissionModel,
     Role,
     requirement_from,
 )
+from terp.core.platform_permissions import PlatformPermission, SignedIn
 
 
 class Roles(IntEnum):
@@ -55,7 +59,7 @@ class Roles(IntEnum):
     ADMIN = 30
 
 
-AuthzRef = Role | Permission | Roles
+AuthzRef = Role | Permission | Roles | PlatformPermission | SignedIn
 
 
 @dataclass(frozen=True, init=False)
@@ -141,6 +145,22 @@ class Policy:
     def tiers(cls, *, read: AuthzRef, write: AuthzRef) -> Policy:
         """Policy sugar for tier-only apps; internally identical to ``Policy(read=...)``."""
         return cls(read=read, write=write)
+
+    def resolved(self, model: PermissionModel | None) -> Policy:
+        """This policy in the app's own roles: what a framework package left to the app (ADR 0283).
+
+        A copy, because one policy object serves every app in the process.
+        """
+        if model is None or self.is_public:
+            return self
+        read = model.resolve(self.read_requirement)
+        write = model.resolve(self.write_requirement)
+        if (read, write) == (self.read_requirement, self.write_requirement):
+            return self
+        answer = copy(self)
+        object.__setattr__(answer, "read_requirement", read)
+        object.__setattr__(answer, "write_requirement", write)
+        return answer
 
     @property
     def is_public(self) -> bool:
@@ -249,101 +269,31 @@ def decide_requirement(
         return AccessDecision(allowed=False, reason="unauthenticated")
     if not role_is_registered:
         return AccessDecision(allowed=False, reason="unregistered_role")
-    elevated_by_module = False
-    if role.rank < required.min_rank:
-        # Only now, and only for a caller who does not already clear the floor: a per-module
-        # rank can raise authority and never lower it (ADR 0121), so someone whose global
-        # rank already suffices cannot be changed by one — and a lookup on their behalf would
-        # be a query that could not affect the answer. Lazy for the same reason
-        # ``holds_permission`` is.
-        in_module = None if module_rank is None else module_rank()
-        if in_module is None or in_module < required.min_rank:
-            return AccessDecision(allowed=False, reason="rank", requirement=required)
-        elevated_by_module = True
-    if required.kind == "permission" and (
-        holds_permission is None or not holds_permission(required.name)
-    ):
-        return AccessDecision(allowed=False, reason="grant", requirement=required)
+    held_rank = required.held_rank if required.kind == "permission" else None
+    # The per-module rank is asked only for a caller whose global rank does not already
+    # suffice: it can raise authority and never lower it (ADR 0121), so a lookup for anybody
+    # else would be a query that could not affect the answer. Lazy for the same reason
+    # ``holds_permission`` is.
+    enough = required.min_rank if held_rank is None else held_rank
+    rank = role.rank
+    if rank < enough and module_rank is not None:
+        rank = max(rank, module_rank())
+    if rank < required.min_rank:
+        return AccessDecision(allowed=False, reason="rank", requirement=required)
+    elevated_by_module = role.rank < required.min_rank
+    if required.kind == "permission":
+        if held_rank is not None and rank >= held_rank:
+            elevated_by_module = role.rank < held_rank
+        elif holds_permission is None or not any(
+            rank >= floor and holds_permission(name)
+            for name, floor in ((required.name, required.min_rank), *required.included_in)
+        ):
+            return AccessDecision(allowed=False, reason="grant", requirement=required)
     return AccessDecision(
         allowed=True,
         reason="allowed_in_module" if elevated_by_module else "allowed",
         requirement=required,
     )
-
-
-@dataclass(frozen=True)
-class ModuleAccess:
-    """Whether a module takes part in per-module role assignment, and what it is called.
-
-    Secure by default through absence: a ``ModuleSpec`` with no ``access`` declaration does
-    not take part, which is today's behaviour — global rank only (ADR 0121). Opting in is a
-    deliberate, greppable line, and a capability that never considered the question is safe
-    by omission rather than dangerous by omission.
-
-    ``label`` exists because the pane renders it to an administrator who cannot read the
-    source, the same reason ADR 0102 gives every route a sentence. A module that opts in
-    **must** carry one: not a coverage-gated requirement like a permission's label, but a
-    constructor invariant, because the field is new and has no existing call sites to break —
-    a module cannot ask to appear in an editor and decline to say what it is called.
-
-    There is no ``summary``. One was declared, projected into the API and typed into the
-    generated client, and rendered by nobody — a field whose only consumers were its own
-    serialisation. "Name the consumer or drop it" applies to a field the pane *might* want as
-    much as to one nothing could ever want, so it comes back with the screen that shows it.
-
-    ``platform_only`` is the refusal. Per-module ``admin`` in the wrong module is a way
-    around the ladder rather than a use of it: admin in ``users`` provisions users, and
-    admin in ``access`` grants anything to anyone. The four capabilities that administer the
-    platform's own authority declare it, with a reason, in the shape ``Policy.public``
-    already uses for its own justified exception.
-
-    It is enforced at the **decision point**, not only at the writer, and the difference was a
-    real defect for two commits. ``validate_assignment`` refuses to create a row naming a
-    refusing module, and that was briefly the whole enforcement — while the guard read whatever
-    was in the table, so any other write path turned a refused declaration into admin in
-    ``users`` or ``access``. ``create_app`` now hands a module-rank resolver only to a module
-    that declared itself assignable, so a row for any other module is never read at all: the
-    declaration gates rather than advises, and a row every view calls stale genuinely does
-    nothing.
-
-    This docstring said "not yet an enforced gate" while that was true and kept saying it after
-    assignment shipped. Recorded because the rule here is that a false claim in a docstring is a
-    defect in its own right, and this one described the exact gap it was sitting on.
-    """
-
-    label: str = ""
-    assignable: bool = False
-    platform_reason: str | None = None
-
-    def __post_init__(self) -> None:
-        if self.platform_reason is not None:
-            if not self.platform_reason.strip():
-                raise ValueError(
-                    "ModuleAccess.platform_only(reason=...) requires a non-empty "
-                    "justification (fix recipe: terp guide permissions)"
-                )
-            if self.assignable:
-                raise ValueError(
-                    "ModuleAccess cannot be both assignable and platform_only — a module "
-                    "that administers the platform's own authority is never a per-module "
-                    "role (fix recipe: terp guide permissions)"
-                )
-        if self.assignable and not self.label.strip():
-            raise ValueError(
-                "an assignable ModuleAccess requires a label: the permission editor renders "
-                "it to someone who cannot read the source, so a module cannot ask to appear "
-                "there and decline to say what it is called "
-                "(fix recipe: terp guide permissions)"
-            )
-
-    @classmethod
-    def platform_only(cls, *, reason: str) -> ModuleAccess:
-        """Refuse per-module assignment, with a mandatory, greppable justification."""
-        return cls(platform_reason=reason)
-
-    @property
-    def is_platform_only(self) -> bool:
-        return self.platform_reason is not None
 
 
 @dataclass(frozen=True)

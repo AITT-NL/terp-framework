@@ -14,7 +14,7 @@ seam (:class:`~terp.core.ScheduleDefinition`). It adds no engine and changes no 
   :class:`SyncRun`, reconciles each remote record against the :class:`SyncMapping` ledger
   (create / update / unchanged — **at-least-once + idempotent**), appends an immutable
   :class:`SyncRecordLog` line per record, and closes the run with its counts + cursor. The
-  admin-only router exposes runs, logs, and mappings read-only.
+  router (``terp.sync.read``) exposes runs, logs, and mappings read-only.
 
 It depends only on ``terp-core`` — never a sibling capability or a broker engine; the app
 composes the durable ``OutboxJobQueue`` (and any broker/scheduler adapter) at ``create_app``.
@@ -48,6 +48,7 @@ from terp.capabilities.sync.operations import (
     SYNC_LIST_RUN_LOGS,
     SYNC_OPERATIONS,
 )
+from terp.capabilities.sync.permissions import SYNC_READ
 from terp.capabilities.sync.remote import (
     RemotePage,
     RemoteRecord,
@@ -100,6 +101,7 @@ __all__ = [
     "SYNC_OPERATIONS",
     "SYNC_PULL",
     "SYNC_PUSH",
+    "SYNC_READ",
     "SYNC_SOURCE_LEASE",
     "SyncError",
     "SyncJobPayload",

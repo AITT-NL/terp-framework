@@ -58,7 +58,7 @@ export interface paths {
          *     which is why it says nothing about *who holds* anything. That question needs the grant
          *     rows and is a different endpoint.
          *
-         *     Admin-only, through this module's own ``Policy``. The permission topology is a map of
+         *     Privileged, through this module's own ``Policy``. The permission topology is a map of
          *     where the doors are, so it is not something an under-privileged caller should be able to
          *     enumerate; a caller asking what *they themselves* may do is answered by ``GET /me``
          *     (ADR 0096), which needs no privilege because it only ever reports the caller's own.
@@ -457,6 +457,8 @@ export interface components {
             modules: components["schemas"]["AccessModuleRead"][];
             /** Permissions */
             permissions: components["schemas"]["AccessPermissionRead"][];
+            /** Platform */
+            platform: components["schemas"]["PlatformPermissionRead"][];
             /** Roles */
             roles: components["schemas"]["AccessRoleRead"][];
         };
@@ -491,6 +493,8 @@ export interface components {
          * @description One declared permission: its name, its rank floor, and what holding it buys.
          */
         AccessPermissionRead: {
+            /** Held From */
+            held_from: string | null;
             /** Label */
             label: string | null;
             /** Min Role */
@@ -646,6 +650,8 @@ export interface components {
          *     (the comparable primitive, ADR 0004 / 0022) and a human-readable ``role_name``.
          */
         CurrentUser: {
+            /** Administrator Rank */
+            administrator_rank?: number | null;
             /** Email */
             email: string;
             /**
@@ -669,6 +675,13 @@ export interface components {
             role_name: string;
             /** Role Rank */
             role_rank: number;
+            /**
+             * Role Ranks
+             * @default {}
+             */
+            role_ranks: {
+                [key: string]: number;
+            };
         };
         /** GrantCreate */
         GrantCreate: {
@@ -941,6 +954,22 @@ export interface components {
             skip: number;
             /** Total */
             total: number;
+        };
+        /**
+         * PlatformPermissionRead
+         * @description One right the framework's own packages ask for, and who has it in this app (ADR 0283).
+         */
+        PlatformPermissionRead: {
+            /** Assigned */
+            assigned: boolean;
+            /** Held From */
+            held_from: string;
+            /** Label */
+            label: string;
+            /** Min Role */
+            min_role: string | null;
+            /** Name */
+            name: string;
         };
         /**
          * SubjectAccessRead

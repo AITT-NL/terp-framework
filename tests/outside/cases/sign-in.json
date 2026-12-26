@@ -17,7 +17,16 @@
           "headers": {"Authorization": "Bearer {1.access_token}"},
           "answer": {
             "status": 200,
-            "body": {"id": "<editor>", "email": "editor@acme.test", "role_rank": 20, "role_name": "editor", "permissions": [], "module_ranks": {}}
+            "body": {
+              "id": "<editor>",
+              "email": "editor@acme.test",
+              "role_rank": 20,
+              "role_name": "editor",
+              "permissions": [],
+              "module_ranks": {},
+              "role_ranks": {"viewer": 10, "editor": 20, "admin": 30},
+              "administrator_rank": 30
+            }
           }
         }
       ],
@@ -428,7 +437,16 @@
           "call": "GET /api/v1/me/",
           "answer": {
             "status": 200,
-            "body": {"id": "<editor>", "email": "editor@acme.test", "role_rank": 20, "role_name": "editor", "permissions": [], "module_ranks": {}}
+            "body": {
+              "id": "<editor>",
+              "email": "editor@acme.test",
+              "role_rank": 20,
+              "role_name": "editor",
+              "permissions": [],
+              "module_ranks": {},
+              "role_ranks": {"viewer": 10, "editor": 20, "admin": 30},
+              "administrator_rank": 30
+            }
           }
         }
       ],
@@ -561,7 +579,9 @@
               "role_rank": 20,
               "role_name": "editor",
               "permissions": ["notes.delete"],
-              "module_ranks": {}
+              "module_ranks": {},
+              "role_ranks": {"viewer": 10, "editor": 20, "admin": 30},
+              "administrator_rank": 30
             }
           }
         }
@@ -582,7 +602,9 @@
               "role_rank": 10,
               "role_name": "viewer",
               "permissions": [],
-              "module_ranks": {"notes": 20}
+              "module_ranks": {"notes": 20},
+              "role_ranks": {"viewer": 10, "editor": 20, "admin": 30},
+              "administrator_rank": 30
             }
           }
         }
@@ -603,7 +625,9 @@
               "role_rank": 10,
               "role_name": "viewer",
               "permissions": [],
-              "module_ranks": {"projects": 20}
+              "module_ranks": {"projects": 20},
+              "role_ranks": {"viewer": 10, "editor": 20, "admin": 30},
+              "administrator_rank": 30
             }
           }
         }

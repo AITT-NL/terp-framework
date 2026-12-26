@@ -2,6 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-06-24
+- **Amended by:** [ADR 0283](0283-the-framework-asks-for-a-named-right-and-the-app-says-who-holds-it.md) (2026-12-26): a permission
+  can name a role that holds it without a grant.
 - **Context phase:** Phase 2 (base profile), adversarial-review follow-ups
 - **Relates:** [ADR 0002](0002-control-plane-and-auditable-module-authority.md)
   (the control plane + typed authority), [ADR 0004](0004-typed-principal-role.md)

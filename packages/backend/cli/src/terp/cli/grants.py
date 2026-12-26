@@ -34,10 +34,12 @@ from sqlmodel import Session
 
 from terp.cli._subjects import load_app_for_cli, resolve_subject
 from terp.core.db import get_session
+from terp.core.permissions import PermissionModel, Role
+from terp.core.platform_permissions import PREFIX, platform_permissions
 
 
-def _catalog(app: FastAPI) -> dict[str, str]:
-    """The app's declared permissions, name -> minimum role name.
+def _catalog(app: FastAPI, *, to_give: bool = False) -> dict[str, str]:
+    """The app's declared permissions, name -> minimum role name; *to_give*, where a grant does something.
 
     Read off the composed app's control plane rather than a static list, so the
     command can only ever offer permissions this app really enforces.
@@ -48,13 +50,38 @@ def _catalog(app: FastAPI) -> dict[str, str]:
             "the app exposes no control plane (create_app records it on app.state) — "
             "pass a terp app factory, e.g. --app app.main:build"
         )
-    return {
+    model = plane.permissions
+    known = {} if to_give else {name: role.name for name, role in _left_unsaid(model).items()}
+    return known | {
         permission.name: permission.min_role.name
-        for permission in plane.permissions.permissions
+        for permission in model.catalog
+        if permission.grantable or not to_give
     }
 
 
-def _resolve_permission(catalog: dict[str, str], permission: str) -> str:
+def _left_unsaid(model: PermissionModel) -> dict[str, Role]:
+    """Every right of the framework, with the role that holds it where the app says nothing."""
+    if not model.roles:
+        return {}
+    return {asked.name: model.administrator_role for asked in platform_permissions()}
+
+
+def _held_by_role(app: FastAPI, name: str) -> str | None:
+    """Why nobody can be granted *name* although the app knows it: a role holds it (ADR 0283)."""
+    model = app.state.terp_control_plane.permissions
+    held = _left_unsaid(model)
+    held |= {permission.name: permission.held_from for permission in model.catalog}
+    if (role := held.get(name)) is None:
+        return None
+    where = "PermissionModel(platform=...)" if name.startswith(PREFIX) else "its declaration"
+    return (
+        f"{name!r} comes with the role {role.name!r} in this app, so nobody gets it by a grant. To "
+        f"let it be granted as well, give it a lower min_role in {where} "
+        "— see: terp guide permissions"
+    )
+
+
+def _resolve_permission(app: FastAPI, catalog: dict[str, str], permission: str) -> str:
     """Check *permission* against the app's catalog, or fail listing the choices.
 
     The error is the feature: "unknown permission" alone sends the reader back to
@@ -62,6 +89,8 @@ def _resolve_permission(catalog: dict[str, str], permission: str) -> str:
     """
     if permission in catalog:
         return permission
+    if by_role := _held_by_role(app, permission):
+        raise SystemExit(by_role)
     known = "\n".join(
         f"  {name}  (needs role {min_role} or higher)"
         for name, min_role in sorted(catalog.items())
@@ -84,7 +113,7 @@ def _without_effect(
     plane = app.state.terp_control_plane
     # The caller resolved *permission* against this same catalog, so the lookup cannot
     # miss — an undeclared permission never reaches this point.
-    declared = next(p for p in plane.permissions.permissions if p.name == permission)
+    declared = next(p for p in plane.permissions.catalog if p.name == permission)
 
     rank: int | None = None
     if "@" in subject:
@@ -105,6 +134,11 @@ def _without_effect(
             f"this app declares no role with rank {rank}, the one this subject has. The grant "
             "is stored but will not take effect until the subject gets a role the app declares."
         )
+    if declared.held_from is not None and rank >= declared.held_from.rank:
+        return (
+            f"this subject is {plane.permissions.role_for_rank(rank).name}, and that role holds "
+            f"{permission!r} already. The grant is stored, and counts when the role changes."
+        )
     if rank >= declared.min_role.rank:
         return None
     return (
@@ -123,8 +157,8 @@ def grant_add_command(
 ) -> str:
     """Grant *permission* to *subject*, audited and idempotent."""
     app = load_app_for_cli(app_ref, app_root)
-    catalog = _catalog(app)
-    name = _resolve_permission(catalog, permission)
+    catalog = _catalog(app, to_give=True)
+    name = _resolve_permission(app, catalog, permission)
 
     from terp.capabilities.access import AccessService
     from terp.core import AppError
@@ -195,9 +229,10 @@ def grant_check_command(
     expected = {permissions} if isinstance(permissions, str) else set(permissions)
     if not expected and not exact:
         raise SystemExit("Name at least one expected permission, or use --exact to check for none.")
-    catalog = _catalog(load_app_for_cli(app_ref, app_root))
+    app = load_app_for_cli(app_ref, app_root)
+    catalog = _catalog(app)
     for name in sorted(expected):
-        _resolve_permission(catalog, name)
+        _resolve_permission(app, catalog, name)
     _, held = _held(subject)
     missing = expected - held
     extra = held - expected if exact else set()
@@ -223,14 +258,18 @@ def grant_list_command(
     asked is what this subject can do, not which rows happen to name it.
     """
     app = load_app_for_cli(app_ref, app_root)
-    catalog = _catalog(app)
+    catalog, useful = _catalog(app), _catalog(app, to_give=True)
+    no_effect = {
+        True: "   [no effect: a role holds it in this app, and no grant gives it]",
+        False: "   [stale: this app no longer declares it]",
+    }
 
     label, held = _held(subject)
     if not held:
         return f"{label} holds no permission grants"
     lines = "\n".join(
         f"  {name}"
-        + ("" if name in catalog else "   [stale: this app no longer declares it]")
+        + ("" if name in useful else no_effect[name in catalog])
         for name in sorted(held)
     )
     return f"{label} holds:\n{lines}"

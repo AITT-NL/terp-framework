@@ -1,5 +1,6 @@
 import {
   Button,
+  canHandOut,
   ConfirmDialog,
   DataView,
   EmptyState,
@@ -10,6 +11,8 @@ import {
   Stack,
   Trans,
   unwrap,
+  useAuth,
+  useHasPermission,
   useUiText,
   useServerDataView,
   useTerpClient,
@@ -56,6 +59,8 @@ export function AccessGrantsAdmin() {
   const client = useTerpClient<paths>();
   const toast = useToast();
   const text = useUiText();
+  const manages = useHasPermission("terp.access.manage");
+  const me = useAuth().currentUser();
   const serverQuery = useServerDataView({ initialPageSize: 10 });
   const [version, setVersion] = useState(0);
 
@@ -182,7 +187,7 @@ export function AccessGrantsAdmin() {
         />
       ) : (
         <>
-          <Stack as="form" direction="row" gap={2} align="end" wrap onSubmit={onCreate}>
+          {manages && <Stack as="form" direction="row" gap={2} align="end" wrap onSubmit={onCreate}>
             <Field
               label={{ id: "admin.grants.field.permission", message: "Permission" }}
               hint={{ id: "admin.grants.field.permissionHint", message: 'e.g. "notes:write"' }}
@@ -200,20 +205,21 @@ export function AccessGrantsAdmin() {
                 <Trans id="admin.grants.add" message="Add grant" />
               )}
             </Button>
-          </Stack>
+          </Stack>}
           <DataView<GrantRead>
             viewId="admin.grants"
             repository={repository}
             columns={columns}
             serverQuery={serverQuery}
             pageSizeOptions={[10, 25, 50]}
-            rowActions={(grant) => [
+            // Only a grant the caller may take back: the server refuses the others.
+            rowActions={manages ? (grant) => !canHandOut(me, grant.permission) ? [] : [
               {
                 label: { id: "admin.grants.revoke", message: "Revoke" },
                 variant: "destructive",
                 onClick: () => setPendingRevoke(grant),
               },
-            ]}
+            ] : undefined}
           />
         </>
       )}

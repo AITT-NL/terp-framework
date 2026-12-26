@@ -44,7 +44,6 @@ from terp.capabilities.auth.native import NativeClients, add_native_routes
 from terp.capabilities.auth.operations import (
     AUTH_LOGIN,
     AUTH_LOGOUT,
-    AUTH_ME,
     AUTH_REFRESH,
 )
 from terp.capabilities.auth.refresh import (
@@ -53,14 +52,12 @@ from terp.capabilities.auth.refresh import (
 )
 from terp.capabilities.auth.schemas import (
     AccessToken,
-    CurrentUser,
     LoginRequest,
 )
 from terp.capabilities.auth.second_factor import MfaRequiredError, SecondFactor
 from terp.capabilities.auth.seams import (
     Authenticator,
     ClientAuthenticator,
-    CurrentUserResolver,
     LoginTenantResolver,
     PrincipalResolver,
     RefreshIssuer,
@@ -436,48 +433,8 @@ def build_login_module(
     )
 
 
-def build_me_router(resolve_current_user: CurrentUserResolver) -> APIRouter:
-    """Build the ``GET /me`` (who-am-I) router via the *resolve_current_user* seam.
-
-    The route is **self-scoped**: it reports only the authenticated caller's own identity
-    (read from ``principal.id``), so it takes no id parameter and cannot be turned into a
-    read of another subject. Mounted behind ``Policy.default()`` (any authenticated
-    caller), it answers through the wired principal provider — the revocable one in the
-    bundled stack — so a deactivated / demoted / re-tenanted token is already rejected and
-    the response reflects the live record rather than stale token claims.
-    """
-    router = APIRouter(tags=["auth"])
-
-    @router.get("/", response_model=CurrentUser)
-    @operation(AUTH_ME)
-    def me(
-        session: SessionDep,
-        principal: Principal | None = Depends(get_principal),
-    ) -> CurrentUser:
-        # The module guard authorizes against Policy.default() (rejecting anonymous)
-        # before this handler runs; the explicit check keeps the router correct — a clean
-        # 401, never an AttributeError — even if it were ever mounted without that guard.
-        if principal is None:
-            raise AuthenticationError()
-        return resolve_current_user(session, principal)
-
-    return router
-
-
-def build_me_module(
-    resolve_current_user: CurrentUserResolver, *, name: str = "me"
-) -> ModuleSpec:
-    """Build the who-am-I ``ModuleSpec`` (``GET /api/v1/me``, any authenticated caller)."""
-    return ModuleSpec(
-        name=name,
-        router=build_me_router(resolve_current_user),
-        policy=Policy.default(),
-    )
-
-
 __all__ = [
     "Authenticator",
-    "CurrentUserResolver",
     "LoginTenantResolver",
     "PrincipalResolver",
     "RefreshIssuer",
@@ -487,6 +444,4 @@ __all__ = [
     "TokenVersionResolver",
     "build_login_module",
     "build_login_router",
-    "build_me_module",
-    "build_me_router",
 ]

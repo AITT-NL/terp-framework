@@ -13,11 +13,12 @@ import { UserDetail } from "./UserDetail";
 import { UsersAdmin } from "./UsersAdmin";
 
 /**
- * The packaged administration area every Terp app ships: one admin-gated sidebar entry
+ * The packaged administration area every Terp app ships: one sidebar entry
  * opening a hub (`/admin`) whose cards lead to the users, groups and audit-log overviews —
  * the UI over the base-profile capabilities the backend mounts in every app (users,
- * groups + access, audit; ADR 0074). The whole area is `role: "admin"` end to end; the
- * backend re-checks every call regardless.
+ * groups + access, audit; ADR 0074). Each screen asks for the right its routes ask for, which
+ * the app gives to a role or grants to a person (ADR 0283), and the hub is there for whoever has
+ * one of them. The backend re-checks every call regardless.
  *
  * The entry's label names the `admin` framework string rather than spelling it out, so it
  * reads "Beheer" under `LOCALE_NL` whatever the app's own source locale is (ADR 0153).
@@ -31,17 +32,17 @@ export const adminModule: TerpModule = {
   manifest: defineModuleManifest({
     name: "terp-admin",
     routes: [
-      { path: "/admin", view: "TerpAdminHub", role: "admin" },
-      { path: "/admin/users", view: "TerpAdminUsers", role: "admin" },
-      { path: "/admin/users/new", view: "TerpAdminUserCreate", role: "admin" },
-      { path: "/admin/users/$userId", view: "TerpAdminUserDetail", role: "admin" },
-      { path: "/admin/groups", view: "TerpAdminGroups", role: "admin" },
-      { path: "/admin/groups/new", view: "TerpAdminGroupCreate", role: "admin" },
-      { path: "/admin/groups/$groupId", view: "TerpAdminGroupDetail", role: "admin" },
-      { path: "/admin/audit", view: "TerpAdminAudit", role: "admin" },
-      { path: "/admin/access", view: "TerpAdminAccess", role: "admin" },
+      { path: "/admin", view: "TerpAdminHub", hub: true },
+      { path: "/admin/users", view: "TerpAdminUsers", permission: "terp.users.read" },
+      { path: "/admin/users/new", view: "TerpAdminUserCreate", permission: "terp.users.manage" },
+      { path: "/admin/users/$userId", view: "TerpAdminUserDetail", permission: "terp.users.read" },
+      { path: "/admin/groups", view: "TerpAdminGroups", permission: "terp.groups.read" },
+      { path: "/admin/groups/new", view: "TerpAdminGroupCreate", permission: "terp.groups.manage" },
+      { path: "/admin/groups/$groupId", view: "TerpAdminGroupDetail", permission: "terp.groups.read" },
+      { path: "/admin/audit", view: "TerpAdminAudit", permission: "terp.audit.read" },
+      { path: "/admin/access", view: "TerpAdminAccess", permission: "terp.access.read" },
     ],
-    nav: [{ label: { framework: "admin" }, to: "/admin", icon: "shield", role: "admin" }],
+    nav: [{ label: { framework: "admin" }, to: "/admin", icon: "shield", hub: true }],
   }),
   views: {
     TerpAdminHub: AdminHub,

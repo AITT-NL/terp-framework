@@ -25,8 +25,9 @@ from fastapi.routing import APIRoute, APIWebSocketRoute
 
 from terp.core.control_plane import ControlPlane
 from terp.core.module_spec import ModuleSpec, Policy, Role, decide, decide_requirement
-from terp.core.permissions import AuthorizationRequirement, Permission
+from terp.core.permissions import AuthorizationRequirement, Permission, PermissionModel
 from terp.core.personal import returned_personal_fields
+from terp.core.platform_permissions import included, platform_permissions
 from terp.core.row_access import effective_row_access
 from terp.core.routing import (
     MUTATING_METHODS,
@@ -115,8 +116,11 @@ def _by_role_json(
             return {"role": role.name, "allowed": False, "reason": "rank"}
         if any(required is None for required in extra_permissions):
             return {"role": role.name, "allowed": False, "reason": "unknown_permission"}
-        if requirements:
+        if any(not required.allowed for required in requirements):
             return {"role": role.name, "allowed": False, "reason": "grant"}
+        if requirements and outcome.reason == "public":
+            # The route's own requirement turns a caller without an account away.
+            return {"role": role.name, "allowed": True, "reason": "allowed"}
     return {"role": role.name, "allowed": outcome.allowed, "reason": outcome.reason}
 
 
@@ -127,11 +131,10 @@ def _permission_requirement(
     if plane is not None:
         name = permission.name if isinstance(permission, Permission) else permission
         canonical = next(
-            (item for item in plane.permissions.permissions if item.name == name), None
+            (item for item in plane.permissions.catalog if item.name == name), None
         )
         if canonical is None or (
-            isinstance(permission, Permission)
-            and permission.min_role != canonical.min_role
+            isinstance(permission, Permission) and not permission.same_authority(canonical)
         ):
             return None
         permission = canonical
@@ -173,6 +176,8 @@ def endpoint_json(
     # projection describe the module while the gate enforced the route -- the exact
     # disagreement between a pane and the gate that this function exists to prevent.
     policy = effective_policy(spec.policy, getattr(route, "endpoint", None))
+    if policy is not None:
+        policy = policy.resolved(None if plane is None else plane.permissions)
     if policy is None:
         requirement = "denied (no policy declared)"
     elif policy.is_public:
@@ -297,6 +302,24 @@ def module_json(
     }
 
 
+def _platform_json(model: PermissionModel) -> list[dict[str, object]]:
+    """Each authority the framework's loaded packages ask for, and which role holds it here."""
+    assigned = {permission.name: permission for permission in model.platform}
+    return [
+        {
+            "name": asked.name,
+            "label": asked.label,
+            "held_from": (
+                model.administrator_role if (given := assigned.get(asked.name)) is None
+                else given.held_from
+            ).name,
+            "min_role": None if given is None or not given.grantable else given.min_role.name,
+            "assigned": given is not None,
+        }
+        for asked in platform_permissions()
+    ]
+
+
 def build_access_model(
     plane: ControlPlane, specs: Sequence[ModuleSpec]
 ) -> dict[str, object]:
@@ -310,23 +333,28 @@ def build_access_model(
     ladder = tuple(plane.permissions.roles)
     return {
         "roles": [{"name": role.name, "rank": role.rank} for role in ladder],
+        # The role the app itself says runs it, or null. It also decides who hands out what.
+        "administrator": getattr(plane.permissions.administrator, "name", None),
         "permissions": [
             {
                 "name": permission.name,
                 "min_role": permission.min_role.name,
+                # The role from which up nobody needs the grant, or null: everybody does.
+                "held_from": None if permission.held_from is None else permission.held_from.name,
+                # The one that comes with it, if any: who manages something also sees it.
+                **({"includes": inner} if (inner := included(permission.name)) else {}),
                 # What holding it buys, in the source language, or null where the app has
                 # not said. Reported as null rather than omitted for the same reason a
                 # route's declined operation is: a missing key and an undeclared label
                 # would otherwise be indistinguishable to a viewer.
                 "label": permission.label or None,
             }
-            for permission in sorted(
-                plane.permissions.permissions, key=lambda item: item.name
-            )
+            for permission in sorted(plane.permissions.catalog, key=lambda item: item.name)
         ],
+        "platform": _platform_json(plane.permissions) if ladder else [],
         "modules": [
             module_json(spec, ladder, plane=plane)
-            for spec in sorted(specs, key=lambda s: s.name)
+            for spec in sorted(plane.resolved(specs), key=lambda s: s.name)
         ],
     }
 

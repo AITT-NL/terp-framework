@@ -1,4 +1,4 @@
-"""Operation declarations for the ``webhooks`` capability's admin-only routes.
+"""Operation declarations for the ``webhooks`` capability's routes.
 
 Each route below declares what it does in plain English (ADR 0102), so a
 non-technical reader can see the effect of managing webhook subscriptions and

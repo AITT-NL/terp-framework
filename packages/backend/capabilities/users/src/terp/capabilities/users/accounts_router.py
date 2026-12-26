@@ -24,7 +24,7 @@ from terp.core import (
     Policy,
     Principal,
     RateLimit,
-    Roles,
+    SIGNED_IN,
     SessionDep,
     client_ip,
     get_principal,
@@ -47,7 +47,7 @@ from terp.capabilities.users.operations import (
     ACCOUNTS_VERIFY,
 )
 from terp.capabilities.users.self_service import AccountDeletion, SelfService
-from terp.capabilities.users.service import SIGN_UP_RANK, UsersService
+from terp.capabilities.users.service import SIGN_UP_RANK
 
 _logger = logging.getLogger("terp.capabilities.users.accounts")
 
@@ -176,8 +176,9 @@ def build_accounts_router(declaration: SelfService) -> APIRouter:
         return AccountOpened(active=user.is_active)
 
     # An app's own service can give another role here, and only that service knows which.
-    as_the_framework_does = type(declaration.users).create_verified is UsersService.create_verified
-    if as_the_framework_does and not declaration.requires_approval:
+    if declaration.role is not None:
+        opens_accounts_at(verify, declaration.role)
+    elif not declaration.gives_a_role_itself and not declaration.requires_approval:
         opens_accounts_at(verify, SIGN_UP_RANK)
 
     @router.post("/password-reset", status_code=202, response_model=AccountRequestAccepted)
@@ -205,7 +206,7 @@ def build_accounts_router(declaration: SelfService) -> APIRouter:
         return Response(status_code=204)
 
     @router.post("/me/close", status_code=204)
-    @route_policy(Policy.tiers(read=Roles.VIEWER, write=Roles.VIEWER))
+    @route_policy(Policy.tiers(read=SIGNED_IN, write=SIGNED_IN))
     @operation(ACCOUNTS_CLOSE)
     @takes_a_turn
     def close(

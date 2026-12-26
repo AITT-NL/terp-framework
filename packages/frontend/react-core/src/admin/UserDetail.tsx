@@ -8,7 +8,8 @@ import { Icon } from "../icons";
 import { DetailList, Stack } from "../layout";
 import { PageActions } from "../PageActions";
 import { useDeclaredParam } from "../router";
-import { useTerpClient } from "../TerpProvider";
+import { useHasPermission } from "../Authorized";
+import { useAuth, useTerpClient } from "../TerpProvider";
 import { useRecord } from "../useRecord";
 import { useToast } from "../toast";
 import { Button } from "../ui/Button";
@@ -21,7 +22,7 @@ import { unwrap } from "../unwrap";
 import { adminCrumb, renderAdminCrumb } from "./crumbs";
 import { ModuleAccessPanel } from "./ModuleAccessPanel";
 import { RecordHistory } from "./RecordHistory";
-import { adminRoleLabel } from "./roles";
+import { adminRoleLabel, rungsToGive } from "./roles";
 import { useAccessLadder } from "./useAccessLadder";
 
 type UserRead = components["schemas"]["UserRead"];
@@ -44,6 +45,10 @@ export function UserDetail() {
   const [resetPassword, setResetPassword] = useState("");
   const [resetting, setResetting] = useState(false);
   const { rungs } = useAccessLadder(strings);
+  const ownRank = useAuth().currentUser()?.role_rank ?? 0;
+  const manages = useHasPermission("terp.users.manage");
+  const readsAccess = useHasPermission("terp.access.read");
+  const readsAudit = useHasPermission("terp.audit.read");
 
   useEffect(() => {
     setPendingLifecycle(null);
@@ -139,7 +144,8 @@ export function UserDetail() {
       renderLink={renderAdminCrumb}
       isLoading={user.loading}
       error={user.cause ?? user.error ?? undefined}
-      actions={record !== null ? (
+      // An account with a higher role is not this caller's to change, and the server says so too.
+      actions={record !== null && manages && record.role <= ownRank ? (
         <PageActions
           secondary={
             <Button
@@ -151,7 +157,7 @@ export function UserDetail() {
             </Button>
           }
           overflow={[
-            ...rungs
+            ...rungsToGive(rungs, ownRank)
               .filter((option) => option.rank !== record.role)
               .map((option) => ({
                 label: strings.makeRole.replace("{role}", option.label.toLowerCase()),
@@ -190,9 +196,9 @@ export function UserDetail() {
           />
           {/* The rung is chosen where the person is: this is the only screen that has a
               subject, and the global role above it is the floor every module strip sits on. */}
-          <ModuleAccessPanel subjectId={record.id} globalRank={record.role} />
+          {readsAccess && <ModuleAccessPanel subjectId={record.id} globalRank={record.role} />}
           {/* The account's own history from the audit trail, newest first (ADR 0169 §5). */}
-          <RecordHistory targetType="User" targetId={record.id} />
+          {readsAudit && <RecordHistory targetType="User" targetId={record.id} />}
         </Stack>
       )}
       <ConfirmDialog
