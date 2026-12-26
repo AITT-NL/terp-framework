@@ -91,6 +91,10 @@ _PLUGIN = pathlib.Path(__file__).with_name("terp_stryker.mjs")
 #: It is there for a test that waits; one that loops meets the plugin's limit first.
 _CLOCK_MS = 300_000
 
+#: Stryker first runs the entire suite in one worker with per-test coverage.
+#: This limit is independent of the time allowed for any individual mutant.
+_INITIAL_MINUTES = 12
+
 #: The source files Stryker mutates, less what is not the app's own code to judge: declaration
 #: files, which hold no code, and tests, named as the template's vitest.config.ts collects them.
 #: A file named otherwise is code to judge, wherever it sits, so no name takes code out.
@@ -200,6 +204,7 @@ def _config(where: pathlib.Path, mutate: list[str]) -> pathlib.Path:
         "checkers": ["terp"],
         "plugins": ["@stryker-mutator/vitest-runner", str(_PLUGIN)],
         "timeoutMS": _CLOCK_MS,
+        "dryRunTimeoutMinutes": _INITIAL_MINUTES,
         "mutator": {"excludedMutations": ["StringLiteral"]},
         # The whole suite, not only the tests vitest finds related to the mutated files: a file
         # no test imports is still asked about, and its mutants are found uncovered.
@@ -367,6 +372,13 @@ def run_frontend_diff_mutation(root: pathlib.Path) -> tuple[int, str, dict[str, 
             except (OSError, ValueError):
                 report = None
             if ran.returncode != 0 or not isinstance(report, dict):
+                # Stryker can print a stack trace longer than the excerpt below.
+                if "Initial test run timed out!" in ran.stdout + ran.stderr:
+                    raise MutationError(
+                        f"Stryker's initial test run timed out after {_INITIAL_MINUTES} minutes "
+                        "before any mutation, so no mutant was judged. Check the duration of the "
+                        "whole frontend suite on one worker with per-test coverage."
+                    )
                 raise MutationError(
                     "Stryker could not run this frontend's suite, so no mutant was judged. It "
                     "copies the frontend into a sandbox and runs vitest there with "
