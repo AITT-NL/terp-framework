@@ -5,7 +5,9 @@ import type { components } from "@terpjs/contract";
 
 import { ConfirmDialog } from "../ConfirmDialog";
 import { DetailPage } from "../DetailPage";
-import { useTerpClient } from "../TerpProvider";
+import { useHasPermission } from "../Authorized";
+import { canHandOut } from "../capabilities";
+import { useAuth, useTerpClient } from "../TerpProvider";
 import { Field } from "../Field";
 import { Icon } from "../icons";
 import { DataView, HttpDataViewRepository } from "../dataview";
@@ -51,6 +53,13 @@ export function GroupDetail() {
   const strings = useStrings();
   const messageForCode = useErrorMessage();
   const suggestionsId = useId();
+  const manages = useHasPermission("terp.groups.manage");
+  // A member is picked by address, and the directory answers who may read accounts.
+  const findsAccounts = useHasPermission("terp.users.read");
+  const readsAccess = useHasPermission("terp.access.read");
+  const managesAccess = useHasPermission("terp.access.manage");
+  const me = useAuth().currentUser();
+  const readsAudit = useHasPermission("terp.audit.read");
 
   const formatDate = useFormatDate();
   const formatDateTime = useFormatDateTime();
@@ -355,7 +364,7 @@ export function GroupDetail() {
       renderLink={renderAdminCrumb}
       isLoading={group.loading}
       error={group.cause ?? group.error ?? undefined}
-      actions={record !== null ? (
+      actions={record !== null && manages ? (
         <PageActions
           overflow={[
             {
@@ -380,7 +389,7 @@ export function GroupDetail() {
             ]}
           />
         )}
-        {record !== null && (
+        {record !== null && readsAccess && (
           // No `globalRank`: a group has no role of its own (ADR 0074 gives groups permissions,
           // not roles), so there is no floor under its strips. A rung assigned here reaches the
           // members through the same expansion that already carries the group's grants.
@@ -393,14 +402,14 @@ export function GroupDetail() {
           variant="embedded"
           repository={membersRepository}
           columns={memberColumns}
-          rowActions={(member) => [
+          rowActions={manages ? (member) => [
             {
               label: strings.removeMember,
               variant: "destructive",
               onClick: () => setPendingMember(member),
             },
-          ]}
-          toolbarContent={
+          ] : undefined}
+          toolbarContent={manages && findsAccounts && (
             <Stack as="form" direction="row" gap={2} align="end" wrap onSubmit={onAddMember}>
               <Field label={strings.userField} error={memberError}>
                 <Input
@@ -421,21 +430,21 @@ export function GroupDetail() {
                 {adding ? strings.working : strings.addMember}
               </Button>
             </Stack>
-          }
+          )}
         />
-        <DataView<GrantRead>
+        {readsAccess && <DataView<GrantRead>
           title={strings.permissions}
           variant="embedded"
           repository={grantsRepository}
           columns={grantColumns}
-          rowActions={(grant) => [
+          rowActions={managesAccess ? (grant) => !canHandOut(me, grant.permission) ? [] : [
             {
               label: strings.revoke,
               variant: "destructive",
               onClick: () => setPendingGrant(grant),
             },
-          ]}
-          toolbarContent={
+          ] : undefined}
+          toolbarContent={managesAccess && (
             <Stack as="form" direction="row" gap={2} align="end" wrap onSubmit={onGrant}>
               <Field label={strings.permission} error={permissionError}>
                 <Input
@@ -448,10 +457,10 @@ export function GroupDetail() {
                 {granting ? strings.working : strings.grantPermission}
               </Button>
             </Stack>
-          }
-        />
+          )}
+        />}
         {/* The group's own history from the audit trail, newest first (ADR 0169 §5). */}
-        {record !== null && <RecordHistory targetType="Group" targetId={record.id} />}
+        {record !== null && readsAudit && <RecordHistory targetType="Group" targetId={record.id} />}
       </Stack>
       <ConfirmDialog
         open={deleteOpen}

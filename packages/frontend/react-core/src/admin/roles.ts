@@ -31,3 +31,8 @@ export function adminRoleLabel(rungs: readonly AdminRoleOption[], rank: number):
 export function lowestRank(rungs: readonly AdminRoleOption[]): number | null {
   return rungs.length === 0 ? null : rungs[0].rank;
 }
+
+/** The rungs a caller at *ownRank* can give: nobody hands out more than they hold (ADR 0283). */
+export function rungsToGive(rungs: readonly AdminRoleOption[], ownRank: number): AdminRoleOption[] {
+  return rungs.filter((rung) => rung.rank <= ownRank);
+}

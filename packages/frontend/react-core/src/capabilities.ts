@@ -1,4 +1,4 @@
-import type { Action } from "@terpjs/contract";
+import type { Action, CurrentUser } from "@terpjs/contract";
 
 /**
  * The minimum backend role rank that may perform each coarse UI {@link Action}.
@@ -12,6 +12,21 @@ export const DEFAULT_RANK_THRESHOLDS: RankThresholds = {
   write: 20,
   admin: 30,
 };
+
+/**
+ * The ranks the caller's own app gives each action (ADR 0283).
+ *
+ * `/me` names the app's roles up to the caller's own and the rank of the role that runs the app,
+ * so an app with its own ranks for `viewer` and `editor`, or another role in charge than `admin`,
+ * needs no `thresholds`. What the answer does not name keeps the bundled ladder's rank.
+ */
+export function rankThresholds(user: CurrentUser): RankThresholds {
+  return {
+    read: user.role_ranks?.viewer ?? DEFAULT_RANK_THRESHOLDS.read,
+    write: user.role_ranks?.editor ?? DEFAULT_RANK_THRESHOLDS.write,
+    admin: user.administrator_rank ?? DEFAULT_RANK_THRESHOLDS.admin,
+  };
+}
 
 /**
  * Whether a caller may perform `action`, at `roleRank` globally and optionally at
@@ -33,4 +48,15 @@ export function canPerform(
 ): boolean {
   const effective = moduleRank === undefined ? roleRank : Math.max(roleRank, moduleRank);
   return effective >= thresholds[action];
+}
+
+/**
+ * Whether `user` may give and take this permission (ADR 0283): somebody of the role that runs the
+ * app may, and otherwise who holds it. For a "Revoke" beside each grant, for example. The server
+ * decides on every request.
+ */
+export function canHandOut(user: CurrentUser | null, permission: string): boolean {
+  if (user === null) return false;
+  const runsTheApp = user.role_rank >= (user.administrator_rank ?? DEFAULT_RANK_THRESHOLDS.admin);
+  return runsTheApp || (user.permissions ?? []).includes(permission);
 }

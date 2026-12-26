@@ -15,7 +15,7 @@ import {
 } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { ModuleManifest, NavGroup, UiText } from "@terpjs/contract";
+import type { CurrentUser, ModuleManifest, ModuleRoute, NavGroup, UiText } from "@terpjs/contract";
 
 import { brandMark } from "./BrandMark";
 import { AppShell } from "./AppShell";
@@ -33,7 +33,7 @@ import {
   resolveLayoutDeclaration,
   type LayoutDeclaration,
 } from "./layoutDeclaration";
-import { isDeclarationVisible, visibleNav } from "./nav";
+import { isDeclarationVisible, routesBelow, visibleNav, type NavVisibilityContext } from "./nav";
 import { NavLinkContext, VisibleNavContext } from "./navLink";
 import type { NavLinkRenderer } from "./navLink";
 import { PageMarkerContext } from "./pageMarker";
@@ -327,7 +327,10 @@ export interface BuildAppRouterOptions {
    * error at all — modules ship independently of the app, so `groupNav` lets it fall open.
    */
   navGroups?: readonly NavGroup[];
-  /** Role-name -> minimum rank; an unknown role is denied (fail closed). */
+  /**
+   * Role-name -> minimum rank; an unknown role is denied (fail closed). Defaults to the app's own
+   * roles, from `/me`, so an app that names its own needs no map here (ADR 0283).
+   */
   roleRanks?: Record<string, number>;
   /** Rendered when the current user may not access a route (default: a simple message). */
   unauthorized?: ComponentType;
@@ -398,7 +401,11 @@ export function buildAppRouter(
   manifests: readonly ModuleManifest[],
   options: BuildAppRouterOptions,
 ) {
-  const roleRanks = options.roleRanks ?? DEFAULT_ROLE_RANKS;
+  const visibilityOf = (user: CurrentUser | null): NavVisibilityContext => ({
+    canSeeRole: (role) =>
+      allows(options.roleRanks ?? user?.role_ranks ?? DEFAULT_ROLE_RANKS, user?.role_rank ?? null, role),
+    permissions: user?.permissions ?? [],
+  });
   const Unauthorized = options.unauthorized ?? DefaultUnauthorized;
   // The declaration and the options collapse into one set before anything reads them, so
   // every consumer below sees a single answer per key and cannot pick a different precedence.
@@ -475,11 +482,7 @@ export function buildAppRouter(
     const strings = useStrings();
     const router = useRouter();
     const user = useAuth().currentUser();
-    const rank = user?.role_rank ?? null;
-    const nav = visibleNav(manifests, {
-      canSeeRole: (role) => allows(roleRanks, rank, role),
-      permissions: user?.permissions ?? [],
-    });
+    const nav = visibleNav(manifests, visibilityOf(user));
     // The shell decides which nav item is current and needs the path to do it. Selected, so the
     // subscription re-renders only when the pathname itself changes — the same mechanism
     // ModuleNav already uses.
@@ -587,8 +590,9 @@ export function buildAppRouter(
   function guardedRoute(
     path: string,
     View: ComponentType,
-    declaration: { role?: string; permission?: string },
+    declaration: { role?: string; permission?: string; hub?: boolean },
     viewName: string,
+    below: readonly ModuleRoute[] = [],
   ): AnyRoute {
     function RouteComponent() {
       const user = useAuth().currentUser();
@@ -600,16 +604,12 @@ export function buildAppRouter(
         () => (trailLabels === null ? null : trailMemory(trailLabels, ownPath)),
         [trailLabels, ownPath],
       );
-      const rank = user?.role_rank ?? null;
       // The same resolution the sidebar uses, and using it here is what stops `permission` from
       // becoming a cosmetic gate: hiding a link while leaving its route reachable by URL is not
       // a weaker version of authorization, it is the appearance of it. `role` has never had that
       // asymmetry — it is declared on both NavItem and ModuleRoute — so `permission` does not
       // get to introduce one.
-      const allowed = isDeclarationVisible(declaration, {
-        canSeeRole: (role) => allows(roleRanks, rank, role),
-        permissions: user?.permissions ?? [],
-      });
+      const allowed = isDeclarationVisible(declaration, visibilityOf(user), below);
       // The runtime half of the "every routed view is a page archetype" control: Page
       // (composed by OverviewPage / DetailPage / HubPage) marks the render; a routed view
       // that mounted without any archetype in its tree is refused, fail closed. The check
@@ -663,7 +663,13 @@ export function buildAppRouter(
 
   const childRoutes: AnyRoute[] = manifests.flatMap((manifest) =>
     manifest.routes.map((route) =>
-      guardedRoute(route.path, options.views[route.view]!, route, route.view),
+      guardedRoute(
+        route.path,
+        options.views[route.view]!,
+        route,
+        route.view,
+        routesBelow(manifest, route.path),
+      ),
     ),
   );
   const profileClaimed = manifests.some((manifest) =>

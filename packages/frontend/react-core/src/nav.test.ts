@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ModuleManifest } from "@terpjs/contract";
 
-import { groupNav, isDeclarationVisible, visibleNav } from "./nav";
+import { groupNav, isDeclarationVisible, routesBelow, visibleNav } from "./nav";
 import type { NavVisibilityContext } from "./nav";
 
 const manifests: ModuleManifest[] = [
@@ -247,5 +247,36 @@ describe("groupNav", () => {
       { id: null, label: null },
     ]);
     expect(tos(sections)).toEqual([["/main"], ["/loose"]]);
+  });
+});
+
+describe("a hub", () => {
+  const area: ModuleManifest = {
+    name: "area",
+    routes: [
+      { path: "/area", view: "Hub", hub: true },
+      { path: "/area/inner", view: "Inner", hub: true },
+      { path: "/area/export", view: "Export", permission: "billing.export" },
+      { path: "/areas", view: "Elsewhere" },
+    ],
+    nav: [{ label: "Area", to: "/area", hub: true }],
+  };
+
+  it("is open to whoever may open one of the pages under it, and closed to everybody else", () => {
+    expect(visibleNav([area], allowAll()).map((item) => item.to)).toEqual(["/area"]);
+    // `/areas` is no page of it, and neither is the hub inside it that leads nowhere either.
+    expect(visibleNav([area], allowAll({ permissions: [] }))).toEqual([]);
+  });
+
+  it("still asks for its own role", () => {
+    const hub = { role: "admin", hub: true };
+    const below = routesBelow(area, "/area");
+    expect(isDeclarationVisible(hub, allowAll(), below)).toBe(true);
+    expect(isDeclarationVisible(hub, allowAll({ canSeeRole: (role) => role !== "admin" }), below)).toBe(false);
+  });
+
+  it("leads to what is under its path, not to what starts with the same letters", () => {
+    expect(routesBelow(area, "/area").map((route) => route.path)).toEqual(["/area/inner", "/area/export"]);
+    expect(routesBelow(area, "/")).toHaveLength(4);
   });
 });

@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
 import { Field } from "../Field";
@@ -7,8 +7,9 @@ import { Icon } from "../icons";
 import { Stack } from "../layout";
 import { Page } from "../Page";
 import { PageActions } from "../PageActions";
-import { useTerpClient } from "../TerpProvider";
+import { useAuth, useTerpClient } from "../TerpProvider";
 import { useToast } from "../toast";
+import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { Select } from "../ui/Select";
@@ -18,7 +19,7 @@ import { unwrap } from "../unwrap";
 
 import { adminCrumb, renderAdminCrumb } from "./crumbs";
 import { routeFieldErrors } from "../fieldErrors";
-import { lowestRank } from "./roles";
+import { lowestRank, rungsToGive } from "./roles";
 import { useAccessLadder } from "./useAccessLadder";
 
 const FORM_ID = "terp-admin-user-create";
@@ -42,7 +43,9 @@ export function UserCreate() {
   const [role, setRole] = useState("");
   const [creating, setCreating] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
-  const { rungs, loading: ladderLoading } = useAccessLadder(strings);
+  const { rungs: ladder, error: ladderError } = useAccessLadder(strings);
+  const ownRank = useAuth().currentUser()?.role_rank ?? 0;
+  const rungs = useMemo(() => rungsToGive(ladder, ownRank), [ladder, ownRank]);
 
   useEffect(() => {
     const lowest = lowestRank(rungs);
@@ -102,7 +105,7 @@ export function UserCreate() {
               type="submit"
               form={FORM_ID}
               icon={<Icon name="plus" />}
-              disabled={creating || ladderLoading || role === ""}
+              disabled={creating || role === ""}
             >
               {creating ? strings.working : strings.provisionUser}
             </Button>
@@ -112,6 +115,7 @@ export function UserCreate() {
     >
       <div data-terp="admin-form">
         <Stack id={FORM_ID} as="form" gap={4} onSubmit={onSubmit}>
+          {rungs.length === 0 && ladderError !== null && <Alert tone="danger">{ladderError}</Alert>}
           <Field label={strings.email} error={fieldErrors.email}>
             <Input
               type="email"

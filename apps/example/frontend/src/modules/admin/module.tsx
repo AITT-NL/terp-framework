@@ -7,26 +7,26 @@ import { WebhooksAdmin } from "./WebhooksAdmin";
 // The app-specific admin surfaces this example adds NEXT TO the packaged admin area
 // (react-core ships the /admin hub + users/groups/audit screens in every app): the
 // subject-scoped access-grants browser and the webhooks capability's subscriptions +
-// deliveries. Gated to the admin role end to end (the UI gate mirrors the backend
-// policy; the backend re-checks every call).
+// deliveries. Each asks for the right its routes ask for (ADR 0283), so whoever the app gives
+// that right finds the page; the backend checks every call.
 export const manifest = defineModuleManifest({
   name: "admin",
   routes: [
-    { path: "/admin/grants", view: "AccessGrantsAdmin", role: "admin" },
-    { path: "/admin/webhooks", view: "WebhooksAdmin", role: "admin" },
-    { path: "/admin/webhooks/deliveries", view: "WebhookDeliveriesAdmin", role: "admin" },
+    { path: "/admin/grants", view: "AccessGrantsAdmin", permission: "terp.access.read" },
+    { path: "/admin/webhooks", view: "WebhooksAdmin", permission: "terp.webhooks.read" },
+    { path: "/admin/webhooks/deliveries", view: "WebhookDeliveriesAdmin", permission: "terp.webhooks.read" },
   ],
   nav: [
     {
       label: { id: "admin.grants.title", message: "Access grants" },
       to: "/admin/grants",
-      role: "admin",
+      permission: "terp.access.read",
       icon: "key",
     },
     {
       label: { id: "admin.webhooks.title", message: "Webhooks" },
       to: "/admin/webhooks",
-      role: "admin",
+      permission: "terp.webhooks.read",
       icon: "zap",
     },
   ],

@@ -453,7 +453,7 @@ describe("a button that is always refused is red", () => {
     expect(found.red.map(({ what, on, repair }) => [what, on, repair])).toEqual([
       ['the button "Register" leads to /orders/new, which needs the role editor', ["/ (View0)"], [AROUND]],
       ['the button "Open details: First" leads to /orders/:orderId/edit, which needs the role admin', ["/ (View0)"], ['put <Authorized action="admin" module="desk"> around it']],
-      ['the link "People" leads to /admin/users, which needs the role admin', ["/more (View1)"], ['put <Authorized action="admin"> around it']],
+      ['the link "People" leads to /admin/users, which needs the permission terp.users.read', ["/more (View1)"], ['put <Authorized action="read" permission="terp.users.read"> around it']],
       ['the link "New order" leads to /orders/new, which needs the role editor', ["/more (View1)"], [AROUND]],
       ['the link "Closed" leads to /closed, which needs the permission orders.close', ["/more (View1)"], ['put <Authorized action="write" module="desk" permission="orders.close"> around it']],
     ]);

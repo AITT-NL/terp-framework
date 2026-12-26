@@ -5,6 +5,7 @@ import type { components } from "@terpjs/contract";
 import { Icon } from "../icons";
 import { OverviewPage } from "../OverviewPage";
 import { PageActions } from "../PageActions";
+import { useHasPermission } from "../Authorized";
 import { useTerpClient } from "../TerpProvider";
 import { DataView, HttpDataViewRepository, useServerDataView } from "../dataview";
 import type { DataViewColumn } from "../dataview";
@@ -69,6 +70,7 @@ export function UsersAdmin() {
   // The ladder the app declares, so a rank renders under the name its author gave it rather
   // than under whichever of three literals this file used to carry.
   const { rungs } = useAccessLadder(strings);
+  const manages = useHasPermission("terp.users.manage");
   const columns = useMemo(
     () => buildColumns(strings, formatDate, rungs),
     [strings, formatDate, rungs],
@@ -98,14 +100,14 @@ export function UsersAdmin() {
       renderLink={renderAdminCrumb}
       actions={
         <PageActions
-          primary={
+          primary={manages && (
             <Button
               icon={<Icon name="plus" />}
               onClick={() => void navigate({ to: "/admin/users/new" })}
             >
               {strings.provisionUser}
             </Button>
-          }
+          )}
         />
       }
     >

@@ -19,6 +19,17 @@ const FIXED_USER = {
   email: "demo@terp.dev",
   role_name: "Administrator",
   role_rank: 30,
+  role_ranks: { viewer: 10, editor: 20, admin: 30 },
+  administrator_rank: 30,
+  permissions: [
+    "terp.access.manage",
+    "terp.access.read",
+    "terp.audit.read",
+    "terp.groups.manage",
+    "terp.groups.read",
+    "terp.users.manage",
+    "terp.users.read",
+  ],
 };
 
 /**

@@ -73,7 +73,29 @@ export type RoleName = AccessName<"role">;
  * against the browser's vocabulary instead, and the error it eventually produces names
  * a union nobody in the app recognises. Writing this one found exactly that.
  */
-export type TerpPermissionName = AccessName<"permission">;
+export type TerpPermissionName = AccessName<"permission"> | PlatformPermissionName;
+
+/**
+ * A right one of the framework's own packages asks for, such as `terp.audit.read` (ADR 0283).
+ * The app says which role holds it, and `CurrentUser.permissions` carries the ones the caller
+ * has. An app cannot declare a name that starts this way, so the two never mix. The packages'
+ * own list is the source, and `test_platform_permissions.py` holds this one to it.
+ */
+export type PlatformPermissionName =
+  | "terp.access.manage"
+  | "terp.access.read"
+  | "terp.audit.read"
+  | "terp.files.manage"
+  | "terp.files.read"
+  | "terp.groups.manage"
+  | "terp.groups.read"
+  | "terp.leases.manage"
+  | "terp.leases.read"
+  | "terp.sync.read"
+  | "terp.users.manage"
+  | "terp.users.read"
+  | "terp.webhooks.manage"
+  | "terp.webhooks.read";
 
 /**
  * Stable user-interface copy: the source message plus the catalog id every target locale
@@ -147,6 +169,14 @@ export interface ModuleRoute {
    */
   permission?: TerpPermissionName;
   /**
+   * This page only leads to the pages below it, so it is there for whoever can open one of them.
+   *
+   * It names no gate of its own: a page below it, in the same manifest, already does. So a hub
+   * opens for a caller who has one of its sections and shows that section, and nobody has to
+   * repeat, or keep in step, what each section asks for.
+   */
+  hub?: boolean;
+  /**
    * Query-string keys this route reads, e.g. `["status", "page"]`.
    *
    * Declared for the same reason params are: the router is realised at runtime, so
@@ -201,6 +231,14 @@ export interface NavItem {
    * no grant capability has an empty list, which correctly hides everything that names one.
    */
   permission?: TerpPermissionName;
+  /**
+   * This page only leads to the pages below it, so it is there for whoever can open one of them.
+   *
+   * It names no gate of its own: a page below it, in the same manifest, already does. So a hub
+   * opens for a caller who has one of its sections and shows that section, and nobody has to
+   * repeat, or keep in step, what each section asks for.
+   */
+  hub?: boolean;
   /**
    * Match the URL exactly rather than as a segment-aligned prefix.
    *

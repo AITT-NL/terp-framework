@@ -526,6 +526,8 @@ export interface TerpStrings {
   errorCodeAuthenticationRequired: string;
   /** Error code `permission_denied`. */
   errorCodePermissionDenied: string;
+  /** Error code `exceeds_own_authority`: giving or managing more than one holds oneself. */
+  errorCodeExceedsOwnAuthority: string;
   /** Error code `not_found`. */
   errorCodeNotFound: string;
   /** Error code `conflict`. */
@@ -753,6 +755,8 @@ export const DEFAULT_STRINGS: TerpStrings = {
   errorCodeInvalidToken: "Your session is invalid. Sign in again.",
   errorCodeAuthenticationRequired: "Sign in to continue.",
   errorCodePermissionDenied: "You do not have permission to do this.",
+  errorCodeExceedsOwnAuthority:
+    "You can only give, take or manage what you hold yourself. Ask an administrator to do this.",
   errorCodeNotFound: "This item could not be found.",
   errorCodeConflict: "This conflicts with the current state. Refresh and try again.",
   errorCodeStaleData: "This item was changed by someone else. Refresh and try again.",
