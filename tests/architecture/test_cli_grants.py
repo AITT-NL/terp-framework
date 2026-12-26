@@ -274,6 +274,22 @@ def test_a_right_that_comes_with_a_role_is_not_granted_and_an_old_grant_of_it_sa
     assert "inventory matches" in _capture(app_module, tmp_path, "grant", "check", subject_id, "terp.access.manage", "--exact")
 
 
+def test_an_app_without_roles_says_that_it_has_no_such_permission(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "public_app.py").write_text(
+        "import terp.capabilities.access  # noqa: F401\n"
+        "from terp.core import ControlPlane, PermissionModel, create_app\n\n\n"
+        "def build():\n"
+        "    return create_app([], control_plane=ControlPlane(permissions=PermissionModel(roles=())))\n",
+        encoding="utf-8",
+    )
+    if str(tmp_path) not in sys.path:
+        sys.path.insert(0, str(tmp_path))
+    sys.modules.pop("public_app", None)
+
+    with pytest.raises(SystemExit, match="unknown permission 'terp.access.manage'"):
+        _run("public_app", tmp_path, "grant", "add", str(uuid.uuid4()), "terp.access.manage")
+
+
 def test_check_requires_an_explicit_expectation_and_a_real_catalog(
     app_module: str, tmp_path: pathlib.Path
 ) -> None:

@@ -49,19 +49,18 @@ def _asked_for(spec: ModuleSpec) -> set[str]:
     names = {permission.name for permission in spec.permissions}
     for route in iter_declaring_routes(() if spec.router is None else spec.router.routes):
         names.update(route_permission_names(route))
-        if (policy := effective_policy(spec.policy, route.endpoint)) is None:
-            continue
+        policy = effective_policy(spec.policy, route.endpoint)
         # A live connection has no method, and the guard takes it for a write.
         methods = set(getattr(route, "methods", None) or MUTATING_METHODS)
         if methods - MUTATING_METHODS:
-            names.update(_named(policy.read_requirement))
+            names |= _named(policy and policy.read_requirement)
         if methods & MUTATING_METHODS:
-            names.update(_named(policy.write_requirement))
+            names |= _named(policy and policy.write_requirement)
     return names
 
 
-def _named(requirement: AuthorizationRequirement) -> set[str]:
-    return set() if requirement.kind == "role" else {requirement.name}
+def _named(requirement: AuthorizationRequirement | None) -> set[str]:
+    return set() if requirement is None or requirement.kind == "role" else {requirement.name}
 
 
 def with_the_apps_answer(

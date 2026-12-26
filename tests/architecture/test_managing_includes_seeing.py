@@ -240,6 +240,21 @@ def test_the_browser_hears_nothing_of_a_policy_no_route_is_under(terp_module_db:
     assert _says(app)["permissions"] == []
 
 
+def test_the_browser_hears_of_what_a_route_that_writes_asks_for(terp_module_db: Callable[..., None]) -> None:
+    spec = replace(_notes(Policy(read=VIEWER, write=EXPORT)), permissions=())
+
+    @spec.router.post("/export", response_model=str)
+    def export() -> str:
+        return "exported"
+
+    app = _open(terp_module_db, PermissionModel(permissions=(EXPORT,)), spec)
+    person = _signs_in(app, VIEWER)
+    assert _says(app)["permissions"] == []
+    with Session(get_engine()) as session:
+        ModuleRoleService().assign(session, person, "notes", ADMIN.rank)
+    assert _says(app)["permissions"] == [EXPORT.name]
+
+
 @pytest.mark.parametrize(("rank", "hears"), [(ADMIN.rank, [EXPORT.name]), (35, [])], ids=["a role", "no role"])
 def test_the_browser_hears_of_what_the_policy_of_the_module_asks_for(
     terp_module_db: Callable[..., None], rank: int, hears: list[str]
