@@ -779,6 +779,17 @@ describe("where the round ends early, it says so", () => {
     });
   });
 
+  it("not for a route that no example row fits, and the view for its old addresses is pressed too", async () => {
+    const Links = () => <Page title="Links"><Link to={"/orders/3" as never}>Old</Link></Page>;
+    const Order = () => <Page title="Order">{useRouteParam("id" as never) as string}</Page>;
+    const Older = () => <Nothing><Sends /></Nothing>;
+    const found = await press({ "/": Links, "/orders/:id": [Order, { params: { id: "uuid" }, invalidParamsView: "View2" }], "/older": Older }, {
+      api: { [SAVES]: guarded() }, given: { rows: [["/api/v1/numbers/", "3"]], unopened: ["/orders/:id"] },
+    });
+    expect(only(found).on).toEqual(["/older (View2)", "/orders/:id (View1)"]);
+    expect(found).toMatchObject({ notes: [], own: 3, ownOpened: 2 });
+  });
+
   it("for an app of which no page opens for this person", async () => {
     const found = await press({ "/": [Home, { role: "editor" }], "/a": [Saves, { role: "editor" }] }, { api: { [SAVES]: guarded() } });
     expect(found).toMatchObject({

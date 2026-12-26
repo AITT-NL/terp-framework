@@ -395,6 +395,34 @@ describe("path parameter contracts", () => {
     expect(run([], options)).toBe(0);
   });
 
+  it("asks a declaration of new routes, and leaves those that the committed table has without one", () => {
+    const old = manifest('{path:"/kits/:kitId"}, {path:"/parts/$partId/:year"}');
+    const cwd = appWithModules({ kits: old });
+    const messages = [];
+    const options = { cwd, log: (message) => messages.push(message) };
+    // An app that has its routes from before, and then takes the new script.
+    expect(run([], options)).toBe(0);
+    expect(run(["--require-params", "--check"], options)).toBe(0);
+    expect(messages.at(-1)).toContain("without declared params: /kits/:kitId, /parts/:partId/:year");
+    expect(run(["--require-params"], options)).toBe(0);
+
+    const file = path.join(cwd, "src/modules/kits/module.tsx");
+    const write = (routes) => fs.writeFileSync(file, manifest(routes));
+    write('{path:"/kits/:kitId"}, {path:"/bins/:binId"}');
+    const refusal = () => run(["--require-params"], options);
+    expect(refusal).toThrow(/module\.tsx  \/bins\/:binId needs params for binId/);
+    expect(refusal).toThrow(/npm --prefix frontend run routes -- --inspect/);
+    expect(refusal).not.toThrow(/kits\/:kitId|partial route table/);
+    // Another name for the parameter is a new route, and a declared one cannot go back.
+    write('{path:"/kits/:id"}');
+    expect(refusal).toThrow(/needs params for id/);
+    write('{path:"/kits/:kitId",params:{kitId:"uuid"}}');
+    expect(run(["--require-params"], options)).toBe(0);
+    expect(messages.at(-1)).not.toContain("without declared params");
+    write('{path:"/kits/:kitId"}');
+    expect(refusal).toThrow(/needs params for kitId/);
+  });
+
   it.each([
     'params: {}', 'params: { other: "uuid" }', 'params: { id: "index" }',
     'params: { id: "uuid", id: "string" }', 'params: { id: kind }', 'params: { ...keys }',
@@ -430,6 +458,15 @@ describe("path parameter contracts", () => {
     expect(check).toThrow(/needs params/);
     fs.writeFileSync(file, manifest('{path:"/orders/:id",params:{id:"integer"}}'));
     expect(check()).toBe(0);
+  });
+
+  it("asks it of the module that comes in, and not of the routes the app has", () => {
+    const cwd = appWithModules({ kits: manifest('{path:"/kits/:kitId"}') });
+    const file = path.join(cwd, "incoming.tsx");
+    fs.writeFileSync(file, manifest('{path:"/orders/:id",params:{id:"integer"}}'));
+    expect(run(["--require-params", "--check-add", file], { cwd })).toBe(0);
+    fs.writeFileSync(file, manifest('{path:"/orders/:id"}'));
+    expect(() => run(["--require-params", "--check-add", file], { cwd })).toThrow(/orders\/:id needs params for id/);
   });
 });
 

@@ -130,6 +130,13 @@ describe("declared parameter kinds", () => {
     expect(visited).not.toHaveBeenCalled();
   });
 
+  it("says so in the frame of a page: a heading, and an error that is announced", async () => {
+    mount("/kits/8junk");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This item could not be found.");
+    expect(screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)).toEqual(["Something went wrong"]);
+    expect(document.querySelector('[data-terp="page"] [data-terp="error-state"]')).not.toBeNull();
+  });
+
   it("checks navigation before changing history and accepts valid keys", async () => {
     const { visited, history, go, headerGo } = mount("/");
     await screen.findByText("Home");
