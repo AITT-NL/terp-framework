@@ -166,7 +166,7 @@ def _refusal(reason: str, **context: str) -> EgressRefusedError:
 
 def _in_socketpair() -> bool:
     """Whether the event being judged is a connect the standard library's ``socketpair`` makes."""
-    frame = sys._getframe(1)
+    frame = sys._getframe()
     while frame is not None:
         code = frame.f_code
         if code.co_name.endswith("socketpair") and frame.f_globals.get("__name__") == "socket":

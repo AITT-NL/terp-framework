@@ -182,9 +182,9 @@ def _has_key(model: type, ident: Any) -> ColumnElement[bool]:
     if not isinstance(ident, dict):
         several = isinstance(ident, Sequence) and not isinstance(ident, str | bytes)
         values = [*ident] if several else [ident]
-        ident = dict(zip(names, values, strict=True)) if len(values) == len(names) else {}
+        ident = dict(zip(names, values)) if len(values) == len(names) else {}
     if {*ident} != {*names}:
         raise InvalidRequestError(
             f"{model.__name__} is looked up by its whole primary key: a value for {', '.join(names)}."
         )
-    return and_(*(column == ident[name] for column, name in zip(mapper.primary_key, names, strict=True)))
+    return and_(*(column == ident[name] for column, name in zip(mapper.primary_key, names)))
