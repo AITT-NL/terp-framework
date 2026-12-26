@@ -81,6 +81,126 @@ const views = {
   UsersList: () => <Page title="Users view">users body</Page>,
 };
 
+describe("declared parameter kinds", () => {
+  const id = "4c07c8d3-faf7-403e-91e8-994cc8969a30";
+  const path = "/kits/:kitId";
+
+  function mount(initial: string, recovery = false, role?: string, permission?: string) {
+    vi.stubGlobal("fetch", sessionFetch());
+    const visited = vi.fn();
+    let navigate!: ReturnType<typeof useTerpNavigate>;
+    let fromHeader!: ReturnType<typeof useTerpNavigate>;
+    function HeaderAction() {
+      fromHeader = useTerpNavigate();
+      return null;
+    }
+    function Home() {
+      navigate = useTerpNavigate();
+      return <Page title="Index">Home</Page>;
+    }
+    function Kit() {
+      visited();
+      return <Page title="Kit">{useRouteParams(path).kitId}</Page>;
+    }
+    function Recover() {
+      return <Page title="Older link">Old key {useRouteParam("kitId")}</Page>;
+    }
+    const history = createMemoryHistory({ initialEntries: [initial] });
+    const router = buildAppRouter([{
+      name: "kits",
+      routes: [
+        { path: "/", view: "Home" },
+        { path: "/kits/$kitId", params: { kitId: "uuid" }, view: "Kit", role, permission,
+          invalidParamsView: recovery ? "Recover" : undefined },
+      ],
+    }], { title: "Terp", views: { Home, Kit, Recover }, history, headerActions: <HeaderAction /> });
+    render(<TerpProvider baseUrl="https://api.test">
+      <LogInOnMount /><RouterProvider router={router} />
+    </TerpProvider>);
+    return {
+      visited, history,
+      go: (kitId: string) => navigate({ to: path, params: { kitId } }),
+      headerGo: (kitId: string) => fromHeader({ to: path, params: { kitId } }),
+    };
+  }
+
+  it("never mounts the destination for a malformed bookmark", async () => {
+    const { visited } = mount("/kits/8junk");
+    expect(await screen.findByText("This item could not be found.")).toBeInTheDocument();
+    expect(visited).not.toHaveBeenCalled();
+  });
+
+  it("says so in the frame of a page: a heading, and an error that is announced", async () => {
+    mount("/kits/8junk");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This item could not be found.");
+    expect(screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)).toEqual(["Something went wrong."]);
+    expect(document.querySelector('[data-terp="page"] [data-terp="error-state"]')).not.toBeNull();
+  });
+
+  it("checks navigation before changing history and accepts valid keys", async () => {
+    const { visited, history, go, headerGo } = mount("/");
+    await screen.findByText("Home");
+    expect(() => headerGo("8")).toThrow(/kitId.*uuid/);
+    expect(() => go("8")).toThrow(/kitId.*uuid/);
+    expect(history.location.pathname).toBe("/");
+    expect(visited).not.toHaveBeenCalled();
+    await go(id);
+    expect(await screen.findByText(id)).toBeInTheDocument();
+  });
+
+  it("only the recovery view sees the raw key and it inherits the role gate", async () => {
+    const first = mount("/kits/8", true);
+    expect(await screen.findByText("Old key 8")).toBeInTheDocument();
+    expect(first.visited).not.toHaveBeenCalled();
+    cleanup();
+    const second = mount("/kits/8", true, "admin");
+    expect(await screen.findByText("You do not have access to this page.")).toBeInTheDocument();
+    expect(screen.queryByText("Old key 8")).toBeNull();
+    expect(second.visited).not.toHaveBeenCalled();
+  });
+
+  it("checks declarations at runtime even without generated types", () => {
+    expect(() => buildAppRouter([{ name: "items", routes: [
+      { path, params: { typo: "integer" }, view: "Kit" },
+    ] }], { title: "Test", views: { Kit: () => null } })).toThrow(/exactly.*kitId/);
+  });
+
+  it("refuses a recovery view that no address could open", () => {
+    const Kit = () => null;
+    expect(() => buildAppRouter([{ name: "items", routes: [{ path, view: "Kit", invalidParamsView: "Kit" }] }],
+      { title: "Test", views: { Kit } })).toThrow(/\/kits\/:kitId.*invalidParamsView.*params/);
+  });
+
+  it("keeps the recovery component behind the same named permission", async () => {
+    const { visited } = mount("/kits/8", true, undefined, "kits.read");
+    expect(await screen.findByText("You do not have access to this page.")).toBeInTheDocument();
+    expect(screen.queryByText("Old key 8")).toBeNull();
+    expect(visited).not.toHaveBeenCalled();
+  });
+
+  it("allows explicit integer IDs and non-UUID keys, preserving the original text", async () => {
+    vi.stubGlobal("fetch", sessionFetch());
+    function Entry() {
+      const { id, tag, title } = useRouteParams("/items/:id/:tag/:title");
+      return <Page title={title}>{id} {tag}</Page>;
+    }
+    const router = buildAppRouter([{
+      name: "items", routes: [{
+        path: "/items/:id/:tag/:title", params: { id: "integer", tag: "slug", title: "string" },
+        view: "Entry",
+      }],
+    }], {
+      title: "Terp", views: { Entry },
+      history: createMemoryHistory({ initialEntries: ["/items/9007199254740993/en-US/Two%20words"] }),
+    });
+    render(<TerpProvider baseUrl="https://api.test">
+      <LogInOnMount /><RouterProvider router={router} />
+    </TerpProvider>);
+    expect(await screen.findByText("9007199254740993 en-US")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Two words" })).toBeInTheDocument();
+  });
+});
+
 describe("buildAppRouter", () => {
   it("renders the matched view in the shell with a role-filtered nav", async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input) => {

@@ -50,6 +50,15 @@ Frontend module screens (@terpjs/react-core)
   route — `terp verify` refuses a stale table (the routes-drift check) and names the
   command. A path that is not a plain string literal is refused, with its file and line:
   a partial table would turn a real path into a type error.
+- A route with a parameter DECLARES what the parameter is (ADR 0277), and a new route
+  without it is refused by the same check. The kinds are uuid, integer, slug and string:
+      { path: "/records/:recordId", view: "RecordDetail", params: { recordId: "uuid" } }
+  Link to the key that stays with the record, which is its id and never its place in a
+  list. An id from the API is any text to the type check, so check it where you navigate,
+  with routeParam from @terpjs/contract:
+      navigate({ to: "/records/:recordId", params: { recordId: routeParam("uuid", row.id) } });
+  An address with another kind of value shows "This item could not be found." in place of
+  your view. Name a view as invalidParamsView on the route to help with old addresses.
 - User-facing text props are UiText (a plain string, or {id, message} for localization).
 - Data always flows through the generated client: useTerpClient() (typed from the backend
   OpenAPI export) and unwrap(...) which throws a typed ApiError carrying code/status.

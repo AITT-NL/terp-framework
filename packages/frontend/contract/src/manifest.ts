@@ -11,6 +11,7 @@
 
 /** A role name as understood by the app's backend (e.g. "viewer" | "editor" | "admin"). */
 import type { IconName } from "./icons";
+import type { RouteParamKinds } from "./routeParams.js";
 
 /**
  * The app's own access vocabulary, supplied by declaration merging.
@@ -123,6 +124,12 @@ export interface ModuleRoute {
    * translation existed.
    */
   path: string;
+  /** Optional path kinds. When present, declare every segment, e.g. { recordId: "uuid" }. */
+  params?: RouteParamKinds;
+  /** Optional recovery view for old bookmarks. It inherits the route's access checks
+   * and reads raw segments with useRouteParam. The normal view never receives them.
+   * It needs `params`: without them every value is right and it would never open. */
+  invalidParamsView?: string;
   /** Stack-agnostic view identifier the adapter resolves to a component. */
   view: string;
   /** Minimum role required to see the route; omitted = any authenticated user. */
