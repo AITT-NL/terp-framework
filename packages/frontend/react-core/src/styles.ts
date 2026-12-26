@@ -3243,6 +3243,22 @@ html:has([data-terp="appshell-main"] > [data-fill="workspace"] > [data-edge-to-e
    The form box is ONE marker across two files, because UserCreate and GroupCreate
    constrain their form to the same measure — the same surface twice, not two
    surfaces that happen to agree today. */
+/* Where somebody works: a search field where there are many, and a row for each. The button fills
+   its row, so the whole of it can be pressed, and a long name wraps inside it. */
+[data-terp="choose-tenant"],
+[data-terp="choose-tenant-list"] {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-terp="choose-tenant-list"] [data-terp="button"] {
+  width: 100%;
+  padding-block: var(--space-2);
+  justify-content: flex-start;
+  text-align: start;
+}
 [data-terp="admin-form"] {
   max-width: 32rem;
 }

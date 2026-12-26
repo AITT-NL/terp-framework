@@ -11,8 +11,11 @@ import type { ModuleManifest, ModuleRoute, NavGroup, NavItem, UiText } from "@te
  * vocabulary with no source behind it.
  */
 export interface NavVisibilityContext {
-  /** Whether the caller clears a named role's floor — the existing `role` gate, unchanged. */
-  canSeeRole: (role: string | undefined) => boolean;
+  /**
+   * Whether the caller clears a named role's floor. *module* is the one that declares it: a role
+   * they have there, or in the tenant they work in, counts beside their role in the app.
+   */
+  canSeeRole: (role: string | undefined, module?: string) => boolean;
   /**
    * The caller's named grants, from `CurrentUser.permissions`.
    *
@@ -36,16 +39,21 @@ export interface NavVisibilityContext {
  * `NavItem` and `ModuleRoute`, and `permission` must not introduce one.
  *
  * *below* is what a `hub` leads to ({@link routesBelow}); a hub without an open page is closed.
+ * *module* is the module that declares it, whose own roles count.
  */
 export function isDeclarationVisible(
   declaration: { role?: string; permission?: string; hub?: boolean },
   context: NavVisibilityContext,
   below: readonly ModuleRoute[] = [],
+  module?: string,
 ): boolean {
-  if (declaration.hub && !below.some((route) => !route.hub && isDeclarationVisible(route, context))) {
+  if (
+    declaration.hub &&
+    !below.some((route) => !route.hub && isDeclarationVisible(route, context, [], module))
+  ) {
     return false;
   }
-  if (!context.canSeeRole(declaration.role)) {
+  if (!context.canSeeRole(declaration.role, module)) {
     return false;
   }
   return (
@@ -77,7 +85,7 @@ export function visibleNav(
   return manifests
     .flatMap((manifest) =>
       (manifest.nav ?? []).filter((item) =>
-        isDeclarationVisible(item, context, routesBelow(manifest, item.to)),
+        isDeclarationVisible(item, context, routesBelow(manifest, item.to), manifest.name),
       ),
     );
 }

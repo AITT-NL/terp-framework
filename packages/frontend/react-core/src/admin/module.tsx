@@ -8,6 +8,11 @@ import { AuditLogAdmin } from "./AuditLogAdmin";
 import { GroupDetail } from "./GroupDetail";
 import { GroupCreate } from "./GroupCreate";
 import { GroupsAdmin } from "./GroupsAdmin";
+import { MemberAdd } from "./MemberAdd";
+import { MembersAdmin } from "./MembersAdmin";
+import { TenantCreate } from "./TenantCreate";
+import { TenantDetail } from "./TenantDetail";
+import { TenantsAdmin } from "./TenantsAdmin";
 import { UserCreate } from "./UserCreate";
 import { UserDetail } from "./UserDetail";
 import { UsersAdmin } from "./UsersAdmin";
@@ -16,7 +21,8 @@ import { UsersAdmin } from "./UsersAdmin";
  * The packaged administration area every Terp app ships: one sidebar entry
  * opening a hub (`/admin`) whose cards lead to the users, groups and audit-log overviews —
  * the UI over the base-profile capabilities the backend mounts in every app (users,
- * groups + access, audit; ADR 0074). Each screen asks for the right its routes ask for, which
+ * groups + access, audit; ADR 0074), and over the tenants of an app that has them and the people of
+ * the one the caller works in (ADR 0284). Each screen asks for the right its routes ask for, which
  * the app gives to a role or grants to a person (ADR 0283), and the hub is there for whoever has
  * one of them. The backend re-checks every call regardless.
  *
@@ -41,6 +47,11 @@ export const adminModule: TerpModule = {
       { path: "/admin/groups/$groupId", view: "TerpAdminGroupDetail", permission: "terp.groups.read" },
       { path: "/admin/audit", view: "TerpAdminAudit", permission: "terp.audit.read" },
       { path: "/admin/access", view: "TerpAdminAccess", permission: "terp.access.read" },
+      { path: "/admin/tenants", view: "TerpAdminTenants", permission: "terp.tenants.read" },
+      { path: "/admin/tenants/new", view: "TerpAdminTenantCreate", permission: "terp.tenants.manage" },
+      { path: "/admin/tenants/$tenantId", view: "TerpAdminTenantDetail", permission: "terp.tenants.read" },
+      { path: "/admin/members", view: "TerpAdminMembers", permission: "terp.members.read" },
+      { path: "/admin/members/new", view: "TerpAdminMemberAdd", permission: "terp.members.manage" },
     ],
     nav: [{ label: { framework: "admin" }, to: "/admin", icon: "shield", hub: true }],
   }),
@@ -54,5 +65,10 @@ export const adminModule: TerpModule = {
     TerpAdminGroupDetail: GroupDetail,
     TerpAdminAudit: AuditLogAdmin,
     TerpAdminAccess: AccessAdmin,
+    TerpAdminTenants: TenantsAdmin,
+    TerpAdminTenantCreate: TenantCreate,
+    TerpAdminTenantDetail: TenantDetail,
+    TerpAdminMembers: MembersAdmin,
+    TerpAdminMemberAdd: MemberAdd,
   },
 };

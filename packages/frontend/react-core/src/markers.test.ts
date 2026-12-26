@@ -108,6 +108,8 @@ const MARKERS = [
   "chart-swatch",
   "chart-table",
   "checkbox",
+  "choose-tenant",
+  "choose-tenant-list",
   "code",
   "code-block",
   "combobox",

@@ -27,6 +27,8 @@ import type {
 
 import { brandMark } from "./BrandMark";
 import { AppShell } from "./AppShell";
+import { rankIn } from "./capabilities";
+import { SwitchTenant } from "./ChooseTenant";
 import { ErrorState } from "./ErrorState";
 import { Page } from "./Page";
 import { ProfileView } from "./ProfileView";
@@ -68,6 +70,9 @@ export const DEFAULT_ROLE_RANKS: Record<string, number> = {
 
 /** The built-in profile / settings route (an app manifest claiming the path wins). */
 export const PROFILE_PATH = "/profile";
+
+/** The built-in page to work in another tenant (ADR 0284); an app manifest claiming the path wins. */
+export const SWITCH_TENANT_PATH = "/switch-tenant";
 
 /**
  * How long a routed view may go unframed before the page-archetype guard refuses it.
@@ -438,8 +443,12 @@ export function buildAppRouter(
   options: BuildAppRouterOptions,
 ) {
   const visibilityOf = (user: CurrentUser | null): NavVisibilityContext => ({
-    canSeeRole: (role) =>
-      allows(options.roleRanks ?? user?.role_ranks ?? DEFAULT_ROLE_RANKS, user?.role_rank ?? null, role),
+    canSeeRole: (role, module) =>
+      allows(
+        options.roleRanks ?? user?.role_ranks ?? DEFAULT_ROLE_RANKS,
+        user === null ? null : rankIn(user, module),
+        role,
+      ),
     permissions: user?.permissions ?? [],
   });
   const Unauthorized = options.unauthorized ?? DefaultUnauthorized;
@@ -513,8 +522,8 @@ export function buildAppRouter(
   // in the process would share).
   const searchKeys = new Map(indexSearchKeys(manifests));
   const declarations = indexRouteParams(manifests.flatMap((manifest) => manifest.routes));
-  if (!searchKeys.has(PROFILE_PATH)) {
-    searchKeys.set(PROFILE_PATH, []);
+  for (const path of [PROFILE_PATH, SWITCH_TENANT_PATH]) {
+    if (!searchKeys.has(path)) searchKeys.set(path, []);
   }
 
   function Shell() {
@@ -613,6 +622,10 @@ export function buildAppRouter(
               closeNavigation();
               void router.navigate({ to: PROFILE_PATH });
             }}
+            onSwitchTenant={() => {
+              closeNavigation();
+              void router.navigate({ to: SWITCH_TENANT_PATH });
+            }}
           />
         )}
       >
@@ -634,6 +647,7 @@ export function buildAppRouter(
     declaration: Pick<ModuleRoute, "role" | "permission" | "invalidParamsView"> & { hub?: boolean },
     viewName: string,
     below: readonly ModuleRoute[] = [],
+    module?: string,
   ): AnyRoute {
     const kinds = declarations.get(canonicalRoutePath(path));
     const recoveryName = declaration.invalidParamsView;
@@ -652,7 +666,7 @@ export function buildAppRouter(
       // a weaker version of authorization, it is the appearance of it. `role` has never had that
       // asymmetry — it is declared on both NavItem and ModuleRoute — so `permission` does not
       // get to introduce one.
-      const allowed = isDeclarationVisible(declaration, visibilityOf(user), below);
+      const allowed = isDeclarationVisible(declaration, visibilityOf(user), below, module);
       if (!allowed) return <Unauthorized />;
       const invalid = invalidParam(kinds, params);
       if (invalid && !recoveryName) return <InvalidAddress />;
@@ -716,14 +730,17 @@ export function buildAppRouter(
         route,
         route.view,
         routesBelow(manifest, route.path),
+        manifest.name,
       ),
     ),
   );
-  const profileClaimed = manifests.some((manifest) =>
-    manifest.routes.some((route) => route.path === PROFILE_PATH),
-  );
-  if (!profileClaimed) {
+  const claimed = (path: string) =>
+    manifests.some((manifest) => manifest.routes.some((route) => route.path === path));
+  if (!claimed(PROFILE_PATH)) {
     childRoutes.push(guardedRoute(PROFILE_PATH, ProfileView, {}, "profile"));
+  }
+  if (!claimed(SWITCH_TENANT_PATH)) {
+    childRoutes.push(guardedRoute(SWITCH_TENANT_PATH, SwitchTenant, {}, "switch-tenant"));
   }
 
   const routeTree = rootRoute.addChildren(childRoutes);
